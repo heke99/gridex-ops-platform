@@ -3,18 +3,26 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 const defaultPermissions = ['customers.write', 'communication.send', 'communication.read', 'metering.write']
-const io = vi.hoisted(() => ({ platform: false, longLists: false, permissions: [] as string[], operationalCompany: 'company', requestStatus: 'waiting_for_z02' }))
+const io = vi.hoisted(() => ({ platform: false, longLists: false, permissions: [] as string[], operationalCompany: 'company', requestStatus: 'waiting_for_z02', requestRows: null as Record<string, unknown>[] | null, replies: [] as Record<string, unknown>[], fetch: vi.fn<typeof fetch>() }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: 'operator', companyId: 'company', permissions: io.permissions }), isPlatformAdminContext: () => io.platform }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'company' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: io.operationalCompany, memberships: [{ companyId: 'company', status: 'active', companyStatus: 'active' }] }) }))
 vi.mock('@/lib/tenant/lifecycle', () => ({ isCompanyWritableInTenantWorkspace: () => true }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'operator' } } }) } }) }))
 vi.mock('@/lib/ediel/services/manualPermissionOptions', () => ({ readManualServicePermissionOptions: async () => [] }))
-vi.mock('@/lib/onboarding/infoRequestPortalReplies', () => ({ listPortalRepliesForInfoRequests: async () => new Map() }))
+vi.mock('@/lib/supabase/service', async () => {
+  const { createClient } = await import('@supabase/supabase-js')
+  return {
+    supabaseService: createClient('http://127.0.0.1:1', 'synthetic-test-key', {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: io.fetch },
+    }),
+  }
+})
 vi.mock('@/lib/ediel/operations/processNextAction', () => ({ readEdielProcessNextActions: async () => new Map() }))
 vi.mock('@/lib/onboarding/infoRequests', () => ({
   listCustomersForInfoRequestSelector: async () => [{ id: 'customer', label: 'Testkund', sublabel: null }],
-  listCustomerInfoRequests: async () => Array.from({ length: io.longLists ? 12 : 1 }, (_, index) => ({ id: `request-${index}`, customer_id: 'customer', request_type: 'z01_customer_masterdata', status: io.requestStatus, target_party_type: 'grid_owner' })),
+  listCustomerInfoRequests: async () => io.requestRows ?? Array.from({ length: io.longLists ? 12 : 1 }, (_, index) => ({ id: `request-${index}`, customer_id: 'customer', request_type: 'z01_customer_masterdata', status: io.requestStatus, target_party_type: 'grid_owner' })),
   listAuthorizationScopes: async () => io.longLists ? Array.from({ length: 12 }, (_, index) => ({ id: `scope-${index}`, status: 'active', scope_type: 'customer_onboarding', covers_grid_owner_data: true, covers_current_supplier_contract: true, covers_metering_data: true })) : [],
   listMeteringPermissions: async () => Array.from({ length: io.longLists ? 12 : 1 }, (_, index) => ({ id: `permission-${index}`, customer_id: 'customer', status: 'draft' })),
   listCustomerInfoRequestResourceOptions: async () => ({ sites: [], meteringPoints: [], gridOwners: [] }),
@@ -29,6 +37,21 @@ beforeEach(() => {
   io.permissions = defaultPermissions
   io.operationalCompany = 'company'
   io.requestStatus = 'waiting_for_z02'
+  io.requestRows = null
+  io.replies = []
+  io.fetch.mockReset().mockImplementation(async (target, init) => {
+    const url = new URL(String(target))
+    expect(url.origin).toBe('http://127.0.0.1:1')
+    expect(url.pathname).toBe('/rest/v1/customer_portal_completions')
+    expect(url.searchParams.get('company_id')).toBe('eq.company')
+    expect(url.searchParams.get('customer_id')).toBe('in.(customer)')
+    expect(init?.method).toBe('GET')
+    const linkFilter = url.searchParams.get('linked_info_request_id')
+    const replies = linkFilter === 'is.null'
+      ? io.replies.filter(reply => reply.linked_info_request_id === null)
+      : io.replies.filter(reply => linkFilter?.slice(4, -1).split(',').includes(String(reply.linked_info_request_id)))
+    return Response.json(replies)
+  })
   vi.stubGlobal('React', React)
 })
 it('renders business labels and preserves original submission values without manual technical controls', async () => {
@@ -71,4 +94,40 @@ it.each([
   const html = renderToStaticMarkup(await Page())
   expect(html).toContain('/admin/customers/customer')
   expect(html.includes('Kontrollera fullmakt och förbered begäran')).toBe(canPrepare)
+})
+
+
+it('associates legacy replies with the same installation while preserving exact links and site-less fallback', async () => {
+  const request = (id: string, siteId: string, day: string) => ({
+    id, site_id: siteId, customer_id: 'customer', created_at: `2026-10-${day}T00:00:00Z`,
+    request_type: 'z01_customer_masterdata', status: 'draft', target_party_type: 'grid_owner',
+  })
+  const reply = (id: string, siteId: string | null, link: string | null, text: string) => ({
+    id, site_id: siteId, customer_id: 'customer', created_at: '2026-10-10T00:00:00Z',
+    completion_type: link ? 'info_request_reply' : 'missing_information', status: 'submitted',
+    linked_info_request_id: link, submitted_payload: { message: text },
+  })
+  io.requestRows = [
+    request('newest-b', 'site-b', '08'),
+    request('latest-a', 'site-a', '06'),
+    request('oldest-a', 'site-a', '04'),
+  ]
+  io.replies = [
+    reply('legacy-a', 'site-a', null, 'Syntetiskt svar för anläggning A'),
+    reply('legacy-missing', 'site-c', null, 'Syntetiskt svar utan motsvarande anläggning'),
+    reply('legacy-site-less', null, null, 'Syntetiskt äldre svar utan anläggningskoppling'),
+    reply('linked-a', 'site-a', 'oldest-a', 'Syntetiskt uttryckligen länkat svar'),
+    reply('conflicting-a', 'site-a', 'newest-b', 'Syntetiskt svar med motstridig anläggningskoppling'),
+  ]
+  const markup = renderToStaticMarkup(await Page())
+  const newerB = markup.split('id="info-request-newest-b"')[1].split('id="info-request-latest-a"')[0]
+  const newerA = markup.split('id="info-request-latest-a"')[1].split('id="info-request-oldest-a"')[0]
+  const olderA = markup.split('id="info-request-oldest-a"')[1]
+  expect(newerA).toContain('Syntetiskt svar för anläggning A')
+  expect(newerB).not.toContain('Syntetiskt svar för anläggning A')
+  expect(newerB).toContain('Syntetiskt äldre svar utan anläggningskoppling')
+  expect(olderA).toContain('Syntetiskt uttryckligen länkat svar')
+  expect(markup).not.toContain('Syntetiskt svar utan motsvarande anläggning')
+  expect(markup).not.toContain('Syntetiskt svar med motstridig anläggningskoppling')
+  expect(io.fetch).toHaveBeenCalledTimes(2)
 })

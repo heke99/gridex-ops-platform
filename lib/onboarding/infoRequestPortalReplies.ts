@@ -15,9 +15,9 @@ type RequestAnchor = { id: string; customer_id: string; site_id?: string | null;
 
 /**
  * Matches customer portal completions to info requests: an explicit
- * linked_info_request_id wins; otherwise an unlinked completion from the same
- * customer submitted after the request is shown on the most recent earlier
- * request for that customer.
+ * linked_info_request_id wins; otherwise a historical completion may match
+ * the most recent earlier request for the same customer and, when known,
+ * the same installation.
  */
 export function matchPortalRepliesToRequests(
   requests: RequestAnchor[],
@@ -45,7 +45,8 @@ export function matchPortalRepliesToRequests(
     } else if (reply.completion_type !== "info_request_reply") {
       const replyAt = Date.parse(reply.created_at);
       const candidate = (byCustomer.get(reply.customer_id) ?? []).find(
-        (request) => Date.parse(request.created_at) <= replyAt,
+        (request) => (!reply.site_id || request.site_id === reply.site_id)
+          && Date.parse(request.created_at) <= replyAt,
       );
       target = candidate?.id ?? null;
     }
