@@ -13,6 +13,7 @@ import {validateCanonicalAckGuide} from './ackGuidePolicy'
 import {validateEdifactHeaderGuide} from './edifactHeaderGuide'
 import {utiltsDecimalGuideViolations} from '@/lib/ediel/utilts/quantityPrecision'
 import {evaluateUtiltsFieldMatrix} from '@/lib/ediel/utilts/fieldMatrixProjection'
+import {hasOutboundUtiltsEnergyTimestamp} from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { resolveUtiltsFieldConditions } from '@/lib/ediel/utilts/fieldMatrixConditions'
 import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {DEFAULT_UNA,serializeUna} from '@/lib/ediel/core/una'
@@ -187,6 +188,14 @@ export function validateCanonicalPolicyFields(input: {
         description: 'description' in finding ? finding.description : `Fält${finding.fieldNo}: ${finding.kind}, enligt kvalificerad svensk UTILTS-källa.`,
         fieldPath: 'fieldPath' in finding ? finding.fieldPath : input.policy.fieldRules.find(row => 'ruleKey' in row && row.ruleKey === finding.ruleKey)?.segmentPath,
       }))
+      if (hasOutboundUtiltsEnergyTimestamp(rawPayload, input.policy)) {
+        issues.push({
+          severity: 'error', blocking: true, code: 'UTILTS_OUTBOUND_ENERGY_TIMESTAMP_NOT_USED',
+          title: 'Energimängden innehåller en oanvänd tidpunkt',
+          description: 'Skapa om meddelandet utan DTM+597 för energimängden QTY+136.',
+          fieldPath: 'SG11/DTM+597/C507/2380',
+        })
+      }
       for (const scope of conditions?.holds ?? []) issues.push({ severity: 'warning', blocking: true,
         code: 'UTILTS_PRODUCT_CONDITIONS_UNAVAILABLE', title: 'Tidsserieproduktens villkor är inte kvalificerade',
         description: 'Produktkombinationen saknar kvalificerad kataloggrund. Lokalt HOLD ger inget nationellt fältavslag.',

@@ -5,6 +5,8 @@ import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
 import { validateUnsmGrammar } from '@/lib/ediel/core/unsmGrammar'
 import { preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
+import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 
 const input = (code: 'E66' | 'E73', payload: Record<string, unknown>) => ({
   code, environment: 'test' as const, senderEdielId: '11111', receiverEdielId: '22222',
@@ -15,6 +17,38 @@ const input = (code: 'E66' | 'E73', payload: Record<string, unknown>) => ({
 })
 
 describe('actual UTILTS outbound producer full selected 02B grammar', () => {
+  it('keeps field 512 in SG5 and omits DTM+597 from emitted energy values', async () => {
+    const draft = await buildUtiltsOutboundDraft(input('E66', { quantity: 5, readingAt: '2026-10-01T00:00:00+01:00' }))
+    const wire = tokenizeEdifact(draft.rawPayload!)
+    const sequence = wire.segments.find(segment => segment.tag === 'SEQ')!
+    const registrations = wire.segments.filter(segment => segment.tag === 'DTM' && segmentComposite(segment, 1, wire.una)[0] === '597')
+    expect(registrations).toHaveLength(1)
+    expect(registrations[0].index).toBeLessThan(sequence.index)
+    expect(draft.rawPayload).toContain("SEQ++1'QTY+136:5'")
+  })
+
+  it('accepts a meter reading timestamp and blocks an energy timestamp in a prepared E66', async () => {
+    const draft = await buildUtiltsOutboundDraft(input('E66', { quantity: 5 }))
+    const raw = draft.rawPayload!
+    const withReading = recountEdifactUnt(raw.replace("QTY+136:5'", [
+      'QTY+136:5', 'SEQ++2', 'RFF+AES:101', 'RFF+MG:SYNTHETIC', 'QTY+220:10000',
+      'DTM+597:202610010000:203', 'CCI+++E22::260', 'CAV+E27::260',
+    ].join("'") + "'"))
+    const extra = recountEdifactUnt(withReading.replace("QTY+136:5'", "QTY+136:5'DTM+597:202602310099:203'"))
+    const context = {
+      family: 'UTILTS', code: 'E66', direction: 'outbound', mode: 'send',
+      environment: 'test', admissionAt: '2026-11-18T12:00:00Z',
+    } as const
+    const ordinary = validateRulebookMessage({ ...context, rawPayload: withReading })
+    expect(ordinary.blocking, JSON.stringify(ordinary.issues)).toBe(false)
+    expect(validateUnsmGrammar(extra)).toMatchObject({ qualification: 'qualified', syntaxOk: true })
+    const checked = validateRulebookMessage({ ...context, rawPayload: extra })
+    expect(checked.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'UTILTS_OUTBOUND_ENERGY_TIMESTAMP_NOT_USED', blocking: true }),
+    ]))
+    expect(checked.blocking).toBe(true)
+  })
+
   it.each(['E66', 'E73'] as const)('writes the source-required active-energy product in its own %s SG5 before dates and observations', async code => {
     // Swedish U5 p80: LIN is used for both E66 and E73. Its C212 owns
     // 7140=8716867000030 (active energy), 3055=9 (GS1); 7143/1131 are unused.

@@ -31,14 +31,24 @@ function observationTimestamps(raw: string, messageCode: string) {
     }))
 }
 
+function usesEnergyTimestampRule(policy: ObservationPolicy): boolean {
+  return policy.family === 'UTILTS' && policy.guide.guideRevision === '25-A-5' &&
+    ['E30', 'E66', 'S07'].includes(policy.code)
+}
+
 /** U 25-A-5 and Svk's §7.5 clarification: regular energy has no SG11
  * timestamp. Keep the original segments and exclude only QTY+136's own dates. */
 export function ignoredUtiltsEnergyTimestampIndices(raw: string, policy?: ObservationPolicy): ReadonlySet<number> | undefined {
-  if (policy?.family !== 'UTILTS' || policy.direction !== 'inbound' ||
-    policy.guide.guideRevision !== '25-A-5' || !['E30', 'E66', 'S07'].includes(policy.code)) return undefined
+  if (policy?.direction !== 'inbound' || !usesEnergyTimestampRule(policy)) return undefined
 
   return new Set(observationTimestamps(raw, policy.code).filter(timestamp => timestamp.quantity === '136')
     .map(timestamp => timestamp.segmentIndex))
+}
+
+/** An already prepared outbound wire must also follow the observation guide. */
+export function hasOutboundUtiltsEnergyTimestamp(raw: string, policy: ObservationPolicy): boolean {
+  return policy.direction === 'outbound' && usesEnergyTimestampRule(policy) &&
+    observationTimestamps(raw, policy.code).some(timestamp => timestamp.quantity === '136')
 }
 
 export function diagnoseE66ObservationTimestamp(raw: string, policy: ObservationPolicy) {
