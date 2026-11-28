@@ -17,7 +17,7 @@ export default async function AnalyticsDeviationsPage({ searchParams }: { search
   const companyId = scope.companyId
   if (!companyId) return <div className="p-8">Bolag saknas.</div>
 
-  const rows = await getDeviationRows(companyId).catch(() => null)
+  const rows = await getDeviationRows(companyId, { focusCustomerSite: !scope.isPlatformAdmin }).catch(() => null)
   if (!rows) return <AnalyticsUnavailable />
   const params = await searchParams
   const month = typeof params?.month === 'string' ? monthStart(params.month) : undefined

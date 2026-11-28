@@ -207,7 +207,7 @@ it.each([
     const { default: Page } = await import('@/app/admin/analytics/deviations/page');
     const markup = renderToStaticMarkup(await Page());
     expect(markup.includes('href="/admin/customers/own-customer"')).toBe(links);
-    expect(markup.match(/href="\/admin\/customers\/own-customer\?tab=sites"/g) ?? []).toHaveLength(links ? 2 : 0);
+    expect(markup.match(/href="\/admin\/customers\/own-customer\?tab=sites&amp;site=own-site#vald-anlaggning"/g) ?? []).toHaveLength(links ? 2 : 0);
     expect(markup.includes('Kontakta ansvarig handläggare')).toBe(!links);
 });
 

@@ -309,7 +309,10 @@ export async function getForecastView(companyId: string, filters: AnalyticsFilte
   return { biddingZones, gridOwners, runId: run?.runId ?? null, sourceCreatedAt: run?.sourceCreatedAt ?? null }
 }
 
-export async function getDeviationRows(companyId: string): Promise<DeviationRow[]> {
+export async function getDeviationRows(
+  companyId: string,
+  { focusCustomerSite = false }: { focusCustomerSite?: boolean } = {},
+): Promise<DeviationRow[]> {
   const issues = await safeRows<any>('gridex_actionable_data_quality_issues_v', 'id, entity_type, entity_id, issue_type, severity, message, status', companyId, (query) =>
     query.eq('status', 'open').order('detected_at', { ascending: false })
   )
@@ -326,25 +329,24 @@ export async function getDeviationRows(companyId: string): Promise<DeviationRow[
   const meterById = new Map(meters.map(meter => [meter.id, meter]))
   const siteById = new Map(sites.map(site => [site.id, site]))
   const allowedCustomers = new Set(customers.map(customer => customer.id))
-  const customerForIssue = (issue: any) => {
+  const followupHref = (issue: { entity_type: string; entity_id: string }) => {
     if (issue.entity_type === 'customer') {
-      return allowedCustomers.has(issue.entity_id) ? issue.entity_id : undefined
+      return allowedCustomers.has(issue.entity_id) ? `/admin/customers/${encodeURIComponent(issue.entity_id)}` : undefined
     }
     const meter = issue.entity_type === 'metering_point' ? meterById.get(issue.entity_id) : null
     const site = siteById.get(issue.entity_type === 'site' ? issue.entity_id : meter?.site_id ?? '')
-    if (!site || (meter?.customer_id && meter.customer_id !== site.customer_id)) return undefined
-    return allowedCustomers.has(site.customer_id) ? site.customer_id : undefined
+    if (!site || !allowedCustomers.has(site.customer_id) || (meter?.customer_id && meter.customer_id !== site.customer_id)) return undefined
+    const path = `/admin/customers/${encodeURIComponent(site.customer_id)}?tab=sites`
+    return focusCustomerSite ? `${path}&site=${encodeURIComponent(site.id)}#vald-anlaggning` : path
   }
   return issues.map((issue) => {
-    const customerId = customerForIssue(issue)
-    const tab = issue.entity_type === 'customer' ? '' : '?tab=sites'
     return {
       id: issue.id,
       type: labelIssueType(issue.issue_type),
       affects: labelAffects(issue.entity_type, issue.entity_id),
       severity: issue.severity ?? 'warning',
       status: issue.status ?? 'open',
-      actionHref: customerId ? `/admin/customers/${encodeURIComponent(customerId)}${tab}` : undefined,
+      actionHref: followupHref(issue),
       message: issue.message,
       entityType: issue.entity_type,
       entityId: issue.entity_id,
