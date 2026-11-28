@@ -7,7 +7,7 @@ import { listWebhookCommandAvailability, listWebhookDeliveries, listWebhookSubsc
 import { markWebhookDeliveryIgnoredAction, resendWebhookDeliveryAction, sendWebhookTestEventAction } from '../actions'
 import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
 
-import { WEBHOOK_COMMAND_UNAVAILABLE, WEBHOOK_MANAGE_REQUIREMENT } from '../policy'
+import { WEBHOOK_COMMAND_UNAVAILABLE, WEBHOOK_COMMAND_UNCONFIRMED, WEBHOOK_MANAGE_REQUIREMENT } from '../policy'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +27,8 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
   const resolved = searchParams ? await searchParams : {}
   const status = typeof resolved.status === 'string' ? resolved.status : null
   const notice = webhookActionNotice(resolved.success)
-  const commandUnavailable = resolved.error === 'action_unavailable'
+  const commandError = resolved.error === 'action_unavailable' ? WEBHOOK_COMMAND_UNAVAILABLE
+    : resolved.error === 'action_unconfirmed' ? WEBHOOK_COMMAND_UNCONFIRMED : null
   const isPlatformAdmin = isPlatformAdminContext(access)
   const companyId = isPlatformAdmin ? null : tenantScope.companyId
   const [deliveries, subscriptions] = await Promise.all([
@@ -52,7 +53,7 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
         {canReadApplications ? <Link href="/admin/website-applications" className="underline">Kundansökningar</Link> : null}
         {isPlatformAdmin ? <Link href="/developers/customer-portal-api" className="underline">Teknisk dokumentation</Link> : null}
       </div>
-      {commandUnavailable ? <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{WEBHOOK_COMMAND_UNAVAILABLE}</p> : null}
+      {commandError ? <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{commandError}</p> : null}
       {notice ? <p role="status" className={`mt-3 rounded-xl border p-3 text-sm ${notice.kind === 'check' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{notice.message}</p> : null}
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[

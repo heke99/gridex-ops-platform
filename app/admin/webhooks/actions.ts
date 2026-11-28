@@ -37,8 +37,8 @@ async function applyWebhookCommand(
     p_note: command === 'ignore' ? text(formData, 'note') || 'Manuellt hanterad.' : null,
   })
   if (error?.code === 'P0002' || error?.code === '22P02') redirect(`${path}?error=action_unavailable`)
-  if (error) throw error
-  if (data?.applied !== true) throw new Error('Köändringen kunde inte bekräftas. Kontrollera leveransen.')
+  if (error && error.code) throw error
+  if (error || data?.applied !== true) redirect(`${path}?error=action_unconfirmed`)
 
   revalidatePath(path)
   if (command === 'test') revalidatePath('/admin/platform/api-clients')
