@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
     underlayCap: Number.POSITIVE_INFINITY,
     reservationCap: Number.POSITIVE_INFINITY,
     repeatUnderlayPage: false,
+    malformedUnderlayContinuation: false,
     draftError: null as { code: string; message: string } | null,
     calls: [] as Array<{
         name: string;
@@ -264,6 +265,10 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         return this;
     }
     private async execute(): Promise<QueryResult> {
+        if (this.table === 'billing_underlays' && state.malformedUnderlayContinuation &&
+            state.queries.some(query => query.table === 'billing_underlays')) {
+            return { data: {}, error: null };
+        }
         let rows = state.tables[this.table].filter(row => this.filters.every(filter => filter(row)));
         if (this.sortKey) {
             const key = this.sortKey;
@@ -381,6 +386,7 @@ beforeEach(() => {
     state.underlayCap = Number.POSITIVE_INFINITY;
     state.reservationCap = Number.POSITIVE_INFINITY;
     state.repeatUnderlayPage = false;
+    state.malformedUnderlayContinuation = false;
     state.draftError = null;
     state.queries = [];
     state.resolverInputs = [];
@@ -539,6 +545,13 @@ describe('ordinary invoice preparation under a smaller underlay response limit',
         const result = await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' });
         expect(result).toMatchObject({ underlays: 2, created: 1, blocked: 1 });
         expect(state.calls).toHaveLength(1);
+    });
+    it('stops before creating drafts when the next page is not an array', async () => {
+        state.underlayCap = 1;
+        state.malformedUnderlayContinuation = true;
+        await expect(prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' }))
+            .rejects.toThrow('invoice_review_invalid_page');
+        expect(state.calls).toEqual([]);
     });
     it('stops before creating drafts when a later page repeats the previous ID', async () => {
         state.repeatUnderlayPage = true;

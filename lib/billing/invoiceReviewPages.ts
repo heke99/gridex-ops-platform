@@ -10,10 +10,11 @@ export async function readInvoiceReviewPages(
   for (;;) {
     const { data, error } = await fetchPage(afterId)
     if (error) throw error
-    const page = (data ?? []) as Row[]
+    if (!Array.isArray(data)) throw new Error('invoice_review_invalid_page')
+    const page = data as Row[]
     if (!page.length) return rows
     for (const row of page) {
-      if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
+      if (!row || typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
         throw new Error(invalidCursor)
       }
       afterId = row.id
