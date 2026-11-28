@@ -33,7 +33,11 @@ vi.mock('@/lib/supabase/service', () => ({
         in: (k: string, vs: unknown[]) => { filters.push((row) => vs.includes(row[k])); return b },
         or: (e: string) => { filters.push(postgrestOr(e)); return b },
         gte: (k: string, v: string) => cmp(k, (a, c) => a >= c)(v),
-        gt: (k: string, v: string) => cmp(k, (a, c) => a > c)(v),
+        gt: (k: string, v: string) => {
+          if (k !== 'id') return cmp(k, (a, c) => a > c)(v)
+          filters.push((row) => typeof row.id === 'string' && row.id > v)
+          return b
+        },
         lte: (k: string, v: string) => cmp(k, (a, c) => a <= c)(v),
         lt: (k: string, v: string) => cmp(k, (a, c) => a < c)(v),
         order: (column: string, o?: { ascending?: boolean; nullsFirst?: boolean }) => { orders.push({ column, ascending: o?.ascending ?? true, nullsFirst: o?.nullsFirst }); return b },
