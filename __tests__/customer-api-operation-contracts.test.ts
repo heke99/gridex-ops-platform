@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { publicReference } from '@/lib/integrations/publicReferences'
 
 type Row = Record<string, unknown>
-const m = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, mutations: [] as string[], reads: [] as string[], rpc: vi.fn(), retiredInvoiceDocuments: new Set<string>(), missingContractColumns: null as Set<string> | null }))
+const m = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, mutations: [] as string[], reads: [] as string[], rpc: vi.fn(), retiredInvoiceDocuments: new Set<string>(), missingContractColumns: null as Set<string> | null, failNotificationReadback: false }))
 const COMPANY = '00000000-0000-4000-8000-000000000001'
 const CUSTOMER = '00000000-0000-4000-8000-000000000002'
 const RESOURCE = '00000000-0000-4000-8000-000000000003'
@@ -32,6 +32,7 @@ function query(table: string) {
     if (mode === 'insert') return pending
     const result = (m.tables[table] ?? []).filter((row) => predicates.every((p) => p(row))).slice(first, Math.min(last + 1, first + limit))
     if (mode === 'update') result.forEach((row) => Object.assign(row, patch))
+    if (mode === 'delete') m.tables[table] = m.tables[table].filter((row) => !result.includes(row))
     return columns ? result.map(row => Object.fromEntries(columns!.map(key => [key, row[key]]))) : result
   }
   const q = {
@@ -68,9 +69,15 @@ function query(table: string) {
       return q
     },
     update: (value: Row) => { mode = 'update'; patch = value; m.mutations.push(table); return q },
+    delete: () => { mode = 'delete'; m.mutations.push(table); return q },
     maybeSingle: async () => ({ data: rows()[0] ?? null, error }),
     single: async () => ({ data: rows()[0] ?? null, error }),
-    then: (resolve: (value: unknown) => unknown) => resolve({ data: rows(), error }),
+    then: (resolve: (value: unknown) => unknown) => {
+      if (table === 'customer_notifications' && mode === 'select' && m.failNotificationReadback) {
+        return resolve({ data: null, error: { code: '57014', message: 'synthetic notification readback timeout' } })
+      }
+      return resolve({ data: rows(), error })
+    },
   }
   return q
 }
@@ -89,6 +96,7 @@ beforeEach(() => {
   m.mutations = []
   m.reads = []
   m.missingContractColumns = null
+  m.failNotificationReadback = false
   const base = { id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, created_at: CREATED }
   m.tables = {
     customers: [{ id: CUSTOMER, company_id: COMPANY, customer_number: 'synthetic-number', customer_type: 'private', status: 'active', full_name: 'Synthetic customer', preferred_language: 'en' }],
@@ -444,6 +452,14 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     expect(validateResponse(spec(), '/api/v1/customer/legal-acceptances', body, 'get', '200')).toEqual([])
   })
 
+  function notificationReadRequest(key: string, references: Array<string | null> = [ref('notification')]) {
+    return new NextRequest('https://synthetic.example/api/v1/customer/notifications/read', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': key },
+      body: JSON.stringify({ notification_references: references }),
+    })
+  }
+
   it('POST notification read resolves a public reference and updates only its owning customer row', async () => {
     const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
     const path = '/api/v1/customer/notifications/read'
@@ -455,6 +471,93 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     expect(m.tables.customer_notifications[1].status).toBe('unread')
     expect(validateResponse(spec(), path, body, 'post', '200')).toEqual([])
   })
+  it('retries the same notification read after a resolver timeout and replays the completed receipt', async () => {
+    const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
+    const request = () => notificationReadRequest('notification-lookup-retry-001')
+    m.rpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'synthetic resolver timeout' } })
+
+    const failed = await POST(request())
+    const failureBody = await failed.json()
+    const attemptedLedger = m.tables.customer_portal_write_idempotency.map(({ status }) => status)
+    const attemptedNotificationWrites = m.mutations.filter((table) => table === 'customer_notifications').length
+    const retry = await POST(request())
+
+    expect({
+      firstStatus: failed.status,
+      firstError: failureBody.error.code,
+      attemptedLedger,
+      attemptedNotificationWrites,
+      retryStatus: retry.status,
+    }).toEqual({
+      firstStatus: 500,
+      firstError: 'customer_portal_internal_error',
+      attemptedLedger: [],
+      attemptedNotificationWrites: 0,
+      retryStatus: 200,
+    })
+
+    const receipt = await retry.json()
+    const replay = await POST(request())
+    expect(replay.status).toBe(200)
+    const replayed = await replay.json()
+    expect(replayed.data).toEqual(receipt.data)
+    expect(replayed.request_id).not.toBe(receipt.request_id)
+    expect(m.rpc.mock.calls.filter(([name]) => name === 'gridex_resolve_customer_notification_references_v1')).toHaveLength(2)
+    expect(m.mutations.filter((table) => table === 'customer_notifications')).toHaveLength(1)
+    expect(m.tables.customer_portal_write_idempotency).toMatchObject([{
+      status: 'completed',
+      response_body: { data: receipt.data },
+    }])
+    expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'read', read_at: receipt.data.read_at })
+    expect(m.tables.customer_notifications[1]).toMatchObject({ status: 'unread', read_at: null })
+  })
+
+  it('keeps a scoped missing notification at 404 on the same key without marking a known sibling', async () => {
+    const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
+    const absent = publicReference('notification', COMPANY, '00000000-0000-4000-8000-000000000099')
+    const request = () => notificationReadRequest('notification-absent-retry-001', [ref('notification'), absent])
+    const first = await POST(request())
+    const second = await POST(request())
+
+    expect([first.status, second.status]).toEqual([404, 404])
+    for (const response of [first, second]) {
+      expect(await response.json()).toMatchObject({ error: {
+        code: 'notification_reference_not_found',
+        field: 'notification_references',
+      } })
+    }
+    expect(m.tables.customer_portal_write_idempotency).toEqual([])
+    expect(m.mutations).not.toContain('customer_notifications')
+    expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'unread', read_at: null })
+  })
+
+  it('keeps the failed receipt when a notification confirmation fails after updating an unread sibling', async () => {
+    const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
+    const alreadyReadId = '00000000-0000-4000-8000-000000000077'
+    const alreadyReadRef = publicReference('notification', COMPANY, alreadyReadId)
+    m.tables.customer_notifications.push({
+      ...m.tables.customer_notifications[0],
+      id: alreadyReadId,
+      status: 'read',
+      read_at: CREATED,
+    })
+    m.failNotificationReadback = true
+    const request = () => notificationReadRequest('notification-after-write-001', [ref('notification'), alreadyReadRef])
+    const first = await POST(request())
+    const committedReadAt = m.tables.customer_notifications[0].read_at
+    m.failNotificationReadback = false
+    const retry = await POST(request())
+
+    expect(first.status).toBe(500)
+    expect(retry.status).toBe(409)
+    expect(await retry.json()).toMatchObject({ error: { code: 'idempotency_previous_attempt_failed' } })
+    expect(m.tables.customer_portal_write_idempotency).toMatchObject([{ status: 'failed' }])
+    expect(m.mutations.filter((table) => table === 'customer_notifications')).toHaveLength(1)
+    expect(committedReadAt).toEqual(expect.any(String))
+    expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'read', read_at: committedReadAt })
+    expect(m.tables.customer_notifications[2]).toMatchObject({ status: 'read', read_at: CREATED })
+  })
+
   it('POST move-out forwards the owning graph to the transaction and stores its201receipt', async () => {
     const { POST } = await import('@/app/api/v1/customer/move-out/route')
     const path = '/api/v1/customer/move-out'

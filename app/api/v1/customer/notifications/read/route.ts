@@ -1,6 +1,11 @@
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
-import { ApiInputError, executeIdempotentPortalWrite, readJsonObject } from '@/lib/api/strictRequest'
+import {
+  ApiInputError,
+  executeIdempotentPortalWrite,
+  IdempotentWriteNotStartedError,
+  readJsonObject,
+} from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import { isPublicReference } from '@/lib/integrations/publicReferences'
 import {
@@ -54,7 +59,7 @@ async function resolveNotificationIds(input: {
   companyId: string
   customerId: string
   references: string[]
-}): Promise<Map<string, string>> {
+}): Promise<string[]> {
   const { data, error } = await supabaseService.rpc('gridex_resolve_customer_notification_references_v1', {
     p_company_id: input.companyId,
     p_customer_id: input.customerId,
@@ -66,7 +71,15 @@ async function resolveNotificationIds(input: {
     if (resolved.has(row.notification_reference)) throw new Error('Ambiguous customer notification reference.')
     resolved.set(row.notification_reference, row.id)
   }
-  return resolved
+  if (resolved.size !== input.references.length) {
+    throw new ApiInputError(
+      'En eller flera notisreferenser hittades inte för kunden.',
+      'notification_reference_not_found',
+      404,
+      'notification_references',
+    )
+  }
+  return [...resolved.values()]
 }
 
  async function profiledPOST(request: NextRequest) {
@@ -85,20 +98,13 @@ async function resolveNotificationIds(input: {
       operation: '/api/v1/customer/notifications/read',
       payload: canonicalPayload,
       execute: async () => {
-        const resolved = await resolveNotificationIds({
+        const ids = await resolveNotificationIds({
           companyId: context.client.company_id,
           customerId: context.identity.customer_id,
           references,
+        }).catch((error) => {
+          throw new IdempotentWriteNotStartedError(error)
         })
-        if (resolved.size !== references.length) {
-          throw new ApiInputError(
-            'En eller flera notisreferenser hittades inte för kunden.',
-            'notification_reference_not_found',
-            404,
-            'notification_references',
-          )
-        }
-        const ids = [...resolved.values()]
         const now = new Date().toISOString()
         const { data, error } = await supabaseService
           .from('customer_notifications')
