@@ -5,7 +5,7 @@ import { readManualServicePermissionOptions, type ManualServicePermissionOption 
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
-import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
+import { canOpenCustomerDetail, hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 import { customerInfoRequestActionAccess } from './actionAccess'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
@@ -247,6 +247,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
   const errorNotice = typeof resolvedSearch.error === 'string' ? resolvedSearch.error.slice(0, 300) : null
   const admin = await requireAdminPageKeyAccess('customer.info_requests')
   const isPlatformAdmin = isPlatformAdminContext(admin)
+  const canReadCustomer = isPlatformAdmin || canOpenCustomerDetail(admin.permissions)
   const { companyId } = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const supabase = await createSupabaseServerClient()
   const {
@@ -525,7 +526,7 @@ export default async function CustomerInfoRequestsPage({ searchParams }: { searc
                   {focusedRequest?.id === request.id ? <p role="status" className="mb-2 text-sm font-semibold text-emerald-800">Sparad uppgiftsbegäran visas.</p> : null}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(request.status)}`}>{statusLabel(request.status)}</span>
-                    <Link href={`/admin/customers/${request.customer_id}`} className="text-xs font-semibold text-emerald-800 hover:underline">Öppna kund</Link>
+                    {canReadCustomer ? <Link href={`/admin/customers/${request.customer_id}`} className="text-xs font-semibold text-emerald-800 hover:underline">Öppna kund</Link> : null}
                   </div>
                   <div className="mt-3 text-sm font-semibold text-slate-950">{requestTypeLabel(request.request_type)}</div>
                   <div className="mt-1 text-xs leading-5 text-slate-600">{targetPartyLabel(request.target_party_type)}{request.target_party_name ? ` · ${request.target_party_name}` : ''}</div>

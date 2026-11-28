@@ -2,13 +2,29 @@ import fs from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
-const defaultPermissions = ['customers.write', 'communication.send', 'communication.read', 'metering.write']
+import { CUSTOMER_DETAIL_LAYOUT_READ, CUSTOMER_DETAIL_PAGE_READ } from '@/lib/admin/accessModel'
+import { requireAdminPageAccess } from '@/lib/admin/guards'
+
+const defaultPermissions = ['customers.read', 'customers.write', 'communication.send', 'communication.read', 'metering.write']
 const io = vi.hoisted(() => ({ platform: false, longLists: false, permissions: [] as string[], operationalCompany: 'company', requestStatus: 'waiting_for_z02', requestRows: null as Record<string, unknown>[] | null, replies: [] as Record<string, unknown>[], replyCap: Infinity, missingTailCount: false, fetch: vi.fn<typeof fetch>() }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: 'operator', companyId: 'company', permissions: io.permissions }), isPlatformAdminContext: () => io.platform }))
-vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'company' }) }))
-vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: io.operationalCompany, memberships: [{ companyId: 'company', status: 'active', companyStatus: 'active' }] }) }))
-vi.mock('@/lib/tenant/lifecycle', () => ({ isCompanyWritableInTenantWorkspace: () => true }))
-vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'operator' } } }) } }) }))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }))
+vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error(`REDIRECT ${path}`) } }))
+vi.mock('@/lib/tenant/scope', () => ({
+  listOperationalCompaniesForUser: async () => [{ companyId: 'company', status: 'active', companyStatus: 'active' }],
+  getOperationalCompanyScope: async () => ({ companyId: io.operationalCompany, memberships: [{ companyId: 'company', status: 'active', companyStatus: 'active' }] }),
+}))
+vi.mock('@/lib/supabase/server', () => ({
+  createSupabaseServerClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: { id: 'operator' } } }) },
+    rpc: async () => ({
+      data: {
+        authorized: true, user_id: 'operator', selected_company_id: 'company', roles: [],
+        permissions: io.permissions, is_platform_admin: io.platform,
+      },
+      error: null,
+    }),
+  }),
+}))
 vi.mock('@/lib/ediel/services/manualPermissionOptions', () => ({ readManualServicePermissionOptions: async () => [] }))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -114,6 +130,24 @@ it.each([
   expect(html.includes('Kontrollera fullmakt och förbered begäran')).toBe(canPrepare)
 })
 
+
+it.each([
+  { permissions: ['poa.read'], layout: false, page: false },
+  { permissions: ['metering.read', 'contracts.read'], layout: true, page: false },
+  { permissions: ['poa.read', 'masterdata.read'], layout: false, page: true },
+  { permissions: ['metering.read', 'contracts.read', 'masterdata.read'], layout: true, page: true },
+])('offers the customer target only when both real destination guards admit $permissions', async ({ permissions, layout, page }) => {
+  io.permissions = permissions
+  const html = renderToStaticMarkup(await Page())
+  expect(html).toContain('id="info-request-request-0"')
+  expect(html).toContain('Väntar på nätägarens svar')
+  for (const [requirement, allowed] of [[CUSTOMER_DETAIL_LAYOUT_READ, layout], [CUSTOMER_DETAIL_PAGE_READ, page]] as const) {
+    const guard = requireAdminPageAccess(requirement)
+    if (allowed) await expect(guard).resolves.toMatchObject({ companyId: 'company' })
+    else await expect(guard).rejects.toThrow('REDIRECT /admin')
+  }
+  expect(html.includes('href="/admin/customers/customer"')).toBe(layout && page)
+})
 
 it('associates legacy replies with the same installation while preserving exact links and site-less fallback', async () => {
   const request = (id: string, siteId: string, day: string) => ({
