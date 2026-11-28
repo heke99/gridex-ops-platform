@@ -31,22 +31,24 @@ function requestedMoveOutDate(completion: CustomerPortalCompletionRow): string |
 export default async function PortalCompletionPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string; message?: string; request_cursor?: string | string[]; attempt?: string; customer?: string | string[] }>;
+  searchParams?: Promise<{ status?: string; message?: string; request_cursor?: string | string[]; completion_cursor?: string | string[]; attempt?: string; customer?: string | string[] }>;
 }) {
   const params = searchParams ? await searchParams : {};
   const context = await getCustomerPortalContext();
   const selectedCustomer = params.customer === undefined ? context.customers[0] ?? null
     : context.customers.find(customer => customer.id === params.customer) ?? null;
-  const requestPageHref = (cursor?: string) => {
+  const pageHref = (paging: "request_cursor" | "completion_cursor", cursor?: string) => {
     const query = new URLSearchParams();
     if (params.customer !== undefined) query.set("customer", selectedCustomer?.id ?? "");
-    if (cursor) query.set("request_cursor", cursor);
+    const other = paging === "request_cursor" ? "completion_cursor" : "request_cursor";
+    if (typeof params[other] === "string") query.set(other, params[other]);
+    if (cursor) query.set(paging, cursor);
     const search = query.toString();
     return search ? `/portal/komplettera?${search}` : "/portal/komplettera";
   };
-  const [requestPage, completions, sites] = await Promise.all([
+  const [requestPage, history, sites] = await Promise.all([
     listPortalInfoRequests(context, { cursor: params.request_cursor }),
-    listPortalCompletions(context),
+    listPortalCompletions(context, params.completion_cursor).catch(() => null),
     selectedCustomer ? listPortalSites({ ...context, customerIds: [selectedCustomer.id] }) : [],
   ]);
   const attempt = typeof params.attempt === "string" && isUuid(params.attempt) ? params.attempt : randomUUID();
@@ -215,9 +217,9 @@ export default async function PortalCompletionPage({
               ) : null}
               {requestPage.continued || requestPage.nextCursor ? (
                 <nav aria-label="Sidor med öppna uppgiftsbegäranden" className="flex flex-wrap gap-4 text-sm">
-                  {requestPage.continued ? <Link href={requestPageHref()} className="underline">Visa första sidan</Link> : null}
+                  {requestPage.continued ? <Link href={pageHref("request_cursor")} className="underline">Visa första sidan</Link> : null}
                   {requestPage.nextCursor ? (
-                    <Link href={requestPageHref(requestPage.nextCursor)} className="underline">Fler öppna uppgiftsbegäranden</Link>
+                    <Link href={pageHref("request_cursor", requestPage.nextCursor)} className="underline">Fler öppna uppgiftsbegäranden</Link>
                   ) : null}
                 </nav>
               ) : null}
@@ -229,7 +231,7 @@ export default async function PortalCompletionPage({
               Tidigare kompletteringar
             </h2>
             <div className="mt-4 space-y-3">
-              {completions.slice(0, 8).map((completion) => {
+              {history?.completions.map((completion) => {
                 const moveOutDate = requestedMoveOutDate(completion);
                 return (
                   <div
@@ -251,10 +253,20 @@ export default async function PortalCompletionPage({
                   </div>
                 );
               })}
-              {completions.length === 0 ? (
+              {!history?.completions.length ? (
                 <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500">
-                  Inga kompletteringar inskickade ännu. Använd formuläret för att skicka in saknade uppgifter.
+                  {!history ? "Tidigare kompletteringar kunde inte visas just nu. Ladda om sidan för att försöka igen."
+                    : history.continued ? "Inga fler tidigare kompletteringar."
+                    : "Inga kompletteringar inskickade ännu. Använd formuläret för att skicka in saknade uppgifter."}
                 </div>
+              ) : null}
+              {history && (history.continued || history.nextCursor) ? (
+                <nav aria-label="Sidor med tidigare kompletteringar" className="flex flex-wrap gap-4 text-sm">
+                  {history.continued ? <Link href={pageHref("completion_cursor")} className="underline">Visa första sidan med tidigare kompletteringar</Link> : null}
+                  {history.nextCursor ? (
+                    <Link href={pageHref("completion_cursor", history.nextCursor)} className="underline">Fler tidigare kompletteringar</Link>
+                  ) : null}
+                </nav>
               ) : null}
             </div>
           </section>

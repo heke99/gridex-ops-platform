@@ -839,24 +839,51 @@ export async function listPortalInfoRequests(
 }
 
 export async function listPortalCompletions(
-  context: CustomerPortalContext
-): Promise<CustomerPortalCompletionRow[]> {
-  if (context.customerIds.length === 0 || !context.companyId) return []
+  context: CustomerPortalContext,
+  cursor?: string | string[],
+): Promise<{ completions: CustomerPortalCompletionRow[]; nextCursor: string | null; continued: boolean }> {
+  const { companyId, customerIds } = context
+  if (!customerIds.length || !companyId) return { completions: [], nextCursor: null, continued: false }
 
-  const { data, error } = await supabaseService
-    .from('customer_portal_completions')
-    .select('id,customer_id,completion_type,status,submitted_payload,created_at,updated_at')
-    .eq('company_id', context.companyId)
-    .in('customer_id', context.customerIds)
-    .order('created_at', { ascending: false })
-    .limit(100)
-
-  if (error) {
-    const maybe = error as { code?: string; message?: string }
-    if (maybe.code === '42P01' || maybe.code === 'PGRST205' || /schema cache|does not exist/i.test(maybe.message ?? '')) return []
-    throw error
+  const limit = 8
+  const scope = {
+    companyId,
+    customerId: createHash('sha256').update([...customerIds].sort().join(',')).digest('hex'),
+    resource: 'portal-completion-history',
   }
-  return (data ?? []) as CustomerPortalCompletionRow[]
+
+  let position
+  try {
+    position = decodePortalCursor({
+      ...scope,
+      cursor: typeof cursor === 'string' && cursor.length <= 1024 ? cursor : null,
+    })
+  } catch (error) {
+    if (!(error instanceof PortalCursorError)) throw error
+    position = null
+  }
+
+  let query = supabaseService
+    .from('customer_portal_completions')
+    .select('id,company_id,customer_id,completion_type,status,submitted_payload,created_at,updated_at')
+    .eq('company_id', companyId)
+    .in('customer_id', customerIds)
+    .order('created_at', { ascending: false })
+    .order('id')
+    .limit(limit + 1)
+
+  if (position) {
+    const { orderValue: time, id } = position
+    query = query.lte('created_at', time).or(`created_at.lt.${time},and(created_at.eq.${time},id.gt.${id})`)
+  }
+  const { data, error } = await query
+  if (error) throw error
+  if (data.some(row => row.company_id !== companyId || !customerIds.includes(row.customer_id) || !isUuid(row.id))) {
+    throw new InvalidReadModelResponseError()
+  }
+
+  const page = buildPortalDatabasePage(data, { ...scope, limit, orderColumn: 'created_at' })
+  return { completions: page.items as CustomerPortalCompletionRow[], nextCursor: page.page.next_cursor, continued: Boolean(position) }
 }
 
 // Creates the ops case for a portal completion and binds it via

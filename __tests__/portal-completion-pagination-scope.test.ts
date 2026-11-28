@@ -23,7 +23,11 @@ vi.mock('@/lib/customer-portal/db', () => ({
     continued: Boolean(options.cursor),
     nextCursor: options.cursor ? undefined : 'next-signed-cursor',
   }),
-  listPortalCompletions: async () => [],
+  listPortalCompletions: async (_context: unknown, cursor?: string | string[]) => ({
+    completions: [],
+    continued: Boolean(cursor),
+    nextCursor: cursor ? null : 'next-history-cursor',
+  }),
   listPortalSites: fixture.listSites,
 }))
 import PortalCompletionPage from '@/app/portal/komplettera/page'
@@ -81,4 +85,20 @@ it('keeps the existing default-account path without adding a selector', async ()
   const second = await render(next)
   expect(navigation(second, 'Visa första sidan').search).toBe('')
   expect(second).toContain('name="customer_id" value="' + fixture.customers[0].id + '"')
+})
+
+
+it('keeps each history cursor when paging or restarting the other list', async () => {
+  fixture.listSites.mockResolvedValue([])
+  const selected = fixture.customers[1].id
+  const first = await render(new URL(origin + '?customer=' + selected + '&completion_cursor=current-history'))
+  const nextRequest = navigation(first, 'Fler öppna uppgiftsbegäranden')
+  expect(nextRequest.searchParams.get('completion_cursor')).toBe('current-history')
+  const second = await render(nextRequest)
+  const resetHistory = navigation(second, 'Visa första sidan med tidigare kompletteringar')
+  expect(resetHistory.searchParams.get('request_cursor')).toBe(nextRequest.searchParams.get('request_cursor'))
+  expect(resetHistory.searchParams.get('completion_cursor')).toBeNull()
+  const newHistory = navigation(await render(resetHistory), 'Fler tidigare kompletteringar')
+  expect(newHistory.searchParams.get('request_cursor')).toBe(nextRequest.searchParams.get('request_cursor'))
+  expect(newHistory.searchParams.get('customer')).toBe(selected)
 })
