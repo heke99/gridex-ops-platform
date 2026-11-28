@@ -1,6 +1,7 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import {
   ApiInputError,
   executeIdempotentPortalWrite,
@@ -16,7 +17,6 @@ import {
   type IntegrationScopeRequirement,
 } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
-import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
@@ -29,16 +29,21 @@ const MAX_POA_BYTES = 5 * 1024 * 1024
 const MAX_INVOICE_PDF_BYTES = 15 * 1024 * 1024
 const MAX_MEASUREMENT_DAYS = 366
 const SITE_INVOICE_PAGE_SIZE = 100
-const SITE_INVOICE_CONTRACT_BATCH_SIZE = 50
-const SITE_CONTRACT_PAGE_SIZE = 250
-const SITE_CONTRACT_MAX_READS = 64
-const SITE_CONTRACT_MAX_IDS = 63 * SITE_INVOICE_CONTRACT_BATCH_SIZE
-const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const SIMPLE_MEASUREMENT_DIRECTIONS = ['consumption', 'production'] as const
 /** Optional continuation for site invoice lists; the V1 body shape stays `{ invoices }`. */
 export const PARTNER_NEXT_CURSOR_HEADER = 'X-Gridex-Next-Cursor'
 const NULL_ISSUED_AT_CURSOR = 'issued_at:null'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const siteInvoicePageSchema = z.array(z.object({
+  id: z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+  invoice_reference: z.string(),
+  invoice_number: z.string().nullable(),
+  amount_inc_vat: z.union([z.number(), z.string()]).nullable(),
+  currency: z.string().nullable(),
+  due_date: z.string().nullable(),
+  issued_at: z.string().min(1).nullable(),
+  status: z.enum(PARTNER_VISIBLE_INVOICE_STATUSES),
+})).max(SITE_INVOICE_PAGE_SIZE + 1)
 
 const SIMPLE_WEBHOOK_EVENTS = {
   CUSTOMER_CREATED: 'customer.created',
@@ -939,64 +944,6 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
   }
 }
 
-async function readSiteInvoiceContractIds(companyId: string, customerId: string, siteId: string) {
-  const contractIds: string[] = []
-  let after: string | undefined
-  for (let read = 0; read < SITE_CONTRACT_MAX_READS; read += 1) {
-    // query-loop-budget: bounded-site-contract-pages max=64
-    let query = supabaseService
-      .from('customer_contracts')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('customer_id', customerId)
-      .eq('customer_site_id', siteId)
-      .order('id', { ascending: true })
-      .limit(SITE_CONTRACT_PAGE_SIZE)
-    if (after !== undefined) query = query.gt('id', after)
-
-    const { data, error } = await query
-    if (error) throw error
-    if (!Array.isArray(data) || data.length > SITE_CONTRACT_PAGE_SIZE) {
-      throw new Error('Unable to verify the complete site contract selection.')
-    }
-    // A short result can also be an API row limit. Only an empty page is terminal.
-    if (data.length === 0) return contractIds
-    if (contractIds.length + data.length > SITE_CONTRACT_MAX_IDS) break
-
-    for (const contract of data) {
-      const id = contract?.id
-      if (typeof id !== 'string' || !POSTGRES_UUID.test(id) || (after !== undefined && id <= after)) {
-        throw new Error('Unable to verify the site contract page order.')
-      }
-      contractIds.push(id)
-      after = id
-    }
-  }
-  throw new Error('The site contract selection exceeds the read budget.')
-}
-
-function postgresMicrosecondTail(value: string) {
-  const fraction = value.match(/\.(\d+)(?=Z|[+-])/)?.[1] ?? ''
-  return Number(fraction.slice(3, 6).padEnd(3, '0'))
-}
-
-function newestSiteInvoiceFirst(
-  first: { id: string; issued_at: string | null },
-  second: { id: string; issued_at: string | null },
-): number {
-  if (first.issued_at !== second.issued_at) {
-    if (first.issued_at === null) return 1
-    if (second.issued_at === null) return -1
-    const milliseconds = Date.parse(second.issued_at) - Date.parse(first.issued_at)
-    if (!Number.isFinite(milliseconds)) throw new Error('Invalid invoice timestamp in site page.')
-    if (milliseconds !== 0) return milliseconds
-    // Date.parse truncates to milliseconds. The database sorts the complete instant.
-    const microseconds = postgresMicrosecondTail(second.issued_at) - postgresMicrosecondTail(first.issued_at)
-    if (microseconds !== 0) return microseconds
-  }
-  return first.id < second.id ? 1 : first.id > second.id ? -1 : 0
-}
-
 async function getInvoices(request: NextRequest, customerReference: string, siteReference: string) {
   const context = await auth(request, ['customer_invoices.read'])
   if (!context.ok) return context.response
@@ -1013,51 +960,25 @@ async function getInvoices(request: NextRequest, customerReference: string, site
       resource: `partner_site_invoices:${site.id}:${from ?? ''}:${to ?? ''}`,
     }
     const cursor = decodePortalCursor({ ...cursorScope, cursor: request.nextUrl.searchParams.get('cursor') })
-    const contractIds = await readSiteInvoiceContractIds(context.client.company_id, customer.id, site.id)
-    const contractBatches: string[][] = []
-    for (let offset = 0; offset < contractIds.length; offset += SITE_INVOICE_CONTRACT_BATCH_SIZE) {
-      contractBatches.push(contractIds.slice(offset, offset + SITE_INVOICE_CONTRACT_BATCH_SIZE))
-    }
-    let keysetFilter: string | null = null
-    if (cursor) {
-      keysetFilter = cursor.orderValue === NULL_ISSUED_AT_CURSOR
-        ? `and(issued_at.is.null,id.lt.${cursor.id})`
-        : `or(issued_at.lt.${cursor.orderValue},and(issued_at.eq.${cursor.orderValue},id.lt.${cursor.id}),issued_at.is.null)`
-    }
     const fromInstant = from ? stockholmDayStartUtc(from).toISOString() : null
     const untilInstant = to ? stockholmNextDayStartUtc(to).toISOString() : null
-    const fetchLimit = SITE_INVOICE_PAGE_SIZE + 1
-    const batchRows = await mapWithConcurrency(contractBatches, 4, async (contractIds) => {
-      // Keep each filter short. The site filter applies before the limit and the legacy ID is only a fallback.
-      const ids = contractIds.join(',')
-      const siteFilter = `or(customer_contract_id.in.(${ids}),and(customer_contract_id.is.null,contract_id.in.(${ids})))`
-      let query = supabaseService
-        .from('customer_invoices')
-        .select('id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
-        .eq('company_id', context.client.company_id)
-        .eq('customer_id', customer.id)
-        .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
-        .or(keysetFilter ? `and(${siteFilter},${keysetFilter})` : siteFilter.slice(3, -1))
-        .order('issued_at', { ascending: false, nullsFirst: false })
-        .order('id', { ascending: false })
-        .limit(fetchLimit)
-      if (fromInstant) query = query.gte('issued_at', fromInstant)
-      if (untilInstant) query = query.lt('issued_at', untilInstant)
-      const { data, error } = await query
-      if (error) throw error
-      if (!Array.isArray(data) || data.length > fetchLimit) throw new Error('Unable to verify the site invoice page.')
-      return data
+    const { data, error } = await supabaseService.rpc('gridex_read_partner_site_invoice_page_v1', {
+      p_company_id: context.client.company_id,
+      p_customer_id: customer.id,
+      p_site_id: site.id,
+      p_from_issued_at: fromInstant,
+      p_until_issued_at: untilInstant,
+      p_after_issued_at: cursor && cursor.orderValue !== NULL_ISSUED_AT_CURSOR ? cursor.orderValue : null,
+      p_after_id: cursor?.id ?? null,
     })
-    const candidates = batchRows.flat()
-    if (batchRows.length > 1) {
-      if (new Set(candidates.map((row) => row.id)).size !== candidates.length) {
-        throw new Error('Site invoice membership changed while reading the page.')
-      }
-      candidates.sort(newestSiteInvoiceFirst)
+    if (error) throw error
+    const candidates = siteInvoicePageSchema.safeParse(data)
+    if (!candidates.success || new Set(candidates.data.map((row) => row.id)).size !== candidates.data.length) {
+      throw new Error('Unable to verify the site invoice page.')
     }
-    const page = buildPortalDatabasePage(candidates.slice(0, fetchLimit).map((row) => ({
+    const page = buildPortalDatabasePage(candidates.data.map((row) => ({
       ...row,
-      cursor_order_value: row.issued_at ? String(row.issued_at) : NULL_ISSUED_AT_CURSOR,
+      cursor_order_value: row.issued_at ?? NULL_ISSUED_AT_CURSOR,
     })), { ...cursorScope, limit: SITE_INVOICE_PAGE_SIZE, orderColumn: 'cursor_order_value' })
     const invoices = page.items.map((row) => ({
       entity_id: row.invoice_reference,

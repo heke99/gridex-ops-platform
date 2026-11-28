@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { sortRows } from './helpers/postgrestOrFilter'
 import { postgrestOr } from './helpers/postgrestOrFilter'
+import { simulatePartnerSiteInvoicePage } from './helpers/partnerSiteInvoiceRpc'
 
 type Row = Record<string, unknown>
 const m = vi.hoisted(() => ({
@@ -19,7 +20,15 @@ vi.mock('@/lib/integrations/apiAuth', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    rpc: m.readRetention,
+    rpc(name: string, args: Row) {
+      if (name === 'gridex_read_partner_site_invoice_page_v1') {
+        return Promise.resolve({
+          data: simulatePartnerSiteInvoicePage(args, m.tables.customer_contracts, m.tables.customer_invoices),
+          error: null,
+        })
+      }
+      return m.readRetention(name, args)
+    },
     storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ error: null }), download: m.download }) },
     from(table: string) {
       const filters: Array<(row: Row) => boolean> = []
