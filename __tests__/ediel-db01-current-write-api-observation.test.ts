@@ -7,6 +7,8 @@ import { readPr1266SchemaCapture } from './helpers/db05PredecessorSchema'
 import { db01ContrlSchemaSha256, readDb01ContrlSchemaCapture } from './helpers/db01ContrlSchemaCapture'
 
 const currentSchema = 'e8d9514b24f6ce755af567d44ec0af07f4ca5cf6e39e42a45d2dbc72d9dba17c'
+const previousWriterSchema = '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204'
+const billnegSchema = '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -108,6 +110,7 @@ def fail(message):raise RuntimeError(message)
 namespace={'hashlib':hashlib,'json':json,'re':re,'sha':sha,'fail':fail}
 exec(compile(ast.Module(body=definitions,type_ignores=[]),'<closed-projection>','exec'),namespace)
 original_spec=namespace['current_write_api_install_spec']()
+schema=case.get('schema','0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204')
 actor=('public','FUNCTION','ediel_retention_lock_auth_actor_v1(uuid)')
 projection=('public','FUNCTION','ediel_project_accepted_source_state_v1(uuid, text, uuid, uuid, text)')
 coordinator=('public','FUNCTION','gridex_enqueue_normal_supplier_switch_v1(uuid, uuid, uuid, uuid, uuid, uuid, text)')
@@ -121,7 +124,7 @@ after_rows=copy.deepcopy(before_rows)
 after_rows[0]['body_sha256']=original_spec['projection_new_body'];after_rows[1]['body_sha256']=original_spec['actor_new_body']
 after_rows.append({'schema':'public','name':'gridex_enqueue_normal_supplier_switch_v1','body_sha256':original_spec['coordinator_body']})
 definitions_meta=[{'identity':list(key),'body_sha256':'f'*64} for key in [actor,projection,coordinator]]
-observation={'schema':'db01_current_write_api_observation_v1','status':'OBSERVED_ONLY','native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':original_spec['schema_sha256'],'entry_name_present':False,'planned_function_names':['public.ediel_project_accepted_source_state_v1','public.ediel_retention_lock_auth_actor_v1','public.gridex_enqueue_normal_supplier_switch_v1'],'canonical_function_definitions':definitions_meta,'observed_functions':before_rows,'missing_function_names':['public.gridex_enqueue_normal_supplier_switch_v1'],'relation_tokens':[],'unresolved_source_names':[]}
+observation={'schema':'db01_current_write_api_observation_v1','status':'OBSERVED_ONLY','native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':schema,'entry_name_present':False,'planned_function_names':['public.ediel_project_accepted_source_state_v1','public.ediel_retention_lock_auth_actor_v1','public.gridex_enqueue_normal_supplier_switch_v1'],'canonical_function_definitions':definitions_meta,'observed_functions':before_rows,'missing_function_names':['public.gridex_enqueue_normal_supplier_switch_v1'],'relation_tokens':[],'unresolved_source_names':[]}
 spec=copy.deepcopy(original_spec);spec['before_catalog_sha256']=sha(json.dumps(before_rows,sort_keys=True,separators=(',',':')));spec['function_count']=3;spec['canonical_definitions_sha256']=sha(json.dumps(definitions_meta,sort_keys=True,separators=(',',':')))
 if case.get('preimageDrift'):before_rows[0]['body_sha256']='0'*64
 if case.get('metadataDrift'):after_rows[0]['unexpected_flag']=True
@@ -154,12 +157,13 @@ def run(args,**kwargs):
  if case.get('unknownOutcome'):raise TimeoutError('synthetic opaque timeout')
  return types.SimpleNamespace(returncode=17 if case.get('ddlFailure') else 0)
 with tempfile.TemporaryDirectory(prefix='gridex-closed-write-api-unit-') as folder:
- root=pathlib.Path(folder);evidence=root/'evidence';evidence.mkdir();path=evidence/'receipt.json';blobs={'supabase/schema.sql':{'sha256':original_spec['schema_sha256']}}
+ root=pathlib.Path(folder);evidence=root/'evidence';evidence.mkdir();path=evidence/'receipt.json';blobs={'supabase/schema.sql':{'sha256':schema}}
  for donor in original_spec['donors']:
   target=root/donor['path'];target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes((actual_root/donor['path']).read_bytes());blobs[donor['path']]={key:donor[key] for key in ['mode','git_blob_oid','sha256']}
  if case.get('fileDrift'):(root/original_spec['donors'][0]['path']).write_text('unqualified source')
  if case.get('manifestDrift'):blobs[original_spec['donors'][0]['path']]['sha256']='0'*64
  if case.get('schemaDrift'):blobs['supabase/schema.sql']['sha256']='0'*64
+ if case.get('observedSchema'):observation['source_schema_sha256']=case['observedSchema']
  receipt={'checkout_sha':'synthetic-head','root_source':{'blobs':blobs},'current_write_api_observation':observation}
  namespace.update(root=root,receipt=receipt,receipt_path=path,private=root,url='postgresql://postgres:postgres@127.0.0.1:54322/postgres',subprocess=types.SimpleNamespace(run=run),schemas={'public'},expected=expected,observe=observe_catalog,role_graph=roles,auth_uid=auth,catalog_owners=owners,observe_current_write_api=post_observation)
  if case.get('builder'):
@@ -196,12 +200,12 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it('qualifies the actual after-state and leaves the original dump schema set restored', () => {
-    const result = installProbe()
+  it.each([previousWriterSchema, billnegSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+    const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
     expect(result.schemas).toEqual(['public'])
-    expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false })
+    expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
   })
   it.each([
     ['preimageDrift', 'db01_current_write_api_unqualified_preimage'],
@@ -209,6 +213,12 @@ describe('DB01 closed current write API source projection', () => {
   ])('refuses %s before any DDL', (key, code) => {
     const result = installProbe({ [key]: true })
     expect(result.error).toBe(code);expect(result.runs).toBe(0)
+  })
+  it.each([
+    { schema: '0'.repeat(64) },
+    { schema: billnegSchema, observedSchema: previousWriterSchema },
+  ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
+    expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
   it('does not retry an unknown DDL outcome or grant qualification', () => {
     const result = installProbe({ unknownOutcome: true })
@@ -378,6 +388,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       capture_artifact?: {schema_sha256?: string}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
+    expect(schemaSha256).toBe(billnegSchema)
     expect(schemaSha256).toBe(manifest.capture_artifact?.schema_sha256)
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -428,6 +439,10 @@ if case=='failed':record['status']='EXECUTED_UNQUALIFIED'
 if case=='wrong-exit':record['exit_code']=17
 if case=='wrong-head':record['source_sha']='different-head'
 if case=='wrong-schema':record['source_schema_sha256']='0'*64
+if case=='unreviewed-schema':
+ record['source_schema_sha256']='0'*64
+ receipt['root_source']['blobs']['supabase/schema.sql']['sha256']='0'*64
+if case=='mismatched-reviewed-schema':record['source_schema_sha256']=sys.argv[3]
 if case=='previous-schema':
  record['source_schema_sha256']=sys.argv[3]
  receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=sys.argv[3]
@@ -443,11 +458,11 @@ try:exec(compile(ast.Module(body=definitions+calls,type_ignores=[]),'<actual-fin
 except Exception as e:error=str(e)
 print(json.dumps({'error':error}))
 `
-it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema', 'previous-schema', 'wrong-donor', 'wrong-preimage', 'wrong-postimage', 'wrong-metadata', 'wrong-oid', 'fake-credit'])(
+it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema', 'unreviewed-schema', 'mismatched-reviewed-schema', 'previous-schema', 'wrong-donor', 'wrong-preimage', 'wrong-postimage', 'wrong-metadata', 'wrong-oid', 'fake-credit'])(
   'requires an exact executed CONTRL receipt in final workflow qualification: %s', change => {
     const candidateHash = createHash('sha256').update(readFileSync('supabase/schema.sql')).digest('hex')
-    const priorSchemas = change === 'previous-schema' ? [post949Schema, currentSchema] : [post949Schema]
-    const schemaHashes = change === 'valid' ? [db01ContrlSchemaSha256, candidateHash] : [db01ContrlSchemaSha256]
+    const priorSchemas = change === 'previous-schema' ? [post949Schema, currentSchema] : [previousWriterSchema]
+    const schemaHashes = change === 'valid' ? [db01ContrlSchemaSha256, previousWriterSchema, candidateHash] : [candidateHash]
     for (const schemaHash of schemaHashes) {
       for (const previous of priorSchemas) {
         const result = JSON.parse(execFileSync('python3', ['-c', contrlQualificationHarness, change, schemaHash, previous], {
@@ -458,7 +473,7 @@ it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema
     }
   })
 
-// This case reads and parses five full schema captures. Keep Vitest's deadline
+// This case reads and parses six full schema captures. Keep Vitest's deadline
 // outside the bounded Python subprocess so it can report the underlying error.
 it('preserves historical writer closures and pins the current qualified successor', { timeout: 15_000 }, () => {
   const python = String.raw`
@@ -476,10 +491,11 @@ exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-writer-source-closu
 spec=namespace['current_write_api_install_spec']();results=[]
 old=subprocess.check_output(['git','show','14007c0938af0e0d7de136fe76748b3589822ca6:supabase/schema.sql'],text=True)
 post949=subprocess.check_output(['git','show','9f20356c2deefeb1f264d5746798dd09ec85b663:supabase/schema.sql'],text=True)
+previous=subprocess.check_output(['git','show','280dcfc58df476b0a6525cbcfb40abd98760a6f3:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -487,7 +503,10 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, successor=results
+ old_result, post949_result, frozen_result, current_result, previous_result, successor=results
+ billneg_changed=[list(key) for key in sorted(set(previous_result['catalog'])|set(successor['catalog']))
+                 if previous_result['catalog'].get(key)!=successor['catalog'].get(key)]
+ billneg_added=[list(key) for key in sorted(set(successor['catalog'])-set(previous_result['catalog']))]
  changed=[list(key) for key in sorted(set(old_result['catalog'])|set(post949_result['catalog']))
           if old_result['catalog'].get(key)!=post949_result['catalog'].get(key)]
  changed_definitions=[key[0]+'.'+key[2].split('(')[0] for key in sorted(set(frozen_result['catalog'])&set(current_result['catalog']))
@@ -495,9 +514,12 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     and frozen_result['catalog'][key]!=current_result['catalog'][key]]
  added_acls=[list(key) for key in sorted(set(current_result['acl'])-set(frozen_result['acl']))]
  inherited_acls_unchanged=all(current_result['acl'].get(key)==value for key,value in frozen_result['acl'].items())
- print(json.dumps({'schemaPin':spec['schema_sha256'],'oldSchema':old_result['schema'],'post949Schema':post949_result['schema'],
-   'historicalSchema':frozen_result['schema'],'currentSchema':current_result['schema'],
+ print(json.dumps({'schemaPins':spec['reviewed_schema_hashes'],'oldSchema':old_result['schema'],'post949Schema':post949_result['schema'],
+   'historicalSchema':frozen_result['schema'],'currentSchema':current_result['schema'],'previousWriterSchema':previous_result['schema'],
    'successorSchema':successor['schema'],'successorAddedNames':sorted(successor['names']-current_result['names']),
+   'billnegChanged':billneg_changed,'billnegOnlyAddsObjects':billneg_changed==billneg_added,
+   'billnegWriterDefinitionsUnchanged':successor['definitions']==previous_result['definitions'],
+   'billnegWriterAclsUnchanged':successor['acl']==previous_result['acl'],
    'successorRemovedNames':sorted(current_result['names']-successor['names']),
    'changedObjects':changed,'writerCounts':[len(x['names']) for x in results],
    'writerDefinitionDigests':[sha(json.dumps(x['definitions'],sort_keys=True,separators=(',',':'))) for x in results],
@@ -514,23 +536,33 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 10_000,
   }))
   expect(result).toEqual({
-    schemaPin: '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+    schemaPins: [previousWriterSchema, billnegSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
     currentSchema: db01ContrlSchemaSha256,
-    successorSchema: '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+    previousWriterSchema,
+    successorSchema: billnegSchema,
+    billnegChanged: [
+      ['gridex_invoice_groups', 'ACL', 'FUNCTION read_correction_origin_v1(p_company_id uuid, p_invoice_id uuid, p_original_underlay_id uuid)'],
+      ['gridex_invoice_groups', 'FUNCTION', 'read_correction_origin_v1(uuid, uuid, uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_read_invoice_correction_origin_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_original_underlay_id uuid)'],
+      ['public', 'FUNCTION', 'gridex_read_invoice_correction_origin_v1(uuid, uuid, uuid, uuid)'],
+    ],
+    billnegOnlyAddsObjects: true,
+    billnegWriterDefinitionsUnchanged: true,
+    billnegWriterAclsUnchanged: true,
     successorAddedNames: ['gridex_received_sources.planned_move_out_supply_window_v1'],
     successorRemovedNames: [],
     changedObjects: [['gridex_ack_authority', 'FUNCTION', 'read_outbound_originals_v1(uuid, text)']],
-    writerCounts: [251, 251, 251, 252, 253],
+    writerCounts: [251, 251, 251, 252, 253, 253],
     writerDefinitionDigests: [
       ...Array(3).fill('23866bb938ea1230a1f623073c436ae3d6583b5518378d0ee8eabd403eeb383d'),
       '6880c7a0e51874f0138f333d8d6f0a46d6c354a68e045807a8ee4e47510d7929',
-      'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
+      ...Array(2).fill('b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f'),
     ],
     historicalDefinitionsIdentical: true,
-    writerAclCounts: [251, 251, 251, 252, 253],
+    writerAclCounts: [251, 251, 251, 252, 253, 253],
     historicalAclsIdentical: true,
     currentAddedNames: ['gridex_ediel_transport.accepted_source_projection_current_v1'],
     currentRemovedNames: [],

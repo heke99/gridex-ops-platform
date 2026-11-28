@@ -594,7 +594,9 @@ jobs:
           def current_write_api_install_spec():
               return {'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a',
                   'preimage_artifact_id':15261795613,'preimage_source':'17e6b984cebc1534df68ba5f8478e07ce35327e4',
-                  'schema_sha256':'0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204','function_count':253,
+                  # The captured BILLNEG successor adds two invoice readers outside this closure.
+                  'reviewed_schema_hashes':('0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+                    '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2'),'function_count':253,
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
@@ -661,11 +663,12 @@ jobs:
 
           def install_current_write_api_projection():
               spec=current_write_api_install_spec();before=receipt.get('current_write_api_observation',{})
+              schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
               entry='public.gridex_enqueue_normal_supplier_switch_v1'
               rows=before.get('observed_functions',[]);names=before.get('planned_function_names',[])
               if before.get('schema')!='db01_current_write_api_observation_v1' or before.get('status')!='OBSERVED_ONLY' or before.get('native_or_approval_credit') is not False \
-                or before.get('source_sha')!=receipt['checkout_sha'] or before.get('source_schema_sha256')!=spec['schema_sha256'] \
-                or receipt['root_source']['blobs']['supabase/schema.sql']['sha256']!=spec['schema_sha256'] \
+                or before.get('source_sha')!=receipt['checkout_sha'] or before.get('source_schema_sha256')!=schema \
+                or schema not in spec['reviewed_schema_hashes'] \
                 or before.get('entry_name_present') is not False or before.get('missing_function_names')!=[entry] or before.get('unresolved_source_names')!=[] \
                 or len(names)!=spec['function_count'] or len(set(names))!=len(names) or len(rows)!=spec['function_count']-1 \
                 or len(before.get('canonical_function_definitions',[]))!=spec['function_count'] \
@@ -675,7 +678,7 @@ jobs:
               sql_text,donors=build_current_write_api_sql(spec)
               (receipt_path.parent/'current-write-api-before.json').write_text(json.dumps(before,indent=2)+'\n')
               result={'status':'NOT_EXECUTED','native_or_approval_credit':False,'source_sha':receipt['checkout_sha'],
-                'source_schema_sha256':spec['schema_sha256'],'preimage_artifact_id':spec['preimage_artifact_id'],
+                'source_schema_sha256':schema,'preimage_artifact_id':spec['preimage_artifact_id'],
                 'before_catalog_sha256':spec['before_catalog_sha256'],'donors':donors,'sql_sha256':sha(sql_text)}
               receipt['current_write_api_projection']=result
               receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
@@ -739,7 +742,8 @@ jobs:
                 'mode':'100644','git_blob_oid':'5855a585e4fedfbd13122471e77baff118224a7d',
                 'sha256':'118237935cf39160870272f9a8fc384a435218613309994294793bfe416c2f75'},
                 'reviewed_schema_hashes':('3838f1fd17e8a72a7086868747071106147bc37615626ebf1107c1640b07383c',
-                  '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204'),
+                  '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+                  '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -1751,7 +1755,8 @@ jobs:
                 'sha256':'118237935cf39160870272f9a8fc384a435218613309994294793bfe416c2f75'}
               schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
               reviewed_schema_hashes=('3838f1fd17e8a72a7086868747071106147bc37615626ebf1107c1640b07383c',
-                '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204')
+                '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+                '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
