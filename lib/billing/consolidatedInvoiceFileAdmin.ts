@@ -46,7 +46,12 @@ export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Pr
     p_company_id: scope.companyId, p_file_id: id, p_actor_user_id: actor.userId,
   })
   if (error?.code === '42501') return { kind: 'denied' }
-  if (error?.code === '23514' && error.message === 'finance_copy_retention_tombstoned') return { kind: 'tombstoned' }
+  if (error?.code === '23514') {
+    if (error.message === 'finance_copy_retention_tombstoned') return { kind: 'tombstoned' }
+    if (error.message === 'invoice_group_file_receipt_invalid' || error.message === 'invoice_group_file_source_invalid') {
+      return { kind: 'invalid' }
+    }
+  }
   if (error) return { kind: 'unavailable' }
   if (data === null) return { kind: 'missing' }
   if (data?.fileId !== id || typeof data.bodyBase64 !== 'string' || typeof data.sha256 !== 'string') return { kind: 'invalid' }
