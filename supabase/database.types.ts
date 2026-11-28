@@ -102924,6 +102924,18 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_create_customer_sync_document_v1: {
+        Args: {
+          p_api_client_id: string
+          p_company_id: string
+          p_customer_id: string
+          p_customer_number: string
+          p_document: Json
+          p_document_id: string
+          p_external_customer_id: string
+        }
+        Returns: Json
+      }
       gridex_create_external_staff_invitation_v1: {
         Args: { p_command: Json }
         Returns: Json
