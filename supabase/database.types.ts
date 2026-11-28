@@ -105896,6 +105896,18 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_read_partner_site_invoice_page_v1: {
+        Args: {
+          p_after_id: string
+          p_after_issued_at: string
+          p_company_id: string
+          p_customer_id: string
+          p_from_issued_at: string
+          p_site_id: string
+          p_until_issued_at: string
+        }
+        Returns: Json
+      }
       gridex_read_periodic_dgi_e66_reason_v1: {
         Args: { p_company_id: string; p_message_id: string }
         Returns: Json

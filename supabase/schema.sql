@@ -104096,8 +104096,13 @@ BEGIN
     RAISE EXCEPTION 'invoice_group_selection_changed' USING ERRCODE='23514';
   END IF;
 
+  -- Reserve the exact group before acquiring the native correction locks.
   FOR source IN SELECT value FROM jsonb_array_elements(intent) LOOP
     PERFORM gridex_invoice_groups.lock_source(p_company_id,(source->>'underlayId')::uuid);
+  END LOOP;
+  PERFORM gridex_billing_source.assert_invoice_sources_uncorrected_v1(p_company_id,selected_ids);
+
+  FOR source IN SELECT value FROM jsonb_array_elements(intent) LOOP
     SELECT * INTO underlay FROM public.billing_underlays u WHERE u.company_id=p_company_id AND
       u.customer_id=p_customer_id AND u.id=(source->>'underlayId')::uuid FOR SHARE;
     IF NOT FOUND OR underlay.status<>'validated' OR underlay.readiness_status IS DISTINCT FROM 'ready' OR
@@ -110688,6 +110693,58 @@ DECLARE s public.ediel_messages%rowtype;basis jsonb;entry jsonb;owned jsonb;item
 END$$;
 
 --
+-- Name: gridex_read_partner_site_invoice_page_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_read_partner_site_invoice_page_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_from_issued_at timestamp with time zone, p_until_issued_at timestamp with time zone, p_after_issued_at timestamp with time zone, p_after_id uuid) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+    WITH scoped_contracts AS NOT MATERIALIZED (
+      SELECT c.id
+      FROM public.customer_contracts AS c
+      WHERE c.company_id = p_company_id
+        AND c.customer_id = p_customer_id
+        AND c.customer_site_id = p_site_id
+    ), eligible_invoices AS NOT MATERIALIZED (
+      SELECT i.id, i.invoice_reference, i.invoice_number, i.amount_inc_vat,
+             i.currency, i.due_date, i.issued_at, i.status,
+             i.customer_contract_id, i.contract_id
+      FROM public.customer_invoices AS i
+      WHERE i.company_id = p_company_id
+        AND i.customer_id = p_customer_id
+        AND i.status IN ('issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited')
+        AND (p_from_issued_at IS NULL OR i.issued_at >= p_from_issued_at)
+        AND (p_until_issued_at IS NULL OR i.issued_at < p_until_issued_at)
+        AND (
+          (p_after_id IS NULL AND p_after_issued_at IS NULL)
+          OR (p_after_issued_at IS NULL AND i.issued_at IS NULL AND i.id < p_after_id)
+          OR (p_after_issued_at IS NOT NULL AND p_after_id IS NOT NULL
+              AND (i.issued_at IS NULL OR (i.issued_at, i.id) < (p_after_issued_at, p_after_id)))
+        )
+    )
+    SELECT COALESCE(
+      jsonb_agg(to_jsonb(page) ORDER BY page.issued_at DESC NULLS LAST, page.id DESC),
+      '[]'::jsonb
+    )
+    FROM (
+      SELECT i.id, i.invoice_reference, i.invoice_number, i.amount_inc_vat,
+             i.currency, i.due_date, i.issued_at, i.status
+      FROM eligible_invoices AS i
+      JOIN scoped_contracts AS c ON c.id = i.customer_contract_id
+      UNION ALL
+      SELECT i.id, i.invoice_reference, i.invoice_number, i.amount_inc_vat,
+             i.currency, i.due_date, i.issued_at, i.status
+      FROM eligible_invoices AS i
+      JOIN scoped_contracts AS c ON c.id = i.contract_id
+      WHERE i.customer_contract_id IS NULL
+      ORDER BY issued_at DESC NULLS LAST, id DESC
+      LIMIT 101
+    ) AS page;
+  $$;
+
+--
 -- Name: gridex_read_periodic_dgi_e66_reason_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -114668,6 +114725,8 @@ DECLARE
   target record;
   members jsonb;
   case_id uuid;
+  v_source_message_id uuid;
+  v_source_type text;
   reason_value text := nullif(btrim(p_reason),'');
   replayed boolean := false;
 BEGIN
@@ -114721,7 +114780,7 @@ BEGIN
   ELSE
     -- The normal reconciliation producer supplies the accepted charge_final basis.
     -- The grouped invoice and the correction's independent metered source are both required.
-    PERFORM 1
+    SELECT m.source_message_id,m.source_type INTO v_source_message_id,v_source_type
     FROM public.billing_underlays u
     JOIN public.billing_underlay_items li ON li.company_id=u.company_id AND li.billing_underlay_id=u.id
     JOIN public.normalized_metering_values m ON m.company_id=u.company_id AND m.id=p_source_value_id
@@ -114746,6 +114805,7 @@ BEGIN
       AND li.customer_id=u.customer_id AND li.source_table='normalized_metering_values'
       AND m.customer_id=u.customer_id AND m.metering_point_id=u.metering_point_id
       AND coalesce(m.customer_site_id,m.site_id)=coalesce(u.customer_site_id,u.site_id)
+      AND m.direction IN ('consumption','net_consumption')
       AND m.revision_status='current' AND m.billing_gate_status='eligible' AND m.billing_status='billable'
       AND lower(coalesce(m.quality_status,'')) NOT IN ('estimated','preliminary','temp','temporary','calculated')
       AND corrected_period.bounds=gridex_invoice_file_archive.correction_period_v1(
@@ -114761,7 +114821,18 @@ BEGIN
       AND li.period_start=m.period_start AND li.period_end=m.period_end
       AND li.period_start>=lower(corrected_period.bounds) AND li.period_end<=upper(corrected_period.bounds)
     FOR SHARE OF u,li,m,original_underlay;
-    IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_correction_source_unqualified' USING ERRCODE='23514'; END IF;
+    IF NOT FOUND OR (v_source_type='ediel_utilts' AND v_source_message_id IS NULL) THEN
+      RAISE EXCEPTION 'invoice_group_correction_source_unqualified' USING ERRCODE='23514';
+    END IF;
+    IF v_source_message_id IS NOT NULL THEN
+      -- The normalized measurement is already locked. Keep its message's
+      -- company, environment and direction stable through registration.
+      PERFORM 1 FROM public.ediel_messages m
+        WHERE m.id=v_source_message_id AND m.company_id=p_company_id
+          AND m.environment=target.environment AND m.direction='inbound'
+        FOR SHARE OF m;
+      IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_correction_source_unqualified' USING ERRCODE='23514'; END IF;
+    END IF;
 
     INSERT INTO public.billing_adjustment_cases(company_id,environment,original_billing_underlay_id,corrected_billing_underlay_id,
       source_normalized_metering_value_id,original_invoice_id,reason,status,currency)
@@ -114792,6 +114863,8 @@ DECLARE
   artifact jsonb;
   document jsonb;
   case_id uuid;
+  v_source_message_id uuid;
+  v_source_type text;
   reason_value text := nullif(btrim(p_reason),'');
   replayed boolean := false;
 BEGIN
@@ -114897,7 +114970,8 @@ BEGIN
     case_id:=prior.id;
     replayed:=true;
   ELSE
-    PERFORM 1 FROM public.billing_underlays u
+    SELECT m.source_message_id,m.source_type INTO v_source_message_id,v_source_type
+    FROM public.billing_underlays u
     JOIN public.billing_underlay_items li ON li.company_id=u.company_id AND li.billing_underlay_id=u.id
     JOIN public.normalized_metering_values m ON m.company_id=u.company_id AND m.id=p_source_value_id
       AND m.id=li.source_normalized_metering_value_id
@@ -114933,7 +115007,18 @@ BEGIN
       AND li.period_start=m.period_start AND li.period_end=m.period_end
       AND li.period_start>=lower(corrected_period.bounds) AND li.period_end<=upper(corrected_period.bounds)
     LIMIT 1 FOR SHARE OF li,m;
-    IF NOT FOUND THEN RAISE EXCEPTION 'invoice_correction_source_unqualified' USING ERRCODE='23514'; END IF;
+    IF NOT FOUND OR (v_source_type='ediel_utilts' AND v_source_message_id IS NULL) THEN
+      RAISE EXCEPTION 'invoice_correction_source_unqualified' USING ERRCODE='23514';
+    END IF;
+    IF v_source_message_id IS NOT NULL THEN
+      -- The normalized measurement is already locked. Keep its message's
+      -- company, environment and direction stable through registration.
+      PERFORM 1 FROM public.ediel_messages m
+        WHERE m.id=v_source_message_id AND m.company_id=p_company_id
+          AND m.environment=original.environment AND m.direction='inbound'
+        FOR SHARE OF m;
+      IF NOT FOUND THEN RAISE EXCEPTION 'invoice_correction_source_unqualified' USING ERRCODE='23514'; END IF;
+    END IF;
 
     INSERT INTO public.billing_adjustment_cases(company_id,environment,original_billing_underlay_id,corrected_billing_underlay_id,
       source_normalized_metering_value_id,original_invoice_id,reason,status,currency)
@@ -243066,6 +243151,13 @@ GRANT ALL ON FUNCTION public.gridex_read_outbound_acks_for_source_v1(p_source_me
 
 REVOKE ALL ON FUNCTION public.gridex_read_outbound_acks_for_source_v2(p_source_message_id uuid, p_ack_family text, p_actor_user_id uuid, p_phase text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_read_outbound_acks_for_source_v2(p_source_message_id uuid, p_ack_family text, p_actor_user_id uuid, p_phase text) TO service_role;
+
+--
+-- Name: FUNCTION gridex_read_partner_site_invoice_page_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_from_issued_at timestamp with time zone, p_until_issued_at timestamp with time zone, p_after_issued_at timestamp with time zone, p_after_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_read_partner_site_invoice_page_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_from_issued_at timestamp with time zone, p_until_issued_at timestamp with time zone, p_after_issued_at timestamp with time zone, p_after_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_read_partner_site_invoice_page_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_from_issued_at timestamp with time zone, p_until_issued_at timestamp with time zone, p_after_issued_at timestamp with time zone, p_after_id uuid) TO service_role;
 
 --
 -- Name: FUNCTION gridex_read_periodic_dgi_e66_reason_v1(p_company_id uuid, p_message_id uuid); Type: ACL; Schema: public; Owner: -
