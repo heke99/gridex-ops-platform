@@ -40,14 +40,34 @@ function builder(table: string) {
     }
     return insert
   }
-  // Equality filters are honoured so the unsigned-revision lookup (eq source) sees no revision rows.
+  // The shared source port honours equality predicates and ID cursor pages.
   const eqs: Array<[string, unknown]> = []
-  const rows = () => (tables[table] ?? []).filter(row => eqs.every(([column, value]) => row[column] === value))
+  let afterId: string | undefined
+  let sortById = false
+  let limit: number | undefined
+  const rows = () => {
+    const selected = (tables[table] ?? []).filter(row =>
+      eqs.every(([column, value]) => row[column] === value) &&
+      (afterId === undefined || (typeof row.id === 'string' && row.id > afterId)),
+    )
+    if (sortById) selected.sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    return selected.slice(0, limit)
+  }
   const result = () => Promise.resolve({ data: rows(), error: null })
   const chain: Record<string, unknown> = {}
-  for (const method of ['select', 'in', 'not', 'lt', 'lte', 'gt', 'gte', 'or', 'order', 'limit', 'is', 'neq'])
+  for (const method of ['select', 'in', 'not', 'lt', 'lte', 'gte', 'or', 'is', 'neq']) {
     chain[method] = () => chain
+  }
   chain.eq = (column: string, value: unknown) => { eqs.push([column, value]); return chain }
+  chain.gt = (column: string, value: unknown) => {
+    if (column === 'id' && typeof value === 'string') afterId = value
+    return chain
+  }
+  chain.order = (column: string) => { if (column === 'id') sortById = true; return chain }
+  chain.limit = (requested: number) => {
+    limit = projectAutomationStores && table === 'billing_underlays' && sortById ? Math.min(1, requested) : requested
+    return chain
+  }
   chain.range = result
   chain.maybeSingle = () => Promise.resolve({ data: rows()[0] ?? null, error: null })
   chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => result().then(resolve, reject)

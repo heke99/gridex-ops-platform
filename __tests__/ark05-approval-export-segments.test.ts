@@ -28,16 +28,20 @@ vi.mock('@/lib/customers/getCustomers', () => ({ getCustomers: async ({ companyI
 
 function tableQuery(table: string) {
   let rows = scope.table[table] ?? []
-  const result = () => ({ data: rows, error: null })
+  let bounds: [number, number] | undefined
+  const selected = () => bounds ? rows.slice(...bounds) : rows
+  const result = () => ({ data: selected(), error: null })
   const query = {
     select: () => query,
     eq: (field: string, value: unknown) => { rows = rows.filter(row => row[field] === value); return query },
+    neq: (field: string, value: unknown) => { rows = rows.filter(row => row[field] !== value); return query },
+    gt: (field: string, value: string) => { rows = rows.filter(row => String(row[field]) > value); return query },
     in: (field: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[field])); return query },
-    order: () => query,
-    limit: (limit: number) => { rows = rows.slice(0, limit); return query },
-    range: (from: number, to: number) => { rows = rows.slice(from, to + 1); return query },
-    single: async () => ({ data: rows[0] ?? null, error: null }),
-    maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+    order: (field: string) => { rows = [...rows].sort((a, b) => String(a[field]).localeCompare(String(b[field]))); return query },
+    limit: (limit: number) => { bounds = [0, limit]; return query },
+    range: (from: number, to: number) => { bounds = [from, to + 1]; return query },
+    single: async () => ({ data: selected()[0] ?? null, error: null }),
+    maybeSingle: async () => ({ data: selected()[0] ?? null, error: null }),
     then: (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve),
   }
   return query
