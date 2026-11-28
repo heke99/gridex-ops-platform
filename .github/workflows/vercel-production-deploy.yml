@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: vercel-production-main
@@ -23,7 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_TEAM_ID: team_e3htkJPyBNSw3Ix1KQLlf180
       VERCEL_PROJECT_ID: prj_xA3EDI1xztkkyx21e3LY4UhgYrWt
       VERCEL_REPO_ID: '1190539955'
@@ -48,8 +48,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Require qualified repository evidence for current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gridex-verify-production-release-evidence.cjs
+
       - name: Detect Vercel deployment credential
         id: credential
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -70,6 +81,8 @@ jobs:
       - name: Create production deployment from current main commit
         if: steps.credential.outputs.available == 'true'
         id: create
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -115,6 +128,7 @@ jobs:
         shell: bash
         env:
           DEPLOYMENT_ID: ${{ steps.create.outputs.deployment_id }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 80); do
