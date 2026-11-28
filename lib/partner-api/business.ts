@@ -19,6 +19,7 @@ import {
 } from '@/lib/pricing/spot/currentMarketPrice'
 import { supabaseService } from '@/lib/supabase/service'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION } from './openApi'
 import { handleSimplePartnerApi } from './simple'
 
@@ -284,24 +285,7 @@ async function defaultOfferReference(
   const configured = text(metadata.partner_default_offer_reference ?? metadata.default_offer_reference)
   if (configured) return configured
 
-  const candidates = await supabaseService
-    .from('canonical_public_contract_diagnostics_v')
-    .select('offer_reference,customer_type')
-    .eq('company_id', client.company_id)
-    .eq('channel', 'api')
-    .eq('visible', true)
-    .limit(20)
-  if (candidates.error) throw candidates.error
-
-  const references = Array.from(new Set(
-    (candidates.data ?? [])
-      .filter((row) => {
-        const type = String(row.customer_type ?? '').toLowerCase()
-        return type === 'both' || type === customerType
-      })
-      .map((row) => text(row.offer_reference))
-      .filter((value): value is string => Boolean(value)),
-  ))
+  const references = await readDefaultPartnerOfferReferences(client.company_id, customerType)
   if (references.length === 1) return references[0]
   if (references.length === 0) {
     throw new BusinessPartnerApiError(

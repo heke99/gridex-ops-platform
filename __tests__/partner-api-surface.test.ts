@@ -10,6 +10,7 @@ describe('Partner API v1 simple public surface', () => {
   const openApi = read('lib/partner-api/openApi.ts')
   const businessOpenApi = read('lib/partner-api/businessOpenApi.ts')
   const business = read('lib/partner-api/business.ts')
+  const defaultOffer = read('lib/partner-api/defaultOffer.ts')
   const docs = read('app/developers/partner-api/page.tsx')
   const customerPortalDocs = read('app/developers/customer-portal-api/page.tsx')
   const scopes = read('lib/integrations/apiClientScopes.ts')
@@ -76,9 +77,10 @@ describe('Partner API v1 simple public surface', () => {
 
   it('keeps product/publication configuration out of the external request', () => {
     expect(simple).toContain('partner_default_offer_reference')
-    expect(simple).toContain(".from('canonical_public_contract_diagnostics_v')")
-    expect(simple).toContain(".eq('channel', 'api')")
-    expect(simple).toContain(".eq('visible', true)")
+    expect(simple).toContain('readDefaultPartnerOfferReferences')
+    expect(defaultOffer).toContain(".from('canonical_public_contract_diagnostics_v')")
+    expect(defaultOffer).toContain(".eq('channel', 'api')")
+    expect(defaultOffer).toContain(".eq('visible', true)")
     expect(simple).toContain('default_offer_not_configured')
     expect(simple).toContain("ensureKeys(body, ['customer', 'site', 'power_of_attorney'])")
     expect(openApi).not.toContain("offer_reference: { type: 'string'")
