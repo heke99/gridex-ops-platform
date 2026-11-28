@@ -536,13 +536,18 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
   const profileDataComplete = ['complete', 'complete_unreviewed', 'verified'].includes(profile?.completeness_status ?? '') && missingFields.length === 0
   const lastSyncedAt = profile?.last_synced_at ?? profile?.updated_at ?? null
   const reviewedAt = profile?.reviewed_at ?? profile?.verified_at ?? null
-  const profileVerified = profileDataComplete && !profile?.review_required && Boolean(reviewedAt)
-  const profileStatus = !profileDataComplete ? 'incomplete' : profileVerified ? 'verified' : 'complete_unreviewed'
-  const profileTitle = profileStatus === 'verified'
-    ? 'Juridikprofilen är granskad och verifierad'
-    : profileStatus === 'complete_unreviewed'
-      ? 'Juridikprofilen är komplett men väntar granskning'
-      : 'Juridikprofilen behöver kompletteras'
+  const profileNeedsReview = profileDataComplete && (profile?.review_required === true || !reviewedAt)
+  const profileVerified = profileDataComplete && !profileNeedsReview
+  const profileStatus = !profile ? 'saknas' : !profileDataComplete ? 'incomplete' : profileVerified ? 'verified' : 'complete_unreviewed'
+  const profileTitle = !profile
+    ? 'Juridikprofil saknas'
+    : !profileDataComplete
+      ? 'Juridikprofilen behöver kompletteras'
+      : profileNeedsReview
+        ? 'Juridikprofilen är komplett men väntar granskning'
+        : 'Juridikprofilen är granskad och verifierad'
+  const addressStatus = !profile ? 'Underlag saknas' : missingFields.includes('postal_address') ? 'Ofullständig' : 'Komplett'
+  const reviewStatus = !profile ? 'Underlag saknas' : !profileDataComplete ? 'Komplettera underlaget först' : profileNeedsReview ? 'Ja' : 'Nej'
 
   return (
     <section id="company-profile" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -639,11 +644,11 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
             <h3 className="mt-2 text-lg font-black text-slate-950">{profileTitle}</h3>
             <p className="mt-2 text-sm text-slate-700">Tvistlösning genereras från OPS-standard. Tenantens uttryckliga kontaktuppgifter och tillåtna overrides bevaras.</p>
           </div>
-          <span className={`rounded-full border px-3 py-1 text-xs font-black ${profileStatus === 'verified' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{profile ? profileStatus : 'saknas'}</span>
+          <span className={`rounded-full border px-3 py-1 text-xs font-black ${profileStatus === 'verified' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{profileStatus}</span>
         </div>
         <dl className="mt-4 grid gap-3 text-sm md:grid-cols-2 xl:grid-cols-4">
-          <div><dt className="font-bold text-slate-500">Postadress</dt><dd className="mt-1 font-semibold text-slate-900">{missingFields.includes('postal_address') ? 'Ofullständig' : 'Komplett'}</dd></div>
-          <div><dt className="font-bold text-slate-500">Granskning krävs</dt><dd className="mt-1 font-semibold text-slate-900">{profile?.review_required ? 'Ja' : 'Nej'}</dd></div>
+          <div><dt className="font-bold text-slate-500">Postadress</dt><dd className="mt-1 font-semibold text-slate-900">{addressStatus}</dd></div>
+          <div><dt className="font-bold text-slate-500">Granskning krävs</dt><dd className="mt-1 font-semibold text-slate-900">{reviewStatus}</dd></div>
           <div><dt className="font-bold text-slate-500">Senast synkroniserad</dt><dd className="mt-1 font-semibold text-slate-900">{formatDate(lastSyncedAt)}</dd></div>
           <div><dt className="font-bold text-slate-500">Senast granskad</dt><dd className="mt-1 font-semibold text-slate-900">{formatDate(reviewedAt)}</dd></div>
         </dl>
@@ -655,8 +660,8 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
             })}
           </div>
         ) : null}
-        {profile && profileStatus === 'complete_unreviewed' ? <p className="mt-4 text-sm font-semibold text-amber-800">Uppgifterna är kompletta men måste granskas innan publicering.</p> : null}
-        {profile && missingFields.length === 0 && profile.review_required ? (
+        {profileNeedsReview ? <p className="mt-4 text-sm font-semibold text-amber-800">Uppgifterna är kompletta men måste granskas innan publicering.</p> : null}
+        {profileNeedsReview ? (
           <form action={reviewCompanyLegalProfileAction} className="mt-4"><input type="hidden" name="company_id" value={company.id} /><button className="rounded-2xl border border-emerald-300 bg-white px-4 py-2 text-sm font-black text-emerald-800 hover:bg-emerald-50">Markera juridikprofilen som granskad</button></form>
         ) : null}
       </div>
