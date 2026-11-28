@@ -506,9 +506,12 @@ describe('Website operations: mounted routes against published contracts', () =>
       historical_final_prices: [expect.objectContaining({ period_month: '2026-09-01', amount: 82 })],
     })
   })
-  it.each([1000, 67])('full and legacy portfolio views keep each exact pair under a %s-row cap', async (cap) => {
+  it.each([
+    { cap: 1000, otherOffers: 22, maxReads: 5 },
+    { cap: 67, otherOffers: 3, maxReads: 6 },
+  ])('full and legacy portfolio views keep each exact pair under a $cap-row cap', async ({ cap, otherOffers, maxReads }) => {
     configureTestPortfolioOffer()
-    for (let index = 0; index < 22; index += 1) addPublishedPortfolioHistory(index)
+    for (let index = 0; index < otherOffers; index += 1) addPublishedPortfolioHistory(index)
     io.settlementCap = cap
     const own = {
       id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION,
@@ -519,14 +522,24 @@ describe('Website operations: mounted routes against published contracts', () =>
     const body = await bodyContract(await publicContractsGET(request(path + '?customer_type=private')), path)
     const offers = body.data as Row[]
     const expected = [expect.objectContaining({ period_month: '2025-09-01', price_area_code: 'SE3', amount: 82 })]
-    expect(offers).toHaveLength(23)
+    expect(offers).toHaveLength(otherOffers + 1)
     const named = offers.find(offer => offer.offer_reference === OFFER_REFERENCE)
     expect(asRecord(named?.pricing).portfolio_monthly_prices).toEqual(expected)
     for (const offer of offers.filter(offer => offer !== named)) {
       expect(asRecord(offer.pricing).portfolio_monthly_prices).toHaveLength(48)
     }
-    const queries = io.queries.filter(query => query.table === 'portfolio_monthly_settlements')
-    expect(queries.length).toBeLessThan(cap === 1000 ? 6 : 24)
+    const expectBoundedSettlementReads = () => {
+      const queries = io.queries.filter(query => query.table === 'portfolio_monthly_settlements')
+      expect(queries.length).toBeLessThanOrEqual(maxReads)
+      if (cap === 67) {
+        expect(queries.length).toBeGreaterThanOrEqual(3)
+        expect(queries.some(query => query.filters.some(([op, , value]) =>
+          op === 'or' && String(value).includes('delivery_month.lt.'),
+        ))).toBe(true)
+      }
+    }
+    expectBoundedSettlementReads()
+    io.queries = []
 
     io.rows.canonical_visible_public_contracts_v[0].canonical_offer_reference = ' ' + OFFER_REFERENCE + ' '
     for (const readiness of io.rows.canonical_public_contract_delivery_readiness_v) {
@@ -535,6 +548,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     const portfolioPath = '/api/v1/website/portfolio-prices'
     const portfolio = await bodyContract(await portfolioGET(request(portfolioPath + '?offer_reference=' + OFFER_REFERENCE)), portfolioPath)
     expect(asRecord(portfolio.data).historical_final_prices).toEqual(expected)
+    expectBoundedSettlementReads()
   })
   it('refuses to return partial history if the settlement read budget is exhausted', async () => {
     configureTestPortfolioOffer()
