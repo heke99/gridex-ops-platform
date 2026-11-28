@@ -192,25 +192,27 @@ function portalReplySummary(reply: InfoRequestPortalReply): string {
   const payload = reply.submitted_payload ?? {}
   const message = ['message', 'comment', 'notes', 'description'].map((key) => payload[key]).find((value) => typeof value === 'string' && value.trim())
   if (typeof message === 'string') return message.length > 240 ? `${message.slice(0, 240)}…` : message
-  const fields: Array<[string, string]> = [
-    ['facility_id', 'Anläggningsnummer'], ['meter_point_id', 'Mätpunkt'],
-    ['grid_owner_name', 'Nätägare'], ['annual_consumption_kwh', 'Årsförbrukning (kWh)'],
-    ['street', 'Gatuadress'], ['postal_code', 'Postnummer'], ['city', 'Ort'],
-    ['email', 'E-post'], ['phone', 'Telefon'],
+  const targetedReply = reply.completion_type === 'info_request_reply'
+  const fields: Array<[label: string, ...keys: string[]]> = [
+    ['Anläggningsnummer', 'facility_id', 'facilityId'],
+    ['Mätpunkt', ...(targetedReply ? ['metering_point_id', 'meter_point_id'] : ['meter_point_id', 'meterPointId'])],
+    ['Nätägare', 'grid_owner_name'], ['Årsförbrukning (kWh)', 'annual_consumption_kwh'],
+    ['Gatuadress', 'street'], ['Postnummer', 'postal_code'], ['Ort', 'city'],
+    ['E-post', 'email'], ['Telefon', 'phone'],
   ]
-  if (reply.completion_type === 'info_request_reply') {
+  if (targetedReply) {
     fields.push(
-      ['metering_point_id', 'Mätpunkt'],
-      ['site.address', 'Anläggningens adress'],
-      ['customer.email', 'E-post'],
-      ['customer.name', 'Namn'],
-      ['requested_start_date', 'Önskat startdatum'],
+      ['Anläggningens adress', 'site.address'],
+      ['E-post', 'customer.email'],
+      ['Namn', 'customer.name'],
+      ['Önskat startdatum', 'requested_start_date'],
     )
   }
-  const values = fields.flatMap(([key, label]) => {
-    const value = payload[key]
-    return typeof value === 'string' && value.trim() || typeof value === 'number'
-      ? [`${label}: ${String(value)}`] : []
+  const values = fields.flatMap(([label, ...keys]) => {
+    const value = keys.map(key => payload[key]).find(value =>
+      typeof value === 'number' || (typeof value === 'string' && value.trim()),
+    )
+    return value === undefined ? [] : [`${label}: ${String(value)}`]
   })
   return values.length ? values.join(' · ') : Object.keys(payload).length ? 'En komplettering har tagits emot. Uppgifterna behöver granskas.' : 'Inga uppgifter i svaret.'
 }

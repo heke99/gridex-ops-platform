@@ -131,3 +131,37 @@ it('associates legacy replies with the same installation while preserving exact 
   expect(markup).not.toContain('Syntetiskt svar med motstridig anläggningskoppling')
   expect(io.fetch).toHaveBeenCalledTimes(2)
 })
+
+it('shows each promised field from ordinary general and targeted portal replies', async () => {
+  io.requestRows = [{
+    id: 'field-request', site_id: 'site-a', customer_id: 'customer', created_at: '2026-10-07T00:00:00Z',
+    request_type: 'website_customer_onboarding', status: 'draft', target_party_type: 'customer',
+  }]
+  const row = {
+    site_id: 'site-a', customer_id: 'customer', created_at: '2026-10-10T00:00:00Z', status: 'submitted',
+  }
+  io.replies = [
+    // General completion writes camel-case keys and carries no explicit request link.
+    { ...row, id: 'general', completion_type: 'missing_information', linked_info_request_id: null,
+      submitted_payload: { message: '', facilityId: '735999000000000001', meterPointId: '735999000000000002', portal_submission_kind: 'general' } },
+    // Targeted completion writes exact request-linked field names.
+    { ...row, id: 'targeted', completion_type: 'info_request_reply', linked_info_request_id: 'field-request',
+      submitted_payload: { facility_id: '735999000000000003', metering_point_id: '735999000000000004', 'site.address': 'Syntetisk adress 4', 'customer.email': 'test@example.invalid', requested_start_date: '2026-10-20' } },
+    { ...row, id: 'historical', completion_type: 'missing_information', linked_info_request_id: null,
+      submitted_payload: { facility_id: '735999000000000005', meter_point_id: '735999000000000006', grid_owner_name: 'Syntetiskt nät', annual_consumption_kwh: 0 } },
+  ]
+
+  const markup = renderToStaticMarkup(await Page())
+  for (const value of ['735999000000000001', '735999000000000003', '735999000000000005']) {
+    expect(markup.match(new RegExp(`Anläggningsnummer: ${value}`, 'g'))).toHaveLength(1)
+  }
+  for (const value of ['735999000000000002', '735999000000000004', '735999000000000006']) {
+    expect(markup.match(new RegExp(`Mätpunkt: ${value}`, 'g'))).toHaveLength(1)
+  }
+  expect(markup).toContain('Anläggningens adress: Syntetisk adress 4')
+  expect(markup).toContain('E-post: test@example.invalid')
+  expect(markup).toContain('Önskat startdatum: 2026-10-20')
+  expect(markup).toContain('Nätägare: Syntetiskt nät')
+  expect(markup).toContain('Årsförbrukning (kWh): 0')
+  expect(markup).not.toContain('portal_submission_kind')
+})
