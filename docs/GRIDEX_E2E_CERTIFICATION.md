@@ -35,10 +35,10 @@ The `manual-all-evidence` job checks the three job outcomes and the current-atte
 | `full` | `gridex-e2e-full-<run-id>` |
 | `runtime-staging` | `gridex-e2e-runtime-<run-id>` |
 | `real-customer-staging` | `gridex-e2e-real-customer-<run-id>` |
-| `nightly-release-certificate` | `gridex-nightly-release-certificate-<run-id>` |
+| `nightly-release-certificate` | `gridex-nightly-release-certificate-<run-id>-<run-attempt>` |
 | `manual-all-evidence` | `gridex-manual-all-run-evidence-<run-id>-<run-attempt>` |
 
-For manual `all`, the three producer artifact names shown above append `-<run-attempt>`. Rerunning only the certificate or only a subset of producers leaves the new certificate incomplete when any producer has evidence from a previous attempt. To obtain three current receipts, rerun all jobs or start a new manual `all` run.
+For scheduled runs and manual `all`, the three producer artifact names shown above append `-<run-attempt>`. Both consumers request those exact names for the current attempt. GitHub’s **Re-run failed jobs** can leave a previously successful producer in an earlier attempt. Its receipt remains unqualified in the new attempt, even if the producer still shows a successful job conclusion. Use **Re-run all jobs** to obtain three current receipts.
 
 Collect the job conclusions and artifacts required for the release on the same candidate commit. For each runner artifact, match the checked-out commit and tree in `gridex-executed-evidence.json` and verify its report. Check the applicable release certificate alongside the runner evidence. Record each skipped job or missing artifact as an open evidence item.
 

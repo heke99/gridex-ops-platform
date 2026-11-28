@@ -285,7 +285,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'all' && format('gridex-e2e-full-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-full-{0}', github.run_id) }}
+          name: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all')) && format('gridex-e2e-full-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-full-{0}', github.run_id) }}
           path: e2e-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -327,7 +327,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'all' && format('gridex-e2e-runtime-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-runtime-{0}', github.run_id) }}
+          name: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all')) && format('gridex-e2e-runtime-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-runtime-{0}', github.run_id) }}
           path: e2e-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -379,7 +379,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'all' && format('gridex-e2e-real-customer-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-real-customer-{0}', github.run_id) }}
+          name: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all')) && format('gridex-e2e-real-customer-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-real-customer-{0}', github.run_id) }}
           path: e2e-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -404,19 +404,19 @@ jobs:
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: gridex-e2e-full-${{ github.run_id }}
+          name: gridex-e2e-full-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/full
       - name: Download executed runtime evidence
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: gridex-e2e-runtime-${{ github.run_id }}
+          name: gridex-e2e-runtime-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/runtime
       - name: Download executed real evidence
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: gridex-e2e-real-customer-${{ github.run_id }}
+          name: gridex-e2e-real-customer-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/real
       - name: Require all nightly release gates to execute and pass
         shell: bash
@@ -430,7 +430,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gridex-nightly-release-certificate-${{ github.run_id }}
+          name: gridex-nightly-release-certificate-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/nightly-release-certificate.json
           if-no-files-found: error
           retention-days: 30
