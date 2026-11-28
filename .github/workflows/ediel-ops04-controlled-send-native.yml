@@ -42,7 +42,8 @@ concurrency:
 jobs:
   ops04-controlled-send-native:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Allow the runner to wait through its six-minute Stockholm midnight window.
+    timeout-minutes: 37
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
@@ -103,9 +104,11 @@ jobs:
           if missing: raise RuntimeError('required_native_input_missing:' + ','.join(missing))
           pathlib.Path(os.environ['OPS04_INPUT_RECEIPT']).write_text(json.dumps({p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in paths},sort_keys=True)+'\n')
           PY
+          node --test scripts/lib/ops04-native-start-window.test.cjs
           source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/ops04-replay.log" 2>&1
           export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/ops04-native-status.json"
           supabase status -o json > "$GRIDEX_NATIVE_STATUS"
+          node scripts/lib/ops04-native-start-window.cjs
           native_exit=0
           GRIDEX_NATIVE_STATUS="$GRIDEX_NATIVE_STATUS" npx vitest run \
             --config scripts/ediel-ops04-controlled-send-native.config.ts \
