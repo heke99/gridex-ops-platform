@@ -1,3 +1,4 @@
+import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { isFileProvider, type DispatchProvider } from '@/lib/billing/providers/registry'
@@ -51,10 +52,8 @@ function monthParts(value: string) {
 
 async function loadUnderlays(companyId: string, billingMonth: string, includeSeriesBasis: boolean) {
   const { year, month } = monthParts(billingMonth)
-  const rows: Row[] = []
   const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type'
-  let afterId: string | null = null
-  for (;;) {
+  return readInvoiceReviewPages(afterId => {
     const source = supabaseService.from('billing_underlays')
     const select = includeSeriesBasis
       ? source.select(`${columns},price_timeline_basis_sha256:payload->contract_price_timeline->>basisSha256`)
@@ -65,34 +64,26 @@ async function loadUnderlays(companyId: string, billingMonth: string, includeSer
       .eq('underlay_month', month)
       .order('id', { ascending: true })
       .limit(1_000)
-    if (afterId !== null) query.gt('id', afterId)
-    const result = await query
-    if (result.error) throw result.error
-    const page = (result.data ?? []) as Row[]
-    if (!page.length) return rows
-    for (const row of page) {
-      if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
-        throw new Error('invoice_review_prepare_underlay_cursor_not_advanced')
-      }
-      afterId = row.id
-      rows.push(row)
-    }
-  }
+    return afterId === null ? query : query.gt('id', afterId)
+  }, 'invoice_review_prepare_underlay_cursor_not_advanced')
 }
 
 async function loadExistingUnderlayIds(companyId: string, underlayIds: string[]) {
   const ids = new Set<string>()
   for (let offset = 0; offset < underlayIds.length; offset += 200) {
     const chunk = underlayIds.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService
-      .from('invoice_export_items')
-      .select('billing_underlay_id')
-      .eq('company_id', companyId)
-      .neq('status', 'cancelled')
-      .in('billing_underlay_id', chunk)
-    if (result.error) throw result.error
-    for (const row of (result.data ?? []) as Row[]) {
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService
+        .from('invoice_export_items')
+        .select('id,billing_underlay_id')
+        .eq('company_id', companyId)
+        .neq('status', 'cancelled')
+        .in('billing_underlay_id', chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_review_prepare_reservation_cursor_not_advanced')
+    for (const row of rows) {
       const id = text(row.billing_underlay_id)
       if (id) ids.add(id)
     }
@@ -104,14 +95,17 @@ async function loadContracts(companyId: string, contractIds: string[]) {
   const map = new Map<string, Row>()
   for (let offset = 0; offset < contractIds.length; offset += 200) {
     const chunk = contractIds.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService
-      .from('customer_contracts')
-      .select('id,company_id,customer_id,contract_number,contract_name,contract_type,status,price_area_used,contract_price_snapshot_id,price_plan_id,price_plan_version_id,contract_product_version_id,snapshot_hash,customer_site_id,site_id,metering_point_id,billing_address_same_as_site,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_country,billing_level,consolidated_invoice,vat_rate,updated_at')
-      .eq('company_id', companyId)
-      .in('id', chunk)
-    if (result.error) throw result.error
-    for (const row of (result.data ?? []) as Row[]) {
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService
+        .from('customer_contracts')
+        .select('id,company_id,customer_id,contract_number,contract_name,contract_type,status,price_area_used,contract_price_snapshot_id,price_plan_id,price_plan_version_id,contract_product_version_id,snapshot_hash,customer_site_id,site_id,metering_point_id,billing_address_same_as_site,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_country,billing_level,consolidated_invoice,vat_rate,updated_at')
+        .eq('company_id', companyId)
+        .in('id', chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_review_prepare_contract_cursor_not_advanced')
+    for (const row of rows) {
       const id = text(row.id)
       if (id) map.set(id, row)
     }

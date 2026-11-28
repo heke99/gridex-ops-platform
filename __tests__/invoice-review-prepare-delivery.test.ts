@@ -30,6 +30,7 @@ type DraftRpcArgs = {
 const state = vi.hoisted(() => ({
     tables: {} as FixtureTables,
     underlayCap: Number.POSITIVE_INFINITY,
+    reservationCap: Number.POSITIVE_INFINITY,
     repeatUnderlayPage: false,
     draftError: null as { code: string; message: string } | null,
     calls: [] as Array<{
@@ -271,6 +272,7 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         if (this.bounds)
             rows = rows.slice(this.bounds[0], this.bounds[1] + 1);
         if (this.table === 'billing_underlays') rows = rows.slice(0, state.underlayCap);
+        if (this.table === 'invoice_export_items') rows = rows.slice(0, state.reservationCap);
         if (this.oneRow && rows.length > 1)
             throw new Error('Multiple rows for single-row fixture query');
         if (this.updateValues) {
@@ -377,6 +379,7 @@ beforeEach(() => {
     vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', 'shared');
     state.calls = [];
     state.underlayCap = Number.POSITIVE_INFINITY;
+    state.reservationCap = Number.POSITIVE_INFINITY;
     state.repeatUnderlayPage = false;
     state.draftError = null;
     state.queries = [];
@@ -543,6 +546,17 @@ describe('ordinary invoice preparation under a smaller underlay response limit',
             .rejects.toThrow('invoice_review_prepare_underlay_cursor_not_advanced');
         expect(state.calls).toEqual([]);
     });
+});
+it('does not attempt to prepare an existing reservation after a short item response', async () => {
+    state.reservationCap = 1;
+    const original = state.tables.billing_underlays[0];
+    state.tables.billing_underlays.push({ ...original, id: 'underlay-B' });
+    state.tables.invoice_export_items = ['underlay-A', 'underlay-B'].map((id, index) => ({
+        id: `reservation-${index}`, billing_underlay_id: id, company_id: 'company-A', status: 'pending',
+    }));
+    const result = await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' });
+    expect(result).toMatchObject({ alreadyPrepared: 2, created: 0, failed: 0 });
+    expect(state.calls).toEqual([]);
 });
 describe('DELIVERY01.04 public prepare with projection-correct reads and real shared resolver', () => {
     it('loads same-as-site intent into draft contract snapshot independently of site availability', async () => {
@@ -769,9 +783,10 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
     });
     it('preserves existing reserved item without rewriting its frozen snapshot', async () => {
         state.tables.invoice_export_items = [{
+            id: 'reservation-existing',
             company_id: 'company-A',
             billing_underlay_id: 'underlay-A',
-            status: 'ready',
+            status: 'pending',
             invoice_address_snapshot: {
                     street: 'Frozen original'
                 }

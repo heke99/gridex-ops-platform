@@ -1,3 +1,4 @@
+import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { readBillingRows } from '@/lib/pricing/adminData'
 import { isDispatchImplemented, loadTenantInvoiceProviderSelection, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { supabaseService } from '@/lib/supabase/service'
@@ -175,9 +176,7 @@ function deriveStatus(input: {
 
 async function loadUnderlays(companyId: string, billingMonth: string): Promise<Row[]> {
   const { year, month } = monthParts(billingMonth)
-  const rows: Row[] = []
-  let afterId: string | null = null
-  for (;;) {
+  return readInvoiceReviewPages(afterId => {
     const query = supabaseService
       .from('billing_underlays')
       .select('id,customer_id,contract_id,customer_contract_id,status,readiness_status,total_kwh,billing_period_start,billing_period_end,missing_values_count,price_area,billing_block_reason')
@@ -186,19 +185,8 @@ async function loadUnderlays(companyId: string, billingMonth: string): Promise<R
       .eq('underlay_month', month)
       .order('id', { ascending: true })
       .limit(1_000)
-    if (afterId !== null) query.gt('id', afterId)
-    const result = await query
-    if (result.error) throw result.error
-    const page = (result.data ?? []) as Row[]
-    if (!page.length) return rows
-    for (const row of page) {
-      if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
-        throw new Error('invoice_review_underlay_cursor_not_advanced')
-      }
-      afterId = row.id
-      rows.push(row)
-    }
-  }
+    return afterId === null ? query : query.gt('id', afterId)
+  }, 'invoice_review_underlay_cursor_not_advanced')
 }
 
 async function loadByIds(input: {
@@ -207,49 +195,23 @@ async function loadByIds(input: {
   companyId: string
   column: string
   ids: string[]
+  excludeCancelled?: boolean
 }): Promise<Row[]> {
   const rows: Row[] = []
   for (let offset = 0; offset < input.ids.length; offset += 200) {
     const chunk = input.ids.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService
-      .from(input.table)
-      .select(input.select)
-      .eq('company_id', input.companyId)
-      .in(input.column, chunk)
-    if (result.error) throw result.error
-    rows.push(...((result.data ?? []) as unknown as Row[]))
-  }
-  return rows
-}
-
-async function loadActiveInvoiceItems(companyId: string, underlayIds: string[]): Promise<Row[]> {
-  const rows: Row[] = []
-  for (let offset = 0; offset < underlayIds.length; offset += 200) {
-    const chunk = underlayIds.slice(offset, offset + 200)
-    let afterId: string | null = null
-    for (;;) {
+    const loaded = await readInvoiceReviewPages(afterId => {
       const query = supabaseService
-        .from('invoice_export_items')
-        .select('id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,export_run_id,export_file_id,provider_status,provider,environment,created_at')
-        .eq('company_id', companyId)
-        .in('billing_underlay_id', chunk)
-        .neq('status', 'cancelled')
+        .from(input.table)
+        .select(input.select)
+        .eq('company_id', input.companyId)
+        .in(input.column, chunk)
         .order('id', { ascending: true })
         .limit(200)
-      if (afterId !== null) query.gt('id', afterId)
-      const { data, error } = await query
-      if (error) throw error
-      const page = (data ?? []) as Row[]
-      if (!page.length) break
-      for (const row of page) {
-        if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
-          throw new Error('invoice_review_item_cursor_not_advanced')
-        }
-        afterId = row.id
-        rows.push(row)
-      }
-    }
+      if (input.excludeCancelled) query.neq('status', 'cancelled')
+      return afterId === null ? query : query.gt('id', afterId)
+    }, input.excludeCancelled ? 'invoice_review_item_cursor_not_advanced' : 'invoice_review_related_cursor_not_advanced')
+    rows.push(...loaded)
   }
   return rows
 }
@@ -266,7 +228,14 @@ export async function listInvoiceReviewRows(input: {
 }): Promise<InvoiceReviewRow[]> {
   const underlays = await loadUnderlays(input.companyId, input.billingMonth)
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
-  const items = await loadActiveInvoiceItems(input.companyId, underlayIds)
+  const items = await loadByIds({
+    table: 'invoice_export_items',
+    select: 'id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,export_run_id,export_file_id,provider_status,provider,environment,created_at',
+    companyId: input.companyId,
+    column: 'billing_underlay_id',
+    ids: underlayIds,
+    excludeCancelled: true,
+  })
   const itemByUnderlay = activeInvoiceItemByUnderlay(items)
   const activeItems = Array.from(itemByUnderlay.values())
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))

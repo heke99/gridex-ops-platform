@@ -99,7 +99,9 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const total = rows.length
   const offset = Number(searchParams.get('offset') ?? 0)
   const requested = Number(searchParams.get('limit') ?? total)
-  const cap = target === 'billing_underlays' && searchParams.has('underlay_month') ? 1 : requested
+  const capped = (target === 'billing_underlays' && searchParams.has('underlay_month')) ||
+    (target === 'customer_contracts' && searchParams.getAll('id').some(value => value.startsWith('in.(')))
+  const cap = capped ? 1 : requested
   rows = rows.slice(offset, offset + Math.min(cap, requested))
   const headers = new Headers(init?.headers)
   if (headers.get('accept') === 'application/vnd.pgrst.object+json') {
