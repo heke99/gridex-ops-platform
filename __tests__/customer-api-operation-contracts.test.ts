@@ -1,11 +1,17 @@
 import { NextRequest } from 'next/server'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { publicReference } from '@/lib/integrations/publicReferences'
 
 type Row = Record<string, unknown>
-const m = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, mutations: [] as string[], reads: [] as string[], rpc: vi.fn(), retiredInvoiceDocuments: new Set<string>(), missingContractColumns: null as Set<string> | null, failNotificationReadback: false }))
+const m = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, mutations: [] as string[], reads: [] as string[], rpc: vi.fn(), retiredInvoiceDocuments: new Set<string>(), missingContractColumns: null as Set<string> | null, failNotificationReadback: false, documentEventPort: null as null | {
+  nextId: number
+  loseDocumentReceipt: boolean
+  rejectFirstOutbox: boolean
+  atomicResult: 'normal' | 'unavailable' | 'lost_receipt' | 'existing'
+  atomicCalls: number
+} }))
 const COMPANY = '00000000-0000-4000-8000-000000000001'
 const CUSTOMER = '00000000-0000-4000-8000-000000000002'
 const RESOURCE = '00000000-0000-4000-8000-000000000003'
@@ -52,6 +58,12 @@ function query(table: string) {
     },
     neq: (key: string, value: unknown) => { predicates.push((row) => field(row, key) !== value); return q },
     is: (key: string, value: unknown) => { predicates.push((row) => field(row, key) === value); return q },
+    contains: (key: string, value: Row) => {
+      predicates.push(row => Object.entries(value).every(([subkey, item]) => (row[key] as Row | undefined)?.[subkey] === item))
+      return q
+    },
+    lt: (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) < value); return q },
+    lte: (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) <= value); return q },
     in: (key: string, value: unknown[]) => { predicates.push((row) => value.includes(field(row, key))); return q },
     or: (expression: string) => {
       const clauses = [...expression.matchAll(/(\w+)\.in\.\(([^)]+)\)/g)]
@@ -63,14 +75,26 @@ function query(table: string) {
     limit: (value: number) => { limit = value; return q },
     insert: (value: Row) => {
       mode = 'insert'; m.mutations.push(table)
-      pending = [{ id: RESOURCE, completion_reference: 'completion_synthetic', created_at: CREATED, ...value }]
+      const port = m.documentEventPort
+      const id = port ? '10000000-0000-4000-8000-' + String(++port.nextId).padStart(12, '0') : RESOURCE
+      pending = [{ id, completion_reference: 'completion_synthetic', created_at: CREATED, ...value }]
+      if (table === 'event_outbox' && port?.rejectFirstOutbox) {
+        port.rejectFirstOutbox = false
+        error = { code: '57014', message: 'synthetic outbox write timeout' }
+        pending = []
+        return q
+      }
       if (table === 'customer_portal_write_idempotency' && (m.tables[table] ?? []).some((row) => row.idempotency_key === value.idempotency_key)) { error = { code: '23505' }; pending = [] }
       else m.tables[table] = [...(m.tables[table] ?? []), ...pending]
       return q
     },
     update: (value: Row) => { mode = 'update'; patch = value; m.mutations.push(table); return q },
     delete: () => { mode = 'delete'; m.mutations.push(table); return q },
-    maybeSingle: async () => ({ data: rows()[0] ?? null, error }),
+    maybeSingle: async () => {
+      const data = rows()[0] ?? null
+      if (table === 'customer_documents' && mode === 'update' && m.documentEventPort?.loseDocumentReceipt) return { data: null, error }
+      return { data, error }
+    },
     single: async () => ({ data: rows()[0] ?? null, error }),
     then: (resolve: (value: unknown) => unknown) => {
       if (table === 'customer_notifications' && mode === 'select' && m.failNotificationReadback) {
@@ -97,6 +121,7 @@ beforeEach(() => {
   m.reads = []
   m.missingContractColumns = null
   m.failNotificationReadback = false
+  m.documentEventPort = null
   const base = { id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, created_at: CREATED }
   m.tables = {
     customers: [{ id: CUSTOMER, company_id: COMPANY, customer_number: 'synthetic-number', customer_type: 'private', status: 'active', full_name: 'Synthetic customer', preferred_language: 'en' }],
@@ -567,5 +592,271 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     expect(body.data.status).toBe('submitted')
     expect(validateResponse(spec(), path, body, 'post', '201')).toEqual([])
     expect(m.tables.customer_portal_write_idempotency[0].status).toBe('completed')
+  })
+})
+
+describe('tenant customer sync documented document event identity', () => {
+  const path = '/api/v1/customer/sync'
+  const document = (ref: string) => ({ document_reference: ref, title: 'Synthetic agreement', document_type: 'agreement' })
+  const first = document('external-document-one')
+  const second = document('external-document-two')
+  const network = vi.fn(async () => { throw new Error('Network is outside the local fixture') })
+  const request = (key: string, documents: Array<ReturnType<typeof document>>) =>
+    new NextRequest('https://synthetic.example' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': key },
+      body: JSON.stringify({ authenticated_user_reference: 'tenant-owned-account-subject-42', documents }),
+    })
+  const events = () => m.tables.domain_events.filter(row => row.event_type === 'document.created')
+  const receipts = () => m.tables.customer_portal_write_idempotency
+  const outbox = () => m.tables.event_outbox
+
+  let postSync: typeof import('@/app/api/v1/customer/sync/route').POST
+  beforeAll(async () => {
+    postSync = (await import('@/app/api/v1/customer/sync/route')).POST
+  }, 20_000)
+  beforeEach(() => {
+    m.documentEventPort = {
+      nextId: 100, loseDocumentReceipt: false, rejectFirstOutbox: false, atomicResult: 'normal', atomicCalls: 0,
+    }
+    m.tables.customer_documents = []
+    m.tables.event_outbox = []
+    m.tables.webhook_subscriptions = []
+    m.tables.webhook_deliveries = []
+    m.tables.companies = [{ id: COMPANY, external_tenant_reference: 'tenant_synthetic_document_0123456789abcdef', status: 'active' }]
+    network.mockClear()
+    vi.stubGlobal('fetch', network)
+    m.rpc.mockImplementation(async (name: string, args: Row) => {
+      expect(name).toBe('gridex_create_customer_sync_document_v1')
+      const port = m.documentEventPort!
+      port.atomicCalls += 1
+      expect(args).toMatchObject({
+        p_company_id: COMPANY, p_customer_id: CUSTOMER, p_api_client_id: 'synthetic-client',
+        p_customer_number: 'synthetic-number', p_external_customer_id: 'tenant-customer-subject',
+      })
+      const documentId = String(args.p_document_id)
+      const document = args.p_document as Row
+      expect(documentId).toMatch(/^[0-9a-f-]{36}$/)
+      expect(document).not.toHaveProperty('company_id')
+      if (port.atomicResult === 'unavailable') return { data: null, error: { code: 'PGRST202' } }
+
+      // The fixture only models this boundary response. Actual SQL transaction
+      // and SDK/PostgREST checks cover the native rollback and concurrent writes.
+      const id = (next: number) => '40000000-0000-4000-8000-' + String(next).padStart(12, '0')
+      const eventId = id(++port.nextId)
+      const outboxId = id(++port.nextId)
+      const existing = port.atomicResult === 'existing'
+      const persistedId = existing ? id(++port.nextId) : documentId
+      m.tables.customer_documents.push({ ...document, id: persistedId, company_id: COMPANY, customer_id: CUSTOMER })
+      m.tables.domain_events.push({
+        id: eventId, company_id: COMPANY, event_type: 'document.created', aggregate_type: 'customer',
+        aggregate_id: CUSTOMER, subject_customer_id: CUSTOMER, source: 'tenant_customer_sync_api',
+        idempotency_key: 'tenant-sync:document-created:v1:' + COMPANY + ':' + CUSTOMER + ':' + persistedId,
+        payload: { document_id: persistedId, document_type: document.document_type },
+      })
+      m.tables.event_outbox.push({
+        id: outboxId, company_id: COMPANY, domain_event_id: eventId,
+        destination_type: 'webhook', destination_key: 'webhook_fanout_v1', status: 'queued', attempts: 0,
+        max_attempts: 12, available_at: CREATED,
+      })
+      if (port.atomicResult === 'lost_receipt') return { data: null, error: null }
+      const scope = { companyId: COMPANY, customerId: CUSTOMER, documentId: persistedId }
+      return { data: existing ? { kind: 'existing', ...scope }
+        : { kind: 'created', ...scope, eventId, outboxId, replayed: false }, error: null }
+    })
+  })
+  afterEach(() => {
+    expect(network).not.toHaveBeenCalled()
+    expect(m.tables.webhook_deliveries).toEqual([])
+    vi.unstubAllGlobals()
+  })
+
+  it('records each persisted document and its own outbox then replays the completed API receipt', async () => {
+    const firstCall = await postSync(request('document-sync-two-new-001', [first, second]))
+    expect(firstCall.status).toBe(200)
+    const response = await firstCall.json()
+    expect(response.data.summary.documents).toEqual({ created: 2, updated: 0, skipped: 0 })
+    expect(response.data.summary.events).toEqual(['document.created', 'document.created'])
+    expect(m.tables.customer_documents).toHaveLength(2)
+    expect(events()).toHaveLength(2)
+    expect(outbox().map(row => row.domain_event_id)).toEqual(events().map(row => row.id))
+    expect(events().every(row => row.company_id === COMPANY && row.subject_customer_id === CUSTOMER)).toBe(true)
+    expect(events().map(row => (row.payload as Row).document_type)).toEqual(['agreement', 'agreement'])
+    expect(events().map(row => (row.payload as Row).document_id)).toEqual(m.tables.customer_documents.map(row => row.id))
+    expect(validateResponse(spec(), path, response, 'post', '200')).toEqual([])
+
+    const writes = [...m.mutations]
+    const replay = await postSync(request('document-sync-two-new-001', [first, second]))
+    expect(replay.status).toBe(200)
+    expect((await replay.json()).data).toEqual(response.data)
+    expect(m.mutations.slice(writes.length).every(table => table === 'customer_portal_write_idempotency')).toBe(true)
+    expect(receipts().map(row => row.status)).toEqual(['completed'])
+    expect(m.documentEventPort!.atomicCalls).toBe(2)
+  })
+
+  it('reuses only a historical event that proves it owns the updated document', async () => {
+    m.tables.customer_documents = [
+      { id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, metadata: { document_reference: first.document_reference } },
+      { id: '30000000-0000-4000-8000-000000000010', company_id: COMPANY, customer_id: CUSTOMER, metadata: { document_reference: second.document_reference } },
+    ]
+    const historical = {
+      id: '20000000-0000-4000-8000-000000000010', company_id: COMPANY, subject_customer_id: CUSTOMER,
+      aggregate_type: 'customer', aggregate_id: CUSTOMER, source: 'tenant_customer_sync_api', event_type: 'document.created',
+      idempotency_key: 'tenant-sync:synthetic-client:' + CUSTOMER + ':document.created:' + RESOURCE,
+      payload: { document_type: 'agreement', document_id: RESOURCE },
+    }
+    m.tables.domain_events = [historical]
+    m.tables.event_outbox = [{
+      id: '20000000-0000-4000-8000-000000000011', domain_event_id: historical.id,
+      destination_type: 'webhook', destination_key: 'webhook_fanout_v1', status: 'sent',
+    }]
+    const response = await postSync(request('document-sync-history-001', [first, second]))
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.summary).toMatchObject({
+      documents: { created: 0, updated: 2, skipped: 0 }, events: ['document.created'],
+    })
+    expect(events()).toEqual([historical])
+    expect(outbox()).toHaveLength(1)
+
+    const third = document('external-document-three')
+    const mixed = await postSync(request('document-sync-history-and-new-002', [first, third]))
+    expect(mixed.status).toBe(200)
+    expect((await mixed.json()).data.summary).toMatchObject({
+      documents: { created: 1, updated: 1, skipped: 0 }, events: ['document.created', 'document.created'],
+    })
+    expect(events()).toHaveLength(2)
+    expect(events()[0]).toEqual(historical)
+    expect((events()[1].payload as Row).document_id).toBe(m.tables.customer_documents[2].id)
+    expect(outbox().map(row => row.domain_event_id)).toEqual(events().map(row => row.id))
+  })
+
+  it('updates an unbound existing document without creating a historical surrogate event', async () => {
+    m.tables.customer_documents = [{ id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, metadata: { document_reference: first.document_reference } }]
+    const response = await postSync(request('document-sync-update-no-event-001', [first]))
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.summary).toMatchObject({
+      documents: { created: 0, updated: 1, skipped: 0 }, events: [],
+    })
+    expect(events()).toEqual([])
+    expect(outbox()).toEqual([])
+  })
+
+  it.each([
+    { company_id: OTHER_COMPANY },
+    { subject_customer_id: RESOURCE },
+    { source: 'another_document_event_source' },
+    { payload: { document_type: 'agreement' } },
+  ])('cannot reuse an event lacking exact tenant, customer, producer and document evidence (%j)', async (otherScope) => {
+    m.tables.customer_documents = [
+      { id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, metadata: { document_reference: first.document_reference } },
+    ]
+    m.tables.domain_events = [{
+      id: '20000000-0000-4000-8000-000000000010', company_id: COMPANY, subject_customer_id: CUSTOMER,
+      aggregate_type: 'customer', aggregate_id: CUSTOMER, source: 'tenant_customer_sync_api', event_type: 'document.created',
+      idempotency_key: 'tenant-sync:synthetic-client:' + CUSTOMER + ':document.created:' + RESOURCE,
+      payload: { document_type: 'agreement', document_id: RESOURCE },
+      ...otherScope,
+    }]
+    const response = await postSync(request('document-sync-stale-evidence-001', [first]))
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.summary).toMatchObject({
+      documents: { created: 0, updated: 1, skipped: 0 }, events: [],
+    })
+    expect(events()).toHaveLength(1)
+    expect(outbox()).toEqual([])
+  })
+
+  it('keeps a committed document and event when its outbox fails, then repairs the same event after reconciliation', async () => {
+    m.tables.customer_documents = [
+      { id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, metadata: { document_reference: first.document_reference } },
+    ]
+    m.tables.domain_events = [{
+      id: '20000000-0000-4000-8000-000000000010', company_id: COMPANY, subject_customer_id: CUSTOMER,
+      aggregate_type: 'customer', aggregate_id: CUSTOMER, source: 'tenant_customer_sync_api', event_type: 'document.created',
+      idempotency_key: 'tenant-sync:document-created:v1:' + COMPANY + ':' + CUSTOMER + ':' + RESOURCE,
+      payload: { document_type: 'agreement', document_id: RESOURCE },
+    }]
+    m.documentEventPort!.rejectFirstOutbox = true
+    const failed = await postSync(request('document-sync-no-outbox-001', [first]))
+    expect(failed.status).toBe(500)
+    expect(m.tables.customer_documents).toHaveLength(1)
+    expect(events()).toHaveLength(1)
+    expect(outbox()).toEqual([])
+    expect(receipts().map(row => row.status)).toEqual(['failed'])
+    const persisted = events()[0]
+    const writes = [...m.mutations]
+    const failedReplay = await postSync(request('document-sync-no-outbox-001', [first]))
+    expect(failedReplay.status).toBe(409)
+    expect((await failedReplay.json()).error.code).toBe('idempotency_previous_attempt_failed')
+    expect(m.mutations.slice(writes.length).every(table => table === 'customer_portal_write_idempotency')).toBe(true)
+
+    const reconciled = await postSync(request('document-sync-reconciled-002', [first]))
+    expect(reconciled.status).toBe(200)
+    expect((await reconciled.json()).data.summary.documents).toEqual({ created: 0, updated: 1, skipped: 0 })
+    expect(events()).toEqual([persisted])
+    expect(outbox().map(row => row.domain_event_id)).toEqual([persisted.id])
+    expect(m.tables.customer_documents).toHaveLength(1)
+  })
+
+  it('gets the native existing match through the ordinary scope-bound update', async () => {
+    m.documentEventPort!.atomicResult = 'existing'
+    const response = await postSync(request('document-sync-racing-reference-001', [first]))
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.summary).toMatchObject({
+      documents: { created: 0, updated: 1, skipped: 0 }, events: ['document.created'],
+    })
+    expect(m.documentEventPort!.atomicCalls).toBe(1)
+    expect(m.tables.customer_documents).toHaveLength(1)
+    expect(events()).toHaveLength(1)
+    expect(outbox()).toHaveLength(1)
+    expect(m.mutations.filter(table => table === 'customer_documents')).toHaveLength(1)
+  })
+
+  it('requires the atomic create schema instead of reviving separate writes', async () => {
+    m.documentEventPort!.atomicResult = 'unavailable'
+    const response = await postSync(request('document-sync-missing-capability-001', [first]))
+    expect(response.status).toBe(500)
+    expect(receipts().map(row => row.status)).toEqual(['failed'])
+    expect(m.tables.customer_documents).toEqual([])
+    expect(events()).toEqual([])
+    expect(outbox()).toEqual([])
+  })
+
+  it('holds a lost atomic response without discarding committed document and event', async () => {
+    m.documentEventPort!.atomicResult = 'lost_receipt'
+    const response = await postSync(request('document-sync-lost-create-receipt-001', [first]))
+    expect(response.status).toBe(500)
+    expect(receipts().map(row => row.status)).toEqual(['failed'])
+    expect(m.tables.customer_documents).toHaveLength(1)
+    expect(events()).toHaveLength(1)
+    expect(outbox().map(row => row.domain_event_id)).toEqual(events().map(row => row.id))
+    const [persisted] = m.tables.customer_documents
+    const [event] = events()
+    const [job] = outbox()
+    const sameKey = await postSync(request('document-sync-lost-create-receipt-001', [first]))
+    expect(sameKey.status).toBe(409)
+    expect((await sameKey.json()).error.code).toBe('idempotency_previous_attempt_failed')
+    expect(m.documentEventPort!.atomicCalls).toBe(1)
+
+    const reconciled = await postSync(request('document-sync-lost-create-reconciled-002', [first]))
+    expect(reconciled.status).toBe(200)
+    expect((await reconciled.json()).data.summary.documents).toEqual({ created: 0, updated: 1, skipped: 0 })
+    expect(m.tables.customer_documents.map(row => row.id)).toEqual([persisted.id])
+    expect(events().map(row => row.id)).toEqual([event.id])
+    expect(outbox().map(row => row.id)).toEqual([job.id])
+    expect(m.documentEventPort!.atomicCalls).toBe(1)
+  })
+
+  it('does not invent a creation event when an update receipt is unavailable', async () => {
+    m.tables.customer_documents = [
+      { id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, metadata: { document_reference: first.document_reference } },
+    ]
+    m.documentEventPort!.loseDocumentReceipt = true
+    const response = await postSync(request('document-sync-lost-update-receipt-001', [first]))
+    expect(m.tables.customer_documents).toHaveLength(1)
+    expect(response.status).toBe(500)
+    expect(receipts().map(row => row.status)).toEqual(['failed'])
+    expect(events()).toEqual([])
+    expect(outbox()).toEqual([])
   })
 })

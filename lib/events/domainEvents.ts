@@ -38,7 +38,7 @@ function isMissingReadinessSchema(error: unknown): boolean {
   return ['42P01', '42703', 'PGRST205', '42P10'].includes(code) || /schema cache|does not exist|column .* does not exist|no unique or exclusion constraint/i.test(message)
 }
 
-async function attemptWebhookFanoutFastPath(eventId: string) {
+export async function attemptWebhookFanoutFastPath(eventId: string) {
   try {
     await processDomainEventWebhookFanout({ eventId, limit: 1 })
   } catch (error) {
@@ -52,6 +52,14 @@ async function attemptWebhookFanoutFastPath(eventId: string) {
   }
 }
 
+async function repairExistingEventFanout(existingEvent: DomainEventRow | null): Promise<DomainEventRow | null> {
+  if (existingEvent) {
+    await ensureWebhookFanoutJob(existingEvent)
+    await attemptWebhookFanoutFastPath(existingEvent.id)
+  }
+  return existingEvent
+}
+
 async function reuseExistingDomainEvent(idempotencyKey: string): Promise<DomainEventRow | null> {
   const { data, error } = await supabaseService
     .from('domain_events')
@@ -59,12 +67,38 @@ async function reuseExistingDomainEvent(idempotencyKey: string): Promise<DomainE
     .eq('idempotency_key', idempotencyKey)
     .maybeSingle()
   if (error) throw error
-  const existingEvent = data as DomainEventRow | null
-  if (existingEvent) {
-    await ensureWebhookFanoutJob(existingEvent)
-    await attemptWebhookFanoutFastPath(existingEvent.id)
-  }
-  return existingEvent
+  return repairExistingEventFanout(data as DomainEventRow | null)
+}
+
+/** Recover the fan-out of an existing, evidence-bound event without inserting an event. */
+export async function replayScopedDomainEvent(input: {
+  companyId: string
+  eventType: string
+  aggregateType: string
+  aggregateId: string
+  subjectCustomerId: string
+  source: string
+  idempotencyKey: string
+  historicalIdempotencyKey: string
+  payloadEvidence: DomainEventPayload
+}): Promise<DomainEventRow | null> {
+  const { data, error } = await supabaseService
+    .from('domain_events')
+    .select('*')
+    .eq('company_id', input.companyId)
+    .eq('event_type', input.eventType)
+    .eq('aggregate_type', input.aggregateType)
+    .eq('aggregate_id', input.aggregateId)
+    .eq('subject_customer_id', input.subjectCustomerId)
+    .eq('source', input.source)
+    .in('idempotency_key', [input.idempotencyKey, input.historicalIdempotencyKey])
+    .contains('payload', input.payloadEvidence)
+    .limit(2)
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('domain_event_replay_receipt_unavailable')
+  const existingEvent = data.find(row => row.idempotency_key === input.idempotencyKey)
+    ?? data.find(row => row.idempotency_key === input.historicalIdempotencyKey)
+  return repairExistingEventFanout((existingEvent as DomainEventRow | undefined) ?? null)
 }
 
 export async function emitDomainEvent(input: DomainEventInput): Promise<DomainEventRow | null> {

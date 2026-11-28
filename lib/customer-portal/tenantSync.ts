@@ -1,4 +1,5 @@
-import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { randomUUID } from 'node:crypto'
+import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
@@ -497,17 +498,61 @@ async function findExistingDocument(input: {
   return null
 }
 
+const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+async function createSyncedDocument(input: {
+  client: IntegrationApiClient
+  identity: LinkedPortalIdentity
+  document: JsonRecord
+}): Promise<{ result: 'created' | 'existing'; documentId: string }> {
+  const documentId = randomUUID()
+  const companyId = input.client.company_id
+  const customerId = input.identity.customer_id
+  const { data, error } = await supabaseService.rpc('gridex_create_customer_sync_document_v1', {
+    p_company_id: companyId,
+    p_customer_id: customerId,
+    p_api_client_id: input.client.id,
+    p_document_id: documentId,
+    p_document: input.document,
+    p_customer_number: input.identity.customer_number,
+    p_external_customer_id: input.identity.external_customer_id,
+  })
+  // This authority is required for new rows. An older schema cannot safely
+  // substitute separate document, event and outbox mutations.
+  if (error) throw error
+  const receipt = asRecord(data)
+  const receiptDocumentId = clean(receipt.documentId)
+  if (receipt.companyId !== companyId || receipt.customerId !== customerId ||
+      !receiptDocumentId || !POSTGRES_UUID.test(receiptDocumentId)) {
+    throw new Error('TENANT_SYNC_DOCUMENT_CREATION_RECEIPT_REQUIRED')
+  }
+  if (receipt.kind === 'existing') return { result: 'existing', documentId: receiptDocumentId }
+
+  const eventId = clean(receipt.eventId)
+  if (receipt.kind !== 'created' || receiptDocumentId !== documentId ||
+      typeof receipt.replayed !== 'boolean' || !eventId || !POSTGRES_UUID.test(eventId) ||
+      typeof receipt.outboxId !== 'string' || !POSTGRES_UUID.test(receipt.outboxId)) {
+    throw new Error('TENANT_SYNC_DOCUMENT_CREATION_RECEIPT_REQUIRED')
+  }
+  await attemptWebhookFanoutFastPath(eventId)
+  return { result: 'created', documentId }
+}
+
+type DocumentWriteResult =
+  | { result: 'created' | 'updated'; documentId: string }
+  | { result: 'skipped' }
+
 async function writeDocument(input: {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
   refs: SyncRefs
   document: TenantDocumentInput
   baseMetadata: JsonRecord
-}): Promise<'created' | 'updated' | 'skipped'> {
+}): Promise<DocumentWriteResult> {
   const documentType = clean(input.document.document_type) ?? 'customer_document'
   const publicUrl = clean(input.document.secure_url)
   const documentReference = clean(input.document.document_reference)
-  const existingId = await findExistingDocument({ companyId: input.client.company_id, customerId: input.identity.customer_id, documentReference, publicUrl })
+  let existingId = await findExistingDocument({ companyId: input.client.company_id, customerId: input.identity.customer_id, documentReference, publicUrl })
   const now = new Date().toISOString()
   const metadata = {
     ...input.baseMetadata,
@@ -515,9 +560,7 @@ async function writeDocument(input: {
     document_reference: documentReference,
   }
 
-  const fullPayload = nonNull({
-    company_id: input.client.company_id,
-    customer_id: input.identity.customer_id,
+  const documentPayload = nonNull({
     contract_id: input.refs.contractId,
     customer_site_id: input.refs.siteId,
     metering_point_id: input.refs.meteringPointId,
@@ -528,13 +571,26 @@ async function writeDocument(input: {
     file_name: clean(input.document.file_name),
     mime_type: clean(input.document.mime_type),
     file_size_bytes: input.document.file_size_bytes,
-    source: 'tenant_api',
-    source_system: 'tenant_api',
     metadata,
     raw_payload: input.document,
+  })
+  if (!existingId) {
+    const created = await createSyncedDocument({
+      client: input.client, identity: input.identity, document: documentPayload,
+    })
+    if (created.result === 'created') return { result: 'created', documentId: created.documentId }
+    existingId = created.documentId
+  }
+
+  const fullPayload = {
+    ...documentPayload,
+    company_id: input.client.company_id,
+    customer_id: input.identity.customer_id,
+    source: 'tenant_api',
+    source_system: 'tenant_api',
     audit: { received_at: now, api_client_id: input.client.id },
     updated_at: now,
-  })
+  }
 
   const fallbackPayload = nonNull({
     company_id: input.client.company_id,
@@ -564,14 +620,24 @@ async function writeDocument(input: {
   })
 
   for (const payload of [fullPayload, fallbackPayload, minimalPayload]) {
-    const result = existingId
-      ? await supabaseService.from('customer_documents').update(payload).eq('id', existingId).eq('company_id', input.client.company_id).select('id').maybeSingle()
-      : await supabaseService.from('customer_documents').insert({ ...payload, created_at: now }).select('id').maybeSingle()
-    if (!result.error) return existingId ? 'updated' : 'created'
-    if (!isMissingPortalSchemaError(result.error)) throw result.error
+    const { data, error } = await supabaseService
+      .from('customer_documents')
+      .update(payload)
+      .eq('id', existingId)
+      .eq('company_id', input.client.company_id)
+      .eq('customer_id', input.identity.customer_id)
+      .select('id,company_id,customer_id')
+      .maybeSingle()
+    if (!error) {
+      if (data?.id !== existingId || data.company_id !== input.client.company_id || data.customer_id !== input.identity.customer_id) {
+        throw new Error('TENANT_SYNC_DOCUMENT_RECEIPT_REQUIRED')
+      }
+      return { result: 'updated', documentId: existingId }
+    }
+    if (!isMissingPortalSchemaError(error)) throw error
   }
 
-  return 'skipped'
+  return { result: 'skipped' }
 }
 
 const TENANT_POWER_OF_ATTORNEY_SCOPES = new Set([
@@ -1197,11 +1263,20 @@ async function syncCustomerProfile(input: {
   return { updated: Boolean(result.data?.id), skipped: false }
 }
 
-async function emitSyncEvent(input: {
+const TENANT_SYNC_EVENT_SOURCE = 'tenant_customer_sync_api'
+
+type SyncEventContext = {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
   type: string
   refs: SyncRefs
+}
+
+function tenantSyncEventKey({ client, identity, type, refs }: SyncEventContext) {
+  return `tenant-sync:${client.id}:${identity.customer_id}:${type}:${refs.applicationId ?? refs.contractId ?? 'customer'}`
+}
+
+async function emitSyncEvent(input: SyncEventContext & {
   payload?: JsonRecord
   events: string[]
 }) {
@@ -1211,8 +1286,8 @@ async function emitSyncEvent(input: {
     aggregateType: 'customer',
     aggregateId: input.identity.customer_id,
     subjectCustomerId: input.identity.customer_id,
-    source: 'tenant_customer_sync_api',
-    idempotencyKey: `tenant-sync:${input.client.id}:${input.identity.customer_id}:${input.type}:${input.refs.applicationId ?? input.refs.contractId ?? 'customer'}`,
+    source: TENANT_SYNC_EVENT_SOURCE,
+    idempotencyKey: tenantSyncEventKey(input),
     payload: {
       customer_id: input.identity.customer_id,
       customer_number: input.identity.customer_number,
@@ -1224,6 +1299,25 @@ async function emitSyncEvent(input: {
     },
   })
   input.events.push(input.type)
+}
+
+async function replayDocumentSyncEvent(input: Omit<SyncEventContext, 'type'> & {
+  documentId: string
+  events: string[]
+}) {
+  const type = 'document.created'
+  const companyId = input.client.company_id
+  const customerId = input.identity.customer_id
+  const idempotencyKey = `tenant-sync:document-created:v1:${companyId}:${customerId}:${input.documentId}`
+  const payloadEvidence = { document_id: input.documentId }
+  // An update can repair the outbox for a proven prior creation. An aggregate
+  // event with no document identity cannot witness this document's creation.
+  const existing = await replayScopedDomainEvent({
+    companyId, eventType: type, aggregateType: 'customer', aggregateId: customerId,
+    subjectCustomerId: customerId, source: TENANT_SYNC_EVENT_SOURCE, idempotencyKey,
+    historicalIdempotencyKey: tenantSyncEventKey({ ...input, type }), payloadEvidence,
+  })
+  if (existing) input.events.push(type)
 }
 
 export async function syncTenantCustomerRecords(input: {
@@ -1305,10 +1399,13 @@ export async function syncTenantCustomerRecords(input: {
 
   const documents = Array.isArray(input.payload.documents) ? input.payload.documents : []
   for (const document of documents) {
-    const result = await writeDocument({ client: input.client, identity: input.identity, refs, document, baseMetadata })
-    summary.documents[result === 'created' ? 'created' : result === 'updated' ? 'updated' : 'skipped']++
-    if (result !== 'skipped') {
-      await emitSyncEvent({ client: input.client, identity: input.identity, type: 'document.created', refs, events: summary.events, payload: { document_type: document.document_type ?? 'customer_document' } })
+    const write = await writeDocument({ client: input.client, identity: input.identity, refs, document, baseMetadata })
+    summary.documents[write.result]++
+    if (write.result === 'created') summary.events.push('document.created')
+    if (write.result === 'updated') {
+      await replayDocumentSyncEvent({
+        client: input.client, identity: input.identity, refs, documentId: write.documentId, events: summary.events,
+      })
     }
   }
 
