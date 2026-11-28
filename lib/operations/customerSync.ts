@@ -1,6 +1,7 @@
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import type { BillingUnderlayRow, GridOwnerDataRequestRow, MeteringValueRow, OutboundRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
+import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import type { PowerOfAttorneyRow, SupplierSwitchRequestRow } from '@/lib/operations/types'
 
 export type CustomerSyncCustomerRow = {
@@ -28,6 +29,7 @@ export type CustomerSyncStage =
   | 'missing_contract'
   | 'missing_power_of_attorney'
   | 'ready_for_switch'
+  | 'site_readiness_review'
   | 'switch_in_progress'
   | 'waiting_external_response'
   | 'active_missing_meter_values'
@@ -433,7 +435,7 @@ export function buildCustomerSyncProfiles(input: BuildCustomerSyncProfilesInput)
     if (openGridOwnerRequests.length > 0) warnings.push('Nätägarrequest väntar fortfarande på svar')
 
     const latestSwitch = switchRequests[0] ?? null
-    const stage = summarizeStage({
+    let stage = summarizeStage({
       blockers,
       warnings,
       hasSite,
@@ -447,6 +449,21 @@ export function buildCustomerSyncProfiles(input: BuildCustomerSyncProfilesInput)
       meteringValueCount: meteringValues.length,
       unresolvedOutboundCount: unresolvedOutbound.length,
     })
+
+    if (stage.stage === 'ready_for_switch' && !sites.some(site => evaluateSiteSwitchReadiness({
+      site,
+      meteringPoints: pointsBySite.get(site.id) ?? [],
+      powersOfAttorney,
+      now,
+    }).isReady)) {
+      stage = {
+        signal: 'attention',
+        stage: 'site_readiness_review',
+        stageLabel: 'Ingen komplett anläggning',
+        priorityRank: 110,
+        recommendedAction: 'Öppna kundkortet och kontrollera mätpunkt, nätuppgifter och fullmakt för samma anläggning.',
+      }
+    }
 
     const identityKeys: CustomerIdentityKey[] = []
     addIdentityKey(identityKeys, 'Kundnr', customer.customer_number)
