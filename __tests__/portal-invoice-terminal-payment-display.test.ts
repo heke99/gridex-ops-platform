@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const fixture = vi.hoisted(() => ({
   status: 'issued',
   providerStatus: null as string | null,
+  sourceSystem: 'file_export',
   reference: 'GRIDEX-SYNTHETIC-INVOICE',
   id: '00000000-0000-4000-8000-000000000082',
   total: 337.50,
@@ -26,6 +27,7 @@ vi.mock('@/lib/customer-portal/portalInvoicePdf', () => ({
 }))
 vi.mock('@/lib/customer-portal/consolidatedInvoiceDocument', () => ({
   readConsolidatedInvoiceDocument: async () => null,
+  readPriceSeriesInvoiceDocument: async () => ({ kind: 'unavailable' }),
 }))
 
 function invoice() {
@@ -36,7 +38,7 @@ function invoice() {
     invoice_number: '202611-82',
     invoice_reference: fixture.reference,
     partner_invoice_reference: fixture.reference,
-    source_system: 'file_export',
+    source_system: fixture.sourceSystem,
     currency: fixture.currency,
     period_start: '2026-10-01',
     period_end: '2026-10-31',
@@ -89,7 +91,10 @@ async function renderInvoice(status: string, providerStatus: string | null = nul
   return { list: renderToStaticMarkup(list), detail: renderToStaticMarkup(detail) }
 }
 
-afterEach(() => { fixture.currency = 'SEK' })
+afterEach(() => {
+  fixture.currency = 'SEK'
+  fixture.sourceSystem = 'file_export'
+})
 
 describe('customer portal payment display for historical invoices', () => {
   it.each([['credited', 'Krediterad'], ['cancelled', 'Makulerad']])(
@@ -146,5 +151,24 @@ it('shows the stored currency in the dashboard, list, detail and ordinary line a
     expect.soft(html).not.toContain(formatSek(fixture.total))
   }
   expect.soft(detail).toContain(euro.format(270))
+  expect(detail).not.toContain('Att betala')
+})
+
+it('identifies a TEST price-series invoice and its test due date on all customer invoice views', async () => {
+  fixture.sourceSystem = 'invoice_price_series_test_v1'
+  const { list, detail } = await renderInvoice('issued')
+  const dashboard = renderToStaticMarkup(await CustomerPortalPage({}))
+  const formattedDueDate = formatDate('2026-11-30')
+
+  expect.soft(dashboard).toContain('Senaste testfaktura')
+  for (const html of [dashboard, list, detail]) {
+    expect.soft(html).toContain('Testfaktura 202611-82')
+    expect.soft(html).toContain(`Förfallodatum (TEST) ${formattedDueDate}`)
+    expect.soft(html).not.toContain(`Förfallodatum ${formattedDueDate}`)
+    expect.soft(html).toContain(formatSek(fixture.total))
+  }
+  expect(dashboard).toContain(`/portal/fakturor/${fixture.id}`)
+  expect(list).toContain(`/portal/fakturor/${fixture.id}`)
+  expect(detail).toContain('Fakturabelopp (TEST)')
   expect(detail).not.toContain('Att betala')
 })

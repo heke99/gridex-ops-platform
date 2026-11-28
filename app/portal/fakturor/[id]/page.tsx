@@ -1,4 +1,4 @@
-import { portalInvoiceLineTypeLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
+import { portalInvoiceDueDateLabel, portalInvoiceLineTypeLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getCustomerPortalContext, getPortalInvoiceDetail } from '@/lib/customer-portal/db'
@@ -61,7 +61,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
             ) : null}
             <p className="mt-3 text-sm text-slate-500">
               Period {formatPeriod(invoice.period_start, invoice.period_end)}
-              {paymentClosed ? null : <> · Förfallodatum {formatDate(invoice.due_date)}</>}
+              {paymentClosed ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
             </p>
           </div>
 

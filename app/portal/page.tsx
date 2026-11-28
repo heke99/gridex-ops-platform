@@ -1,6 +1,7 @@
-import { portalInvoiceTitle } from '@/lib/customer-portal/labels'
+import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { getPortalOverviewData } from '@/lib/customer-portal/db'
+import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 import { switchPortalAccountAction } from './actions'
 import {
   formatDate,
@@ -112,7 +113,9 @@ export default async function CustomerPortalPage({
 
       <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">Senaste faktura</p>
+          <p className="text-sm font-medium text-slate-500">
+            {latestInvoice?.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE ? 'Senaste testfaktura' : 'Senaste faktura'}
+          </p>
           <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
             {formatInvoiceMoney(latestInvoice?.amount_inc_vat, latestInvoice?.currency)}
           </p>
@@ -173,7 +176,7 @@ export default async function CustomerPortalPage({
                     </div>
                     <div className="mt-1 text-sm text-slate-500">
                       {formatPeriod(invoice.period_start, invoice.period_end)}
-                      {isCancelledOrCreditedInvoice(invoice.status) ? null : <> · Förfallodatum {formatDate(invoice.due_date)}</>}
+                      {isCancelledOrCreditedInvoice(invoice.status) ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                     </div>
                   </div>
                   <div className="text-right">

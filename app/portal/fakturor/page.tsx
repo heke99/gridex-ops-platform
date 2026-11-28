@@ -1,5 +1,5 @@
 import { readPortalInvoiceReviewMonths } from '@/lib/billing/readInvoiceEdielReview'
-import { portalInvoiceTitle } from '@/lib/customer-portal/labels'
+import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { getCustomerPortalContext, listPortalInvoices } from '@/lib/customer-portal/db'
 import {
@@ -66,7 +66,7 @@ export default async function PortalInvoicesPage() {
 
                 <div className="text-sm text-slate-600">{formatPeriod(invoice.period_start, invoice.period_end)}</div>
                 <div className="text-sm text-slate-600">
-                  {isCancelledOrCreditedInvoice(invoice.status) ? null : <>Förfallodatum {formatDate(invoice.due_date)}</>}
+                  {isCancelledOrCreditedInvoice(invoice.status) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                 </div>
                 <div className="text-sm font-semibold text-slate-950">{formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}</div>
                 <div className="flex items-center gap-3">
