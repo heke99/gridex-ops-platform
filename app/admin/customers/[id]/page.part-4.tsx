@@ -1107,6 +1107,7 @@ export async function CustomerAdminDetailPage({
           <CustomerBillingMeteringCard
             customerId={id}
             canReadBilling={canReadBilling}
+            billingWorkspaceScope={{ selectedCompanyId: access.companyId, customerCompanyId }}
             meterImportOutcomes={meterImportOutcomes}
             sites={sites}
             meteringPoints={meteringPoints}

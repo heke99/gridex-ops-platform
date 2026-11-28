@@ -32,6 +32,7 @@ type Props = {
   outboundRequests: OutboundRequestRow[]
   isPlatformAdmin?: boolean
   canReadBilling?: boolean
+  billingWorkspaceScope?: { selectedCompanyId: string | null; customerCompanyId: string }
   meterImportOutcomes?: CustomerMeterImportOutcome[] | null
 }
 
@@ -125,8 +126,11 @@ export default function CustomerBillingMeteringCard({
   outboundRequests,
   isPlatformAdmin = false,
   canReadBilling = false,
+  billingWorkspaceScope,
   meterImportOutcomes,
 }: Props) {
+  const canOpenBillingWorkspace = !isPlatformAdmin || (billingWorkspaceScope !== undefined
+    && billingWorkspaceScope.selectedCompanyId === billingWorkspaceScope.customerCompanyId)
   const eligibleOutcomes = new Map((canReadBilling ? meterImportOutcomes ?? [] : []).map((outcome) => [outcome.requestId, outcome]))
   function outcomeFor(request: GridOwnerDataRequestRow) {
     const outcome = eligibleOutcomes.get(request.id)
@@ -301,28 +305,32 @@ export default function CustomerBillingMeteringCard({
                 Öppna nätägarbegäran
               </Link>
             ) : null}
-            {requestLeads && hasBlocker && latestPeriod ? (
+            {canOpenBillingWorkspace ? <>
+              {requestLeads && hasBlocker && latestPeriod ? (
+                <Link
+                  href={billingHref(customerId, latestPeriod, linkedRequest?.request_scope === 'meter_values' ? linkedRequest.id : undefined)}
+                  className="inline-flex rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  Öppna underlaget för {latestPeriod}
+                </Link>
+              ) : null}
+              {alternateRequestMonth ? (
+                <Link
+                  href={billingHref(customerId, alternateRequestMonth, followupRequest?.request_scope === 'meter_values' ? followupRequest.id : undefined)}
+                  className="inline-flex rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  Öppna fakturor för mätvärdesbegäran {alternateRequestMonth}
+                </Link>
+              ) : null}
               <Link
-                href={billingHref(customerId, latestPeriod, linkedRequest?.request_scope === 'meter_values' ? linkedRequest.id : undefined)}
+                href={billingHref(customerId, displayedPeriod ?? requestMonth, primaryRequestId)}
                 className="inline-flex rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
               >
-                Öppna underlaget för {latestPeriod}
+                Öppna fakturor
               </Link>
-            ) : null}
-            {alternateRequestMonth ? (
-              <Link
-                href={billingHref(customerId, alternateRequestMonth, followupRequest?.request_scope === 'meter_values' ? followupRequest.id : undefined)}
-                className="inline-flex rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                Öppna fakturor för mätvärdesbegäran {alternateRequestMonth}
-              </Link>
-            ) : null}
-            <Link
-              href={billingHref(customerId, displayedPeriod ?? requestMonth, primaryRequestId)}
-              className="inline-flex rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-            >
-              Öppna fakturor
-            </Link>
+            </> : <p className="text-sm text-slate-600">
+              Välj kundens bolag under Aktivt bolag i bolagsvyn för att öppna fakturorna. Om bolaget saknas i listan, kontakta behörig handläggare.
+            </p>}
           </div> : null}
         </div>
       </SectionCard>
