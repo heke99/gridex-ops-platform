@@ -92,12 +92,15 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     if (['select', 'order', 'offset', 'limit'].includes(column)) continue
     if (filter.startsWith('eq.')) rows = rows.filter(row => String(row[column]) === filter.slice(3))
     else if (filter.startsWith('neq.')) rows = rows.filter(row => String(row[column]) !== filter.slice(4))
+    else if (filter.startsWith('gt.')) rows = rows.filter(row => String(row[column]) > filter.slice(3))
     else if (filter.startsWith('in.(')) rows = rows.filter(row => filter.slice(4, -1).split(',').includes(String(row[column])))
     else throw new Error(`Unexpected fixture filter ${column} ${filter}`)
   }
   const total = rows.length
   const offset = Number(searchParams.get('offset') ?? 0)
-  rows = rows.slice(offset, offset + Number(searchParams.get('limit') ?? total))
+  const requested = Number(searchParams.get('limit') ?? total)
+  const cap = target === 'billing_underlays' && searchParams.has('underlay_month') ? 1 : requested
+  rows = rows.slice(offset, offset + Math.min(cap, requested))
   const headers = new Headers(init?.headers)
   if (headers.get('accept') === 'application/vnd.pgrst.object+json') {
     expect(rows).toHaveLength(1)

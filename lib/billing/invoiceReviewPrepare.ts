@@ -53,23 +53,31 @@ async function loadUnderlays(companyId: string, billingMonth: string, includeSer
   const { year, month } = monthParts(billingMonth)
   const rows: Row[] = []
   const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type'
-  for (let from = 0; ; from += 1_000) {
+  let afterId: string | null = null
+  for (;;) {
     const source = supabaseService.from('billing_underlays')
     const select = includeSeriesBasis
       ? source.select(`${columns},price_timeline_basis_sha256:payload->contract_price_timeline->>basisSha256`)
       : source.select(columns)
-    const result = await select
+    const query = select
       .eq('company_id', companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
       .order('id', { ascending: true })
-      .range(from, from + 999)
+      .limit(1_000)
+    if (afterId !== null) query.gt('id', afterId)
+    const result = await query
     if (result.error) throw result.error
     const page = (result.data ?? []) as Row[]
-    rows.push(...page)
-    if (page.length < 1_000) break
+    if (!page.length) return rows
+    for (const row of page) {
+      if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
+        throw new Error('invoice_review_prepare_underlay_cursor_not_advanced')
+      }
+      afterId = row.id
+      rows.push(row)
+    }
   }
-  return rows
 }
 
 async function loadExistingUnderlayIds(companyId: string, underlayIds: string[]) {

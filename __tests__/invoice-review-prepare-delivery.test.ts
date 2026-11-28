@@ -29,6 +29,8 @@ type DraftRpcArgs = {
 };
 const state = vi.hoisted(() => ({
     tables: {} as FixtureTables,
+    underlayCap: Number.POSITIVE_INFINITY,
+    repeatUnderlayPage: false,
     draftError: null as { code: string; message: string } | null,
     calls: [] as Array<{
         name: string;
@@ -231,6 +233,17 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         this.sortAscending = options.ascending !== false;
         return this;
     }
+    gt(column: string, value: string) {
+        this.check(column);
+        if (this.table !== 'billing_underlays' || !state.repeatUnderlayPage) {
+            this.filters.push(row => typeof row[column] === 'string' && String(row[column]) > value);
+        }
+        return this;
+    }
+    limit(value: number) {
+        this.bounds = [0, value - 1];
+        return this;
+    }
     range(from: number, to: number) {
         this.bounds = [from, to];
         return this;
@@ -257,6 +270,7 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         }
         if (this.bounds)
             rows = rows.slice(this.bounds[0], this.bounds[1] + 1);
+        if (this.table === 'billing_underlays') rows = rows.slice(0, state.underlayCap);
         if (this.oneRow && rows.length > 1)
             throw new Error('Multiple rows for single-row fixture query');
         if (this.updateValues) {
@@ -362,6 +376,8 @@ afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
     vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', 'shared');
     state.calls = [];
+    state.underlayCap = Number.POSITIVE_INFINITY;
+    state.repeatUnderlayPage = false;
     state.draftError = null;
     state.queries = [];
     state.resolverInputs = [];
@@ -501,6 +517,33 @@ describe('invoice review for a held price timeline', () => {
     });
 });
 
+describe('ordinary invoice preparation under a smaller underlay response limit', () => {
+    beforeEach(() => {
+        state.underlayCap = 1;
+        const original = state.tables.billing_underlays[0];
+        state.tables.billing_underlays.unshift(
+            { ...original, id: 'underlay-other-company', company_id: 'company-B' },
+            { ...original, id: 'underlay-other-month', underlay_month: 10 },
+            { ...original, id: 'earlier-underlay', status: 'pending', readiness_status: 'not_ready' }
+        );
+    });
+    it('finds the specifically selected customer and underlay after a short page', async () => {
+        await expect(run()).resolves.toMatchObject({ underlays: 1, created: 1, failed: 0 });
+        expect(state.calls).toHaveLength(1);
+        expect(state.calls[0].args.p_items[0].billing_underlay_id).toBe('underlay-A');
+    });
+    it('prepares later ready rows during an ordinary month run', async () => {
+        const result = await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' });
+        expect(result).toMatchObject({ underlays: 2, created: 1, blocked: 1 });
+        expect(state.calls).toHaveLength(1);
+    });
+    it('stops before creating drafts when a later page repeats the previous ID', async () => {
+        state.repeatUnderlayPage = true;
+        await expect(prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' }))
+            .rejects.toThrow('invoice_review_prepare_underlay_cursor_not_advanced');
+        expect(state.calls).toEqual([]);
+    });
+});
 describe('DELIVERY01.04 public prepare with projection-correct reads and real shared resolver', () => {
     it('loads same-as-site intent into draft contract snapshot independently of site availability', async () => {
         await run();
