@@ -10,12 +10,16 @@ export function monthStart(input?: string | null): string {
   return date.toISOString().slice(0, 10)
 }
 
-export function readAnalyticsExportMonth(
+export function readAnalyticsMonth(
   params: URLSearchParams,
-  { monthsBefore = 0, monthsAfter = 0 }: { monthsBefore?: number; monthsAfter?: number } = {},
+  { monthsBefore = 0, monthsAfter = 0, defaultMonth }: {
+    monthsBefore?: number
+    monthsAfter?: number
+    defaultMonth?: string
+  } = {},
 ): string | null {
   const months = params.getAll('month')
-  if (months.length === 0) return monthStart()
+  if (months.length === 0) return defaultMonth ?? monthStart()
   if (months.length !== 1 || !/^\d{4}-\d{2}(?:-\d{2})?$/.test(months[0])) return null
 
   const value = months[0]
@@ -28,9 +32,11 @@ export function readAnalyticsExportMonth(
   return `${civilDate.slice(0, 7)}-01`
 }
 
+export { readAnalyticsMonth as readAnalyticsExportMonth }
+
 export function readPortfolioExportRange(params: URLSearchParams) {
   const monthsBefore = 11
-  const month = readAnalyticsExportMonth(params, { monthsBefore })
+  const month = readAnalyticsMonth(params, { monthsBefore })
   return month === null ? null : { from: addMonths(month, -monthsBefore), month }
 }
 

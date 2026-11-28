@@ -3,14 +3,17 @@ import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analyt
 import { buildCompanyMonthlyMetrics } from '@/lib/analytics/monthlyMetricsBuilder'
 import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
 import { refreshDashboardAlerts } from '@/lib/analytics/alerts'
-import { addMonths, monthStart } from '@/lib/analytics/utils'
+import { addMonths, readAnalyticsMonth } from '@/lib/analytics/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
   if (!isAnalyticsCronAuthorized(request)) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
-  const month = monthStart(request.nextUrl.searchParams.get('month'))
+  const month = readAnalyticsMonth(request.nextUrl.searchParams, { monthsBefore: 1 })
+  if (month === null) {
+    return NextResponse.json({ ok: false, error: 'Månaden måste anges som ÅÅÅÅ-MM.' }, { status: 400 })
+  }
   const companies = await listAnalyticsCompanyIds()
   const results = []
   for (const companyId of companies) {
