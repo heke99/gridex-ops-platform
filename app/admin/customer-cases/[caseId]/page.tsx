@@ -9,7 +9,7 @@ import SupportCaseComposer from '@/components/admin/support/SupportCaseComposer'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
-import { getCustomerCaseById, listCustomerCaseEvents } from '@/lib/customer-cases/db'
+import { getCustomerCaseById, listStaffSupportCaseEventPage } from '@/lib/customer-cases/db'
 import { EDIEL_OPERATIONAL_CASE_SOURCE, isTenantSupportCase } from '@/lib/customer-cases/supportScope'
 import { PHONE_VERIFICATION_METHODS, SUPPORT_EVENT_TYPES, publicSupportStatus } from '@/lib/customer-service/supportConversation'
 import { listSupportAttachmentsPage, SUPPORT_ATTACHMENT_LIST_PAGE_SIZE } from '@/lib/customer-service/supportAttachments'
@@ -27,7 +27,7 @@ const ENTRY_LABELS: Record<string, { label: string; tone: string; customerVisibl
 
 export default async function SupportCaseDetailPage({ params, searchParams }: {
   params: Promise<{ caseId: string }>
-  searchParams?: Promise<{ attachmentsCursor?: string | string[] }>
+  searchParams?: Promise<{ attachmentsCursor?: string | string[]; eventsCursor?: string | string[] }>
 }) {
   const context = await requireAdminPageKeyAccess('support.cases')
   const scope = await resolveAdminTenantReadScope(context)
@@ -50,7 +50,6 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
     }
     notFound()
   }
-  const events = (await listCustomerCaseEvents(supportCase.id, scope.companyId)).slice().reverse()
   const canWrite = isSupport && !scope.isPlatformAdmin && hasPermissionRequirement(context.permissions, { anyOf: ['cases.write'] })
   const canReadSites = canPresentAdminLink(context, { anyOf: ['customers.read', 'masterdata.read'] })
   const canReadCustomer = canReadSites && canPresentAdminLink(context, { anyOf: ['customers.read', 'contracts.read', 'contracts.write'] })
@@ -59,7 +58,22 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
   const customerHref = `/admin/customers/${supportCase.customer_id}`
   const siteHref = portalSite ? `${customerHref}?tab=sites&site=${portalSite.id}#vald-anlaggning` : null
   const closed = ['resolved', 'closed', 'cancelled'].includes(supportCase.status)
-  const { attachmentsCursor } = await searchParams ?? {}
+  const { attachmentsCursor, eventsCursor } = await searchParams ?? {}
+  const isFirstEventPage = eventsCursor === undefined
+  const historyCursor = typeof eventsCursor === 'string' ? eventsCursor : undefined
+  let invalidHistoryCursor = !isFirstEventPage && (!historyCursor || historyCursor.length > 2048)
+  let history: Awaited<ReturnType<typeof listStaffSupportCaseEventPage>> | null = null
+  if (!invalidHistoryCursor) {
+    try {
+      history = await listStaffSupportCaseEventPage({
+        companyId: scope.companyId, customerId: supportCase.customer_id, caseId: supportCase.id,
+      }, historyCursor)
+    } catch (error) {
+      invalidHistoryCursor = error instanceof PortalCursorError
+    }
+  }
+  const events = (history?.items ?? []).slice().reverse()
+  const recentEvents = isFirstEventPage ? events.slice(-10) : events
   const isFirstAttachmentPage = attachmentsCursor === undefined
   const cursor = typeof attachmentsCursor === 'string' ? attachmentsCursor : undefined
   let invalidAttachmentCursor = !isFirstAttachmentPage && (!cursor || cursor.length > 2048)
@@ -75,6 +89,14 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
   }
   const casePath = `/admin/customer-cases/${supportCase.id}`
   const nextAttachmentCursor = attachmentPage?.page.next_cursor
+  const nextEventCursor = history?.page.next_cursor
+  const casePageHref = (section: 'eventsCursor' | 'attachmentsCursor', position?: string | null) => {
+    const query = new URLSearchParams()
+    if (section === 'eventsCursor' && typeof attachmentsCursor === 'string') query.set('attachmentsCursor', attachmentsCursor)
+    if (section === 'attachmentsCursor' && typeof eventsCursor === 'string') query.set('eventsCursor', eventsCursor)
+    if (position) query.set(section, position)
+    return `${casePath}${query.size ? `?${query}` : ''}#${section === 'eventsCursor' ? 'history-heading' : 'attachments-heading'}`
+  }
 
   const renderEvent = (event: (typeof events)[number]) => {
     const entry = ENTRY_LABELS[event.event_type]
@@ -128,16 +150,26 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
         ) : null}
         <section aria-labelledby="history-heading" className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 id="history-heading" className="text-lg font-semibold text-slate-950">Historik</h2>
-          {events.length > 10 ? (
+          {isFirstEventPage && events.length > 10 ? (
             <details id="earlier-support-history" className="mt-3 rounded-xl border border-slate-200 p-3">
               <summary className="cursor-pointer text-sm font-semibold text-slate-800">Tidigare händelser ({events.length - 10})</summary>
               <div role="region" aria-label="Tidigare händelser" tabIndex={0} className="mt-3 max-h-[32rem] overflow-y-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700"><ol className="space-y-3">{events.slice(0, -10).map(renderEvent)}</ol></div>
             </details>
           ) : null}
           <ol className="mt-4 space-y-3">
-            {events.length === 0 ? <li className="text-sm text-slate-600">Ingen historik ännu.</li> : null}
-            {events.slice(-10).map(renderEvent)}
+            {recentEvents.length === 0 ? <li className="text-sm text-slate-600">
+              {invalidHistoryCursor ? 'Länken till äldre händelser är inte giltig.'
+                : !history ? 'Historiken kunde inte hämtas. Försök igen.'
+                : isFirstEventPage ? 'Ingen historik ännu.' : 'Inga fler äldre händelser.'}
+            </li> : null}
+            {recentEvents.map(renderEvent)}
           </ol>
+          {!isFirstEventPage || nextEventCursor ? (
+            <nav aria-label="Historiksidor" className="mt-4 flex flex-wrap gap-4 text-sm font-semibold text-sky-700">
+              {!isFirstEventPage ? <Link prefetch={false} className="underline" href={casePageHref('eventsCursor')}>Visa nyaste händelser</Link> : null}
+              {nextEventCursor ? <Link prefetch={false} className="underline" href={casePageHref('eventsCursor', nextEventCursor)}>Visa äldre händelser</Link> : null}
+            </nav>
+          ) : null}
         </section>
 
         {isSupport ? <section aria-labelledby="attachments-heading" className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -171,8 +203,8 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
           )}
           {!isFirstAttachmentPage || nextAttachmentCursor ? (
             <nav aria-label="Bilagesidor" className="mt-4 flex flex-wrap gap-4 text-sm font-semibold text-sky-700">
-              {!isFirstAttachmentPage ? <Link prefetch={false} className="underline" href={`${casePath}#attachments-heading`}>Visa nyaste bilagor</Link> : null}
-              {nextAttachmentCursor ? <Link prefetch={false} className="underline" href={`${casePath}?attachmentsCursor=${encodeURIComponent(nextAttachmentCursor)}#attachments-heading`}>Visa äldre bilagor</Link> : null}
+              {!isFirstAttachmentPage ? <Link prefetch={false} className="underline" href={casePageHref('attachmentsCursor')}>Visa nyaste bilagor</Link> : null}
+              {nextAttachmentCursor ? <Link prefetch={false} className="underline" href={casePageHref('attachmentsCursor', nextAttachmentCursor)}>Visa äldre bilagor</Link> : null}
             </nav>
           ) : null}
           {canWrite && !closed && isFirstAttachmentPage && attachmentPage !== null ? (

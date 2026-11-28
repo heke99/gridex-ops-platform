@@ -3,6 +3,9 @@ import { supabaseService } from '@/lib/supabase/service'
 import { assessWithdrawal, applyCustomerCaseOperationalStops, createCancellationDraftForCase } from './engine'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { TENANT_SUPPORT_CASE_FILTER } from './supportPolicy'
+import { buildPortalDatabasePage, decodePortalCursor } from '@/lib/customer-portal/keysetPagination'
+import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
+import { isUuid } from '@/lib/validation/uuid'
 import type { CustomerCaseEventRow, CustomerCaseListRow, CustomerCaseRow, CustomerCaseType } from './types'
 import { queueTenantTemplateEmail, type TenantEmailTemplateKey } from '@/lib/tenant/emailTemplates'
 
@@ -145,6 +148,47 @@ export async function listCustomerCaseEvents(caseId: string, companyId?: string 
   const { data, error } = await query
   if (error) throw error
   return (data ?? []) as CustomerCaseEventRow[]
+}
+
+export async function listStaffSupportCaseEventPage(
+  { companyId, customerId, caseId }: { companyId: string; customerId: string; caseId: string },
+  cursor?: string,
+) {
+  const limit = 40
+  const scope = { companyId, customerId, resource: `staff-support-event-history:${caseId}` }
+  let boundary = decodePortalCursor({ ...scope, cursor })
+  const rows: Array<Pick<CustomerCaseEventRow, 'id' | 'event_type' | 'message' | 'payload' | 'created_at'>> = []
+  const ids = new Set<string>()
+
+  while (rows.length <= limit) {
+    let query = supabaseService
+      .from('customer_case_events')
+      .select('id,company_id,customer_id,customer_case_id,event_type,message,payload,created_at')
+      .eq('company_id', companyId)
+      .eq('customer_id', customerId)
+      .eq('customer_case_id', caseId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(limit + 1 - rows.length)
+    if (boundary) {
+      const { orderValue: time, id } = boundary
+      query = query.lte('created_at', time).or(`created_at.lt.${time},and(created_at.eq.${time},id.lt.${id})`)
+    }
+    const { data, error } = await query
+    if (error) throw error
+    if (data.length === 0) break
+    for (const row of data) {
+      if (row.company_id !== companyId || row.customer_id !== customerId || row.customer_case_id !== caseId
+        || !isUuid(row.id) || !row.created_at || ids.has(row.id) || row.id === boundary?.id) {
+        throw new InvalidReadModelResponseError()
+      }
+      ids.add(row.id)
+    }
+    rows.push(...data.map(row => ({ ...row, payload: row.payload as Record<string, unknown> })))
+    const last = rows.at(-1)!
+    boundary = { orderValue: last.created_at, id: last.id }
+  }
+  return buildPortalDatabasePage(rows, { ...scope, limit, orderColumn: 'created_at' })
 }
 
 export async function createCustomerCaseEvent(input: {

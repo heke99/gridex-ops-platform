@@ -15,7 +15,10 @@ vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: 'synthetic-company', isPlatformAdmin: io.platform }) }))
 vi.mock('@/lib/customer-cases/db', () => ({
   getCustomerCaseById: async () => ({ id: '00000000-0000-4000-8000-000000000061', company_id: 'synthetic-company', customer_id: 'synthetic-customer', source: 'tenant_support_admin', title: 'Syntetiskt ärende', description: io.description, status: io.status, created_at: '2026-11-15T12:00:00Z' }),
-  listCustomerCaseEvents: async () => [{ id: 'synthetic-event', event_type: 'created', message: 'Supportärende registrerat.', payload: {}, created_at: '2026-11-15T12:00:00Z' }],
+  listStaffSupportCaseEventPage: async () => ({
+    items: [{ id: 'synthetic-event', event_type: 'created', message: 'Supportärende registrerat.', payload: {}, created_at: '2026-11-15T12:00:00Z' }],
+    page: { next_cursor: null },
+  }),
 }))
 vi.mock('@/lib/customer-service/supportAttachments', () => ({ SUPPORT_ATTACHMENT_LIST_PAGE_SIZE: 25,
   listSupportAttachmentsPage: async () => ({ items: [], page: { next_cursor: null } }), }))

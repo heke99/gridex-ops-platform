@@ -54,9 +54,9 @@ vi.mock('@/lib/customer-cases/db', () => ({
     io.reads.push({ kind: 'case', companyId })
     return io.cases.find((row) => row.id === id && row.company_id === companyId) ?? null
   },
-  listCustomerCaseEvents: async (_caseId: string, companyId: string) => {
+  listStaffSupportCaseEventPage: async ({ companyId }: { companyId: string }) => {
     io.reads.push({ kind: 'events', companyId })
-    return [{ id: 'event-a', event_type: 'support_internal_note', message: 'Own internal history', payload: { visibility: 'internal' }, created_at: '2026-10-05T09:01:00Z' }]
+    return { items: [{ id: 'event-a', event_type: 'support_internal_note', message: 'Own internal history', payload: { visibility: 'internal' }, created_at: '2026-10-05T09:01:00Z' }], page: { next_cursor: null } }
   },
   updateCustomerCaseStatus: async () => { io.mutations++ },
 }))

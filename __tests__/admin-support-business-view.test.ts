@@ -23,7 +23,7 @@ vi.mock('@/lib/customer-cases/db', async importOriginal => {
     listCustomerCases: (...args: Parameters<typeof actual.listCustomerCases>) =>
       io.readThroughSdk ? actual.listCustomerCases(...args) : io.list(...args),
     getCustomerCaseById: io.detail,
-    listCustomerCaseEvents: io.eventRead,
+    listStaffSupportCaseEventPage: io.eventRead,
   }
 })
 vi.mock('@/lib/customer-service/supportAttachments', () => ({
@@ -119,7 +119,7 @@ beforeEach(() => {
   io.readThroughSdk = false
   io.caseReads = []
   io.detail.mockReset().mockImplementation(async () => io.cases[0])
-  io.eventRead.mockReset().mockImplementation(async () => io.events)
+  io.eventRead.mockReset().mockImplementation(async () => ({ items: io.events, page: { next_cursor: null } }))
 })
 const list = async () => renderToStaticMarkup(await CasesPage({ searchParams: Promise.resolve({}) }))
 const detail = async () => renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ caseId: activeCaseId }) }))
@@ -284,7 +284,7 @@ it('keeps technical channel available only in collapsed platform details', async
 it('keeps the latest conversation visible and earlier entries available without reordering', async () => {
   const html = await detail()
   expect(io.detail).toHaveBeenCalledWith(activeCaseId, 'company-a')
-  expect(io.eventRead).toHaveBeenCalledWith(activeCaseId, 'company-a')
+  expect(io.eventRead).toHaveBeenCalledWith({ caseId: activeCaseId, companyId: 'company-a', customerId: selectedCustomerId }, undefined)
   expect(html).toContain('Tidigare händelser (4)')
   expect(html).toMatch(/<details[^>]*id="earlier-support-history"[^>]*>/)
   const before = html.indexOf('Historik 0'), split = html.indexOf('</details>'), after = html.indexOf('Historik 13')
