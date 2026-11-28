@@ -89,6 +89,9 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
 
   const responsePayload = (application.response_payload ?? {}) as Record<string, unknown>
   const switchRow = await loadLinkedWebsiteSwitch(application as ApplicationSwitchLink)
+  // The qualified switch owns these two dates, including explicit nulls.
+  const requestedStartDate = text(switchRow ? switchRow.requested_start_date : responsePayload.requested_start_date)
+  const confirmedStartDate = text(switchRow ? switchRow.confirmed_start_date : responsePayload.confirmed_start_date)
 
   let events: Array<Record<string, unknown>> = []
   const switchId = text(switchRow?.id)
@@ -113,7 +116,7 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
       ? {
           switch_reference: opaqueSwitchReference(input.companyId, switchId),
           status: text(switchRow?.status),
-          requested_start_date: text(switchRow?.requested_start_date),
+          requested_start_date: requestedStartDate,
           submitted_at: text(switchRow?.submitted_at),
           completed_at: text(switchRow?.completed_at),
           failed_at: text(switchRow?.failed_at),
@@ -133,8 +136,8 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
       : null,
     next_step: text(responsePayload.next_step),
     blocking_reasons: Array.isArray(responsePayload.blocking_reasons) ? responsePayload.blocking_reasons : [],
-    requested_start_date: text(responsePayload.requested_start_date),
-    confirmed_start_date: text(responsePayload.confirmed_start_date),
+    requested_start_date: requestedStartDate,
+    confirmed_start_date: confirmedStartDate,
     actual_start_date: text(responsePayload.actual_start_date),
   }
 }

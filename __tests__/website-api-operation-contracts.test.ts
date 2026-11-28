@@ -417,6 +417,66 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(asRecord(asRecord(body.data).switch)).toMatchObject({ status: 'requested', switch_reference: expect.stringMatching(/^switch_/), events: [expect.objectContaining({ event_type: 'requested' })] })
     expect(asRecord(asRecord(body.data).switch).events).toEqual([{ event_type: 'requested', event_status: 'accepted', message: 'Synthetic request accepted', created_at: NOW }])
   })
+  it.each([
+    { status: 'accepted', confirmed: '2026-11-01' },
+    { status: 'cancelled', confirmed: null },
+    { status: 'cancelled', confirmed: '2026-11-01' },
+  ])('uses the linked switch dates for $status with stored confirmation $confirmed', async ({ status, confirmed }) => {
+    addApplication()
+    const application = io.rows.website_customer_applications[0]
+    Object.assign(asRecord(application.response_payload), {
+      requested_start_date: '2026-10-24',
+      confirmed_start_date: '2026-10-25',
+    })
+    Object.assign(io.rows.supplier_switch_requests[0], {
+      status,
+      requested_start_date: '2026-10-31',
+      confirmed_start_date: confirmed,
+    })
+    const path = '/api/v1/website/switch-status'
+    const response = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    expect(response.data).toMatchObject({
+      requested_start_date: '2026-10-31',
+      confirmed_start_date: confirmed,
+      actual_start_date: null,
+      switch: { status, requested_start_date: '2026-10-31' },
+    })
+    assertScope(['website_switch_status.read'])
+    assertCompanyQuery('supplier_switch_requests')
+    expect(io.queries.some(query => query.table === 'customer_supply_periods')).toBe(false)
+  })
+  it('does not restore an application snapshot date when the qualified switch has no requested start', async () => {
+    addApplication()
+    const application = io.rows.website_customer_applications[0]
+    Object.assign(asRecord(application.response_payload), {
+      requested_start_date: '2026-10-24',
+      confirmed_start_date: '2026-10-25',
+    })
+    Object.assign(io.rows.supplier_switch_requests[0], { requested_start_date: null, confirmed_start_date: null })
+    const path = '/api/v1/website/switch-status'
+    const response = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    expect(response.data).toMatchObject({
+      requested_start_date: null, confirmed_start_date: null, actual_start_date: null,
+      switch: { status: 'requested', requested_start_date: null },
+    })
+  })
+  it('keeps the legacy application dates if there is no qualified linked switch', async () => {
+    addApplication()
+    const application = io.rows.website_customer_applications[0]
+    application.contract_id = null
+    application.response_payload = {
+      requested_start_date: '2026-10-24',
+      confirmed_start_date: '2026-10-25',
+      actual_start_date: '2026-10-26',
+    }
+    const path = '/api/v1/website/switch-status'
+    const response = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    expect(response.data).toMatchObject({
+      requested_start_date: '2026-10-24', confirmed_start_date: '2026-10-25',
+      actual_start_date: '2026-10-26', switch: null,
+    })
+    expect(io.queries.some(query => query.table === 'supplier_switch_requests')).toBe(false)
+  })
   it('uses the same switch status without a history read when the receipt opts out', async () => {
     addApplication()
     io.rows.gridex_supplier_switch_business_events_v = Array.from({ length: 100 }, () => ({
