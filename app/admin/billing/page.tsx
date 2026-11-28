@@ -485,6 +485,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         {companyId ? <ConsolidatedInvoiceReview
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
           afterInvoiceId={params.group_after} canApprove={canExport}
+          canPrepareCorrection={canExport && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
