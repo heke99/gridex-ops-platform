@@ -20,10 +20,20 @@ export const invoiceGroupPreparationMessages = {
   invoice_group_distinct_sites_required: 'Samlingsfakturan behöver underlag för minst två anläggningar.',
   invoice_group_changed_replay: 'En samlingsfaktura finns redan för ett annat urval under faktureringscykeln.',
   invoice_group_source_busy: 'Ett valt underlag bereds redan. Läs om urvalet och försök igen.',
+  billing_source_correction_required: 'En anläggning har nya rättade mätvärden. Kontrollera underlaget och granska samlingsfakturan igen.',
+  invoice_correction_source_busy: 'Ett underlag ändras just nu. Vänta tills ändringen är klar och läs om samlingsfakturan.',
 } as const
 
 export type InvoiceGroupPreparationCode = keyof typeof invoiceGroupPreparationMessages
 
 export function readInvoiceGroupPreparationCode(value: string): InvoiceGroupPreparationCode | null {
   return Object.hasOwn(invoiceGroupPreparationMessages, value) ? value as InvoiceGroupPreparationCode : null
+}
+
+export function readInvoiceGroupMutationErrorCode(error: { code: string; message: string } | null): InvoiceGroupPreparationCode | null {
+  if (!error) return null
+  if (error.message === 'invoice_correction_source_busy') {
+    return error.code === '55P03' ? error.message : null
+  }
+  return error.code === '23514' ? readInvoiceGroupPreparationCode(error.message) : null
 }

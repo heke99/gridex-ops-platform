@@ -8,7 +8,7 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { parseBillingMonth } from '@/lib/time/stockholm'
-import { readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
+import { readInvoiceGroupMutationErrorCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 
 export const consolidatedInvoiceStatuses = {
   pending_review: 'Väntar på attest',
@@ -154,7 +154,7 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     const message = result.error?.message
     if (message === 'invoice_group_review_missing') throw new Error('Samlingsfakturan finns inte i valt bolag.')
     if (message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
-    const groupError = result.error?.code === '23514' ? readInvoiceGroupPreparationCode(result.error.message) : null
+    const groupError = readInvoiceGroupMutationErrorCode(result.error)
     if (groupError) return { success: false, groupError } as const
     throw new Error('Samlingsfakturan kunde inte attesteras. Kontrollera kundens underlag och fakturauppgifter.')
   }
@@ -182,7 +182,7 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     if (error?.code === '23514' && error.message === 'price_timeline_invoice_review_required') {
       throw new Error('Prisunderlaget har ändrats. Läs om och granska prisperioderna igen.')
     }
-    const groupError = error?.code === '23514' ? readInvoiceGroupPreparationCode(error.message) : null
+    const groupError = readInvoiceGroupMutationErrorCode(error)
     if (groupError) return { success: false, groupError } as const
     throw new Error('Utfärdandekvittot kunde inte bekräftas. Läs om fakturans status.')
   }

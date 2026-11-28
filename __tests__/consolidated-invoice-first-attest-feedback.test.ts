@@ -217,3 +217,27 @@ it.each([false, true])('reflects qualified TEST price-series issuance with canIs
     expect(html).not.toContain('name="billing_month"')
   }
 })
+
+
+it.each([
+  { code: '23514', message: 'billing_source_correction_required' },
+  { code: '55P03', message: 'invoice_correction_source_busy' },
+])('shows the canonical metering correction hold for both actions: $message', async error => {
+  port.rpc.mockResolvedValue({ error: { ...error, details: 'PRIVATE', hint: 'PRIVATE' } })
+  const expected = `/admin/billing?group_error=${error.message}&month=${month}`
+  await expect(approveConsolidatedInvoiceDraftAction(form())).rejects.toThrow(expected)
+  await expect(issueConsolidatedInvoiceAction(form())).rejects.toThrow(expected)
+  expect(port.redirect.mock.calls).toEqual([[expected], [expected]])
+  expect(port.revalidate).not.toHaveBeenCalled()
+})
+
+it.each([
+  { code: '55P03', message: 'billing_source_correction_required' },
+  { code: '23514', message: 'invoice_correction_source_busy' },
+  { code: '55P03', message: 'invoice_correction_source_busy: PRIVATE' },
+])('keeps noncanonical metering correction failures generic: $code / $message', async error => {
+  port.rpc.mockResolvedValue({ error })
+  await expect(approveConsolidatedInvoiceDraftAction(form())).rejects.toThrow('Samlingsfakturan kunde inte attesteras.')
+  await expect(issueConsolidatedInvoiceAction(form())).rejects.toThrow('Utfärdandekvittot kunde inte bekräftas.')
+  expect(port.redirect).not.toHaveBeenCalled()
+})
