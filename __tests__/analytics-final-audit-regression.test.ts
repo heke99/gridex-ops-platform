@@ -5,7 +5,7 @@ type TestQuery = {
     [key: string]: unknown;
     then: (resolve: (value: unknown) => unknown) => Promise<unknown>;
 };
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, pageCap: 1000, omitCount: false, error: null as null | {
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, pageCap: 1000, permissions: ['reports.read'], omitCount: false, error: null as null | {
         message: string;
     }, calls: [] as Array<{
         table: string;
@@ -33,7 +33,7 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...props }: {
 import { monthStart, formatMwh } from '@/lib/analytics/utils';
 import { SimpleBars, ForecastTable, AnalyticsTabs, AnalyticsFilters } from '@/app/admin/analytics/_components';
 import { buildLiveMonthlyFallback, getDeviationRows, getLatestForecastByBiddingZone, getReportRows, getOverviewBreakdowns } from '@/lib/analytics/db';
-beforeEach(() => { io.tables = {}; io.pageCap = 1000; io.omitCount = false; io.error = null; io.calls = []; });
+beforeEach(() => { io.tables = {}; io.pageCap = 1000; io.permissions = ['reports.read']; io.omitCount = false; io.error = null; io.calls = []; });
 it('uses the Swedish business month at UTC month boundaries', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-31T23:30:00Z'));
@@ -53,7 +53,7 @@ it('preserves unknown confidence through forecast aggregation', async () => { io
 it('exports the same latest run and dimensional filters as the screen', async () => { io.tables.forecast_runs = [{ id: 'run', company_id: 'A', forecast_type: 'consumption', status: 'completed' }]; io.tables.forecast_run_items = [{ company_id: 'A', forecast_run_id: 'run', customer_id: 'yes', bidding_zone_code: 'SE3' }, { company_id: 'A', forecast_run_id: 'old', customer_id: 'yes', bidding_zone_code: 'SE3' }, { company_id: 'A', forecast_run_id: 'run', customer_id: 'no', bidding_zone_code: 'SE3' }, { company_id: 'B', forecast_run_id: 'run', customer_id: 'yes', bidding_zone_code: 'SE3' }]; io.tables.customers = [{ id: 'yes', company_id: 'A', customer_type: 'association' }]; const rows = await getReportRows('A', 'forecast_run_items', '2026-10-01', { month: '2026-10-01', customerType: 'association' }); expect(rows).toHaveLength(1); expect(rows[0].customer_id).toBe('yes'); });
 it('links supported site and meter issues only through their own company customer', async () => { io.tables.gridex_actionable_data_quality_issues_v = [{ id: 'issue', company_id: 'A', status: 'open', issue_type: 'missing_site_address', entity_type: 'site', entity_id: 'site' }]; io.tables.customer_sites = [{ id: 'site', company_id: 'A', customer_id: 'customer' }]; io.tables.customers = [{ id: 'customer', company_id: 'A' }]; expect((await getDeviationRows('A'))[0].actionHref).toBe('/admin/customers/customer?tab=sites'); io.tables.customer_sites = [{ id: 'site', company_id: 'B', customer_id: 'foreign' }]; expect((await getDeviationRows('A'))[0].actionHref).toBeUndefined(); });
 it('reads a complete deviation dataset across database pages', async () => { io.tables.gridex_actionable_data_quality_issues_v = Array.from({ length: 1001 }, (_, i) => ({ id: String(i), company_id: 'A', status: 'open', issue_type: 'missing_grid_owner' })); expect(await getDeviationRows('A')).toHaveLength(1001); });
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ email: 'synthetic@example.invalid', permissions: ['reports.read'], isPlatformAdmin: false }) }));
+vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ email: 'synthetic@example.invalid', permissions: io.permissions, isPlatformAdmin: false }) }));
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'A', isPlatformAdmin: false }) }));
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: {
         title: string;
@@ -183,4 +183,44 @@ it('returns the complete archive below its application ceiling even when the bac
     const unknownCount = await archive();
     expect(unknownCount.status).toBe(503);
     expect(unknownCount.headers.get('content-disposition')).toBeNull();
+});
+
+
+const issue = (id: string, entityType: string, entityId: string) => ({
+    id, company_id: 'A', status: 'open', issue_type: 'missing_grid_owner', entity_type: entityType, entity_id: entityId,
+});
+
+it.each([
+    { permissions: ['masterdata.read'], links: false },
+    { permissions: ['masterdata.read', 'contracts.read'], links: true },
+    { permissions: ['customers.read'], links: true },
+])('matches deviation links to the destination policy for $permissions', async ({ permissions, links }) => {
+    io.permissions = ['reports.read', ...permissions];
+    io.tables.gridex_actionable_data_quality_issues_v = [
+        issue('customer-issue', 'customer', 'own-customer'),
+        issue('site-issue', 'site', 'own-site'),
+        issue('meter-issue', 'metering_point', 'own-meter'),
+    ];
+    io.tables.customers = [{ id: 'own-customer', company_id: 'A' }];
+    io.tables.customer_sites = [{ id: 'own-site', company_id: 'A', customer_id: 'own-customer' }];
+    io.tables.metering_points = [{ id: 'own-meter', site_id: 'own-site', company_id: 'A', customer_id: 'own-customer' }];
+    const { default: Page } = await import('@/app/admin/analytics/deviations/page');
+    const markup = renderToStaticMarkup(await Page());
+    expect(markup.includes('href="/admin/customers/own-customer"')).toBe(links);
+    expect(markup.match(/href="\/admin\/customers\/own-customer\?tab=sites"/g) ?? []).toHaveLength(links ? 2 : 0);
+    expect(markup.includes('Kontakta ansvarig handläggare')).toBe(!links);
+});
+
+it('offers no navigation for a missing customer target or an unsupported deviation type', async () => {
+    io.permissions = ['reports.read', 'customers.read'];
+    io.tables.gridex_actionable_data_quality_issues_v = [
+        issue('retained-issue', 'customer', 'deleted-customer'),
+        issue('unsupported-issue', 'register', 'generic-detail'),
+    ];
+    io.tables.customers = [];
+    const { default: Page } = await import('@/app/admin/analytics/deviations/page');
+    const markup = renderToStaticMarkup(await Page());
+    expect(markup).toContain('2 öppna avvikelser');
+    expect(markup.match(/Kontakta ansvarig handläggare/g)).toHaveLength(2);
+    expect(markup).not.toContain('href="/admin/customers/deleted-customer"');
 });

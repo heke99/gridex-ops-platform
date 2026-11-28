@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { getDeviationRows } from '@/lib/analytics/db'
 import { deviationPage, OPEN_DEVIATIONS_REPORT } from '@/lib/analytics/deviationPagination'
@@ -27,7 +28,7 @@ export default async function AnalyticsDeviationsPage({ searchParams }: { search
     if (month) query.set('month', month.slice(0, 7))
     return `?${query}`
   }
-  const canReadCustomers = scope.isPlatformAdmin || admin.permissions.some(permission => ['customers.read', 'masterdata.read'].includes(permission))
+  const canReadCustomers = scope.isPlatformAdmin || canOpenCustomerDetail(admin.permissions)
   const count = (type: string) => rows.filter((row) => row.type === type).length
   const cards: MetricCard[] = [
     { key: 'missing_values', label: 'Saknade mätvärden', value: String(count('Saknade mätvärden')), hint: 'Mätvärden saknas för perioden', status: count('Saknade mätvärden') ? 'critical' : 'ok' },

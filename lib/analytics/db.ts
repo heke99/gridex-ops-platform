@@ -297,28 +297,37 @@ export async function getDeviationRows(companyId: string): Promise<DeviationRow[
   const meters = await readIds<{id: string; site_id: string; customer_id: string | null}>('metering_points', 'id,site_id,customer_id', companyId, meterIds)
   const allSiteIds = [...new Set([...siteIds, ...meters.map(meter => meter.site_id)].filter(Boolean))]
   const sites = await readIds<{id: string; customer_id: string}>('customer_sites', 'id,customer_id', companyId, allSiteIds)
-  const customerIds = [...new Set(sites.map(site => site.customer_id).filter(Boolean))]
-  const customers = await readIds<{id: string}>('customers', 'id', companyId, customerIds)
+  const directCustomerIds = issues.filter(issue => issue.entity_type === 'customer').map(issue => issue.entity_id)
+  const customers = await readIds<{id: string}>('customers', 'id', companyId, [
+    ...directCustomerIds, ...sites.map(site => site.customer_id),
+  ])
   const meterById = new Map(meters.map(meter => [meter.id, meter]))
   const siteById = new Map(sites.map(site => [site.id, site]))
   const allowedCustomers = new Set(customers.map(customer => customer.id))
   const customerForIssue = (issue: any) => {
+    if (issue.entity_type === 'customer') {
+      return allowedCustomers.has(issue.entity_id) ? issue.entity_id : undefined
+    }
     const meter = issue.entity_type === 'metering_point' ? meterById.get(issue.entity_id) : null
     const site = siteById.get(issue.entity_type === 'site' ? issue.entity_id : meter?.site_id ?? '')
     if (!site || (meter?.customer_id && meter.customer_id !== site.customer_id)) return undefined
     return allowedCustomers.has(site.customer_id) ? site.customer_id : undefined
   }
-  return issues.map((issue) => ({
-    id: issue.id,
-    type: labelIssueType(issue.issue_type),
-    affects: labelAffects(issue.entity_type, issue.entity_id),
-    severity: issue.severity ?? 'warning',
-    status: issue.status ?? 'open',
-    actionHref: customerForIssue(issue) ? `/admin/customers/${encodeURIComponent(customerForIssue(issue)!)}?tab=sites` : entityHref(issue.entity_type, issue.entity_id),
-    message: issue.message,
-    entityType: issue.entity_type,
-    entityId: issue.entity_id,
-  }))
+  return issues.map((issue) => {
+    const customerId = customerForIssue(issue)
+    const tab = issue.entity_type === 'customer' ? '' : '?tab=sites'
+    return {
+      id: issue.id,
+      type: labelIssueType(issue.issue_type),
+      affects: labelAffects(issue.entity_type, issue.entity_id),
+      severity: issue.severity ?? 'warning',
+      status: issue.status ?? 'open',
+      actionHref: customerId ? `/admin/customers/${encodeURIComponent(customerId)}${tab}` : undefined,
+      message: issue.message,
+      entityType: issue.entity_type,
+      entityId: issue.entity_id,
+    }
+  })
 }
 
 export async function getPlatformAnalyticsIssueSummary(month = monthStart()) {
@@ -450,10 +459,4 @@ function labelAffects(entityType?: string | null, entityId?: string | null): str
   if (entityType === 'customer') return entityId ? '1 kund' : 'Kunder'
   if (entityType === 'site') return entityId ? '1 anläggning' : 'Anläggningar'
   return entityId ? `1 ${entityType}` : entityType
-}
-
-function entityHref(entityType?: string | null, entityId?: string | null): string | undefined {
-  if (!entityId) return undefined
-  if (entityType === 'customer') return `/admin/customers/${entityId}`
-  return undefined
 }
