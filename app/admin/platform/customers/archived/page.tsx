@@ -4,6 +4,8 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
+const ARCHIVE_PATH = '/admin/platform/customers/archived'
+const PAGE_SIZE = 100
 
 type ArchivedCustomerRow = {
   id: string
@@ -40,19 +42,38 @@ function formatDate(value: string | null): string {
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
-export default async function PlatformArchivedCustomersPage() {
+export default async function PlatformArchivedCustomersPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ page?: string | string[] }>
+}) {
   const admin = await requirePlatformAdminAccess()
-
-  const { data: customerRows, error: customersError } = await supabaseService
+  const rawPage = (await searchParams)?.page
+  const requestedPage = typeof rawPage === 'string' && /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : 1
+  const { count, error: countError } = await supabaseService
     .from('customers')
-    .select('id,company_id,customer_number,full_name,company_name,first_name,last_name,email,status,archived_at,archived_by,archive_reason,source,created_at,updated_at')
+    .select('id', { count: 'exact', head: true })
     .eq('status', 'archived')
-    .order('archived_at', { ascending: false })
-    .limit(500)
+  if (countError) throw countError
+  if (count === null || !Number.isSafeInteger(count) || count < 0) {
+    throw new Error('Antalet arkiverade kunder kunde inte läsas.')
+  }
+  const pageCount = Math.max(1, Math.ceil(count / PAGE_SIZE))
+  const page = Number.isSafeInteger(requestedPage) ? Math.min(requestedPage, pageCount) : 1
+  const first = (page - 1) * PAGE_SIZE
+  let rows: ArchivedCustomerRow[] = []
+  if (count > 0) {
+    const { data, error } = await supabaseService
+      .from('customers')
+      .select('id,company_id,customer_number,full_name,company_name,first_name,last_name,email,status,archived_at,archived_by,archive_reason,source,created_at,updated_at')
+      .eq('status', 'archived')
+      .order('archived_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+      .range(first, first + PAGE_SIZE - 1)
+    if (error) throw error
+    rows = (data ?? []) as ArchivedCustomerRow[]
+  }
 
-  if (customersError) throw customersError
-
-  const rows = (customerRows ?? []) as ArchivedCustomerRow[]
   const companyIds = [...new Set(rows.map((row) => row.company_id).filter((value): value is string => Boolean(value)))]
   let companyMap = new Map<string, string>()
 
@@ -98,15 +119,15 @@ export default async function PlatformArchivedCustomersPage() {
 
         <section className="grid gap-4 sm:grid-cols-3">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="text-sm font-bold text-slate-600">Arkiverade kunder</div>
-            <div className="mt-2 text-3xl font-black text-slate-950">{rows.length}</div>
+            <div className="text-sm font-bold text-slate-600">Arkiverade kunder totalt</div>
+            <div className="mt-2 text-3xl font-black text-slate-950">{count}</div>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="text-sm font-bold text-slate-600">Tenants berörda</div>
+            <div className="text-sm font-bold text-slate-600">Bolag på sidan</div>
             <div className="mt-2 text-3xl font-black text-slate-950">{companyIds.length}</div>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="text-sm font-bold text-slate-600">Senast arkiverad</div>
+            <div className="text-sm font-bold text-slate-600">Senast arkiverad på sidan</div>
             <div className="mt-2 text-lg font-black text-slate-950">{formatDate(rows[0]?.archived_at ?? null)}</div>
           </div>
         </section>
@@ -148,12 +169,21 @@ export default async function PlatformArchivedCustomersPage() {
                 ))}
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-10 text-center text-slate-600">Inga arkiverade kunder hittades.</td>
+                    <td colSpan={7} className="px-6 py-10 text-center text-slate-600">
+                      {count === 0 ? 'Inga arkiverade kunder hittades.' : 'Inga arkivposter på den här sidan.'}
+                    </td>
                   </tr>
                 ) : null}
               </tbody>
             </table>
           </div>
+          {pageCount > 1 ? (
+            <nav aria-label="Sidor med arkiverade kunder" className="flex flex-wrap items-center gap-4 border-t border-slate-200 px-6 py-4 text-sm">
+              {page > 1 ? <Link href={`${ARCHIVE_PATH}?page=${page - 1}`} className="font-semibold underline">Föregående sida</Link> : null}
+              <span className="text-slate-600">Sida {page} av {pageCount}</span>
+              {page < pageCount ? <Link href={`${ARCHIVE_PATH}?page=${page + 1}`} className="font-semibold underline">Nästa sida</Link> : null}
+            </nav>
+          ) : null}
         </section>
       </main>
     </div>
