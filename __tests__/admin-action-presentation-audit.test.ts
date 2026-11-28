@@ -64,6 +64,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
   const js = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
   const loadedModule = { exports: {} }
   const requireModule = (name: string): unknown => {
+    if (name === 'react') return React
     if (name === 'react/jsx-runtime') return jsx
     if (name === 'server-only') return {}
     if (name === 'node:crypto') return crypto
@@ -99,7 +100,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
 
           if (rpc !== 'gridex_list_consolidated_invoice_reviews_v1') throw new Error(`Unexpected billing presentation RPC ${rpc}`)
           expect(input.p_company_id).toBe(selectedCompanyId)
-          return { data: [], error: null }
+          return { data: records.invoiceGroups ?? [], error: null }
         },
       },
     }
@@ -144,6 +145,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
+    if (name === './invoices/[id]/InvoiceCorrectionPreparationPanel') return load('app/admin/billing/invoices/[id]/InvoiceCorrectionPreparationPanel.tsx')
     if (name === '@/lib/billing/invoiceFileExport') return {
       previewInvoiceFileSelection: async () => records.candidates ?? [],
       previewInvoiceFileGroups: async () => [],
@@ -209,6 +211,30 @@ it('does not offer billing approval to a billing reader', async () => {
   permissions = ['billing_underlay.read']
   expect(await render('billing')).not.toContain('Godkänn och skicka')
   expect(await render('billing')).not.toContain('Godkänn 1 klara fakturor')
+})
+it('uses the current scoped operator grant to offer the grouped preparation read in billing', async () => {
+  const month = '2026-10'
+  const id = (n: number) => `46010526-0000-4000-8000-${String(n).padStart(12, '0')}`
+  records.invoiceGroups = [{
+    companyId, invoiceId: id(1), customerId: id(2), billingMonth: month, status: 'issued', canIssue: false,
+    invoiceNumber: 'SYNTH-G41', reviewHash: 'd'.repeat(64), currency: 'SEK', totalAmount: 200, customerName: null,
+    sources: [3, 4].map(n => ({
+      underlayId: id(n), siteId: id(n + 2), facilityReference: `Syntetisk anläggning ${n}`, priceArea: 'SE3',
+      periodStart: '2026-10-01', periodEnd: '2026-10-31', quantityKwh: 10, totalAmount: 100,
+    })),
+  }]
+  const label = 'Anläggning för rättelseunderlag'
+  permissions = ['billing_underlay.read']
+  expect(await render('billing', { month })).not.toContain(label)
+  platform = true
+  expect(await render('billing', { month })).not.toContain(label)
+  platform = false
+  permissions.push('billing_underlay.export')
+  expect(await render('billing', { month })).toContain(label)
+  selectedCompanyStatus = 'paused'
+  const paused = await render('billing', { month })
+  expect(paused).toMatch(/Fakturanummer (?:<!-- -->)?SYNTH-G41/)
+  expect(paused).not.toContain(label)
 })
 it('hides website log link when its destination permissions are absent', async () => {
   permissions = ['customers.read']

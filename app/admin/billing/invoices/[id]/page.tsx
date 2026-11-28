@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { unstable_rethrow } from 'next/navigation'
+import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { isPlatformAdminContext } from '@/lib/admin/guards'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -7,6 +9,8 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { getInvoiceReviewDetail } from '@/lib/billing/invoiceReviewData'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import { isFileProvider } from '@/lib/billing/providers/registry'
+import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+import InvoiceCorrectionPreparationPanel from './InvoiceCorrectionPreparationPanel'
 
 export const dynamic = 'force-dynamic'
 
@@ -91,6 +95,26 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
     hasInvoiceFileDownloadPermission(admin.permissions)
     ? new URLSearchParams({ ...(billingMonth ? { month: billingMonth } : {}), file: fileExport.id })
     : null
+  const invoiceId = text(invoice.id)
+  const underlayId = text(detail.underlay.id)
+  const correctionOrigin = fileExport?.id && isFileProvider(detail.item.provider) &&
+    invoiceId && UUID_PATTERN.test(invoiceId) && underlayId && UUID_PATTERN.test(underlayId) &&
+    invoice.company_id === companyId && detail.item.company_id === companyId && detail.underlay.company_id === companyId &&
+    invoice.invoice_export_item_id === detail.item.id && detail.item.id === id &&
+    invoice.billing_underlay_id === underlayId && detail.item.billing_underlay_id === underlayId &&
+    ['issued', 'sent', 'paid', 'overdue'].includes(text(invoice.status) ?? '') &&
+    text(invoice.issued_at) && text(invoice.invoice_number)
+    ? { invoiceId, underlayId }
+    : null
+  let correctionAccess: 'available' | 'denied' | 'unavailable' = 'denied'
+  if (correctionOrigin && user?.id === admin.userId && hasInvoiceFileDownloadPermission(admin.permissions)) {
+    try {
+      if (await canPresentOperationalAction(['billing_underlay.export'], companyId)) correctionAccess = 'available'
+    } catch (error) {
+      unstable_rethrow(error)
+      correctionAccess = 'unavailable'
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-50/60">
@@ -165,6 +189,13 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
           ) : null}
           {isPlatformAdmin ? <details className="mt-3"><summary>Tekniska uppgifter</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify({ status: detail.item.status, error: detail.item.error_payload }, null, 2)}</pre></details> : null}
         </section>
+        {correctionOrigin && correctionAccess === 'available' ? (
+          <InvoiceCorrectionPreparationPanel key={`${companyId}:${correctionOrigin.invoiceId}:${correctionOrigin.underlayId}`} {...correctionOrigin} />
+        ) : correctionAccess === 'unavailable' ? (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            Behörigheten för rättelseunderlaget kunde inte kontrolleras. Läs om sidan.
+          </p>
+        ) : null}
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[
             ['Kund', customerName(detail.customer)],

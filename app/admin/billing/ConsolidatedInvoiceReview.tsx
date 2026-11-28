@@ -2,8 +2,16 @@ import Link from 'next/link'
 import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
 import { approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction } from './actions'
 import { createConsolidatedInvoiceNeutralFileAction } from './group-invoice-files/actions'
+import { GroupedInvoiceCorrectionPreparation } from './invoices/[id]/InvoiceCorrectionPreparationPanel'
 
-type Props = { companyId: string; billingMonth: string; customerId: string | null; afterInvoiceId?: string; canApprove: boolean }
+type Props = {
+  companyId: string
+  billingMonth: string
+  customerId: string | null
+  afterInvoiceId?: string
+  canApprove: boolean
+  canPrepareCorrection?: boolean
+}
 
 async function approveReview(formData: FormData) {
   'use server'
@@ -11,7 +19,7 @@ async function approveReview(formData: FormData) {
 }
 
 export default async function ConsolidatedInvoiceReview(props: Props) {
-  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove } = props
+  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection } = props
   const rows = await readConsolidatedInvoiceReviewsForAdmin({ companyId, billingMonth, customerId, afterInvoiceId })
   if (rows === null) {
     return <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Samlingsfakturorna kunde inte läsas. Försök igen.</p>
@@ -27,6 +35,8 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
       <h2 id="invoice-group-heading" className="font-semibold text-slate-950">{visible.some(row => row.reviewType) ? 'Samlingsfakturor och prisperioder' : 'Samlingsfakturor'}</h2>
       {visible.map(row => {
         const priceSeries = row.reviewType === 'test_price_series'
+        const showCorrection = canPrepareCorrection && !priceSeries && row.invoiceNumber?.trim() &&
+          ['issued', 'sent', 'paid', 'overdue'].includes(row.status)
         const money = new Intl.NumberFormat('sv-SE', { style: 'currency', currency: row.currency })
         const quantity = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 4 })
         return (
@@ -51,6 +61,16 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                 ))}</tbody>
               </table>
             </div>
+            {showCorrection ? (
+              <GroupedInvoiceCorrectionPreparation
+                key={`${companyId}:${row.invoiceId}:${row.reviewHash}`}
+                invoiceId={row.invoiceId}
+                members={row.sources.map(source => ({
+                  underlayId: source.underlayId,
+                  label: `${source.facilityReference || source.siteId} · ${source.periodStart} – ${source.periodEnd}`,
+                }))}
+              />
+            ) : null}
             {row.status === 'pending_review' && canApprove ? (
               <form action={approveReview}>
                 <input type="hidden" name="billing_month" value={row.billingMonth} />
