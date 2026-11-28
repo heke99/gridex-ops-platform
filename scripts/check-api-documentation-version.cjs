@@ -132,7 +132,13 @@ if (!simple.includes('executeIdempotentPortalWrite')) {
 if (!simple.includes("supabaseService.rpc('gridex_create_partner_contract_v1'")) {
   failures.push('Simple Partner contract registration must reuse the transactional canonical RPC')
 }
-if (!simple.includes(".from('canonical_public_contract_diagnostics_v')")) {
+const defaultPartnerOffer = fs.readFileSync('lib/partner-api/defaultOffer.ts', 'utf8')
+if (!simple.includes("import { readDefaultPartnerOfferReferences } from './defaultOffer'")
+  || !simple.includes('await readDefaultPartnerOfferReferences(client.company_id, customerType)')
+  || !defaultPartnerOffer.includes(".from('canonical_public_contract_diagnostics_v')")
+  || !defaultPartnerOffer.includes(".eq('company_id', companyId)")
+  || !defaultPartnerOffer.includes(".eq('channel', 'api')")
+  || !defaultPartnerOffer.includes(".eq('visible', true)")) {
   failures.push('Simple Partner API must resolve published offers server-side')
 }
 if (!simple.includes("key === 'company_id' || key === 'tenant_id' || key === 'tenant_reference'")) {
