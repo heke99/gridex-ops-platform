@@ -7,9 +7,8 @@ import {
   requireIntegrationApiAccess,
 } from "@/lib/integrations/apiAuth";
 import {
-  listPublicContractOffers,
   publicContractResponse,
-  publicOfferReference,
+  resolvePublicContractOffer,
 } from "@/lib/website/publicContracts";
 import { canonicalSwedishPriceArea } from "@/lib/pricing/types";
 
@@ -93,10 +92,11 @@ async function getPortfolioPrices(request: NextRequest) {
   }
 
   try {
-    const offers = await listPublicContractOffers({ client: auth.client });
-    const offer = offers.find(
-      (candidate) => publicOfferReference(candidate) === offerReference,
-    );
+    const offer = await resolvePublicContractOffer({
+      client: auth.client,
+      offerReference,
+      channel: "website",
+    });
     if (!offer || !["portfolio", "mixed"].includes(offer.contract_type)) {
       await logIntegrationApiRequest({
         client: auth.client,
