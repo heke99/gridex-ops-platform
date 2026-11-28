@@ -69,7 +69,7 @@ function afterFilter(after: Tuple): string {
 
 export async function readConfirmedMarketStarts(
   supabase: SupabaseClient,
-  candidates: readonly SupplierSwitchRequestRow[],
+  candidates: readonly Pick<SupplierSwitchRequestRow, 'company_id' | 'id' | 'inbound_z04_message_id'>[],
 ): Promise<Map<string, string | null>> {
   const source = 'ediel_qualified_source'
   const process = 'supplier_switch_confirmation'

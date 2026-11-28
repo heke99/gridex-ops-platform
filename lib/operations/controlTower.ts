@@ -37,7 +37,7 @@ export function summarizeReadinessIssues(
 }
 
 export function getSwitchLifecycle(params: {
-  request: SupplierSwitchRequestRow
+  request: Pick<SupplierSwitchRequestRow, 'status' | 'failure_reason' | 'inbound_z04_message_id' | 'confirmed_start_date' | 'requested_start_date' | 'lifecycle_blocked'>
   readiness?: SwitchReadinessResult | null
   outboundRequest?: OutboundRequestRow | null
   activation?: SupplierSwitchActivationReadiness | null

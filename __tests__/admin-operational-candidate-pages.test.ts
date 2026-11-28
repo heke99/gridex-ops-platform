@@ -113,7 +113,7 @@ vi.mock('@/components/admin/CustomerName', () => ({ default: ({ id }: { id: stri
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 
 import ReadyPage from '@/app/admin/operations/ready-to-execute/page'
-import { listAllSupplierSwitchRequests } from '@/lib/operations/db'
+import { listAllSupplierSwitchRequests, listSupplierSwitchCandidatePage } from '@/lib/operations/db'
 
 const COMPANY = '11111111-1111-4111-8111-111111111111'
 const FOREIGN = '22222222-2222-4222-8222-222222222222'
@@ -188,6 +188,14 @@ describe('actual ready page and SDK candidate transport', () => {
   it('retains the actual Z04, accepted status and reached-date activation requirements', async () => {
     port.tables.supplier_switch_requests = [request(1), request(2, { inbound_z04_message_id: null }), request(3, { confirmed_start_date: '2099-01-01' }), request(4, { status: 'submitted' })]
     expect(visibleRequestIds(await html())).toEqual([id(1)])
+  })
+  it('keeps independent ready work visible when a newer accepted switch has no linked meter', async () => {
+    port.tables.supplier_switch_requests = [request(1), request(2, { metering_point_id: null })]
+    const markup = await html()
+    expect(markup).toContain('Inte redo i urvalet')
+    expect(visibleRequestIds(markup)).toEqual([id(1)])
+    expect(port.queries.find(query => query.table === 'customer_supply_periods')?.params
+      .find(([key]) => key === 'or')?.[1]).not.toContain(`source_switch_request_id.eq.${id(2)}`)
   })
   it('requires a unique, reached start for the same tenant and inbound Z04', async () => {
     port.tables.supplier_switch_requests = [1, 2, 3, 4, 5, 6].map(n => request(n))
@@ -328,5 +336,10 @@ describe('actual ready page and SDK candidate transport', () => {
     port.tables.supplier_switch_requests = [request(1, { status: 'future_review_state' }), request(2, { status: 'completed' })]
     const rows = await listAllSupplierSwitchRequests(sdk(), { companyId: COMPANY })
     expect(rows.map(row => row.id)).toEqual([id(2), id(1)])
+  })
+  it('keeps a switch with no linked meter readable in the general list', async () => {
+    port.tables.supplier_switch_requests = [request(1), request(2, { metering_point_id: null })]
+    const result = await listSupplierSwitchCandidatePage(sdk(), { companyId: COMPANY })
+    expect(result.items.map(row => [row.id, row.metering_point_id])).toEqual([[id(2), null], [id(1), id(10003)]])
   })
 })

@@ -13,7 +13,6 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
 import {
- listAllSupplierSwitchRequests,
  listSupplierSwitchCandidatePage,
  listPowersOfAttorneyByCustomerIds,
  listSupplierSwitchEventsByRequestIds,
@@ -47,7 +46,7 @@ type SwitchesPageProps = {
 }
 
 type SwitchRow = {
- request: Awaited<ReturnType<typeof listAllSupplierSwitchRequests>>[number]
+ request: Awaited<ReturnType<typeof listSupplierSwitchCandidatePage>>['items'][number]
  readiness: ReturnType<typeof evaluateSiteSwitchReadiness> | null
  outbound: OutboundRequestRow | null
  lifecycle: ReturnType<typeof getSwitchLifecycle>
@@ -230,7 +229,7 @@ export default async function AdminOperationsSwitchesPage({
  })(),
  listMeteringPointsBySiteIds(supabase, siteIds, { companyId }),
  readResult(
- () => readConfirmedMarketStarts(supabase, requests.filter(request => request.status === 'accepted')),
+ () => readConfirmedMarketStarts(supabase, requests.filter(request => request.status === 'accepted' && request.metering_point_id !== null)),
  { definitionVersion: 'supplier_switch_confirmed_market_start_v1', errorCode: 'SWITCH_MARKET_START_UNAVAILABLE' },
  ),
  ])
@@ -626,7 +625,7 @@ export default async function AdminOperationsSwitchesPage({
        <summary className="cursor-pointer font-semibold">Teknisk diagnostik</summary>
        <dl className="mt-3 space-y-2 break-words [&_dt]:text-xs [&_dt]:font-medium [&_dt]:text-slate-600">
          <div><dt>Ärendereferens</dt><dd>{request.id}</dd></div>
-         <div><dt>Mätpunkt</dt><dd>{request.metering_point_id}</dd></div>
+         <div><dt>Mätpunkt</dt><dd>{request.metering_point_id ?? 'Uppgift saknas'}</dd></div>
          <div><dt>Registrerad status</dt><dd>{formatStatusLabel(request.status, 'Status saknas', 'Behöver granskning')}</dd></div>
          <div><dt>Utskick</dt><dd>{outbound ? formatStatusLabel(outbound.status) : 'Inget utskick ännu'}</dd></div>
          <div><dt>Tekniskt läge</dt><dd>{lifecycle.label}</dd></div>

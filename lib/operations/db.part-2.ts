@@ -19,7 +19,8 @@ import { assertNoActiveSwitchLifecycleBlock, OPEN_SUPPLIER_SWITCH_STATUSES } fro
 import type { CustomerOperationTaskRow, CustomerOperationTaskStatus, SupplierSwitchEventRow, SupplierSwitchRequestRow, SupplierSwitchRequestStatus, SupplierSwitchRequestType, SwitchReadinessResult } from "@/lib/operations/types"
 import { getActorId, getSupplierSwitchRequestById, listPowersOfAttorneyByCustomerId } from './db.part-1'
 
-type ReadySupplierSwitchCandidate = SupplierSwitchRequestRow & { activation: SupplierSwitchActivationReadiness }
+type SupplierSwitchCandidate = Omit<SupplierSwitchRequestRow, 'metering_point_id'> & { metering_point_id: string | null }
+type ReadySupplierSwitchCandidate = SupplierSwitchCandidate & { activation: SupplierSwitchActivationReadiness }
 
 export async function listReadySupplierSwitchCandidatePage(
   supabase: SupabaseClient,
@@ -27,10 +28,10 @@ export async function listReadySupplierSwitchCandidatePage(
 ): Promise<AdminCandidatePage<ReadySupplierSwitchCandidate>> {
   const now = new Date()
   return scanAdminCandidates<ReadySupplierSwitchCandidate>({
-    context: { companyId: input.companyId, resource: 'supplier_switch_ready', predicateVersion: `confirmed_market_start_v2:${stockholmMarketDate(now)}` },
+    context: { companyId: input.companyId, resource: 'supplier_switch_ready', predicateVersion: `confirmed_market_start_v3:${stockholmMarketDate(now)}` },
     cursor: input.cursor,
     limit: input.limit,
-    eligible: request => request.activation.ready,
+    eligible: request => request.metering_point_id !== null && request.activation.ready,
     load: async (after, limit) => {
       let query = supabase.from('supplier_switch_requests').select('*', { count: 'exact' })
         .eq('status', 'accepted')
@@ -48,13 +49,14 @@ export async function listReadySupplierSwitchCandidatePage(
       for (const row of data) {
         if (!row || typeof row !== 'object' || row.status !== 'accepted'
           || typeof row.company_id !== 'string' || !row.company_id
-          || ['customer_id', 'site_id', 'metering_point_id'].some(field => typeof row[field] !== 'string' || !row[field])
+          || ['customer_id', 'site_id'].some(field => typeof row[field] !== 'string' || !row[field])
+          || (row.metering_point_id !== null && (typeof row.metering_point_id !== 'string' || !row.metering_point_id))
           || (input.companyId !== null && row.company_id !== input.companyId)) {
           throw new InvalidReadModelResponseError()
         }
       }
-      const scanned = data as SupplierSwitchRequestRow[]
-      const calendarReady = scanned.filter(request => getSupplierSwitchActivationReadiness(request, now).ready)
+      const scanned = data as SupplierSwitchCandidate[]
+      const calendarReady = scanned.filter(request => request.metering_point_id !== null && getSupplierSwitchActivationReadiness(request, now).ready)
       const starts = await readConfirmedMarketStarts(supabase, calendarReady)
       const rows = scanned.map(request => ({
         ...request,
@@ -69,10 +71,10 @@ export async function listReadySupplierSwitchCandidatePage(
 export async function listSupplierSwitchCandidatePage(
   supabase: SupabaseClient,
   input: { companyId: string | null; status?: string; requestType?: string; query?: string; stage?: string; cursor?: string | null; limit?: number },
-): Promise<AdminCandidatePage<SupplierSwitchRequestRow>> {
+): Promise<AdminCandidatePage<SupplierSwitchCandidate>> {
   const search = (input.query ?? '').trim().toLocaleLowerCase('sv-SE')
   const customerLabels = new Map<string, string>()
-  return scanAdminCandidates<SupplierSwitchRequestRow>({
+  return scanAdminCandidates<SupplierSwitchCandidate>({
     context: { companyId: input.companyId, resource: 'supplier_switch_list', predicateVersion: JSON.stringify(['business_search_v1', input.status ?? 'all', input.requestType ?? 'all', search, input.stage ?? 'all']) },
     cursor: input.cursor,
     limit: input.limit,
@@ -92,7 +94,8 @@ export async function listSupplierSwitchCandidatePage(
       if (!Array.isArray(data) || !Number.isInteger(count)) throw new InvalidReadModelResponseError()
       for (const row of data) {
         if (!row || typeof row.company_id !== 'string' || !row.company_id
-          || ['customer_id', 'site_id', 'metering_point_id', 'status', 'request_type'].some(field => typeof row[field] !== 'string' || !row[field])
+          || ['customer_id', 'site_id', 'status', 'request_type'].some(field => typeof row[field] !== 'string' || !row[field])
+          || (row.metering_point_id !== null && (typeof row.metering_point_id !== 'string' || !row.metering_point_id))
           || (input.companyId !== null && row.company_id !== input.companyId)
           || (input.status && input.status !== 'all' && row.status !== input.status)
           || (input.requestType && input.requestType !== 'all' && row.request_type !== input.requestType)) throw new InvalidReadModelResponseError()
@@ -111,7 +114,7 @@ export async function listSupplierSwitchCandidatePage(
         }
         if (customerIds.some(id => !customerLabels.has(id))) throw new InvalidReadModelResponseError()
       }
-      return { rows: data as SupplierSwitchRequestRow[], count: count as number }
+      return { rows: data as SupplierSwitchCandidate[], count: count as number }
     },
   })
 }
