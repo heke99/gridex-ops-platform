@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { GET, POST } from '@/app/api/cron/reconciliation/daily/route'
@@ -49,8 +50,8 @@ beforeEach(() => {
   vi.stubEnv('RECONCILIATION_CRON_SECRET', secret)
   vi.stubEnv('CRON_SECRET', undefined)
   reads.clear()
-  reads.set('companies', { data: [{ id: tenantA }, { id: tenantB }], error: null })
-  ports.from.mockReset().mockImplementation(tableQuery)
+  ports.from.mockReset()
+  mountRoster([{ id: tenantA, status: 'active' }, { id: tenantB, status: 'active' }], 1000)
   ports.readiness.mockReset().mockResolvedValue(undefined)
   canonical.mockReset().mockImplementation(async (companyId: string) => ({
     data: canonicalReport(companyId.toLowerCase(), { membership_without_role: 0 }),
@@ -193,4 +194,101 @@ it('keeps unauthorized requests outside the schema, data and lock paths', async 
   expect(ports.readiness).not.toHaveBeenCalled()
   expect(ports.from).not.toHaveBeenCalled()
   expect(ports.rpc).not.toHaveBeenCalled()
+})
+
+
+type RosterCompany = { id: string; status: 'active' | 'paused' | 'deleted_test_only' }
+
+function rosterCompany(index: number, status: RosterCompany['status'] = 'active'): RosterCompany {
+  return { id: `00000000-0000-0000-0000-${String(index).padStart(12, '0')}`, status }
+}
+
+function mountRoster(
+  roster: RosterCompany[],
+  maxRows: number,
+  override?: (after: string | null) => Response | undefined,
+) {
+  const requestedPivots: Array<string | null> = []
+  const client = createClient('https://fixture.invalid', 'synthetic-local-placeholder', {
+    global: { fetch: async (input) => {
+      const { pathname, searchParams } = new URL(String(input))
+      expect(pathname).toBe('/rest/v1/companies')
+      expect(searchParams.get('select')).toBe('id')
+      expect(searchParams.get('status')).toBe('neq.deleted_test_only')
+      expect(searchParams.get('order')).toBe('id.asc')
+      const after = searchParams.get('id')?.replace(/^gt\./, '') ?? null
+      requestedPivots.push(after)
+      const supplied = override?.(after)
+      if (supplied) return supplied
+
+      const matching = roster.filter((company) => company.status !== 'deleted_test_only' &&
+        (!after || company.id > after))
+      const limit = Math.min(Number(searchParams.get('limit') ?? maxRows), maxRows)
+      const page = matching.slice(0, limit).map(({ id }) => ({ id }))
+      return Response.json(page, { headers: { 'Content-Range': page.length ? `0-${page.length - 1}/*` : '*/*' } })
+    } },
+  })
+  ports.from.mockImplementation((table: string) =>
+    table === 'companies' ? client.from(table) : tableQuery(table))
+  return requestedPivots
+}
+
+it('includes the final eligible company past the configured API cap exactly once', async () => {
+  const roster = Array.from({ length: 1002 }, (_, i) =>
+    rosterCompany(i + 1, i === 5 ? 'deleted_test_only' : i === 1001 ? 'paused' : 'active'))
+  const expected = roster.filter(({ status }) => status !== 'deleted_test_only').map(({ id }) => id)
+  const pivots = mountRoster(roster, 1000)
+
+  const response = await GET(request())
+
+  expect(response.status).toBe(200)
+  expect((await response.json()).result.canonicalArchitecture).toMatchObject({
+    company_count: 1001, failed_count: 0, ok: true,
+  })
+  expect(canonical.mock.calls.map(([id]) => id)).toEqual(expected)
+  expect(pivots.at(-1)).toBe(expected.at(-1))
+})
+
+it('continues through short nonempty server pages until a real empty page', async () => {
+  const roster = Array.from({ length: 5 }, (_, i) => rosterCompany(i + 1))
+  const pivots = mountRoster(roster, 2)
+
+  const response = await GET(request())
+
+  expect(response.status).toBe(200)
+  expect(canonical.mock.calls.map(([id]) => id)).toEqual(roster.map(({ id }) => id))
+  expect(pivots).toEqual([null, roster[1].id, roster[3].id, roster[4].id])
+})
+
+it('keeps a verified empty roster successful without calling the tenant RPC', async () => {
+  const pivots = mountRoster([], 1000)
+  const response = await GET(request())
+
+  expect(response.status).toBe(200)
+  expect((await response.json()).result.canonicalArchitecture).toEqual({
+    company_count: 0, failed_count: 0, ok: true, companies: [],
+  })
+  expect(canonical).not.toHaveBeenCalled()
+  expect(pivots).toEqual([null])
+})
+
+it.each([
+  ['failed', () => Response.json({ code: '57014' }, { status: 503, headers: { 'Retry-After': '0' } }), 4],
+  ['missing', () => Response.json(null), 1],
+  ['repeated', () => Response.json([{ id: rosterCompany(2).id }]), 1],
+] as const)('rejects a %s second roster page before tenant reconciliation', async (_issue, invalid, attempts) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const roster = Array.from({ length: 5 }, (_, i) => rosterCompany(i + 1))
+  const pivots = mountRoster(roster, 2, (after) => after === roster[1].id ? invalid() : undefined)
+
+  const response = await GET(request())
+
+  expect(response.status).toBe(500)
+  expect(await response.json()).toMatchObject({ ok: false, code: 'daily_reconciliation_failed' })
+  expect(canonical).not.toHaveBeenCalled()
+  expect(ports.from.mock.calls).toEqual([['companies'], ['companies']])
+  expect(pivots).toEqual([null, ...Array(attempts).fill(roster[1].id)])
+  expect(ports.rpc.mock.calls.map(([name]) => name)).toEqual([
+    'gridex_acquire_automation_lock', 'gridex_release_automation_lock',
+  ])
 })

@@ -11,6 +11,9 @@ import type { Json } from '@/supabase/database.types'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+const COMPANY_PAGE_SIZE = 250
+const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 function clean(value: string | null): string | null {
   const normalized = String(value ?? '').trim()
   return normalized || null
@@ -28,6 +31,38 @@ function canonicalChecksCompleted(result: Json, companyId: string): boolean {
   // The native function reports completed checks as counts and check failures as SQLSTATE strings.
   const outcomes = Object.values(checks)
   return outcomes.length > 0 && outcomes.every((count) => typeof count === 'number')
+}
+
+async function listReconciliationCompanyIds(): Promise<string[]> {
+  const companyIds: string[] = []
+  let after: string | undefined
+
+  for (;;) {
+    let query = supabaseService
+      .from('companies')
+      .select('id')
+      .neq('status', 'deleted_test_only')
+      .order('id')
+      .limit(COMPANY_PAGE_SIZE)
+    if (after !== undefined) query = query.gt('id', after)
+
+    const { data, error } = await query
+    if (error) throw error
+    if (!Array.isArray(data) || data.length > COMPANY_PAGE_SIZE) {
+      throw new Error('Daglig avstämning fick ett ogiltigt bolagsurval.')
+    }
+    // PostgREST may cap a page below the requested limit.
+    if (data.length === 0) return companyIds
+
+    for (const company of data) {
+      const id = company?.id
+      if (typeof id !== 'string' || !POSTGRES_UUID.test(id) || (after !== undefined && id <= after)) {
+        throw new Error('Daglig avstämning fick ett ogiltigt bolagsurval.')
+      }
+      companyIds.push(id)
+      after = id
+    }
+  }
 }
 
 async function run(request: NextRequest) {
@@ -48,19 +83,8 @@ async function run(request: NextRequest) {
       ttlSeconds: 3600,
       metadata: { source: 'daily_reconciliation_cron' },
       run: async () => {
-        const applicationChecksPromise = runProductionConsistencyChecks({ companyId })
-        let companyIds: string[]
-        if (companyId) {
-          companyIds = [companyId]
-        } else {
-          const { data: companies, error: companiesError } = await supabaseService
-            .from('companies')
-            .select('id')
-            .neq('status', 'deleted_test_only')
-            .order('id')
-          if (companiesError) throw companiesError
-          companyIds = (companies ?? []).map((company) => company.id)
-        }
+        const companyIds = companyId ? [companyId] : await listReconciliationCompanyIds()
+        const applicationChecks = await runProductionConsistencyChecks({ companyId })
 
         const companyResults = await mapWithConcurrency(companyIds, 4, async (scopedCompanyId) => {
           const canonicalResult = await supabaseService.rpc(
@@ -83,7 +107,7 @@ async function run(request: NextRequest) {
         const failedCount = companyResults.filter((company) => !company.ok).length
 
         return {
-          applicationChecks: await applicationChecksPromise,
+          applicationChecks,
           canonicalArchitecture: {
             company_count: companyResults.length,
             failed_count: failedCount,
