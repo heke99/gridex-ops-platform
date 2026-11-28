@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 
 it('preserves the source-qualified UNB request and actual ACK-draft monitoring contract', () => {
   const result = spawnSync(process.execPath, [
-    '--experimental-vm-modules', '--test',
+    '--experimental-vm-modules', '--test', '--test-reporter=tap',
     path.resolve(process.cwd(), 'scripts/test-ediel-unb-ack-request.cjs'),
   ], { cwd: process.cwd(), encoding: 'utf8', timeout: 30_000, maxBuffer: 4 * 1024 * 1024 })
   const report = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
