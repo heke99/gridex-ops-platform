@@ -29,3 +29,25 @@ it.each([
   io.profile = profile
   expect(await html()).toContain(label)
 })
+
+it('keeps completed but unreviewed legal profile details consistent with the heading', async () => {
+  io.profile = { missing_fields: [], completeness_status: 'complete', review_required: false, reviewed_at: null, verified_at: null }
+  const rendered = await html()
+  expect(rendered).toContain('Juridikprofilen är komplett men väntar granskning')
+  expect(rendered).toMatch(/Granskning krävs:<\/strong> Ja/)
+  expect(rendered).not.toMatch(/Granskning krävs:<\/strong> Nej/)
+})
+
+it('explains when missing fields must be completed before review', async () => {
+  io.profile = { missing_fields: ['email'], completeness_status: 'incomplete', review_required: false, reviewed_at: null }
+  const rendered = await html()
+  expect(rendered).toContain('Juridikprofilen behöver kompletteras')
+  expect(rendered).toMatch(/Granskning krävs:<\/strong> Komplettera underlaget först/)
+})
+
+it('retains verified legacy profiles without asking for another review', async () => {
+  io.profile = { missing_fields: [], completeness_status: 'verified', review_required: false, verified_at: '2026-11-01T00:00:00Z' }
+  const rendered = await html()
+  expect(rendered).toContain('Juridikprofilen är granskad och verifierad')
+  expect(rendered).toMatch(/Granskning krävs:<\/strong> Nej/)
+})
