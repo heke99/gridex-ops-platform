@@ -4,6 +4,10 @@ import { listInvoiceReviewRows } from '@/lib/billing/invoiceReviewData'
 
 const fixture = vi.hoisted(() => ({
   cap: 1000,
+  itemCap: 1000,
+  itemPages: [] as Array<{ after: string | null; status: string | null }>,
+  repeatItems: false,
+  items: [] as Array<{ id: string; billing_underlay_id: string; status: string; created_at: string; metadata?: { approval: { status: string } } }>,
   repeatPage: false,
   pages: [] as Array<{ order: string | null; after: string | null }>,
   underlays: [] as Array<{ id: string; company_id: string; customer_id: string; underlay_year: number; underlay_month: number; status: string; readiness_status: string }>,
@@ -22,12 +26,15 @@ vi.mock('@/lib/supabase/service', () => ({
           return Response.json([{ id: 'customer-A', name: 'Gemensam fakturakund' }])
         }
         if (url.pathname.endsWith('/invoice_export_items')) {
-          return Response.json(params.get('billing_underlay_id')?.includes(underlayId(1001))
-            ? [{ id: 'item-A', billing_underlay_id: underlayId(1001), status: 'pending', metadata: { approval: { status: 'approved' } } }]
-            : [])
+          const status = params.get('status')
+          const after = params.get('id')?.replace(/^gt\./, '') ?? null
+          fixture.itemPages.push({ status, after })
+          return Response.json(fixture.items.filter(item => params.get('billing_underlay_id')?.includes(item.billing_underlay_id) &&
+            (!status || item.status !== status.replace(/^neq\./, '')) && (!after || fixture.repeatItems || item.id > after)).slice(0, fixture.itemCap))
         }
         if (url.pathname.endsWith('/customer_invoices')) {
-          return Response.json([{ id: 'invoice-A', invoice_export_item_id: 'item-A', status: 'draft' }])
+          return Response.json(fixture.items.filter(item => params.get('invoice_export_item_id')?.includes(item.id))
+            .map(item => ({ id: `invoice-${item.id}`, invoice_export_item_id: item.id, status: 'draft' })))
         }
         if (!url.pathname.endsWith('/billing_underlays')) throw new Error('Unexpected invoice-review table')
         expect(params.get('underlay_year')).toBe('eq.2026')
@@ -57,6 +64,10 @@ function underlayId(value: number) {
 
 beforeEach(() => {
   fixture.cap = 1000
+  fixture.itemCap = 1000
+  fixture.itemPages.length = 0
+  fixture.repeatItems = false
+  fixture.items = [{ id: 'item-A', billing_underlay_id: underlayId(1001), status: 'pending', created_at: '2026-11-07T00:00:00Z', metadata: { approval: { status: 'approved' } } }]
   fixture.repeatPage = false
   fixture.pages.length = 0
   fixture.underlays = Array.from({ length: 1004 }, (_, index) => ({
@@ -71,7 +82,7 @@ it.each([1000, 400])('lists all same-customer underlays once at a server cap of 
   expect(rows.map(row => row.underlayId)).toEqual(Array.from({ length: 1002 }, (_, index) => underlayId(index + 1)))
   expect(rows.every(row => row.customerName === 'Gemensam fakturakund')).toBe(true)
   expect(rows.find(row => row.underlayId === underlayId(1001))).toMatchObject({
-    invoiceExportItemId: 'item-A', customerInvoiceId: 'invoice-A', status: 'approved',
+    invoiceExportItemId: 'item-A', customerInvoiceId: 'invoice-item-A', status: 'approved',
   })
   expect(fixture.pages.every(page => page.order === 'id.asc')).toBe(true)
   expect(fixture.pages.at(-1)?.after).toBe(underlayId(1002))
@@ -82,4 +93,31 @@ it('fails promptly if the server repeats the previous page', async () => {
   await expect(listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' }))
     .rejects.toThrow('invoice_review_underlay_cursor_not_advanced')
   expect(fixture.pages).toHaveLength(2)
+})
+
+
+it('preserves the approved item after cancelled history fills the item response', async () => {
+  const base = fixture.items[0]
+  fixture.items = [
+    ...Array.from({ length: 1000 }, (_, index) => ({ ...base, id: `cancelled-${String(index).padStart(4, '0')}`, status: 'cancelled' })),
+    base,
+  ]
+  const rows = await listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' })
+  expect(rows.find(row => row.underlayId === base.billing_underlay_id)).toMatchObject({ invoiceExportItemId: base.id, status: 'approved' })
+  expect(fixture.itemPages.every(page => page.status === 'neq.cancelled')).toBe(true)
+})
+
+it('uses the latest creation time even when active items fall on different short pages', async () => {
+  fixture.itemCap = 1
+  const current = fixture.items[0]
+  fixture.items.push({ ...current, id: 'item-Z', created_at: '2026-11-06T00:00:00Z' })
+  const rows = await listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' })
+  expect(rows.find(row => row.underlayId === current.billing_underlay_id)?.invoiceExportItemId).toBe(current.id)
+  expect(fixture.itemPages.slice(-3).map(page => page.after)).toEqual([null, 'item-A', 'item-Z'])
+})
+
+it('fails promptly if the server repeats an active item page', async () => {
+  fixture.repeatItems = true
+  await expect(listInvoiceReviewRows({ companyId: 'company-A', billingMonth: '2026-11' }))
+    .rejects.toThrow('invoice_review_item_cursor_not_advanced')
 })

@@ -223,10 +223,39 @@ async function loadByIds(input: {
   return rows
 }
 
+async function loadActiveInvoiceItems(companyId: string, underlayIds: string[]): Promise<Row[]> {
+  const rows: Row[] = []
+  for (let offset = 0; offset < underlayIds.length; offset += 200) {
+    const chunk = underlayIds.slice(offset, offset + 200)
+    let afterId: string | null = null
+    for (;;) {
+      const query = supabaseService
+        .from('invoice_export_items')
+        .select('id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,export_run_id,export_file_id,provider_status,provider,environment,created_at')
+        .eq('company_id', companyId)
+        .in('billing_underlay_id', chunk)
+        .neq('status', 'cancelled')
+        .order('id', { ascending: true })
+        .limit(200)
+      if (afterId !== null) query.gt('id', afterId)
+      const { data, error } = await query
+      if (error) throw error
+      const page = (data ?? []) as Row[]
+      if (!page.length) break
+      for (const row of page) {
+        if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
+          throw new Error('invoice_review_item_cursor_not_advanced')
+        }
+        afterId = row.id
+        rows.push(row)
+      }
+    }
+  }
+  return rows
+}
+
 function activeInvoiceItemByUnderlay(items: Row[]): Map<string, Row> {
-  const active = items
-    .filter((row) => text(row.status) !== 'cancelled')
-    .sort((a, b) => (text(a.created_at) ?? '').localeCompare(text(b.created_at) ?? ''))
+  const active = items.sort((a, b) => (text(a.created_at) ?? '').localeCompare(text(b.created_at) ?? ''))
   return new Map(active.map((row) => [text(row.billing_underlay_id) ?? '', row]))
 }
 
@@ -237,13 +266,7 @@ export async function listInvoiceReviewRows(input: {
 }): Promise<InvoiceReviewRow[]> {
   const underlays = await loadUnderlays(input.companyId, input.billingMonth)
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
-  const items = await loadByIds({
-    table: 'invoice_export_items',
-    select: 'id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,export_run_id,export_file_id,provider_status,provider,environment,created_at',
-    companyId: input.companyId,
-    column: 'billing_underlay_id',
-    ids: underlayIds,
-  })
+  const items = await loadActiveInvoiceItems(input.companyId, underlayIds)
   const itemByUnderlay = activeInvoiceItemByUnderlay(items)
   const activeItems = Array.from(itemByUnderlay.values())
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
