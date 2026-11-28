@@ -108,11 +108,21 @@ vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: async 
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => { throw new Error('canonical scope must not fall back') } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => { port.serverClients++; return sdk() } }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: sdk() }))
-vi.mock('@/app/admin/operations/actions', () => ({ bulkFinalizeReadySupplierSwitchesAction: async () => {}, finalizeSupplierSwitchExecutionAction: async () => {} }))
-vi.mock('@/components/admin/CustomerName', () => ({ default: ({ id }: { id: string }) => React.createElement('span', null, id) }))
+vi.mock('@/app/admin/operations/actions', () => ({
+  bulkFinalizeReadySupplierSwitchesAction: async () => {},
+  finalizeSupplierSwitchExecutionAction: async () => {},
+  updateSupplierSwitchStatusFromAdminAction: async () => {},
+  validateSupplierSwitchBeforeProcessingAction: async () => {},
+}))
+vi.mock('@/app/admin/cis/actions', () => ({ queueSupplierSwitchOutboundAction: async () => {} }))
+vi.mock('@/components/admin/CustomerName', async (load) => ({
+  ...(await load<typeof import('@/components/admin/CustomerName')>()),
+  default: ({ id }: { id: string }) => React.createElement('span', null, id),
+}))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
 
 import ReadyPage from '@/app/admin/operations/ready-to-execute/page'
+import SwitchesPage from '@/app/admin/operations/switches/page'
 import { listAllSupplierSwitchRequests, listSupplierSwitchCandidatePage } from '@/lib/operations/db'
 
 const COMPANY = '11111111-1111-4111-8111-111111111111'
@@ -341,5 +351,118 @@ describe('actual ready page and SDK candidate transport', () => {
     port.tables.supplier_switch_requests = [request(1), request(2, { metering_point_id: null })]
     const result = await listSupplierSwitchCandidatePage(sdk(), { companyId: COMPANY })
     expect(result.items.map(row => [row.id, row.metering_point_id])).toEqual([[id(2), null], [id(1), id(10003)]])
+  })
+})
+
+
+describe('GUI-065 on the ordinary supplier switch list', () => {
+  const foreignCustomer = id(10101)
+  const foreignSite = id(10102)
+  const foreignScope = { company_id: FOREIGN, customer_id: foreignCustomer, site_id: foreignSite }
+  const filter = { status: 'accepted', requestType: 'switch_in' }
+
+  beforeEach(() => {
+    port.permissions = ['switching.read']
+    port.tables.customers = [
+      { id: customerId, company_id: COMPANY, full_name: 'Syntetisk kund A', customer_number: 'A-01' },
+      { id: foreignCustomer, company_id: FOREIGN, full_name: 'Syntetisk kund B', customer_number: 'B-01' },
+    ]
+    port.tables.customer_sites = [
+      { id: siteId, company_id: COMPANY, customer_id: customerId, site_name: 'Anläggning A' },
+      { id: foreignSite, company_id: FOREIGN, customer_id: foreignCustomer, site_name: 'Anläggning B' },
+    ]
+  })
+  afterEach(() => { port.permissions = ['switching.read', 'masterdata.write'] })
+
+  async function renderList(params: Record<string, string>) {
+    const markup = renderToStaticMarkup(await SwitchesPage({ searchParams: Promise.resolve(params) }))
+    expect(markup).not.toContain('Leveransärendena kunde inte läsas')
+    return markup
+  }
+
+  function detailIds(markup: string) {
+    return [...markup.matchAll(/href="\/admin\/operations\/switches\/([a-f0-9-]+)"/g)].map(match => match[1])
+  }
+
+  function nextSearchParams(markup: string) {
+    const link = markup.match(/href="([^"]+)"[^>]*>Nästa sida med äldre ärenden</)?.[1]
+    if (!link) return null
+    return Object.fromEntries(new URL(link.replaceAll('&amp;', '&'), 'http://synthetic.local').searchParams)
+  }
+
+  function checkedCandidateReads(companyId: string) {
+    const reads = port.queries.filter(query => query.table === 'supplier_switch_requests')
+    for (const { params } of reads) {
+      expect(params).toEqual(expect.arrayContaining([
+        ['company_id', `eq.${companyId}`], ['status', 'eq.accepted'], ['request_type', 'eq.switch_in'],
+      ]))
+    }
+    return reads
+  }
+
+  it('finds an exact older reference beyond 240 newer candidates with status, type and company filters', async () => {
+    const reference = 'Äldre unik leverans 065'
+    const withReference = { external_reference: reference }
+    port.tables.supplier_switch_requests = [
+      request(1, withReference),
+      ...Array.from({ length: 240 }, (_, index) => request(index + 2)),
+      request(242, { ...withReference, status: 'completed' }),
+      request(243, { ...withReference, request_type: 'move_in' }),
+      request(244, { ...withReference, ...foreignScope }),
+    ]
+
+    const own = await renderList({ ...filter, q: reference.toLowerCase() })
+    expect(detailIds(own)).toEqual([id(1)])
+    expect(own).toContain('Syntetisk kund A')
+    expect(own).not.toContain('Syntetisk kund B')
+    expect(checkedCandidateReads(COMPANY)).toHaveLength(3)
+    expect(nextSearchParams(own)).toBeNull()
+
+    port.company = FOREIGN
+    port.queries = []
+    const second = await renderList({ ...filter, q: reference })
+    expect(detailIds(second)).toEqual([id(244)])
+    expect(second).toContain('Syntetisk kund B')
+    expect(second).not.toContain('Syntetisk kund A')
+    expect(checkedCandidateReads(FOREIGN)).toHaveLength(1)
+  })
+
+  it('keeps both newer and older date-waiting cases visible through the shared URL and beyond 200 rows', async () => {
+    function waiting(serial: number, scope: Row = {}) {
+      const row = request(serial, { confirmed_start_date: '2026-10-20', ...scope })
+      const period = port.tables.customer_supply_periods.find(value => value.id === row.id)!
+      period.market_start_at = '2026-10-19T22:00:00Z'
+      return row
+    }
+    port.tables.supplier_switch_requests = [
+      waiting(1),
+      ...Array.from({ length: 240 }, (_, index) => request(index + 2)),
+      waiting(242),
+      request(243, { status: 'completed' }),
+      waiting(244, { request_type: 'move_in' }),
+      waiting(245, foreignScope),
+    ]
+
+    const filterURL = { ...filter, stage: 'awaiting_effective_date' }
+    let parameters: Record<string, string> | null = filterURL
+    const found: string[] = []
+    let visited = 0
+    while (parameters && visited++ < 6) {
+      expect(parameters).toMatchObject(filterURL)
+      const markup = await renderList(parameters)
+      const ids = detailIds(markup)
+      if (ids.length) expect(markup).toContain('Väntar på startdatum')
+      if (visited === 2) {
+        expect(ids).toEqual([])
+        expect(markup).toContain('Inga leveransärenden på den här sidan matchade filtret.')
+        expect(markup).toContain('Fler ärenden finns på nästa sida.')
+      }
+      found.push(...ids)
+      parameters = nextSearchParams(markup)
+    }
+    expect(parameters).toBeNull()
+    expect(visited).toBe(5)
+    expect(found).toEqual([id(242), id(1)])
+    expect(checkedCandidateReads(COMPANY).length).toBeGreaterThan(4)
   })
 })
