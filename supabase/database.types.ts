@@ -105836,6 +105836,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_read_invoice_correction_origin_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_invoice_id: string
+          p_original_underlay_id: string
+        }
+        Returns: Json
+      }
       gridex_read_invoice_dispatch_period_v1: {
         Args: { p_company: string; p_month: string }
         Returns: Json

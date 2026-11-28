@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-11-26T13:36:25.597766+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 45829146151",
-  "sha256": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
-  "latest_migration": "20261126131421_isolate_signed_addendum_snapshot_permission.sql",
-  "latest_migration_schema_effect": "Isolates signed-addendum authority from ordinary snapshot writes. Official schema and types are recorded here. Independent clean and upgrade checks are tracked separately.",
+  "generated_at": "2026-11-28T15:39:21.857450+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 46160582291",
+  "sha256": "3418df2d159756c9cce1521b769e39a2626067f24ee0fb1044b0a8ffff5ea084",
+  "latest_migration": "20261128120846_read_invoice_correction_origin.sql",
+  "latest_migration_schema_effect": "Adds the read-only origin lookup for a qualified issued-invoice correction. Official schema and types are recorded here. Independent clean and upgrade checks are tracked separately.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -1009,17 +1009,17 @@
     "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory"
   },
   "capture_artifact": {
-    "source_head": "292fa232e1a3ec1453624c8c15709d2f5c6493fa",
-    "source_tree": "6ba3bad6cbedcdeb1baf097d720d2a3893123583",
-    "run": 45829146151,
-    "job": 139940986891,
+    "source_head": "384f3fe5f336693acaf55e61de20d4888b3a2c2a",
+    "source_tree": "d6c8d177442c41b8fbde6cd96f9533774d0f5764",
+    "run": 46160582291,
+    "job": 141026782238,
     "attempt": 1,
-    "artifact": 15122147580,
-    "archive_sha256": "35ae77fbea775098ad5915b6b9e9de91a49f0e65c46ffc6b63d51fbda332f9dc",
-    "original_receipt_sha256": "4a57cc8f8b8bedd2c777fdd83b5a9db691cd9d1fdfbf33b8b95896316299ad16",
-    "types_sha256": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
-    "schema_sha256": "0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204",
-    "fingerprint_file_sha256": "d47371d5422d5ea5e8dce3ec02f26a239edd7543572de09079392d6ca00d31f8",
+    "artifact": 15269880541,
+    "archive_sha256": "72f0ca4d43ce4cf8002e539fbb467c8d38949876ba1603a1ee459dc9c927b68a",
+    "original_receipt_sha256": "71628c9b8a2434471ae617d75ad17560715d9b5bd77780b4e1569d9c818e04d3",
+    "types_sha256": "3418df2d159756c9cce1521b769e39a2626067f24ee0fb1044b0a8ffff5ea084",
+    "schema_sha256": "7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2",
+    "fingerprint_file_sha256": "8234ec8a8777422f15596da6b182c5f8f1c8ea006997594c6aa509a681985557",
     "scope": "GENUINE_ORDINARY_CAPTURE_ONLY"
   },
   "inherited_main7edef_current_prefix_verification": {
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "292fa232e1a3ec1453624c8c15709d2f5c6493fa",
-    "source_tree": "6ba3bad6cbedcdeb1baf097d720d2a3893123583",
+    "source_head": "384f3fe5f336693acaf55e61de20d4888b3a2c2a",
+    "source_tree": "d6c8d177442c41b8fbde6cd96f9533774d0f5764",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 45829146151,
-    "workflow_job_id": 139940986891,
+    "workflow_run_id": 46160582291,
+    "workflow_job_id": 141026782238,
     "attempt": 1,
-    "artifact_id": 15122147580,
-    "artifact_name": "staff-schema-capture-292fa232e1a3ec1453624c8c15709d2f5c6493fa",
-    "artifact_archive_sha256": "35ae77fbea775098ad5915b6b9e9de91a49f0e65c46ffc6b63d51fbda332f9dc",
-    "artifact_archive_bytes": 2180348,
-    "capture_receipt_sha256": "4a57cc8f8b8bedd2c777fdd83b5a9db691cd9d1fdfbf33b8b95896316299ad16",
+    "artifact_id": 15269880541,
+    "artifact_name": "staff-schema-capture-384f3fe5f336693acaf55e61de20d4888b3a2c2a",
+    "artifact_archive_sha256": "72f0ca4d43ce4cf8002e539fbb467c8d38949876ba1603a1ee459dc9c927b68a",
+    "artifact_archive_bytes": 2183391,
+    "capture_receipt_sha256": "71628c9b8a2434471ae617d75ad17560715d9b5bd77780b4e1569d9c818e04d3",
     "raw_output_sha256": {
-      "database.types.ts": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
-      "schema.sql": "0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204",
-      "schema.fingerprint.json": "d47371d5422d5ea5e8dce3ec02f26a239edd7543572de09079392d6ca00d31f8"
+      "database.types.ts": "3418df2d159756c9cce1521b769e39a2626067f24ee0fb1044b0a8ffff5ea084",
+      "schema.sql": "7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2",
+      "schema.fingerprint.json": "8234ec8a8777422f15596da6b182c5f8f1c8ea006997594c6aa509a681985557"
     },
-    "schema_fingerprint": "f3830f159f76e7c6aab28200b6a3df75f4a438ee7173e3470b731facf5ecfaf6",
-    "actual_capture_completed_at": "2026-11-26T13:36:25.597766+00:00",
+    "schema_fingerprint": "4868a9f4aa67e0b2aff585e0a01b85ee0f51aca6f9d394807f3504b3cb5a2b61",
+    "actual_capture_completed_at": "2026-11-28T15:39:21.857450+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1662,
-      "sha256": "b4c60b955900a1adc9382dba1f399fec4d808bfdf808a4982b83d805064c098c"
+      "count": 1663,
+      "sha256": "480c59b08dc13916a366c73dbc174ebbc9a67c01943e776f324b699bafbf7259"
     }
   },
   "pre_20261124_z15_active_generated_outputs_origin": {
@@ -101176,6 +101176,61 @@
       "types_sha256": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
       "schema_sha256": "6acaa050c1c60f46b33e8eaa172f06e33ecd55bfa8b813ccdca6bd0165a23ceb",
       "fingerprint_file_sha256": "42a43eda35b0922bc2f409e6d6014952818fddb179adbd58fc75fe6784eeb09f",
+      "scope": "GENUINE_ORDINARY_CAPTURE_ONLY"
+    }
+  },
+  "pre_billneg_correction_origin_20261128_capture": {
+    "generated_at": "2026-11-26T13:36:25.597766+00:00",
+    "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 45829146151",
+    "sha256": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
+    "latest_migration": "20261126131421_isolate_signed_addendum_snapshot_permission.sql",
+    "latest_migration_schema_effect": "Isolates signed-addendum authority from ordinary snapshot writes. Official schema and types are recorded here. Independent clean and upgrade checks are tracked separately.",
+    "active_generated_outputs_origin": {
+      "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+      "source_head": "292fa232e1a3ec1453624c8c15709d2f5c6493fa",
+      "source_tree": "6ba3bad6cbedcdeb1baf097d720d2a3893123583",
+      "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+      "workflow_run_id": 45829146151,
+      "workflow_job_id": 139940986891,
+      "attempt": 1,
+      "artifact_id": 15122147580,
+      "artifact_name": "staff-schema-capture-292fa232e1a3ec1453624c8c15709d2f5c6493fa",
+      "artifact_archive_sha256": "35ae77fbea775098ad5915b6b9e9de91a49f0e65c46ffc6b63d51fbda332f9dc",
+      "artifact_archive_bytes": 2180348,
+      "capture_receipt_sha256": "4a57cc8f8b8bedd2c777fdd83b5a9db691cd9d1fdfbf33b8b95896316299ad16",
+      "raw_output_sha256": {
+        "database.types.ts": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
+        "schema.sql": "0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204",
+        "schema.fingerprint.json": "d47371d5422d5ea5e8dce3ec02f26a239edd7543572de09079392d6ca00d31f8"
+      },
+      "schema_fingerprint": "f3830f159f76e7c6aab28200b6a3df75f4a438ee7173e3470b731facf5ecfaf6",
+      "actual_capture_completed_at": "2026-11-26T13:36:25.597766+00:00",
+      "workflow_job_conclusion": "success",
+      "epoch_attestation_enabled": false,
+      "native_tests": "NOT_RUN",
+      "browser_tests": "NOT_RUN",
+      "type_schema_comparison": "NOT_RUN",
+      "upgrade_parity": "NOT_RUN",
+      "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+      "whole_approval": false,
+      "migration_source": {
+        "algorithm": "gridex-supabase-replay-source-v2",
+        "count": 1662,
+        "sha256": "b4c60b955900a1adc9382dba1f399fec4d808bfdf808a4982b83d805064c098c"
+      }
+    },
+    "capture_artifact": {
+      "source_head": "292fa232e1a3ec1453624c8c15709d2f5c6493fa",
+      "source_tree": "6ba3bad6cbedcdeb1baf097d720d2a3893123583",
+      "run": 45829146151,
+      "job": 139940986891,
+      "attempt": 1,
+      "artifact": 15122147580,
+      "archive_sha256": "35ae77fbea775098ad5915b6b9e9de91a49f0e65c46ffc6b63d51fbda332f9dc",
+      "original_receipt_sha256": "4a57cc8f8b8bedd2c777fdd83b5a9db691cd9d1fdfbf33b8b95896316299ad16",
+      "types_sha256": "76a40d8185530ddb71dd9b33747268654ac13c32201f1433d5e86e4f03424d9c",
+      "schema_sha256": "0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204",
+      "fingerprint_file_sha256": "d47371d5422d5ea5e8dce3ec02f26a239edd7543572de09079392d6ca00d31f8",
       "scope": "GENUINE_ORDINARY_CAPTURE_ONLY"
     }
   }
