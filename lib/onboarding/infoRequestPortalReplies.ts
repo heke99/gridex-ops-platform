@@ -13,6 +13,9 @@ export type InfoRequestPortalReply = {
 
 type RequestAnchor = { id: string; customer_id: string; site_id?: string | null; created_at: string };
 
+const REPLY_READ_PAGE_SIZE = 200;
+const MAX_REPLY_ROWS_PER_BRANCH = 10_000;
+
 /**
  * Matches customer portal completions to info requests: an explicit
  * linked_info_request_id wins; otherwise a historical completion may match
@@ -68,21 +71,43 @@ export async function listPortalRepliesForInfoRequests(
     .map((request) => request.created_at)
     .sort()[0];
   const projection = "id, customer_id, site_id, completion_type, status, submitted_payload, linked_info_request_id, created_at";
-  const baseQuery = () => supabaseService
-    .from("customer_portal_completions")
-    .select(projection)
-    .eq("company_id", companyId)
-    .in("customer_id", customerIds)
-    .gte("created_at", earliest)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  const [linked, historical] = await Promise.all([
-    baseQuery().in("linked_info_request_id", requests.map(request => request.id)),
-    baseQuery().is("linked_info_request_id", null),
-  ]);
-  if (linked.error) throw linked.error;
-  if (historical.error) throw historical.error;
-  const replies = [...(linked.data ?? []), ...(historical.data ?? [])] as InfoRequestPortalReply[];
-  replies.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const requestIds = requests.map(request => request.id);
+
+  async function readReplies(branch: "linked" | "historical"): Promise<InfoRequestPortalReply[]> {
+    const replies: InfoRequestPortalReply[] = [];
+    let after: string | null = null;
+    while (true) {
+      let query = supabaseService
+        .from("customer_portal_completions")
+        .select(projection, { count: "exact" })
+        .eq("company_id", companyId)
+        .in("customer_id", customerIds)
+        .gte("created_at", earliest)
+        .order("id", { ascending: true })
+        .limit(REPLY_READ_PAGE_SIZE);
+      query = branch === "linked" ? query.in("linked_info_request_id", requestIds) : query.is("linked_info_request_id", null);
+      if (after) query = query.gt("id", after);
+      const { data, count, error } = await query;
+      if (error) throw error;
+      if (!Array.isArray(data) || count === null || !Number.isSafeInteger(count)
+        || count < data.length || data.length > REPLY_READ_PAGE_SIZE || replies.length + count > MAX_REPLY_ROWS_PER_BRANCH) {
+        throw new Error("Kundportalens svarsunderlag kunde inte läsas fullständigt.");
+      }
+      for (const reply of data as InfoRequestPortalReply[]) {
+        if (typeof reply?.id !== "string" || !reply.id || (after && reply.id <= after)) {
+          throw new Error("Svarsunderlagets ordning kunde inte verifieras.");
+        }
+        replies.push(reply);
+        after = reply.id;
+      }
+      if (data.length === count) return replies;
+      if (data.length === 0) throw new Error("En del av kundportalens svarsunderlag saknas.");
+    }
+  }
+
+  const [linked, historical] = await Promise.all([readReplies("linked"), readReplies("historical")]);
+  const replies = [...linked, ...historical].sort((a, b) =>
+    Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id),
+  );
   return matchPortalRepliesToRequests(requests, replies);
 }

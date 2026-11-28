@@ -3,7 +3,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 const defaultPermissions = ['customers.write', 'communication.send', 'communication.read', 'metering.write']
-const io = vi.hoisted(() => ({ platform: false, longLists: false, permissions: [] as string[], operationalCompany: 'company', requestStatus: 'waiting_for_z02', requestRows: null as Record<string, unknown>[] | null, replies: [] as Record<string, unknown>[], fetch: vi.fn<typeof fetch>() }))
+const io = vi.hoisted(() => ({ platform: false, longLists: false, permissions: [] as string[], operationalCompany: 'company', requestStatus: 'waiting_for_z02', requestRows: null as Record<string, unknown>[] | null, replies: [] as Record<string, unknown>[], replyCap: Infinity, missingTailCount: false, fetch: vi.fn<typeof fetch>() }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: 'operator', companyId: 'company', permissions: io.permissions }), isPlatformAdminContext: () => io.platform }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'company' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: io.operationalCompany, memberships: [{ companyId: 'company', status: 'active', companyStatus: 'active' }] }) }))
@@ -39,6 +39,8 @@ beforeEach(() => {
   io.requestStatus = 'waiting_for_z02'
   io.requestRows = null
   io.replies = []
+  io.replyCap = Infinity
+  io.missingTailCount = false
   io.fetch.mockReset().mockImplementation(async (target, init) => {
     const url = new URL(String(target))
     expect(url.origin).toBe('http://127.0.0.1:1')
@@ -47,10 +49,26 @@ beforeEach(() => {
     expect(url.searchParams.get('customer_id')).toBe('in.(customer)')
     expect(init?.method).toBe('GET')
     const linkFilter = url.searchParams.get('linked_info_request_id')
-    const replies = linkFilter === 'is.null'
+    let replies = linkFilter === 'is.null'
       ? io.replies.filter(reply => reply.linked_info_request_id === null)
       : io.replies.filter(reply => linkFilter?.slice(4, -1).split(',').includes(String(reply.linked_info_request_id)))
-    return Response.json(replies)
+    const after = url.searchParams.get('id')
+    if (after) {
+      expect(after.startsWith('gt.')).toBe(true)
+      replies = replies.filter(reply => String(reply.id) > after.slice(3))
+    }
+    if (url.searchParams.get('order') === 'id.asc') {
+      replies.sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    } else {
+      expect(url.searchParams.get('order')).toBe('created_at.desc')
+      replies.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    }
+    const count = replies.length
+    const limit = Number(url.searchParams.get('limit'))
+    const data = replies.slice(0, Math.min(limit, io.replyCap))
+    const headers = after && io.missingTailCount ? undefined
+      : { 'content-range': data.length ? `0-${data.length - 1}/${count}` : `*/${count}` }
+    return Response.json(data, { headers })
   })
   vi.stubGlobal('React', React)
 })
@@ -164,4 +182,52 @@ it('shows each promised field from ordinary general and targeted portal replies'
   expect(markup).toContain('Nätägare: Syntetiskt nät')
   expect(markup).toContain('Årsförbrukning (kWh): 0')
   expect(markup).not.toContain('portal_submission_kind')
+})
+
+
+const filledRequest = (id: string, siteId: string) => ({
+  id, site_id: siteId, customer_id: 'customer', created_at: '2026-10-01T00:00:00Z',
+  request_type: 'z01_customer_masterdata', status: 'draft', target_party_type: 'grid_owner',
+})
+
+function makeReply(serial: number, branch: 'linked' | 'historical', target: 'busy' | 'quiet') {
+  return {
+    id: `${branch}-${String(serial).padStart(4, '0')}`,
+    site_id: `site-${target}`,
+    customer_id: 'customer',
+    completion_type: branch === 'linked' ? 'info_request_reply' : 'missing_information',
+    status: 'submitted',
+    linked_info_request_id: branch === 'linked' ? target : null,
+    created_at: target === 'busy' ? '2026-10-06T00:00:00Z' : '2026-10-02T00:00:00Z',
+    submitted_payload: { message: target === 'busy' ? 'Syntetiskt nyare svar' : `Syntetiskt äldre svar ${branch}` },
+  }
+}
+
+it('reads both exact and historical replies beyond their previous caps despite a shorter server page', async () => {
+  io.requestRows = [filledRequest('busy', 'site-busy'), filledRequest('quiet', 'site-quiet')]
+  io.replyCap = 71
+  io.replies = (['linked', 'historical'] as const).flatMap(branch => [
+    ...Array.from({ length: 205 }, (_, index) => makeReply(index, branch, 'busy')),
+    makeReply(205, branch, 'quiet'),
+  ])
+  const markup = renderToStaticMarkup(await Page())
+  const quietCard = markup.split('id="info-request-quiet"')[1]
+  expect(quietCard).toContain('Syntetiskt äldre svar linked')
+  expect(quietCard).toContain('Syntetiskt äldre svar historical')
+  expect(quietCard).not.toContain('Syntetiskt nyare svar')
+  expect(markup).not.toContain('Svar från kundportalen kunde inte läsas.')
+  expect(io.fetch).toHaveBeenCalledTimes(6)
+})
+
+it('reports an uncertified continuation as unavailable and keeps genuinely empty responses quiet', async () => {
+  io.requestRows = [filledRequest('busy', 'site-busy')]
+  const empty = renderToStaticMarkup(await Page())
+  expect(empty).not.toContain('Svar från kundportalen kunde inte läsas.')
+  expect(empty).not.toContain('Svar från kundportalen</p>')
+  io.replyCap = 1
+  io.missingTailCount = true
+  io.replies = [makeReply(0, 'linked', 'busy'), makeReply(1, 'linked', 'busy')]
+  const incomplete = renderToStaticMarkup(await Page())
+  expect(incomplete).toContain('Svar från kundportalen kunde inte läsas.')
+  expect(incomplete).not.toContain('Syntetiskt nyare svar')
 })
