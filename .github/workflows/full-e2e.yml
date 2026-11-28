@@ -237,6 +237,7 @@ jobs:
           echo 'Timed out waiting for all exact-head Ediel proof jobs.' >&2
           exit 1
       - name: Require deterministic PR gates to execute and pass
+        id: produce_pr_certificate
         shell: bash
         env:
           SMOKE_RESULT: ${{ needs.smoke.result }}
@@ -245,7 +246,9 @@ jobs:
         run: |
           node scripts/gridex-full-production-e2e.cjs --certificate=pr
       - uses: actions/upload-artifact@v4
-        if: always() && steps.native_producer_wait.outcome == 'success'
+        if: >-
+          ${{ !cancelled() && (steps.produce_pr_certificate.outcome == 'success' ||
+            (steps.produce_pr_certificate.outcome == 'failure' && hashFiles('e2e-artifacts/pr-release-certificate.json') != '')) }}
         with:
           name: gridex-pr-release-certificate-${{ github.run_id }}
           path: e2e-artifacts/pr-release-certificate.json
