@@ -79,13 +79,14 @@ export function shouldLogPortalAccess(route: string): boolean {
   return route !== '/api/v1/customer/portal-bundle'
 }
 
-async function logPortalAccess(input: {
+type PortalAccess = {
   context: PortalCustomerContext
   route: string
   action: string
   metadata?: Record<string, unknown>
-}) {
-  await requirePortalRetentionAccess(input.context)
+}
+
+async function writePortalAccess(input: PortalAccess) {
   // portal-bundle emits one request-level access log through externalApi.ts.
   // Suppress per-section rows here to avoid 10+ redundant DB roundtrips while
   // preserving standalone endpoint audit behavior unchanged.
@@ -102,6 +103,22 @@ async function logPortalAccess(input: {
       ...(input.metadata ?? {}),
     },
   }).then(() => null)
+}
+
+async function logPortalAccess(input: PortalAccess) {
+  await requirePortalRetentionAccess(input.context)
+  await writePortalAccess(input)
+}
+
+async function readWithPortalAccessOutcome<T>(input: PortalAccess, read: () => Promise<T>): Promise<T> {
+  let outcome: 'succeeded' | 'failed' = 'failed'
+  try {
+    const result = await read()
+    outcome = 'succeeded'
+    return result
+  } finally {
+    await writePortalAccess({ ...input, metadata: { ...input.metadata, outcome } }).catch(() => undefined)
+  }
 }
 
 const CONTRACT_SELECT = [
@@ -561,23 +578,25 @@ export async function listPortalDocumentsPage(
   page: PortalDatabasePageInput,
   route = '/api/v1/customer/documents',
 ) {
-  await logPortalAccess({ context, route, action: 'read_documents_page' })
+  await requirePortalRetentionAccess(context)
   const limit = portalPageLimit(page.limit)
   const cursor = decodePortalCursor({
     cursor: page.cursor, companyId: context.companyId, customerId: context.customerId, resource: 'documents',
   })
-  const { data, error } = await supabaseService.rpc('portal_customer_documents_page_v1', {
-    p_company_id: context.companyId,
-    p_customer_id: context.customerId,
-    p_cursor_created_at: cursor?.orderValue ?? null,
-    p_cursor_source_rank: cursor?.sourceRank ?? null,
-    p_cursor_id: cursor?.id ?? null,
-    p_limit: limit + 1,
-  })
-  if (error) throw new PlatformSchemaNotReadyError('Canonical document pagination is unavailable.', portalQueryErrorMetadata(error))
-  return buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
-    limit, companyId: context.companyId, customerId: context.customerId,
-    resource: 'documents', orderColumn: 'created_at', sourceRankColumn: 'source_rank',
+  return readWithPortalAccessOutcome({ context, route, action: 'read_documents_page' }, async () => {
+    const { data, error } = await supabaseService.rpc('portal_customer_documents_page_v1', {
+      p_company_id: context.companyId,
+      p_customer_id: context.customerId,
+      p_cursor_created_at: cursor?.orderValue ?? null,
+      p_cursor_source_rank: cursor?.sourceRank ?? null,
+      p_cursor_id: cursor?.id ?? null,
+      p_limit: limit + 1,
+    })
+    if (error) throw new PlatformSchemaNotReadyError('Canonical document pagination is unavailable.', portalQueryErrorMetadata(error))
+    return buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
+      limit, companyId: context.companyId, customerId: context.customerId,
+      resource: 'documents', orderColumn: 'created_at', sourceRankColumn: 'source_rank',
+    })
   })
 }
 
@@ -601,7 +620,7 @@ export async function listCompatiblePortalDocuments(
     }
     throw error
   }
-  await logPortalAccess({ context, route: '/api/v1/customer/documents', action: 'read_documents_page' })
+  await requirePortalRetentionAccess(context)
   const limit = portalPageLimit(page.limit)
   const parameters = {
     p_company_id: context.companyId,
@@ -611,20 +630,22 @@ export async function listCompatiblePortalDocuments(
     p_cursor_id: cursor?.id ?? null,
     p_limit: limit + 1,
   }
-  const { data, error } = await supabaseService.rpc('portal_customer_documents_page_v2', parameters)
-  if (isPortalDocumentRetentionError(error)) throw error
-  if (error || !Array.isArray(data)) {
-    throw new PlatformSchemaNotReadyError('Canonical document pagination is unavailable.', portalQueryErrorMetadata(error))
-  }
-  if (data.length > limit + 1 || data.some(row => !row || typeof row !== 'object' ||
-      typeof row.public_reference_source !== 'string' || typeof row.cursor_created_at !== 'string' ||
-      typeof row.cursor_id !== 'string' || ![1, 2, 3].includes(row.cursor_source_rank))) {
-    throw new PlatformSchemaNotReadyError('Canonical document pagination returned an invalid projection.')
-  }
-  return buildPortalDatabasePage(data as Record<string, unknown>[], {
-    limit, companyId: context.companyId, customerId: context.customerId,
-    resource: DOCUMENT_CANONICAL_RESOURCE, orderColumn: 'cursor_created_at',
-    sourceRankColumn: 'cursor_source_rank', idColumn: 'cursor_id',
+  return readWithPortalAccessOutcome({ context, route: '/api/v1/customer/documents', action: 'read_documents_page' }, async () => {
+    const { data, error } = await supabaseService.rpc('portal_customer_documents_page_v2', parameters)
+    if (isPortalDocumentRetentionError(error)) throw error
+    if (error || !Array.isArray(data)) {
+      throw new PlatformSchemaNotReadyError('Canonical document pagination is unavailable.', portalQueryErrorMetadata(error))
+    }
+    if (data.length > limit + 1 || data.some(row => !row || typeof row !== 'object' ||
+        typeof row.public_reference_source !== 'string' || typeof row.cursor_created_at !== 'string' ||
+        typeof row.cursor_id !== 'string' || ![1, 2, 3].includes(row.cursor_source_rank))) {
+      throw new PlatformSchemaNotReadyError('Canonical document pagination returned an invalid projection.')
+    }
+    return buildPortalDatabasePage(data as Record<string, unknown>[], {
+      limit, companyId: context.companyId, customerId: context.customerId,
+      resource: DOCUMENT_CANONICAL_RESOURCE, orderColumn: 'cursor_created_at',
+      sourceRankColumn: 'cursor_source_rank', idColumn: 'cursor_id',
+    })
   })
 }
 
@@ -746,10 +767,10 @@ export async function listPortalMeteringPointsForSites(
   sites: Array<Record<string, unknown>>,
   route = '/api/v1/customer/sites',
 ) {
-  await logPortalAccess({ context, route, action: 'read_metering_points_for_site_page' })
+  await requirePortalRetentionAccess(context)
   const siteIds = sites.map((site) => String(site.id ?? '')).filter(Boolean)
   if (siteIds.length === 0) return []
-  return listWithSchemaFallback([
+  return readWithPortalAccessOutcome({ context, route, action: 'read_metering_points_for_site_page' }, () => listWithSchemaFallback([
     async () => await supabaseService
       .from('metering_points')
       .select(METERING_POINT_SELECT)
@@ -760,7 +781,7 @@ export async function listPortalMeteringPointsForSites(
       .select(METERING_POINT_LEGACY_SELECT)
       .eq('company_id', context.companyId)
       .in('site_id', siteIds) as ListResult,
-  ])
+  ]))
 }
 
 // Note: the unused createPortalRequest helper (writing customer_portal_requests,
