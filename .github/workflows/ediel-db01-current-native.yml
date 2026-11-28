@@ -594,10 +594,11 @@ jobs:
           def current_write_api_install_spec():
               return {'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a',
                   'preimage_artifact_id':15261795613,'preimage_source':'17e6b984cebc1534df68ba5f8478e07ce35327e4',
-                  # The reviewed invoice capture changes objects outside this exact closure.
+                  # The reviewed invoice and customer sync captures change objects outside this exact closure.
                   'reviewed_schema_hashes':('0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
                     '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2',
-                    '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed'),'function_count':253,
+                    '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
+                    '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2'),'function_count':253,
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
@@ -745,7 +746,8 @@ jobs:
                 'reviewed_schema_hashes':('3838f1fd17e8a72a7086868747071106147bc37615626ebf1107c1640b07383c',
                   '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
                   '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2',
-                  '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed'),
+                  '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
+                  '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -1759,7 +1761,8 @@ jobs:
               reviewed_schema_hashes=('3838f1fd17e8a72a7086868747071106147bc37615626ebf1107c1640b07383c',
                 '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
                 '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2',
-                '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed')
+                '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
+                '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
