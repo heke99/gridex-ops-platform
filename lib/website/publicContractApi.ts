@@ -69,7 +69,7 @@ export const PUBLIC_CONTRACT_RESPONSE_SCHEMA_VERSION = WEBSITE_INTEGRATION_CONTR
  * unchanged database publication changes. A documentation-only release that
  * leaves the body unchanged does not need to bump it.
  */
-export const PUBLIC_CONTRACT_REPRESENTATION_REVISION = '2026-10-09.1'
+export const PUBLIC_CONTRACT_REPRESENTATION_REVISION = '2026-11-28.1'
 
 /** Selected representation profile for the public-contract feed (package 4). */
 export function selectPublicContractProfile(): ApiContractProfile {

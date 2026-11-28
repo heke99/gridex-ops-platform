@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { postgrestOr } from './helpers/postgrestOrFilter'
 
 type Row = Record<string, unknown>
 type Receipt = { table: string; mode: string; filters: Array<[string, string, unknown]>; row?: Row }
@@ -34,6 +35,7 @@ vi.mock('@/lib/supabase/service', () => {
       return this.filters.every(([op, key, value]) => {
         const actual = row[key]
         if (op === 'or') {
+          if (this.table === 'portfolio_monthly_settlements') return postgrestOr(String(value))(row)
           // Actual alternatives used here are nullable global provider rows or tenant rows.
           return String(value).split(',').some(term => { const [field, comparison, ...raw] = term.split('.'); return comparison === 'is' ? row[field] == null : String(row[field]) === raw.join('.') })
         }
@@ -134,6 +136,7 @@ import { commercialModelSchema } from '@/lib/pricing/commercialModel'
 import { TENANT_WEBSITE_RECOMMENDED_SCOPES } from '@/lib/integrations/websiteIntegrationContract'
 import { ApplicationSchema, applicationPayloadHash } from '@/lib/website/customerApplicationSchemas'
 import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
+import { buildPublicContractFeedEtag } from '@/lib/website/publicContractApi'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { GET as contextGET } from '@/app/api/v1/integration/context/route'
 import { GET as publicContractsGET } from '@/app/api/v1/website/public-contracts/route'
@@ -311,6 +314,7 @@ function addPublishedPortfolioHistory(index: number) {
   for (let month = 0; month < 12; month += 1) {
     for (const priceArea of ['SE1', 'SE2', 'SE3', 'SE4']) {
       io.rows.portfolio_monthly_settlements.push({
+        id: id(3000 + index * 48 + month * 4 + Number(priceArea.slice(2)) - 1),
         company_id: COMPANY, portfolio_id: portfolioId, price_plan_version_id: versionId,
         delivery_month: new Date(Date.UTC(2025, 9 + month, 1)).toISOString().slice(0, 10),
         price_area_code: priceArea, portfolio_price_ore_per_kwh: 95, status: 'locked', is_current: true,
@@ -439,9 +443,9 @@ describe('Website operations: mounted routes against published contracts', () =>
   it('portfolio prices shows only locked/final prices for the requested area', async () => {
     configureTestPortfolioOffer()
     io.rows.portfolio_monthly_settlements = [
-      { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true },
-      { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE4', portfolio_price_ore_per_kwh: 99, status: 'final', is_current: true },
-      { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-10-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 1, status: 'estimated', is_current: true },
+      { id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true },
+      { id: id(5002), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE4', portfolio_price_ore_per_kwh: 99, status: 'final', is_current: true },
+      { id: id(5003), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-10-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 1, status: 'calculated', is_current: true },
     ]
     const path = '/api/v1/website/portfolio-prices'
     const body = await bodyContract(await portfolioGET(request(path + '?offer_reference=' + OFFER_REFERENCE + '&price_area=SE3')), path)
@@ -455,9 +459,9 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(io.rows.portfolio_monthly_settlements).toHaveLength(1056)
     const ownHistory = { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, is_current: true }
     io.rows.portfolio_monthly_settlements.push(
-      { ...ownHistory, delivery_month: '2025-08-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 76, status: 'locked' },
-      { ...ownHistory, delivery_month: '2025-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'final' },
-      { ...ownHistory, delivery_month: '2025-09-01', price_area_code: 'SE2', portfolio_price_ore_per_kwh: 79, status: 'locked' },
+      { ...ownHistory, id: id(5001), delivery_month: '2025-08-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 76, status: 'locked' },
+      { ...ownHistory, id: id(5002), delivery_month: '2025-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'final' },
+      { ...ownHistory, id: id(5003), delivery_month: '2025-09-01', price_area_code: 'SE2', portfolio_price_ore_per_kwh: 79, status: 'locked' },
     )
     const path = '/api/v1/website/portfolio-prices'
     const url = path + '?offer_reference=' + OFFER_REFERENCE
@@ -474,10 +478,12 @@ describe('Website operations: mounted routes against published contracts', () =>
     const capped = await bodyContract(await portfolioGET(request(url)), path)
     expect(asRecord(capped.data).historical_final_prices).toEqual(expected)
     const queries = io.queries.filter(query => query.table === 'portfolio_monthly_settlements')
-    expect(queries).toHaveLength(1)
-    expect(queries[0].filters).toEqual(expect.arrayContaining([
-      ['eq', 'company_id', COMPANY], ['in', 'portfolio_id', [id(70)]], ['in', 'price_plan_version_id', [PLAN_VERSION]],
-    ]))
+    expect(queries).toHaveLength(2)
+    for (const query of queries) {
+      expect(query.filters).toEqual(expect.arrayContaining([
+        ['eq', 'company_id', COMPANY], ['in', 'portfolio_id', [id(70)]], ['in', 'price_plan_version_id', [PLAN_VERSION]],
+      ]))
+    }
   })
   it('portfolio prices returns an empty history for a published portfolio before final settlements', async () => {
     configureTestPortfolioOffer()
@@ -490,7 +496,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     io.rows.canonical_visible_public_contracts_v[0].canonical_offer_reference = ` ${OFFER_REFERENCE} `
     for (const readiness of io.rows.canonical_public_contract_delivery_readiness_v) readiness.offer_reference = ` ${OFFER_REFERENCE} `
     io.rows.portfolio_monthly_settlements = [{
-      company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01',
+      id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01',
       price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true,
     }]
     const path = '/api/v1/website/portfolio-prices'
@@ -499,6 +505,66 @@ describe('Website operations: mounted routes against published contracts', () =>
       offer_reference: OFFER_REFERENCE,
       historical_final_prices: [expect.objectContaining({ period_month: '2026-09-01', amount: 82 })],
     })
+  })
+  it.each([1000, 67])('full and legacy portfolio views keep each exact pair under a %s-row cap', async (cap) => {
+    configureTestPortfolioOffer()
+    for (let index = 0; index < 22; index += 1) addPublishedPortfolioHistory(index)
+    io.settlementCap = cap
+    const own = {
+      id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION,
+      delivery_month: '2025-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true,
+    }
+    io.rows.portfolio_monthly_settlements.push(own, { ...own, id: id(5002), price_plan_version_id: id(1002), portfolio_price_ore_per_kwh: 999 })
+    const path = '/api/v1/website/public-contracts'
+    const body = await bodyContract(await publicContractsGET(request(path + '?customer_type=private')), path)
+    const offers = body.data as Row[]
+    const expected = [expect.objectContaining({ period_month: '2025-09-01', price_area_code: 'SE3', amount: 82 })]
+    expect(offers).toHaveLength(23)
+    const named = offers.find(offer => offer.offer_reference === OFFER_REFERENCE)
+    expect(asRecord(named?.pricing).portfolio_monthly_prices).toEqual(expected)
+    for (const offer of offers.filter(offer => offer !== named)) {
+      expect(asRecord(offer.pricing).portfolio_monthly_prices).toHaveLength(48)
+    }
+    const queries = io.queries.filter(query => query.table === 'portfolio_monthly_settlements')
+    expect(queries.length).toBeLessThan(cap === 1000 ? 6 : 24)
+
+    io.rows.canonical_visible_public_contracts_v[0].canonical_offer_reference = ' ' + OFFER_REFERENCE + ' '
+    for (const readiness of io.rows.canonical_public_contract_delivery_readiness_v) {
+      if (readiness.offer_reference === OFFER_REFERENCE) readiness.offer_reference = ' ' + OFFER_REFERENCE + ' '
+    }
+    const portfolioPath = '/api/v1/website/portfolio-prices'
+    const portfolio = await bodyContract(await portfolioGET(request(portfolioPath + '?offer_reference=' + OFFER_REFERENCE)), portfolioPath)
+    expect(asRecord(portfolio.data).historical_final_prices).toEqual(expected)
+  })
+  it('refuses to return partial history if the settlement read budget is exhausted', async () => {
+    configureTestPortfolioOffer()
+    for (let index = 0; index < 4; index += 1) addPublishedPortfolioHistory(index)
+    io.settlementCap = 1
+    const response = await publicContractsGET(request('/api/v1/website/public-contracts?customer_type=private'))
+    expect(response.status).toBe(500)
+    const body = await response.json()
+    expect(body).not.toHaveProperty('data')
+    expect(io.queries.filter(query => query.table === 'portfolio_monthly_settlements')).toHaveLength(128)
+  })
+  it('replaces a pre-fix public feed ETag and keeps the fast path for the new representation', async () => {
+    const path = '/api/v1/website/public-contracts'
+    const url = path + '?customer_type=private'
+    const oldTag = buildPublicContractFeedEtag({
+      companyId: COMPANY, customerType: 'private', channel: 'website', dbFingerprint: 'a'.repeat(32),
+      profile: { surface: 'website', revision: '2026-10-09.1' }, representationRevision: '2026-10-09.1',
+    })
+    const withTag = request(url)
+    withTag.headers.set('If-None-Match', oldTag)
+    const changed = await publicContractsGET(withTag)
+    expect(changed.status).toBe(200)
+    const newTag = changed.headers.get('ETag')
+    expect(newTag).toBeTruthy()
+    expect(newTag).not.toBe(oldTag)
+    io.queries = []
+    const unchanged = request(url)
+    unchanged.headers.set('If-None-Match', newTag!)
+    expect((await publicContractsGET(unchanged)).status).toBe(304)
+    expect(io.queries).toEqual([])
   })
   it('switch status selects its own application switch and emits an opaque reference and ordered events', async () => {
     addApplication(); io.rows.gridex_supplier_switch_business_events_v = [
