@@ -6,6 +6,7 @@ import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { runProductionConsistencyChecks } from '@/lib/ops/reconciliation'
 import { supabaseService } from '@/lib/supabase/service'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
+import type { Json } from '@/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,6 +14,20 @@ export const dynamic = 'force-dynamic'
 function clean(value: string | null): string | null {
   const normalized = String(value ?? '').trim()
   return normalized || null
+}
+
+function jsonObject(value: Json | undefined) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
+function canonicalChecksCompleted(result: Json, companyId: string): boolean {
+  const companies = jsonObject(jsonObject(result)?.companies)
+  const checks = jsonObject(companies?.[companyId.toLowerCase()])
+  if (!checks) return false
+
+  // The native function reports completed checks as counts and check failures as SQLSTATE strings.
+  const outcomes = Object.values(checks)
+  return outcomes.length > 0 && outcomes.every((count) => typeof count === 'number')
 }
 
 async function run(request: NextRequest) {
@@ -61,7 +76,7 @@ async function run(request: NextRequest) {
           }
           return {
             company_id: scopedCompanyId,
-            ok: true,
+            ok: canonicalChecksCompleted(canonicalResult.data, scopedCompanyId),
             checks: canonicalResult.data,
           }
         })
@@ -78,7 +93,13 @@ async function run(request: NextRequest) {
         }
       },
     })
-    return NextResponse.json({ ok: true, result })
+    const ok = result.canonicalArchitecture.ok &&
+      result.applicationChecks.checks.every((check) => check.error == null)
+    return NextResponse.json({
+      ok,
+      ...(!ok ? { code: 'daily_reconciliation_incomplete' } : {}),
+      result,
+    }, { status: ok ? 200 : 503 })
   } catch (error) {
     const traceId = randomUUID()
     console.error('[daily-reconciliation] failed', { traceId, companyId, error })
