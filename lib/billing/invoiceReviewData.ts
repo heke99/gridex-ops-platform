@@ -176,21 +176,29 @@ function deriveStatus(input: {
 async function loadUnderlays(companyId: string, billingMonth: string): Promise<Row[]> {
   const { year, month } = monthParts(billingMonth)
   const rows: Row[] = []
-  for (let from = 0; ; from += 1_000) {
-    const result = await supabaseService
+  let afterId: string | null = null
+  for (;;) {
+    const query = supabaseService
       .from('billing_underlays')
       .select('id,customer_id,contract_id,customer_contract_id,status,readiness_status,total_kwh,billing_period_start,billing_period_end,missing_values_count,price_area,billing_block_reason')
       .eq('company_id', companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
-      .order('customer_id', { ascending: true })
-      .range(from, from + 999)
+      .order('id', { ascending: true })
+      .limit(1_000)
+    if (afterId !== null) query.gt('id', afterId)
+    const result = await query
     if (result.error) throw result.error
     const page = (result.data ?? []) as Row[]
-    rows.push(...page)
-    if (page.length < 1_000) break
+    if (!page.length) return rows
+    for (const row of page) {
+      if (typeof row.id !== 'string' || !row.id || (afterId !== null && row.id <= afterId)) {
+        throw new Error('invoice_review_underlay_cursor_not_advanced')
+      }
+      afterId = row.id
+      rows.push(row)
+    }
   }
-  return rows
 }
 
 async function loadByIds(input: {
