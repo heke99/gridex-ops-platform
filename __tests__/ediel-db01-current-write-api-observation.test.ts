@@ -458,7 +458,9 @@ it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema
     }
   })
 
-it('preserves historical writer closures and pins the current qualified successor', () => {
+// This case reads and parses five full schema captures. Keep Vitest's deadline
+// outside the bounded Python subprocess so it can report the underlying error.
+it('preserves historical writer closures and pins the current qualified successor', { timeout: 15_000 }, () => {
   const python = String.raw`
 import ast, hashlib, json, pathlib, re, subprocess, sys, tempfile, textwrap
 repo=pathlib.Path.cwd();lines=(repo/'.github/workflows/ediel-db01-current-native.yml').read_text().splitlines()
