@@ -9,6 +9,7 @@ import { db01ContrlSchemaSha256, readDb01ContrlSchemaCapture } from './helpers/d
 const currentSchema = 'e8d9514b24f6ce755af567d44ec0af07f4ca5cf6e39e42a45d2dbc72d9dba17c'
 const previousWriterSchema = '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204'
 const billnegSchema = '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2'
+const capturedInvoiceSchema = '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -200,7 +201,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -217,6 +218,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each([
     { schema: '0'.repeat(64) },
     { schema: billnegSchema, observedSchema: previousWriterSchema },
+    { schema: capturedInvoiceSchema, observedSchema: billnegSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -388,7 +390,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       capture_artifact?: {schema_sha256?: string}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(billnegSchema)
+    expect(schemaSha256).toBe(capturedInvoiceSchema)
     expect(schemaSha256).toBe(manifest.capture_artifact?.schema_sha256)
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -461,8 +463,9 @@ print(json.dumps({'error':error}))
 it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema', 'unreviewed-schema', 'mismatched-reviewed-schema', 'previous-schema', 'wrong-donor', 'wrong-preimage', 'wrong-postimage', 'wrong-metadata', 'wrong-oid', 'fake-credit'])(
   'requires an exact executed CONTRL receipt in final workflow qualification: %s', change => {
     const candidateHash = createHash('sha256').update(readFileSync('supabase/schema.sql')).digest('hex')
-    const priorSchemas = change === 'previous-schema' ? [post949Schema, currentSchema] : [previousWriterSchema]
-    const schemaHashes = change === 'valid' ? [db01ContrlSchemaSha256, previousWriterSchema, candidateHash] : [candidateHash]
+    const priorSchemas = change === 'previous-schema' ? [post949Schema, currentSchema]
+      : change === 'mismatched-reviewed-schema' ? [previousWriterSchema, billnegSchema] : [previousWriterSchema]
+    const schemaHashes = change === 'valid' ? [db01ContrlSchemaSha256, previousWriterSchema, billnegSchema, candidateHash] : [candidateHash]
     for (const schemaHash of schemaHashes) {
       for (const previous of priorSchemas) {
         const result = JSON.parse(execFileSync('python3', ['-c', contrlQualificationHarness, change, schemaHash, previous], {
@@ -473,7 +476,7 @@ it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema
     }
   })
 
-// This case reads and parses six full schema captures. Keep Vitest's deadline
+// This case reads and parses seven full schema captures. Keep Vitest's deadline
 // outside the bounded Python subprocess so it can report the underlying error.
 it('preserves historical writer closures and pins the current qualified successor', { timeout: 15_000 }, () => {
   const python = String.raw`
@@ -492,10 +495,11 @@ spec=namespace['current_write_api_install_spec']();results=[]
 old=subprocess.check_output(['git','show','14007c0938af0e0d7de136fe76748b3589822ca6:supabase/schema.sql'],text=True)
 post949=subprocess.check_output(['git','show','9f20356c2deefeb1f264d5746798dd09ec85b663:supabase/schema.sql'],text=True)
 previous=subprocess.check_output(['git','show','280dcfc58df476b0a6525cbcfb40abd98760a6f3:supabase/schema.sql'],text=True)
+billneg=subprocess.check_output(['git','show','f50e47f24ed5a89befb76cffb6634ff0d7e08f3a:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -503,10 +507,13 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, successor=results
- billneg_changed=[list(key) for key in sorted(set(previous_result['catalog'])|set(successor['catalog']))
-                 if previous_result['catalog'].get(key)!=successor['catalog'].get(key)]
- billneg_added=[list(key) for key in sorted(set(successor['catalog'])-set(previous_result['catalog']))]
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, successor=results
+ def changed_objects(before,after):
+  return [list(key) for key in sorted(set(before['catalog'])|set(after['catalog']))
+          if before['catalog'].get(key)!=after['catalog'].get(key)]
+ billneg_changed=changed_objects(previous_result,billneg_result)
+ billneg_added=[list(key) for key in sorted(set(billneg_result['catalog'])-set(previous_result['catalog']))]
+ invoice_changed=changed_objects(billneg_result,successor)
  changed=[list(key) for key in sorted(set(old_result['catalog'])|set(post949_result['catalog']))
           if old_result['catalog'].get(key)!=post949_result['catalog'].get(key)]
  changed_definitions=[key[0]+'.'+key[2].split('(')[0] for key in sorted(set(frozen_result['catalog'])&set(current_result['catalog']))
@@ -516,10 +523,14 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
  inherited_acls_unchanged=all(current_result['acl'].get(key)==value for key,value in frozen_result['acl'].items())
  print(json.dumps({'schemaPins':spec['reviewed_schema_hashes'],'oldSchema':old_result['schema'],'post949Schema':post949_result['schema'],
    'historicalSchema':frozen_result['schema'],'currentSchema':current_result['schema'],'previousWriterSchema':previous_result['schema'],
-   'successorSchema':successor['schema'],'successorAddedNames':sorted(successor['names']-current_result['names']),
+   'billnegSchema':billneg_result['schema'],'successorSchema':successor['schema'],
+   'successorAddedNames':sorted(successor['names']-current_result['names']),
    'billnegChanged':billneg_changed,'billnegOnlyAddsObjects':billneg_changed==billneg_added,
-   'billnegWriterDefinitionsUnchanged':successor['definitions']==previous_result['definitions'],
-   'billnegWriterAclsUnchanged':successor['acl']==previous_result['acl'],
+   'billnegWriterDefinitionsUnchanged':billneg_result['definitions']==previous_result['definitions'],
+   'billnegWriterAclsUnchanged':billneg_result['acl']==previous_result['acl'],
+   'invoiceChanged':invoice_changed,
+   'invoiceWriterDefinitionsUnchanged':successor['definitions']==billneg_result['definitions'],
+   'invoiceWriterAclsUnchanged':successor['acl']==billneg_result['acl'],
    'successorRemovedNames':sorted(current_result['names']-successor['names']),
    'changedObjects':changed,'writerCounts':[len(x['names']) for x in results],
    'writerDefinitionDigests':[sha(json.dumps(x['definitions'],sort_keys=True,separators=(',',':'))) for x in results],
@@ -536,13 +547,23 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 10_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
     currentSchema: db01ContrlSchemaSha256,
     previousWriterSchema,
-    successorSchema: billnegSchema,
+    billnegSchema,
+    successorSchema: capturedInvoiceSchema,
+    invoiceChanged: [
+      ['public', 'ACL', 'FUNCTION gridex_read_partner_site_invoice_page_v1(p_company_id uuid, p_customer_id uuid, p_site_id uuid, p_from_issued_at timestamp with time zone, p_until_issued_at timestamp with time zone, p_after_issued_at timestamp with time zone, p_after_id uuid)'],
+      ['public', 'FUNCTION', 'gridex_prepare_consolidated_invoice_v1(uuid, uuid, text, text, text, uuid, jsonb)'],
+      ['public', 'FUNCTION', 'gridex_read_partner_site_invoice_page_v1(uuid, uuid, uuid, timestamp with time zone, timestamp with time zone, timestamp with time zone, uuid)'],
+      ['public', 'FUNCTION', 'gridex_register_grouped_invoice_correction_v1(uuid, uuid, uuid, uuid, uuid, uuid, text)'],
+      ['public', 'FUNCTION', 'gridex_register_invoice_correction_v1(uuid, uuid, uuid, uuid, uuid, uuid, text)'],
+    ],
+    invoiceWriterDefinitionsUnchanged: true,
+    invoiceWriterAclsUnchanged: true,
     billnegChanged: [
       ['gridex_invoice_groups', 'ACL', 'FUNCTION read_correction_origin_v1(p_company_id uuid, p_invoice_id uuid, p_original_underlay_id uuid)'],
       ['gridex_invoice_groups', 'FUNCTION', 'read_correction_origin_v1(uuid, uuid, uuid)'],
@@ -555,14 +576,14 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     successorAddedNames: ['gridex_received_sources.planned_move_out_supply_window_v1'],
     successorRemovedNames: [],
     changedObjects: [['gridex_ack_authority', 'FUNCTION', 'read_outbound_originals_v1(uuid, text)']],
-    writerCounts: [251, 251, 251, 252, 253, 253],
+    writerCounts: [251, 251, 251, 252, 253, 253, 253],
     writerDefinitionDigests: [
       ...Array(3).fill('23866bb938ea1230a1f623073c436ae3d6583b5518378d0ee8eabd403eeb383d'),
       '6880c7a0e51874f0138f333d8d6f0a46d6c354a68e045807a8ee4e47510d7929',
-      ...Array(2).fill('b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f'),
+      ...Array(3).fill('b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f'),
     ],
     historicalDefinitionsIdentical: true,
-    writerAclCounts: [251, 251, 251, 252, 253, 253],
+    writerAclCounts: [251, 251, 251, 252, 253, 253, 253],
     historicalAclsIdentical: true,
     currentAddedNames: ['gridex_ediel_transport.accepted_source_projection_current_v1'],
     currentRemovedNames: [],
