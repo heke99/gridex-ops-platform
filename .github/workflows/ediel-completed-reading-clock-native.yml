@@ -1,4 +1,10 @@
 name: Ediel completed readings on a disposable VM
+# Run metadata distinguishes the exact clock-review label from other PR labels.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && 'Completed reading manual review' ||
+      (github.event.label.name == format('e66-clock-{0}', github.event.pull_request.head.sha) &&
+       format('Completed reading for {0}', github.event.pull_request.head.sha)) ||
+      'Completed reading unrelated PR label' }}
 
 on:
   pull_request:

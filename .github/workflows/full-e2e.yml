@@ -222,19 +222,11 @@ jobs:
           head="$(git --no-replace-objects rev-parse HEAD)"
           for attempt in {1..100}; do
             if inventory="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&per_page=100")"; then
-              state="$(jq -r --arg head "$head" --arg repo "$GITHUB_REPOSITORY" '
-                . as $inventory |
-                [".github/workflows/ediel-fg-composition-native.yml",
-                 ".github/workflows/ediel-z10m-supplier-native.yml",
-                 ".github/workflows/ediel-completed-reading-clock-native.yml"]
-                | map(. as $path | $inventory.workflow_runs
-                  | map(select(.path==$path and .head_sha==$head and .event=="pull_request"
-                    and .repository.full_name==$repo and .head_repository.full_name==$repo))
-                  | max_by(.run_number))
-                | if any(.[]; .status=="completed" and .conclusion!="success") then "failed"
-                  elif all(.[]; .status=="completed" and .conclusion=="success") then "ready"
-                  else "waiting" end
-              ' <<< "$inventory")"
+              state="$(node -e '
+                const { completedReadingWaitState } = require("./scripts/lib/ediel-completed-reading-admission.cjs");
+                const inventory = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+                process.stdout.write(completedReadingWaitState(inventory, { candidateSha: process.argv[1] }, 1270));
+              ' "$head" <<< "$inventory")"
               case "$state" in
                 ready) exit 0 ;;
                 failed) echo 'An exact-head Ediel proof job failed.' >&2; exit 1 ;;

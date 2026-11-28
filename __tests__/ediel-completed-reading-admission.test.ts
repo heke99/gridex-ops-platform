@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const { branches, repository, repositoryId, verifyCompletedReadingAdmission } =
+const { branches, repository, repositoryId, verifyCompletedReadingAdmission, completedReadingWaitState } =
   createRequire(import.meta.url)('../scripts/lib/ediel-completed-reading-admission.cjs')
 
 const source = { candidateSha: 'a'.repeat(40), candidateTree: 'b'.repeat(40), checkoutClean: true }
@@ -58,6 +58,7 @@ function fixture() {
     id, run_number: id, run_attempt: 1, path, status: 'completed', conclusion: 'success', event: 'pull_request',
     head_branch: branch, head_sha: source.candidateSha, repository: repo, head_repository: repo, pull_requests: [pr],
     actor: { login: 'heke99' }, triggering_actor: { login: 'heke99' },
+    display_title: 'Completed reading for ' + source.candidateSha,
   })
   const runs = [
     runFor(ids.protected, '.github/workflows/ediel-completed-reading-clock-native.yml'),
@@ -187,6 +188,34 @@ describe('exact-head completed-reading admission', () => {
       .map((row: Row) => row.artifactId)).size).toBe(10)
   })
 
+  it('keeps the approved run when a later label, branch or SHA is inapplicable', () => {
+    const f = fixture()
+    f.runs.push(
+      { ...f.runs[0], id: 30, run_number: 30, conclusion: 'skipped', display_title: 'Completed reading unrelated PR label' },
+      { ...f.runs[0], id: 31, run_number: 31, head_branch: 'other', pull_requests: [] },
+      { ...f.runs[1], id: 32, run_number: 32, head_sha: 'f'.repeat(40) },
+    )
+    expect(verifyCompletedReadingAdmission(f.ports).protectedSuites[0].runId).toBe('20')
+    expect(completedReadingWaitState({ workflow_runs: f.runs, total_count: f.runs.length }, source, pullNumber)).toBe('ready')
+  })
+
+  it('keeps a later qualifying trigger failure ahead of older successful evidence', () => {
+    const f = fixture()
+    f.runs.push({ ...f.runs[0], id: 31, run_number: 31, conclusion: 'failure' })
+    expect(() => verifyCompletedReadingAdmission(f.ports)).toThrow(/protected_run_unsuccessful/)
+    expect(completedReadingWaitState({ workflow_runs: f.runs, total_count: f.runs.length }, source, pullNumber)).toBe('failed')
+  })
+
+  it('waits for missing or in-progress applicable proof without accepting an incomplete inventory', () => {
+    const f = fixture()
+    const missing = f.runs.slice(1)
+    expect(completedReadingWaitState({ workflow_runs: missing, total_count: missing.length }, source, pullNumber)).toBe('waiting')
+    const pending = [{ ...f.runs[0], status: 'in_progress', conclusion: null }, ...missing]
+    expect(completedReadingWaitState({ workflow_runs: pending, total_count: pending.length }, source, pullNumber)).toBe('waiting')
+    expect(() => completedReadingWaitState({ workflow_runs: missing, total_count: f.runs.length }, source, pullNumber))
+      .toThrow(/run_inventory_incomplete/)
+  })
+
   it.each([
     ['a PR head mismatch', (f: ReturnType<typeof fixture>) => { f.matchingPr.head.sha = 'f'.repeat(40) }, /review_pr/],
     ['a revoked exact SHA label', (f: ReturnType<typeof fixture>) => { f.matchingPr.labels = [] }, /review_label_missing/],
@@ -195,6 +224,12 @@ describe('exact-head completed-reading admission', () => {
     ['an untrusted protected actor', (f: ReturnType<typeof fixture>) => { f.runs[0].actor.login = 'other' }, /protected_owner_or_attempt/],
     ['an older attempt', (f: ReturnType<typeof fixture>) => { f.runs[0].run_attempt = 2 }, /protected_owner_or_attempt/],
     ['a duplicate exact-head run', (f: ReturnType<typeof fixture>) => { f.runs.push({ ...f.runs[0], id: 3000 }) }, /run_ambiguous/],
+    ['an unknown protected run title', (f: ReturnType<typeof fixture>) => {
+      f.runs.push({ ...f.runs[0], id: 3000, run_number: 30, display_title: '' })
+    }, /protected_run_applicability/],
+    ['a contradictory branch and PR linkage', (f: ReturnType<typeof fixture>) => {
+      f.runs.push({ ...f.runs[0], id: 3000, run_number: 30, head_branch: 'other' })
+    }, /protected_run_identity/],
     ['a protected job with only preflight', (f: ReturnType<typeof fixture>) => { delete f.levels[0].members[protect + 'receipt.json'] }, /member missing/],
     ['an unrestored protected clock', (f: ReturnType<typeof fixture>) => { (f.levels[0].members[protect + 'clock-restoration.json'] as Row).restored = false }, /clock_restoration/],
     ['a mismatched artifact checkout', (f: ReturnType<typeof fixture>) => { (f.levels[0].members[preflight + 'receipt.json'] as Row).checkout_tree = 'f'.repeat(40) }, /receipt_checkout_or_run/],

@@ -13,7 +13,7 @@ const workflows = {
   z10m: '.github/workflows/ediel-z10m-supplier-native.yml',
 }
 const pins = {
-  [workflows.protected]: '37ddf22f104560135f2d7b287a49f1afa5aa408a11a1571a5feebb8a1937810b',
+  [workflows.protected]: '0dd8dbc5572a92ef09c6fb540dd544868108a15077bdcbb162d5fe47e2446179',
   [workflows.fg]: '16534ee45bbbf538b9a2189bfcdcddba7f107927212c849bcceea02493cacbab',
   [workflows.z10m]: '47f1ae2eb69b24cc8daf75a7237020fcfd8c96af4a683616d8aa1725d0cad6e2',
   'scripts/helpers/compose-ediel-completed-reading-clock.py': '388a793cc3330e6f755508948e5e9f16d9a5542813da9ddbb0e902bf55bcf6ab',
@@ -175,25 +175,66 @@ function verifyOrdinary(kind, read, junitCases, source, run) {
   return { cases: [...compositionCases, ...acceptanceCases.map(([, name]) => name)] }
 }
 
-// The certificate supplies the authenticated GitHub and immutable checkout
-// readers. Select the latest run before checking its outcome or artifact.
-function selectCompletedReadingRun(runs, kind, source, pullNumber, identity) {
+// The certificate and waiter select the latest applicable producer before
+// checking its outcome. The protected workflow names unrelated label events.
+function selectCompletedReadingRun(runs, kind, source, pullNumber, identity = () => true) {
   const branch = branches[pullNumber], workflow = workflows[kind]
-  requireEvidence(branch && workflow, 'review_scope')
-  const candidates = runs.filter(run => run.path === workflow && run.event === 'pull_request')
-  requireEvidence(candidates.length > 0 && candidates.every(run => positiveId(run.run_number)), kind + '_run_missing')
+  requireEvidence(branch && workflow && sha.test(source.candidateSha) && Array.isArray(runs), 'review_scope')
+  const reason = kind + '_run_identity'
+  const candidates = runs.filter(run => run?.path === workflow && run.event === 'pull_request').filter(run => {
+    requireEvidence(sha.test(run.head_sha || ''), reason)
+    if (run.head_sha !== source.candidateSha) return false
+    requireEvidence(typeof run.head_branch === 'string' && run.head_branch.length > 0 &&
+      Array.isArray(run.pull_requests), reason)
+    const related = run.pull_requests.filter(pr => pr?.number === pullNumber)
+    if (run.head_branch !== branch) {
+      requireEvidence(related.length === 0, reason)
+      return false
+    }
+    requireEvidence(identity(run, workflow) && run.repository?.id === repositoryId &&
+      run.repository?.full_name === repository && run.head_repository?.id === repositoryId &&
+      run.head_repository?.full_name === repository && positiveId(run.id) &&
+      positiveId(run.run_attempt) && positiveId(run.run_number) &&
+      (run.pull_requests.length === 0 || related.length === 1 && related[0].head?.ref === branch &&
+        related[0].head?.repo?.id === repositoryId && related[0].base?.ref === 'main' &&
+        related[0].base?.repo?.id === repositoryId), reason)
+    if (kind !== 'protected') return true
+    if (run.display_title === 'Completed reading unrelated PR label') return false
+    requireEvidence(run.display_title === 'Completed reading for ' + source.candidateSha, 'protected_run_applicability')
+    return true
+  })
+  requireEvidence(candidates.length > 0, kind + '_run_missing')
   const latest = Math.max(...candidates.map(run => run.run_number))
   const selected = candidates.filter(run => run.run_number === latest)
   requireEvidence(selected.length === 1, kind + '_run_ambiguous')
   const run = selected[0]
-  requireEvidence(identity(run, workflow) && run.repository?.id === repositoryId && run.head_repository?.id === repositoryId &&
-    run.head_sha === source.candidateSha && run.head_branch === branch &&
-    Array.isArray(run.pull_requests) && (run.pull_requests.length === 0 ||
-      run.pull_requests.some(pr => pr.number === pullNumber && pr.head?.ref === branch && pr.head?.repo?.id === repositoryId &&
-        pr.base?.ref === 'main' && pr.base?.repo?.id === repositoryId)), kind + '_run_identity')
   if (kind === 'protected') requireEvidence(run.actor?.login === owner && run.triggering_actor?.login === owner &&
     run.run_attempt === 1, 'protected_owner_or_attempt')
   return run
+}
+
+function completedReadingWaitState(inventory, source, pullNumber) {
+  requireEvidence(Array.isArray(inventory?.workflow_runs) && Number.isSafeInteger(inventory.total_count) &&
+    inventory.total_count >= 0 && inventory.total_count <= inventory.workflow_runs.length, 'run_inventory_incomplete')
+  let pending = false
+  for (const kind of Object.keys(workflows)) {
+    let run
+    try {
+      run = selectCompletedReadingRun(inventory.workflow_runs, kind, source, pullNumber)
+    } catch (error) {
+      if (error.message !== 'completed_reading_admission:' + kind + '_run_missing') throw error
+      pending = true
+      continue
+    }
+    if (run.status === 'completed') {
+      if (run.conclusion !== 'success') return 'failed'
+    } else {
+      requireEvidence(['queued', 'in_progress', 'requested', 'waiting', 'pending'].includes(run.status) &&
+        run.conclusion === null, kind + '_run_state')
+      pending = true
+    }
+  }
+  return pending ? 'waiting' : 'ready'
 }
 
 function verifyCompletedReadingAdmission({ source, pullNumber, api, inventory, identity, successfulJob, readArtifact, sourceMatches, junitCases }) {
@@ -248,4 +289,4 @@ function verifyCompletedReadingAdmission({ source, pullNumber, api, inventory, i
     ordinary, protectedSuites, scope: 'preproduction_completed_reading', wholeApproval: false }
 }
 
-module.exports = { branches, repository, repositoryId, verifyCompletedReadingAdmission }
+module.exports = { branches, repository, repositoryId, verifyCompletedReadingAdmission, completedReadingWaitState }
