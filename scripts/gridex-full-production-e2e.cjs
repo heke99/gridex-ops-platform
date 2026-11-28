@@ -5,6 +5,43 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
+
+const npmStep = (id, category, script, description) => ({
+  id,
+  category,
+  kind: 'npm',
+  script,
+  description,
+})
+const nodeStep = (id, category, file, args, description) => ({
+  id,
+  category,
+  kind: 'node',
+  file,
+  args: args || [],
+  description,
+})
+
+// The smoke suite is intentionally fast enough for every push while still
+// touching every production boundary through existing Gridex regression gates.
+const smoke = [
+  nodeStep('whole-project-coverage', 'coverage', 'scripts/gridex-whole-project-e2e-coverage.cjs', [], 'Inventories the whole repository and rejects unclassified API surfaces, migration drift and stale E2E references.'),
+  nodeStep('tenant-platform-contract', 'tenant', 'scripts/gridex-tenant-platform-e2e-contract-regression.cjs', [], 'Locks canonical tenant, invitation, lifecycle and website intake invariants.'),
+  npmStep('migrations', 'database', 'db:migrations:check', 'Migration integrity, public contracts and generated schema types.'),
+  npmStep('tenant-model', 'tenant', 'tenant:multitenant:static', 'Canonical multi-tenant model and isolation contract.'),
+  npmStep('tenant-source-of-truth', 'tenant', 'gridex:tenant-source-of-truth-regression', 'Tenant source-of-truth and scoping invariants.'),
+  npmStep('test-production-separation', 'safety', 'gridex:test-production-separation-regression', 'Test/prod separation and outbound safety.'),
+  npmStep('website-intake', 'customer_intake', 'gridex:multitenant-website-application-flow-regression', 'Multi-tenant website customer application flow.'),
+  npmStep('route-readiness', 'ediel', 'gridex:production-route-readiness-regression', 'Production route materialization, send guard and tenant route isolation.'),
+  npmStep('edifact-customer-flow', 'ediel', 'gridex:tenant-customer-edifact-completion-regression', 'Tenant customer EDIFACT completion flow.'),
+  npmStep('metering', 'metering', 'gridex:multi-metering-values-regression', 'Multi-metering-value persistence and tenant mapping.'),
+  npmStep('billing', 'billing', 'gridex:multi-site-billing-underlay-regression', 'Multi-site billing underlay flow.'),
+  npmStep('portal-api', 'customer_portal', 'gridex:customer-portal-multi-site-api-regression', 'Customer portal multi-site API behavior.'),
+  npmStep('rbac', 'security', 'security:rbac', 'RBAC and tenant access safety.'),
+  npmStep('api-boundaries', 'api', 'api:error-boundaries', 'Canonical external API error boundaries.'),
+  npmStep('typecheck', 'quality', 'typecheck', 'Application TypeScript correctness.'),
+]
+
 function completedReadingPullScope() {
   if (process.env.GITHUB_EVENT_NAME !== 'pull_request' || process.env.GITHUB_REPOSITORY !== 'heke99/gridex-ops-platform') return null
   // This candidate has an explicit owner-controlled release admission path.
@@ -414,6 +451,12 @@ function readRunnerExecutions(root, source, modes, blockers, manualAll = false) 
         || !Array.isArray(report.results) || !report.results.length || report.summary?.total !== report.results.length
         || report.summary.passed !== report.results.length || report.summary.failed !== 0
         || !report.results.every(row => row.status === 'passed' && row.exit_code === 0 && row.log_file)) throw Error('runner_result_unqualified')
+      if (mode === 'smoke' && (report.results.length !== smoke.length || !report.results.every((row, index) => {
+        const expected = smoke[index]
+        return row.id === expected.id && row.category === expected.category && row.kind === expected.kind
+          && row.script === expected.script && row.file === expected.file
+          && JSON.stringify(row.args) === JSON.stringify(expected.args)
+      }))) throw Error('runner_smoke_plan_unqualified')
       const requiredPaths = runnerArtifactPaths(report)
       if (index.files.length !== requiredPaths.length || new Set(index.files.map(file => file.path)).size !== requiredPaths.length) throw Error('runner_artifact_set_unqualified')
       for (const reference of requiredPaths) {
@@ -547,42 +590,6 @@ if (!validModes.has(requested)) {
   console.error(`Unknown E2E mode ${JSON.stringify(requested)}. Use smoke, full, runtime, real or all.`)
   process.exit(2)
 }
-
-const npmStep = (id, category, script, description) => ({
-  id,
-  category,
-  kind: 'npm',
-  script,
-  description,
-})
-const nodeStep = (id, category, file, args, description) => ({
-  id,
-  category,
-  kind: 'node',
-  file,
-  args: args || [],
-  description,
-})
-
-// The smoke suite is intentionally fast enough for every push while still
-// touching every production boundary through existing Gridex regression gates.
-const smoke = [
-  nodeStep('whole-project-coverage', 'coverage', 'scripts/gridex-whole-project-e2e-coverage.cjs', [], 'Inventories the whole repository and rejects unclassified API surfaces, migration drift and stale E2E references.'),
-  nodeStep('tenant-platform-contract', 'tenant', 'scripts/gridex-tenant-platform-e2e-contract-regression.cjs', [], 'Locks canonical tenant, invitation, lifecycle and website intake invariants.'),
-  npmStep('migrations', 'database', 'db:migrations:check', 'Migration integrity, public contracts and generated schema types.'),
-  npmStep('tenant-model', 'tenant', 'tenant:multitenant:static', 'Canonical multi-tenant model and isolation contract.'),
-  npmStep('tenant-source-of-truth', 'tenant', 'gridex:tenant-source-of-truth-regression', 'Tenant source-of-truth and scoping invariants.'),
-  npmStep('test-production-separation', 'safety', 'gridex:test-production-separation-regression', 'Test/prod separation and outbound safety.'),
-  npmStep('website-intake', 'customer_intake', 'gridex:multitenant-website-application-flow-regression', 'Multi-tenant website customer application flow.'),
-  npmStep('route-readiness', 'ediel', 'gridex:production-route-readiness-regression', 'Production route materialization, send guard and tenant route isolation.'),
-  npmStep('edifact-customer-flow', 'ediel', 'gridex:tenant-customer-edifact-completion-regression', 'Tenant customer EDIFACT completion flow.'),
-  npmStep('metering', 'metering', 'gridex:multi-metering-values-regression', 'Multi-metering-value persistence and tenant mapping.'),
-  npmStep('billing', 'billing', 'gridex:multi-site-billing-underlay-regression', 'Multi-site billing underlay flow.'),
-  npmStep('portal-api', 'customer_portal', 'gridex:customer-portal-multi-site-api-regression', 'Customer portal multi-site API behavior.'),
-  npmStep('rbac', 'security', 'security:rbac', 'RBAC and tenant access safety.'),
-  npmStep('api-boundaries', 'api', 'api:error-boundaries', 'Canonical external API error boundaries.'),
-  npmStep('typecheck', 'quality', 'typecheck', 'Application TypeScript correctness.'),
-]
 
 // Full is the release/nightly certificate. It composes the authoritative
 // domain regressions already maintained in the repository instead of creating

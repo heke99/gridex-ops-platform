@@ -24,7 +24,13 @@ type Evidence = {
   blockers: string[]
 }
 type Artifact = { writes: Map<string, string>; report: { mode: string; status: string; summary: { total: number; passed: number; failed: number }; results: { id: string; log_file: string; status: string; failure_class: string | null }[] }; exitCode: number; calls: string[][] }
-function runProducer(options: { mode?: 'smoke' | 'full' | 'runtime' | 'real'; fail?: boolean; dirty?: boolean; unavailableGit?: boolean; changedHead?: boolean; forgedReceipts?: boolean; runAttempt?: string } = {}): Artifact {
+// Model a runner selecting the wrong plan while emitting its ordinary complete receipt.
+const smokePlanChanges = {
+  omitted: 'smoke.slice(0, -1)',
+  reordered: '[smoke[1], smoke[0], ...smoke.slice(2)]',
+  substituted: "smoke.map(step => step.id === 'typecheck' ? { ...step, script: 'lint' } : step)",
+}
+function runProducer(options: { mode?: 'smoke' | 'full' | 'runtime' | 'real'; fail?: boolean; dirty?: boolean; unavailableGit?: boolean; changedHead?: boolean; forgedReceipts?: boolean; runAttempt?: string; smokePlanChange?: keyof typeof smokePlanChanges } = {}): Artifact {
   const writes = new Map<string, string>(), calls: string[][] = []
   let headReads = 0
   const processPort = { argv: ['node', producer, '--mode=' + (options.mode ?? 'smoke')], execPath: '/synthetic/node',
@@ -51,7 +57,13 @@ function runProducer(options: { mode?: 'smoke' | 'full' | 'runtime' | 'real'; fa
     }
     return { status: options.fail ? 1 : 0, stdout: options.fail ? 'synthetic schema drift' : 'synthetic finite child success', stderr: '' }
   }
-  new Script(readFileSync(producer, 'utf8'), { filename: producer }).runInNewContext({
+  let source = readFileSync(producer, 'utf8')
+  if (options.smokePlanChange) {
+    const selection = '? smoke\n'
+    expect(source.split(selection)).toHaveLength(2)
+    source = source.replace(selection, `? ${smokePlanChanges[options.smokePlanChange]}\n`)
+  }
+  new Script(source, { filename: producer }).runInNewContext({
     __dirname: resolve('scripts'), process: processPort, console: { log() {}, error() {} },
     require(name: string) {
       if (name === 'node:fs') return fsPort
@@ -164,6 +176,16 @@ it('the actual PR workflow carries same-run emitted bytes to the certificate wit
   expect(result.value.edielReleaseEvidence.executions).toContainEqual(expect.objectContaining({ mode: 'smoke', status: 'qualified', qualification: 'runner_step_exit_status', payloadSha256: hash(artifact.writes.get(indexPath)!) }))
   expect(Object.keys(result.value.edielReleaseEvidence.levels)).toEqual(['document', 'unit', 'integration', 'tenant_e2e', 'transport', 'TGT'])
   for (const level of Object.values(result.value.edielReleaseEvidence.levels)) expect(level.status).toBe('missing')
+})
+it.each(['omitted', 'reordered', 'substituted'] as const)('leaves a completed but %s smoke plan unqualified', change => {
+  const artifact = runProducer({ smokePlanChange: change })
+  expect(artifact.exitCode).toBe(0)
+  expect(artifact.report.status).toBe('passed')
+  const result = certificate('pr', artifact)
+  expect(result.exit).toBe(0)
+  expect(result.value.verdict).toBe('GREEN')
+  expect(result.value.edielReleaseEvidence.executions).toContainEqual(expect.objectContaining({ mode: 'smoke', status: 'unqualified' }))
+  expect(result.value.edielReleaseEvidence.blockers).toContain('runner_artifact_missing_or_unqualified:smoke')
 })
 it.each(['oldHead', 'oldTree', 'wrongMode', 'differentRun', 'differentAttempt'] as const)('rejects %s artifacts despite GREEN job labels', fault => {
   const result = certificate('pr', runProducer(), { [fault]: true })
