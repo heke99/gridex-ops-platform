@@ -1,4 +1,4 @@
-import { getAdminPageRequirement } from '@/lib/admin/accessModel'
+import { canOpenCustomerDetail, getAdminPageRequirement } from '@/lib/admin/accessModel'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { canPresentOperationalAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import Link from 'next/link'
@@ -33,6 +33,7 @@ export default async function OperationsPeriodsPage() {
   const queues = scope.companyId ? await listBatch2CDriftQueue(scope.companyId) : []
   const gaps = queues.filter((row) => row.queue_type === 'metering_period_gap')
   const canReadCustomers = canPresentAdminLink(admin, { anyOf: ['customers.read', 'masterdata.read'] })
+  const canOpenCustomer = scope.isPlatformAdmin || canOpenCustomerDetail(admin.permissions)
   const canReadMetering = canPresentAdminLink(admin, { anyOf: ['metering.read', 'masterdata.read'] })
   const client = await createSupabaseServerClient()
   const customerIds = [...new Set(gaps.flatMap(row => row.customer_id ? [row.customer_id] : []))]
@@ -97,7 +98,7 @@ export default async function OperationsPeriodsPage() {
                 </div>
                 <div>Mätpunkt: <span className="font-medium text-slate-950">{gap.metering_point_id ? meterById.get(gap.metering_point_id) ?? (canReadMetering ? 'Uppgift saknas' : 'Kräver mätvärdesläsning') : 'Uppgift saknas'}</span></div>
                 <div>Uppdaterad {formatDate(gap.updated_at)}{scope.isPlatformAdmin ? <details className="mt-2 text-xs"><summary className="cursor-pointer">Tekniska uppgifter</summary><p className="mt-1 break-all">Kund: {gap.customer_id} · Mätpunkt: {gap.metering_point_id} · Källa: {gap.source_id}</p></details> : null}</div>
-                {gap.customer_id && canReadCustomers ? <Link href={`/admin/customers/${gap.customer_id}`} className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Öppna kund</Link> : null}
+                {gap.customer_id && canOpenCustomer && customerById.has(gap.customer_id) ? <Link href={`/admin/customers/${gap.customer_id}`} className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Öppna kund</Link> : null}
               </div>
             ))}
           </div>
