@@ -100,7 +100,7 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
     return <div className="min-h-screen bg-slate-50"><AdminHeader title="Driftöversikt" userEmail={context.email} workspaceName="Bolag saknas" workspaceMode="tenant" /><main className="p-6"><section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950"><h1 className="text-xl font-semibold">Bolagskoppling saknas</h1><p>Välj ett aktivt bolag för att läsa driftärenden.</p></section></main></div>
   }
   const canReadCases = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('customer.cases'))
-  const canReadSupport = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('operations.tasks'))
+  const canReadSupport = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('support.cases'))
   const canReadBilling = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('billing.workspace'))
   const exceptionTaskStatuses = ['open', 'in_progress', 'blocked', 'pending_review']
   const exceptionCaseStatuses = ['open', 'action_required', 'awaiting_external_response', 'billing_blocked', 'manual_follow_up']
