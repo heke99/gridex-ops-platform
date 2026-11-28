@@ -199,7 +199,7 @@ export async function getOverviewBreakdowns(companyId: string, month: string): P
   return { biddingZones, missingByGridOwner }
 }
 
-function latestCompletedConsumptionRunQuery(companyId: string, month: string) {
+function completedConsumptionRunQuery(companyId: string, month: string) {
   return supabaseService
     .from('forecast_runs')
     .select('id,created_at')
@@ -208,13 +208,14 @@ function latestCompletedConsumptionRunQuery(companyId: string, month: string) {
     .eq('status', 'completed')
     .lte('period_start', month)
     .gt('period_end', month)
-    .order('created_at', { ascending: false })
-    .limit(1)
 }
 
-export async function getFilteredForecastItems(companyId: string, filters: AnalyticsFilters): Promise<Array<Record<string, any>> | null> {
+async function readForecastRunItems(companyId: string, filters: AnalyticsFilters, expectedRunId?: string) {
   const targetMonth = monthStart(filters.month)
-  const { data: runs, error } = await latestCompletedConsumptionRunQuery(companyId, targetMonth)
+  let query = completedConsumptionRunQuery(companyId, targetMonth)
+  if (expectedRunId) query = query.eq('id', expectedRunId)
+  const { data: runs, error } = await query
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1)
   if (error) throw error
   const runId = runs?.[0]?.id
   if (!runId) return null
@@ -238,7 +239,12 @@ export async function getFilteredForecastItems(companyId: string, filters: Analy
     const allowed = new Set(customers.map(row => row.id))
     rows = rows.filter(row => allowed.has(row.customer_id))
   }
-  return rows.map(row => ({ ...row, analytics_source_created_at: runs?.[0]?.created_at ?? null }))
+  const sourceCreatedAt = runs?.[0]?.created_at ?? null
+  return { runId, sourceCreatedAt, rows: rows.map(row => ({ ...row, analytics_source_created_at: sourceCreatedAt })) }
+}
+
+export async function getFilteredForecastItems(companyId: string, filters: AnalyticsFilters, expectedRunId?: string): Promise<Array<Record<string, any>> | null> {
+  return (await readForecastRunItems(companyId, filters, expectedRunId))?.rows ?? null
 }
 
 function forecastGroups(rows: Array<Record<string, any>>, key: string): ForecastSummaryRow[] {
@@ -267,8 +273,7 @@ function forecastGroups(rows: Array<Record<string, any>>, key: string): Forecast
   })
 }
 
-export async function getLatestForecastByBiddingZone(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
-  const rows = await getFilteredForecastItems(companyId, filters)
+async function forecastByBiddingZone(companyId: string, filters: AnalyticsFilters, rows: Array<Record<string, any>> | null): Promise<ForecastSummaryRow[]> {
   if (rows === null) {
     // Area-level historical aggregates cannot answer customer/meter/owner filters.
     if (filters.gridOwnerId || filters.customerType || filters.meteringMethod || filters.status) return []
@@ -278,13 +283,30 @@ export async function getLatestForecastByBiddingZone(companyId: string, filters:
   return forecastGroups(rows, 'bidding_zone_code').sort((a, b) => a.biddingZoneCode.localeCompare(b.biddingZoneCode, 'sv'))
 }
 
-export async function getLatestForecastByGridOwner(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
-  const rows = await getFilteredForecastItems(companyId, filters)
+async function forecastByGridOwner(companyId: string, rows: Array<Record<string, any>> | null): Promise<ForecastSummaryRow[]> {
   if (!rows) return []
   const grouped = forecastGroups(rows, 'grid_owner_id')
   const owners = await readIds<{id: string; name: string}>('grid_owners', 'id,name', companyId, grouped.flatMap(row => row.gridOwnerId ? [row.gridOwnerId] : []))
   return grouped.map(row => ({ ...row, biddingZoneCode: 'Alla', gridOwnerName: owners.find(owner => owner.id === row.gridOwnerId)?.name ?? 'Saknad nätägare' }))
     .sort((a, b) => b.forecastKwh - a.forecastKwh)
+}
+
+export async function getLatestForecastByBiddingZone(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
+  return forecastByBiddingZone(companyId, filters, await getFilteredForecastItems(companyId, filters))
+}
+
+export async function getLatestForecastByGridOwner(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
+  return forecastByGridOwner(companyId, await getFilteredForecastItems(companyId, filters))
+}
+
+export async function getForecastView(companyId: string, filters: AnalyticsFilters) {
+  const run = await readForecastRunItems(companyId, filters)
+  const rows = run?.rows ?? null
+  const [biddingZones, gridOwners] = await Promise.all([
+    forecastByBiddingZone(companyId, filters, rows),
+    forecastByGridOwner(companyId, rows),
+  ])
+  return { biddingZones, gridOwners, runId: run?.runId ?? null, sourceCreatedAt: run?.sourceCreatedAt ?? null }
 }
 
 export async function getDeviationRows(companyId: string): Promise<DeviationRow[]> {

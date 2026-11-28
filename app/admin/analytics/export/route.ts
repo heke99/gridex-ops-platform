@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
-import { ANALYTICS_REPORTS, getDeviationRows, getReportRows } from '@/lib/analytics/db'
+import { ANALYTICS_REPORTS, getDeviationRows, getFilteredForecastItems, getReportRows } from '@/lib/analytics/db'
 import { deviationPage, OPEN_DEVIATIONS_REPORT } from '@/lib/analytics/deviationPagination'
 import { buildCsv, monthStart, readAnalyticsExportMonth } from '@/lib/analytics/utils'
+import { isUuid } from '@/lib/validation/uuid'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,7 +57,16 @@ export async function GET(request: NextRequest) {
       ? monthStart(params.get('month'))
       : readAnalyticsExportMonth(params, { monthsAfter: report === 'forecast_run_items' ? 1 : 0 })
     if (month === null) return new NextResponse('Månaden måste anges som ÅÅÅÅ-MM.', { status: 400 })
-    const rows = await getReportRows(companyId, report, month, { month, biddingZoneCode: params.get('biddingZoneCode'), gridOwnerId: params.get('gridOwnerId'), customerType: params.get('customerType'), meteringMethod: params.get('meteringMethod'), status: params.get('status') })
+    const filters = { month, biddingZoneCode: params.get('biddingZoneCode'), gridOwnerId: params.get('gridOwnerId'), customerType: params.get('customerType'), meteringMethod: params.get('meteringMethod'), status: params.get('status') }
+    const pinnedRuns = report === 'forecast_run_items' ? params.getAll('forecastRun') : []
+    const [pinnedRun] = pinnedRuns
+    if (pinnedRuns.length > 1 || (pinnedRun !== undefined && pinnedRun !== 'none' && !isUuid(pinnedRun))) {
+      return new NextResponse('Ogiltigt prognosurval. Ladda om prognosen.', { status: 400 })
+    }
+    const rows = pinnedRun === 'none' ? []
+      : pinnedRun ? await getFilteredForecastItems(companyId, filters, pinnedRun)
+        : await getReportRows(companyId, report, month, filters)
+    if (!rows) return new NextResponse('Den visade prognosen är inte längre tillgänglig. Ladda om prognosen.', { status: 409 })
     const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))))
     const body = buildCsv(headers.length ? headers : ['status'], headers.length ? rows : [{ status: 'Inga rader' }])
     const period = definition?.periodScope ?? month.slice(0, 7)
