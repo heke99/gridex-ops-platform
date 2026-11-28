@@ -23,7 +23,10 @@ import {sendEdielMessageViaSmtp} from '@/lib/ediel/transport'
 
 const profile='00000000-0000-4000-8000-000000000003',pack='00000000-0000-4000-8000-000000000004'
 const identity=(revision:string)=>({profileKey:`UTILTS:E66:${revision}`,profileVersionId:profile,version:revision,checksum:(revision==='25-A-5'?'a':'b').repeat(64)})
-const queued=()=>({...energyHandoffMessage('2026-09-30','00000000-0000-4000-8000-000000000002'),raw_payload:energyHandoffMessage('2026-09-30').raw_payload!.replaceAll('\n',''),id:'00000000-0000-4000-8000-000000000001',direction:'outbound',status:'queued',message_received_at:null,receiver_email:'receiver@example.invalid',mime_type:'application/edifact'} as EdielMessageRow)
+const queued=()=>{
+ const source=energyHandoffMessage('2026-09-30','00000000-0000-4000-8000-000000000002','test','outbound')
+ return {...source,raw_payload:source.raw_payload!.replaceAll('\n',''),id:'00000000-0000-4000-8000-000000000001',status:'queued',message_received_at:null,receiver_email:'receiver@example.invalid',mime_type:'application/edifact'} as EdielMessageRow
+}
 
 beforeEach(()=>{
  vi.useFakeTimers().setSystemTime(new Date('2026-10-05T09:00:00Z'));vi.clearAllMocks()

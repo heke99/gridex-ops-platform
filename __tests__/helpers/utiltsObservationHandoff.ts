@@ -34,7 +34,12 @@ export function observationHandoffMessage(date = '2026-09-30', company = 'tenant
  * October activation unless an authoritative structural readset is available.
  * Keep that new behavior in structural-owner integration tests; these energy
  * values retain the old diagnostic-only invariance oracle without bypassing it. */
-export function energyHandoffMessage(date = '2026-10-01', company = 'tenant-a', environment: 'test' | 'production' = 'test'): EdielMessageRow {
+export function energyHandoffMessage(
+  date = '2026-10-01',
+  company = 'tenant-a',
+  environment: 'test' | 'production' = 'test',
+  direction: 'inbound' | 'outbound' = 'inbound',
+): EdielMessageRow {
   const message = observationHandoffMessage(date, company, environment)
   const lines = message.raw_payload!.split('\n')
   const start = lines.findIndex(line => line.startsWith('SEQ+'))
@@ -44,8 +49,11 @@ export function energyHandoffMessage(date = '2026-10-01', company = 'tenant-a', 
       .replace('202607010000202608010000:719','202607010000202607010015:719')
       .replace('DTM+597:202608010000:203','DTM+597:202607010020:203')
       .replace('DTM+354:1:802','DTM+354:15:806')),
-    "SEQ++1'", "QTY+136:500'", "DTM+597:202607010000:203'", "STS+7++21::260'",
+    "SEQ++1'", "QTY+136:500'",
+    // The inbound diagnostic keeps this field. Current outbound energy omits it.
+    ...(direction === 'inbound' ? ["DTM+597:202607010000:203'"] : []),
+    "STS+7++21::260'",
   ]
   raw.push(`UNT+${raw.length-1}+1'`, lines[lines.length-1])
-  return {...message, application_reference:'23-DDQ-E66-T', raw_payload:raw.join('\n')}
+  return {...message, direction, application_reference:'23-DDQ-E66-T', raw_payload:raw.join('\n')}
 }
