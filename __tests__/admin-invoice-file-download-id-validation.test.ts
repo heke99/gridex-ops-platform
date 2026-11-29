@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { rowsSha256, type InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
 
 const io = vi.hoisted(() => ({
   loadInvoiceFile: vi.fn(),
@@ -21,18 +22,19 @@ vi.mock('@/lib/billing/providers/registry', async (original) => {
   const actual = await original<typeof import('@/lib/billing/providers/registry')>()
   return { ...actual, normalizeNordfinClientId: io.normalizeClientId }
 })
-vi.mock('@/lib/billing/invoiceFileExport', () => ({
-  loadInvoiceFile: io.loadInvoiceFile,
-  parseInvoiceFileFormat: (format: string | null) => format ?? 'csv',
-  renderInvoiceFile: io.renderInvoiceFile,
-}))
+vi.mock('@/lib/billing/invoiceFileExport', async (original) => {
+  const actual = await original<typeof import('@/lib/billing/invoiceFileExport')>()
+  return { ...actual, loadInvoiceFile: io.loadInvoiceFile, renderInvoiceFile: io.renderInvoiceFile }
+})
 
 const get = async (id: string, format = 'csv') => {
   const { GET } = await import('@/app/admin/billing/invoice-files/[id]/route')
   return GET(new NextRequest(`http://localhost/download?format=${format}`), { params: Promise.resolve({ id }) })
 }
 beforeEach(() => {
-  io.loadInvoiceFile.mockReset().mockImplementation(async (_companyId, id: string) => ({ provider: 'file_export', id, billing_month: '2026-11' }))
+  io.loadInvoiceFile.mockReset().mockImplementation(async (_companyId, id: string) => ({
+    ...legacyArchive(), id,
+  }))
   io.readArtifact.mockReset().mockResolvedValue({ data: { kind: 'legacy' }, error: null })
   io.renderInvoiceFile.mockReset().mockReturnValue({ body: 'a;b', contentType: 'text/csv', fileName: 'f.csv' })
   io.normalizeClientId.mockReset().mockImplementation((value: unknown) => typeof value === 'string' ? value : null)
@@ -65,10 +67,14 @@ const archiveId = 'b5502000-0000-4000-8000-000000000013'
 const archiveMonth = '2026-11'
 const archivedXml = Buffer.from('<?xml version="1.0" encoding="UTF-8"?><Invoices/>', 'utf8')
 
+function legacyArchive() {
+  const rows = [{ invoice_number: 'SYNTH-154', amount_inc_vat: 131.25, nordfin_client_id: '48' }] as InvoiceFileRow[]
+  return { id: archiveId, provider: 'file_export', billing_month: archiveMonth, created_at: '2026-12-01T12:00:00Z',
+    row_count: rows.length, rows, rows_sha256: rowsSha256(rows) }
+}
+
 function loadOlderNordfinRows() {
-  io.loadInvoiceFile.mockResolvedValue({
-    id: archiveId, provider: 'nordfin', billing_month: archiveMonth, rows: [{ nordfin_client_id: '48' }],
-  })
+  io.loadInvoiceFile.mockResolvedValue({ ...legacyArchive(), provider: 'nordfin' })
   // Make the successor renderer's ClientId policy stricter while keeping
   // the same published archive and its own valid byte hash.
   io.normalizeClientId.mockReturnValue(null)
@@ -133,4 +139,33 @@ it('does not interpret an unrelated database error as a retention decision', asy
   const response = await get(archiveId, 'json')
   expect(response.status).toBe(503)
   expect(io.renderInvoiceFile).not.toHaveBeenCalled()
+})
+
+
+it.each(['csv', 'json', 'xlsx', 'nordfin_xml'])(
+  'withholds %s when legacy snapshot values differ from the persisted row hash', async (format) => {
+    const archive = legacyArchive()
+    archive.rows[0].amount_inc_vat = 131.26
+    const provider = format === 'nordfin_xml' ? 'nordfin' : archive.provider
+    io.loadInvoiceFile.mockResolvedValue({ ...archive, provider })
+
+    const response = await get(archiveId, format)
+    expect(response.status).toBe(409)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('content-disposition')).toBeNull()
+    expect(io.renderInvoiceFile).not.toHaveBeenCalled()
+  },
+)
+
+it('renders historical JSON from rows whose keys were reordered by storage', async () => {
+  const archive = legacyArchive()
+  archive.rows = [{ amount_inc_vat: 131.25, nordfin_client_id: '48', invoice_number: 'SYNTH-154' }] as InvoiceFileRow[]
+  io.loadInvoiceFile.mockResolvedValue(archive)
+  const actual = await vi.importActual<typeof import('@/lib/billing/invoiceFileExport')>('@/lib/billing/invoiceFileExport')
+  io.renderInvoiceFile.mockImplementation(actual.renderInvoiceFile)
+
+  const response = await get(archiveId, 'json')
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ rows_sha256: archive.rows_sha256, invoices: archive.rows })
+  expect(io.renderInvoiceFile).toHaveBeenCalledOnce()
 })

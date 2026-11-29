@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
-import { loadInvoiceFile, parseInvoiceFileFormat, renderInvoiceFile } from '@/lib/billing/invoiceFileExport'
+import { loadInvoiceFile, parseInvoiceFileFormat, renderInvoiceFile, rowsSha256 } from '@/lib/billing/invoiceFileExport'
 import { InvalidInvoiceFileArtifactError, loadInvoiceFileArtifact } from '@/lib/billing/invoiceFileArtifactRead'
 import { normalizeNordfinClientId } from '@/lib/billing/providers/registry'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
@@ -55,13 +55,13 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
     )
   }
 
-  if (mixed && !artifact) {
+  if (!artifact && (mixed || !Array.isArray(file.rows) || rowsSha256(file.rows) !== file.rows_sha256)) {
     return new NextResponse('Fakturafilens sparade innehåll kunde inte verifieras.', { status: 409, headers: { 'cache-control':'no-store' } })
   }
   if (!artifact && format === 'nordfin_xml') {
     // Only the legacy renderer needs the current ClientId rules. The frozen
     // archive's original provider bytes are verified by its native receipt.
-    const clientId = Array.isArray(file.rows) ? normalizeNordfinClientId(file.rows[0]?.nordfin_client_id) : null
+    const clientId = normalizeNordfinClientId(file.rows[0]?.nordfin_client_id)
     if (!clientId || file.rows.some(row => row?.nordfin_client_id !== clientId)) {
       return new NextResponse('Nordfinfilen saknar ett giltigt och enhetligt sparat ClientId.', {
         status: 409,
