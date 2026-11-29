@@ -90,6 +90,16 @@ async function fixtureTransport(input: RequestInfo | URL, init?: RequestInit) {
     case 'GET /rest/v1/customer_cases':
       requireFilter(url, 'company_id', `eq.${company}`)
       requireFilter(url, 'customer_id', `in.(${customer})`)
+      requireFilter(url, 'order', 'updated_at.desc,id.desc')
+      if (url.searchParams.has('or')) {
+        const time = database.updated_at
+        requireFilter(url, 'limit', '100')
+        requireFilter(url, 'updated_at', `lte.${time}`)
+        requireFilter(url, 'or', `(updated_at.lt.${time},and(updated_at.eq.${time},id.lt.${database.id}))`)
+        return Response.json([])
+      }
+      requireFilter(url, 'limit', '101')
+      expect(url.searchParams.has('updated_at')).toBe(false)
       return Response.json([database])
     case 'POST /rest/v1/rpc/ediel_require_portal_retention_access_v1':
       expect(await request.json()).toEqual({ p_company_id: company, p_customer_id: customer })
@@ -148,7 +158,14 @@ it('lands the legitimate customer in the portal when the canonical staff context
   expect(html).toContain('Mitt befintliga ärende')
   expect(html).toContain(`/portal/arenden/${caseId}`)
   expect(fixture.operations).toContain('GET /auth/v1/user')
-  expect(fixture.operations).toContain('POST /rest/v1/rpc/ediel_require_portal_retention_access_v1')
+  expect(fixture.operations.filter(operation =>
+    operation === 'GET /rest/v1/customer_cases' || operation === 'POST /rest/v1/rpc/ediel_require_portal_retention_access_v1',
+  )).toEqual([
+    'POST /rest/v1/rpc/ediel_require_portal_retention_access_v1',
+    'GET /rest/v1/customer_cases',
+    'GET /rest/v1/customer_cases',
+    'POST /rest/v1/rpc/ediel_require_portal_retention_access_v1',
+  ])
   expect(fixture.operations.indexOf('GET /rest/v1/customer_cases')).toBeGreaterThan(fixture.operations.indexOf('GET /auth/v1/user'))
   expect(fixture.authSequence).toBe(authAfter)
   expect(snapshot()).toBe(baseline)
