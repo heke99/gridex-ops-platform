@@ -296,6 +296,7 @@ export default async function FacilityRequestsPage() {
   const { data: joinedFacilityRequestsData, error: joinedFacilityRequestsError } = await facilityRequestsQuery
 
   let facilityRequestsData: unknown[] = (joinedFacilityRequestsData ?? []) as unknown[]
+  let facilityRequestsUnavailable = false
   if (joinedFacilityRequestsError) {
     let fallbackQuery = supabase
       .from('grid_owner_information_requests')
@@ -306,7 +307,8 @@ export default async function FacilityRequestsPage() {
       .limit(100)
     if (companyId) fallbackQuery = fallbackQuery.eq('company_id', companyId)
     const fallback = await fallbackQuery
-    facilityRequestsData = fallback.error ? [] : ((fallback.data ?? []) as unknown[])
+    facilityRequestsUnavailable = Boolean(fallback.error)
+    facilityRequestsData = facilityRequestsUnavailable ? [] : ((fallback.data ?? []) as unknown[])
   }
 
   const facilityRequests = (facilityRequestsData ?? []) as unknown as FacilityLookupRequestRow[]
@@ -371,7 +373,12 @@ export default async function FacilityRequestsPage() {
           <StatCard label="Redo" value={readyForSwitch} description="Kan fortsätta mot leverantörsbyte." />
         </section>
 
-        {facilityRequests.length > 0 ? (
+        {facilityRequestsUnavailable ? (
+          <section role="alert" className="rounded-3xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <h2 className="text-lg font-bold">Aktiva nätägarbegäranden kunde inte läsas</h2>
+            <p className="mt-1">Ladda om sidan för att försöka igen.</p>
+          </section>
+        ) : facilityRequests.length > 0 ? (
           <section className="space-y-4">
             <div>
               <h2 className="text-lg font-bold text-slate-950">Aktiva nätägarbegäranden</h2>
