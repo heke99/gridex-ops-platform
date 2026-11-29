@@ -5,7 +5,7 @@ import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSe
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
-import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
+import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 import { withAutomationLock } from '@/lib/automation/locks'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway/auth'
@@ -754,7 +754,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   const actorPattern = '^[[:space:]]*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}[[:space:]]*$'
   function dueQuery(diagnostic = false) {
     const query = supabaseService.from('invoice_export_items')
-      .select('id,company_id,metadata', diagnostic ? { count: 'exact', head: true } : undefined)
+      .select('id,company_id,metadata,next_retry_at,updated_at', diagnostic ? { count: 'exact', head: true } : undefined)
       .eq('status', 'failed_retryable')
       .lte('next_retry_at', cutoff)
     return input.companyId ? query.eq('company_id', input.companyId) : query
@@ -774,13 +774,34 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
     if (!companyId || !itemId || approval(item.metadata).status !== 'approved') continue
     const actor = text(approval(item.metadata).approved_by)
     if (!actor) continue
+    let frozen = false
     try {
       const outcome = await sendApprovedItem({ companyId, itemId, actorUserId: actor })
       if (outcome.status === 'sent') sent += 1
-      else failed += 1
+      else {
+        failed += 1
+        frozen = outcome.status === 'outbound_frozen'
+      }
     } catch (error) {
       failed += 1
       if (error instanceof InvoiceProviderConfigError) await parkConfigurationError(companyId, itemId, error)
+      else frozen = error instanceof OutboundFrozenError && error.channel === 'invoice_export'
+    }
+    if (frozen) {
+      const retryAt = text(item.next_retry_at)
+      const updatedAt = text(item.updated_at)
+      if (!retryAt || !updatedAt) continue
+      // Preserve the approval, checkpoint and attempt budget. A later retry
+      // still reads any saved acknowledgement before checking the freeze.
+      try {
+        const { error } = await tenantUpdate(companyId, 'invoice_export_items', {
+          next_retry_at: computeNextRetryAt(1),
+        }).eq('id', itemId).eq('status', 'failed_retryable')
+          .eq('next_retry_at', retryAt).eq('updated_at', updatedAt)
+        if (error) throw error
+      } catch {
+        console.warn('[invoice-approved-retries] frozen retry deferral unavailable')
+      }
     }
   }
 

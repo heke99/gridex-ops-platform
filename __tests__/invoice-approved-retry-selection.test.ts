@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { processDueApprovedInvoiceRetries } from '@/lib/billing/invoiceApprovedDispatch'
+import { OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 
 const ports = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), withLock: vi.fn() }))
 
@@ -12,7 +13,10 @@ vi.mock('@/lib/supabase/service', async () => {
   }) }
 })
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
+vi.mock('@/lib/platform/outboundFreeze', async (original) => ({
+  ...await original<typeof import('@/lib/platform/outboundFreeze')>(),
+  assertOutboundAllowed: async () => undefined,
+}))
 vi.mock('@/lib/automation/locks', () => ({ withAutomationLock: ports.withLock }))
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({ requireInvoiceSourceCopiesAvailable: vi.fn() }))
 
@@ -24,6 +28,7 @@ const approvedBy = 'metadata->approval->>approved_by'
 const statusSql = "metadata->'approval'->>'status'"
 const actorSql = "metadata->'approval'->>'approved_by'"
 const reads: { cutoff: string; companyId: string | null; kind: string }[] = []
+const updateCounts: number[] = []
 let db: PGlite
 
 // Execute the predicates, order and limit from the real Supabase client's HTTP request against PostgreSQL.
@@ -34,6 +39,17 @@ async function queryPort(input: RequestInfo | URL, init?: RequestInit) {
   const companyId = query.get('company_id')?.slice('eq.'.length) ?? null
   expect(url.pathname).toBe('/rest/v1/invoice_export_items')
   expect(query.get('status')).toBe('eq.failed_retryable')
+  if (init?.method === 'PATCH') {
+    const patch = JSON.parse(String(init.body))
+    expect(Object.keys(patch)).toEqual(['next_retry_at'])
+    const { affectedRows } = await db.query(
+      "update invoice_export_items set next_retry_at = $1 where company_id = $2 and id = $3 and status = 'failed_retryable' and next_retry_at = $4 and updated_at = $5",
+      [patch.next_retry_at, companyId, query.get('id')?.slice('eq.'.length),
+        query.get('next_retry_at')?.slice('eq.'.length), query.get('updated_at')?.slice('eq.'.length)],
+    )
+    updateCounts.push(affectedRows ?? 0)
+    return new Response(null, { status: 204 })
+  }
   expect(cutoff).toBeDefined()
   const args = [cutoff!]
   const predicates = ["status = 'failed_retryable'", 'next_retry_at <= $1']
@@ -67,7 +83,7 @@ async function queryPort(input: RequestInfo | URL, init?: RequestInit) {
   const order = query.get('order')
   expect(['next_retry_at.asc', 'next_retry_at.asc,id.asc']).toContain(order)
   const orderBy = order === 'next_retry_at.asc,id.asc' ? 'next_retry_at, id' : 'next_retry_at'
-  const { rows } = await db.query(`select id, company_id, metadata from invoice_export_items where ${predicates.join(' and ')}
+  const { rows } = await db.query(`select id, company_id, metadata, next_retry_at, updated_at from invoice_export_items where ${predicates.join(' and ')}
     order by ${orderBy} limit $${args.push(query.get('limit')!)}`, args)
   return Response.json(rows)
 }
@@ -75,7 +91,8 @@ async function queryPort(input: RequestInfo | URL, init?: RequestInit) {
 beforeAll(async () => {
   db = new PGlite()
   await db.exec(`create table invoice_export_items(
-    id uuid primary key, company_id uuid, status text, next_retry_at timestamptz, metadata jsonb
+    id uuid primary key, company_id uuid, status text, next_retry_at timestamptz, metadata jsonb,
+    attempt_count integer not null default 4, updated_at timestamptz not null default '2000-01-01T00:00:00Z'
   )`)
 })
 
@@ -84,12 +101,13 @@ afterAll(async () => { await db?.close() })
 const approved = { approval: { status: 'approved', approved_by: ` ${actor.toUpperCase()} ` } }
 
 async function addItem(id: string, metadata: object, attributes?: { company_id?: string; status?: string; next_retry_at?: string }) {
-  await db.query('insert into invoice_export_items values ($1,$2,$3,$4,$5)', [id, attributes?.company_id ?? company,
+  await db.query('insert into invoice_export_items(id,company_id,status,next_retry_at,metadata) values ($1,$2,$3,$4,$5)', [id, attributes?.company_id ?? company,
     attributes?.status ?? 'failed_retryable', attributes?.next_retry_at ?? '2000-01-01T00:00:00Z', JSON.stringify(metadata)])
 }
 
 beforeEach(async () => {
   reads.length = 0
+  updateCounts.length = 0
   ports.fetch.mockReset().mockImplementation(queryPort)
   ports.withLock.mockReset().mockResolvedValue({ status: 'sent' })
   await db.exec('truncate invoice_export_items')
@@ -134,4 +152,60 @@ describe('approved invoice retry queue selection', () => {
       logger.mockRestore()
     }
   })
+})
+
+it('reaches the next tenant on a later tick while freeze preserves the held retry and counters', async () => {
+  const frozen = uuid(75)
+  const ready = uuid(76)
+  await addItem(frozen, approved, { next_retry_at: '2000-01-01T00:00:00Z' })
+  await addItem(ready, approved, { company_id: otherCompany, next_retry_at: '2000-01-02T00:00:00Z' })
+  ports.withLock.mockImplementation(async ({ companyId }: { companyId: string }) => {
+    if (companyId === company) throw new OutboundFrozenError('invoice_export', null)
+    return { status: 'sent' }
+  })
+
+  const first = await processDueApprovedInvoiceRetries({ limit: 1 })
+  expect(first).toMatchObject({ processed: 1, sent: 0, failed: 1 })
+  const snapshot = await db.query<{ status: string; attempt_count: number; metadata: object; due: boolean }>(
+    'select status, attempt_count, metadata, next_retry_at < now() as due from invoice_export_items where id=$1', [frozen],
+  )
+  expect(snapshot.rows).toEqual([{ status: 'failed_retryable', attempt_count: 4, metadata: approved, due: false }])
+  expect(updateCounts).toEqual([1])
+  expect(await processDueApprovedInvoiceRetries({ limit: 1 })).toMatchObject({ processed: 1, sent: 1, failed: 0 })
+  expect(ports.withLock).toHaveBeenCalledWith(expect.objectContaining({ lockKey: `approved-invoice:${otherCompany}:${ready}` }))
+
+  await db.query("update invoice_export_items set next_retry_at = '2000-01-01T00:00:00Z' where id=$1", [frozen])
+  expect(await processDueApprovedInvoiceRetries({ companyId: company, limit: 1 })).toMatchObject({ sent: 0, failed: 1 })
+  expect((await db.query('select status, attempt_count, metadata from invoice_export_items where id=$1', [frozen])).rows)
+    .toEqual([{ status: 'failed_retryable', attempt_count: 4, metadata: approved }])
+  expect(updateCounts).toEqual([1, 1])
+})
+
+it('defers a native freeze outcome without overwriting a concurrent review change', async () => {
+  await addItem(oldestEligible, approved)
+  ports.withLock.mockImplementationOnce(async () => {
+    await db.query("update invoice_export_items set updated_at = '2001-01-01T00:00:00Z' where id=$1", [oldestEligible])
+    return { status: 'outbound_frozen' }
+  })
+
+  expect(await processDueApprovedInvoiceRetries({ companyId: company, limit: 1 })).toMatchObject({ sent: 0, failed: 1 })
+  expect(updateCounts).toEqual([0])
+  expect((await db.query('select next_retry_at <= now() as due from invoice_export_items where id=$1', [oldestEligible])).rows)
+    .toEqual([{ due: true }])
+
+  ports.withLock.mockResolvedValueOnce({ status: 'outbound_frozen' })
+  expect(await processDueApprovedInvoiceRetries({ companyId: company, limit: 1 })).toMatchObject({ sent: 0, failed: 1 })
+  expect(updateCounts).toEqual([0, 1])
+})
+
+it('leaves a native purchase reconciliation review untouched', async () => {
+  await addItem(oldestEligible, approved)
+  ports.withLock.mockImplementationOnce(async () => {
+    await db.query("update invoice_export_items set status='needs_review',next_retry_at=null where id=$1", [oldestEligible])
+    return { status: 'needs_review', errorCode: 'invoice_export_outbound_frozen' }
+  })
+  expect(await processDueApprovedInvoiceRetries({ companyId: company, limit: 1 })).toMatchObject({ sent: 0, failed: 1 })
+  expect(updateCounts).toEqual([])
+  expect((await db.query('select status, next_retry_at from invoice_export_items where id=$1', [oldestEligible])).rows)
+    .toEqual([{ status: 'needs_review', next_retry_at: null }])
 })

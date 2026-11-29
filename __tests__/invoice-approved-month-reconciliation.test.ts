@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/send/route'
 import { CapwayApiError, CapwayApticClient } from '@/lib/integrations/billing/capway/client'
+import { OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
 
 const ids = vi.hoisted(() => ({
@@ -15,7 +16,7 @@ const ids = vi.hoisted(() => ({
   pricingRun: 'a1000000-0000-4000-8000-000000000009',
   partner: 'a1000000-0000-4000-8000-000000000010',
 }))
-const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), releaseLock: vi.fn() }))
+const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), releaseLock: vi.fn(), assertOutboundAllowed: vi.fn() }))
 
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -28,7 +29,10 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: port.requireAccess }))
 vi.mock('@/lib/tenant/scope', () => ({ assertUserCanOperateCompany: async () => ids.company }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))
-vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
+vi.mock('@/lib/platform/outboundFreeze', async (original) => ({
+  ...await original<typeof import('@/lib/platform/outboundFreeze')>(),
+  assertOutboundAllowed: port.assertOutboundAllowed,
+}))
 vi.mock('@/lib/automation/locks', () => ({
   withAutomationLock: async ({ run }: { run: (lease: { lockToken: string }) => Promise<unknown> }) => {
     try {
@@ -202,6 +206,7 @@ beforeEach(() => {
   port.fetch.mockReset().mockImplementation(databasePort)
   port.requireAccess.mockReset().mockResolvedValue({ guard: { userId: ids.actor } })
   port.releaseLock.mockReset()
+  port.assertOutboundAllowed.mockReset().mockResolvedValue(undefined)
   vi.spyOn(CapwayApticClient.prototype, 'createInvoices').mockImplementation(async (invoices, _key, beforeEntry, onAccepted) => {
     await beforeEntry?.(JSON.stringify(invoices))
     onAccepted?.(201)
@@ -280,7 +285,7 @@ describe('approved invoice month reconciliation', () => {
     expect(lockInputs).toHaveLength(0)
   })
 
-  it('uses the same stored acknowledgement after an atomic publication failure', async () => {
+  it('uses the stored acknowledgement after an atomic publication failure even if new sends are frozen', async () => {
     attemptFails = true
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -291,10 +296,12 @@ describe('approved invoice month reconciliation', () => {
     expect(queuedPeriods).toHaveLength(0)
     expect(tables.invoice_export_attempts).toHaveLength(0)
     attemptFails = false
+    port.assertOutboundAllowed.mockRejectedValue(new OutboundFrozenError('invoice_export', null))
     const recovered = await send()
     await expect(recovered.json()).resolves.toMatchObject({ data: { sent: 1, failed: 0, results: [{ status: 'sent', invoiceGuid: ids.partner }] } })
     expect(tables.invoice_export_attempts).toHaveLength(1)
     expect(CapwayApticClient.prototype.createInvoices).toHaveBeenCalledTimes(1)
+    expect(port.assertOutboundAllowed).toHaveBeenCalledTimes(1)
   })
 
   it('records a TEST delivery without looking up a production period', async () => {
