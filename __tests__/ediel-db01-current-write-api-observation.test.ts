@@ -490,7 +490,7 @@ it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema
 
 // This case reads and parses ten full schema captures. Keep Vitest's deadline
 // outside the bounded Python subprocess so it can report the underlying error.
-it('preserves historical writer closures and pins the current qualified successor', { timeout: 15_000 }, () => {
+it('preserves historical writer closures and pins the current qualified successor', { timeout: 45_000 }, () => {
   const python = String.raw`
 import ast, hashlib, json, pathlib, re, subprocess, sys, tempfile, textwrap
 repo=pathlib.Path.cwd();lines=(repo/'.github/workflows/ediel-db01-current-native.yml').read_text().splitlines()
@@ -580,7 +580,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    '949InWriter':any('gridex_ack_authority.read_outbound_originals_v1' in x['names'] for x in results),'beforeCatalogPin':spec['before_catalog_sha256']}))
 `
   const result = JSON.parse(execFileSync('python3', ['-c', python], {
-    input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 10_000,
+    // This probe reads and parses eleven complete schema snapshots from Git.
+    input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
     schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema],
