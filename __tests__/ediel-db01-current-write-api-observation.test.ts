@@ -12,6 +12,7 @@ const billnegSchema = '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347
 const capturedInvoiceSchema = '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed'
 const capturedCustomerSyncSchema = '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2'
 const capturedArchiveReadSchema = 'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0'
+const capturedClassificationReadSchema = 'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -203,7 +204,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -394,7 +395,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedArchiveReadSchema)
+    expect(schemaSha256).toBe(capturedClassificationReadSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -563,7 +564,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 10_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -571,8 +572,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     previousWriterSchema,
     billnegSchema,
     invoiceSchema: capturedInvoiceSchema,
-    successorSchema: capturedArchiveReadSchema,
+    successorSchema: capturedClassificationReadSchema,
     archiveReadChanged: [
+      ['gridex_ediel_retention', 'POLICY', 'classification_copy_revocations classification_revocations_owner_read'],
       ['gridex_ediel_retention', 'POLICY', 'finance_class_catalog finance_owner_read'],
       ['gridex_ediel_retention', 'POLICY', 'finance_tombstones finance_owner_read'],
       ['gridex_ediel_retention', 'POLICY', 'invoice_file_catalog invoice_file_owner_read'],

@@ -206962,6 +206962,12 @@ ALTER TABLE gridex_ediel_retention.blob_tombstones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_ediel_retention.classification_copy_revocations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: classification_copy_revocations classification_revocations_owner_read; Type: POLICY; Schema: gridex_ediel_retention; Owner: -
+--
+
+CREATE POLICY classification_revocations_owner_read ON gridex_ediel_retention.classification_copy_revocations FOR SELECT TO gridex_ediel_retention_owner USING (true);
+
+--
 -- Name: completed_parent_approvals_v1; Type: ROW SECURITY; Schema: gridex_ediel_retention; Owner: -
 --
 
