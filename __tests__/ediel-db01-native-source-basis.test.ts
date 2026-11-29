@@ -53,11 +53,14 @@ const producer = 'lib/ediel/testing/agtEngine.ts', kernel = 'lib/ediel/core/kern
 const kernelLegacy = 'lib/ediel/core/kernelLegacy.ts'
 const facade = 'lib/ediel/rulebook/canonicalEdielFacade.ts'
 const declarationGuardPath = 'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql'
-const declarationGuardSchema = '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'
+const declarationGuardSchemas = [
+  '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+  '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+]
 const declarationGuardCatalog = 'ee07eba5c68412a204d799a1c0926fc92628efd92afe68008e46140c27aea496'
 const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
 const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')
-const declarationGuardProfile = currentFixtureSchemaSha === declarationGuardSchema
+const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
 const fixtureGuardCounts = declarationGuardProfile
   ? {functions: 384, relations: 22, objects: 871}
   : {functions: 383, relations: 18, objects: 864}
