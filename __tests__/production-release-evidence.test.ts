@@ -128,6 +128,23 @@ describe('manual production release preflight', () => {
     expect(data.verify()).toHaveLength(6)
   })
 
+  it('selects the only current upload when prior attempts retain the same artifact names', () => {
+    const data = fixture()
+    data.artifacts[0].unshift({ ...data.artifacts[0][1], id: 700, created_at: '2026-11-28T15:00:00Z' })
+    data.artifacts[1].push({ ...data.artifacts[1][0], id: 701, created_at: '2026-11-28T15:20:00Z' })
+    expect(data.verify()).toMatchObject([
+      { job: 'verify' }, { artifact_id: 600 }, { artifact_id: 601 }, { artifact_id: 602 }, { artifact_id: 610 }, { artifact_id: 611 },
+    ])
+    expect(data.requestedFullBytes()).toBe(1)
+  })
+
+  it.each(['unknown', '2026-11-28T16:20:01Z'])('holds an extra same-name upload with unqualified timing %s', created_at => {
+    const data = fixture()
+    data.artifacts[0].push({ ...data.artifacts[0][1], id: 702, created_at })
+    expect(data.verify).toThrow('release_evidence_artifact_unqualified:clean-migration-replay')
+    expect(data.requestedFullBytes()).toBe(0)
+  })
+
   it('checks the real Full receipt and refuses stale custody, changed bytes, or a red report', () => {
     const stale = fixture()
     stale.receipt.source.runAttempt = '1'

@@ -243,22 +243,30 @@ function consumeReviewedCodeEvidence(root, source, blockers, modes, completedRea
   function jobs(run) { return inventory('actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100', 'jobs') }
   function successfulJob(run, name) {
     const selected = jobs(run).filter(job => job.name === name && job.run_id === run.id && job.run_attempt === run.run_attempt)
-    if (selected.length !== 1 || selected[0].status !== 'completed' || selected[0].conclusion !== 'success'
-      || !Number.isSafeInteger(selected[0].id) || selected[0].id <= 0) throw Error('case_job_not_qualified')
-    return selected[0]
+    const [job] = selected
+    // A failed-jobs rerun can list inherited jobs under the new attempt number.
+    if (selected.length !== 1 || job.status !== 'completed' || job.conclusion !== 'success'
+      || !Number.isSafeInteger(job.id) || job.id <= 0 || !(Date.parse(run.run_started_at) <= Date.parse(job.started_at)
+        && Date.parse(job.started_at) <= Date.parse(job.completed_at))) throw Error('case_job_not_qualified')
+    return job
   }
   function readArtifact(run, job, artifactName, consume) {
     let directory
     try {
-      const selected = inventory('actions/runs/' + run.id + '/artifacts?per_page=100', 'artifacts').filter(artifact => artifact.name === artifactName && artifact.expired === false
+      const started = Date.parse(job.started_at), ended = Date.parse(job.completed_at)
+      const candidates = inventory('actions/runs/' + run.id + '/artifacts?per_page=100', 'artifacts').filter(artifact => artifact.name === artifactName && artifact.expired === false
         && artifact.workflow_run?.id === run.id && artifact.workflow_run.head_sha === source.candidateSha
         && artifact.workflow_run.repository_id === run.repository.id && artifact.workflow_run.head_repository_id === run.head_repository.id)
+      // GitHub keeps older same-name uploads and does not report their attempt.
+      // Ignore only uploads proven to predate this job before checking uniqueness.
+      const selected = candidates.filter(artifact => {
+        const created = Date.parse(artifact.created_at)
+        if (!Number.isFinite(created) || created > ended) throw Error('case_artifact_binding_invalid')
+        return created >= started
+      })
       if (selected.length !== 1) throw Error('case_artifact_not_unique')
-      const artifact = selected[0], created = Date.parse(artifact.created_at), started = Date.parse(job.started_at), ended = Date.parse(job.completed_at)
-      // Artifact metadata lacks an attempt number. Its upload must lie inside
-      // this exact successful producer job's execution window, never an old run.
-      if (![created, started, ended].every(Number.isFinite) || started > ended || created < started || created > ended
-        || !Number.isSafeInteger(artifact.id) || artifact.id <= 0 || !Number.isSafeInteger(artifact.size_in_bytes)
+      const [artifact] = selected
+      if (!Number.isSafeInteger(artifact.id) || artifact.id <= 0 || !Number.isSafeInteger(artifact.size_in_bytes)
         || artifact.size_in_bytes <= 0 || artifact.size_in_bytes > 64 * 1024 * 1024 || !/^sha256:[0-9a-f]{64}$/.test(artifact.digest || '')) throw Error('case_artifact_binding_invalid')
       const archive = command('gh', ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/' + repository + '/actions/artifacts/' + artifact.id + '/zip'], 64 * 1024 * 1024)
       const archiveHash = sha256(archive)

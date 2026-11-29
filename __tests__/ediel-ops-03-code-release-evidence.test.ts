@@ -406,7 +406,8 @@ type NumericReferenceFault = 'decimal_suffix' | 'hex_suffix' | 'uppercase_hex' |
 type LedgerChange = 'approved' | 'foreign_rule_status' | 'foreign_at_status' | 'foreign_evidence' | 'spec' | 'metadata' | 'row_order' | 'missing' | 'extra'
   | 'invalid_evidence' | 'duplicate_evidence' | 'evidence_order' | 'own_extra_field' | 'own_wrong_status' | 'one_row' | 'foreign_whitespace' | 'duplicate_key'
   | 'invalid_json' | 'mode' | 'symlink' | 'deleted' | 'type'
-type Options = { fault?: Fault; selfAttested?: boolean; ddq?: boolean; dgi?: boolean; coverage?: boolean; coverageFault?: CoverageFault; coverageNameEncoding?: 'decimal' | 'hex'; numericReferenceFault?: NumericReferenceFault; coverageReferenceText?: boolean; nightly?: boolean; ciFailed?: boolean; ledgerChange?: LedgerChange }
+type ArtifactHistory = 'prior' | 'prior-only' | 'ambiguous' | 'malformed' | 'later' | 'inherited'
+type Options = { nativeHistory?: ArtifactHistory; coverageHistory?: ArtifactHistory; fault?: Fault; selfAttested?: boolean; ddq?: boolean; dgi?: boolean; coverage?: boolean; coverageFault?: CoverageFault; coverageNameEncoding?: 'decimal' | 'hex'; numericReferenceFault?: NumericReferenceFault; coverageReferenceText?: boolean; nightly?: boolean; ciFailed?: boolean; ledgerChange?: LedgerChange }
 type LedgerRow = { id: string; status: string; evidence: string[]; [key: string]: unknown }
 function candidateLedger(change: LedgerChange) {
   const ledger = JSON.parse(ledgerSnapshot.stdout) as { rules: LedgerRow[]; acceptance_contracts: LedgerRow[]; [key: string]: unknown }
@@ -439,6 +440,13 @@ type Evidence = {
   scopeMatrix: { tenantIds: string[]; DDQ: boolean; DGI: boolean; crossTenantAssignments: boolean; tenantCountLowerBound?: number }
   activationGates?: { liveTransport: string; formalTGT: string }
 }
+function artifactHistory<T extends { id: number; created_at: string }>(artifact: T, history: ArtifactHistory | undefined) {
+  if (!history || history === 'inherited') return [artifact]
+  const earlier = { ...artifact, id: artifact.id + 1, created_at: '2026-10-05T11:00:00Z' }
+  if (history === 'prior-only') return [earlier]
+  return [{ ...earlier, created_at: history === 'ambiguous' ? artifact.created_at
+    : history === 'malformed' ? 'unknown' : history === 'later' ? '2026-10-05T12:06:00Z' : earlier.created_at }, artifact]
+}
 function fixture(options: Options = {}) {
   const f = options.fault
   const one = `<testcase classname="${f === 'wrong_file' ? 'unreviewed.test.ts' : caseFile}" name="${f === 'wrong_case' ? 'claims DDQ DGI all tenants' : caseName}" time="0.1">${f === 'skip' ? '<skipped/>' : f === 'failure' ? '<failure/>' : f === 'error' ? '<error/>' : ''}</testcase>`
@@ -451,7 +459,8 @@ function fixture(options: Options = {}) {
   const archive = zip.stdout
   const run = { id: 100, run_number: 12, run_attempt: 2, head_sha: f === 'run' ? 'e'.repeat(40) : head,
     path: f === 'workflow' ? '.github/workflows/unreviewed.yml' : '.github/workflows/ops-hardening.yml',
-    status: 'completed', conclusion: f === 'latest_cancelled' ? 'cancelled' : 'success', event: 'pull_request', run_started_at: '2026-10-05T12:00:00Z',
+    status: 'completed', conclusion: f === 'latest_cancelled' ? 'cancelled' : 'success', event: 'pull_request',
+    run_started_at: options.nativeHistory === 'inherited' ? '2026-10-05T12:04:00Z' : '2026-10-05T12:00:00Z',
     repository: { id: 10, full_name: f === 'repository' ? 'foreign/repository' : repository }, head_repository: { id: 10, full_name: repository } }
   const job = { id: 200, run_id: 100, run_attempt: f === 'attempt' ? 1 : 2,
     name: f === 'job' ? 'unrelated-pass' : 'clean-migration-replay', status: 'completed', conclusion: f === 'job_failed' ? 'failure' : 'success',
@@ -494,7 +503,7 @@ function coverageFixture(options: Options) {
   const run = { id: 12345, run_number: 13, run_attempt: 2, head_sha: f === 'head' ? 'e'.repeat(40) : head,
     path: '.github/workflows/full-e2e.yml', status: options.nightly || ['run_failed', 'latest_cancelled'].includes(f ?? '') ? 'completed' : 'in_progress',
     conclusion: f === 'latest_cancelled' ? 'cancelled' : f === 'run_failed' ? 'failure' : options.nightly ? 'success' : null,
-    event: 'pull_request', repository: { id: 10, full_name: repository }, head_repository: { id: 10, full_name: repository } }
+    event: 'pull_request', run_started_at: options.coverageHistory === 'inherited' ? '2026-10-05T12:06:00Z' : '2026-10-05T12:00:00Z', repository: { id: 10, full_name: repository }, head_repository: { id: 10, full_name: repository } }
   const job = { id: 400, run_id: 12345, run_attempt: f === 'attempt' ? 1 : 2, name: f === 'job' ? 'not-coverage' : 'coverage',
     status: 'completed', conclusion: f === 'job_failed' ? 'failure' : 'success', started_at: '2026-10-05T12:00:00Z', completed_at: '2026-10-05T12:05:00Z' }
   const artifact = { id: 500, name: f === 'artifact' ? 'self-labelled-proof' : 'gridex-coverage-12345', expired: f === 'expired', size_in_bytes: zip.stdout.length,
@@ -597,13 +606,19 @@ function consume(options: Options = {}) {
         return good(JSON.stringify({ total_count: runs.length, workflow_runs: runs }))
       }
       if (endpoint === 'repos/' + repository + '/actions/runs/100/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: 1, jobs: [provided.job] }))
-      if (endpoint === 'repos/' + repository + '/actions/runs/100/artifacts?per_page=100') return good(JSON.stringify({ total_count: 1, artifacts: [provided.artifact] }))
-      if (endpoint === 'repos/' + repository + '/actions/artifacts/300/zip') return good(provided.archive)
+      if (endpoint === 'repos/' + repository + '/actions/runs/100/artifacts?per_page=100') {
+        const artifacts = artifactHistory(provided.artifact, options.nativeHistory)
+        return good(JSON.stringify({ total_count: artifacts.length, artifacts }))
+      }
+      if (['/actions/artifacts/300/zip', '/actions/artifacts/301/zip'].some(suffix => endpoint === 'repos/' + repository + suffix)) return good(provided.archive)
       if (coverage) {
         if (endpoint === 'repos/' + repository + '/actions/runs/12345/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: coverage.jobs.length, jobs: coverage.jobs }))
         if (endpoint === 'repos/' + repository + '/actions/runs/99999/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: coverage.currentJobs.length, jobs: coverage.currentJobs }))
-        if (endpoint === 'repos/' + repository + '/actions/runs/12345/artifacts?per_page=100') return good(JSON.stringify({ total_count: 1, artifacts: [coverage.artifact] }))
-        if (endpoint === 'repos/' + repository + '/actions/artifacts/500/zip') return good(coverage.archive)
+        if (endpoint === 'repos/' + repository + '/actions/runs/12345/artifacts?per_page=100') {
+          const artifacts = artifactHistory(coverage.artifact, options.coverageHistory)
+          return good(JSON.stringify({ total_count: artifacts.length, artifacts }))
+        }
+        if (['/actions/artifacts/500/zip', '/actions/artifacts/501/zip'].some(suffix => endpoint === 'repos/' + repository + suffix)) return good(coverage.archive)
         if (options.coverageFault === 'latest_cancelled') {
           if (endpoint === 'repos/' + repository + '/actions/runs/12344/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: coverage.jobs.length, jobs: coverage.jobs.map(job => ({ ...job, run_id: 12344 })) }))
           if (endpoint === 'repos/' + repository + '/actions/runs/12344/artifacts?per_page=100') return good(JSON.stringify({ total_count: 1, artifacts: [{ ...coverage.artifact, id: 499, name: 'gridex-coverage-12344', workflow_run: { ...coverage.artifact.workflow_run, id: 12344 } }] }))
@@ -694,6 +709,23 @@ it('uses authenticated run/job/archive bytes and reviewed actual assertions for 
   expect(result.evidence.codeEvidence).toBe('incomplete')
   expect(result.evidence.fullCardVerification).toBe('NOT_VERIFIED')
 })
+it('accepts one actual rerun artifact per producer with retained earlier same-name uploads', () => {
+  const result = consume({ coverage: true, nativeHistory: 'prior', coverageHistory: 'prior' })
+  expect(result.evidence.fullCardVerification).toBe('CODE_VERIFIED')
+  expect(dgi(result.evidence)?.producer).toMatchObject({ artifactId: '300', runAttempt: '2' })
+  expect(result.evidence.caseEvidence?.filter(row => row.id.startsWith('coverage_')).map(row => row.producer.artifactId)).toEqual(Array(4).fill('500'))
+  expect(result.calls.flat().filter(arg => /actions\/artifacts\/\d+\/zip$/.test(arg))).toEqual([
+    'repos/' + repository + '/actions/artifacts/300/zip', 'repos/' + repository + '/actions/artifacts/500/zip',
+  ])
+})
+
+it.each(['prior-only', 'ambiguous', 'malformed', 'later', 'inherited'] as const)('does not download ambiguous or stale rerun evidence: %s', history => {
+  const result = consume({ coverage: true, nativeHistory: history, coverageHistory: history })
+  expect(result.evidence.caseEvidence ?? []).toEqual([])
+  expect(result.evidence.fullCardVerification).toBe('NOT_VERIFIED')
+  expect(result.calls.flat().filter(arg => /actions\/artifacts\/\d+\/zip$/.test(arg))).toEqual([])
+})
+
 it('keeps live transport and authenticated TGT activation separate from modeled code-case evidence', () => {
   const result = consume()
   expect(result.evidence.activationGates).toEqual({ liveTransport: 'NOT_OBSERVED', formalTGT: 'NOT_OBSERVED' })

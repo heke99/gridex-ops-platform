@@ -72,15 +72,20 @@ function verifyReleaseEvidence({ sha, tree, api, readFullEvidence }) {
       const result = { workflow, run_id: run.id, run_attempt: run.run_attempt, job: name, job_id: job.id }
       if (!artifactName) return result
 
-      const sameName = artifacts.filter(artifact => artifact.name === artifactName(run) && artifact.expired === false)
-      const artifact = sameName[0]
-      const created = Date.parse(artifact?.created_at)
-      requireEvidence(sameName.length === 1 && positiveId(artifact.id) && positiveId(artifact.size_in_bytes)
+      const expectedName = artifactName(run)
+      const sameName = artifacts.filter(artifact => artifact.name === expectedName && artifact.expired === false)
+      // Only a timestamp before this exact job can exclude a retained upload.
+      const currentUploads = sameName.filter(artifact => {
+        const created = Date.parse(artifact.created_at)
+        requireEvidence(Number.isFinite(created) && created <= ended, 'release_evidence_artifact_unqualified:' + name)
+        return started <= created
+      })
+      const [artifact] = currentUploads
+      requireEvidence(currentUploads.length === 1 && positiveId(artifact.id) && positiveId(artifact.size_in_bytes)
         && /^sha256:[0-9a-f]{64}$/.test(artifact.digest)
         && artifact.workflow_run?.id === run.id && artifact.workflow_run.head_sha === sha
         && artifact.workflow_run.head_branch === 'main' && artifact.workflow_run.repository_id === repositoryId
-        && artifact.workflow_run.head_repository_id === repositoryId
-        && started <= created && created <= ended, 'release_evidence_artifact_unqualified:' + name)
+        && artifact.workflow_run.head_repository_id === repositoryId, 'release_evidence_artifact_unqualified:' + name)
 
       if (name === 'full') {
         requireEvidence(artifact.size_in_bytes <= archiveLimit, 'release_evidence_full_archive_too_large')
