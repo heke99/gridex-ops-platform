@@ -53,6 +53,8 @@ type Row = Record<string, unknown>
 let tables: Record<string, Row[]>
 let checkpointFailure: 'before_commit' | 'after_commit' | null
 let approvalResponse: { code: string; message: string } | null
+let approvePendingFixture: boolean
+let listingCap: number
 let finalWriteFails: boolean
 let changesCheckpointBeforeFinalize: boolean
 const writes: Array<{ table: string; status: unknown }> = []
@@ -90,9 +92,22 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
   if (url.pathname === '/rest/v1/rpc/gridex_approve_invoice_export_item_v1') {
     const args = JSON.parse(String(init?.body)) as Row
     expect(args).toMatchObject({
-      p_company_id: ids.company, p_export_item_id: ids.item, p_actor_user_id: ids.actor,
+      p_company_id: ids.company, p_actor_user_id: ids.actor,
       p_review_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
     })
+    if (approvePendingFixture) {
+      const approved = {
+        status: 'approved', approved_by: ids.actor, approved_at: '2026-11-30T12:00:00Z',
+        review_hash: args.p_review_hash, calculation_snapshot_sha256: 'a'.repeat(64),
+      }
+      const item = tables.invoice_export_items.find(row => row.id === args.p_export_item_id)
+      const mirror = tables.customer_invoices.find(row => row.invoice_export_item_id === args.p_export_item_id)
+      if (!item || !mirror) throw new Error('Unexpected approval item or mirror')
+      item.metadata = { approval: approved }
+      mirror.metadata = { approval: approved }
+      return Response.json({ approved_now: true, approval: approved, event_id: entryIds.create })
+    }
+    expect(args.p_export_item_id).toBe(ids.item)
     if (!approvalResponse) throw new Error('Unexpected approval request')
     return Response.json(approvalResponse, { status: 400 })
   }
@@ -195,6 +210,7 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
       const value = field.startsWith(prefix) ? checkpoint?.[field.slice(prefix.length)] : row[field]
       return String(value) === filter.slice(3)
     })
+    else if (filter.startsWith('gt.')) rows = rows.filter(row => String(row[field]) > filter.slice(3))
     else if (filter.startsWith('in.(')) rows = rows.filter(row => filter.slice(4, -1).split(',').includes(String(row[field])))
     else throw new Error(`Unexpected test filter ${field}`)
   }
@@ -220,8 +236,13 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     rows.forEach(row => Object.assign(row, body))
     if (!url.searchParams.has('select')) return new Response(null, { status: 204 })
   }
+  const ordering = url.searchParams.get('order')
+  if (ordering === 'created_at.asc' || ordering === 'id.asc') {
+    const field = ordering.split('.')[0]
+    rows = [...rows].sort((a, b) => String(a[field]).localeCompare(String(b[field])))
+  }
   const offset = Number(url.searchParams.get('offset') ?? 0)
-  const limit = Number(url.searchParams.get('limit') ?? rows.length)
+  const limit = Math.min(listingCap, Number(url.searchParams.get('limit') ?? rows.length))
   rows = rows.slice(offset, offset + limit)
   const accept = new Headers(init?.headers).get('accept')
   return Response.json(accept === 'application/vnd.pgrst.object+json' ? rows[0] : rows)
@@ -236,6 +257,8 @@ function send(companyId = ids.company) {
 beforeEach(() => {
   tables = seedRows()
   approvalResponse = null
+  approvePendingFixture = false
+  listingCap = 1000
   enteredPhases.clear()
   directAcknowledged = false
   checkpointFailure = null
@@ -497,3 +520,60 @@ it.each(['provider on run', 'environment on run', 'provider on item', 'environme
     expect(providerCalls).toHaveLength(0)
   },
 )
+
+
+it.each(['run', 'item'] as const)('approves the eligible FILE invoice beyond the first capped %s page', async layer => {
+  tables.companies[0].invoice_export_target_system = 'file_export'
+  const item = tables.invoice_export_items[0]
+  const run = tables.invoice_export_runs[0]
+  Object.assign(item, { provider: 'file_export', created_at: '2026-11-30T10:00:00Z', metadata: { approval: { status: 'pending_review' } } })
+  Object.assign(run, { provider: 'file_export', created_at: '2026-11-30T10:00:00Z' })
+  tables.customer_invoices[0].metadata = item.metadata
+  const old = { created_at: '2026-11-01T10:00:00Z' }
+  if (layer === 'run') {
+    tables.invoice_export_runs.push(...Array.from({ length: 1000 }, (_, index) => ({
+      ...run, ...old, id: `91000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    })))
+  } else {
+    listingCap = 1
+    tables.invoice_export_items.push({
+      ...item, ...old, id: '91000000-0000-4000-8000-000000000001',
+      metadata: { approval: { status: 'approved', approved_by: ids.actor } },
+    })
+  }
+  tables.invoice_export_runs.push({ ...run, ...old, id: '91000000-0000-4000-8000-000000001001', environment: 'production' })
+  tables.invoice_export_items.push({ ...item, ...old, id: '91000000-0000-4000-8000-000000001002', company_id: 'another-company' })
+  approvePendingFixture = true
+  const scope = { companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }
+  await expect(approveAndSendReadyInvoicesForMonth(scope)).resolves.toMatchObject({ approved: 1, sent: 0, failed: 0, approveOnly: true })
+  await expect(approveAndSendReadyInvoicesForMonth(scope)).resolves.toMatchObject({ approved: 0, sent: 0, failed: 0, approveOnly: true })
+  expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(1)
+  expect(providerCalls).toEqual([])
+  expect(writes).toEqual([])
+})
+
+
+it('keeps chronological approval order even when stable IDs have the inverse order', async () => {
+  const laterItemId = '91000000-0000-4000-8000-000000000001'
+  const laterUnderlayId = '91000000-0000-4000-8000-000000000002'
+  const laterPriceId = '91000000-0000-4000-8000-000000000003'
+  const laterInvoiceId = '91000000-0000-4000-8000-000000000004'
+  tables.companies[0].invoice_export_target_system = 'file_export'
+  tables.invoice_export_runs[0].provider = 'file_export'
+  const item = tables.invoice_export_items[0]
+  const metadata = { approval: { status: 'pending_review' } }
+  Object.assign(item, { provider: 'file_export', created_at: '2026-11-01T10:00:00.000001Z', metadata })
+  tables.customer_invoices[0].metadata = metadata
+  tables.invoice_export_items.push({ ...item, id: laterItemId, billing_underlay_id: laterUnderlayId,
+    pricing_run_id: laterPriceId, created_at: '2026-11-01T10:00:00.000002Z' })
+  tables.customer_invoices.push({ ...tables.customer_invoices[0], id: laterInvoiceId, invoice_export_item_id: laterItemId })
+  tables.billing_underlays.push({ ...tables.billing_underlays[0], id: laterUnderlayId })
+  tables.pricing_runs.push({ ...tables.pricing_runs[0], id: laterPriceId, billing_underlay_id: laterUnderlayId })
+  listingCap = 1
+  approvePendingFixture = true
+  await expect(approveAndSendReadyInvoicesForMonth({ companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }))
+    .resolves.toMatchObject({ approved: 2, sent: 0, failed: 0 })
+  const approvals = port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
+  expect(approvals.map(([, init]) => JSON.parse(String(init?.body)).p_export_item_id)).toEqual([ids.item, laterItemId])
+  expect(providerCalls).toEqual([])
+})

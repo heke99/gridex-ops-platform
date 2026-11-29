@@ -1,3 +1,5 @@
+import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
+import { instantMicros } from '@/lib/billing/underlayIntervals'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -628,6 +630,18 @@ export async function sendApprovedInvoiceExportRun(input: { companyId: string; e
   return { exportRunId: input.exportRunId, results, sent: results.filter((row) => row.status === 'sent').length, failed: results.filter((row) => row.status !== 'sent').length }
 }
 
+function inCreationOrder(rows: Row[]) {
+  // Pages are collected by primary key. Restore chronological processing
+  // without losing PostgreSQL's sub-millisecond timestamp precision.
+  return rows.map(row => ({ row, createdAt: instantMicros(String(row.created_at)) }))
+    .sort((a, b) => {
+      if (a.createdAt === b.createdAt) return 0
+      if (a.createdAt === null) return 1
+      if (b.createdAt === null) return -1
+      return a.createdAt < b.createdAt ? -1 : 1
+    }).map(({ row }) => row)
+}
+
 export async function approveAndSendReadyInvoicesForMonth(input: {
   companyId: string
   billingMonth: string
@@ -641,22 +655,25 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   }
   // A file provider receives approved invoices through an invoice file, not per-invoice sends.
   const approveOnly = isFileProvider(provider)
-  const runs = await supabaseService.from('invoice_export_runs').select('id')
-    .eq('company_id', input.companyId).eq('billing_month', input.billingMonth)
-    .eq('provider', provider).eq('environment', environment)
-    .order('created_at', { ascending: true })
-  if (runs.error) throw runs.error
-  const runIds = (runs.data ?? []).map((row) => String(row.id))
+  const runs = await readInvoiceReviewPages(afterId => {
+    const query = supabaseService.from('invoice_export_runs').select('id,created_at')
+      .eq('company_id', input.companyId).eq('billing_month', input.billingMonth)
+      .eq('provider', provider).eq('environment', environment)
+      .order('id', { ascending: true }).limit(1_000)
+    return afterId === null ? query : query.gt('id', afterId)
+  }, 'invoice_batch_run_cursor_not_advanced')
+  const runIds = inCreationOrder(runs).map((row) => String(row.id))
   const items: Row[] = []
   for (let offset = 0; offset < runIds.length; offset += 200) {
     const chunk = runIds.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService.from('invoice_export_items').select('id,status,metadata')
-      .eq('company_id', input.companyId).in('export_run_id', chunk).eq('status', 'pending')
-      .eq('provider', provider).eq('environment', environment)
-      .order('created_at', { ascending: true })
-    if (result.error) throw result.error
-    items.push(...((result.data ?? []) as Row[]))
+    const pending = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService.from('invoice_export_items').select('id,status,metadata,created_at')
+        .eq('company_id', input.companyId).in('export_run_id', chunk).eq('status', 'pending')
+        .eq('provider', provider).eq('environment', environment)
+        .order('id', { ascending: true }).limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_batch_item_cursor_not_advanced')
+    items.push(...inCreationOrder(pending))
   }
   let approved = 0
   let sent = 0
