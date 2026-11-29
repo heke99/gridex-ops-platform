@@ -218,6 +218,7 @@ export async function approveAndSendInvoiceTestItem(input: {
     companyId: input.companyId,
     exportRunId: runId,
     actorUserId: input.actorUserId,
+    expectedOnlyItemId: input.itemId,
   })
   const result = sent.results.find((row) => row.itemId === input.itemId)
   if (!result) throw new Error('Capway/Aptic TEST returnerade inget resultat för vald faktura.')

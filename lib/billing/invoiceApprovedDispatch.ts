@@ -610,10 +610,22 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
   })
 }
 
-export async function sendApprovedInvoiceExportRun(input: { companyId: string; exportRunId: string; actorUserId: string }) {
-  const result = await supabaseService.from('invoice_export_items').select('id,metadata,status').eq('company_id', input.companyId).eq('export_run_id', input.exportRunId).in('status', ['pending', 'failed', 'failed_retryable'])
-  if (result.error) throw result.error
-  const items = (result.data ?? []) as Row[]
+export async function sendApprovedInvoiceExportRun(input: {
+  companyId: string
+  exportRunId: string
+  actorUserId: string
+  expectedOnlyItemId?: string
+}) {
+  const items = await readInvoiceReviewPages(afterId => {
+    const query = supabaseService.from('invoice_export_items').select('id,metadata,status')
+      .eq('company_id', input.companyId).eq('export_run_id', input.exportRunId)
+      .in('status', ['pending', 'failed', 'failed_retryable'])
+      .order('id', { ascending: true }).limit(1_000)
+    return afterId === null ? query : query.gt('id', afterId)
+  }, 'invoice_export_run_item_cursor_not_advanced')
+  if (input.expectedOnlyItemId !== undefined && (items.length !== 1 || items[0].id !== input.expectedOnlyItemId)) {
+    throw new Error('Fakturatest blockerad: test-run måste innehålla exakt den valda testfakturan.')
+  }
   if (items.length === 0) throw new Error('Exportkörningen saknar skickbara fakturor.')
   if (items.some((item) => approval(item.metadata).status !== 'approved')) throw new Error('Fakturaexport blockerad: explicit godkännande saknas.')
   const results = []

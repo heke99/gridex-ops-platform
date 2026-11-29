@@ -160,6 +160,7 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
   for (const [field, filter] of url.searchParams) {
     if (['select', 'order', 'limit', 'offset'].includes(field)) continue
     if (filter.startsWith('eq.')) rows = rows.filter(row => String(row[field]) === filter.slice(3))
+    else if (filter.startsWith('gt.')) rows = rows.filter(row => String(row[field]) > filter.slice(3))
     else if (filter.startsWith('in.(')) rows = rows.filter(row => filter.slice(4, -1).split(',').includes(String(row[field])))
     else throw new Error(`Unexpected test filter ${field}`)
   }
@@ -175,6 +176,7 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     rows.forEach(row => Object.assign(row, body))
     if (!url.searchParams.has('select')) return new Response(null, { status: 204 })
   }
+  if (url.searchParams.get('order') === 'id.asc') rows = [...rows].sort((a, b) => String(a.id).localeCompare(String(b.id)))
   const offset = Number(url.searchParams.get('offset') ?? 0)
   const limit = Number(url.searchParams.get('limit') ?? rows.length)
   rows = rows.slice(offset, offset + limit)

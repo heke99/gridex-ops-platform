@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/send/route'
 import { POST as resetInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/retry/route'
 import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purchase/route'
-import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprovedDispatch'
+import { approveAndSendReadyInvoicesForMonth, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 
 const ids = vi.hoisted(() => ({
   company: 'a1000000-0000-4000-8000-000000000001',
@@ -576,4 +576,69 @@ it('keeps chronological approval order even when stable IDs have the inverse ord
   const approvals = port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
   expect(approvals.map(([, init]) => JSON.parse(String(init?.body)).p_export_item_id)).toEqual([ids.item, laterItemId])
   expect(providerCalls).toEqual([])
+})
+
+
+const directRunScope = { companyId: ids.company, actorUserId: ids.actor, exportRunId: ids.run }
+
+function addDirectRunSibling() {
+  const itemId = '91000000-0000-4000-8000-000000000001'
+  const underlayId = '91000000-0000-4000-8000-000000000002'
+  const pricingId = '91000000-0000-4000-8000-000000000003'
+  const invoiceId = '91000000-0000-4000-8000-000000000004'
+  const item = { ...tables.invoice_export_items[0], id: itemId, billing_underlay_id: underlayId, pricing_run_id: pricingId }
+  tables.invoice_export_items.push(item)
+  tables.customer_invoices.push({ ...tables.customer_invoices[0], id: invoiceId, invoice_export_item_id: itemId })
+  tables.billing_underlays.push({ ...tables.billing_underlays[0], id: underlayId })
+  tables.pricing_runs.push({ ...tables.pricing_runs[0], id: pricingId, billing_underlay_id: underlayId })
+  return item as Row
+}
+
+function isDirectItemContextRead(input: RequestInfo | URL) {
+  const target = new URL(String(input))
+  return target.pathname.endsWith('/invoice_export_items') && target.searchParams.getAll('id').some(value => value.startsWith('eq.'))
+}
+
+function directItemContextReads() {
+  return port.fetch.mock.calls.filter(([input]) => isDirectItemContextRead(input))
+}
+
+it('rejects the whole direct run when an unapproved item is beyond the default response cap', async () => {
+  tables.companies[0].invoice_export_enabled = false
+  const first = tables.invoice_export_items[0]
+  tables.invoice_export_items.push(...Array.from({ length: 999 }, (_, index) => ({
+    ...first, id: `81000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+  })))
+  const late = addDirectRunSibling()
+  late.metadata = { approval: { status: 'pending_review' } }
+  // If the cap accidentally hides the late row, stop the first forbidden
+  // dispatch-context read immediately. No provider or write can be reached.
+  port.fetch.mockImplementation((input, init) => isDirectItemContextRead(input)
+    ? Promise.resolve(Response.json({ code: '22023', message: 'synthetic_context_reached_before_complete_review' }, { status: 400 }))
+    : databasePort(input, init))
+  await expect(sendApprovedInvoiceExportRun(directRunScope)).rejects.toThrow('Fakturaexport blockerad: explicit godkännande saknas.')
+  expect(directItemContextReads()).toEqual([])
+  expect(providerCalls).toEqual([])
+  expect(writes).toEqual([])
+})
+
+it('includes both already-approved items in a capped direct run without any provider call', async () => {
+  tables.companies[0].invoice_export_enabled = false
+  addDirectRunSibling()
+  listingCap = 1
+  await expect(sendApprovedInvoiceExportRun(directRunScope)).resolves.toMatchObject({ sent: 0, failed: 2 })
+  expect(directItemContextReads()).toHaveLength(2)
+  expect(providerCalls).toEqual([])
+  expect(writes).toEqual([])
+})
+
+it('never starts sending when the complete test-center candidate list differs from the expected single item', async () => {
+  tables.companies[0].invoice_export_enabled = false
+  addDirectRunSibling()
+  listingCap = 1
+  await expect(sendApprovedInvoiceExportRun({ ...directRunScope, expectedOnlyItemId: ids.item }))
+    .rejects.toThrow('Fakturatest blockerad: test-run måste innehålla exakt den valda testfakturan.')
+  expect(directItemContextReads()).toEqual([])
+  expect(providerCalls).toEqual([])
+  expect(writes).toEqual([])
 })
