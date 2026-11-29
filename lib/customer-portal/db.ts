@@ -792,14 +792,18 @@ export async function listPortalCases(
   const rows = page.items.filter(row => stillAllowed.has(row.customer_id))
   const published = new Map(rows.filter(row => row.description_visibility === 'customer').map(row => [row.id, row.customer_id]))
   const descriptions = new Map<string, string | null>()
-  // Continue with the published case IDs missing from a database-limited response.
-  while (published.size) {
+  const readPublishedDescriptions = async (caseIds: string[]) => {
     const result = await supabaseService.from('customer_cases').select('id,company_id,customer_id,description')
-      .eq('company_id', companyId).in('id', [...published.keys()]).in('customer_id', [...stillAllowed])
-      .eq('metadata->>description_visibility', 'customer').limit(published.size)
+      .eq('company_id', companyId).in('id', caseIds).in('customer_id', [...stillAllowed])
+      .eq('metadata->>description_visibility', 'customer').limit(caseIds.length)
     if (result.error) throw result.error
-    if (result.data.length === 0) break
-    for (const row of result.data) {
+    return result.data
+  }
+  // Fetch all remaining published IDs in each request so server row caps cannot lose descriptions.
+  while (published.size) {
+    const batch = await readPublishedDescriptions([...published.keys()])
+    if (batch.length === 0) break
+    for (const row of batch) {
       if (row.company_id !== companyId || published.get(row.id) !== row.customer_id) throw new InvalidReadModelResponseError()
       descriptions.set(row.id, row.description)
       published.delete(row.id)
