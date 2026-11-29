@@ -5,6 +5,7 @@ import {
   listPortalCases,
 } from "@/lib/customer-portal/db";
 import { formatDate } from "@/lib/customer-portal/format";
+import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +16,23 @@ function tone(status: string) {
   return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
-export default async function PortalCasesPage() {
+export default async function PortalCasesPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ cursor?: string | string[] }>;
+} = {}) {
   const context = await getCustomerPortalContext();
-  const cases = await listPortalCases(context);
+  const { cursor } = await searchParams ?? {};
+  let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);
+  let page: Awaited<ReturnType<typeof listPortalCases>> | null = null;
+  if (!invalidCursor) {
+    try {
+      page = await listPortalCases(context, cursor);
+    } catch (error) {
+      invalidCursor = error instanceof PortalCursorError;
+    }
+  }
+  const cases = page?.cases ?? [];
 
   return (
     <div className="space-y-6">
@@ -67,14 +82,25 @@ export default async function PortalCasesPage() {
 
         {cases.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-            <p>Inga ärenden finns för ditt kundkonto.</p>
-            <Link
+            <p>{invalidCursor ? "Länken till äldre ärenden är inte giltig."
+              : !page ? "Ärendena kunde inte hämtas. Ladda om sidan för att försöka igen."
+              : page.continued ? "Inga fler äldre ärenden."
+              : "Inga ärenden finns för ditt kundkonto."}</p>
+            {page && !page.continued ? <Link
               href="/portal/komplettera"
               className="mt-3 inline-block rounded-sm font-semibold text-slate-900 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4"
             >
               Komplettera uppgifter
-            </Link>
+            </Link> : null}
           </div>
+        ) : null}
+        {cursor !== undefined || page?.nextCursor ? (
+          <nav aria-label="Ärendesidor" className="flex flex-wrap gap-4 text-sm font-semibold text-emerald-800">
+            {cursor !== undefined ? <Link href="/portal/arenden" prefetch={false} className="underline">Visa senaste ärenden</Link> : null}
+            {page?.nextCursor ? (
+              <Link href={`/portal/arenden?cursor=${encodeURIComponent(page.nextCursor)}`} prefetch={false} className="underline">Visa äldre ärenden</Link>
+            ) : null}
+          </nav>
         ) : null}
       </section>
     </div>

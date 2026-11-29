@@ -29,7 +29,7 @@ import type {
 import { displayNameFromCustomer } from '@/lib/customer-portal/status'
 import { readPortalCustomerStatus } from '@/lib/customer-portal/supplierSwitchStatus'
 import { PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
-import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import { readInvoiceFileAvailability, readRetiredInvoiceDocuments, type InvoiceFileAvailability } from '@/lib/customer-portal/invoiceFileAvailability'
 
 type PortalAccountLookupRow = {
@@ -648,33 +648,64 @@ function portalCaseTitle(row: { source: string | null; reason_category: string |
 }
 
 export async function listPortalCases(
-  context: CustomerPortalContext
-): Promise<CustomerPortalCaseRow[]> {
-  if (context.customerIds.length === 0 || !context.companyId) return []
-
-  const { data, error } = await supabaseService
-    .from('customer_cases')
-    .select('id,company_id,customer_id,site_id,status,title,source,reason_category,support_case:metadata->support_case,description_visibility:metadata->>description_visibility,created_at,updated_at')
-    .eq('company_id', context.companyId)
-    .in('customer_id', context.customerIds)
-    .order('updated_at', { ascending: false })
-    .order('id', { ascending: false })
-    .limit(100)
-  if (error) throw error
-
+  context: CustomerPortalContext,
+  cursor?: string | string[],
+): Promise<{ cases: CustomerPortalCaseRow[]; nextCursor: string | null; continued: boolean }> {
+  const empty = { cases: [], nextCursor: null, continued: false }
   const companyId = context.companyId
-  const customerIds = new Set(context.customerIds)
-  if (data.some(row => row.company_id !== companyId || !customerIds.has(row.customer_id) || !isUuid(row.id))) {
-    throw new InvalidReadModelResponseError()
+  if (!context.customerIds.length || !companyId) return empty
+  const customerIds = await listEligiblePortalCustomerIds(companyId, context.customerIds)
+  if (!customerIds.length) return empty
+
+  const limit = 100
+  const scope = {
+    companyId,
+    customerId: createHash('sha256').update([...customerIds].sort().join(',')).digest('hex'),
+    resource: 'portal-case-list',
   }
-  const seen = [...new Set(data.map(row => row.customer_id))]
-  const visible = new Set(await mapWithConcurrency(seen, 4, async id => await customerMayReadPortalRecords(companyId, id) ? id : null))
-  const rows = data.filter(row => visible.has(row.customer_id))
+  const position = decodePortalCursor({
+    ...scope,
+    cursor: typeof cursor === 'string' && cursor.length <= 1024 ? cursor : null,
+  })
+  const readRows = async (remaining: number, boundary: PortalCursorTuple | null) => {
+    let query = supabaseService
+      .from('customer_cases')
+      .select('id,company_id,customer_id,site_id,status,title,source,reason_category,support_case:metadata->support_case,description_visibility:metadata->>description_visibility,created_at,updated_at')
+      .eq('company_id', companyId)
+      .in('customer_id', customerIds)
+      .order('updated_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(remaining)
+    if (boundary) {
+      const { orderValue: time, id } = boundary
+      query = query.lte('updated_at', time).or(`updated_at.lt.${time},and(updated_at.eq.${time},id.lt.${id})`)
+    }
+    const { data, error } = await query
+    if (error) throw error
+    if (data.length > remaining || data.some(row =>
+      row.company_id !== companyId || !customerIds.includes(row.customer_id) || !isUuid(row.id) || !row.updated_at,
+    )) throw new InvalidReadModelResponseError()
+    return data
+  }
+  const data = await readRows(limit + 1, position)
+  while (data.length && data.length <= limit) {
+    const tail = data.at(-1)!
+    const additional = await readRows(limit + 1 - data.length, { orderValue: tail.updated_at, id: tail.id })
+    if (!additional.length) break
+    const seen = new Set(data.map(row => row.id))
+    if (additional.some(row => seen.has(row.id))) throw new InvalidReadModelResponseError()
+    data.push(...additional)
+  }
+
+  const page = buildPortalDatabasePage(data, { ...scope, limit, orderColumn: 'updated_at' })
+  const seen = [...new Set(page.items.map(row => row.customer_id))]
+  const stillAllowed = new Set(await readEligiblePortalCustomerIds(companyId, seen))
+  const rows = page.items.filter(row => stillAllowed.has(row.customer_id))
   const published = new Map(rows.filter(row => row.description_visibility === 'customer').map(row => [row.id, row.customer_id]))
   const descriptions = new Map<string, string | null>()
   if (published.size) {
     const result = await supabaseService.from('customer_cases').select('id,company_id,customer_id,description')
-      .eq('company_id', companyId).in('id', [...published.keys()]).in('customer_id', seen)
+      .eq('company_id', companyId).in('id', [...published.keys()]).in('customer_id', [...stillAllowed])
       .eq('metadata->>description_visibility', 'customer').limit(published.size)
     if (result.error) throw result.error
     for (const row of result.data) {
@@ -682,7 +713,7 @@ export async function listPortalCases(
       descriptions.set(row.id, row.description)
     }
   }
-  return rows.map(row => ({
+  const cases = rows.map(row => ({
     id: row.id,
     customer_id: row.customer_id,
     status: publicSupportStatus(row.status),
@@ -691,6 +722,7 @@ export async function listPortalCases(
     created_at: row.created_at,
     updated_at: row.updated_at,
   }))
+  return { cases, nextCursor: page.page.next_cursor, continued: Boolean(position) }
 }
 
 async function readEligiblePortalCustomerIds(companyId: string, customerIds: string[]): Promise<string[]> {
