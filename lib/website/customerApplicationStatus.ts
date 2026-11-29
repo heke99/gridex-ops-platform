@@ -1,6 +1,7 @@
 import { loadLinkedWebsiteSwitch } from '@/lib/website/switchStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
+import type { Database } from '@/supabase/database.types'
 
 type JsonRecord = Record<string, unknown>
 type QueryResult<T> = { data: T | null; error: { code?: string; message?: string } | null }
@@ -29,18 +30,8 @@ type WorkflowRow = {
   updated_at: string | null
 }
 
-type LineageRow = JsonRecord & {
-  id?: string | null
-  customer_id?: string | null
-  customer_site_id?: string | null
-  site_id?: string | null
-  metering_point_id?: string | null
-  contract_id?: string | null
-  customer_contract_id?: string | null
-  status?: string | null
-  created_at?: string | null
-  updated_at?: string | null
-}
+type SupplyPeriodRow = Pick<Database['public']['Tables']['customer_supply_periods']['Row'],
+  'status' | 'start_date' | 'created_at' | 'updated_at'>
 
 type JobRow = {
   id: string
@@ -168,46 +159,30 @@ function assertQuery<T>(result: QueryResult<T>, component: string): T | null {
   throw result.error
 }
 
-function lineageScore(application: ApplicationRow, row: LineageRow): number {
-  let score = 0
-  if (application.contract_id && [clean(row.contract_id), clean(row.customer_contract_id)].includes(application.contract_id)) score += 100
-  if (application.customer_site_id && [clean(row.customer_site_id), clean(row.site_id)].includes(application.customer_site_id)) score += 50
-  if (application.metering_point_id && clean(row.metering_point_id) === application.metering_point_id) score += 25
-  if (application.customer_id && clean(row.customer_id) === application.customer_id) score += 1
-  return score
-}
+async function loadCorrelatedSupply(application: ApplicationRow) {
+  const { customer_id: customerId, contract_id: contractId, metering_point_id: meterId } = application
+  if (!customerId || !contractId) return null
 
-function selectCorrelatedRow(application: ApplicationRow, rows: LineageRow[], component: string): LineageRow | null {
-  if (rows.length === 0) return null
-  const scored = rows
-    .map((row) => ({ row, score: lineageScore(application, row) }))
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || String(b.row.updated_at ?? b.row.created_at ?? '').localeCompare(String(a.row.updated_at ?? a.row.created_at ?? '')))
-  if (scored.length === 0) return null
-  const top = scored[0]
-  const directLineage = top.score > 1
-  const equallyWeak = !directLineage && scored.filter((entry) => entry.score === top.score).length > 1
-  if (equallyWeak) {
-    throw new WebsiteCustomerApplicationStatusError(
-      'application_status_lineage_ambiguous',
-      409,
-      `${component} kunde inte bindas entydigt till ansökan.`,
-    )
-  }
-  return top.row
-}
-
-async function loadCorrelatedSupply(application: ApplicationRow): Promise<LineageRow | null> {
-  if (!application.customer_id) return null
-  const result = await supabaseService
+  const canonicalMatch = `customer_contract_id.eq.${contractId}`
+  const legacyMatch = `contract_id.eq.${contractId}`
+  // The alias trigger mirrors new rows. A historical row may have one missing alias.
+  const query = supabaseService
     .from('customer_supply_periods')
-    .select('id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,end_date,created_at,updated_at')
+    .select('status,start_date,created_at,updated_at')
     .eq('company_id', application.company_id)
-    .eq('customer_id', application.customer_id)
-    .order('start_date', { ascending: false })
-    .limit(50)
-  const rows = assertQuery(result as QueryResult<LineageRow[]>, 'försörjningsperiod') ?? []
-  return selectCorrelatedRow(application, rows, 'Försörjningsperioden')
+    .eq('customer_id', customerId)
+    .or([
+      `and(${canonicalMatch},or(${legacyMatch},contract_id.is.null))`,
+      `and(customer_contract_id.is.null,${legacyMatch})`,
+    ].join(','))
+  if (meterId) query.eq('metering_point_id', meterId)
+
+  const result = await query.order('start_date', { ascending: false }).order('id', { ascending: false }).limit(50)
+  const rows = assertQuery(result as QueryResult<SupplyPeriodRow[]>, 'försörjningsperiod') ?? []
+  // Keep start date and ID order when the two update timestamps are equal.
+  return rows.sort((a, b) =>
+    (b.updated_at ?? b.created_at ?? '').localeCompare(a.updated_at ?? a.created_at ?? ''),
+  )[0] ?? null
 }
 
 function summarizeCommunication(logs: CommunicationRow[], outbox: EmailOutboxRow[]) {

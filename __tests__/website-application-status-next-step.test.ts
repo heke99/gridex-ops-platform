@@ -48,7 +48,7 @@ vi.mock('@/lib/supabase/service', () => ({
         eq: (column: string, value: unknown) => { filters[column] = value; return query },
         contains: (column: string, value: unknown) => { filters[column] = value; return query },
         or: () => {
-          expect(table).toBe('supplier_switch_requests')
+          expect(['supplier_switch_requests', 'customer_supply_periods']).toContain(table)
           expect(io.tables[table] ?? []).toHaveLength(0)
           return query
         },

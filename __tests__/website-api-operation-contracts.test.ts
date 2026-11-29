@@ -35,7 +35,7 @@ vi.mock('@/lib/supabase/service', () => {
       return this.filters.every(([op, key, value]) => {
         const actual = row[key]
         if (op === 'or') {
-          if (this.table === 'portfolio_monthly_settlements') return postgrestOr(String(value))(row)
+          if (['portfolio_monthly_settlements', 'customer_supply_periods'].includes(this.table)) return postgrestOr(String(value))(row)
           // Actual alternatives used here are nullable global provider rows or tenant rows.
           return String(value).split(',').some(term => { const [field, comparison, ...raw] = term.split('.'); return comparison === 'is' ? row[field] == null : String(row[field]) === raw.join('.') })
         }
@@ -745,6 +745,65 @@ describe('Website operations: mounted routes against published contracts', () =>
     const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
     assertScope(['website_switch_status.read']); assertCompanyQuery('customer_contracts'); assertCompanyQuery('tenant_email_outbox')
     expect(asRecord(body.data)).toMatchObject({ contract_status: 'signed', contract_number: 'SYNTHETIC-CONTRACT', automation: { status: 'queued' }, communication: { pending: true, queued: [expect.objectContaining({ status: 'queued' })] } })
+  })
+  it.each([
+    { description: 'another meter', meteringPointIds: [id(109)] },
+    { description: 'the same meter', meteringPointIds: [METER] },
+    { description: 'two unrelated meters', meteringPointIds: [id(109), id(110)] },
+  ])('keeps a pending application separate from other active contracts on $description', async ({ meteringPointIds }) => {
+    addApplication()
+    io.rows.customer_supply_periods = meteringPointIds.map((meteringPointId, index) => ({
+      id: id(111 + index), company_id: COMPANY, customer_id: CUSTOMER, metering_point_id: meteringPointId,
+      contract_id: id(113 + index), customer_contract_id: id(113 + index), start_date: '2026-10-01', status: 'active',
+      created_at: NOW, updated_at: NOW,
+    }))
+    const path = '/api/v1/website/customer-applications/{application_number}'
+    const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
+    expect(asRecord(body.data)).toMatchObject({
+      status: 'accepted', supplier_switch_status: 'requested', supply_status: null, confirmed_start_date: null,
+    })
+    assertCompanyQuery('customer_supply_periods')
+  })
+  it.each([
+    ['mirrored aliases', CONTRACT, CONTRACT],
+    ['only the canonical alias', null, CONTRACT],
+    ['only the legacy alias', CONTRACT, null],
+  ])('finds the exact supply period with %s beyond 50 newer unrelated rows', async (_description, legacy, canonical) => {
+    addApplication()
+    const selected = {
+      id: id(114), company_id: COMPANY, customer_id: CUSTOMER, metering_point_id: METER,
+      contract_id: legacy, customer_contract_id: canonical, start_date: '2026-08-01', status: 'active',
+      created_at: NOW, updated_at: NOW,
+    }
+    const unrelated = Array.from({ length: 51 }, (_, index) => ({
+      ...selected, id: id(2000 + index), contract_id: id(113), customer_contract_id: id(113),
+      start_date: new Date(Date.parse('2026-08-02') + index * 86_400_000).toISOString().slice(0, 10),
+    }))
+    io.rows.customer_supply_periods = [
+      selected, ...unrelated,
+      { ...selected, id: id(121), start_date: '2026-07-01', status: 'ended' },
+      { ...selected, id: id(115), company_id: FOREIGN, start_date: '2026-10-01' },
+      { ...selected, id: id(116), customer_id: id(117), start_date: '2026-10-02' },
+      { ...selected, id: id(118), metering_point_id: id(119), start_date: '2026-10-03' },
+      { ...selected, id: id(120), contract_id: CONTRACT, customer_contract_id: id(113), start_date: '2026-10-04' },
+    ]
+    const path = '/api/v1/website/customer-applications/{application_number}'
+    const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
+    expect(asRecord(body.data)).toMatchObject({ status: 'completed', supply_status: 'active', confirmed_start_date: '2026-08-01' })
+    const reads = io.queries.filter(query => query.table === 'customer_supply_periods')
+    expect(reads).toHaveLength(1)
+    expect(reads[0].filters).toEqual(expect.arrayContaining([
+      ['eq', 'company_id', COMPANY], ['eq', 'customer_id', CUSTOMER], ['eq', 'metering_point_id', METER],
+    ]))
+  })
+  it('keeps authoritative workflow completion when a legacy application has no contract identity', async () => {
+    addApplication()
+    io.rows.website_customer_applications[0].contract_id = null
+    io.rows.customer_application_workflows = [{ company_id: COMPANY, customer_application_id: APPLICATION, state: 'completed', updated_at: NOW }]
+    const path = '/api/v1/website/customer-applications/{application_number}'
+    const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
+    expect(asRecord(body.data)).toMatchObject({ status: 'completed', supply_status: null, confirmed_start_date: null })
+    expect(io.queries.some(query => query.table === 'customer_supply_periods')).toBe(false)
   })
   it('isolates webhook read failures from receipt status and preserves diagnostics for the standard response', async () => {
     addApplication()
