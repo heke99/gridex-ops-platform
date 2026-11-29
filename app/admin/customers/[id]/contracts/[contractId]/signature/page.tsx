@@ -276,7 +276,7 @@ export default async function ContractSignatureAdminPage({
             </button>
           </form>
         </section>
-      ) : (
+      ) : !canPrepare ? (
         <section className="rounded-3xl border border-slate-200 bg-slate-50 p-6">
           <h2 className="font-semibold">Ingen manuell signering är möjlig</h2>
           <p className="mt-2 text-sm text-slate-700">
@@ -291,7 +291,7 @@ export default async function ContractSignatureAdminPage({
                 : 'Avtalet kan inte skickas för signering i nuvarande livscykelstatus.'}
           </p>
         </section>
-      )}
+      ) : null}
 
       <section id="signeringshistorik" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">

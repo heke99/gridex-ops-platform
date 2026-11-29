@@ -15,6 +15,7 @@ let pushedUrls: string[]
 let contract: Record<string, unknown>
 let signatureCompany: Record<string, unknown>
 let replacementTargets: Array<{ id: string }>
+let replacementLookupError: { code: string; message: string } | null
 const context = () => ({ userId: 'staff', companyId: 'company-a', permissions, roles: [], isPlatformAdmin: platform })
 const guard = async (requirement: string[] | PermissionRequirement) => {
   if (platform || operational && hasPermissionRequirement(permissions, Array.isArray(requirement) ? { anyOf: requirement } : requirement)) return context()
@@ -27,7 +28,7 @@ const client = {
     let replacementLookup = false
     const q: unknown = new Proxy({}, { get: (_, key) => {
       if (key === 'select') return (columns: string) => { replacementLookup = table === 'customer_contract_signature_requests' && columns === 'id'; return q }
-      if (key === 'then') return (resolve: (v: unknown) => void) => Promise.resolve({ data: replacementLookup ? replacementTargets : result, error: null }).then(resolve)
+      if (key === 'then') return (resolve: (v: unknown) => void) => Promise.resolve({ data: replacementLookup ? replacementTargets : result, error: replacementLookup ? replacementLookupError : null }).then(resolve)
       return () => q
     } })
     return q
@@ -91,6 +92,7 @@ beforeEach(() => {
   permissions = []; platform = false; operational = true; siteReady = true; pushedUrls = []; receivedNextStepAccess = undefined; intakeUI = { status: "success", message: "Kund skapad", createdCustomerId: "customer-a", values: {}, fieldErrors: {} }
   signatureCompany = { is_active: true, lifecycle_status: 'active', suspended_at: null }
   replacementTargets = []
+  replacementLookupError = null
   contract = { id: 'contract-a', status: 'draft', signed_at: null, contract_name: 'Elavtal', contract_number: 'A1' }
 })
 it('keeps intake registration and import forms out of the masterdata reader view', async () => {
@@ -149,11 +151,25 @@ it('preserves history and withholds replacement when two open requests compete',
   const html = await signature()
   expect(html).toContain('Signeringshistorik')
   expect(html).toContain('fastställa vilken signeringslänk')
+  expect(html).not.toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('name="recipient_email"')
+})
+it('explains an unavailable replacement read without claiming the pending contract is ineligible', async () => {
+  permissions = ['contracts.write', 'contracts.create']
+  contract.status = 'pending_signature'
+  replacementLookupError = { code: 'PGRST205', message: 'Synthetic internal lookup diagnostics' }
+  const html = await signature()
+  expect(html).toContain('fastställa vilken signeringslänk')
+  expect(html).not.toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('Synthetic internal lookup diagnostics')
   expect(html).not.toContain('name="recipient_email"')
 })
 it.each(['signed', 'cancelled', 'active'])('does not offer signing for disallowed contract status %s', async status => {
   permissions = ['contracts.write', 'contracts.create']; contract.status = status
-  expect(await signature()).not.toContain('name="recipient_email"')
+  const html = await signature()
+  expect(html).toContain('nuvarande livscykelstatus')
+  expect(html).not.toContain('fastställa vilken signeringslänk')
+  expect(html).not.toContain('name="recipient_email"')
 })
 it('preserves the required signing site boundary for a writer', async () => {
   permissions = ['contracts.write', 'contracts.create']; siteReady = false
