@@ -592,6 +592,28 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(asRecord(asRecord(body.data).switch)).toMatchObject({ status: 'requested', switch_reference: expect.stringMatching(/^switch_/), events: [expect.objectContaining({ event_type: 'requested' })] })
     expect(asRecord(asRecord(body.data).switch).events).toEqual([{ event_type: 'requested', event_status: 'accepted', message: 'Synthetic request accepted', created_at: NOW }])
   })
+  it('includes recent switch milestones after the history cap and keeps the selected events chronological', async () => {
+    addApplication()
+    const events = Array.from({ length: 102 }, (_, index) => ({
+      id: id(1000 + index), company_id: COMPANY, switch_request_id: SWITCH,
+      include_all_business_history: true,
+      event_type: index === 101 ? 'execution_completed' : 'requested', event_status: 'accepted',
+      message: `Synthetic event ${index}`,
+      created_at: new Date(Date.parse(NOW) + Math.max(0, index - 2) * 60_000).toISOString(),
+    }))
+    io.rows.gridex_supplier_switch_business_events_v = [
+      ...[...events].reverse(),
+      { ...events[101], id: id(2001), company_id: FOREIGN },
+      { ...events[101], id: id(2002), switch_request_id: id(2003) },
+      { ...events[101], id: id(2004), include_all_business_history: false },
+    ]
+    const path = '/api/v1/website/switch-status'
+    const body = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    const history = asRecord(asRecord(body.data).switch).events as Row[]
+    expect(history.at(-1)?.event_type).toBe('execution_completed')
+    expect(history.map(event => event.message)).toEqual(events.slice(2).map(event => event.message))
+    expect(io.queries.filter(query => query.table === 'gridex_supplier_switch_business_events_v')).toHaveLength(1)
+  })
   it.each([
     { status: 'accepted', confirmed: '2026-11-01' },
     { status: 'cancelled', confirmed: null },

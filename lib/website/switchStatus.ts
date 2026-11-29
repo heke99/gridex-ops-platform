@@ -102,11 +102,12 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
       .eq('company_id', input.companyId)
       .eq('switch_request_id', switchId)
       .eq('include_all_business_history', true)
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(100)
     if (eventResult.error) throw eventResult.error
-    events = (eventResult.data ?? []) as Array<Record<string, unknown>>
+    // Select the latest window, then keep the response chronological.
+    events = (eventResult.data ?? []).reverse()
   }
 
   return {
