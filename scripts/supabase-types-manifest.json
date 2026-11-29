@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-11-29T15:33:37.055768+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 46278610870",
-  "sha256": "5c6d54a64517e28d8fe520058c54968fbde38592dfdc5966a7f22091b1603798",
-  "latest_migration": "20261129152700_allow_classification_revocation_owner_reads.sql",
-  "latest_migration_schema_effect": "Adds the private classification guard SELECT policy under FORCE RLS. Clean schema capture only. Release and upgrade verification are tracked separately.",
+  "generated_at": "2026-11-29T22:15:25.978450+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 46316301956",
+  "sha256": "4786cff6b7f8619aada09077be5790104fc1b31c9b0d37a6cd186c74b8bf2217",
+  "latest_migration": "20261129215400_issue_private_test_replacement_group.sql",
+  "latest_migration_schema_effect": "Captures the E66 queue, declaration overlap guard, invoice rounding and private TEST replacement objects. Clean schema capture only.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "4b7f50abfaacf71b4e10efadacd7cd3b640df68d",
-    "source_tree": "01655a59550e4febf45458a2cce31d5d952584f9",
+    "source_head": "a370bab9db875109e20f4e3462ff72256200a435",
+    "source_tree": "a93b621b8d37cb82639613ab98ebc927b65766c9",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 46278610870,
-    "workflow_job_id": 141395465310,
+    "workflow_run_id": 46316301956,
+    "workflow_job_id": 141513846914,
     "attempt": 1,
-    "artifact_id": 15316758717,
-    "artifact_name": "staff-schema-capture-4b7f50abfaacf71b4e10efadacd7cd3b640df68d",
-    "artifact_archive_sha256": "ad6889a307da5c525f651fbf903f33a54c24211e796cad2049d0f4628f12e9c7",
-    "artifact_archive_bytes": 2185917,
-    "capture_receipt_sha256": "5b74ef6b6f22255537235983857c0535e7085e15d6d8288c874b0c94a1e22b0f",
+    "artifact_id": 15332177897,
+    "artifact_name": "staff-schema-capture-a370bab9db875109e20f4e3462ff72256200a435",
+    "artifact_archive_sha256": "ad8952f6932796db328f5dfc1c0fde7ed350e4f2ef07e560cd84019c7dd8ae2d",
+    "artifact_archive_bytes": 2209612,
+    "capture_receipt_sha256": "85083018d93a82c9eaab9ffacf75059423390e93f184ad58d15566c5ac0a0e48",
     "raw_output_sha256": {
-      "database.types.ts": "5c6d54a64517e28d8fe520058c54968fbde38592dfdc5966a7f22091b1603798",
-      "schema.sql": "c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217",
-      "schema.fingerprint.json": "c9e9a0294640c770bbaf813ec8a02feba77d40426e499213a62a36d15b6c257f"
+      "database.types.ts": "4786cff6b7f8619aada09077be5790104fc1b31c9b0d37a6cd186c74b8bf2217",
+      "schema.sql": "406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac",
+      "schema.fingerprint.json": "2ed00ce7eb14593b6bc2253eac978a1606b658b642072c5b99b7d6bbbac6816d"
     },
-    "schema_fingerprint": "8f22c214d0fb262d70b0c9c3de0a9c12f324f9a50afa79fb884ac0bd044f2b6a",
-    "actual_capture_completed_at": "2026-11-29T15:33:37.055768+00:00",
+    "schema_fingerprint": "dfbb03b277a19c3959b9f3a2f7ff966f055e4f9158baf5f337eba48c2d8b0445",
+    "actual_capture_completed_at": "2026-11-29T22:15:25.978450+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1670,
-      "sha256": "399677dd2858d464f8ebb4930a416a5accfcc7fa5cd6bfcaa9bf4cc4c5a6c955"
+      "count": 1675,
+      "sha256": "69f05371e0ed26d9f6b8cbb3cedd6b5717ad331b6de432aa664bfd333e456595"
     }
   },
   "pre_20261124_z15_active_generated_outputs_origin": {
@@ -101342,6 +101342,40 @@
         "count": 1666,
         "sha256": "eb9b0afe64ea85f617b8b26cd916d78d426786aa4cf7e833ddaf58b1894817ff"
       }
+    }
+  },
+  "pre_gridex_bundle_rc2_active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "4b7f50abfaacf71b4e10efadacd7cd3b640df68d",
+    "source_tree": "01655a59550e4febf45458a2cce31d5d952584f9",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 46278610870,
+    "workflow_job_id": 141395465310,
+    "attempt": 1,
+    "artifact_id": 15316758717,
+    "artifact_name": "staff-schema-capture-4b7f50abfaacf71b4e10efadacd7cd3b640df68d",
+    "artifact_archive_sha256": "ad6889a307da5c525f651fbf903f33a54c24211e796cad2049d0f4628f12e9c7",
+    "artifact_archive_bytes": 2185917,
+    "capture_receipt_sha256": "5b74ef6b6f22255537235983857c0535e7085e15d6d8288c874b0c94a1e22b0f",
+    "raw_output_sha256": {
+      "database.types.ts": "5c6d54a64517e28d8fe520058c54968fbde38592dfdc5966a7f22091b1603798",
+      "schema.sql": "c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217",
+      "schema.fingerprint.json": "c9e9a0294640c770bbaf813ec8a02feba77d40426e499213a62a36d15b6c257f"
+    },
+    "schema_fingerprint": "8f22c214d0fb262d70b0c9c3de0a9c12f324f9a50afa79fb884ac0bd044f2b6a",
+    "actual_capture_completed_at": "2026-11-29T15:33:37.055768+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1670,
+      "sha256": "399677dd2858d464f8ebb4930a416a5accfcc7fa5cd6bfcaa9bf4cc4c5a6c955"
     }
   }
 }

@@ -104369,6 +104369,16 @@ export type Database = {
         Returns: Json
       }
       gridex_is_current_session_allowed: { Args: never; Returns: boolean }
+      gridex_issue_group_full_credit_test_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_finance_decision_id: string
+          p_intent_id: string
+          p_intent_sha256: string
+        }
+        Returns: Json
+      }
       gridex_json_text: {
         Args: { p_keys: string[]; p_payload: Json }
         Returns: string
@@ -105828,6 +105838,14 @@ export type Database = {
           request_id: string
         }[]
       }
+      gridex_read_group_full_credit_finance_review_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_intent_id: string
+        }
+        Returns: Json
+      }
       gridex_read_inbound_ack_source_v1: {
         Args: {
           p_ack_message_id: string
@@ -106169,6 +106187,17 @@ export type Database = {
           p_lease: string
         }
         Returns: string
+      }
+      gridex_record_group_full_credit_finance_decision_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_intent_id: string
+          p_intent_sha256: string
+          p_note?: string
+          p_outcome: string
+        }
+        Returns: Json
       }
       gridex_record_inbound_overdue_task_v1: {
         Args: {
@@ -106621,6 +106650,17 @@ export type Database = {
           p_company_id: string
           p_environment: string
           p_normalized_value_id: string
+        }
+        Returns: Json
+      }
+      gridex_request_group_full_credit_review_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_original_document_sha256: string
+          p_original_invoice_id: string
+          p_original_review_hash: string
+          p_reason: string
         }
         Returns: Json
       }

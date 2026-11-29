@@ -5230,6 +5230,7 @@ BEGIN
       WHERE a.company_id=p_company AND a.reservation_id=reservation.id;
     existing:=FOUND;
     IF NOT existing THEN
+      PERFORM gridex_billing_source.verify_price_series_money_v1(reservation,invoice.calculation_snapshot);
       INSERT INTO gridex_billing_source.price_series_invoice_approvals(company_id,reservation_id,review_hash,approved_by)
       VALUES(p_company,reservation.id,p_review_hash,p_actor) RETURNING * INTO receipt;
     END IF;
@@ -5780,7 +5781,8 @@ CREATE FUNCTION gridex_billing_source.finish_test_price_series_invoice_v1(p_comp
     END IF;
     terms:=gridex_billing_source.price_series_payment_terms_v1(p_company,reservation.id);
     IF terms IS NULL THEN RAISE EXCEPTION 'invoice_group_issuer_terms_missing' USING ERRCODE='23514'; END IF;
-    periods:=gridex_billing_source.price_series_issue_periods_v1(reservation);
+    periods:=coalesce(gridex_billing_source.verify_price_series_money_v1(reservation,invoice.calculation_snapshot),
+      gridex_billing_source.price_series_issue_periods_v1(reservation));
     IF jsonb_array_length(periods) IS DISTINCT FROM cardinality(member_ids) THEN
       RAISE EXCEPTION 'invoice_group_issue_document_source_missing' USING ERRCODE='23514';
     END IF;
@@ -6351,7 +6353,9 @@ CREATE FUNCTION gridex_billing_source.list_test_price_series_reviews_v1(p_compan
         'periodStart',((frozen.member->>'from')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date,
         'periodEnd',((frozen.member->>'until')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date,
         'quantityKwh',(frozen.member->>'quantityKwh')::numeric,
-        'totalAmount',(frozen.member->>'lockedAmountIncVat')::numeric) ORDER BY m.ordinal)
+        'totalAmount',CASE WHEN i.calculation_snapshot->>'schema'='gridex_same_meter_price_series_invoice_test_v2'
+          THEN (i.calculation_snapshot->'money'->'periods'->(m.ordinal-1)->>'amountIncVat')::numeric
+          ELSE (frozen.member->>'lockedAmountIncVat')::numeric END) ORDER BY m.ordinal)
       FROM gridex_billing_source.price_series_reservation_members m
       JOIN public.billing_underlays u ON u.company_id=m.company_id AND u.id=m.billing_underlay_id
       CROSS JOIN LATERAL (SELECT r.basis->'members'->(m.ordinal-1) AS member) frozen
@@ -7185,8 +7189,7 @@ DECLARE
   snapshot_hash text;
   tax numeric;
   gross numeric;
-  rates integer;
-  exact_tax boolean;
+  money jsonb;
 BEGIN
   PERFORM gridex_billing_source.require_test_price_series_actor_v1(p_company,p_actor);
   token:=gridex_billing_source.reserve_price_series_v1(p_company,p_customer,p_contract,p_site,p_point,p_month,p_expected);
@@ -7208,21 +7211,12 @@ BEGIN
   PERFORM gridex_case_confirmation.require_underlay_invoice_open_v1(p_company,m.billing_underlay_id)
     FROM gridex_billing_source.price_series_reservation_members m WHERE m.company_id=p_company AND m.reservation_id=reservation.id;
 
-  -- Restrict this TEST draft to existing locked totals for which aggregation introduces no rounding choice.
-  SELECT count(DISTINCT u.vat_rate),sum(p.vat_amount),sum(p.total_inc_vat),
-    bool_and(coalesce(u.vat_rate BETWEEN 0 AND 1 AND p.total_ex_vat>=0 AND trunc(p.total_ex_vat,2)=p.total_ex_vat
-      AND trunc(p.vat_amount,2)=p.vat_amount AND p.total_ex_vat*u.vat_rate=p.vat_amount
-      AND p.total_ex_vat+p.vat_amount=p.total_inc_vat,false))
-  INTO rates,tax,gross,exact_tax
-  FROM gridex_billing_source.price_series_reservation_members m
-  JOIN public.billing_underlays u ON u.id=m.billing_underlay_id AND u.company_id=m.company_id
-  JOIN public.pricing_runs p ON p.id=m.pricing_run_id AND p.billing_underlay_id=u.id AND p.company_id=m.company_id
-  WHERE m.company_id=p_company AND m.reservation_id=reservation.id;
-  IF rates<>1 OR exact_tax IS NOT TRUE THEN RAISE EXCEPTION 'invoice_price_series_accounting_review_required' USING ERRCODE='23514'; END IF;
-
-  snapshot:=jsonb_build_object('schema','gridex_same_meter_price_series_invoice_test_v1',
+  money:=gridex_billing_source.project_price_series_money_v1(reservation);
+  tax:=round((money#>>'{projection,vatMinor}')::numeric/100,2);
+  gross:=round((money#>>'{projection,grossMinor}')::numeric/100,2);
+  snapshot:=jsonb_build_object('schema','gridex_same_meter_price_series_invoice_test_v2',
     'reservationId',reservation.id,'basisSha256',reservation.basis_sha256,'basis',reservation.basis,
-    'vatAmount',tax,'amountIncVat',gross);
+    'vatAmount',tax,'amountIncVat',gross,'money',money);
   snapshot_hash:=encode(sha256(convert_to(snapshot::text,'UTF8')),'hex');
   INSERT INTO public.customer_invoices(id,company_id,customer_id,contract_id,customer_contract_id,invoice_reference,
     period_start,period_end,total_kwh,consumption_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,status,
@@ -7468,6 +7462,97 @@ CREATE FUNCTION gridex_billing_source.price_series_payment_terms_v1(p_company uu
     ) terms
     WHERE (reservation.company_id,reservation.id)=(p_company,p_reservation)
   $_$;
+
+--
+-- Name: project_price_series_money_v1(gridex_billing_source.price_series_reservations); Type: FUNCTION; Schema: gridex_billing_source; Owner: -
+--
+
+CREATE FUNCTION gridex_billing_source.project_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  member record;
+  receipt jsonb;
+  rows_for_invoice jsonb := '[]';
+  projection jsonb;
+  document_lines jsonb;
+  periods jsonb;
+  member_count integer := 0;
+BEGIN
+  FOR member IN
+    SELECT m.billing_underlay_id,m.pricing_run_id,
+      p_reservation.basis->'members'->(m.ordinal-1) AS frozen
+    FROM gridex_billing_source.price_series_reservation_members m
+    WHERE (m.company_id,m.reservation_id)=(p_reservation.company_id,p_reservation.id)
+    ORDER BY m.billing_underlay_id
+  LOOP
+    IF (member.frozen->>'underlayId',member.frozen->>'pricingRunId') IS DISTINCT FROM
+       (member.billing_underlay_id::text,member.pricing_run_id::text) THEN
+      RAISE EXCEPTION 'invoice_price_series_money_basis_changed' USING ERRCODE='23514';
+    END IF;
+    receipt:=gridex_locked_pricing_evidence.verify_money_receipt_v1(
+      p_reservation.company_id,member.billing_underlay_id,member.pricing_run_id,true);
+    IF receipt IS NULL OR (member.frozen->>'amountExVat')::numeric<0 OR (
+      (receipt->>'netMinor')::numeric,(receipt->>'vatMinor')::numeric,(receipt->>'grossMinor')::numeric
+    ) IS DISTINCT FROM (
+      (member.frozen->>'amountExVat')::numeric*100,(member.frozen->>'lockedVatAmount')::numeric*100,
+      (member.frozen->>'lockedAmountIncVat')::numeric*100
+    ) THEN
+      RAISE EXCEPTION 'invoice_price_series_accounting_review_required' USING ERRCODE='23514';
+    END IF;
+    rows_for_invoice:=rows_for_invoice||(receipt->'lines');
+    member_count:=member_count+1;
+  END LOOP;
+  IF member_count<2 OR member_count IS DISTINCT FROM jsonb_array_length(p_reservation.basis->'members') THEN
+    RAISE EXCEPTION 'invoice_price_series_money_basis_changed' USING ERRCODE='23514';
+  END IF;
+  projection:=gridex_invoice_groups.project_invoice_group_vat_v1(rows_for_invoice);
+  IF (projection->>'netMinor')::numeric IS DISTINCT FROM (p_reservation.basis->>'amountExVat')::numeric*100 THEN
+    RAISE EXCEPTION 'invoice_price_series_money_basis_changed' USING ERRCODE='23514';
+  END IF;
+
+  document_lines:=gridex_invoice_groups.project_group_document_lines_v1(p_reservation.company_id,projection);
+  SELECT jsonb_agg(jsonb_build_object(
+    'facilityReference',site.facility_reference,
+    'sourceReference',gridex_invoice_groups.public_source_reference(m.company_id,m.billing_underlay_id),
+    'periodStartAt',frozen.value->>'from',
+    'periodEndExclusiveAt',frozen.value->>'until',
+    'periodStartDate',((frozen.value->>'from')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date,
+    'periodEndExclusiveDate',((frozen.value->>'until')::timestamptz AT TIME ZONE 'Europe/Stockholm')::date,
+    'lastIncludedDate',(((frozen.value->>'until')::timestamptz-interval '1 microsecond') AT TIME ZONE 'Europe/Stockholm')::date,
+    'priceArea',u.price_area,'quantityKwh',frozen.value->>'quantityKwh',
+    'amountExVat',round(amount."netMinor"/100,2)::text,
+    'vatAmount',round(amount."vatMinor"/100,2)::text,
+    'amountIncVat',round(amount."grossMinor"/100,2)::text,'pricing',lines.pricing
+  ) ORDER BY m.ordinal) INTO periods
+  FROM gridex_billing_source.price_series_reservation_members m
+  JOIN public.billing_underlays u ON (u.company_id,u.id)=(m.company_id,m.billing_underlay_id)
+  JOIN public.customer_sites site ON (site.company_id,site.customer_id,site.id)=
+    (p_reservation.company_id,p_reservation.customer_id,p_reservation.site_id)
+  JOIN jsonb_to_recordset(projection->'sources') AS amount(
+    "underlayId" uuid,"pricingRunId" uuid,"netMinor" numeric,"vatMinor" numeric,"grossMinor" numeric
+  ) ON (amount."underlayId",amount."pricingRunId")=(m.billing_underlay_id,m.pricing_run_id)
+  CROSS JOIN LATERAL (SELECT p_reservation.basis->'members'->(m.ordinal-1) AS value) frozen
+  CROSS JOIN LATERAL (
+    SELECT jsonb_agg(
+      (line-'underlayId'-'pricingRunId'-'lineId'-'ordinal'-'vatRate')
+      ||jsonb_build_object('vatRate',line->>'vatRate')
+      ORDER BY (line->>'ordinal')::bigint
+    ) AS pricing
+    FROM jsonb_array_elements(document_lines) AS rows(line)
+    WHERE (line->>'underlayId',line->>'pricingRunId')=(m.billing_underlay_id::text,m.pricing_run_id::text)
+  ) lines
+  WHERE (m.company_id,m.reservation_id)=(p_reservation.company_id,p_reservation.id)
+    AND jsonb_array_length(lines.pricing)>0
+    AND btrim(site.facility_reference)<>'' AND u.price_area IN ('SE1','SE2','SE3','SE4');
+
+  IF jsonb_array_length(periods) IS DISTINCT FROM member_count THEN
+    RAISE EXCEPTION 'invoice_group_issue_document_source_missing' USING ERRCODE='23514';
+  END IF;
+  RETURN jsonb_build_object('projection',projection,'periods',periods);
+END;
+$$;
 
 --
 -- Name: protect_items_v1(); Type: FUNCTION; Schema: gridex_billing_source; Owner: -
@@ -8063,6 +8148,33 @@ CREATE FUNCTION gridex_billing_source.verified_price_series_issue_v1(p_company u
     RETURN issued;
   END
   $$;
+
+--
+-- Name: verify_price_series_money_v1(gridex_billing_source.price_series_reservations, jsonb); Type: FUNCTION; Schema: gridex_billing_source; Owner: -
+--
+
+CREATE FUNCTION gridex_billing_source.verify_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations, p_snapshot jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  refreshed jsonb;
+BEGIN
+  IF p_snapshot->>'schema'='gridex_same_meter_price_series_invoice_test_v1' AND NOT (p_snapshot ? 'money') THEN
+    RETURN NULL;
+  END IF;
+  IF p_snapshot->>'schema' IS DISTINCT FROM 'gridex_same_meter_price_series_invoice_test_v2' THEN
+    RAISE EXCEPTION 'invoice_price_series_money_basis_changed' USING ERRCODE='23514';
+  END IF;
+  refreshed:=gridex_billing_source.project_price_series_money_v1(p_reservation);
+  IF p_snapshot->'money' IS DISTINCT FROM refreshed
+    OR (p_snapshot->>'vatAmount')::numeric*100 IS DISTINCT FROM (refreshed#>>'{projection,vatMinor}')::numeric
+    OR (p_snapshot->>'amountIncVat')::numeric*100 IS DISTINCT FROM (refreshed#>>'{projection,grossMinor}')::numeric THEN
+    RAISE EXCEPTION 'invoice_price_series_money_basis_changed' USING ERRCODE='23514';
+  END IF;
+  RETURN refreshed->'periods';
+END;
+$$;
 
 --
 -- Name: bind_message_v1(); Type: FUNCTION; Schema: gridex_brp_changes; Owner: -
@@ -11855,6 +11967,47 @@ CREATE FUNCTION gridex_customer_masterdata.prelock_new_v1() RETURNS trigger
  IF p.cancellation_origin_id IS NOT NULL THEN PERFORM gridex_switch_cancellations.prelock_customer_source_v1(NEW.company_id,(SELECT o.switch_id FROM gridex_switch_cancellations.origins o WHERE o.company_id=NEW.company_id AND o.id=p.cancellation_origin_id));END IF; IF p.id IS NOT NULL THEN PERFORM m.id FROM public.ediel_messages m WHERE m.company_id=NEW.company_id AND m.id IN(SELECT value::uuid FROM jsonb_array_elements_text(p.basis#>'{sourceProof,sourceIds}')) ORDER BY m.id FOR UPDATE;END IF;END IF;RETURN NEW;END$$;
 
 --
+-- Name: reject_overlapping_declaration_v1(); Type: FUNCTION; Schema: gridex_customer_masterdata; Owner: -
+--
+
+CREATE FUNCTION gridex_customer_masterdata.reject_overlapping_declaration_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    'customer-masterdata:' || NEW.company_id::text || ':' || NEW.customer_id::text,
+    0
+  ));
+
+  -- A tuple write serializes snapshots that predate a competing declaration.
+  INSERT INTO gridex_customer_masterdata.declaration_write_scopes(company_id,customer_id,environment)
+    VALUES (NEW.company_id,NEW.customer_id,NEW.environment)
+  ON CONFLICT (company_id,customer_id,environment) DO UPDATE
+    SET environment = EXCLUDED.environment;
+
+  IF EXISTS (
+    SELECT 1
+    FROM gridex_customer_masterdata.signed_declarations existing
+    WHERE (existing.company_id, existing.customer_id, existing.environment) =
+      (NEW.company_id, NEW.customer_id, NEW.environment)
+      AND tstzrange(existing.valid_from, existing.valid_to, '[)') &&
+          tstzrange(NEW.valid_from, NEW.valid_to, '[)')
+      AND NOT EXISTS (
+        SELECT 1
+        FROM gridex_customer_masterdata.revocations revocation
+        WHERE revocation.declaration_id = existing.id
+      )
+  ) THEN
+    RAISE EXCEPTION 'customer_masterdata_declaration_validity_overlaps'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+--
 -- Name: preparations; Type: TABLE; Schema: gridex_customer_masterdata; Owner: -
 --
 
@@ -13427,6 +13580,99 @@ CREATE FUNCTION gridex_e66_intake.has_mixed_positive_create_context_v1(p_company
       =(pg_current_xact_id_if_assigned(),p_company,p_source,p_transaction,p_source_hash)
   )
 $$;
+
+--
+-- Name: jobs; Type: TABLE; Schema: gridex_e66_metering_stage; Owner: -
+--
+
+CREATE TABLE gridex_e66_metering_stage.jobs (
+    source_id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    environment text NOT NULL,
+    transaction_id text NOT NULL,
+    raw_hash text NOT NULL,
+    contract_hash text NOT NULL,
+    observation_count integer NOT NULL,
+    next_ordinal integer DEFAULT 0 NOT NULL,
+    ready_ordinal integer DEFAULT 0 NOT NULL,
+    CONSTRAINT jobs_check CHECK (((next_ordinal >= 0) AND (next_ordinal <= observation_count))),
+    CONSTRAINT jobs_check1 CHECK (((ready_ordinal >= 0) AND (ready_ordinal <= next_ordinal))),
+    CONSTRAINT jobs_observation_count_check CHECK ((observation_count > 0))
+);
+
+--
+-- Name: has_retained_e66_primary_v1(gridex_e66_metering_stage.jobs, integer, public.metering_values, public.normalized_metering_values); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.has_retained_e66_primary_v1(j gridex_e66_metering_stage.jobs, ordinal integer, m public.metering_values, n public.normalized_metering_values) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+ SELECT EXISTS (
+  SELECT FROM gridex_utilts_binding.contracts incoming
+  JOIN public.ediel_messages envelope
+    ON (envelope.company_id,envelope.environment,envelope.id)=(incoming.company_id,incoming.environment,incoming.source_message_id)
+  JOIN gridex_utilts_binding.metering_application_receipts applied
+    ON (applied.company_id,applied.environment,applied.source_message_id,applied.transaction_id,applied.observation_ordinal)
+      =(incoming.company_id,incoming.environment,incoming.source_message_id,incoming.transaction_id,ordinal)
+  JOIN public.metering_value_sources incoming_link ON incoming_link.id=applied.source_link_id
+  JOIN public.ediel_messages primary_source
+    ON (primary_source.company_id,primary_source.environment,primary_source.id)=(j.company_id,j.environment,m.source_ediel_message_id)
+  JOIN gridex_utilts_binding.receipts primary_receipt
+    ON (primary_receipt.company_id,primary_receipt.environment,primary_receipt.source_message_id)
+      =(primary_source.company_id,primary_source.environment,primary_source.id)
+  JOIN gridex_utilts_binding.contracts primary_contract
+    ON (primary_contract.company_id,primary_contract.environment,primary_contract.source_message_id,primary_contract.transaction_id)
+      =(primary_source.company_id,primary_source.environment,primary_source.id,m.source_transaction_reference)
+  JOIN gridex_utilts_binding.metering_application_receipts primary_application
+    ON (primary_application.company_id,primary_application.environment,primary_application.source_message_id,primary_application.transaction_id)
+      =(primary_contract.company_id,primary_contract.environment,primary_contract.source_message_id,primary_contract.transaction_id)
+   AND primary_application.observation_ordinal=CASE
+       WHEN n.billing_gate_snapshot#>>'{source_basis,observationOrdinal}' ~ '^[0-9]{1,9}$'
+       THEN (n.billing_gate_snapshot#>>'{source_basis,observationOrdinal}')::integer END
+  JOIN public.metering_value_sources primary_link ON primary_link.id=primary_application.source_link_id
+  WHERE (incoming.company_id,incoming.environment,incoming.source_message_id,incoming.transaction_id,incoming.contract_hash)
+      =(j.company_id,j.environment,j.source_id,j.transaction_id,j.contract_hash)
+   AND envelope.direction='inbound' AND envelope.message_family='UTILTS' AND envelope.message_code='E66'
+   AND envelope.grid_owner_data_request_id IS NULL
+   AND incoming.contract#>>'{metering,capability}'='write' AND incoming.contract#>>'{billing,capability}'='skip'
+   AND incoming.contract#>>'{metering,sourceRequestId}' IS NULL
+   AND (m.company_id,n.company_id,n.source_metering_value_id,n.source_message_id,n.source_transaction_reference)
+      =(j.company_id,j.company_id,m.id,m.source_ediel_message_id,m.source_transaction_reference)
+   AND m.source_ediel_message_id<>j.source_id AND m.source_request_id IS NULL
+   AND m.is_current AND m.revision_status='current' AND n.revision_status='current'
+   AND (applied.contract_hash,applied.value_id,applied.normalized_id)=(decode(j.contract_hash,'hex'),m.id,n.id)
+   AND (incoming_link.company_id,incoming_link.metering_value_id,incoming_link.normalized_metering_value_id,
+        incoming_link.source_ediel_message_id,incoming_link.source_transaction_reference)
+      =(j.company_id,m.id,n.id,j.source_id,j.transaction_id)
+   AND incoming_link.source_line_reference IS NOT DISTINCT FROM (incoming.contract->'observations'->ordinal->>'sourceLineReference')
+   AND primary_source.direction='inbound' AND primary_source.message_family='UTILTS' AND primary_source.message_code='E66'
+   AND primary_source.grid_owner_data_request_id IS NULL
+   AND primary_receipt.membership=jsonb_build_array(primary_contract.transaction_id)
+   AND (primary_application.contract_hash,primary_application.value_id,primary_application.normalized_id)
+      =(decode(primary_contract.contract_hash,'hex'),m.id,n.id)
+   AND (primary_link.company_id,primary_link.metering_value_id,primary_link.normalized_metering_value_id,
+        primary_link.source_ediel_message_id,primary_link.source_transaction_reference)
+      =(j.company_id,m.id,n.id,m.source_ediel_message_id,m.source_transaction_reference)
+   AND primary_link.source_line_reference IS NOT DISTINCT FROM
+       (primary_contract.contract->'observations'->primary_application.observation_ordinal->>'sourceLineReference')
+   AND (applied.value_hash,applied.normalized_hash)=(primary_application.value_hash,primary_application.normalized_hash)
+   AND (applied.value_hash,applied.normalized_hash)=(gridex_utilts_binding.application_value_hash_v1(m),
+       gridex_utilts_binding.application_normalized_hash_v1(n))
+   AND m.billing_status='billable' AND m.billing_gate_status='eligible'
+   AND n.billing_status='billable' AND n.billing_gate_status='eligible'
+   AND m.billing_gate_snapshot=n.billing_gate_snapshot AND n.supply_period_id IS NOT NULL
+   AND n.billing_gate_snapshot#>>'{supply_source_basis,qualified}'='true'
+   AND n.billing_gate_snapshot#>>'{supply_source_basis,periodId}'=n.supply_period_id::text
+   AND n.billing_gate_snapshot#>>'{source_basis,qualified}'='true'
+   AND n.billing_gate_snapshot#>>'{source_basis,qualityEstablished}'='true'
+   AND n.billing_gate_snapshot#>'{source_basis,quality}'='null'::jsonb
+   AND n.billing_gate_snapshot#>>'{source_basis,sourceMessageId}'=m.source_ediel_message_id::text
+   AND n.billing_gate_snapshot#>>'{source_basis,normalizedValueId}'=n.id::text
+   AND n.billing_gate_snapshot#>>'{source_basis,contractHash}'=primary_contract.contract_hash
+   AND n.billing_gate_snapshot#>>'{source_basis,sourcePayloadHash}'=primary_receipt.raw_hash
+ );
+$_$;
 
 --
 -- Name: hold_compatible_sg11_format_v1(public.ediel_messages, uuid); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
@@ -29872,6 +30118,58 @@ END
 $$;
 
 --
+-- Name: deny_full_credit_decision_mutation_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.deny_full_credit_decision_mutation_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'invoice_group_full_credit_finance_decision_immutable' USING ERRCODE='55000';
+END;
+$$;
+
+--
+-- Name: deny_full_credit_intent_mutation_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.deny_full_credit_intent_mutation_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'invoice_group_full_credit_intent_immutable' USING ERRCODE='55000';
+END
+$$;
+
+--
+-- Name: deny_full_credit_test_issue_mutation_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'invoice_group_full_credit_test_issue_immutable' USING ERRCODE='55000';
+END;
+$$;
+
+--
+-- Name: deny_test_replacement_issue_mutation_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.deny_test_replacement_issue_mutation_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'replacement_group_test_issue_immutable' USING ERRCODE='55000';
+END;
+$$;
+
+--
 -- Name: fence_number(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -29888,7 +30186,11 @@ BEGIN
     RAISE EXCEPTION 'invoice_group_number_busy' USING ERRCODE='55P03';
   END IF;
   IF EXISTS(SELECT FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id=NEW.company_id
-      AND o.number=NEW.invoice_number AND o.invoice_id<>NEW.id) THEN
+      AND o.number=NEW.invoice_number AND o.invoice_id<>NEW.id)
+    OR EXISTS(SELECT FROM gridex_invoice_groups.full_credit_test_issues c
+      WHERE (c.company_id,c.credit_number)=(NEW.company_id,NEW.invoice_number))
+    OR EXISTS(SELECT FROM gridex_invoice_groups.test_replacement_issues r
+      WHERE (r.company_id,r.replacement_number)=(NEW.company_id,NEW.invoice_number)) THEN
     RAISE EXCEPTION 'invoice_group_number_collision' USING ERRCODE='23505';
   END IF;
   RETURN NEW;
@@ -29975,6 +30277,26 @@ END
 $$;
 
 --
+-- Name: fence_test_credit_replacement_number_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.fence_test_credit_replacement_number_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF NOT pg_try_advisory_xact_lock(hashtextextended(NEW.company_id::text||':issued-invoice-number:'||NEW.credit_number,0)) THEN
+    RAISE EXCEPTION 'invoice_group_number_busy' USING ERRCODE='55P03';
+  END IF;
+  IF EXISTS(SELECT FROM gridex_invoice_groups.test_replacement_issues r
+    WHERE (r.company_id,r.replacement_number)=(NEW.company_id,NEW.credit_number)) THEN
+    RAISE EXCEPTION 'invoice_group_number_collision' USING ERRCODE='23505';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+--
 -- Name: freeze_customer_document(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -29988,6 +30310,10 @@ DECLARE
   facility text;
   calculation jsonb;
   price_lines jsonb;
+  site_money jsonb;
+  site_net text;
+  site_vat text;
+  site_gross text;
   sites jsonb := '[]';
   frozen bytea;
   projected integer;
@@ -29996,6 +30322,14 @@ BEGIN
  SELECT * INTO scoped_issue FROM gridex_invoice_groups.issue_outcomes o
  WHERE o.company_id=NEW.company_id AND o.invoice_id=NEW.id AND o.outcome='issued' AND o.number=NEW.invoice_number;
  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_issue_document_receipt_missing' USING ERRCODE='23514'; END IF;
+
+ IF NEW.calculation_snapshot ? 'groupMoney' AND (
+     (NEW.calculation_snapshot#>>'{groupMoney,netMinor}')::numeric * 0.01 IS DISTINCT FROM NEW.amount_ex_vat OR
+     (NEW.calculation_snapshot#>>'{groupMoney,vatMinor}')::numeric * 0.01 IS DISTINCT FROM NEW.vat_amount OR
+     (NEW.calculation_snapshot#>>'{groupMoney,grossMinor}')::numeric * 0.01 IS DISTINCT FROM NEW.amount_inc_vat
+ ) THEN
+   RAISE EXCEPTION 'invoice_group_calculation_changed' USING ERRCODE='23514';
+ END IF;
 
  FOR source_row IN SELECT * FROM gridex_invoice_groups.sources s
    WHERE s.company_id=NEW.company_id AND s.invoice_id=NEW.id ORDER BY s.billing_underlay_id LOOP
@@ -30007,23 +30341,47 @@ BEGIN
      jsonb_array_length(calculation->'pricing_lines')=0 THEN
      RAISE EXCEPTION 'invoice_group_issue_document_source_missing' USING ERRCODE='23514';
    END IF;
-   SELECT jsonb_agg(jsonb_build_object(
-       'description',line.value->>'componentLabel','quantity',line.value->>'quantity',
-       'unit',line.value->>'calculationUnit','unitPriceExVat',line.value->>'valueAmount',
-       'exVat',line.value->>'amountSekExVat','vat',line.value->>'vatAmount','total',line.value->>'amountIncVat')
-       ORDER BY line.ordinality)
-   INTO price_lines FROM jsonb_array_elements(calculation->'pricing_lines') WITH ORDINALITY line(value,ordinality)
-   WHERE nullif(line.value->>'componentLabel','') IS NOT NULL AND jsonb_typeof(line.value->'amountIncVat')='number'
-     AND jsonb_typeof(line.value->'vatAmount')='number' AND jsonb_typeof(line.value->'amountSekExVat')='number';
-   IF price_lines IS NULL OR jsonb_array_length(price_lines)<>jsonb_array_length(calculation->'pricing_lines') THEN
-     RAISE EXCEPTION 'invoice_group_issue_document_price_invalid' USING ERRCODE='23514';
+   IF NEW.calculation_snapshot ? 'groupMoney' THEN
+     SELECT m INTO STRICT site_money
+     FROM jsonb_array_elements(NEW.calculation_snapshot#>'{groupMoney,sources}') AS money(m)
+     WHERE (m->>'underlayId')::uuid=source_row.billing_underlay_id
+       AND m->>'pricingRunId'=source_row.snapshot->>'pricingRunId';
+     SELECT jsonb_agg(
+       (line - ARRAY['lineId','ordinal','underlayId','pricingRunId'])
+         || jsonb_build_object('vatRate',line->>'vatRate')
+       ORDER BY (line->>'ordinal')::numeric
+     ) INTO price_lines
+     FROM jsonb_array_elements(NEW.calculation_snapshot->'groupDocumentLines') AS lines(line)
+     WHERE (line->>'underlayId')::uuid=source_row.billing_underlay_id
+       AND line->>'pricingRunId'=source_row.snapshot->>'pricingRunId';
+     IF price_lines IS NULL THEN
+       RAISE EXCEPTION 'invoice_group_issue_document_price_invalid' USING ERRCODE='23514';
+     END IF;
+     site_net := ((site_money->>'netMinor')::numeric * 0.01)::text;
+     site_vat := ((site_money->>'vatMinor')::numeric * 0.01)::text;
+     site_gross := ((site_money->>'grossMinor')::numeric * 0.01)::text;
+   ELSE
+     SELECT jsonb_agg(jsonb_build_object(
+         'description',line.value->>'componentLabel','quantity',line.value->>'quantity',
+         'unit',line.value->>'calculationUnit','unitPriceExVat',line.value->>'valueAmount',
+         'exVat',line.value->>'amountSekExVat','vat',line.value->>'vatAmount','total',line.value->>'amountIncVat')
+         ORDER BY line.ordinality)
+     INTO price_lines FROM jsonb_array_elements(calculation->'pricing_lines') WITH ORDINALITY line(value,ordinality)
+     WHERE nullif(line.value->>'componentLabel','') IS NOT NULL AND jsonb_typeof(line.value->'amountIncVat')='number'
+       AND jsonb_typeof(line.value->'vatAmount')='number' AND jsonb_typeof(line.value->'amountSekExVat')='number';
+     IF price_lines IS NULL OR jsonb_array_length(price_lines)<>jsonb_array_length(calculation->'pricing_lines') THEN
+       RAISE EXCEPTION 'invoice_group_issue_document_price_invalid' USING ERRCODE='23514';
+     END IF;
+     site_net := calculation->>'subtotal_sek_ex_vat';
+     site_vat := calculation->>'vat_sek';
+     site_gross := calculation->>'total_sek_inc_vat';
    END IF;
    sites := sites || jsonb_build_array(jsonb_build_object(
       'facilityReference',facility,'sourceReference',gridex_invoice_groups.public_source_reference(NEW.company_id,source_row.billing_underlay_id),
       'periodStart',source_row.snapshot->>'periodStart','periodEnd',source_row.snapshot->>'periodEnd',
       'priceArea',calculation->>'price_area','quantityKwh',calculation->>'total_kwh',
-      'amountExVat',calculation->>'subtotal_sek_ex_vat','vatAmount',calculation->>'vat_sek',
-      'amountIncVat',calculation->>'total_sek_inc_vat','pricing',price_lines));
+      'amountExVat',site_net,'vatAmount',site_vat,
+      'amountIncVat',site_gross,'pricing',price_lines));
  END LOOP;
  IF jsonb_array_length(sites)<2 THEN RAISE EXCEPTION 'invoice_group_issue_document_source_missing' USING ERRCODE='23514'; END IF;
  frozen := convert_to(jsonb_build_object(
@@ -30046,6 +30404,206 @@ BEGIN
 
  RETURN NEW;
 END
+$$;
+
+--
+-- Name: full_credit_finance_actor_v1(uuid, uuid); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.full_credit_finance_actor_v1(p_company uuid, p_actor uuid) RETURNS boolean
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT EXISTS (
+    SELECT FROM public.user_permissions assignment
+    JOIN public.permissions scope ON scope.id=assignment.permission_id
+    JOIN auth.users login ON login.id=assignment.user_id
+    JOIN public.user_profiles profile ON profile.id=login.id
+    JOIN public.company_memberships member ON (member.user_id,member.company_id)=(login.id,assignment.company_id)
+    WHERE (assignment.company_id,assignment.user_id)=(p_company,p_actor)
+      AND assignment.is_active AND assignment.status='active' AND assignment.effect='allow'
+      AND scope.key='billing_adjustment.full_credit_decide' AND scope.is_active
+      AND member.is_active AND member.status='active'
+      AND login.deleted_at IS NULL AND login.email_confirmed_at IS NOT NULL
+      AND (login.banned_until IS NULL OR login.banned_until<=clock_timestamp())
+      AND profile.user_status='active'
+  ) AND public.gridex_actor_has_company_permission(p_actor,p_company,'billing_adjustment.full_credit_decide') IS TRUE
+$$;
+
+--
+-- Name: full_credit_review_intents; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TABLE gridex_invoice_groups.full_credit_review_intents (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    original_invoice_id uuid NOT NULL,
+    original_review_hash text NOT NULL,
+    original_document_sha256 text NOT NULL,
+    original_calculation_sha256 text NOT NULL,
+    environment text NOT NULL,
+    reason text NOT NULL,
+    requested_by uuid NOT NULL,
+    requested_at timestamp with time zone DEFAULT transaction_timestamp() NOT NULL,
+    CONSTRAINT full_credit_review_intents_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT full_credit_review_intents_original_calculation_sha256_check CHECK ((original_calculation_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_review_intents_original_document_sha256_check CHECK ((original_document_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_review_intents_original_review_hash_check CHECK ((original_review_hash ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_review_intents_reason_check CHECK (((reason = btrim(reason)) AND ((char_length(reason) >= 1) AND (char_length(reason) <= 1000))))
+);
+
+--
+-- Name: full_credit_intent_sha256_v1(gridex_invoice_groups.full_credit_review_intents); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.full_credit_intent_sha256_v1(p_intent gridex_invoice_groups.full_credit_review_intents) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+  SELECT encode(sha256(convert_to(jsonb_build_array(
+    'gridex_group_full_credit_intent_v1',p_intent.id,p_intent.company_id,p_intent.original_invoice_id,
+    p_intent.original_review_hash,p_intent.original_document_sha256,p_intent.original_calculation_sha256,
+    p_intent.environment,p_intent.reason,p_intent.requested_by,p_intent.requested_at
+  )::text,'UTF8')),'hex')
+$$;
+
+--
+-- Name: issue_test_replacement_group_v1(uuid, uuid, uuid, uuid, text, text); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.issue_test_replacement_group_v1(p_company uuid, p_actor uuid, p_credit uuid, p_finance_decision uuid, p_basis_sha256 text, p_calculation_sha256 text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    SET lock_timeout TO '750ms'
+    AS $_$
+DECLARE
+  credit gridex_invoice_groups.full_credit_test_issues%ROWTYPE;
+  intent gridex_invoice_groups.full_credit_review_intents%ROWTYPE;
+  finance gridex_invoice_groups.full_credit_finance_decisions%ROWTYPE;
+  document gridex_invoice_groups.customer_documents%ROWTYPE;
+  receipt gridex_invoice_groups.test_replacement_issues%ROWTYPE;
+  preview jsonb;
+  calculation jsonb;
+  series text;
+  allocated_number text;
+  issued_time timestamptz:=transaction_timestamp();
+  replacement_id uuid:=gen_random_uuid();
+  frozen bytea;
+  existing boolean;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' OR
+    public.gridex_actor_has_company_permission(p_actor,p_company,'billing_underlay.export') IS NOT TRUE THEN
+    RAISE EXCEPTION 'replacement_group_test_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF p_credit IS NULL OR p_finance_decision IS NULL OR coalesce(p_basis_sha256,'') !~ '^[0-9a-f]{64}$'
+    OR coalesce(p_calculation_sha256,'') !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'replacement_group_test_input_invalid' USING ERRCODE='22023';
+  END IF;
+  SELECT * INTO credit FROM gridex_invoice_groups.full_credit_test_issues c
+    WHERE (c.company_id,c.id,c.environment,c.finance_decision_id)=(p_company,p_credit,'test',p_finance_decision);
+  IF NOT FOUND OR credit.body_sha256 IS DISTINCT FROM encode(sha256(credit.body),'hex') THEN
+    RAISE EXCEPTION 'replacement_group_test_credit_unavailable' USING ERRCODE='23514';
+  END IF;
+
+  -- Match the private corrected-source owner and group preview lock order.
+  PERFORM gridex_bilateral_prodat.lock_supply_v1();
+  PERFORM gridex_regulated_supply.lock_graph_v1();
+  PERFORM FROM gridex_invoice_groups.drafts g
+    WHERE (g.company_id,g.invoice_id,g.environment,g.provider)=(p_company,credit.original_invoice_id,'test','file_export') FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'replacement_group_test_credit_unavailable' USING ERRCODE='23514'; END IF;
+  PERFORM FROM public.companies c WHERE (c.id,c.billing_provider_environment,c.invoice_export_target_system)=
+    (p_company,'test','file_export') AND c.is_active AND NOT c.is_paused AND c.status IN ('active','onboarding') FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'replacement_group_test_forbidden' USING ERRCODE='42501'; END IF;
+  SELECT * INTO intent FROM gridex_invoice_groups.full_credit_review_intents r
+    WHERE (r.company_id,r.id,r.original_invoice_id,r.environment)=(p_company,credit.intent_id,credit.original_invoice_id,'test');
+  IF NOT FOUND THEN RAISE EXCEPTION 'replacement_group_test_credit_unavailable' USING ERRCODE='23514'; END IF;
+  SELECT * INTO finance FROM gridex_invoice_groups.full_credit_finance_decisions f
+    WHERE (f.company_id,f.id,f.intent_id,f.original_invoice_id,f.environment,f.outcome)=
+      (p_company,p_finance_decision,intent.id,credit.original_invoice_id,'test','approved');
+  IF NOT FOUND OR (finance.intent_sha256,finance.original_review_hash,finance.original_document_sha256,finance.original_calculation_sha256)
+    IS DISTINCT FROM (credit.intent_sha256,intent.original_review_hash,intent.original_document_sha256,intent.original_calculation_sha256)
+    OR finance.intent_sha256 IS DISTINCT FROM gridex_invoice_groups.full_credit_intent_sha256_v1(intent) THEN
+    RAISE EXCEPTION 'replacement_group_test_finance_decision_unavailable' USING ERRCODE='23514';
+  END IF;
+  document:=gridex_invoice_groups.verified_neutral_file_source(p_company,credit.original_invoice_id,intent.original_review_hash);
+  IF document.body_sha256 IS DISTINCT FROM intent.original_document_sha256 THEN
+    RAISE EXCEPTION 'replacement_group_test_original_unavailable' USING ERRCODE='23514';
+  END IF;
+  SELECT * INTO receipt FROM gridex_invoice_groups.test_replacement_issues r
+    WHERE (r.company_id,r.original_invoice_id)=(p_company,credit.original_invoice_id);
+  existing:=FOUND;
+  IF existing THEN
+    IF (receipt.credit_id,receipt.finance_decision_id,receipt.issued_by,receipt.basis_sha256,receipt.calculation_sha256)
+      IS DISTINCT FROM (p_credit,p_finance_decision,p_actor,p_basis_sha256,p_calculation_sha256)
+      OR receipt.body_sha256 IS DISTINCT FROM encode(sha256(receipt.body),'hex') THEN
+      RAISE EXCEPTION 'replacement_group_test_issue_conflict' USING ERRCODE='23505';
+    END IF;
+  ELSE
+    -- Recompute before any reservation. No supplied money or arbitrary digest is trusted.
+    preview:=gridex_invoice_groups.preview_test_replacement_calculation_v1(p_company,p_actor,p_credit);
+    calculation:=preview->'calculation';
+    IF (calculation->>'basisSha256',preview->>'calculationSha256') IS DISTINCT FROM (p_basis_sha256,p_calculation_sha256) THEN
+      RAISE EXCEPTION 'replacement_group_test_calculation_changed' USING ERRCODE='40001';
+    END IF;
+    series:=gridex_invoice_groups.qualified_internal_series(p_company,'test');
+    PERFORM FROM public.company_number_sequences n WHERE (n.company_id,n.sequence_key)=(p_company,series)
+      AND n.metadata#>>'{invoice_issuer,company_id}'=p_company::text
+      AND n.metadata#>>'{invoice_issuer,environment}'='test' FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_issue_issuer_required' USING ERRCODE='23514'; END IF;
+    allocated_number:=public.gridex_next_document_number(p_company,series,NULL);
+    IF NOT pg_try_advisory_xact_lock(hashtextextended(p_company::text||':issued-invoice-number:'||allocated_number,0)) THEN
+      RAISE EXCEPTION 'invoice_group_number_busy' USING ERRCODE='55P03';
+    END IF;
+    IF EXISTS(SELECT FROM public.customer_invoices i WHERE (i.company_id,i.invoice_number)=(p_company,allocated_number))
+      OR EXISTS(SELECT FROM gridex_invoice_groups.issue_outcomes o WHERE (o.company_id,o.number)=(p_company,allocated_number))
+      OR EXISTS(SELECT FROM gridex_invoice_groups.full_credit_test_issues c WHERE (c.company_id,c.credit_number)=(p_company,allocated_number))
+      OR EXISTS(SELECT FROM gridex_invoice_groups.test_replacement_issues r WHERE (r.company_id,r.replacement_number)=(p_company,allocated_number)) THEN
+      RAISE EXCEPTION 'invoice_group_number_collision' USING ERRCODE='23505';
+    END IF;
+    frozen:=convert_to(jsonb_build_object('format','gridex_internal_test_replacement_invoice_v1','environment','test',
+      'replacementId',replacement_id,'replacementNumber',allocated_number,'issuedDate',(issued_time AT TIME ZONE 'Europe/Stockholm')::date,
+      'creditId',p_credit,'creditNumber',credit.credit_number,'creditSha256',credit.body_sha256,
+      'originalInvoiceId',credit.original_invoice_id,'originalInvoiceNumber',convert_from(document.body,'UTF8')::jsonb->'invoiceNumber',
+      'originalDocumentSha256',document.body_sha256,'financeDecisionId',finance.id,
+      'basisSha256',p_basis_sha256,'calculationSha256',p_calculation_sha256,'amounts',calculation->'amounts')::text,'UTF8');
+    INSERT INTO gridex_invoice_groups.test_replacement_issues(
+       id,company_id,original_invoice_id,credit_id,finance_decision_id,environment,replacement_number,series_key,
+       issued_by,issued_at,basis_sha256,calculation,calculation_sha256,body,body_sha256
+    ) VALUES(replacement_id,p_company,credit.original_invoice_id,p_credit,finance.id,'test',allocated_number,series,p_actor,
+       issued_time,p_basis_sha256,calculation,p_calculation_sha256,frozen,encode(sha256(frozen),'hex'))
+    RETURNING * INTO receipt;
+    INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
+    VALUES(p_company,p_actor,'invoice_group_test_replacement',receipt.id::text,'invoice_group_test_replacement_issued',
+      jsonb_build_object('creditId',p_credit,'originalInvoiceId',credit.original_invoice_id,'financeDecisionId',finance.id,
+        'basisSha256',p_basis_sha256,'calculationSha256',p_calculation_sha256,'bodySha256',receipt.body_sha256,'environment','test'));
+  END IF;
+  RETURN jsonb_build_object('status','internal_test_replacement_issued','environment','test','replacementId',receipt.id,
+    'replacementNumber',receipt.replacement_number,'bodySha256',receipt.body_sha256,
+    'calculationSha256',receipt.calculation_sha256,'existing',existing);
+EXCEPTION WHEN lock_not_available THEN
+  IF SQLERRM='invoice_group_number_busy' THEN RAISE; END IF;
+  RAISE EXCEPTION 'replacement_group_test_busy' USING ERRCODE='55P03';
+END;
+$_$;
+
+--
+-- Name: list_test_corrected_locators_v1(uuid, uuid, uuid, uuid, timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.list_test_corrected_locators_v1(p_company uuid, p_customer uuid, p_point uuid, p_supply uuid, p_from timestamp with time zone, p_to timestamp with time zone) RETURNS uuid[]
+    LANGUAGE sql
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT array_agg(candidate.id ORDER BY candidate.id) FROM (
+    SELECT n.id FROM public.normalized_metering_values n
+    WHERE (n.company_id,n.customer_id,n.metering_point_id,n.supply_period_id)=(p_company,p_customer,p_point,p_supply)
+      AND n.revision_status='current' AND n.billing_gate_status='eligible' AND n.billing_status='billable'
+      AND n.direction IN ('consumption','net_consumption')
+      AND n.period_start<p_to AND n.period_end>p_from
+    ORDER BY n.id LIMIT 5001
+  ) candidate
 $$;
 
 --
@@ -30077,6 +30635,562 @@ BEGIN
   END IF;
 END
 $$;
+
+--
+-- Name: mirror_frozen_credit_amounts_v1(text, text, text); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.mirror_frozen_credit_amounts_v1(p_net text, p_tax text, p_gross text) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  decimal_pattern constant text:='^-?[0-9]+(\.[0-9]+)?$';
+BEGIN
+  IF coalesce(p_net,'') !~ decimal_pattern OR coalesce(p_tax,'') !~ decimal_pattern OR coalesce(p_gross,'') !~ decimal_pattern THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_amounts_invalid' USING ERRCODE='23514';
+  END IF;
+  IF p_net::numeric+p_tax::numeric IS DISTINCT FROM p_gross::numeric THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_amounts_invalid' USING ERRCODE='23514';
+  END IF;
+  RETURN jsonb_build_object(
+    'amountExVat',CASE WHEN left(p_net,1)='-' THEN substr(p_net,2) WHEN p_net::numeric=0 THEN p_net ELSE '-'||p_net END,
+    'vatAmount',CASE WHEN left(p_tax,1)='-' THEN substr(p_tax,2) WHEN p_tax::numeric=0 THEN p_tax ELSE '-'||p_tax END,
+    'amountIncVat',CASE WHEN left(p_gross,1)='-' THEN substr(p_gross,2) WHEN p_gross::numeric=0 THEN p_gross ELSE '-'||p_gross END);
+END;
+$_$;
+
+--
+-- Name: prepare_test_corrected_basis_v1(uuid, uuid, uuid, uuid, text); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.prepare_test_corrected_basis_v1(p_company uuid, p_actor uuid, p_credit uuid, p_original_underlay uuid, p_expected_sha256 text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    SET lock_timeout TO '750ms'
+    AS $_$
+DECLARE
+  credit gridex_invoice_groups.full_credit_test_issues%ROWTYPE;
+  prior gridex_invoice_groups.corrected_basis_test_receipts%ROWTYPE;
+  original jsonb;
+  previous_binding text;
+  p_customer uuid;
+  p_point uuid;
+  p_site uuid;
+  p_supply uuid;
+  p_from timestamptz;
+  p_to timestamptz;
+  candidates uuid[];
+  packed_bases jsonb;
+  facts jsonb;
+  source_neighbors jsonb;
+  legal_basis jsonb;
+  exact_basis jsonb;
+  digest text;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR public.gridex_actor_has_company_permission(p_actor,p_company,'billing_underlay.export') IS NOT TRUE
+  THEN RAISE EXCEPTION 'corrected_basis_test_forbidden' USING ERRCODE='42501'; END IF;
+  IF p_expected_sha256 IS NOT NULL AND p_expected_sha256 !~ '^[a-f0-9]{64}$'
+  THEN RAISE EXCEPTION 'corrected_basis_test_digest_invalid' USING ERRCODE='22023'; END IF;
+  SELECT * INTO credit FROM gridex_invoice_groups.full_credit_test_issues c
+    WHERE (c.company_id,c.id,c.environment)=(p_company,p_credit,'test');
+  IF NOT FOUND THEN RAISE EXCEPTION 'corrected_basis_test_credit_unavailable' USING ERRCODE='P0002'; END IF;
+
+  PERFORM FROM public.companies c WHERE (c.id,c.billing_provider_environment,c.invoice_export_target_system)=
+    (p_company,'test','file_export') AND c.is_active AND NOT c.is_paused AND c.status IN ('active','onboarding');
+  IF NOT FOUND THEN RAISE EXCEPTION 'corrected_basis_test_forbidden' USING ERRCODE='42501'; END IF;
+  -- Existing legal graph order precedes origin reads that share-lock supply.
+  PERFORM gridex_bilateral_prodat.lock_supply_v1();
+  PERFORM gridex_regulated_supply.lock_graph_v1();
+
+  -- The credit observer and archive retain their own locks. Establish the
+  -- existing grouped owner first and keep any lock wait bounded.
+  PERFORM FROM gridex_invoice_groups.drafts g
+    WHERE (g.company_id,g.invoice_id,g.environment,g.provider)=(p_company,credit.original_invoice_id,'test','file_export')
+    FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'corrected_basis_test_forbidden' USING ERRCODE='42501'; END IF;
+  original:=public.gridex_read_invoice_correction_origin_v1(p_company,credit.original_invoice_id,p_actor,p_original_underlay);
+  IF (original->>'kind',original->>'environment',original->>'underlayId') IS DISTINCT FROM
+      ('grouped_member','test',p_original_underlay::text)
+    OR NOT EXISTS(SELECT FROM public.companies c WHERE (c.id,c.billing_provider_environment,c.invoice_export_target_system)=
+      (p_company,'test','file_export') AND c.is_active AND NOT c.is_paused AND c.status IN ('active','onboarding'))
+    OR credit.body_sha256 IS DISTINCT FROM encode(sha256(credit.body),'hex')
+    OR (convert_from(credit.body,'UTF8')::jsonb#>>'{original,documentSha256}',
+        convert_from(credit.body,'UTF8')::jsonb#>>'{original,calculationSha256}',
+        convert_from(credit.body,'UTF8')::jsonb#>>'{original,reviewHash}')
+      IS DISTINCT FROM (original->>'documentSha256',original->>'calculationSha256',original->>'reviewHash')
+  THEN RAISE EXCEPTION 'corrected_basis_test_original_unavailable' USING ERRCODE='23514'; END IF;
+  -- Do not permit a TEST preview to survive company reconfiguration during the call.
+  PERFORM FROM public.companies c WHERE (c.id,c.billing_provider_environment,c.invoice_export_target_system)=
+    (p_company,'test','file_export') AND c.is_active AND NOT c.is_paused AND c.status IN ('active','onboarding') FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'corrected_basis_test_forbidden' USING ERRCODE='42501'; END IF;
+
+  previous_binding:=original->>'sourceBasisSha256';
+  p_customer:=(original->>'customerId')::uuid;p_site:=(original->>'siteId')::uuid;
+  p_point:=(original->>'meteringPointId')::uuid;p_supply:=(original->>'supplyPeriodId')::uuid;
+  p_from:=(original->>'periodStart')::timestamptz;p_to:=(original->>'periodEnd')::timestamptz;
+  IF NOT coalesce(previous_binding ~ '^[a-f0-9]{64}$',false)
+  THEN RAISE EXCEPTION 'corrected_basis_test_original_unavailable' USING ERRCODE='23514'; END IF;
+
+  candidates:=gridex_invoice_groups.list_test_corrected_locators_v1(p_company,p_customer,p_point,p_supply,p_from,p_to);
+  IF coalesce(cardinality(candidates),0) NOT BETWEEN 1 AND 5000
+  THEN RAISE EXCEPTION 'corrected_basis_test_coverage_unavailable' USING ERRCODE='23514'; END IF;
+  PERFORM gridex_billing_source.lock_values_v1(p_company,candidates,p_supply);
+  IF candidates IS DISTINCT FROM
+    gridex_invoice_groups.list_test_corrected_locators_v1(p_company,p_customer,p_point,p_supply,p_from,p_to)
+  THEN RAISE EXCEPTION 'corrected_basis_test_sources_changed' USING ERRCODE='40001'; END IF;
+  legal_basis:=gridex_received_sources.billing_supply_basis_v1(p_company,p_supply,p_from,p_to);
+  IF (legal_basis->>'qualified',legal_basis->>'periodId',legal_basis->>'customerId',legal_basis->>'meteringPointId')
+    IS DISTINCT FROM ('true',p_supply::text,p_customer::text,p_point::text)
+  THEN RAISE EXCEPTION 'corrected_basis_test_legal_source_unavailable' USING ERRCODE='23514'; END IF;
+  packed_bases:=gridex_billing_source.bases_v1(p_company,candidates,true,false);
+
+  SELECT jsonb_agg(jsonb_build_object('id',n.id,'sourceMessageId',n.source_message_id,
+    'sourcePayloadSha256',b.value->'sourcePayloadHash','contractSha256',b.value->'contractHash',
+    'ordinal',b.value->'observationOrdinal','revisionNumber',n.revision_number,'start',n.period_start,'end',n.period_end,
+    'quantityKwh',b.value->'quantityKwh','productCode',b.value->'productCode','registerCode',b.value->'registerCode')
+    ORDER BY n.period_start,n.period_end,n.id)
+  INTO facts
+  FROM unnest(candidates) WITH ORDINALITY requested(id,pos)
+  JOIN public.normalized_metering_values n ON (n.company_id,n.id)=(p_company,requested.id)
+  JOIN public.ediel_messages s ON (s.company_id,s.id,s.environment,s.direction)=(p_company,n.source_message_id,'test','inbound')
+  CROSS JOIN LATERAL (SELECT gridex_billing_source.basis_entry_v1(packed_bases->(requested.pos::int-1)) value) b
+  WHERE (n.customer_id,n.metering_point_id,n.supply_period_id,coalesce(n.customer_site_id,n.site_id))=(p_customer,p_point,p_supply,p_site)
+    AND (n.site_id IS NULL OR n.site_id=p_site)
+    AND n.unit='kWh' AND n.revision_status='current' AND n.billing_gate_status='eligible' AND n.billing_status='billable'
+    AND n.direction IN ('consumption','net_consumption')
+    AND b.value->>'qualified'='true' AND b.value->>'qualityEstablished'='true'
+    AND b.value->'quality'='null'::jsonb AND b.value->>'quantityType'='136'
+    AND b.value->>'sourceMessageId'=n.source_message_id::text AND b.value->>'normalizedValueId'=n.id::text
+    AND b.value->>'sourcePayloadHash' ~ '^[a-f0-9]{64}$' AND b.value->>'contractHash' ~ '^[a-f0-9]{64}$'
+    AND b.value->>'observationOrdinal' ~ '^[0-9]+$';
+  IF jsonb_array_length(coalesce(facts,'[]'))<>cardinality(candidates)
+  THEN RAISE EXCEPTION 'corrected_basis_test_source_unqualified' USING ERRCODE='23514'; END IF;
+
+  -- Positive lineage is required here. An original estimate that never had
+  -- a normalized predecessor needs an explicit separately qualified owner.
+  SELECT jsonb_agg(jsonb_build_object('oldValueId',j.previous_normalized_value_id,'newValueId',j.new_normalized_value_id,
+    'sourceMessageId',j.new_source_message_id) ORDER BY j.new_normalized_value_id,j.previous_normalized_value_id)
+  INTO source_neighbors FROM gridex_billing_source.correction_journal j
+  WHERE (j.company_id,j.underlay_id,j.old_source_basis_hash)=(p_company,p_original_underlay,previous_binding)
+    AND j.new_normalized_value_id=ANY(candidates)
+    AND EXISTS (SELECT FROM jsonb_array_elements(facts) f
+      WHERE f->>'id'=j.new_normalized_value_id::text AND f->>'sourceMessageId'=j.new_source_message_id::text);
+  IF source_neighbors IS NULL
+  THEN RAISE EXCEPTION 'corrected_basis_test_predecessor_required' USING ERRCODE='23514'; END IF;
+
+  exact_basis:=jsonb_build_object('version',1,'environment','test','reconciliationRole','charge_final',
+    'companyId',p_company,'original',original,'internalTestCreditId',credit.id,
+    'internalTestCreditSha256',credit.body_sha256,'lineage',source_neighbors,'legalSupplyBasis',legal_basis,
+    'metering',gridex_invoice_groups.project_test_corrected_segments_v1(p_from,p_to,facts));
+  digest:=encode(sha256(convert_to(exact_basis::text,'UTF8')),'hex');
+  IF p_expected_sha256 IS NULL THEN
+    RETURN jsonb_build_object('status','test_basis_preview','basisSha256',digest,'basis',exact_basis);
+  END IF;
+  IF p_expected_sha256 IS DISTINCT FROM digest
+  THEN RAISE EXCEPTION 'corrected_basis_test_sources_changed' USING ERRCODE='40001'; END IF;
+  SELECT * INTO prior FROM gridex_invoice_groups.corrected_basis_test_receipts r
+    WHERE (r.company_id,r.credit_id,r.original_underlay_id)=(p_company,p_credit,p_original_underlay);
+  IF FOUND THEN
+    IF (prior.actor_user_id,prior.basis_sha256,prior.basis) IS DISTINCT FROM (p_actor,digest,exact_basis)
+    THEN RAISE EXCEPTION 'corrected_basis_test_requires_review' USING ERRCODE='23505'; END IF;
+    RETURN jsonb_build_object('status','test_basis_prepared','basisSha256',digest,'replayed',true);
+  END IF;
+  INSERT INTO gridex_invoice_groups.corrected_basis_test_receipts(company_id,credit_id,original_underlay_id,actor_user_id,basis,basis_sha256)
+    VALUES(p_company,p_credit,p_original_underlay,p_actor,exact_basis,digest);
+  RETURN jsonb_build_object('status','test_basis_prepared','basisSha256',digest,'replayed',false);
+EXCEPTION WHEN lock_not_available THEN
+  RAISE EXCEPTION 'corrected_basis_test_busy' USING ERRCODE='55P03';
+END
+$_$;
+
+--
+-- Name: preview_test_replacement_calculation_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.preview_test_replacement_calculation_v1(p_company uuid, p_actor uuid, p_credit uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE
+  envelope jsonb;
+  calculation jsonb;
+BEGIN
+  envelope:=gridex_invoice_groups.read_test_replacement_group_v1(p_company,p_actor,p_credit);
+  calculation:=jsonb_build_object('schema','gridex_test_replacement_calculation_v1',
+    'basisSha256',envelope->'basisSha256','creditId',p_credit,'companyId',p_company,
+    'amounts',gridex_invoice_groups.project_test_replacement_money_v1(envelope->'basis'));
+  RETURN jsonb_build_object('calculation',calculation,'calculationSha256',encode(sha256(convert_to(calculation::text,'UTF8')),'hex'));
+END;
+$$;
+
+--
+-- Name: project_frozen_full_credit_v1(jsonb); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.project_frozen_full_credit_v1(p_original jsonb) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  site jsonb;
+  line jsonb;
+  total jsonb;
+  site_amounts jsonb;
+  sites jsonb:='[]';
+  pricing jsonb;
+  sums record;
+BEGIN
+  IF p_original->>'format' IS DISTINCT FROM 'gridex_customer_group_invoice_v1'
+    OR p_original->>'currency' IS DISTINCT FROM 'SEK'
+    OR jsonb_typeof(p_original->'sites') IS DISTINCT FROM 'array'
+    OR jsonb_array_length(p_original->'sites')<2 THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_amounts_invalid' USING ERRCODE='23514';
+  END IF;
+  total:=gridex_invoice_groups.mirror_frozen_credit_amounts_v1(p_original->>'amountExVat',p_original->>'vatAmount',p_original->>'amountIncVat');
+  FOR site IN SELECT value FROM jsonb_array_elements(p_original->'sites') LOOP
+    IF jsonb_typeof(site->'pricing') IS DISTINCT FROM 'array' OR jsonb_array_length(site->'pricing')=0
+      OR coalesce(site->>'quantityKwh','') !~ '^-?[0-9]+(\.[0-9]+)?$' THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_original_amounts_invalid' USING ERRCODE='23514';
+    END IF;
+    site_amounts:=gridex_invoice_groups.mirror_frozen_credit_amounts_v1(site->>'amountExVat',site->>'vatAmount',site->>'amountIncVat');
+    pricing:='[]';
+    FOR line IN SELECT value FROM jsonb_array_elements(site->'pricing') LOOP
+      pricing:=pricing||jsonb_build_array(jsonb_build_object(
+        'description',line->'description','originalQuantity',line->'quantity','originalUnit',line->'unit',
+        'originalUnitPriceExVat',line->'unitPriceExVat','vatRate',line->'vatRate'
+      )||gridex_invoice_groups.mirror_frozen_credit_amounts_v1(line->>'exVat',line->>'vat',line->>'total'));
+    END LOOP;
+    SELECT sum((p->>'amountExVat')::numeric) AS net,sum((p->>'vatAmount')::numeric) AS vat,
+      sum((p->>'amountIncVat')::numeric) AS gross INTO sums FROM jsonb_array_elements(pricing) p;
+    IF (sums.net,sums.vat,sums.gross) IS DISTINCT FROM
+       ((site_amounts->>'amountExVat')::numeric,(site_amounts->>'vatAmount')::numeric,(site_amounts->>'amountIncVat')::numeric) THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_original_amounts_invalid' USING ERRCODE='23514';
+    END IF;
+    sites:=sites||jsonb_build_array(jsonb_build_object(
+      'facilityReference',site->'facilityReference','sourceReference',site->'sourceReference',
+      'periodStart',site->'periodStart','periodEnd',site->'periodEnd','priceArea',site->'priceArea',
+      'originalQuantityKwh',site->'quantityKwh','pricing',pricing
+    )||site_amounts);
+  END LOOP;
+  SELECT sum((s->>'amountExVat')::numeric) AS net,sum((s->>'vatAmount')::numeric) AS vat,
+    sum((s->>'amountIncVat')::numeric) AS gross,sum((s->>'originalQuantityKwh')::numeric) AS quantity INTO sums
+  FROM jsonb_array_elements(sites) s;
+  IF coalesce(p_original->>'quantityKwh','') !~ '^-?[0-9]+(\.[0-9]+)?$'
+    OR (sums.net,sums.vat,sums.gross,sums.quantity) IS DISTINCT FROM
+       ((total->>'amountExVat')::numeric,(total->>'vatAmount')::numeric,(total->>'amountIncVat')::numeric,
+        (p_original->>'quantityKwh')::numeric) THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_amounts_invalid' USING ERRCODE='23514';
+  END IF;
+  RETURN total||jsonb_build_object('currency','SEK','originalQuantityKwh',p_original->'quantityKwh','sites',sites);
+END;
+$_$;
+
+--
+-- Name: project_group_document_lines_v1(uuid, jsonb); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.project_group_document_lines_v1(p_company_id uuid, p_projection jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  source_count bigint;
+  frozen_count bigint;
+  result jsonb;
+BEGIN
+  IF p_company_id IS NULL OR
+     p_projection->>'schema' IS DISTINCT FROM 'gridex_invoice_group_vat_v1' OR
+     jsonb_typeof(p_projection->'lines') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'invoice_group_calculation_changed' USING ERRCODE = '23514';
+  END IF;
+
+  WITH projected AS MATERIALIZED (
+    SELECT *
+    FROM jsonb_to_recordset(p_projection->'lines') AS value(
+      "underlayId" uuid, "pricingRunId" uuid, "lineId" uuid, ordinal numeric,
+      "netMinor" numeric, "vatRate" numeric, "vatMinor" numeric, "grossMinor" numeric
+    )
+  ), bound AS (
+    SELECT p.*, line.description, line.quantity, line.unit, line.unit_price_ex_vat
+    FROM projected p
+    JOIN public.pricing_preview_lines line ON line.id = p."lineId"
+      AND line.company_id = p_company_id
+      AND line.billing_underlay_id = p."underlayId"
+      AND line.pricing_run_id = p."pricingRunId"
+    WHERE nullif(btrim(line.description),'') IS NOT NULL
+      AND line.amount_ex_vat * 100 = p."netMinor"
+      AND line.vat_rate = p."vatRate"
+      AND p."netMinor" + p."vatMinor" = p."grossMinor"
+  )
+  SELECT (SELECT count(*) FROM projected), count(*),
+    jsonb_agg(jsonb_build_object(
+      'underlayId', "underlayId", 'pricingRunId', "pricingRunId",
+      'lineId', "lineId", 'ordinal', ordinal, 'vatRate', "vatRate",
+      'description', description, 'quantity', quantity::text, 'unit', unit,
+      'unitPriceExVat', unit_price_ex_vat::text,
+      'exVat', ("netMinor" * 0.01)::text,
+      'vat', ("vatMinor" * 0.01)::text,
+      'total', ("grossMinor" * 0.01)::text
+    ) ORDER BY "underlayId", ordinal)
+  INTO source_count, frozen_count, result
+  FROM bound;
+
+  IF source_count = 0 OR source_count <> frozen_count THEN
+    RAISE EXCEPTION 'invoice_group_calculation_changed' USING ERRCODE = '23514';
+  END IF;
+  RETURN result;
+END;
+$$;
+
+--
+-- Name: project_invoice_group_vat_v1(jsonb); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.project_invoice_group_vat_v1(p_lines jsonb) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  valid_input boolean;
+  result jsonb;
+BEGIN
+  IF jsonb_typeof(p_lines) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'invoice_group_money_lines_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_array_length(p_lines) = 0 OR EXISTS (
+    SELECT FROM jsonb_array_elements(p_lines) AS input(line)
+    WHERE jsonb_typeof(line) IS DISTINCT FROM 'object'
+      OR jsonb_typeof(line->'underlayId') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(line->'pricingRunId') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(line->'lineId') IS DISTINCT FROM 'string'
+      OR jsonb_typeof(line->'ordinal') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(line->'netMinor') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(line->'vatRate') IS DISTINCT FROM 'number'
+  ) THEN
+    RAISE EXCEPTION 'invoice_group_money_lines_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  WITH locked_lines AS MATERIALIZED (
+    SELECT "underlayId" AS underlay_id, "pricingRunId" AS pricing_run_id,
+           "lineId" AS line_id, trim_scale(ordinal) AS ordinal,
+           trim_scale("netMinor") AS net_minor, trim_scale("vatRate") AS vat_rate
+    FROM jsonb_to_recordset(p_lines) AS input(
+      "underlayId" uuid, "pricingRunId" uuid, "lineId" uuid,
+      ordinal numeric, "netMinor" numeric, "vatRate" numeric
+    )
+  ), input_check AS (
+    SELECT bool_and(ordinal > 0 AND ordinal = trunc(ordinal)
+                    AND net_minor = trunc(net_minor) AND vat_rate BETWEEN 0 AND 1)
+           AND count(*) = count(DISTINCT line_id)
+           AND count(*) = count(DISTINCT (underlay_id, ordinal))
+           AND count(DISTINCT underlay_id) = count(DISTINCT (underlay_id, pricing_run_id))
+           AND count(DISTINCT pricing_run_id) = count(DISTINCT (underlay_id, pricing_run_id))
+           AS valid
+    FROM locked_lines
+  ), running AS (
+    SELECT locked_lines.*, sum(net_minor) OVER (
+      PARTITION BY vat_rate ORDER BY underlay_id, ordinal
+      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    ) AS running_net
+    FROM locked_lines
+    WHERE (SELECT valid FROM input_check)
+  ), allocated_tax AS (
+    SELECT running.*, round(vat_rate * running_net)
+      - round(vat_rate * (running_net - net_minor)) AS vat_minor
+    FROM running
+  ), allocated AS MATERIALIZED (
+    SELECT *, net_minor + vat_minor AS gross_minor FROM allocated_tax
+  ), source_totals AS (
+    SELECT underlay_id, pricing_run_id, sum(net_minor) AS net_minor,
+           sum(vat_minor) AS vat_minor, sum(gross_minor) AS gross_minor
+    FROM allocated GROUP BY underlay_id, pricing_run_id
+  ), rate_totals AS (
+    SELECT vat_rate, sum(net_minor) AS net_minor, sum(vat_minor) AS vat_minor,
+           sum(gross_minor) AS gross_minor
+    FROM allocated GROUP BY vat_rate
+  )
+  SELECT (SELECT valid FROM input_check), jsonb_build_object(
+    'schema', 'gridex_invoice_group_vat_v1', 'roundingPolicy', 'invoice_decimal_v1',
+    'netMinor', sum(net_minor), 'vatMinor', sum(vat_minor), 'grossMinor', sum(gross_minor),
+    'lines', jsonb_agg(jsonb_build_object(
+      'underlayId', underlay_id, 'pricingRunId', pricing_run_id, 'lineId', line_id,
+      'ordinal', ordinal, 'vatRate', vat_rate,
+      'netMinor', net_minor, 'vatMinor', vat_minor, 'grossMinor', gross_minor
+    ) ORDER BY underlay_id, ordinal),
+    'sources', (SELECT jsonb_agg(jsonb_build_object(
+      'underlayId', underlay_id, 'pricingRunId', pricing_run_id,
+      'netMinor', net_minor, 'vatMinor', vat_minor, 'grossMinor', gross_minor
+    ) ORDER BY underlay_id) FROM source_totals),
+    'vatGroups', (SELECT jsonb_agg(jsonb_build_object(
+      'vatRate', vat_rate, 'netMinor', net_minor, 'vatMinor', vat_minor, 'grossMinor', gross_minor
+    ) ORDER BY vat_rate) FROM rate_totals)
+  )
+  INTO valid_input, result
+  FROM allocated;
+
+  IF valid_input IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'invoice_group_money_lines_invalid' USING ERRCODE = '22023';
+  END IF;
+  RETURN result;
+EXCEPTION
+  WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    RAISE EXCEPTION 'invoice_group_money_lines_invalid' USING ERRCODE = '22023';
+END;
+$$;
+
+--
+-- Name: project_test_corrected_segments_v1(timestamp with time zone, timestamp with time zone, jsonb); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.project_test_corrected_segments_v1(p_from timestamp with time zone, p_to timestamp with time zone, p_rows jsonb) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $_$
+DECLARE
+  f jsonb;
+  p_start timestamptz;
+  p_end timestamptz;
+  p_cursor timestamptz:=p_from;
+  n numeric:=0;
+BEGIN
+  IF p_from IS NULL OR p_to IS NULL OR NOT isfinite(p_from) OR NOT isfinite(p_to) OR p_to<=p_from
+    OR jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR jsonb_array_length(p_rows) NOT BETWEEN 1 AND 5000
+    OR (SELECT count(DISTINCT r->>'id') FROM jsonb_array_elements(p_rows) r)<>jsonb_array_length(p_rows)
+  THEN RAISE EXCEPTION 'corrected_basis_test_coverage_unavailable' USING ERRCODE='23514'; END IF;
+  FOR f IN SELECT value FROM jsonb_array_elements(p_rows) LOOP
+    IF coalesce(pg_input_is_valid(f->>'start','timestamp with time zone'),false) IS NOT TRUE
+      OR coalesce(pg_input_is_valid(f->>'end','timestamp with time zone'),false) IS NOT TRUE
+      OR coalesce(f->>'quantityKwh','') !~ '^[0-9]+(\.[0-9]+)?$'
+    THEN RAISE EXCEPTION 'corrected_basis_test_coverage_unavailable' USING ERRCODE='23514'; END IF;
+    p_start:=(f->>'start')::timestamptz;p_end:=(f->>'end')::timestamptz;
+    IF p_start IS DISTINCT FROM p_cursor OR p_end<=p_start OR p_end>p_to
+    THEN RAISE EXCEPTION 'corrected_basis_test_coverage_unavailable' USING ERRCODE='23514'; END IF;
+    p_cursor:=p_end;
+    n:=n+(f->>'quantityKwh')::numeric;
+  END LOOP;
+  IF p_cursor IS DISTINCT FROM p_to
+  THEN RAISE EXCEPTION 'corrected_basis_test_coverage_unavailable' USING ERRCODE='23514'; END IF;
+  RETURN jsonb_build_object('totalKwh',trim_scale(n)::text,'sourceCount',jsonb_array_length(p_rows),'sources',p_rows);
+END
+$_$;
+
+--
+-- Name: project_test_replacement_money_v1(jsonb); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.project_test_replacement_money_v1(p_basis jsonb) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  member jsonb;
+  price jsonb;
+  base jsonb;
+  fee jsonb;
+  pricing_rows jsonb:='[]';
+  normalized_rows jsonb;
+  sites jsonb;
+  totals jsonb;
+  base_vat_rate numeric;
+  member_quantity numeric;
+  unit_price numeric;
+  fee_amount numeric;
+  numeric_text constant text:='^[0-9]+(\.[0-9]+)?$';
+BEGIN
+  IF p_basis->>'schema' IS DISTINCT FROM 'gridex_test_replacement_group_basis_v1'
+    OR p_basis->>'environment' IS DISTINCT FROM 'test' OR p_basis->>'currency' IS DISTINCT FROM 'SEK'
+    OR jsonb_typeof(p_basis->'members') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'replacement_group_test_pricing_unavailable' USING ERRCODE='23514';
+  END IF;
+  FOR member IN SELECT value FROM jsonb_array_elements(p_basis->'members') LOOP
+    price:=member->'pricingSnapshot';
+    IF price->>'pricing_model' IS DISTINCT FROM 'fixed'
+      OR jsonb_typeof(price->'base_price_components_snapshot') IS DISTINCT FROM 'array'
+      OR jsonb_typeof(price->'price_components_snapshot') IS DISTINCT FROM 'array'
+      OR coalesce(price->>'vat_rate','') !~ numeric_text OR coalesce(member->>'quantityKwh','') !~ numeric_text THEN
+      RAISE EXCEPTION 'replacement_group_test_pricing_unavailable' USING ERRCODE='23514';
+    END IF;
+    IF jsonb_array_length(price->'base_price_components_snapshot')<>1 OR
+      jsonb_array_length(price->'price_components_snapshot')>1 THEN
+      RAISE EXCEPTION 'replacement_group_test_pricing_unavailable' USING ERRCODE='23514';
+    END IF;
+    base:=price#>'{base_price_components_snapshot,0}';
+    base_vat_rate:=(price->>'vat_rate')::numeric;
+    member_quantity:=(member->>'quantityKwh')::numeric;
+    IF base_vat_rate NOT BETWEEN 0 AND 1 OR member_quantity<=0
+      OR base->>'source_type' IS DISTINCT FROM 'fixed'
+      OR (base->>'weight_percent')::numeric IS DISTINCT FROM 100::numeric
+      OR base->>'price_area' IS DISTINCT FROM member->>'priceArea'
+      OR coalesce(base->>'fixed_price_sek_per_kwh','') !~ numeric_text
+      OR coalesce(base->>'selected','true')<>'true' OR coalesce(base->>'eligible','true')<>'true'
+      OR coalesce(base->>'calculation_inclusion',base->>'calculationInclusion','included')<>'included'
+      OR nullif(btrim(base->>'label'),'') IS NULL THEN
+      RAISE EXCEPTION 'replacement_group_test_pricing_unavailable' USING ERRCODE='23514';
+    END IF;
+    unit_price:=(base->>'fixed_price_sek_per_kwh')::numeric;
+    pricing_rows:=pricing_rows||jsonb_build_array(jsonb_build_object(
+      'underlayId',member->'underlayId','ordinal',1,'description',base->>'label','quantity',trim_scale(member_quantity)::text,
+      'unit','kWh','unitPrice',trim_scale(unit_price)::text,'rate',trim_scale(base_vat_rate),'netMinor',round(member_quantity*unit_price*100)
+    ));
+    fee:=price#>'{price_components_snapshot,0}';
+    IF fee IS NOT NULL THEN
+      IF fee->>'component_type' IS DISTINCT FROM 'fee' OR fee->>'calculation_type' IS DISTINCT FROM 'fixed_monthly'
+        OR fee->>'unit' IS DISTINCT FROM 'sek_month' OR nullif(btrim(fee->>'name'),'') IS NULL
+        OR coalesce(fee->>'amount','') !~ numeric_text
+        OR coalesce(fee->>'lifecycle',fee#>>'{metadata,lifecycle}','recurring') NOT IN ('recurring','per_invoice')
+        OR coalesce(fee->>'calculation_inclusion',fee->>'calculationInclusion','included')<>'included'
+        OR coalesce(fee->>'periodization_mode',fee->>'periodizationMode',fee#>>'{metadata,periodization_mode}','none') NOT IN ('none','full_month')
+        OR coalesce(fee->>'vat_applicable',fee->>'vatApplicable','true') NOT IN ('true','false')
+        OR coalesce(fee->>'selected','true')<>'true' OR coalesce(fee->>'eligible','true')<>'true' THEN
+        RAISE EXCEPTION 'replacement_group_test_pricing_unavailable' USING ERRCODE='23514';
+      END IF;
+      fee_amount:=(fee->>'amount')::numeric;
+      pricing_rows:=pricing_rows||jsonb_build_array(jsonb_build_object(
+        'underlayId',member->'underlayId','ordinal',2,'description',fee->>'name','quantity','1',
+        'unit','sek_month','unitPrice',trim_scale(fee_amount)::text,
+        'rate',CASE WHEN coalesce(fee->>'vat_applicable',fee->>'vatApplicable','true')='false' THEN 0 ELSE trim_scale(base_vat_rate) END,
+        'netMinor',round(fee_amount*100)
+      ));
+    END IF;
+  END LOOP;
+
+  WITH amounts AS (
+    SELECT p.*, sum("netMinor") OVER (PARTITION BY rate ORDER BY "underlayId",ordinal
+      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative
+    FROM jsonb_to_recordset(pricing_rows) AS p("underlayId" uuid,ordinal int,description text,quantity text,
+      unit text,"unitPrice" text,rate numeric,"netMinor" numeric)
+  ), assigned AS (
+    SELECT a.*,round(rate*cumulative)-round(rate*(cumulative-"netMinor")) AS tax_minor FROM amounts a
+  ), by_underlay AS (
+    SELECT "underlayId",sum("netMinor") AS net, sum(tax_minor) AS tax,
+      jsonb_agg(jsonb_build_object('description',description,'quantity',quantity,'unit',unit,
+        'unitPriceExVat',"unitPrice",'vatRate',rate::text,'amountExVat',round("netMinor"/100,2)::text,
+        'vatAmount',round(tax_minor/100,2)::text,'amountIncVat',round(("netMinor"+tax_minor)/100,2)::text
+      ) ORDER BY ordinal) AS lines
+    FROM assigned GROUP BY "underlayId"
+  )
+  SELECT
+    jsonb_agg((m.value-'pricingSnapshot')||jsonb_build_object('amountExVat',round(t.net/100,2)::text,
+       'vatAmount',round(t.tax/100,2)::text,'amountIncVat',round((t.net+t.tax)/100,2)::text,'pricing',t.lines)
+       ORDER BY t."underlayId"),
+    jsonb_build_object('currency','SEK','totalKwh',trim_scale(sum((m.value->>'quantityKwh')::numeric))::text,
+      'amountExVat',round(sum(t.net)/100,2)::text,'vatAmount',round(sum(t.tax)/100,2)::text,
+      'amountIncVat',round(sum(t.net+t.tax)/100,2)::text)
+  INTO sites,totals
+  FROM jsonb_array_elements(p_basis->'members') m
+  JOIN by_underlay t ON t."underlayId"=(m.value->>'underlayId')::uuid;
+  IF jsonb_array_length(sites) IS DISTINCT FROM jsonb_array_length(p_basis->'members')
+    OR coalesce(jsonb_array_length(sites),0)<2 THEN
+    RAISE EXCEPTION 'replacement_group_test_members_unavailable' USING ERRCODE='23514';
+  END IF;
+  RETURN totals||jsonb_build_object('rule','invoice_decimal_v1','members',sites);
+END;
+$_$;
 
 --
 -- Name: protect_correction_origin(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
@@ -30272,6 +31386,133 @@ END
 $$;
 
 --
+-- Name: read_test_replacement_group_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_groups.read_test_replacement_group_v1(p_company uuid, p_actor uuid, p_credit uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    SET lock_timeout TO '750ms'
+    AS $_$
+DECLARE
+  credit gridex_invoice_groups.full_credit_test_issues%ROWTYPE;
+  member gridex_invoice_groups.sources%ROWTYPE;
+  correction gridex_invoice_groups.corrected_basis_test_receipts%ROWTYPE;
+  price public.contract_price_snapshots%ROWTYPE;
+  original jsonb;
+  credit_body jsonb;
+  basis jsonb;
+  replacement_members jsonb:='[]';
+  source_hash text;
+  pricing_hash text;
+  quantity text;
+  source_kind text;
+  checked_count int:=0;
+  corrected_count int:=0;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' OR
+    public.gridex_actor_has_company_permission(p_actor,p_company,'billing_underlay.export') IS NOT TRUE THEN
+    RAISE EXCEPTION 'replacement_group_test_forbidden' USING ERRCODE='42501';
+  END IF;
+  SELECT * INTO credit FROM gridex_invoice_groups.full_credit_test_issues
+    WHERE (company_id,id,environment)=(p_company,p_credit,'test');
+  IF NOT FOUND THEN RAISE EXCEPTION 'replacement_group_test_credit_unavailable' USING ERRCODE='P0002'; END IF;
+  IF credit.body_sha256 IS DISTINCT FROM encode(sha256(credit.body),'hex') THEN
+    RAISE EXCEPTION 'replacement_group_test_credit_unavailable' USING ERRCODE='23514';
+  END IF;
+  credit_body:=convert_from(credit.body,'UTF8')::jsonb;
+
+  -- Match the corrected basis owner's lock order before reading the group.
+  PERFORM gridex_bilateral_prodat.lock_supply_v1();
+  PERFORM gridex_regulated_supply.lock_graph_v1();
+  PERFORM FROM gridex_invoice_groups.drafts g
+    WHERE (g.company_id,g.invoice_id,g.environment,g.provider)=(p_company,credit.original_invoice_id,'test','file_export')
+    FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'replacement_group_test_credit_unavailable' USING ERRCODE='23514'; END IF;
+  PERFORM FROM public.companies c WHERE (c.id,c.billing_provider_environment,c.invoice_export_target_system)=
+    (p_company,'test','file_export') AND c.is_active AND NOT c.is_paused AND c.status IN ('active','onboarding')
+    FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'replacement_group_test_forbidden' USING ERRCODE='42501'; END IF;
+
+  FOR member IN SELECT * FROM gridex_invoice_groups.sources s
+    WHERE (s.company_id,s.invoice_id)=(p_company,credit.original_invoice_id)
+    ORDER BY s.billing_underlay_id FOR SHARE
+  LOOP
+    original:=public.gridex_read_invoice_correction_origin_v1(p_company,credit.original_invoice_id,p_actor,member.billing_underlay_id);
+    IF (original->>'kind',original->>'environment',original->>'underlayId',
+        original->>'documentSha256',original->>'calculationSha256',original->>'reviewHash') IS DISTINCT FROM
+       ('grouped_member','test',member.billing_underlay_id::text,
+        credit_body#>>'{original,documentSha256}',credit_body#>>'{original,calculationSha256}',credit_body#>>'{original,reviewHash}') THEN
+      RAISE EXCEPTION 'replacement_group_test_original_unavailable' USING ERRCODE='23514';
+    END IF;
+    SELECT * INTO correction FROM gridex_invoice_groups.corrected_basis_test_receipts
+      WHERE (company_id,credit_id,original_underlay_id)=(p_company,p_credit,member.billing_underlay_id);
+    IF FOUND THEN
+      -- Re-derive the immutable prepared cohort under its own authority. A
+      -- changed current cohort invalidates this preview, even with old bytes.
+      basis:=gridex_invoice_groups.prepare_test_corrected_basis_v1(
+        p_company,p_actor,p_credit,member.billing_underlay_id,NULL);
+      IF basis->>'basisSha256' IS DISTINCT FROM correction.basis_sha256
+        OR basis->'basis' IS DISTINCT FROM correction.basis THEN
+        RAISE EXCEPTION 'replacement_group_test_source_changed' USING ERRCODE='40001';
+      END IF;
+      quantity:=correction.basis#>>'{metering,totalKwh}';
+      source_hash:=correction.basis_sha256;
+      source_kind:='corrected';
+      corrected_count:=corrected_count+1;
+    ELSE
+      -- A corrected original can never be mistaken for an unchanged member
+      -- simply because its private corrected receipt is missing.
+      PERFORM gridex_billing_source.assert_invoice_sources_uncorrected_v1(p_company,ARRAY[member.billing_underlay_id]);
+      PERFORM gridex_billing_source.require_underlay_v1(p_company,member.billing_underlay_id);
+      quantity:=member.snapshot#>>'{calculation,total_kwh}';
+      source_hash:=original->>'sourceBasisSha256';
+      source_kind:='unchanged';
+    END IF;
+
+    SELECT p.* INTO price FROM public.contract_price_snapshots p
+    WHERE (p.company_id,p.contract_id,p.id,p.snapshot_hash)=(p_company,(original->>'contractId')::uuid,
+      (member.snapshot#>>'{calculation,contract_price_snapshot_id}')::uuid,member.snapshot#>>'{calculation,contract_price_snapshot_hash}')
+    FOR SHARE;
+    IF NOT FOUND OR price.pricing_model IS DISTINCT FROM 'fixed'
+      OR jsonb_typeof(price.base_price_components_snapshot) IS DISTINCT FROM 'array'
+      OR jsonb_typeof(price.price_components_snapshot) IS DISTINCT FROM 'array'
+      OR quantity IS NULL OR quantity !~ '^[0-9]+(\.[0-9]+)?$'
+      OR source_hash IS NULL OR source_hash !~ '^[a-f0-9]{64}$' THEN
+      RAISE EXCEPTION 'replacement_group_test_pricing_unavailable' USING ERRCODE='23514';
+    END IF;
+    pricing_hash:=price.snapshot_hash;
+    replacement_members:=replacement_members||jsonb_build_array(jsonb_build_object(
+      'underlayId',member.billing_underlay_id,'contractId',price.contract_id,
+      'customerId',original->'customerId','siteId',original->'siteId','meteringPointId',original->'meteringPointId',
+      'periodStart',member.snapshot->'periodStart','periodEnd',member.snapshot->'periodEnd',
+      'periodStartInstant',original->'periodStart','periodEndInstant',original->'periodEnd',
+      'priceArea',member.snapshot#>'{calculation,price_area}','quantityKwh',trim_scale(quantity::numeric)::text,
+      'sourceKind',source_kind,'sourceSha256',source_hash,
+      'originalSourceSha256',original->'sourceBasisSha256','priceSnapshotId',price.id,'priceSnapshotSha256',pricing_hash,
+      'pricingSnapshot',price.snapshot_json||jsonb_build_object(
+        'pricing_model',price.pricing_model,'base_price_components_snapshot',price.base_price_components_snapshot,
+        'price_components_snapshot',price.price_components_snapshot)));
+    checked_count:=checked_count+1;
+  END LOOP;
+  IF checked_count NOT BETWEEN 2 AND 100 OR corrected_count=0 THEN
+    RAISE EXCEPTION 'replacement_group_test_members_unavailable' USING ERRCODE='23514';
+  END IF;
+  IF public.gridex_actor_has_company_permission(p_actor,p_company,'billing_underlay.export') IS NOT TRUE THEN
+    RAISE EXCEPTION 'replacement_group_test_forbidden' USING ERRCODE='42501';
+  END IF;
+  basis:=jsonb_build_object('schema','gridex_test_replacement_group_basis_v1','environment','test','currency','SEK',
+    'companyId',p_company,'creditId',credit.id,'creditSha256',credit.body_sha256,
+    'originalInvoiceId',credit.original_invoice_id,'originalDocumentSha256',credit_body#>'{original,documentSha256}',
+    'members',replacement_members);
+  RETURN jsonb_build_object('basis',basis,'basisSha256',encode(sha256(convert_to(basis::text,'UTF8')),'hex'));
+EXCEPTION WHEN lock_not_available THEN
+  RAISE EXCEPTION 'replacement_group_test_busy' USING ERRCODE='55P03';
+END
+$_$;
+
+--
 -- Name: review_hash(uuid, uuid, text, text, text, jsonb, jsonb); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -30314,7 +31555,7 @@ DECLARE copy gridex_invoice_groups.customer_documents%ROWTYPE;
 DECLARE parsed jsonb;
 DECLARE witness record;
 BEGIN
-  SELECT d AS document, i.invoice_number, i.invoice_reference, i.currency, i.amount_inc_vat INTO witness
+  SELECT d AS document, i.invoice_number, i.invoice_reference, i.currency, i.amount_inc_vat, i.calculation_snapshot INTO witness
   FROM gridex_invoice_groups.customer_documents d
   JOIN gridex_invoice_groups.issue_outcomes o ON o.company_id=d.company_id AND o.invoice_id=d.invoice_id
   JOIN public.customer_invoices i ON i.company_id=d.company_id AND i.id=d.invoice_id AND i.customer_id=d.customer_id
@@ -30347,7 +31588,14 @@ BEGIN
       AND part->>'sourceReference'=gridex_invoice_groups.public_source_reference(p_company,s.billing_underlay_id)
       AND part->>'periodStart'=s.snapshot->>'periodStart' AND part->>'periodEnd'=s.snapshot->>'periodEnd'
       AND part->>'quantityKwh'=s.snapshot#>>'{calculation,total_kwh}'
-      AND part->>'amountIncVat'=s.snapshot#>>'{calculation,total_sek_inc_vat}';
+    WHERE CASE WHEN witness.calculation_snapshot ? 'groupMoney' THEN EXISTS(
+      SELECT FROM jsonb_array_elements(witness.calculation_snapshot#>'{groupMoney,sources}') AS money(value)
+      WHERE money.value->>'underlayId'=s.billing_underlay_id::text
+        AND money.value->>'pricingRunId'=s.snapshot->>'pricingRunId'
+        AND part->>'amountExVat'=((money.value->>'netMinor')::numeric*0.01)::text
+        AND part->>'vatAmount'=((money.value->>'vatMinor')::numeric*0.01)::text
+        AND part->>'amountIncVat'=((money.value->>'grossMinor')::numeric*0.01)::text
+      ) ELSE part->>'amountIncVat'=s.snapshot#>>'{calculation,total_sek_inc_vat}' END;
   IF evidence_count<2 OR evidence_count<>body_source_count OR evidence_count<>jsonb_array_length(parsed->'sites') THEN
     RAISE EXCEPTION 'invoice_group_file_source_invalid' USING ERRCODE='23514';
   END IF;
@@ -30443,6 +31691,82 @@ end
 $$;
 
 --
+-- Name: capture_money_receipt_v1(uuid, uuid, uuid, uuid[]); Type: FUNCTION; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+CREATE FUNCTION gridex_locked_pricing_evidence.capture_money_receipt_v1(p_company uuid, p_underlay uuid, p_run uuid, p_line_ids uuid[]) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  basis jsonb;
+BEGIN
+  -- The persist owner inserts a qualified run provisionally as needs_review.
+  IF NOT EXISTS(SELECT FROM public.pricing_runs
+    WHERE id=p_run AND company_id=p_company AND billing_underlay_id=p_underlay AND status='needs_review') THEN
+    RAISE EXCEPTION 'pricing_money_basis_unavailable' USING ERRCODE='23514';
+  END IF;
+  basis:=gridex_locked_pricing_evidence.money_basis_v1(p_company,p_underlay,p_run,p_line_ids);
+  INSERT INTO gridex_locked_pricing_evidence.money_receipts VALUES(
+    p_run,p_company,p_underlay,p_line_ids,sha256(convert_to(basis::text,'UTF8'))
+  );
+END;
+$$;
+
+--
+-- Name: money_basis_v1(uuid, uuid, uuid, uuid[]); Type: FUNCTION; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+CREATE FUNCTION gridex_locked_pricing_evidence.money_basis_v1(p_company uuid, p_underlay uuid, p_run uuid, p_line_ids uuid[]) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  price public.pricing_runs%ROWTYPE;
+  lines jsonb;
+  locked_count bigint;
+  verified_count bigint;
+  projection jsonb;
+BEGIN
+  -- FOR UPDATE fences new child inserts through the existing run FK.
+  SELECT * INTO price FROM public.pricing_runs
+    WHERE id=p_run AND company_id=p_company AND billing_underlay_id=p_underlay
+    FOR UPDATE NOWAIT;
+  IF NOT FOUND OR price.metadata->>'rounding_policy' IS DISTINCT FROM 'invoice_decimal_v1'
+    OR coalesce(cardinality(p_line_ids),0)=0 THEN
+    RAISE EXCEPTION 'pricing_money_basis_unavailable' USING ERRCODE='23514';
+  END IF;
+
+  WITH stored AS MATERIALIZED (
+    SELECT l.id,l.company_id,l.billing_underlay_id,l.amount_ex_vat,l.vat_rate,l.vat_amount,l.amount_inc_vat
+    FROM public.pricing_preview_lines l WHERE l.pricing_run_id=p_run
+    ORDER BY l.id FOR SHARE NOWAIT
+  )
+  SELECT (SELECT count(*) FROM stored), count(*),
+    jsonb_agg(jsonb_build_object(
+      'underlayId',p_underlay,'pricingRunId',p_run,'lineId',l.id,'ordinal',numbered.ordinal,
+      'netMinor',trim_scale(l.amount_ex_vat*100),'vatRate',trim_scale(l.vat_rate),
+      'vatMinor',trim_scale(l.vat_amount*100),'grossMinor',trim_scale(l.amount_inc_vat*100)
+    ) ORDER BY numbered.ordinal)
+  INTO locked_count,verified_count,lines
+  FROM unnest(p_line_ids) WITH ORDINALITY numbered(line_id,ordinal)
+  JOIN stored l ON l.id=numbered.line_id AND l.company_id=p_company AND l.billing_underlay_id=p_underlay;
+
+  IF verified_count<>cardinality(p_line_ids) OR locked_count<>verified_count THEN
+    RAISE EXCEPTION 'pricing_money_basis_unavailable' USING ERRCODE='23514';
+  END IF;
+  projection:=gridex_invoice_groups.project_invoice_group_vat_v1(lines);
+  IF (projection->>'netMinor')::numeric IS DISTINCT FROM price.total_ex_vat*100
+      OR (projection->>'vatMinor')::numeric IS DISTINCT FROM price.vat_amount*100
+      OR (projection->>'grossMinor')::numeric IS DISTINCT FROM price.total_inc_vat*100
+      OR projection->'lines' IS DISTINCT FROM lines THEN
+    RAISE EXCEPTION 'pricing_money_amounts_mismatch' USING ERRCODE='23514';
+  END IF;
+  RETURN projection;
+END;
+$$;
+
+--
 -- Name: seal_digest(uuid, uuid, uuid, jsonb); Type: FUNCTION; Schema: gridex_locked_pricing_evidence; Owner: -
 --
 
@@ -30471,6 +31795,44 @@ select coalesce(jsonb_agg(jsonb_build_object(
   'amountExVat',amount_ex_vat,'priceSourceId',price_source_id,'priceArea',price_area,'evidenceSha256',evidence_sha256,'priceSourceIds',to_jsonb(e)->'price_source_ids'
 ) order by metering_interval_start,id), '[]'::jsonb)
 from public.pricing_interval_evidence e where company_id=tenant and pricing_run_id=run and billing_underlay_id=underlay;
+$$;
+
+--
+-- Name: verify_money_receipt_v1(uuid, uuid, uuid, boolean); Type: FUNCTION; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+CREATE FUNCTION gridex_locked_pricing_evidence.verify_money_receipt_v1(p_company uuid, p_underlay uuid, p_run uuid, p_require_locked boolean) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  price public.pricing_runs%ROWTYPE;
+  receipt gridex_locked_pricing_evidence.money_receipts%ROWTYPE;
+  basis jsonb;
+BEGIN
+  SELECT * INTO price FROM public.pricing_runs
+    WHERE id=p_run AND company_id=p_company AND billing_underlay_id=p_underlay
+    FOR UPDATE NOWAIT;
+  IF NOT FOUND OR p_require_locked IS NULL OR (
+    CASE WHEN p_require_locked THEN price.status<>'locked' ELSE price.status NOT IN ('success','locked') END
+  ) THEN
+    RAISE EXCEPTION 'pricing_money_basis_unavailable' USING ERRCODE='23514';
+  END IF;
+
+  SELECT * INTO receipt FROM gridex_locked_pricing_evidence.money_receipts WHERE run_id=p_run;
+  IF NOT (price.metadata ? 'rounding_policy') AND receipt.run_id IS NULL THEN
+    RETURN NULL; -- Historic pricing run. New grouped issuance must require a non-null receipt.
+  END IF;
+  IF price.metadata->>'rounding_policy' IS DISTINCT FROM 'invoice_decimal_v1'
+    OR receipt.company_id IS DISTINCT FROM p_company OR receipt.underlay_id IS DISTINCT FROM p_underlay THEN
+    RAISE EXCEPTION 'pricing_money_basis_unavailable' USING ERRCODE='23514';
+  END IF;
+  basis:=gridex_locked_pricing_evidence.money_basis_v1(p_company,p_underlay,p_run,receipt.line_ids);
+  IF sha256(convert_to(basis::text,'UTF8')) IS DISTINCT FROM receipt.money_digest THEN
+    RAISE EXCEPTION 'pricing_money_receipt_changed' USING ERRCODE='23514';
+  END IF;
+  RETURN basis;
+END;
 $$;
 
 --
@@ -75023,6 +76385,7 @@ CREATE FUNCTION public.gridex_commit_e66_readiness_v1(p_company uuid, p_environm
     SET search_path TO 'pg_catalog'
     AS $$
 DECLARE w gridex_e66_intake.work%rowtype; j gridex_e66_metering_stage.jobs%rowtype;
+ m public.metering_values%rowtype; n public.normalized_metering_values%rowtype;
 BEGIN
  PERFORM gridex_utilts_binding.lock_storage_graph_v1();
  PERFORM gridex_e66_intake.require_dispatch_scope(p_company,p_environment,p_mailbox,p_actor);
@@ -75039,14 +76402,32 @@ BEGIN
    OR NOT EXISTS(SELECT FROM gridex_e66_metering_stage.effects e
     WHERE e.source_id=p_source AND (e.ordinal,e.metering_id,e.normalized_id)=(p_next,p_metering_id,p_normalized_id))
    OR jsonb_typeof(p_gate) IS DISTINCT FROM 'object'
-   OR p_gate->>'source_message_id' IS DISTINCT FROM p_source::text
    OR p_gate->>'billing_status' IS DISTINCT FROM 'billable'
    OR p_gate->>'billing_gate_status' IS DISTINCT FROM 'eligible'
  THEN RAISE EXCEPTION 'e66_readiness_unavailable' USING ERRCODE='P0U01'; END IF;
 
  IF gridex_e66_intake.request_upgrade_state_v1(p_source) NOT IN ('matched_basis','unmatched')
  THEN RAISE EXCEPTION 'e66_existing_work_held_for_qualified_reply' USING ERRCODE='55000'; END IF;
- PERFORM public.gridex_set_metering_billing_gate(p_company,p_metering_id,p_normalized_id,p_gate);
+ SELECT * INTO m FROM public.metering_values x WHERE x.id=p_metering_id AND x.company_id=p_company;
+ IF m.source_ediel_message_id=p_source AND p_gate->>'source_message_id'=p_source::text THEN
+  PERFORM public.gridex_set_metering_billing_gate(p_company,p_metering_id,p_normalized_id,p_gate);
+ ELSE
+  -- Use the same market-owner lock order as the ordinary billing gate writer.
+  PERFORM gridex_bilateral_prodat.lock_supply_v1();
+  PERFORM gridex_regulated_supply.lock_graph_v1();
+  PERFORM gridex_billing_source.lock_values_v1(p_company,ARRAY[p_normalized_id],nullif(p_gate->>'supply_period_id','')::uuid);
+  SELECT * INTO m FROM public.metering_values x WHERE x.id=p_metering_id AND x.company_id=p_company;
+  SELECT * INTO n FROM public.normalized_metering_values x WHERE x.id=p_normalized_id AND x.company_id=p_company;
+  -- Retained rows must still own the qualified gate that the reader observed.
+  -- The incoming envelope advances its own checkpoint and never rewrites that gate.
+  IF p_gate->>'source_message_id' IS DISTINCT FROM m.source_ediel_message_id::text
+   OR p_gate->>'supply_period_id' IS DISTINCT FROM n.supply_period_id::text
+   OR NOT gridex_e66_intake.has_retained_e66_primary_v1(j,p_next,m,n)
+   OR gridex_billing_source.basis_v1(p_company,n.id) IS DISTINCT FROM n.billing_gate_snapshot->'source_basis'
+   OR gridex_received_sources.billing_supply_basis_v1(p_company,n.supply_period_id,n.period_start,n.period_end)
+       IS DISTINCT FROM n.billing_gate_snapshot->'supply_source_basis'
+  THEN RAISE EXCEPTION 'e66_readiness_unavailable' USING ERRCODE='P0U01'; END IF;
+ END IF;
  IF w.lease_until<=clock_timestamp() THEN RAISE EXCEPTION 'e66_readiness_stale'; END IF;
  UPDATE gridex_e66_metering_stage.jobs SET ready_ordinal=p_next+1 WHERE source_id=p_source;
  RETURN jsonb_build_object('nextOrdinal',p_next+1);
@@ -76990,8 +78371,9 @@ BEGIN
    job.company_id,job.source_id,job.transaction_id,target_ordinal,p_actor,owned_contract
   );
   SELECT n.id INTO STRICT normalized_id FROM public.normalized_metering_values n
-  WHERE n.company_id=job.company_id AND n.source_message_id=job.source_id
-    AND n.source_metering_value_id=saved.id AND n.revision_status='current';
+  WHERE n.company_id=job.company_id AND n.source_metering_value_id=saved.id AND n.revision_status='current'
+    AND CASE WHEN n.source_message_id=job.source_id THEN true
+      ELSE gridex_e66_intake.has_retained_e66_primary_v1(job,target_ordinal,saved,n) END;
   INSERT INTO gridex_e66_metering_stage.effects VALUES(job.source_id,target_ordinal,saved.id,normalized_id);
  END LOOP;
  IF w.lease_until<=clock_timestamp() THEN RAISE EXCEPTION 'stage_probe_expired' USING ERRCODE='P0001'; END IF;
@@ -95444,6 +96826,136 @@ $_$;
 COMMENT ON FUNCTION public.gridex_is_current_session_allowed() IS 'Tenant session guard with schema-aware disabled_at handling and no invalid intermediate function definition.';
 
 --
+-- Name: gridex_issue_group_full_credit_test_v1(uuid, uuid, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_issue_group_full_credit_test_v1(p_company_id uuid, p_intent_id uuid, p_finance_decision_id uuid, p_intent_sha256 text, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $_$
+DECLARE
+  intent gridex_invoice_groups.full_credit_review_intents%ROWTYPE;
+  finance gridex_invoice_groups.full_credit_finance_decisions%ROWTYPE;
+  receipt gridex_invoice_groups.full_credit_test_issues%ROWTYPE;
+  grouped gridex_invoice_groups.drafts%ROWTYPE;
+  original public.customer_invoices%ROWTYPE;
+  orig_issue gridex_invoice_groups.issue_outcomes%ROWTYPE;
+  document gridex_invoice_groups.customer_documents%ROWTYPE;
+  parsed jsonb;
+  projection jsonb;
+  series text;
+  credit_no text;
+  issue_time timestamptz:=transaction_timestamp();
+  credit_id uuid:=gen_random_uuid();
+  frozen bytea;
+  existing boolean;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' OR
+    public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.export') IS NOT TRUE THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_test_issue_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF p_intent_id IS NULL OR p_finance_decision_id IS NULL OR coalesce(p_intent_sha256,'') !~ '^[a-f0-9]{64}$' THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_test_issue_input_invalid' USING ERRCODE='22023';
+  END IF;
+  SELECT * INTO intent FROM gridex_invoice_groups.full_credit_review_intents x
+    WHERE (x.company_id,x.id,x.environment)=(p_company_id,p_intent_id,'test');
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_test_intent_missing' USING ERRCODE='P0002'; END IF;
+
+  SELECT * INTO grouped FROM gridex_invoice_groups.drafts g
+    WHERE (g.company_id,g.invoice_id,g.environment,g.provider)=(p_company_id,intent.original_invoice_id,'test','file_export')
+    FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_test_issue_forbidden' USING ERRCODE='42501'; END IF;
+  SELECT * INTO receipt FROM gridex_invoice_groups.full_credit_test_issues r
+    WHERE (r.company_id,r.original_invoice_id)=(p_company_id,intent.original_invoice_id);
+  existing:=FOUND;
+  SELECT * INTO original FROM public.customer_invoices i
+    WHERE (i.company_id,i.customer_id,i.id)=(p_company_id,grouped.customer_id,intent.original_invoice_id)
+      AND i.source_system='invoice_group_v1'
+      AND (i.status IN ('issued','sent','paid','overdue') OR (existing AND i.status='credited'))
+      AND i.currency='SEK' AND i.issued_at IS NOT NULL FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001'; END IF;
+  PERFORM FROM public.companies c WHERE c.id=p_company_id AND c.billing_provider_environment='test'
+    AND c.invoice_export_target_system='file_export' AND c.status IN ('active','onboarding')
+    AND c.is_active AND NOT c.is_paused FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_test_issue_forbidden' USING ERRCODE='42501'; END IF;
+
+  SELECT * INTO finance FROM gridex_invoice_groups.full_credit_finance_decisions f
+    WHERE (f.company_id,f.intent_id,f.id,f.environment,f.original_invoice_id,f.outcome)=
+      (p_company_id,intent.id,p_finance_decision_id,'test',intent.original_invoice_id,'approved');
+  IF NOT FOUND OR p_intent_sha256 IS DISTINCT FROM gridex_invoice_groups.full_credit_intent_sha256_v1(intent)
+    OR (finance.intent_sha256,finance.original_review_hash,finance.original_document_sha256,finance.original_calculation_sha256)
+      IS DISTINCT FROM (p_intent_sha256,intent.original_review_hash,intent.original_document_sha256,intent.original_calculation_sha256) THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_approval_required' USING ERRCODE='23514';
+  END IF;
+  SELECT * INTO orig_issue FROM gridex_invoice_groups.issue_outcomes o
+    WHERE (o.company_id,o.invoice_id,o.outcome)=(p_company_id,intent.original_invoice_id,'issued') FOR SHARE;
+  IF NOT FOUND OR (orig_issue.review_hash,orig_issue.number,orig_issue.effective_at) IS DISTINCT FROM
+    (intent.original_review_hash,original.invoice_number,original.issued_at)
+    OR intent.original_review_hash IS DISTINCT FROM gridex_invoice_groups.review_hash(p_company_id,intent.original_invoice_id,
+      grouped.billing_month,grouped.provider,grouped.environment,original.calculation_snapshot,grouped.intent)
+    OR NOT EXISTS(SELECT FROM gridex_invoice_groups.approvals a
+      WHERE (a.company_id,a.invoice_id,a.review_hash)=(p_company_id,intent.original_invoice_id,intent.original_review_hash))
+    OR intent.original_calculation_sha256 IS DISTINCT FROM original.calculation_snapshot_sha256
+    OR intent.original_calculation_sha256 IS DISTINCT FROM encode(sha256(convert_to(original.calculation_snapshot::text,'UTF8')),'hex') THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+  document:=gridex_invoice_groups.verified_neutral_file_source(p_company_id,intent.original_invoice_id,intent.original_review_hash);
+  IF document.body_sha256 IS DISTINCT FROM intent.original_document_sha256 THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+  IF existing THEN
+    IF (receipt.intent_id,receipt.finance_decision_id,receipt.intent_sha256,receipt.issued_by) IS DISTINCT FROM
+      (intent.id,finance.id,p_intent_sha256,p_actor_user_id)
+      OR receipt.body_sha256 IS DISTINCT FROM encode(sha256(receipt.body),'hex') THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_test_issue_conflict' USING ERRCODE='23505';
+    END IF;
+  ELSE
+    parsed:=convert_from(document.body,'UTF8')::jsonb;
+    projection:=gridex_invoice_groups.project_frozen_full_credit_v1(parsed);
+    IF ((parsed->>'amountExVat')::numeric,(parsed->>'vatAmount')::numeric,(parsed->>'amountIncVat')::numeric)
+      IS DISTINCT FROM (original.amount_ex_vat,original.vat_amount,original.amount_inc_vat) THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+    END IF;
+    series:=gridex_invoice_groups.qualified_internal_series(p_company_id,'test');
+    PERFORM FROM public.company_number_sequences n WHERE (n.company_id,n.sequence_key)=(p_company_id,series)
+      AND n.metadata#>>'{invoice_issuer,company_id}'=p_company_id::text
+      AND n.metadata#>>'{invoice_issuer,environment}'='test' FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_issue_issuer_required' USING ERRCODE='23514'; END IF;
+
+    credit_no:=public.gridex_next_document_number(p_company_id,series,NULL);
+    IF NOT pg_try_advisory_xact_lock(hashtextextended(p_company_id::text||':issued-invoice-number:'||credit_no,0)) THEN
+      RAISE EXCEPTION 'invoice_group_number_busy' USING ERRCODE='55P03';
+    END IF;
+    IF EXISTS(SELECT FROM public.customer_invoices i WHERE (i.company_id,i.invoice_number)=(p_company_id,credit_no))
+      OR EXISTS(SELECT FROM gridex_invoice_groups.issue_outcomes o WHERE (o.company_id,o.number)=(p_company_id,credit_no))
+      OR EXISTS(SELECT FROM gridex_invoice_groups.full_credit_test_issues c WHERE (c.company_id,c.credit_number)=(p_company_id,credit_no)) THEN
+      RAISE EXCEPTION 'invoice_group_number_collision' USING ERRCODE='23505';
+    END IF;
+    frozen:=convert_to((jsonb_build_object(
+      'format','gridex_internal_test_full_credit_v1','environment','test','creditId',credit_id,
+      'creditNumber',credit_no,'issuedDate',(issue_time AT TIME ZONE 'Europe/Stockholm')::date,
+      'original',jsonb_build_object('invoiceId',original.id,'invoiceNumber',original.invoice_number,
+        'invoiceReference',original.invoice_reference,'issuedDate',parsed->'issuedDate','reviewHash',intent.original_review_hash,
+        'documentSha256',intent.original_document_sha256,'calculationSha256',intent.original_calculation_sha256),
+      'financeDecisionId',finance.id,'intentSha256',p_intent_sha256
+    )||projection)::text,'UTF8');
+    INSERT INTO gridex_invoice_groups.full_credit_test_issues(
+      company_id,original_invoice_id,intent_id,finance_decision_id,intent_sha256,id,series_key,credit_number,issued_by,issued_at,body,body_sha256
+    ) VALUES(p_company_id,original.id,intent.id,finance.id,p_intent_sha256,credit_id,series,credit_no,p_actor_user_id,issue_time,
+      frozen,encode(sha256(frozen),'hex')) RETURNING * INTO receipt;
+    INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
+    VALUES(p_company_id,p_actor_user_id,'invoice_group_full_credit_test',receipt.id::text,
+      'invoice_group_full_credit_test_issued',jsonb_build_object('originalInvoiceId',original.id,'intentId',intent.id,
+        'financeDecisionId',finance.id,'bodySha256',receipt.body_sha256,'environment','test'));
+  END IF;
+  RETURN jsonb_build_object('creditId',receipt.id,'creditNumber',receipt.credit_number,'bodySha256',receipt.body_sha256,
+    'originalInvoiceId',receipt.original_invoice_id,'issuedAt',receipt.issued_at,'environment','test',
+    'status','internal_test_credit_issued','existing',existing);
+END;
+$_$;
+
+--
 -- Name: gridex_json_text(jsonb, text[]); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -95963,7 +97475,12 @@ BEGIN
            'underlayId',s.billing_underlay_id,'siteId',s.snapshot->>'siteId','facilityReference',site.facility_reference,
            'priceArea',s.snapshot#>>'{calculation,price_area}','periodStart',s.snapshot->>'periodStart',
            'periodEnd',s.snapshot->>'periodEnd','quantityKwh',s.snapshot#>'{calculation,total_kwh}',
-           'totalAmount',s.snapshot#>'{calculation,total_sek_inc_vat}'
+           'totalAmount',CASE WHEN i.calculation_snapshot ? 'groupMoney' THEN (
+             SELECT to_jsonb((money.value->>'grossMinor')::numeric*0.01)
+             FROM jsonb_array_elements(i.calculation_snapshot#>'{groupMoney,sources}') AS money(value)
+             WHERE money.value->>'underlayId'=s.billing_underlay_id::text
+               AND money.value->>'pricingRunId'=s.snapshot->>'pricingRunId'
+           ) ELSE s.snapshot#>'{calculation,total_sek_inc_vat}' END
          ) ORDER BY s.billing_underlay_id)
          FROM gridex_invoice_groups.sources s LEFT JOIN public.customer_sites site
            ON site.company_id=s.company_id AND site.customer_id=g.customer_id AND site.id=(s.snapshot->>'siteId')::uuid
@@ -97182,6 +98699,7 @@ begin
   END IF;
   if not found then raise exception using errcode='P0002',message='pricing_underlay_not_found'; end if;
   v_month:=to_char(v_run.billing_period_start at time zone 'Europe/Stockholm','YYYY-MM');
+  PERFORM gridex_locked_pricing_evidence.verify_money_receipt_v1(p_company_id,v_underlay.id,v_run.id,false);
   if v_run.status='locked' then
     return jsonb_build_object('pricing_run_id',v_run.id,'billing_underlay_id',v_underlay.id,'billing_month',v_month,'status','locked');
   end if;
@@ -102929,6 +104447,9 @@ CREATE FUNCTION public.gridex_persist_pricing_run(p_company_id uuid, p_billing_u
 declare
   v_underlay public.billing_underlays%rowtype;
   v_run_id uuid;
+  v_money_line_ids uuid[];
+  v_money_policy text:=p_result->>'rounding_policy';
+  v_money_enabled boolean;
   v_final_status text:=coalesce(nullif(p_result->>'status',''),'failed');
   v_rows integer;
   v_source_bound boolean;
@@ -102949,6 +104470,26 @@ begin
   if v_final_status not in ('success','failed','needs_review') then
     raise exception using errcode='22023',message='invalid_pricing_result_status';
   end if;
+  IF p_result ? 'rounding_policy' AND (
+    jsonb_typeof(p_result->'rounding_policy') IS DISTINCT FROM 'string'
+    OR v_money_policy IS DISTINCT FROM 'invoice_decimal_v1'
+  ) THEN RAISE EXCEPTION 'pricing_money_policy_invalid' USING ERRCODE='22023'; END IF;
+  v_money_enabled:=v_final_status='success' AND coalesce(v_money_policy='invoice_decimal_v1',false);
+  IF v_money_enabled THEN
+    IF jsonb_typeof(p_result->'lines') IS DISTINCT FROM 'array'
+      OR jsonb_typeof(p_result->'total_ex_vat') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(p_result->'vat_amount') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(p_result->'total_inc_vat') IS DISTINCT FROM 'number' THEN
+      RAISE EXCEPTION 'pricing_money_amounts_invalid' USING ERRCODE='22023';
+    END IF;
+    IF jsonb_array_length(p_result->'lines')=0 OR EXISTS(
+      SELECT FROM jsonb_array_elements(p_result->'lines') AS supplied(line)
+      WHERE jsonb_typeof(line->'amount_ex_vat') IS DISTINCT FROM 'number'
+        OR jsonb_typeof(line->'vat_rate') IS DISTINCT FROM 'number'
+        OR jsonb_typeof(line->'vat_amount') IS DISTINCT FROM 'number'
+        OR jsonb_typeof(line->'amount_inc_vat') IS DISTINCT FROM 'number'
+    ) THEN RAISE EXCEPTION 'pricing_money_amounts_invalid' USING ERRCODE='22023'; END IF;
+  END IF;
   IF v_final_status='success' THEN
     v_ended_source_hash:=gridex_billing_source.lock_ordinary_invoice_pricing_source_v1(p_company_id,p_billing_underlay_id);
   END IF;
@@ -103102,19 +104643,28 @@ begin
     coalesce((p_result->>'total_ex_vat')::numeric,0),coalesce((p_result->>'vat_amount')::numeric,0),
     coalesce((p_result->>'total_inc_vat')::numeric,0),coalesce(p_result->'warnings','[]'::jsonb),
     coalesce(p_result->'errors','[]'::jsonb),jsonb_build_object('source','pricing_core','atomic',true)||case when v_input_receipt is not null then jsonb_build_object('interval_input_snapshot',v_input_receipt) else '{}'::jsonb end
+      ||case when v_money_enabled then jsonb_build_object('rounding_policy',v_money_policy) else '{}'::jsonb end
   ) returning id into v_run_id;
 
+  WITH incoming AS MATERIALIZED (
+    SELECT gen_random_uuid() AS line_id,x,ordinal
+    FROM jsonb_array_elements(coalesce(p_result->'lines','[]'::jsonb)) WITH ORDINALITY input(x,ordinal)
+  ), inserted AS (
   insert into public.pricing_preview_lines(
-    company_id,pricing_run_id,billing_underlay_id,line_type,description,quantity,unit,
+    id,company_id,pricing_run_id,billing_underlay_id,line_type,description,quantity,unit,
     unit_price_ex_vat,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order,metadata
   )
-  select p_company_id,v_run_id,p_billing_underlay_id,
+  select line_id,p_company_id,v_run_id,p_billing_underlay_id,
     coalesce(nullif(x->>'line_type',''),'unknown'),coalesce(nullif(x->>'description',''),'Prisrad'),
     nullif(x->>'quantity','')::numeric,coalesce(nullif(x->>'unit',''),'st'),nullif(x->>'unit_price_ex_vat','')::numeric,
     coalesce(nullif(x->>'amount_ex_vat','')::numeric,0),coalesce(nullif(x->>'vat_rate','')::numeric,0),
     coalesce(nullif(x->>'vat_amount','')::numeric,0),coalesce(nullif(x->>'amount_inc_vat','')::numeric,0),
     coalesce(nullif(x->>'sort_order','')::integer,100),coalesce(x->'metadata','{}'::jsonb)
-  from jsonb_array_elements(coalesce(p_result->'lines','[]'::jsonb)) x;
+  from incoming
+  returning id
+  )
+  SELECT array_agg(inserted.id ORDER BY incoming.ordinal) FILTER (WHERE v_money_enabled)
+    INTO v_money_line_ids FROM inserted JOIN incoming ON incoming.line_id=inserted.id;
 
   insert into public.pricing_interval_evidence(
     company_id,pricing_run_id,billing_underlay_id,billing_underlay_item_id,customer_contract_id,
@@ -103134,6 +104684,11 @@ begin
   from jsonb_array_elements(coalesce(p_result->'interval_evidence','[]'::jsonb)) x;
 
   if v_final_status='success' then
+    IF v_money_enabled THEN
+      PERFORM gridex_locked_pricing_evidence.capture_money_receipt_v1(
+        p_company_id,p_billing_underlay_id,v_run_id,v_money_line_ids
+      );
+    END IF;
     perform gridex_locked_pricing_evidence.capture(p_company_id,p_billing_underlay_id,v_run_id,
       CASE WHEN v_current_snapshot IS NULL THEN ARRAY[]::uuid[] ELSE
         ARRAY(SELECT (item->>'id')::uuid FROM jsonb_array_elements(v_current_snapshot->'items') item) END);
@@ -104180,6 +105735,11 @@ DECLARE
   previous gridex_invoice_groups.drafts%ROWTYPE;
   invoice_id uuid := gen_random_uuid();
   document_snapshot jsonb;
+  saved_snapshot jsonb;
+  native_money jsonb;
+  native_lines jsonb := '[]';
+  grouped_money jsonb;
+  grouped_document_rows jsonb;
   calculation jsonb;
   sealed_count bigint;
   sealed_digest bytea;
@@ -104220,6 +105780,11 @@ BEGIN
   IF FOUND AND (previous.intent IS DISTINCT FROM intent OR previous.provider IS DISTINCT FROM p_provider OR
       previous.environment IS DISTINCT FROM p_environment) THEN
     RAISE EXCEPTION 'invoice_group_changed_replay' USING ERRCODE='23505';
+  END IF;
+
+  IF previous.invoice_id IS NOT NULL THEN
+    SELECT i.calculation_snapshot INTO STRICT saved_snapshot FROM public.customer_invoices i
+    WHERE i.company_id=p_company_id AND i.id=previous.invoice_id;
   END IF;
 
   SELECT * INTO company FROM public.companies WHERE id=p_company_id FOR SHARE;
@@ -104288,8 +105853,13 @@ BEGIN
       (contract.metering_point_id IS NOT NULL AND contract.metering_point_id<>point.id) THEN
       RAISE EXCEPTION 'invoice_group_site_mismatch' USING ERRCODE='23514';
     END IF;
+    IF previous.invoice_id IS NULL OR saved_snapshot ? 'groupMoney' THEN
+    SELECT * INTO price FROM public.pricing_runs r WHERE r.company_id=p_company_id AND r.billing_underlay_id=underlay.id
+      AND r.id=(source->>'pricingRunId')::uuid AND r.status='locked' AND r.locked_at IS NOT NULL FOR UPDATE NOWAIT;
+    ELSE
     SELECT * INTO price FROM public.pricing_runs r WHERE r.company_id=p_company_id AND r.billing_underlay_id=underlay.id
       AND r.id=(source->>'pricingRunId')::uuid AND r.status='locked' AND r.locked_at IS NOT NULL FOR SHARE;
+    END IF;
     IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_price_not_locked' USING ERRCODE='23514'; END IF;
     SELECT * INTO price_snapshot FROM public.contract_price_snapshots s WHERE s.company_id=p_company_id AND s.contract_id=contract.id AND
       s.id=coalesce(underlay.contract_price_snapshot_id,underlay.pricing_snapshot_id,contract.contract_price_snapshot_id) FOR SHARE;
@@ -104399,6 +105969,13 @@ BEGIN
     first_period := least(first_period,underlay.billing_period_start);
     last_period := greatest(last_period,underlay.billing_period_end);
     quantity := quantity+underlay.total_kwh;
+    IF previous.invoice_id IS NULL OR saved_snapshot ? 'groupMoney' THEN
+      native_money := gridex_locked_pricing_evidence.verify_money_receipt_v1(p_company_id,underlay.id,price.id,true);
+      IF native_money IS NULL THEN
+        RAISE EXCEPTION 'invoice_group_price_money_receipt_required' USING ERRCODE='23514';
+      END IF;
+      native_lines := native_lines || (native_money->'lines');
+    END IF;
     subtotal := subtotal+price.total_ex_vat;
     vat := vat+price.vat_amount;
     total := total+price.total_inc_vat;
@@ -104413,13 +105990,26 @@ BEGIN
   PERFORM 1 FROM public.company_number_sequences s
     WHERE s.company_id=p_company_id AND s.sequence_key=series_key FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_issuer_series_missing' USING ERRCODE='23514'; END IF;
+  IF previous.invoice_id IS NULL OR saved_snapshot ? 'groupMoney' THEN
+    grouped_money := gridex_invoice_groups.project_invoice_group_vat_v1(native_lines);
+    grouped_document_rows := gridex_invoice_groups.project_group_document_lines_v1(p_company_id,grouped_money);
+    subtotal := (grouped_money->>'netMinor')::numeric * 0.01;
+    vat := (grouped_money->>'vatMinor')::numeric * 0.01;
+    total := (grouped_money->>'grossMinor')::numeric * 0.01;
+    IF previous.invoice_id IS NOT NULL AND (
+        saved_snapshot->'groupMoney' IS DISTINCT FROM grouped_money OR
+        saved_snapshot->'groupDocumentLines' IS DISTINCT FROM grouped_document_rows
+    ) THEN
+      RAISE EXCEPTION 'invoice_group_calculation_changed' USING ERRCODE='23514';
+    END IF;
+  END IF;
   IF previous.invoice_id IS NOT NULL THEN
     RETURN jsonb_build_object('invoice_id',previous.invoice_id,'existing',true);
   END IF;
 
   document_snapshot := jsonb_build_object('schema','gridex_consolidated_invoice_calculation_v1',
     'billingMonth',p_billing_month,'paymentTermsDueDays',terms,'deliveryChannel',agreed_channel,
-    'sources',sources);
+    'sources',sources,'groupMoney',grouped_money,'groupDocumentLines',grouped_document_rows);
   INSERT INTO public.customer_invoices(id,company_id,customer_id,invoice_reference,
     period_start,period_end,total_kwh,consumption_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,status,
     source_system,created_by,calculation_snapshot,calculation_snapshot_sha256,metadata)
@@ -109927,16 +111517,18 @@ BEGIN
    'ordinal',e.ordinal,'normalizedId',n.id,
    'meter',jsonb_build_object(
     'id',m.id,'company_id',m.company_id,'metering_point_id',m.metering_point_id,
-    'period_start',m.period_start,'period_end',m.period_end,'source_ediel_message_id',p_source
+    'period_start',m.period_start,'period_end',m.period_end,'source_ediel_message_id',m.source_ediel_message_id
    )
  ) ORDER BY e.ordinal),'[]'::jsonb)
  INTO evidence
  FROM gridex_e66_metering_stage.effects e
- JOIN public.metering_values m ON m.id=e.metering_id AND m.company_id=p_company AND m.source_ediel_message_id=p_source
- JOIN public.normalized_metering_values n ON n.id=e.normalized_id AND n.company_id=p_company AND n.source_message_id=p_source
+ JOIN public.metering_values m ON m.id=e.metering_id AND m.company_id=p_company
+ JOIN public.normalized_metering_values n ON n.id=e.normalized_id AND n.company_id=p_company
   AND n.source_metering_value_id=m.id
  WHERE e.source_id=p_source AND e.ordinal>=j.ready_ordinal AND e.ordinal<j.ready_ordinal+p_limit
-   AND m.is_current AND m.revision_status='current' AND n.revision_status='current';
+   AND m.is_current AND m.revision_status='current' AND n.revision_status='current'
+   AND CASE WHEN (m.source_ediel_message_id,n.source_message_id)=(p_source,p_source) THEN true
+     ELSE gridex_e66_intake.has_retained_e66_primary_v1(j,e.ordinal,m,n) END;
  IF jsonb_array_length(evidence)<>least(p_limit,j.observation_count-j.ready_ordinal)
  THEN RAISE EXCEPTION 'e66_readiness_unavailable' USING ERRCODE='P0U01'; END IF;
  RETURN jsonb_build_object('sourceId',w.source_id,'nextOrdinal',j.ready_ordinal,'observationCount',j.observation_count,'values',evidence);
@@ -110273,6 +111865,99 @@ CREATE FUNCTION public.gridex_read_facility_request_diagnostics_v1(p_request_ids
       AND NOT gridex_correction_process.customer_retention_tombstoned_v1(r.company_id,r.customer_id);
   END;
   $$;
+
+--
+-- Name: gridex_read_group_full_credit_finance_review_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_read_group_full_credit_finance_review_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE
+  intent gridex_invoice_groups.full_credit_review_intents%ROWTYPE;
+  decision gridex_invoice_groups.full_credit_finance_decisions%ROWTYPE;
+  original record;
+  document gridex_invoice_groups.customer_documents%ROWTYPE;
+  parsed jsonb;
+  intent_hash text;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR gridex_invoice_groups.full_credit_finance_actor_v1(p_company_id,p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF p_intent_id IS NULL THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_input_invalid' USING ERRCODE='22023';
+  END IF;
+  PERFORM FROM public.companies c WHERE c.id=p_company_id
+    AND c.status IN ('active','onboarding') AND c.is_active AND NOT c.is_paused;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_forbidden' USING ERRCODE='42501';
+  END IF;
+
+  SELECT * INTO intent FROM gridex_invoice_groups.full_credit_review_intents r
+    WHERE r.company_id=p_company_id AND r.id=p_intent_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_intent_missing' USING ERRCODE='P0002';
+  END IF;
+
+  intent_hash:=gridex_invoice_groups.full_credit_intent_sha256_v1(intent);
+  SELECT * INTO decision FROM gridex_invoice_groups.full_credit_finance_decisions d WHERE d.intent_id=intent.id;
+  IF FOUND AND (
+    decision.company_id,decision.original_invoice_id,decision.intent_sha256,decision.environment,
+    decision.original_review_hash,decision.original_document_sha256,decision.original_calculation_sha256
+  ) IS DISTINCT FROM (
+    p_company_id,intent.original_invoice_id,intent_hash,intent.environment,
+    intent.original_review_hash,intent.original_document_sha256,intent.original_calculation_sha256
+  ) THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_intent_changed' USING ERRCODE='40001';
+  END IF;
+
+  SELECT i.invoice_number,i.currency,i.amount_ex_vat,i.vat_amount,i.amount_inc_vat
+  INTO original
+  FROM gridex_invoice_groups.drafts grouped
+  JOIN public.customer_invoices i ON (i.company_id,i.customer_id,i.id)=(grouped.company_id,grouped.customer_id,grouped.invoice_id)
+  JOIN gridex_invoice_groups.approvals a ON (a.company_id,a.invoice_id)=(grouped.company_id,grouped.invoice_id)
+  JOIN gridex_invoice_groups.issue_outcomes issued ON (issued.company_id,issued.invoice_id)=(grouped.company_id,grouped.invoice_id)
+  WHERE (grouped.company_id,grouped.invoice_id,grouped.environment)=(p_company_id,intent.original_invoice_id,intent.environment)
+    AND i.source_system='invoice_group_v1'
+    AND (i.status IN ('issued','sent','paid','overdue') OR (decision.id IS NOT NULL AND i.status='credited'))
+    AND i.currency='SEK' AND nullif(btrim(i.invoice_number),'') IS NOT NULL
+    AND issued.outcome='issued' AND (issued.number,issued.effective_at)=(i.invoice_number,i.issued_at)
+    AND intent.original_review_hash=a.review_hash AND intent.original_review_hash=issued.review_hash
+    AND intent.original_review_hash=gridex_invoice_groups.review_hash(
+      p_company_id,intent.original_invoice_id,grouped.billing_month,grouped.provider,grouped.environment,i.calculation_snapshot,grouped.intent)
+    AND intent.original_calculation_sha256=i.calculation_snapshot_sha256
+    AND intent.original_calculation_sha256=encode(sha256(convert_to(i.calculation_snapshot::text,'UTF8')),'hex');
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+
+  -- The archive owner verifies both the invoice copy and every source copy
+  -- before exposing the frozen archive body to this private projection.
+  document:=gridex_invoice_groups.verified_neutral_file_source(p_company_id,intent.original_invoice_id,intent.original_review_hash);
+  parsed:=convert_from(document.body,'UTF8')::jsonb;
+  IF document.body_sha256 IS DISTINCT FROM intent.original_document_sha256
+    OR (parsed->>'amountExVat')::numeric IS DISTINCT FROM original.amount_ex_vat
+    OR (parsed->>'vatAmount')::numeric IS DISTINCT FROM original.vat_amount
+    OR (parsed->>'amountIncVat')::numeric IS DISTINCT FROM original.amount_inc_vat THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+
+  IF gridex_invoice_groups.full_credit_finance_actor_v1(p_company_id,p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_forbidden' USING ERRCODE='42501';
+  END IF;
+  RETURN jsonb_build_object(
+    'intentId',intent.id,'intentSha256',intent_hash,'environment',intent.environment,'reason',intent.reason,
+    'requestedAt',intent.requested_at,'originalInvoiceId',intent.original_invoice_id,'originalInvoiceNumber',original.invoice_number,
+    'originalReviewHash',intent.original_review_hash,'originalDocumentSha256',intent.original_document_sha256,
+    'originalCalculationSha256',intent.original_calculation_sha256,'currency',original.currency,
+    'amountExVat',parsed->>'amountExVat','vatAmount',parsed->>'vatAmount','amountIncVat',parsed->>'amountIncVat',
+    'status',CASE WHEN decision.id IS NULL THEN 'pending_finance_review' ELSE 'finance_decision_recorded' END,
+    'decisionId',decision.id,'outcome',decision.outcome,'decidedAt',decision.decided_at);
+END;
+$$;
 
 --
 -- Name: gridex_read_inbound_ack_source_v1(uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -113617,6 +115302,118 @@ END
 $$;
 
 --
+-- Name: gridex_record_group_full_credit_finance_decision_v1(uuid, uuid, uuid, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_record_group_full_credit_finance_decision_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid, p_intent_sha256 text, p_outcome text, p_note text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  intent gridex_invoice_groups.full_credit_review_intents%ROWTYPE;
+  recorded gridex_invoice_groups.full_credit_finance_decisions%ROWTYPE;
+  grouped gridex_invoice_groups.drafts%ROWTYPE;
+  invoice public.customer_invoices%ROWTYPE;
+  issued gridex_invoice_groups.issue_outcomes%ROWTYPE;
+  approved_hash text;
+  current_review_hash text;
+  intent_hash text;
+  document gridex_invoice_groups.customer_documents%ROWTYPE;
+  parsed jsonb;
+  note_value text:=nullif(btrim(p_note),'');
+  existing boolean;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' OR
+     gridex_invoice_groups.full_credit_finance_actor_v1(p_company_id,p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF p_intent_id IS NULL OR coalesce(p_intent_sha256,'') !~ '^[a-f0-9]{64}$'
+    OR coalesce(p_outcome,'') NOT IN ('approved','rejected') OR char_length(note_value)>1000 THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_input_invalid' USING ERRCODE='22023';
+  END IF;
+
+  SELECT * INTO intent FROM gridex_invoice_groups.full_credit_review_intents r
+    WHERE r.company_id=p_company_id AND r.id=p_intent_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_intent_missing' USING ERRCODE='P0002'; END IF;
+
+  -- Match the original request lock order, and serialize decisions on its group.
+  SELECT * INTO grouped FROM gridex_invoice_groups.drafts g
+    WHERE (g.company_id,g.invoice_id)=(p_company_id,intent.original_invoice_id) FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001'; END IF;
+  SELECT * INTO recorded FROM gridex_invoice_groups.full_credit_finance_decisions d WHERE d.intent_id=intent.id;
+  existing:=FOUND;
+  SELECT * INTO invoice FROM public.customer_invoices i
+    WHERE (i.company_id,i.customer_id,i.id)=(p_company_id,grouped.customer_id,intent.original_invoice_id)
+      AND i.source_system='invoice_group_v1'
+      AND (i.status IN ('issued','sent','paid','overdue') OR (existing AND i.status='credited'))
+      AND i.issued_at IS NOT NULL AND i.currency='SEK' AND nullif(btrim(i.invoice_number),'') IS NOT NULL
+    FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001'; END IF;
+  PERFORM 1 FROM public.companies c WHERE c.id=p_company_id
+    AND c.status IN ('active','onboarding') AND c.is_active AND NOT c.is_paused FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_group_full_credit_finance_forbidden' USING ERRCODE='42501'; END IF;
+
+  intent_hash:=gridex_invoice_groups.full_credit_intent_sha256_v1(intent);
+  IF intent_hash IS DISTINCT FROM p_intent_sha256 OR intent.environment IS DISTINCT FROM grouped.environment THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_intent_changed' USING ERRCODE='40001';
+  END IF;
+  SELECT a.review_hash INTO approved_hash FROM gridex_invoice_groups.approvals a
+    WHERE (a.company_id,a.invoice_id)=(p_company_id,intent.original_invoice_id) FOR SHARE;
+  SELECT * INTO issued FROM gridex_invoice_groups.issue_outcomes o
+    WHERE (o.company_id,o.invoice_id)=(p_company_id,intent.original_invoice_id) AND o.outcome='issued' FOR SHARE;
+  current_review_hash:=gridex_invoice_groups.review_hash(p_company_id,intent.original_invoice_id,grouped.billing_month,
+    grouped.provider,grouped.environment,invoice.calculation_snapshot,grouped.intent);
+  IF approved_hash IS DISTINCT FROM current_review_hash OR issued.review_hash IS DISTINCT FROM current_review_hash
+    OR intent.original_review_hash IS DISTINCT FROM current_review_hash
+    OR issued.number IS DISTINCT FROM invoice.invoice_number OR issued.effective_at IS DISTINCT FROM invoice.issued_at
+    OR intent.original_calculation_sha256 IS DISTINCT FROM invoice.calculation_snapshot_sha256
+    OR invoice.calculation_snapshot_sha256 IS DISTINCT FROM encode(sha256(convert_to(invoice.calculation_snapshot::text,'UTF8')),'hex') THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+  document:=gridex_invoice_groups.verified_neutral_file_source(p_company_id,intent.original_invoice_id,current_review_hash);
+  parsed:=convert_from(document.body,'UTF8')::jsonb;
+  IF document.body_sha256 IS DISTINCT FROM intent.original_document_sha256
+    OR (parsed->>'amountExVat')::numeric IS DISTINCT FROM invoice.amount_ex_vat
+    OR (parsed->>'vatAmount')::numeric IS DISTINCT FROM invoice.vat_amount THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+
+  IF gridex_invoice_groups.full_credit_finance_actor_v1(p_company_id,p_actor_user_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_finance_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF existing THEN
+    IF (recorded.company_id,recorded.original_invoice_id,recorded.intent_sha256,recorded.environment,
+      recorded.original_review_hash,recorded.original_document_sha256,recorded.original_calculation_sha256,
+      recorded.outcome,recorded.note,recorded.decided_by) IS DISTINCT FROM
+      (p_company_id,intent.original_invoice_id,intent_hash,intent.environment,
+      intent.original_review_hash,intent.original_document_sha256,intent.original_calculation_sha256,
+      p_outcome,note_value,p_actor_user_id) THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_finance_conflict' USING ERRCODE='23505';
+    END IF;
+  ELSE
+    INSERT INTO gridex_invoice_groups.full_credit_finance_decisions(
+      intent_id,company_id,original_invoice_id,intent_sha256,environment,
+      original_review_hash,original_document_sha256,original_calculation_sha256,outcome,note,decided_by
+    ) VALUES(intent.id,p_company_id,intent.original_invoice_id,intent_hash,intent.environment,
+      intent.original_review_hash,intent.original_document_sha256,intent.original_calculation_sha256,p_outcome,note_value,p_actor_user_id)
+    RETURNING * INTO recorded;
+    INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
+    VALUES(p_company_id,p_actor_user_id,'invoice_group_full_credit_review',intent.id::text,
+      'invoice_group_full_credit_finance_decision_recorded',jsonb_build_object('decisionId',recorded.id,
+        'intentSha256',intent_hash,'outcome',recorded.outcome,'originalInvoiceId',intent.original_invoice_id,
+        'originalReviewHash',intent.original_review_hash,'originalDocumentSha256',intent.original_document_sha256,
+        'originalCalculationSha256',intent.original_calculation_sha256,'environment',intent.environment));
+  END IF;
+
+  RETURN jsonb_build_object('decisionId',recorded.id,'intentId',recorded.intent_id,'intentSha256',recorded.intent_sha256,
+    'originalInvoiceId',recorded.original_invoice_id,'originalReviewHash',recorded.original_review_hash,
+    'originalDocumentSha256',recorded.original_document_sha256,'originalCalculationSha256',recorded.original_calculation_sha256,
+    'environment',recorded.environment,'decidedBy',recorded.decided_by,'decidedAt',recorded.decided_at,
+    'status','finance_decision_recorded','outcome',recorded.outcome,'existing',existing);
+END;
+$_$;
+
+--
 -- Name: gridex_record_inbound_overdue_task_v1(uuid, uuid, text, timestamp with time zone, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -116736,6 +118533,110 @@ CREATE FUNCTION public.gridex_requalify_planned_move_out_metering_value_v1(p_com
       RETURN jsonb_build_object('normalizedValueId',value.id,'receipt',retained_evidence,'replayed',false);
     END
     $$;
+
+--
+-- Name: gridex_request_group_full_credit_review_v1(uuid, uuid, uuid, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_request_group_full_credit_review_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_original_review_hash text, p_original_document_sha256 text, p_reason text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  grouped gridex_invoice_groups.drafts%ROWTYPE;
+  invoice public.customer_invoices%ROWTYPE;
+  approved gridex_invoice_groups.approvals%ROWTYPE;
+  issued gridex_invoice_groups.issue_outcomes%ROWTYPE;
+  document gridex_invoice_groups.customer_documents%ROWTYPE;
+  intent gridex_invoice_groups.full_credit_review_intents%ROWTYPE;
+  reason_value text := nullif(btrim(p_reason),'');
+  existing boolean;
+  digest text;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' OR
+    public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.export') IS NOT TRUE THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_review_forbidden' USING ERRCODE='42501';
+  END IF;
+  IF p_original_invoice_id IS NULL OR reason_value IS NULL OR char_length(reason_value)>1000
+    OR coalesce(p_original_review_hash,'') !~ '^[a-f0-9]{64}$'
+    OR coalesce(p_original_document_sha256,'') !~ '^[a-f0-9]{64}$' THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_review_input_invalid' USING ERRCODE='22023';
+  END IF;
+
+  -- Serialize new requests and their replays with the ordinary grouped writer.
+  SELECT * INTO grouped FROM gridex_invoice_groups.drafts g
+  WHERE g.company_id=p_company_id AND g.invoice_id=p_original_invoice_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_missing' USING ERRCODE='P0002';
+  END IF;
+  SELECT * INTO invoice FROM public.customer_invoices i
+  WHERE (i.company_id,i.customer_id,i.id)=(p_company_id,grouped.customer_id,p_original_invoice_id)
+    AND i.source_system='invoice_group_v1' AND i.status IN ('issued','sent','paid','overdue')
+    AND i.issued_at IS NOT NULL AND i.currency='SEK' AND nullif(btrim(i.invoice_number),'') IS NOT NULL
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_missing' USING ERRCODE='P0002';
+  END IF;
+  PERFORM 1 FROM public.companies c WHERE c.id=p_company_id
+    AND c.status IN ('active','onboarding') AND c.is_active AND NOT c.is_paused FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_review_forbidden' USING ERRCODE='42501';
+  END IF;
+  -- The issued original may legitimately have later metering corrections.
+  -- Check its retained issuance authorities, not current meter revisions.
+  PERFORM public.ediel_require_invoice_source_copies_available_v1(p_company_id,NULL,p_original_invoice_id);
+  SELECT * INTO approved FROM gridex_invoice_groups.approvals a
+  WHERE (a.company_id,a.invoice_id)=(p_company_id,p_original_invoice_id) FOR SHARE;
+  SELECT * INTO issued FROM gridex_invoice_groups.issue_outcomes o
+  WHERE (o.company_id,o.invoice_id)=(p_company_id,p_original_invoice_id) AND o.outcome='issued' FOR SHARE;
+  digest := gridex_invoice_groups.review_hash(p_company_id,p_original_invoice_id,grouped.billing_month,
+    grouped.provider,grouped.environment,invoice.calculation_snapshot,grouped.intent);
+  IF approved.review_hash IS DISTINCT FROM digest OR issued.review_hash IS DISTINCT FROM digest
+    OR issued.number IS DISTINCT FROM invoice.invoice_number OR issued.effective_at IS DISTINCT FROM invoice.issued_at
+    OR digest IS DISTINCT FROM p_original_review_hash
+    OR invoice.calculation_snapshot_sha256 IS DISTINCT FROM
+      encode(sha256(convert_to(invoice.calculation_snapshot::text,'UTF8')),'hex') THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+  document := gridex_invoice_groups.verified_neutral_file_source(p_company_id,p_original_invoice_id,digest);
+  IF document.body_sha256 IS DISTINCT FROM p_original_document_sha256 THEN
+    RAISE EXCEPTION 'invoice_group_full_credit_original_changed' USING ERRCODE='40001';
+  END IF;
+
+  SELECT * INTO intent FROM gridex_invoice_groups.full_credit_review_intents r
+  WHERE (r.company_id,r.original_invoice_id)=(p_company_id,p_original_invoice_id);
+  existing := FOUND;
+  IF existing THEN
+    IF intent.original_review_hash IS DISTINCT FROM digest
+      OR intent.original_document_sha256 IS DISTINCT FROM document.body_sha256
+      OR intent.original_calculation_sha256 IS DISTINCT FROM invoice.calculation_snapshot_sha256
+      OR intent.environment IS DISTINCT FROM grouped.environment
+      OR intent.reason IS DISTINCT FROM reason_value THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_review_conflict' USING ERRCODE='23505';
+    END IF;
+  ELSE
+    -- Reconfirm the currently eligible Staff actor before the first insert.
+    IF public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'billing_underlay.export') IS NOT TRUE THEN
+      RAISE EXCEPTION 'invoice_group_full_credit_review_forbidden' USING ERRCODE='42501';
+    END IF;
+    INSERT INTO gridex_invoice_groups.full_credit_review_intents (
+      company_id,original_invoice_id,original_review_hash,original_document_sha256,
+      original_calculation_sha256,environment,reason,requested_by
+    ) VALUES (p_company_id,p_original_invoice_id,digest,document.body_sha256,
+      invoice.calculation_snapshot_sha256,grouped.environment,reason_value,p_actor_user_id)
+    RETURNING * INTO intent;
+    INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
+    VALUES(p_company_id,p_actor_user_id,'invoice_group_full_credit_review',intent.id::text,
+      'invoice_group_full_credit_review_requested',jsonb_build_object(
+        'originalInvoiceId',p_original_invoice_id,'originalReviewHash',digest,'originalDocumentSha256',document.body_sha256));
+  END IF;
+  RETURN jsonb_build_object(
+    'intentId',intent.id,'originalInvoiceId',p_original_invoice_id,'originalReviewHash',digest,
+    'originalDocumentSha256',document.body_sha256,'originalInvoiceNumber',invoice.invoice_number,
+    'environment',intent.environment,'requestedBy',intent.requested_by,'requestedAt',intent.requested_at,
+    'status','pending_finance_review','existing',existing);
+END
+$_$;
 
 --
 -- Name: gridex_requeue_uncertain_withdrawal_email_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -120024,11 +121925,11 @@ BEGIN
   WHERE e.source_id=p_source ORDER BY n.id FOR SHARE OF n;
  SELECT count(*) INTO actual FROM jsonb_array_elements(c->'observations') WITH ORDINALITY o(v,i)
  JOIN gridex_e66_metering_stage.effects e ON e.source_id=p_source AND e.ordinal=o.i-1
- JOIN public.metering_values m ON m.id=e.metering_id AND m.company_id=p_company AND m.source_ediel_message_id=p_source
+ JOIN public.metering_values m ON m.id=e.metering_id AND m.company_id=p_company
  JOIN public.normalized_metering_values n ON n.id=e.normalized_id AND n.company_id=p_company AND n.source_metering_value_id=m.id
-    AND n.source_message_id=p_source
  WHERE m.is_current AND m.revision_status='current' AND n.revision_status='current'
-  AND m.source_transaction_reference=j.transaction_id AND n.source_transaction_reference=j.transaction_id
+  AND CASE WHEN (m.source_ediel_message_id,n.source_message_id)=(p_source,p_source) THEN
+  m.source_transaction_reference=j.transaction_id AND n.source_transaction_reference=j.transaction_id
   AND m.raw_payload->'sourceOrdinal'=o.v->'sourceOrdinal' AND n.raw_payload->'sourceOrdinal'=o.v->'sourceOrdinal'
   AND m.billing_status='billable' AND m.billing_gate_status='eligible' AND n.billing_status='billable' AND n.billing_gate_status='eligible'
   AND m.billing_gate_snapshot=n.billing_gate_snapshot
@@ -120037,7 +121938,8 @@ BEGIN
   AND n.billing_gate_snapshot#>>'{source_basis,qualified}'='true'
   AND n.billing_gate_snapshot#>>'{source_basis,sourcePayloadHash}'=j.raw_hash
   AND n.billing_gate_snapshot#>>'{source_basis,contractHash}'=j.contract_hash
-  AND n.billing_gate_snapshot#>>'{source_basis,observationOrdinal}'=e.ordinal::text;
+  AND n.billing_gate_snapshot#>>'{source_basis,observationOrdinal}'=e.ordinal::text
+  ELSE gridex_e66_intake.has_retained_e66_primary_v1(j,e.ordinal,m,n) END;
  IF actual<>expected OR (SELECT count(*) FROM gridex_e66_metering_stage.effects e WHERE e.source_id=p_source)<>expected
    OR (done.source_id IS NULL AND w.lease_until<=clock_timestamp())
  THEN RAISE EXCEPTION 'e66_completion_unavailable' USING ERRCODE='P0U01'; END IF;
@@ -133473,6 +135375,16 @@ CREATE TABLE gridex_customer_life_events.transitions (
 ALTER TABLE ONLY gridex_customer_life_events.transitions FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: declaration_write_scopes; Type: TABLE; Schema: gridex_customer_masterdata; Owner: -
+--
+
+CREATE TABLE gridex_customer_masterdata.declaration_write_scopes (
+    company_id uuid NOT NULL,
+    customer_id uuid NOT NULL,
+    environment text NOT NULL
+);
+
+--
 -- Name: originals; Type: TABLE; Schema: gridex_customer_masterdata; Owner: -
 --
 
@@ -134063,25 +135975,6 @@ CREATE TABLE gridex_e66_metering_stage.effects (
     ordinal integer NOT NULL,
     metering_id uuid NOT NULL,
     normalized_id uuid NOT NULL
-);
-
---
--- Name: jobs; Type: TABLE; Schema: gridex_e66_metering_stage; Owner: -
---
-
-CREATE TABLE gridex_e66_metering_stage.jobs (
-    source_id uuid NOT NULL,
-    company_id uuid NOT NULL,
-    environment text NOT NULL,
-    transaction_id text NOT NULL,
-    raw_hash text NOT NULL,
-    contract_hash text NOT NULL,
-    observation_count integer NOT NULL,
-    next_ordinal integer DEFAULT 0 NOT NULL,
-    ready_ordinal integer DEFAULT 0 NOT NULL,
-    CONSTRAINT jobs_check CHECK (((next_ordinal >= 0) AND (next_ordinal <= observation_count))),
-    CONSTRAINT jobs_check1 CHECK (((ready_ordinal >= 0) AND (ready_ordinal <= next_ordinal))),
-    CONSTRAINT jobs_observation_count_check CHECK ((observation_count > 0))
 );
 
 --
@@ -136719,6 +138612,21 @@ CREATE TABLE gridex_invoice_groups.approvals (
 );
 
 --
+-- Name: corrected_basis_test_receipts; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TABLE gridex_invoice_groups.corrected_basis_test_receipts (
+    company_id uuid NOT NULL,
+    credit_id uuid NOT NULL,
+    original_underlay_id uuid NOT NULL,
+    actor_user_id uuid NOT NULL,
+    basis jsonb NOT NULL,
+    basis_sha256 text NOT NULL,
+    created_at timestamp with time zone DEFAULT transaction_timestamp() NOT NULL,
+    CONSTRAINT corrected_basis_test_receipts_check CHECK ((basis_sha256 = encode(sha256(convert_to((basis)::text, 'UTF8'::name)), 'hex'::text)))
+);
+
+--
 -- Name: correction_origins; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -136747,6 +138655,56 @@ CREATE TABLE gridex_invoice_groups.drafts (
     environment text NOT NULL,
     invoice_id uuid NOT NULL,
     intent jsonb NOT NULL
+);
+
+--
+-- Name: full_credit_finance_decisions; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TABLE gridex_invoice_groups.full_credit_finance_decisions (
+    intent_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    original_invoice_id uuid NOT NULL,
+    intent_sha256 text NOT NULL,
+    original_review_hash text NOT NULL,
+    original_document_sha256 text NOT NULL,
+    original_calculation_sha256 text NOT NULL,
+    environment text NOT NULL,
+    outcome text NOT NULL,
+    note text,
+    decided_by uuid NOT NULL,
+    decided_at timestamp with time zone DEFAULT transaction_timestamp() NOT NULL,
+    CONSTRAINT full_credit_finance_decisions_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT full_credit_finance_decisions_intent_sha256_check CHECK ((intent_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_finance_decisions_note_check CHECK (((note = btrim(note)) AND ((char_length(note) >= 1) AND (char_length(note) <= 1000)))),
+    CONSTRAINT full_credit_finance_decisions_original_calculation_sha256_check CHECK ((original_calculation_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_finance_decisions_original_document_sha256_check CHECK ((original_document_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_finance_decisions_original_review_hash_check CHECK ((original_review_hash ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT full_credit_finance_decisions_outcome_check CHECK ((outcome = ANY (ARRAY['approved'::text, 'rejected'::text])))
+);
+
+--
+-- Name: full_credit_test_issues; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TABLE gridex_invoice_groups.full_credit_test_issues (
+    company_id uuid NOT NULL,
+    original_invoice_id uuid NOT NULL,
+    intent_id uuid NOT NULL,
+    finance_decision_id uuid NOT NULL,
+    intent_sha256 text NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    environment text DEFAULT 'test'::text NOT NULL,
+    series_key text NOT NULL,
+    credit_number text NOT NULL,
+    issued_by uuid NOT NULL,
+    issued_at timestamp with time zone DEFAULT transaction_timestamp() NOT NULL,
+    body bytea NOT NULL,
+    body_sha256 text NOT NULL,
+    CONSTRAINT full_credit_test_issues_check CHECK ((body_sha256 = encode(sha256(body), 'hex'::text))),
+    CONSTRAINT full_credit_test_issues_environment_check CHECK ((environment = 'test'::text)),
+    CONSTRAINT full_credit_test_issues_intent_sha256_check CHECK ((intent_sha256 ~ '^[a-f0-9]{64}$'::text))
 );
 
 --
@@ -136795,6 +138753,46 @@ CREATE TABLE gridex_invoice_groups.sources (
     billing_underlay_id uuid NOT NULL,
     invoice_id uuid NOT NULL,
     snapshot jsonb NOT NULL
+);
+
+--
+-- Name: test_replacement_issues; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TABLE gridex_invoice_groups.test_replacement_issues (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    original_invoice_id uuid NOT NULL,
+    credit_id uuid NOT NULL,
+    finance_decision_id uuid NOT NULL,
+    environment text NOT NULL,
+    replacement_number text NOT NULL,
+    series_key text NOT NULL,
+    issued_by uuid NOT NULL,
+    issued_at timestamp with time zone NOT NULL,
+    basis_sha256 text NOT NULL,
+    calculation jsonb NOT NULL,
+    calculation_sha256 text NOT NULL,
+    body bytea NOT NULL,
+    body_sha256 text NOT NULL,
+    CONSTRAINT test_replacement_issues_basis_sha256_check CHECK ((basis_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT test_replacement_issues_check CHECK ((calculation_sha256 = encode(sha256(convert_to((calculation)::text, 'UTF8'::name)), 'hex'::text))),
+    CONSTRAINT test_replacement_issues_check1 CHECK ((body_sha256 = encode(sha256(body), 'hex'::text))),
+    CONSTRAINT test_replacement_issues_environment_check CHECK ((environment = 'test'::text))
+);
+
+--
+-- Name: money_receipts; Type: TABLE; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+CREATE TABLE gridex_locked_pricing_evidence.money_receipts (
+    run_id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    underlay_id uuid NOT NULL,
+    line_ids uuid[] NOT NULL,
+    money_digest bytea NOT NULL,
+    CONSTRAINT money_receipts_line_ids_check CHECK ((cardinality(line_ids) > 0)),
+    CONSTRAINT money_receipts_money_digest_check CHECK ((octet_length(money_digest) = 32))
 );
 
 --
@@ -161139,6 +163137,13 @@ ALTER TABLE ONLY gridex_customer_masterdata.preparations
     ADD CONSTRAINT customer_masterdata_preparation_actor_operation_key UNIQUE NULLS NOT DISTINCT (company_id, customer_id, environment, as_of, actor_user_id, basis_hash, recovery_operation_id, cancellation_origin_id);
 
 --
+-- Name: declaration_write_scopes declaration_write_scopes_pkey; Type: CONSTRAINT; Schema: gridex_customer_masterdata; Owner: -
+--
+
+ALTER TABLE ONLY gridex_customer_masterdata.declaration_write_scopes
+    ADD CONSTRAINT declaration_write_scopes_pkey PRIMARY KEY (company_id, customer_id, environment);
+
+--
 -- Name: originals originals_pkey; Type: CONSTRAINT; Schema: gridex_customer_masterdata; Owner: -
 --
 
@@ -162903,6 +164908,13 @@ ALTER TABLE ONLY gridex_invoice_groups.approvals
     ADD CONSTRAINT approvals_pkey PRIMARY KEY (company_id, invoice_id);
 
 --
+-- Name: corrected_basis_test_receipts corrected_basis_test_receipts_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.corrected_basis_test_receipts
+    ADD CONSTRAINT corrected_basis_test_receipts_pkey PRIMARY KEY (company_id, credit_id, original_underlay_id);
+
+--
 -- Name: correction_origins correction_origins_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -162931,6 +164943,69 @@ ALTER TABLE ONLY gridex_invoice_groups.drafts
     ADD CONSTRAINT drafts_pkey PRIMARY KEY (company_id, customer_id, billing_month);
 
 --
+-- Name: full_credit_finance_decisions full_credit_finance_decisions_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_finance_decisions
+    ADD CONSTRAINT full_credit_finance_decisions_id_key UNIQUE (id);
+
+--
+-- Name: full_credit_finance_decisions full_credit_finance_decisions_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_finance_decisions
+    ADD CONSTRAINT full_credit_finance_decisions_pkey PRIMARY KEY (intent_id);
+
+--
+-- Name: full_credit_review_intents full_credit_review_intents_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_review_intents
+    ADD CONSTRAINT full_credit_review_intents_id_key UNIQUE (id);
+
+--
+-- Name: full_credit_review_intents full_credit_review_intents_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_review_intents
+    ADD CONSTRAINT full_credit_review_intents_pkey PRIMARY KEY (company_id, original_invoice_id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_company_id_credit_number_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_company_id_credit_number_key UNIQUE (company_id, credit_number);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_finance_decision_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_finance_decision_id_key UNIQUE (finance_decision_id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_id_key UNIQUE (id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_intent_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_intent_id_key UNIQUE (intent_id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_pkey PRIMARY KEY (company_id, original_invoice_id);
+
+--
 -- Name: issue_outcomes issue_outcomes_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -162957,6 +165032,48 @@ ALTER TABLE ONLY gridex_invoice_groups.neutral_files
 
 ALTER TABLE ONLY gridex_invoice_groups.sources
     ADD CONSTRAINT sources_pkey PRIMARY KEY (company_id, billing_underlay_id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_company_id_replacement_number_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_company_id_replacement_number_key UNIQUE (company_id, replacement_number);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_credit_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_credit_id_key UNIQUE (credit_id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_finance_decision_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_finance_decision_id_key UNIQUE (finance_decision_id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_id_key UNIQUE (id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_pkey PRIMARY KEY (company_id, original_invoice_id);
+
+--
+-- Name: money_receipts money_receipts_pkey; Type: CONSTRAINT; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+ALTER TABLE ONLY gridex_locked_pricing_evidence.money_receipts
+    ADD CONSTRAINT money_receipts_pkey PRIMARY KEY (run_id);
 
 --
 -- Name: run_seals run_seals_pkey; Type: CONSTRAINT; Schema: gridex_locked_pricing_evidence; Owner: -
@@ -181980,6 +184097,12 @@ CREATE TRIGGER customer_masterdata_no_truncate BEFORE TRUNCATE ON gridex_custome
 CREATE TRIGGER customer_masterdata_no_truncate BEFORE TRUNCATE ON gridex_customer_masterdata.signed_declarations FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.reject_mutation();
 
 --
+-- Name: signed_declarations customer_masterdata_overlap_guard; Type: TRIGGER; Schema: gridex_customer_masterdata; Owner: -
+--
+
+CREATE TRIGGER customer_masterdata_overlap_guard BEFORE INSERT ON gridex_customer_masterdata.signed_declarations FOR EACH ROW EXECUTE FUNCTION gridex_customer_masterdata.reject_overlapping_declaration_v1();
+
+--
 -- Name: revocations customer_masterdata_revocation_scope; Type: TRIGGER; Schema: gridex_customer_masterdata; Owner: -
 --
 
@@ -183780,6 +185903,54 @@ CREATE TRIGGER invoice_file_receipt_append_only BEFORE DELETE OR UPDATE ON gride
 CREATE TRIGGER queue_invoice_file_effects AFTER INSERT ON gridex_invoice_file_archive.receipts FOR EACH ROW WHEN ((NOT jsonb_path_exists(new.selection, '$[*]?(@."kind" == "group")'::jsonpath))) EXECUTE FUNCTION gridex_invoice_file_archive.queue_file_effects();
 
 --
+-- Name: corrected_basis_test_receipts corrected_basis_test_receipt_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER corrected_basis_test_receipt_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.corrected_basis_test_receipts FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1();
+
+--
+-- Name: corrected_basis_test_receipts corrected_basis_test_receipt_no_update_delete; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER corrected_basis_test_receipt_no_update_delete BEFORE DELETE OR UPDATE ON gridex_invoice_groups.corrected_basis_test_receipts FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1();
+
+--
+-- Name: full_credit_finance_decisions full_credit_decision_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER full_credit_decision_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.full_credit_finance_decisions FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_decision_mutation_v1();
+
+--
+-- Name: full_credit_finance_decisions full_credit_decision_no_update_delete; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER full_credit_decision_no_update_delete BEFORE DELETE OR UPDATE ON gridex_invoice_groups.full_credit_finance_decisions FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_decision_mutation_v1();
+
+--
+-- Name: full_credit_review_intents full_credit_intent_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER full_credit_intent_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.full_credit_review_intents FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_intent_mutation_v1();
+
+--
+-- Name: full_credit_review_intents full_credit_intent_no_update_delete; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER full_credit_intent_no_update_delete BEFORE DELETE OR UPDATE ON gridex_invoice_groups.full_credit_review_intents FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_intent_mutation_v1();
+
+--
+-- Name: full_credit_test_issues full_credit_test_issue_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER full_credit_test_issue_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.full_credit_test_issues FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1();
+
+--
+-- Name: full_credit_test_issues full_credit_test_issue_no_update_delete; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER full_credit_test_issue_no_update_delete BEFORE DELETE OR UPDATE ON gridex_invoice_groups.full_credit_test_issues FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1();
+
+--
 -- Name: sources invoice_group_price_series_reservation_fence; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -183796,6 +185967,24 @@ CREATE TRIGGER invoice_group_terminal_approval_fence BEFORE INSERT ON gridex_inv
 --
 
 CREATE TRIGGER price_timeline_group_invoice_hold BEFORE INSERT OR UPDATE OF company_id, billing_underlay_id ON gridex_invoice_groups.sources FOR EACH ROW EXECUTE FUNCTION gridex_billing_source.guard_price_timeline_invoice_hold_v1();
+
+--
+-- Name: full_credit_test_issues protect_replacement_number_from_credit; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER protect_replacement_number_from_credit BEFORE INSERT ON gridex_invoice_groups.full_credit_test_issues FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.fence_test_credit_replacement_number_v1();
+
+--
+-- Name: test_replacement_issues test_replacement_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER test_replacement_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.test_replacement_issues FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_test_replacement_issue_mutation_v1();
+
+--
+-- Name: test_replacement_issues test_replacement_no_update_delete; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
+--
+
+CREATE TRIGGER test_replacement_no_update_delete BEFORE DELETE OR UPDATE ON gridex_invoice_groups.test_replacement_issues FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_test_replacement_issue_mutation_v1();
 
 --
 -- Name: retired_source_keys retired_source_keys_immutable; Type: TRIGGER; Schema: gridex_manual_inbound; Owner: -
@@ -195038,6 +197227,20 @@ ALTER TABLE ONLY gridex_invoice_groups.approvals
     ADD CONSTRAINT approvals_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES gridex_invoice_groups.drafts(company_id, invoice_id);
 
 --
+-- Name: corrected_basis_test_receipts corrected_basis_test_receipts_credit_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.corrected_basis_test_receipts
+    ADD CONSTRAINT corrected_basis_test_receipts_credit_id_fkey FOREIGN KEY (credit_id) REFERENCES gridex_invoice_groups.full_credit_test_issues(id);
+
+--
+-- Name: corrected_basis_test_receipts corrected_basis_test_receipts_original_underlay_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.corrected_basis_test_receipts
+    ADD CONSTRAINT corrected_basis_test_receipts_original_underlay_id_fkey FOREIGN KEY (original_underlay_id) REFERENCES public.billing_underlays(id);
+
+--
 -- Name: correction_origins correction_origins_adjustment_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -195066,6 +197269,41 @@ ALTER TABLE ONLY gridex_invoice_groups.drafts
     ADD CONSTRAINT drafts_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.customer_invoices(id);
 
 --
+-- Name: full_credit_finance_decisions full_credit_finance_decisions_intent_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_finance_decisions
+    ADD CONSTRAINT full_credit_finance_decisions_intent_id_fkey FOREIGN KEY (intent_id) REFERENCES gridex_invoice_groups.full_credit_review_intents(id);
+
+--
+-- Name: full_credit_review_intents full_credit_review_intents_company_id_original_invoice_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_review_intents
+    ADD CONSTRAINT full_credit_review_intents_company_id_original_invoice_id_fkey FOREIGN KEY (company_id, original_invoice_id) REFERENCES gridex_invoice_groups.customer_documents(company_id, invoice_id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_company_id_original_invoice_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_company_id_original_invoice_id_fkey FOREIGN KEY (company_id, original_invoice_id) REFERENCES gridex_invoice_groups.customer_documents(company_id, invoice_id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_finance_decision_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_finance_decision_id_fkey FOREIGN KEY (finance_decision_id) REFERENCES gridex_invoice_groups.full_credit_finance_decisions(id);
+
+--
+-- Name: full_credit_test_issues full_credit_test_issues_intent_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.full_credit_test_issues
+    ADD CONSTRAINT full_credit_test_issues_intent_id_fkey FOREIGN KEY (intent_id) REFERENCES gridex_invoice_groups.full_credit_review_intents(id);
+
+--
 -- Name: issue_outcomes issue_outcomes_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -195092,6 +197330,34 @@ ALTER TABLE ONLY gridex_invoice_groups.sources
 
 ALTER TABLE ONLY gridex_invoice_groups.sources
     ADD CONSTRAINT sources_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.customer_invoices(id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_company_id_original_invoice_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_company_id_original_invoice_id_fkey FOREIGN KEY (company_id, original_invoice_id) REFERENCES gridex_invoice_groups.customer_documents(company_id, invoice_id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_credit_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_credit_id_fkey FOREIGN KEY (credit_id) REFERENCES gridex_invoice_groups.full_credit_test_issues(id);
+
+--
+-- Name: test_replacement_issues test_replacement_issues_finance_decision_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE ONLY gridex_invoice_groups.test_replacement_issues
+    ADD CONSTRAINT test_replacement_issues_finance_decision_id_fkey FOREIGN KEY (finance_decision_id) REFERENCES gridex_invoice_groups.full_credit_finance_decisions(id);
+
+--
+-- Name: money_receipts money_receipts_run_id_fkey; Type: FK CONSTRAINT; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+ALTER TABLE ONLY gridex_locked_pricing_evidence.money_receipts
+    ADD CONSTRAINT money_receipts_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.pricing_runs(id) ON DELETE CASCADE;
 
 --
 -- Name: run_seals run_seals_run_id_fkey; Type: FK CONSTRAINT; Schema: gridex_locked_pricing_evidence; Owner: -
@@ -206578,6 +208844,12 @@ ALTER TABLE gridex_customer_life_events.tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_customer_life_events.transitions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: declaration_write_scopes; Type: ROW SECURITY; Schema: gridex_customer_masterdata; Owner: -
+--
+
+ALTER TABLE gridex_customer_masterdata.declaration_write_scopes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: originals; Type: ROW SECURITY; Schema: gridex_customer_masterdata; Owner: -
 --
 
@@ -207478,6 +209750,12 @@ ALTER TABLE gridex_invoice_file_archive.receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_invoice_groups.approvals ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: corrected_basis_test_receipts; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE gridex_invoice_groups.corrected_basis_test_receipts ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: correction_origins; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -207496,6 +209774,24 @@ ALTER TABLE gridex_invoice_groups.customer_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_invoice_groups.drafts ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: full_credit_finance_decisions; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE gridex_invoice_groups.full_credit_finance_decisions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: full_credit_review_intents; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE gridex_invoice_groups.full_credit_review_intents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: full_credit_test_issues; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE gridex_invoice_groups.full_credit_test_issues ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: issue_outcomes; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -207512,6 +209808,12 @@ ALTER TABLE gridex_invoice_groups.neutral_files ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE gridex_invoice_groups.sources ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: test_replacement_issues; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
+--
+
+ALTER TABLE gridex_invoice_groups.test_replacement_issues ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: retired_source_keys; Type: ROW SECURITY; Schema: gridex_manual_inbound; Owner: -
@@ -228348,6 +230650,12 @@ REVOKE ALL ON FUNCTION gridex_billing_source.price_series_issue_result_v1(issued
 REVOKE ALL ON FUNCTION gridex_billing_source.price_series_payment_terms_v1(p_company uuid, p_reservation uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION project_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations); Type: ACL; Schema: gridex_billing_source; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_billing_source.project_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations) FROM PUBLIC;
+
+--
 -- Name: FUNCTION protect_items_v1(); Type: ACL; Schema: gridex_billing_source; Owner: -
 --
 
@@ -228443,6 +230751,12 @@ REVOKE ALL ON FUNCTION gridex_billing_source.resolve_test_contract_price_timelin
 --
 
 REVOKE ALL ON FUNCTION gridex_billing_source.verified_price_series_issue_v1(p_company uuid, p_invoice uuid, p_review text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION verify_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations, p_snapshot jsonb); Type: ACL; Schema: gridex_billing_source; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_billing_source.verify_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations, p_snapshot jsonb) FROM PUBLIC;
 
 --
 -- Name: FUNCTION bind_message_v1(); Type: ACL; Schema: gridex_brp_changes; Owner: -
@@ -229120,6 +231434,12 @@ REVOKE ALL ON FUNCTION gridex_customer_masterdata.prelock_message_v1(c uuid, mes
 REVOKE ALL ON FUNCTION gridex_customer_masterdata.prelock_new_v1() FROM PUBLIC;
 
 --
+-- Name: FUNCTION reject_overlapping_declaration_v1(); Type: ACL; Schema: gridex_customer_masterdata; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_customer_masterdata.reject_overlapping_declaration_v1() FROM PUBLIC;
+
+--
 -- Name: TABLE preparations; Type: ACL; Schema: gridex_customer_masterdata; Owner: -
 --
 
@@ -229263,6 +231583,12 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.guard_mixed_billing_projection_readines
 --
 
 REVOKE ALL ON FUNCTION gridex_e66_intake.has_mixed_positive_create_context_v1(p_company uuid, p_env text, p_source uuid, p_transaction text, p_source_hash text, p_ack uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION has_retained_e66_primary_v1(j gridex_e66_metering_stage.jobs, ordinal integer, m public.metering_values, n public.normalized_metering_values); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.has_retained_e66_primary_v1(j gridex_e66_metering_stage.jobs, ordinal integer, m public.metering_values, n public.normalized_metering_values) FROM PUBLIC;
 
 --
 -- Name: FUNCTION hold_compatible_sg11_format_v1(original public.ediel_messages, actor uuid); Type: ACL; Schema: gridex_e66_intake; Owner: -
@@ -232560,6 +234886,108 @@ REVOKE ALL ON FUNCTION gridex_invoice_file_archive.queue_period_reconciliation()
 REVOKE ALL ON FUNCTION gridex_invoice_file_archive.require_mixed_file_sources(p_company uuid, p_file uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION deny_full_credit_decision_mutation_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_full_credit_decision_mutation_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION deny_full_credit_intent_mutation_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_full_credit_intent_mutation_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION deny_full_credit_test_issue_mutation_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION deny_test_replacement_issue_mutation_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_test_replacement_issue_mutation_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION fence_test_credit_replacement_number_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.fence_test_credit_replacement_number_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION full_credit_finance_actor_v1(p_company uuid, p_actor uuid); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.full_credit_finance_actor_v1(p_company uuid, p_actor uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION full_credit_intent_sha256_v1(p_intent gridex_invoice_groups.full_credit_review_intents); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.full_credit_intent_sha256_v1(p_intent gridex_invoice_groups.full_credit_review_intents) FROM PUBLIC;
+
+--
+-- Name: FUNCTION issue_test_replacement_group_v1(p_company uuid, p_actor uuid, p_credit uuid, p_finance_decision uuid, p_basis_sha256 text, p_calculation_sha256 text); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.issue_test_replacement_group_v1(p_company uuid, p_actor uuid, p_credit uuid, p_finance_decision uuid, p_basis_sha256 text, p_calculation_sha256 text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION list_test_corrected_locators_v1(p_company uuid, p_customer uuid, p_point uuid, p_supply uuid, p_from timestamp with time zone, p_to timestamp with time zone); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.list_test_corrected_locators_v1(p_company uuid, p_customer uuid, p_point uuid, p_supply uuid, p_from timestamp with time zone, p_to timestamp with time zone) FROM PUBLIC;
+
+--
+-- Name: FUNCTION mirror_frozen_credit_amounts_v1(p_net text, p_tax text, p_gross text); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.mirror_frozen_credit_amounts_v1(p_net text, p_tax text, p_gross text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION prepare_test_corrected_basis_v1(p_company uuid, p_actor uuid, p_credit uuid, p_original_underlay uuid, p_expected_sha256 text); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.prepare_test_corrected_basis_v1(p_company uuid, p_actor uuid, p_credit uuid, p_original_underlay uuid, p_expected_sha256 text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION preview_test_replacement_calculation_v1(p_company uuid, p_actor uuid, p_credit uuid); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.preview_test_replacement_calculation_v1(p_company uuid, p_actor uuid, p_credit uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION project_frozen_full_credit_v1(p_original jsonb); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.project_frozen_full_credit_v1(p_original jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION project_group_document_lines_v1(p_company_id uuid, p_projection jsonb); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.project_group_document_lines_v1(p_company_id uuid, p_projection jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION project_invoice_group_vat_v1(p_lines jsonb); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.project_invoice_group_vat_v1(p_lines jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION project_test_corrected_segments_v1(p_from timestamp with time zone, p_to timestamp with time zone, p_rows jsonb); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.project_test_corrected_segments_v1(p_from timestamp with time zone, p_to timestamp with time zone, p_rows jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION project_test_replacement_money_v1(p_basis jsonb); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.project_test_replacement_money_v1(p_basis jsonb) FROM PUBLIC;
+
+--
 -- Name: FUNCTION protect_correction_origin(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -232570,6 +234998,12 @@ REVOKE ALL ON FUNCTION gridex_invoice_groups.protect_correction_origin() FROM PU
 --
 
 REVOKE ALL ON FUNCTION gridex_invoice_groups.read_correction_origin_v1(p_company_id uuid, p_invoice_id uuid, p_original_underlay_id uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION read_test_replacement_group_v1(p_company uuid, p_actor uuid, p_credit uuid); Type: ACL; Schema: gridex_invoice_groups; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_groups.read_test_replacement_group_v1(p_company uuid, p_actor uuid, p_credit uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION verified_neutral_file_source(p_company uuid, p_invoice uuid, p_issue_hash text); Type: ACL; Schema: gridex_invoice_groups; Owner: -
@@ -232596,6 +235030,18 @@ REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.canonical(source jsonb) FR
 REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.capture(tenant uuid, underlay uuid, run uuid, qualified_input_ids uuid[]) FROM PUBLIC;
 
 --
+-- Name: FUNCTION capture_money_receipt_v1(p_company uuid, p_underlay uuid, p_run uuid, p_line_ids uuid[]); Type: ACL; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.capture_money_receipt_v1(p_company uuid, p_underlay uuid, p_run uuid, p_line_ids uuid[]) FROM PUBLIC;
+
+--
+-- Name: FUNCTION money_basis_v1(p_company uuid, p_underlay uuid, p_run uuid, p_line_ids uuid[]); Type: ACL; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.money_basis_v1(p_company uuid, p_underlay uuid, p_run uuid, p_line_ids uuid[]) FROM PUBLIC;
+
+--
 -- Name: FUNCTION seal_digest(tenant uuid, underlay uuid, run uuid, source jsonb); Type: ACL; Schema: gridex_locked_pricing_evidence; Owner: -
 --
 
@@ -232606,6 +235052,12 @@ REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.seal_digest(tenant uuid, u
 --
 
 REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.source_rows(tenant uuid, underlay uuid, run uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION verify_money_receipt_v1(p_company uuid, p_underlay uuid, p_run uuid, p_require_locked boolean); Type: ACL; Schema: gridex_locked_pricing_evidence; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_locked_pricing_evidence.verify_money_receipt_v1(p_company uuid, p_underlay uuid, p_run uuid, p_require_locked boolean) FROM PUBLIC;
 
 --
 -- Name: FUNCTION lock_manual_source_key_v1(p_key bytea); Type: ACL; Schema: gridex_manual_inbound; Owner: -
@@ -241714,6 +244166,13 @@ GRANT ALL ON FUNCTION public.gridex_is_current_session_allowed() TO authenticate
 GRANT ALL ON FUNCTION public.gridex_is_current_session_allowed() TO service_role;
 
 --
+-- Name: FUNCTION gridex_issue_group_full_credit_test_v1(p_company_id uuid, p_intent_id uuid, p_finance_decision_id uuid, p_intent_sha256 text, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_issue_group_full_credit_test_v1(p_company_id uuid, p_intent_id uuid, p_finance_decision_id uuid, p_intent_sha256 text, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_issue_group_full_credit_test_v1(p_company_id uuid, p_intent_id uuid, p_finance_decision_id uuid, p_intent_sha256 text, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_json_text(p_payload jsonb, VARIADIC p_keys text[]); Type: ACL; Schema: public; Owner: -
 --
 
@@ -243272,6 +245731,13 @@ REVOKE ALL ON FUNCTION public.gridex_read_facility_request_diagnostics_v1(p_requ
 GRANT ALL ON FUNCTION public.gridex_read_facility_request_diagnostics_v1(p_request_ids uuid[]) TO authenticated;
 
 --
+-- Name: FUNCTION gridex_read_group_full_credit_finance_review_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_read_group_full_credit_finance_review_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_read_group_full_credit_finance_review_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_read_inbound_ack_source_v1(p_company_id uuid, p_environment text, p_ack_message_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -243597,6 +246063,13 @@ GRANT ALL ON FUNCTION public.gridex_record_customer_contract_event_v1(p_company_
 
 REVOKE ALL ON FUNCTION public.gridex_record_direct_capway_ack_v1(p_company uuid, p_item uuid, p_entry uuid, p_lease uuid, p_ack jsonb, p_http_status integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_record_direct_capway_ack_v1(p_company uuid, p_item uuid, p_entry uuid, p_lease uuid, p_ack jsonb, p_http_status integer) TO service_role;
+
+--
+-- Name: FUNCTION gridex_record_group_full_credit_finance_decision_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid, p_intent_sha256 text, p_outcome text, p_note text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_record_group_full_credit_finance_decision_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid, p_intent_sha256 text, p_outcome text, p_note text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_record_group_full_credit_finance_decision_v1(p_company_id uuid, p_intent_id uuid, p_actor_user_id uuid, p_intent_sha256 text, p_outcome text, p_note text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_record_inbound_overdue_task_v1(p_company_id uuid, p_request_id uuid, p_monitor text, p_checked_at timestamp with time zone, p_deadline_minutes integer); Type: ACL; Schema: public; Owner: -
@@ -244035,6 +246508,13 @@ GRANT ALL ON FUNCTION public.gridex_republish_active_public_contract_v2(p_public
 
 REVOKE ALL ON FUNCTION public.gridex_requalify_planned_move_out_metering_value_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text, p_normalized_value_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_requalify_planned_move_out_metering_value_v1(p_company_id uuid, p_actor_user_id uuid, p_environment text, p_normalized_value_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION gridex_request_group_full_credit_review_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_original_review_hash text, p_original_document_sha256 text, p_reason text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_request_group_full_credit_review_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_original_review_hash text, p_original_document_sha256 text, p_reason text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_request_group_full_credit_review_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_original_review_hash text, p_original_document_sha256 text, p_reason text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_requeue_uncertain_withdrawal_email_v1(p_company_id uuid, p_outbox_id uuid, p_reviewed_attempt_id uuid); Type: ACL; Schema: public; Owner: -
