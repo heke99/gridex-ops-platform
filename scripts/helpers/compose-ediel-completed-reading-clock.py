@@ -125,6 +125,29 @@ reference_token=read_reference_token()
             GRIDEX_COMPLETED_READING_SUITE={suite!r},GRIDEX_EDIEL_CASE_TEST_PASSWORD=secrets.token_urlsafe(32),
             SUPABASE_INTERNAL_IMAGE_REGISTRY='ghcr.io',DO_NOT_TRACK='1',SUPABASE_TELEMETRY_DISABLED='1')
         script=r\'''set -euo pipefail
+# Docker may still be releasing the local database port after preflight.
+python3 - 54322 <<'PY_LOCAL_DB_PORT'
+import errno
+import socket
+import sys
+import time
+
+port = int(sys.argv[1])
+deadline = time.monotonic() + 30
+while True:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("0.0.0.0", port))
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            if time.monotonic() >= deadline:
+                raise SystemExit("completed_reading_local_database_port_busy")
+        else:
+            break
+    time.sleep(0.25)
+PY_LOCAL_DB_PORT
 source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/completed_reading-bootstrap.log" 2>&1
 supabase status -o json > "$GRIDEX_NATIVE_STATUS"
 NODE_OPTIONS="$NODE_OPTIONS --require=$GITHUB_WORKSPACE/clock-driver/scripts/lib/native-clock-loopback-only.cjs" node node_modules/vitest/vitest.mjs run \\
