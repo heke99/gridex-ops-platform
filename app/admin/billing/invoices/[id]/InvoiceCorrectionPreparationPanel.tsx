@@ -181,7 +181,7 @@ export default function InvoiceCorrectionPreparationPanel({ invoiceId, underlayI
               credit.kind === 'registered' ? (
                 <div className="rounded-lg bg-slate-50 p-3">
                   <p>{credit.replayed
-                    ? 'Begäran är redan registrerad och väntar på ekonomigranskning.'
+                    ? 'Begäran är redan registrerad.'
                     : 'Begäran är registrerad och väntar på ekonomigranskning.'}</p>
                   <dl><div className="mt-1"><dt className="font-semibold">Ärende-ID</dt><dd className="break-all font-mono text-xs">{credit.intentId}</dd></div></dl>
                 </div>
