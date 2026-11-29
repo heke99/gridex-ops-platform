@@ -629,16 +629,75 @@ export async function listPortalContracts(
 ): Promise<CustomerPortalContractRow[]> {
   if (context.customerIds.length === 0 || !context.companyId) return []
 
+  const { data, error } = await portalContractQuery(context.companyId, context.customerIds, site)
+    .order('created_at', { ascending: false }).limit(100)
+  if (error) throw error
+  return (data ?? []) as CustomerPortalContractRow[]
+}
+
+function portalContractQuery(
+  companyId: string,
+  customerIds: string[],
+  site?: Pick<CustomerPortalSiteRow, 'id' | 'customer_id'>,
+) {
   let query = supabaseService
     .from('customer_contracts')
     .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at')
-    .eq('company_id', context.companyId)
-    .in('customer_id', context.customerIds)
+    .eq('company_id', companyId)
+    .in('customer_id', customerIds)
   if (site) query = query.eq('site_id', site.id).eq('customer_id', site.customer_id)
+  return query
+}
 
-  const { data, error } = await query.order('created_at', { ascending: false }).limit(100)
-  if (error) throw error
-  return (data ?? []) as CustomerPortalContractRow[]
+export async function listPortalContractHistory(
+  { companyId, customerIds }: CustomerPortalContext,
+  site?: Pick<CustomerPortalSiteRow, 'id' | 'customer_id'>,
+  cursor?: string,
+): Promise<{ contracts: CustomerPortalContractRow[]; continued: boolean; nextCursor: string | null }> {
+  if (!companyId || !customerIds.length || (site && !customerIds.includes(site.customer_id))) {
+    return { contracts: [], continued: false, nextCursor: null }
+  }
+
+  const scope = {
+    companyId,
+    customerId: createHash('sha256').update(JSON.stringify([...customerIds].sort())).digest('hex'),
+    resource: site ? `portal-contract-history:${site.customer_id}:${site.id}` : 'portal-contract-history',
+  }
+  const position = decodePortalCursor({ ...scope, cursor })
+  let boundary = position
+  const limit = 100
+  const contracts: CustomerPortalContractRow[] = []
+  const seen = new Set<string>()
+  while (contracts.length <= limit) {
+    const remaining = limit + 1 - contracts.length
+    let query: ReturnType<typeof portalContractQuery> = portalContractQuery(companyId, customerIds, site)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(remaining)
+    if (boundary) {
+      const { orderValue: time, id } = boundary
+      query = query.lte('created_at', time).or(`created_at.lt.${time},and(created_at.eq.${time},id.lt.${id})`)
+    }
+    const { data, error } = await query
+    if (error) throw error
+    if (!Array.isArray(data) || data.length > remaining) throw new InvalidReadModelResponseError()
+    const rows: CustomerPortalContractRow[] = data
+    const last = rows.at(-1)
+    if (!last) break
+    for (const row of rows) {
+      if (row.company_id !== companyId || !row.customer_id || !customerIds.includes(row.customer_id)
+        || (site && (row.site_id !== site.id || row.customer_id !== site.customer_id))
+        || !isUuid(row.id) || !row.created_at || seen.has(row.id) || row.id === boundary?.id) {
+        throw new InvalidReadModelResponseError()
+      }
+      seen.add(row.id)
+    }
+    contracts.push(...rows)
+    boundary = { orderValue: last.created_at, id: last.id }
+  }
+
+  const page = buildPortalDatabasePage(contracts, { ...scope, limit, orderColumn: 'created_at' })
+  return { contracts: page.items, continued: Boolean(position), nextCursor: page.page.next_cursor }
 }
 
 function portalCaseTitle(row: { source: string | null; reason_category: string | null; support_case: unknown; title: string | null }): string {

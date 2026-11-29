@@ -52,13 +52,16 @@ function invoice() {
   }
 }
 
+vi.mock('@/lib/customer-portal/invoiceHistory', () => ({
+  listPortalInvoiceHistory: async () => ({ invoices: [invoice()], nextCursor: null, continued: false }),
+}))
+
 vi.mock('@/lib/customer-portal/db', () => ({
   getCustomerPortalContext: async () => ({
     companyId: '00000000-0000-4000-8000-000000000001',
     customerIds: ['00000000-0000-4000-8000-000000000002'],
     branding: { brandName: 'Syntetiskt elbolag' },
   }),
-  listPortalInvoices: async () => [invoice()],
   getPortalOverviewData: async () => ({
     context: { customerIds: ['synthetic'], customers: [], branding: { brandName: 'Syntetiskt elbolag' } },
     invoices: [invoice()],

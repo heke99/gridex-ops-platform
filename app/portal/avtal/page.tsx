@@ -6,11 +6,12 @@ import { portalContractTypeLabel } from "@/lib/customer-portal/labels";
 import {
   getCustomerPortalContext,
   getPortalSelectedSite,
-  listPortalContracts,
+  listPortalContractHistory,
   listPortalSites,
 } from "@/lib/customer-portal/db";
 import { listPortalContractNoticeDates } from "@/lib/customer-portal/contractNoticeDates";
 import { formatSek } from "@/lib/customer-portal/format";
+import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
 import type { CustomerPortalSiteRow } from "@/lib/customer-portal/types";
 
 export const dynamic = "force-dynamic";
@@ -41,14 +42,22 @@ function siteLabel(site: CustomerPortalSiteRow) {
 export default async function PortalContractsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ site_id?: string | string[] }>;
+  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[] }>;
 } = {}) {
   const context = await getCustomerPortalContext();
-  const selection = (await searchParams)?.site_id;
+  const { site_id: selection, cursor } = await searchParams ?? {};
   const selectedSite = await getPortalSelectedSite(context, selection);
-  const contracts = selection === undefined || selectedSite
-    ? await listPortalContracts(context, selectedSite ?? undefined)
-    : [];
+  const invalidSite = selection !== undefined && !selectedSite;
+  let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);
+  let page: Awaited<ReturnType<typeof listPortalContractHistory>> | null = null;
+  if (!invalidSite && !invalidCursor) {
+    try {
+      page = await listPortalContractHistory(context, selectedSite ?? undefined, typeof cursor === "string" ? cursor : undefined);
+    } catch (error) {
+      invalidCursor = error instanceof PortalCursorError;
+    }
+  }
+  const contracts = page?.contracts ?? [];
   const [noticeDates, deliveryEnds, sites] = await Promise.all([
     listPortalContractNoticeDates(context, contracts).catch(() => null),
     listPortalContractDeliveryEnds(context, contracts).catch(() => null),
@@ -63,6 +72,13 @@ export default async function PortalContractsPage({
     const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
     return { contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling };
   });
+
+  function pageHref(next?: string) {
+    const params = new URLSearchParams();
+    if (selectedSite) params.set("site_id", selectedSite.id);
+    if (next) params.set("cursor", next);
+    return params.size ? `/portal/avtal?${params}` : "/portal/avtal";
+  }
 
   return (
     <div className="space-y-6">
@@ -189,12 +205,19 @@ export default async function PortalContractsPage({
 
         {contracts.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-            {selectedSite
-              ? "Inga avtal visas för den valda anläggningen."
-              : selection !== undefined
-                ? "Anläggningen kunde inte öppnas. Välj en anläggning från listan."
+            {invalidSite ? "Anläggningen kunde inte öppnas. Välj en anläggning från listan."
+              : invalidCursor ? "Länken till äldre avtal är inte giltig."
+              : !page ? "Avtalen kunde inte hämtas. Ladda om sidan för att försöka igen."
+              : page.continued ? "Inga fler äldre avtal."
+              : selectedSite ? "Inga avtal visas för den valda anläggningen."
                 : "Inga avtal är kopplade till ditt kundkonto ännu. Har du nyss tecknat ett avtal kan det ta en liten stund innan det syns här."}
           </div>
+        ) : null}
+        {!invalidSite && (cursor !== undefined || page?.nextCursor) ? (
+          <nav aria-label="Avtalssidor" className="flex flex-wrap gap-4 text-sm font-semibold text-emerald-800">
+            {cursor !== undefined ? <Link href={pageHref()} prefetch={false} className="underline">Visa senaste avtal</Link> : null}
+            {page?.nextCursor ? <Link href={pageHref(page.nextCursor)} prefetch={false} className="underline">Visa äldre avtal</Link> : null}
+          </nav>
         ) : null}
       </section>
     </div>

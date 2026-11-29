@@ -1,19 +1,29 @@
 import Link from 'next/link'
 import { portalSiteStatusLabel } from '@/lib/customer-portal/labels'
-import { getCustomerPortalContext, getPortalSelectedSite, listPortalMeteringPoints, listPortalSites } from '@/lib/customer-portal/db'
+import { getCustomerPortalContext, getPortalSelectedSite } from '@/lib/customer-portal/db'
+import { listPortalSiteOverviewMeteringPoints, listPortalSiteOverviewPage } from '@/lib/customer-portal/siteOverview'
+import { readResult } from '@/lib/read-models/readResult'
 
 export const dynamic = 'force-dynamic'
 
 export default async function PortalSitesPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ site_id?: string | string[] }>
+  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[] }>
 } = {}) {
   const context = await getCustomerPortalContext()
-  const selection = (await searchParams)?.site_id
+  const params = await searchParams
+  const selection = params?.site_id
+  const continued = selection === undefined && params?.cursor !== undefined
   const selectedSite = await getPortalSelectedSite(context, selection)
-  const sites = selectedSite ? [selectedSite] : selection === undefined ? await listPortalSites(context) : []
-  const meteringPoints = await listPortalMeteringPoints(sites.map((site) => site.id))
+  const sitePage = selection === undefined ? await readResult(() => listPortalSiteOverviewPage(context, params?.cursor), {
+    definitionVersion: 'portal_site_overview_v1', errorCode: 'PORTAL_SITE_OVERVIEW_UNAVAILABLE',
+  }) : null
+  const sites = selectedSite ? [selectedSite] : sitePage?.kind === 'ready' ? sitePage.data.sites : []
+  const meterRead = await readResult(() => listPortalSiteOverviewMeteringPoints(context, sites), {
+    definitionVersion: 'portal_site_overview_points_v1', errorCode: 'PORTAL_SITE_OVERVIEW_POINTS_UNAVAILABLE',
+  })
+  const meteringPoints = meterRead.kind === 'ready' ? meterRead.data : []
   const pointsBySite = new Map<string, typeof meteringPoints>()
 
   for (const point of meteringPoints) {
@@ -38,6 +48,8 @@ export default async function PortalSitesPage({
       </section>
 
       <section className="space-y-4">
+        {sitePage?.kind === 'unavailable' ? <p role="alert">Anläggningarna kunde inte läsas.</p> : null}
+        {meterRead.kind === 'unavailable' ? <p role="alert">Mätpunkterna kunde inte läsas. Försök igen.</p> : null}
         {sites.map((site) => {
           const points = pointsBySite.get(site.id) ?? []
           return (
@@ -75,7 +87,7 @@ export default async function PortalSitesPage({
                     </div>
                   ))}
 
-                  {points.length === 0 ? (
+                  {points.length === 0 && meterRead.kind === 'ready' ? (
                     <div className="text-sm text-slate-500">Inga mätpunkter är kopplade ännu.</div>
                   ) : null}
                 </div>
@@ -84,14 +96,23 @@ export default async function PortalSitesPage({
           )
         })}
 
-        {sites.length === 0 ? (
+        {sites.length === 0 && sitePage?.kind !== 'unavailable' ? (
           <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
             {selection !== undefined
               ? 'Anläggningen kunde inte öppnas. Välj en anläggning från listan.'
-              : 'Inga anläggningar är kopplade till ditt konto ännu. När vi har fått uppgifterna från din nätägare visas de här. Saknar du en anläggning kan du skicka in anläggnings-ID under Komplettera.'}
+              : continued ? 'Inga fler anläggningar att visa.'
+                : 'Inga anläggningar är kopplade till ditt konto ännu. När vi har fått uppgifterna från din nätägare visas de här. Saknar du en anläggning kan du skicka in anläggnings-ID under Komplettera.'}
           </div>
         ) : null}
       </section>
+      {selection === undefined && (continued || (sitePage?.kind === 'ready' && sitePage.data.nextCursor)) ? (
+        <nav aria-label="Sidor med anläggningar" className="flex flex-wrap gap-4 text-sm font-semibold text-slate-900 underline underline-offset-4">
+          {continued ? <Link href="/portal/anlaggningar">Visa första sidan</Link> : null}
+          {sitePage?.kind === 'ready' && sitePage.data.nextCursor ? (
+            <Link href={`/portal/anlaggningar?cursor=${encodeURIComponent(sitePage.data.nextCursor)}`}>Nästa sida</Link>
+          ) : null}
+        </nav>
+      ) : null}
     </div>
   )
 }

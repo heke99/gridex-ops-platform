@@ -1,7 +1,9 @@
 import { readPortalInvoiceReviewMonths } from '@/lib/billing/readInvoiceEdielReview'
 import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
-import { getCustomerPortalContext, listPortalInvoices } from '@/lib/customer-portal/db'
+import { getCustomerPortalContext } from '@/lib/customer-portal/db'
+import { listPortalInvoiceHistory } from '@/lib/customer-portal/invoiceHistory'
+import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import {
   formatDate,
   formatKwh,
@@ -16,12 +18,20 @@ export const dynamic = 'force-dynamic'
 
 const reviewMonthFormat = new Intl.DateTimeFormat('sv-SE', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-export default async function PortalInvoicesPage() {
+export default async function PortalInvoicesPage({
+  searchParams,
+}: { searchParams?: Promise<{ cursor?: string | string[] }> } = {}) {
   const context = await getCustomerPortalContext()
-  const [invoices, reviewMonths] = await Promise.all([
-    listPortalInvoices(context),
+  const { cursor } = await searchParams ?? {}
+  const invalidCursor = cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 1024)
+  const [page, reviewMonths] = await Promise.all([
+    invalidCursor ? null : listPortalInvoiceHistory(context, cursor).catch(error => {
+      if (error instanceof PortalCursorError) return null
+      throw error
+    }),
     readPortalInvoiceReviewMonths(context.companyId, context.customerIds),
   ])
+  const invoices = page?.invoices ?? []
 
   return (
     <div className="space-y-6">
@@ -46,7 +56,7 @@ export default async function PortalInvoicesPage() {
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-6 py-5">
           <h2 className="text-lg font-semibold text-slate-950">Fakturor</h2>
-          <p className="mt-1 text-sm text-slate-500">{invoices.length} fakturor.</p>
+          <p className="mt-1 text-sm text-slate-500">{invoices.length} fakturor på sidan.</p>
         </div>
 
         <div className="divide-y divide-slate-100">
@@ -81,10 +91,20 @@ export default async function PortalInvoicesPage() {
 
           {invoices.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-slate-500">
-              Du har inga fakturor ännu. När din första faktura är klar visas den här, vanligtvis efter din första hela förbrukningsmånad.
+              {!page ? 'Länken till äldre fakturor är inte giltig.'
+                : page.continued ? 'Inga fler äldre fakturor.'
+                : 'Du har inga fakturor ännu. När din första faktura är klar visas den här, vanligtvis efter din första hela förbrukningsmånad.'}
             </div>
           ) : null}
         </div>
+        {cursor !== undefined || page?.nextCursor ? (
+          <nav aria-label="Fakturasidor" className="flex flex-wrap gap-4 border-t border-slate-200 px-6 py-4 text-sm font-semibold text-emerald-800">
+            {cursor !== undefined ? <Link href="/portal/fakturor" prefetch={false} className="underline">Visa senaste fakturor</Link> : null}
+            {page?.nextCursor ? (
+              <Link href={`/portal/fakturor?cursor=${encodeURIComponent(page.nextCursor)}`} prefetch={false} className="underline">Visa äldre fakturor</Link>
+            ) : null}
+          </nav>
+        ) : null}
       </section>
     </div>
   )
