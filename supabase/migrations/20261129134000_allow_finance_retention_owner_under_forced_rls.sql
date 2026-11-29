@@ -8,7 +8,13 @@ DECLARE
   original_memberships jsonb;
   finance_table text;
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=owner_role AND NOT rolcanlogin AND NOT rolbypassrls) THEN
+  IF NOT EXISTS (
+    SELECT FROM pg_roles WHERE rolname=owner_role AND NOT rolcanlogin
+      AND NOT rolinherit AND NOT rolsuper AND NOT rolcreaterole
+  ) OR EXISTS (
+    SELECT FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','authenticator')
+      AND pg_has_role(oid,owner_role,'MEMBER')
+  ) THEN
     RAISE EXCEPTION 'finance_retention_owner_role_changed';
   END IF;
 
