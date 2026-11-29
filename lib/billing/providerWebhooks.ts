@@ -50,6 +50,7 @@ export class BillingProviderWebhookRequestError extends Error {
 }
 
 const UNVERIFIED_MESSAGE = 'Providerwebhookens signatur kunde inte verifieras.'
+const CONNECTION_PAGE_SIZE = 200
 
 function badRequest(message: string): BillingProviderWebhookRequestError {
   return new BillingProviderWebhookRequestError(400, 'billing_webhook_invalid_payload', message)
@@ -182,17 +183,29 @@ async function resolveVerifiedTarget(input: {
 
   // Unroutable: authenticate against any active connection of this provider
   // before revealing anything. Verified events are retried, never dropped.
-  const providerConnections = await supabaseService
-    .from('billing_provider_connections')
-    .select('id,secret_reference')
-    .eq('provider', input.provider)
-    .eq('status', 'active')
-    .limit(200)
-  if (providerConnections.error) throw providerConnections.error
-  const authentic = ((providerConnections.data ?? []) as JsonRecord[]).some((connection) => {
-    const secret = connectionSecret(connection)
-    return secret ? verify(secret) : false
-  })
+  const checkedSecrets = new Set<string>()
+  let afterId: string | undefined
+  let authentic = false
+  while (!authentic) {
+    const page = supabaseService
+      .from('billing_provider_connections')
+      .select('id,secret_reference')
+      .eq('provider', input.provider)
+      .eq('status', 'active')
+      .order('id')
+      .limit(CONNECTION_PAGE_SIZE)
+    const result = await (afterId ? page.gt('id', afterId) : page)
+    if (result.error) throw result.error
+    const connections = result.data ?? []
+    authentic = connections.some((connection) => {
+      const secret = connectionSecret(connection)
+      if (!secret || checkedSecrets.has(secret)) return false
+      checkedSecrets.add(secret)
+      return verify(secret)
+    })
+    if (connections.length < CONNECTION_PAGE_SIZE) break
+    afterId = connections[connections.length - 1].id
+  }
   if (!authentic) throw new BillingProviderWebhookAuthError(UNVERIFIED_MESSAGE)
   let ambiguous = items.length > 1
   let waitingForTenantConnection = items.length === 1
