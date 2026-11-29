@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
+import {
+  addInvoiceDecimals,
+  divideInvoiceDecimals,
+  invoiceDecimal,
+  invoiceSourceDecimal,
+  multiplyInvoiceDecimals,
+  type ExactInvoiceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 import type { PriceArea } from "@/lib/pricing/types";
 
 export type IntervalPriceEvidence = {
@@ -155,6 +163,17 @@ function quantityKwh(row: Row): number | null {
   return null;
 }
 
+function exactQuantityKwh(row: Row, fallback: number): ExactInvoiceDecimal {
+  if (numeric(row.quantity_kwh) !== null) return invoiceSourceDecimal(row.quantity_kwh, fallback);
+  const quantity = numeric(row.quantity);
+  if (quantity === null) return invoiceDecimal(fallback);
+  const exact = invoiceSourceDecimal(row.quantity, quantity);
+  const unit = (text(row.unit) ?? "kWh").toLowerCase();
+  if (unit === "wh") return divideInvoiceDecimals(exact, invoiceDecimal(1_000));
+  if (unit === "mwh") return multiplyInvoiceDecimals(exact, invoiceDecimal(1_000));
+  return exact;
+}
+
 function intervalResolution(milliseconds: number): "hour" | "quarter" | null {
   if (milliseconds === 60 * 60 * 1_000) return "hour";
   if (milliseconds === 15 * 60 * 1_000) return "quarter";
@@ -220,8 +239,10 @@ export async function resolveIntervalSpotPricing(input: {
   spotWeightPercent: number;
   expectedQuantityKwh?: number | null;
   expectedUnderlay: Row;
+  rounding?: "invoice_decimal_v1";
 }): Promise<{
   weightedAverageSekPerKwh: number | null;
+  exactWeightedAverageSekPerKwh?: ExactInvoiceDecimal;
   evidence: IntervalPriceEvidence[];
   errors: string[];
   inputSnapshot: IntervalInputSnapshot;
@@ -253,6 +274,9 @@ export async function resolveIntervalSpotPricing(input: {
   const evidence: IntervalPriceEvidence[] = [];
   let totalQuantity = 0;
   let totalRawSpotAmount = 0;
+  const exact = input.rounding === "invoice_decimal_v1";
+  let exactTotalQuantity = invoiceDecimal(0);
+  let exactRawSpotAmount = invoiceDecimal(0);
 
   if (items.length === 0) {
     return {
@@ -338,6 +362,16 @@ export async function resolveIntervalSpotPricing(input: {
     const contractualAmount = rawAmount * (input.spotWeightPercent / 100);
     totalQuantity += quantity;
     totalRawSpotAmount += rawAmount;
+    if (exact) {
+      const exactQuantity = exactQuantityKwh(item, quantity);
+      // Use the same selected, evidenced market rate, including the
+      // established precision of hourly prices derived from four quarters.
+      const exactPrice = invoiceSourceDecimal(candidates[0]?.sek_per_kwh, priceValue);
+      exactTotalQuantity = addInvoiceDecimals(exactTotalQuantity, exactQuantity);
+      exactRawSpotAmount = addInvoiceDecimals(
+        exactRawSpotAmount, multiplyInvoiceDecimals(exactQuantity, exactPrice),
+      );
+    }
     const evidenceCore = {
       billing_underlay_item_id: itemId,
       metering_interval_start: start,
@@ -377,6 +411,8 @@ export async function resolveIntervalSpotPricing(input: {
 
   return {
     weightedAverageSekPerKwh: totalRawSpotAmount / totalQuantity,
+    exactWeightedAverageSekPerKwh: exact
+      ? divideInvoiceDecimals(exactRawSpotAmount, exactTotalQuantity) : undefined,
     inputSnapshot: receipt,
     evidence,
     errors,

@@ -72,19 +72,19 @@ export default async function EdielMailboxesPage() {
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Mailboxes</p>
-            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes.length}</p>
+            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.length}</p>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Aktiva</p>
-            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes.filter((m) => m.is_active !== false).length}</p>
+            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.filter((m) => m.is_active !== false).length}</p>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">S/MIME</p>
-            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes.filter((m) => m.encryption_mode === 'smime' || m.signing_mode === 'smime').length}</p>
+            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.filter((m) => m.encryption_mode === 'smime' || m.signing_mode === 'smime').length}</p>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">TLS required</p>
-            <p className="mt-3 text-3xl font-black text-slate-950">{mailboxes.filter((m) => m.tls_required !== false).length}</p>
+            <p className="mt-3 text-3xl font-black text-slate-950">{error ? '—' : mailboxes.filter((m) => m.tls_required !== false).length}</p>
           </div>
         </section>
 
@@ -109,7 +109,11 @@ export default async function EdielMailboxesPage() {
               </thead>
               <tbody>
                 {mailboxes.length === 0 ? (
-                  <tr><td colSpan={5} className="p-6 text-center text-slate-500">Inga mailboxes hittades.</td></tr>
+                  <tr><td colSpan={5} className="p-6 text-center text-slate-500">
+                    {error ? (
+                      <p role="alert">Ediel-brevlådorna kunde inte läsas. Ladda om sidan för att försöka igen.</p>
+                    ) : 'Inga mailboxes hittades.'}
+                  </td></tr>
                 ) : null}
                 {mailboxes.map((mailbox) => (
                   <tr key={mailbox.id} className="border-t border-slate-100">

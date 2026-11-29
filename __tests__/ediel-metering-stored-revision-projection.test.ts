@@ -68,6 +68,7 @@ function committed(source: 'original' | 'correction') {
   const raw = {
     id: `meter-${source}`,
     company_id: company,
+    metering_point_id: point,
     canonical_dedupe_key: key,
     previous_value_id: isOriginal ? null : 'meter-original',
     source_ediel_message_id: source,
@@ -128,6 +129,18 @@ describe('receipt for an applied bound UTILTS metering revision', () => {
     expect(io.normalized.map(value => value.revision_status)).toEqual(['replaced', 'current'])
   })
 
+  it.each([
+    { source_ediel_message_id: null },
+    { company_id: 'tenant-other' },
+    { metering_point_id: 'point-other' },
+  ])('rejects malformed ownership in an immutable native response %j', async (wrongScope) => {
+    const response = committed('original')
+    io.rpc.mockResolvedValue({ ...response, data: { ...response.data, ...wrongScope } })
+
+    await expect(normalizeAndStoreMeteringValue(input('original'))).rejects.toThrow('atomic_bound_metering_source_scope')
+    expect(io.event).not.toHaveBeenCalled()
+  })
+
   it('keeps the normal single read for a current projection', async () => {
     io.rpc.mockResolvedValue(committed('original'))
     await expect(normalizeAndStoreMeteringValue(input('original'))).resolves.toMatchObject({ status: 'stored' })
@@ -150,11 +163,14 @@ describe('receipt for an applied bound UTILTS metering revision', () => {
     ['missing reverse lineage', () => { io.metering[1].previous_value_id = 'meter-unrelated' }],
     ['cross-tenant successor', () => { io.metering[1].company_id = 'tenant-b' }],
     ['unrelated meter key', () => { io.metering[1].canonical_dedupe_key = 'unrelated-key' }],
-  ] as const)('holds a receipt with %s', async (_label, corrupt) => {
+  ] as const)('holds a receipt with %s', async (label, corrupt) => {
     io.rpc.mockResolvedValue(committed('original'))
     committed('correction')
     corrupt(io.normalized[0])
-    await expect(normalizeAndStoreMeteringValue(input('original'))).rejects.toThrow('atomic_metering_projection_missing_or_ambiguous')
+    const expected = label === 'wrong receipt tenant'
+      ? 'atomic_bound_metering_source_scope'
+      : 'atomic_metering_projection_missing_or_ambiguous'
+    await expect(normalizeAndStoreMeteringValue(input('original'))).rejects.toThrow(expected)
     expect(io.event).not.toHaveBeenCalled()
   })
 

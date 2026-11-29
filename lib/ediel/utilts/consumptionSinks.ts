@@ -41,7 +41,8 @@ export async function ingestBoundUtiltsMetering(input: BoundSinkInput, result: '
         rawPayload: { consumptionContract: contract, sourceOrdinal: o.sourceOrdinal, edielMessageId: input.message.id },
       })
       if (stored.status !== 'stored') consumptionConflict('metering_not_stored')
-      await updateMeterValueBillingReadiness({ meterValue: stored.meteringValue, sourceMessageId: input.message.id })
+      // Equal observations add lineage. Billing remains bound to the stored value's primary source.
+      await updateMeterValueBillingReadiness({ meterValue: stored.meteringValue })
       // The normal workflow only retains the ID. Keep the complete row for
       // callers that explicitly use the existing full-row interface.
       rows.push(result === 'ids' ? { id: stored.meteringValue.id } : stored.meteringValue)

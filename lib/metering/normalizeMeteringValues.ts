@@ -273,6 +273,11 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
   if (error) throw error
   const meterValue = data as MeteringValueRow | null
   if (!meterValue?.id) throw new Error('atomic_metering_ingest_missing_result')
+  if (input.immutableAttribution && (!meterValue.source_ediel_message_id ||
+      meterValue.company_id !== input.companyId || meterValue.metering_point_id !== resolved.meteringPointId)) {
+    throw new Error('atomic_bound_metering_source_scope')
+  }
+
 
   const { data: normalizedRows, error: normalizedError } = await supabaseService
     .from('normalized_metering_values')

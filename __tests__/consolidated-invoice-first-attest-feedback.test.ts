@@ -136,6 +136,7 @@ it.each([
   'invoice_group_terms_conflict',
   'invoice_group_company_scope_mismatch',
   'invoice_group_calculation_changed',
+  'invoice_group_price_money_receipt_required',
 ] as const)('retains the selected month and exact safe issue conflict %s', async message => {
   port.rpc.mockResolvedValue({ error: { code: '23514', message, details: 'PRIVATE DETAIL', hint: 'PRIVATE HINT' } })
   const url = `/admin/billing?group_error=${message}&month=${month}`

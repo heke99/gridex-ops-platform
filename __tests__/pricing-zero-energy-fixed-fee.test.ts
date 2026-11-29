@@ -9,6 +9,7 @@ const fixture = vi.hoisted(() => ({
   contractSnapshot: {} as Record<string, unknown>,
   sourceBasis: null as Record<string, unknown> | null,
   storedSnapshot: vi.fn(),
+  storedResult: vi.fn(),
   copiesAvailable: vi.fn(),
   baseComponents: [] as Array<Record<string, unknown>>,
   priceComponents: [] as Array<Record<string, unknown>>,
@@ -49,6 +50,7 @@ vi.mock("@/lib/supabase/service", () => ({
       }
       if (name === "gridex_persist_pricing_run") {
         fixture.storedSnapshot(args.p_pricing_snapshot);
+        fixture.storedResult(args.p_result);
         return { data: "unit-pricing-run", error: null };
       }
       if (name !== "gridex_read_interval_pricing_snapshot_v1" || !fixture.intervalSnapshot)
@@ -110,6 +112,7 @@ beforeEach(() => {
   fixture.sourceBasis = null;
   fixture.contractSnapshot = {};
   fixture.storedSnapshot.mockClear();
+  fixture.storedResult.mockClear();
   fixture.copiesAvailable.mockClear();
 });
 
@@ -192,10 +195,13 @@ describe("zero-energy period with a contracted monthly fee", () => {
 
   it("keeps today's error when 0 kWh has no other priced component", async () => {
     fixture.priceComponents = [markup];
-    const result = await preview();
+    fixture.sourceBasis = { id: "unit-underlay", sourceBasisHash: null, qualified: false, correctionRequired: false };
+    const result = await preview(true);
     expect(result.status).toBe("failed");
     expect(result.errors).toContain("Energimängden är noll för fakturaperioden.");
     expect(result.totalIncVat).toBe(0);
+    expect(fixture.storedResult).toHaveBeenCalledOnce();
+    expect(fixture.storedResult.mock.calls[0][0]).not.toHaveProperty("rounding_policy");
   });
 
   it("keeps rejecting negative energy", async () => {
@@ -252,5 +258,71 @@ describe("persisting the price for a source-bound underlay", () => {
 
     await expect(preview(true)).rejects.toThrow("pricing_source_basis_unavailable");
     expect(fixture.storedSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("TERM02.08 ordinary invoice pricing", () => {
+  const smallFees = [
+    { ...monthlyFee, name: "Avtalad avgift", amount: 0.02 },
+    { ...monthlyFee, name: "Separat avtalad avgift", amount: 0.02 },
+  ];
+
+  it("prices percentage rows on the exact pre-rounding base and totals VAT per rate", async () => {
+    fixture.underlay.total_kwh = "1";
+    fixture.sourceValues.fixedSekPerKwh = 0.006;
+    fixture.contract.fixed_price_ore_per_kwh = "0.6";
+    fixture.priceComponents = [{
+      componentType: "percentage_fee", name: "Procentpris", calculationType: "percentage",
+      amount: 50, unit: "percentage", vatApplicable: true,
+    }, ...smallFees];
+
+    fixture.underlay.contract_price_snapshot_id = "unit-price-snapshot";
+    fixture.contractSnapshot = {
+      id: "unit-price-snapshot", company_id: "unit-company", contract_id: "unit-contract",
+      pricing_model: "fixed", snapshot_json: { contract_type: "fixed", vat_rate: 0.25 },
+    };
+    fixture.sourceBasis = {
+      id: "unit-underlay", sourceBasisHash: "e".repeat(64), qualified: true, correctionRequired: false,
+    };
+
+    const result = await preview(true);
+
+    expect(result).toMatchObject({ status: "success", totalExVat: 0.05, vatAmount: 0.01, totalIncVat: 0.06 });
+    expect(result.lines.map((line) => [line.amountExVat, line.vatAmount])).toEqual([
+      [0.01, 0], [0, 0], [0.02, 0.01], [0.02, 0],
+    ]);
+    expect(() => JSON.stringify(result)).not.toThrow();
+    expect(fixture.storedSnapshot).toHaveBeenCalledExactlyOnceWith(fixture.underlay.pricing_snapshot);
+    expect(fixture.storedResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      rounding_policy: "invoice_decimal_v1",
+      total_ex_vat: 0.05, vat_amount: 0.01, total_inc_vat: 0.06,
+      lines: expect.arrayContaining([expect.objectContaining({
+        description: "Avtalad avgift", amount_ex_vat: 0.02, vat_amount: 0.01, amount_inc_vat: 0.03,
+      })]),
+    }));
+  });
+
+  it("does not round interval amounts into the invoice's energy row", async () => {
+    fixture.underlay.total_kwh = "2";
+    fixture.underlay.pricing_snapshot = {
+      contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly",
+    };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: null };
+    fixture.priceComponents = [];
+    const snapshot = hourlySnapshot([1, 1]);
+    fixture.intervalSnapshot = {
+      ...snapshot,
+      prices: [
+        { ...snapshot.prices[0], sek_per_kwh: "0.0005" },
+        { ...snapshot.prices[1], sek_per_kwh: "1.0045" },
+      ],
+    };
+
+    const result = await preview();
+
+    expect(result).toMatchObject({ status: "success", totalExVat: 1.01, vatAmount: 0.25, totalIncVat: 1.26 });
+    expect(result.lines).toHaveLength(1);
   });
 });

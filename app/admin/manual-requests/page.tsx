@@ -105,7 +105,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
   }
   const supabase = await createSupabaseServerClient()
 
-  const [{ data: requestData }, { data: recentInboundData }] = await Promise.all([
+  const [requestsResult, inboundResult] = await Promise.all([
     supabase
       .from('grid_owner_information_requests')
       .select('id,company_id,customer_id,customer_site_id,grid_owner_id,request_type,channel,status,dispatch_status,case_reference,recipient_email,from_email,reply_to,poa_id,confidence_score,last_error_code,last_error_message,created_at,updated_at')
@@ -119,8 +119,8 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
       .limit(150),
   ])
 
-  const requests = (requestData ?? []) as RequestRow[]
-  const recentInbound = (recentInboundData ?? []) as InboundRow[]
+  const requests = (requestsResult.error ? [] : requestsResult.data ?? []) as RequestRow[]
+  const recentInbound = (inboundResult.error ? [] : inboundResult.data ?? []) as InboundRow[]
   const requestIds = requests.map((row) => row.id)
   const requestDiagnostics = await readFacilityRequestDiagnostics(supabase, requestIds)
 
@@ -130,10 +130,10 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
         .select('id,request_id,status,provider,provider_message_id,attempts,last_error,to_email,from_email,sent_at')
         .in('request_id', requestIds)
         .limit(300)
-    : { data: [] as OutboxRow[] }
+    : { data: [], error: null }
 
   const outboxByRequest = new Map<string, OutboxRow[]>()
-  for (const row of (outboxResult.data ?? []) as OutboxRow[]) {
+  for (const row of (outboxResult.error ? [] : outboxResult.data ?? []) as OutboxRow[]) {
     if (!row.request_id) continue
     const list = outboxByRequest.get(row.request_id) ?? []
     list.push(row)
@@ -173,15 +173,15 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Manuella ärenden</div>
-            <div className="mt-2 text-3xl font-black text-slate-950">{requests.length}</div>
+            <div className="mt-2 text-3xl font-black text-slate-950">{requestsResult.error ? '—' : requests.length}</div>
           </div>
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">Senaste inkommande</div>
-            <div className="mt-2 text-3xl font-black text-slate-950">{recentInbound.length}</div>
+            <div className="mt-2 text-3xl font-black text-slate-950">{inboundResult.error ? '—' : recentInbound.length}</div>
           </div>
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">Behöver korrelationskontroll</div>
-            <div className="mt-2 text-3xl font-black text-amber-950">{unresolvedCount}</div>
+            <div className="mt-2 text-3xl font-black text-amber-950">{inboundResult.error ? '—' : unresolvedCount}</div>
           </div>
         </section>
 
@@ -189,6 +189,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-black text-slate-950">Nätägarärenden</h2>
             <p className="mt-1 text-sm text-slate-500">Utgående mail, provider-ID och svar som har bundits till respektive canonical request.</p>
+            {outboxResult.error ? <p role="alert" className="mt-1 text-sm text-amber-800">Utgående mejl kunde inte läsas.</p> : null}
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -204,7 +205,9 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {requests.length === 0 ? (
-                  <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-600">Inga manuella begäranden ännu.</td></tr>
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-600">
+                    {requestsResult.error ? <p role="alert">Manuella begäranden kunde inte läsas.</p> : 'Inga manuella begäranden ännu.'}
+                  </td></tr>
                 ) : requests.map((row) => {
                   const outbox = outboxByRequest.get(row.id) ?? []
                   const inbound = inboundByRequest.get(row.id) ?? []
@@ -227,7 +230,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                         <div>reply-to: {row.reply_to ?? '—'}</div>
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        {outbox.length === 0 ? '—' : outbox.map((o) => (
+                        {outboxResult.error ? 'Kunde inte läsas' : outbox.length === 0 ? '—' : outbox.map((o) => (
                           <div key={o.id} className="mb-2">
                             <span className="font-semibold">{formatStatusLabel(o.status)}</span> · försök {o.attempts}
                             <div className="break-all text-slate-500">{o.provider_message_id ?? 'inget provider-ID'}{o.sent_at ? ` · ${formatDate(o.sent_at)}` : ''}</div>
@@ -236,7 +239,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                         ))}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        {inbound.length === 0 ? '—' : inbound.map((i) => (
+                        {inboundResult.error ? 'Kunde inte läsas' : inbound.length === 0 ? '—' : inbound.map((i) => (
                           <div key={i.id} className="mb-2">
                             <span className="font-semibold">{resolutionLabel(i.resolution_status)}</span>
                             <div className="text-slate-500">{i.intent ?? 'unknown'} · {i.processing_state ?? 'received'}</div>
@@ -276,7 +279,9 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {recentInbound.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-600">Inga inkommande manuella mail ännu.</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-600">
+                    {inboundResult.error ? <p role="alert">Inkommande mejl kunde inte läsas.</p> : 'Inga inkommande manuella mail ännu.'}
+                  </td></tr>
                 ) : recentInbound.map((row) => (
                   <tr key={row.id} id={`request-${row.id}`} className="align-top hover:bg-slate-50">
                     <td className="px-4 py-3 text-xs text-slate-700">

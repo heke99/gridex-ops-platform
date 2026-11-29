@@ -78,27 +78,28 @@ export async function readyNextDurableE66(
     const periodStart = meter.period_start
     const periodEnd = meter.period_end
     const normalizedId = entry.normalizedId
+    const primarySourceId = meter.source_ediel_message_id
     if (entry.ordinal !== nextOrdinal + index || typeof normalizedId !== 'string' || !uuid.test(normalizedId) ||
         typeof id !== 'string' || !uuid.test(id) || meter.company_id !== scope.companyId ||
         typeof point !== 'string' || !uuid.test(point) || typeof periodStart !== 'string' ||
-        typeof periodEnd !== 'string' || meter.source_ediel_message_id !== sourceId) {
+        typeof periodEnd !== 'string' || typeof primarySourceId !== 'string' || !uuid.test(primarySourceId)) {
       throw new Error('e66_readiness_meter_scope_invalid')
     }
-    return { id, point, periodStart, periodEnd, normalizedId }
+    return { id, point, periodStart, periodEnd, normalizedId, primarySourceId }
   })
   const qualifiedValues = await loadQualifiedBillingValues(scope.companyId, meters.map((row) => row.normalizedId))
   let next = nextOrdinal
-  for (const { id, point, periodStart, periodEnd, normalizedId } of meters) {
+  for (const { id, point, periodStart, periodEnd, normalizedId, primarySourceId } of meters) {
     if (next > nextOrdinal && performance.now() - started >= limits.budgetMs) break
     const status = await updateMeterValueBillingReadiness({
       meterValue: {
         id, company_id: scope.companyId, metering_point_id: point,
-        period_start: periodStart, period_end: periodEnd, source_ediel_message_id: sourceId,
+        period_start: periodStart, period_end: periodEnd, source_ediel_message_id: primarySourceId,
       },
-      sourceMessageId: sourceId,
+      sourceMessageId: primarySourceId,
       qualifiedValues,
       async commitBillingGate(command) {
-        if (command.p_company_id !== scope.companyId || command.p_gate.source_message_id !== sourceId ||
+        if (command.p_company_id !== scope.companyId || command.p_gate.source_message_id !== primarySourceId ||
             command.p_metering_value_id !== id || command.p_normalized_value_id !== normalizedId) {
           throw new Error('e66_readiness_command_scope_invalid')
         }

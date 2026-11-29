@@ -1,3 +1,5 @@
+import type { ExactInvoiceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
+
 export type PriceArea = "SE1" | "SE2" | "SE3" | "SE4";
 
 export const PRICE_AREAS: PriceArea[] = ["SE1", "SE2", "SE3", "SE4"];
@@ -53,6 +55,8 @@ export type BasePriceComponent = {
   sourceType: BasePriceSourceType;
   weightPercent: number;
   fixedPriceSekPerKwh?: number | null;
+  exactFixedPriceSekPerKwh?: ExactInvoiceDecimal;
+  exactWeightPercent?: ExactInvoiceDecimal;
   label?: string | null;
   priceArea?: PriceArea | null;
   validFrom?: string | null;
@@ -111,6 +115,7 @@ export type PriceComponent = {
   calculationType: CalculationType | string;
   calculationBase?: string | null;
   amount: number;
+  exactAmount?: ExactInvoiceDecimal;
   unit?: string | null;
   vatApplicable?: boolean;
   invoiceLineVisible?: boolean;
@@ -176,6 +181,7 @@ export type BillingUnderlayInput = {
   campaignId?: string | null;
   priceArea: PriceArea | null;
   quantityKwh: number | null;
+  exactQuantityKwh?: string;
   energyDirection?: EnergyDirection;
   settlementType?: SettlementType;
   periodStart: string;
@@ -193,6 +199,9 @@ export type BillingUnderlayInput = {
 
 export type BasePriceSourceValues = {
   spotSekPerKwh?: number | null;
+  exactSpotSekPerKwh?: ExactInvoiceDecimal;
+  exactPortfolioSekPerKwh?: ExactInvoiceDecimal;
+  exactFixedSekPerKwh?: ExactInvoiceDecimal;
   portfolioSekPerKwh?: number | null;
   fixedSekPerKwh?: number | null;
   manualSekPerKwh?: number | null;
@@ -203,7 +212,7 @@ export type BasePriceSourceValues = {
 export type BasePriceResult = {
   status: "success" | "failed";
   baseSekPerKwh: number | null;
-  lines: PricingPreviewLine[];
+  lines: UnfinalizedPricingLine[];
   warnings: string[];
   errors: string[];
 };
@@ -222,9 +231,14 @@ export type PricingPreviewLine = {
   metadata?: Record<string, unknown>;
 };
 
+export type UnfinalizedPricingLine = PricingPreviewLine & {
+  unroundedAmountExVat?: ExactInvoiceDecimal;
+};
+
 export type PricingPreviewResult = {
   status: "success" | "failed" | "needs_review";
   billingUnderlayId?: string | null;
+  roundingPolicy?: "invoice_decimal_v1";
   totalExVat: number;
   vatAmount: number;
   totalIncVat: number;

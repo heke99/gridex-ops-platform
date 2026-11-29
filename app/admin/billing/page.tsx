@@ -152,6 +152,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const companyId = scope.companyId
   const canDownloadFiles = hasInvoiceFileDownloadPermission(admin.permissions)
   const canExport = await canPresentOperationalAction(['billing_underlay.export'], companyId)
+  const financeReviewPermission = 'billing_adjustment.full_credit_decide'
+  const canOpenFinanceReview = admin.permissions.includes(financeReviewPermission) &&
+    await canPresentOperationalAction([financeReviewPermission], companyId)
   const receiptLookup = companyId && params.file !== undefined && canDownloadFiles
     ? loadInvoiceFileReceipt(companyId, params.file).then(
         (file) => ({ file, unavailable: false }),
@@ -240,6 +243,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
       />
 
       <main className="space-y-4 p-4 lg:p-6">
+        {canOpenFinanceReview ? (
+          <Link href="/admin/billing/full-credit-reviews" className="inline-block text-sm font-semibold underline">
+            Ekonomigranskning av helkredit
+          </Link>
+        ) : null}
+
         {!companyId ? (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
             Välj ett bolag innan du granskar eller skickar fakturor.

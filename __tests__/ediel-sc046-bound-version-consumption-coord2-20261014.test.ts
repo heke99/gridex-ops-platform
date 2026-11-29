@@ -20,6 +20,7 @@ type State = 'current' | 'late_older_history'
 type Returned = UtiltsTransactionPersistenceResult & { is_current?: boolean }
 const malformedState = (row: Returned, state: unknown) => { (row as unknown as { versionState: unknown }).versionState = state }
 const sourceId = 'message-a'
+const canonicalMeter = { id: 'finite-meter', company_id: 'tenant-a', metering_point_id: 'point-a', source_ediel_message_id: sourceId }
 const actor = '00000000-0000-4000-8000-000000000001'
 const message = { id: sourceId, company_id: 'tenant-a', environment: 'test', message_code: 'E66' } as EdielMessageRow
 function contract(id: string, quantity = '0.1'): UtiltsConsumptionContractV2 {
@@ -49,7 +50,7 @@ const effects = () => ({ meter: ports.meter.mock.calls.length, readiness: ports.
 
 beforeEach(() => {
   vi.clearAllMocks()
-  ports.meter.mockResolvedValue({ status: 'stored', meteringValue: { id: 'finite-meter' } })
+  ports.meter.mockResolvedValue({ status: 'stored', meteringValue: canonicalMeter })
   ports.readiness.mockResolvedValue(undefined)
   ports.bill.mockResolvedValue({ id: 'finite-underlay' })
 })
@@ -84,6 +85,17 @@ describe('private validated version classification, with legacy explicitly separ
       expect(effects()).toEqual({ meter: 1, readiness: 1, bill: 1 })
     } else expect(effects()).toEqual({ meter: 0, readiness: 0, bill: 0 })
   })
+  it('keeps the retained original as the billing gate source for an equal newer observation', async () => {
+    const f = fixture(['current'])
+    const retained = { ...canonicalMeter, source_ediel_message_id: 'prior-message' }
+    ports.meter.mockResolvedValueOnce({ status: 'stored', meteringValue: retained })
+    validateUtiltsPersistenceResults(f.input, f.rows)
+
+    await expect(meter(f.rows)).resolves.toEqual([retained])
+    expect(ports.meter).toHaveBeenCalledWith(expect.objectContaining({ sourceMessageId: sourceId }))
+    expect(ports.readiness).toHaveBeenCalledWith({ meterValue: retained })
+  })
+
   it('missing versionState retains the explicit legacy ABI, without treating is_current as classification', async () => {
     const f = fixture([undefined], ['0'])
     f.rows[0].is_current = false

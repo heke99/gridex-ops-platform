@@ -1,8 +1,13 @@
 import type {
   BillingUnderlayInput,
   PriceComponent,
-  PricingPreviewLine,
+  UnfinalizedPricingLine,
 } from "@/lib/pricing/types";
+import {
+  addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceDecimalToNumber,
+  multiplyInvoiceDecimals, negateInvoiceDecimal, roundConfiguredWholeKrona, subtractInvoiceDecimals,
+  type ExactInvoiceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 import {
   displayPricingUnit,
   normalizePricingUnitForComponent,
@@ -39,12 +44,12 @@ function nextCalendarDate(date: string): string {
 function periodizationFactor(
   underlay: BillingUnderlayInput,
   component: PriceComponent,
-): number {
+): { days: number; total: number } {
   if (
     component.periodizationMode !== "active_days" &&
     component.periodizationMode !== "prorated_by_days"
   )
-    return 1;
+    return { days: 1, total: 1 };
   const periodStart = calendarDate(underlay.periodStart);
   const periodEnd = calendarDate(underlay.periodEnd);
   if (periodStart && periodEnd) {
@@ -75,7 +80,7 @@ function periodizationFactor(
       Math.max(daysBetween(activeStart, activeEnd), 0),
       monthDays,
     );
-    return activeDays / monthDays;
+    return { days: activeDays, total: monthDays };
   }
   const totalDays = Math.max(
     daysBetween(underlay.periodStart, underlay.periodEnd),
@@ -93,7 +98,7 @@ function periodizationFactor(
     Math.max(daysBetween(activeStart, activeEnd), 0),
     totalDays,
   );
-  return activeDays / totalDays;
+  return { days: activeDays, total: totalDays };
 }
 
 function metadataString(
@@ -128,14 +133,6 @@ function explicitMonthlyProrationEnabled(component: PriceComponent): boolean {
     metadataBoolean(component.metadata, "proration_enabled") ||
     metadataBoolean(component.metadata, "explicit_proration")
   );
-}
-
-function fixedMonthlyQuantity(
-  underlay: BillingUnderlayInput,
-  component: PriceComponent,
-): number {
-  if (!explicitMonthlyProrationEnabled(component)) return 1;
-  return Math.max(periodizationFactor(underlay, component), 0);
 }
 
 function isPercentOfSpot(component: PriceComponent): boolean {
@@ -180,14 +177,27 @@ export function calculatePriceComponents(input: {
   portfolioAmountExVat?: number | null;
   vatRate: number;
   startSortOrder?: number;
-}): { lines: PricingPreviewLine[]; warnings: string[]; errors: string[] } {
-  const lines: PricingPreviewLine[] = [];
+  rounding?: "invoice_decimal_v1";
+  exactBaseAmounts?: { total: ExactInvoiceDecimal; spot?: ExactInvoiceDecimal; portfolio?: ExactInvoiceDecimal };
+}): { lines: UnfinalizedPricingLine[]; warnings: string[]; errors: string[] } {
+  const lines: UnfinalizedPricingLine[] = [];
   const warnings: string[] = [];
   const errors: string[] = [];
   const quantityKwh = input.underlay.quantityKwh;
   let sortOrder = input.startSortOrder ?? 100;
   let runningSubtotalExVat = input.baseAmountExVat;
   let monthlyFixedAmountExVat = 0;
+  const exact = input.rounding === "invoice_decimal_v1";
+  const exactBase = exact ? input.exactBaseAmounts?.total ?? invoiceDecimal(input.baseAmountExVat) : undefined;
+  let exactSubtotal = exactBase;
+  let exactMonthlyFixed = exact ? invoiceDecimal(0) : undefined;
+  const exactQuantity = exact && quantityKwh !== null && Number.isFinite(quantityKwh)
+    ? invoiceDecimal(input.underlay.exactQuantityKwh ?? quantityKwh) : undefined;
+  const hundred = invoiceDecimal(100);
+  const exactSpot = exact && input.spotAmountExVat != null && Number.isFinite(input.spotAmountExVat)
+    ? input.exactBaseAmounts?.spot ?? invoiceDecimal(input.spotAmountExVat) : undefined;
+  const exactPortfolio = exact && input.portfolioAmountExVat != null && Number.isFinite(input.portfolioAmountExVat)
+    ? input.exactBaseAmounts?.portfolio ?? invoiceDecimal(input.portfolioAmountExVat) : undefined;
 
   const activeComponents = [...input.components].sort(
     (a, b) => (a.priority ?? 100) - (b.priority ?? 100),
@@ -237,6 +247,14 @@ export function calculatePriceComponents(input: {
     let unit = component.unit ?? "st";
     let unitPriceExVat: number | null = component.amount;
     let amountExVat = 0;
+    let unroundedAmountExVat: ExactInvoiceDecimal | undefined;
+    const exactComponent = exact ? component.exactAmount ?? invoiceDecimal(component.amount) : undefined;
+    const exactPerKwh = () => exactComponent && (
+      type === "per_kwh_ore" || normalizePricingUnitForComponent(component) === "ore_per_kwh"
+        ? divideInvoiceDecimals(exactComponent, hundred) : exactComponent
+    );
+    const exactPercentage = (base: ExactInvoiceDecimal | undefined) => base && exactComponent
+      ? divideInvoiceDecimals(multiplyInvoiceDecimals(base, exactComponent), hundred) : undefined;
 
     if (type === "per_kwh" || type === "per_kwh_ore") {
       if (quantityKwh === null || !Number.isFinite(quantityKwh)) {
@@ -251,7 +269,8 @@ export function calculatePriceComponents(input: {
           : sekPerKwhFromComponent(component);
       unitPriceExVat = sekPerKwh;
       amountExVat = quantityKwh * sekPerKwh;
-      unit = "kWh";
+      const exactUnit = exactPerKwh();
+      if (exactQuantity && exactUnit) unroundedAmountExVat = multiplyInvoiceDecimals(exactQuantity, exactUnit);
     } else if (type === "fixed_monthly") {
       // Fixed monthly fees are charged once per billing period by default. The unit
       // conversion layer may normalize legacy `sek` rows to `sek_month`, but the
@@ -260,8 +279,9 @@ export function calculatePriceComponents(input: {
         component.unit === "sek_site_month"
           ? Math.max(input.underlay.siteCount ?? 1, 1)
           : 1;
-      const monthlyQuantity =
-        fixedMonthlyQuantity(input.underlay, component) * siteMultiplier;
+      const period = explicitMonthlyProrationEnabled(component)
+        ? periodizationFactor(input.underlay, component) : { days: 1, total: 1 };
+      const monthlyQuantity = period.days / period.total * siteMultiplier;
       quantity = monthlyQuantity;
       unit =
         component.unit === "sek_site_month"
@@ -269,6 +289,12 @@ export function calculatePriceComponents(input: {
           : "månad";
       unitPriceExVat = component.amount;
       amountExVat = component.amount * monthlyQuantity;
+      if (exactComponent) {
+        const daysRatio = divideInvoiceDecimals(invoiceDecimal(period.days), invoiceDecimal(period.total));
+        unroundedAmountExVat = multiplyInvoiceDecimals(
+          multiplyInvoiceDecimals(exactComponent, daysRatio), invoiceDecimal(siteMultiplier),
+        );
+      }
     } else if (type === "fixed_once" || type === "event_only") {
       const siteMultiplier =
         component.lifecycle === "once_per_site"
@@ -276,6 +302,7 @@ export function calculatePriceComponents(input: {
           : 1;
       quantity = siteMultiplier;
       amountExVat = component.amount * siteMultiplier;
+      if (exactComponent) unroundedAmountExVat = multiplyInvoiceDecimals(exactComponent, invoiceDecimal(siteMultiplier));
       unit =
         component.lifecycle === "once_per_site" ? "anläggning" : "st";
     } else if (type === "percentage") {
@@ -306,6 +333,17 @@ export function calculatePriceComponents(input: {
         continue;
       }
       amountExVat = baseValue * (component.amount / 100);
+      if (exactBase && exactSubtotal && exactMonthlyFixed) {
+        const exactBases: Record<string, ExactInvoiceDecimal | undefined> = {
+          spot_cost: exactSpot,
+          portfolio_cost: exactPortfolio,
+          energy_cost_inc_vat: multiplyInvoiceDecimals(exactBase, addInvoiceDecimals(invoiceDecimal(1), invoiceDecimal(input.vatRate))),
+          total_variable_cost: subtractInvoiceDecimals(exactSubtotal, exactMonthlyFixed),
+          invoice_subtotal: exactSubtotal,
+          monthly_fixed_amount: exactMonthlyFixed,
+        };
+        unroundedAmountExVat = exactPercentage(Object.hasOwn(exactBases, calculationBase) ? exactBases[calculationBase] : exactBase);
+      }
       unit = "%";
       quantity = component.amount;
       unitPriceExVat = baseValue;
@@ -322,6 +360,7 @@ export function calculatePriceComponents(input: {
         continue;
       }
       amountExVat = spotAmount * (component.amount / 100);
+      unroundedAmountExVat = exactPercentage(exactSpot);
       unit = "% av spot";
     } else if (type === "discount_per_kwh") {
       if (quantityKwh === null || !Number.isFinite(quantityKwh)) {
@@ -333,13 +372,21 @@ export function calculatePriceComponents(input: {
       const sekPerKwh = Math.abs(sekPerKwhFromComponent(component));
       unitPriceExVat = -sekPerKwh;
       amountExVat = quantityKwh * unitPriceExVat;
+      const exactUnit = exactPerKwh();
+      if (exactQuantity && exactUnit) {
+        unroundedAmountExVat = multiplyInvoiceDecimals(exactQuantity, exactUnit.numerator > BigInt(0)
+          ? negateInvoiceDecimal(exactUnit) : exactUnit);
+      }
     } else if (type === "discount_fixed") {
       unitPriceExVat = -Math.abs(component.amount);
       amountExVat = unitPriceExVat;
+      if (exactComponent) unroundedAmountExVat = exactComponent.numerator > BigInt(0)
+        ? negateInvoiceDecimal(exactComponent) : exactComponent;
     } else if (type === "rounding") {
       const roundedBase = Math.round(input.baseAmountExVat);
       amountExVat = roundedBase - input.baseAmountExVat;
       unitPriceExVat = amountExVat;
+      if (exactBase) unroundedAmountExVat = subtractInvoiceDecimals(roundConfiguredWholeKrona(exactBase), exactBase);
     } else {
       warnings.push(
         `Okänd beräkningstyp för ${component.name}: ${component.calculationType}`,
@@ -353,27 +400,33 @@ export function calculatePriceComponents(input: {
         "discount_fixed_amount",
         "campaign_discount",
       ].includes(component.componentType) &&
-      amountExVat > 0
+      (unroundedAmountExVat ? unroundedAmountExVat.numerator > BigInt(0) : amountExVat > 0)
     ) {
       amountExVat = -Math.abs(amountExVat);
       if (unitPriceExVat !== null) unitPriceExVat = -Math.abs(unitPriceExVat);
+      if (unroundedAmountExVat) unroundedAmountExVat = negateInvoiceDecimal(unroundedAmountExVat);
     }
 
     const vatRate = component.vatApplicable === false ? 0 : input.vatRate;
-    const roundedExVat = roundMoney(amountExVat);
-    const vatAmount = roundMoney(roundedExVat * vatRate);
-    runningSubtotalExVat += roundedExVat;
-    if (type === "fixed_monthly") monthlyFixedAmountExVat += roundedExVat;
+    const rowNet = unroundedAmountExVat ? invoiceDecimalToNumber(unroundedAmountExVat) : roundMoney(amountExVat);
+    const vatAmount = exact ? 0 : roundMoney(rowNet * vatRate);
+    runningSubtotalExVat += rowNet;
+    if (type === "fixed_monthly") monthlyFixedAmountExVat += rowNet;
+    if (unroundedAmountExVat && exactSubtotal && exactMonthlyFixed) {
+      exactSubtotal = addInvoiceDecimals(exactSubtotal, unroundedAmountExVat);
+      if (type === "fixed_monthly") exactMonthlyFixed = addInvoiceDecimals(exactMonthlyFixed, unroundedAmountExVat);
+    }
     lines.push({
       lineType: component.componentType,
       description: component.name,
       quantity,
       unit,
       unitPriceExVat,
-      amountExVat: roundedExVat,
+      amountExVat: rowNet,
       vatRate,
       vatAmount,
-      amountIncVat: roundMoney(roundedExVat + vatAmount),
+      amountIncVat: exact ? rowNet : roundMoney(rowNet + vatAmount),
+      ...(unroundedAmountExVat ? { unroundedAmountExVat } : {}),
       sortOrder,
       metadata: {
         ...(component.metadata ?? {}),

@@ -207,6 +207,16 @@ it.each([
   const html = await render(page)
   expect(html).not.toContain(actionLabel)
 })
+it('shows the finance review link only with explicit finance scope in an operational company', async () => {
+  const link = 'href="/admin/billing/full-credit-reviews"'
+  permissions = ['billing_underlay.read', 'billing_underlay.export']
+  expect(await render('billing')).not.toContain(link)
+  permissions = ['billing_underlay.read', 'billing_adjustment.full_credit_decide']
+  expect(await render('billing')).toContain(link)
+  selectedCompanyStatus = 'paused'
+  expect(await render('billing')).not.toContain(link)
+})
+
 it('does not offer billing approval to a billing reader', async () => {
   permissions = ['billing_underlay.read']
   expect(await render('billing')).not.toContain('Godkänn och skicka')

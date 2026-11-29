@@ -10,6 +10,7 @@ export const invoiceGroupPreparationMessages = {
   invoice_group_customer_choice_changed: 'Kundens val eller fakturauppgifter har ändrats. Kontrollera de berörda avtalen.',
   invoice_group_site_mismatch: 'Kund, anläggning och mätpunkt stämmer inte för alla underlag.',
   invoice_group_price_not_locked: 'Låst prissättning saknas för en vald anläggning.',
+  invoice_group_price_money_receipt_required: 'En vald anläggning saknar ett låst priskvitto för den nya momsregeln. Beräkna om underlaget och lås priset igen före attest.',
   invoice_group_calculation_changed: 'Det låsta fakturaunderlaget har ändrats. Läs om och granska samlingsfakturan igen.',
   invoice_group_delivery_missing: 'Bekräftad fakturamottagare eller leveransväg saknas på en vald anläggning.',
   invoice_group_recipient_conflict: 'Samlingsfakturan kan inte skapas eftersom fakturamottagarna skiljer sig.',

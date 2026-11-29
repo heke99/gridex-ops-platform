@@ -1,3 +1,4 @@
+import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { supabaseService } from "@/lib/supabase/service";
 import {
@@ -6,10 +7,14 @@ import {
   type BillingUnderlayInput,
   type PriceArea,
   type PricingPreviewResult,
+  type UnfinalizedPricingLine,
 } from "@/lib/pricing/types";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
+import {
+  addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 import {
   resolveBasePriceSourceValues,
   resolvePricingConfiguration,
@@ -304,6 +309,7 @@ function underlayToInput(
     campaignId: stringValue(underlay.campaign_id),
     priceArea,
     quantityKwh: numberValue(underlay.total_kwh),
+    exactQuantityKwh: isCanonicalUtiltsDecimal(underlay.total_kwh) ? underlay.total_kwh : undefined,
     energyDirection: (() => {
       const value = stringValue(underlay.energy_direction);
       if (value === "production" || value === "consumption_correction")
@@ -378,6 +384,8 @@ async function persistPricingRun(
 
   const payload = {
     status: result.status,
+    ...(result.status === "success" && result.roundingPolicy
+      ? { rounding_policy: result.roundingPolicy } : {}),
     total_ex_vat: result.totalExVat,
     vat_amount: result.vatAmount,
     total_inc_vat: result.totalIncVat,
@@ -552,11 +560,16 @@ export async function calculatePricingPreviewForUnderlay(input: {
     );
   }
 
-  const fixedOre = numberValue(contract?.fixed_price_ore_per_kwh);
+  const rounding = underlay.energyDirection === "consumption" && underlay.settlementType === "invoice"
+    ? "invoice_decimal_v1" as const
+    : undefined;
+  const fixedSource = contract?.fixed_price_ore_per_kwh;
+  const fixedOre = numberValue(fixedSource);
   const config = await resolvePricingConfiguration({
     companyId: input.companyId,
     underlay,
     contract,
+    rounding,
   });
   warnings.push(...config.warnings);
 
@@ -584,7 +597,11 @@ export async function calculatePricingPreviewForUnderlay(input: {
     billingMonth: priceMonth,
     pricePlanVersionId: underlay.pricePlanVersionId ?? null,
     fixedSekPerKwh: fixedOre !== null ? fixedOre / 100 : null,
+    rounding,
   });
+  if (rounding && fixedOre !== null) {
+    sourceValues.exactFixedSekPerKwh = divideInvoiceDecimals(invoiceSourceDecimal(fixedSource, fixedOre), invoiceDecimal(100));
+  }
 
   const pricingSnapshot = underlay.pricingSnapshot ?? {};
   const nestedPricing = isObject(pricingSnapshot.pricing)
@@ -619,12 +636,15 @@ export async function calculatePricingPreviewForUnderlay(input: {
       spotWeightPercent: spotWeight,
       expectedQuantityKwh: underlay.quantityKwh,
       expectedUnderlay: underlayRow,
+      rounding,
     });
     errors.push(...intervalPricing.errors);
     intervalEvidence = intervalPricing.evidence;
     intervalInputSnapshot = intervalPricing.inputSnapshot;
-    if (!zeroEnergy)
+    if (!zeroEnergy) {
       sourceValues.spotSekPerKwh = intervalPricing.weightedAverageSekPerKwh;
+      sourceValues.exactSpotSekPerKwh = intervalPricing.exactWeightedAverageSekPerKwh;
+    }
   }
 
   const base = zeroEnergy
@@ -633,60 +653,39 @@ export async function calculatePricingPreviewForUnderlay(input: {
         underlay,
         components: config.baseComponents,
         sourceValues,
+        rounding,
       });
   warnings.push(...base.warnings);
   errors.push(...base.errors);
 
-  const spotAmountExVat = base.lines
-    .filter(
-      (line) =>
-        (line.metadata as Record<string, unknown> | undefined)?.source_type ===
-        "spot",
-    )
-    .reduce((sum, line) => sum + line.amountExVat, 0);
-  const portfolioAmountExVat = base.lines
-    .filter(
-      (line) =>
-        (line.metadata as Record<string, unknown> | undefined)?.source_type ===
-        "portfolio",
-    )
-    .reduce((sum, line) => sum + line.amountExVat, 0);
-  const hasPortfolioBase = base.lines.some(
-    (line) =>
-      (line.metadata as Record<string, unknown> | undefined)?.source_type ===
-      "portfolio",
-  );
-  const hasSpotBase = base.lines.some(
-    (line) =>
-      (line.metadata as Record<string, unknown> | undefined)?.source_type ===
-      "spot",
-  );
+  const spotLines = base.lines.filter((line) => line.metadata?.source_type === "spot");
+  const portfolioLines = base.lines.filter((line) => line.metadata?.source_type === "portfolio");
+  const sumNet = (lines: UnfinalizedPricingLine[]) =>
+    lines.reduce((sum, line) => sum + line.amountExVat, 0);
+  const sumExactNet = (lines: UnfinalizedPricingLine[]) =>
+    lines.reduce((sum, line) => addInvoiceDecimals(
+      sum, line.unroundedAmountExVat ?? invoiceDecimal(line.amountExVat),
+    ), invoiceDecimal(0));
 
   const component = calculatePriceComponents({
     underlay,
     components: energyComponentsOnly
       ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
       : config.priceComponents,
-    baseAmountExVat: base.lines.reduce(
-      (sum, line) => sum + line.amountExVat,
-      0,
-    ),
-    spotAmountExVat: zeroEnergy ? 0 : hasSpotBase ? spotAmountExVat : null,
-    portfolioAmountExVat: zeroEnergy
-      ? 0
-      : hasPortfolioBase
-        ? portfolioAmountExVat
-        : null,
+    baseAmountExVat: sumNet(base.lines),
+    spotAmountExVat: zeroEnergy || spotLines.length ? sumNet(spotLines) : null,
+    portfolioAmountExVat: zeroEnergy || portfolioLines.length ? sumNet(portfolioLines) : null,
+    exactBaseAmounts: rounding ? {
+      total: sumExactNet(base.lines),
+      spot: zeroEnergy || spotLines.length ? sumExactNet(spotLines) : undefined,
+      portfolio: zeroEnergy || portfolioLines.length ? sumExactNet(portfolioLines) : undefined,
+    } : undefined,
+    rounding,
     vatRate: config.vatRate,
     startSortOrder: 100,
   });
   warnings.push(...component.warnings);
   errors.push(...component.errors);
-  if (
-    zeroEnergy &&
-    !component.lines.some((line) => line.amountExVat !== 0)
-  )
-    errors.push(zeroEnergyMessage);
 
   // Invoice wording: preliminary periods and their later settlement are explicit.
   const periodLabel = priceMonth;
@@ -699,7 +698,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
         : line.description,
   }));
   const calculatedLines = labelledLines;
-  const result = finalizePricingPreview({
+  let result = finalizePricingPreview({
     billingUnderlayId: input.billingUnderlayId,
     lines:
       underlay.energyDirection === "consumption_correction"
@@ -708,7 +707,11 @@ export async function calculatePricingPreviewForUnderlay(input: {
     warnings,
     errors,
     vatRate: config.vatRate,
+    rounding,
   });
+  if (zeroEnergy && !result.lines.some((line) => line.amountExVat !== 0)) {
+    result = { ...result, status: "failed", errors: [...result.errors, zeroEnergyMessage] };
+  }
 
   const pricingRunId = await persistPreview(result, intervalEvidence, intervalInputSnapshot);
   return { ...result, pricingRunId };

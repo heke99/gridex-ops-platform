@@ -1,3 +1,4 @@
+import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { supabaseService } from "@/lib/supabase/service";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow } from "@/lib/pricing/marketPriceSources";
@@ -58,6 +59,7 @@ function readBaseComponentPriceArea(value: unknown): PriceArea | null {
 function normalizeBaseComponent(
   row: Record<string, unknown>,
   underlay: BillingUnderlayInput,
+  exact = false,
 ): BasePriceComponent | null {
   const metadata = isObject(row.metadata) ? row.metadata : {};
   const sourceType =
@@ -69,8 +71,11 @@ function normalizeBaseComponent(
     sourceType !== "manual"
   )
     return null;
-  const weight =
-    numberValue(row.weight_percent) ?? numberValue(row.weightPercent);
+  const weightSource = numberValue(row.weight_percent) === null ? row.weightPercent : row.weight_percent;
+  const weight = numberValue(weightSource);
+  const fixedSource = numberValue(row.fixed_price_sek_per_kwh) === null
+    ? row.fixedPriceSekPerKwh : row.fixed_price_sek_per_kwh;
+  const fixed = numberValue(fixedSource);
   const validFrom = stringValue(row.valid_from) ?? stringValue(row.validFrom);
   const validTo = stringValue(row.valid_to) ?? stringValue(row.validTo);
   const priceArea = periodOverlaps(validFrom, validTo, underlay.periodStart, underlay.periodEnd)
@@ -79,9 +84,9 @@ function normalizeBaseComponent(
   return {
     sourceType,
     weightPercent: weight ?? 100,
-    fixedPriceSekPerKwh:
-      numberValue(row.fixed_price_sek_per_kwh) ??
-      numberValue(row.fixedPriceSekPerKwh),
+    fixedPriceSekPerKwh: fixed,
+    ...(exact && weight !== null ? { exactWeightPercent: invoiceSourceDecimal(weightSource, weight) } : {}),
+    ...(exact && fixed !== null ? { exactFixedPriceSekPerKwh: invoiceSourceDecimal(fixedSource, fixed) } : {}),
     label: stringValue(row.label),
     priceArea,
     validFrom,
@@ -92,6 +97,7 @@ function normalizeBaseComponent(
 
 function baseComponentsFromLegacySnapshot(
   snapshot: Record<string, unknown>,
+  exact = false,
 ): BasePriceComponent[] {
   const hasSnapshotEvidence = [
     snapshot.pricing_model,
@@ -120,9 +126,12 @@ function baseComponentsFromLegacySnapshot(
   const publicOffer = isObject(snapshot.public_offer)
     ? snapshot.public_offer
     : {};
-  const fixedOre =
-    numberValue(snapshot.fixed_price_ore_per_kwh) ??
-    numberValue(publicOffer.fixed_price_ore_per_kwh);
+  const fixedOreSource = numberValue(snapshot.fixed_price_ore_per_kwh) === null
+    ? publicOffer.fixed_price_ore_per_kwh : snapshot.fixed_price_ore_per_kwh;
+  const fixedOre = numberValue(fixedOreSource);
+  const exactFixed = exact && fixedOre !== null
+    ? { exactFixedPriceSekPerKwh: divideInvoiceDecimals(invoiceSourceDecimal(fixedOreSource, fixedOre), invoiceDecimal(100)) }
+    : {};
 
   if (/mixed|mix|hybrid/.test(contractType)) {
     const rows: BasePriceComponent[] = [];
@@ -143,6 +152,7 @@ function baseComponentsFromLegacySnapshot(
         sourceType: "fixed",
         weightPercent: fixedWeight,
         fixedPriceSekPerKwh: fixedOre !== null ? fixedOre / 100 : null,
+        ...exactFixed,
         label: "Fastprisandel",
       });
     return rows;
@@ -157,6 +167,7 @@ function baseComponentsFromLegacySnapshot(
         sourceType: "fixed",
         weightPercent: 100,
         fixedPriceSekPerKwh: fixedOre !== null ? fixedOre / 100 : null,
+        ...exactFixed,
         label: "Fastpris",
       },
     ];
@@ -504,6 +515,7 @@ export async function resolveBasePriceSourceValues(input: {
   manualSekPerKwh?: number | null;
   requiredResolution?: "monthly" | "hourly" | "quarterly";
   purpose?: "quote_preview" | "settlement";
+  rounding?: "invoice_decimal_v1";
 }): Promise<BasePriceSourceValues> {
   const policies = await loadMarketPriceSourcePolicies(input.companyId);
   const requiredResolution = input.requiredResolution ?? "monthly";
@@ -704,12 +716,20 @@ export async function resolveBasePriceSourceValues(input: {
   const portfolioRow = portfolio.data;
 
   const isPreview = purpose === "quote_preview";
+  const spotPrice = numberValue(spotRow?.average_sek_per_kwh);
+  const portfolioOre = numberValue(portfolioRow?.portfolio_price_ore_per_kwh);
+  const exact = input.rounding === "invoice_decimal_v1";
   return {
-    spotSekPerKwh: numberValue(spotRow?.average_sek_per_kwh),
-    portfolioSekPerKwh: (() => {
-      const orePerKwh = numberValue(portfolioRow?.portfolio_price_ore_per_kwh);
-      return orePerKwh === null ? null : orePerKwh / 100;
-    })(),
+    spotSekPerKwh: spotPrice,
+    portfolioSekPerKwh: portfolioOre === null ? null : portfolioOre / 100,
+    ...(exact && spotPrice !== null ? {
+      exactSpotSekPerKwh: invoiceSourceDecimal(spotRow?.average_sek_per_kwh, spotPrice),
+    } : {}),
+    ...(exact && portfolioOre !== null ? {
+      exactPortfolioSekPerKwh: divideInvoiceDecimals(
+        invoiceSourceDecimal(portfolioRow?.portfolio_price_ore_per_kwh, portfolioOre), invoiceDecimal(100),
+      ),
+    } : {}),
     fixedSekPerKwh: input.fixedSekPerKwh ?? null,
     manualSekPerKwh: input.manualSekPerKwh ?? null,
     spotSource: spotRow
@@ -782,6 +802,7 @@ export async function resolvePricingConfiguration(input: {
   companyId: string;
   underlay: BillingUnderlayInput;
   contract?: Record<string, unknown> | null;
+  rounding?: "invoice_decimal_v1";
 }): Promise<{
   baseComponents: BasePriceComponent[];
   priceComponents: PriceComponent[];
@@ -810,8 +831,9 @@ export async function resolvePricingConfiguration(input: {
       ? snapshot.price_components
       : [];
 
+  const exact = input.rounding === "invoice_decimal_v1";
   const normalizedSnapshotBase = snapshotBase
-    .map((row) => (isObject(row) ? normalizeBaseComponent(row, input.underlay) : null))
+    .map((row) => (isObject(row) ? normalizeBaseComponent(row, input.underlay, exact) : null))
     .filter((row): row is BasePriceComponent => Boolean(row));
   assertNoMidPeriodBoundaries(
     normalizedSnapshotBase,
@@ -821,12 +843,18 @@ export async function resolvePricingConfiguration(input: {
   const baseComponents = filterBaseComponentsForUnderlay(
     normalizedSnapshotBase.length > 0
       ? normalizedSnapshotBase
-      : baseComponentsFromLegacySnapshot(snapshot),
+      : baseComponentsFromLegacySnapshot(snapshot, exact),
     input.underlay,
   );
 
   const priceComponents = snapshotComponents
-    .map((row) => (isObject(row) ? normalizePriceComponent(row) : null))
+    .map((row) => {
+      if (!isObject(row)) return null;
+      const component = normalizePriceComponent(row);
+      if (!exact || !component) return component;
+      const rawAmount = numberValue(row.amount) === null ? row.value_amount : row.amount;
+      return { ...component, exactAmount: invoiceSourceDecimal(rawAmount, component.amount) };
+    })
     .filter((row): row is PriceComponent => Boolean(row));
   assertNoMidPeriodBoundaries(
     priceComponents,

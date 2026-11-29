@@ -466,6 +466,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'billing_adjustment.full_credit_decide',
+    label: 'Besluta om helkredit',
+    description: 'Kan registrera ett ekonomibeslut om helkredit för ett uttryckligen behörigt bolag.',
+    area: 'Billing',
+    risk: 'high',
+  },
+  {
     key: 'partner_exports.read',
     label: 'Läsa partnerexporter',
     description: 'Kan läsa partnerexporter.',
