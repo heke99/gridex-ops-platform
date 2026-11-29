@@ -207082,6 +207082,18 @@ ALTER TABLE gridex_ediel_retention.finance_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_ediel_retention.finance_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: finance_class_catalog finance_owner_read; Type: POLICY; Schema: gridex_ediel_retention; Owner: -
+--
+
+CREATE POLICY finance_owner_read ON gridex_ediel_retention.finance_class_catalog FOR SELECT TO gridex_ediel_retention_owner USING (true);
+
+--
+-- Name: finance_tombstones finance_owner_read; Type: POLICY; Schema: gridex_ediel_retention; Owner: -
+--
+
+CREATE POLICY finance_owner_read ON gridex_ediel_retention.finance_tombstones FOR SELECT TO gridex_ediel_retention_owner USING (true);
+
+--
 -- Name: finance_reviews; Type: ROW SECURITY; Schema: gridex_ediel_retention; Owner: -
 --
 
@@ -207116,6 +207128,24 @@ ALTER TABLE gridex_ediel_retention.invoice_file_decisions ENABLE ROW LEVEL SECUR
 --
 
 ALTER TABLE gridex_ediel_retention.invoice_file_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: invoice_file_catalog invoice_file_owner_read; Type: POLICY; Schema: gridex_ediel_retention; Owner: -
+--
+
+CREATE POLICY invoice_file_owner_read ON gridex_ediel_retention.invoice_file_catalog FOR SELECT TO gridex_ediel_retention_owner USING (true);
+
+--
+-- Name: invoice_file_sources invoice_file_owner_read; Type: POLICY; Schema: gridex_ediel_retention; Owner: -
+--
+
+CREATE POLICY invoice_file_owner_read ON gridex_ediel_retention.invoice_file_sources FOR SELECT TO gridex_ediel_retention_owner USING (true);
+
+--
+-- Name: invoice_file_tombstones invoice_file_owner_read; Type: POLICY; Schema: gridex_ediel_retention; Owner: -
+--
+
+CREATE POLICY invoice_file_owner_read ON gridex_ediel_retention.invoice_file_tombstones FOR SELECT TO gridex_ediel_retention_owner USING (true);
 
 --
 -- Name: invoice_file_reviews; Type: ROW SECURITY; Schema: gridex_ediel_retention; Owner: -
