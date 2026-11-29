@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-type Read = { resource: string; query: string; args?: Row; responseBytes: number }
+type Read = { resource: string; query: string; method?: string; args?: Row; responseBytes: number }
 const io = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   tables: {} as Record<string, Row[]>,
@@ -37,7 +37,7 @@ vi.mock('@/lib/supabase/service', async () => {
         fetch: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input))
           const resource = url.pathname.split('/').at(-1)!
-          const read: Read = { resource, query: url.searchParams.toString(), responseBytes: 0 }
+          const read: Read = { resource, query: url.searchParams.toString(), method: init?.method, responseBytes: 0 }
           io.reads.push(read)
           const reply = (value: unknown, status = 200) => {
             const body = JSON.stringify(value)
@@ -47,6 +47,10 @@ vi.mock('@/lib/supabase/service', async () => {
           if (io.failures[resource]) return reply(io.failures[resource], 500)
           if (url.pathname.includes('/rpc/')) {
             read.args = JSON.parse(String(init?.body)) as Row
+            if (resource === 'ediel_require_portal_retention_access_v1') {
+              expect(read.args).toEqual({ p_company_id: company, p_customer_id: customer })
+              return reply(null)
+            }
             if (read.args.p_company_id !== company || JSON.stringify(read.args.p_customer_ids) !== JSON.stringify([customer])) {
               return reply({ code: '42501', message: 'Synthetic consumption scope refused' }, 403)
             }
@@ -60,19 +64,27 @@ vi.mock('@/lib/supabase/service', async () => {
             }
             throw new Error(`Unexpected RPC: ${resource}`)
           }
-          if (init?.method && init.method !== 'GET') throw new Error(`Unexpected write: ${resource}`)
+          if (init?.method && init.method !== 'GET' && init.method !== 'HEAD') throw new Error(`Unexpected write: ${resource}`)
           if (!Object.hasOwn(io.tables, resource)) throw new Error(`Unexpected table: ${resource}`)
           let rows = [...io.tables[resource]]
           for (const [field, expression] of url.searchParams) {
             if (['select', 'order', 'limit'].includes(field)) continue
             const dot = expression.indexOf('.')
             const operator = expression.slice(0, dot), value = expression.slice(dot + 1)
+            if (expression.startsWith('not.in.')) {
+              rows = rows.filter(row => !expression.slice(8, -1).split(',').includes(String(row[field])))
+              continue
+            }
             rows = rows.filter(row => {
               if (row[field] == null) return false
               if (operator === 'eq') return String(row[field]) === value
               if (operator === 'in') return value.slice(1, -1).split(',').includes(String(row[field]))
               throw new Error(`Unexpected query operator: ${operator}`)
             })
+          }
+          if (init?.method === 'HEAD') {
+            expect(new Headers(init.headers).get('prefer')).toContain('count=exact')
+            return new Response(null, { headers: { 'content-range': `*/${rows.length}` } })
           }
           const order = url.searchParams.get('order')?.split(',') ?? []
           rows.sort((a, b) => {
@@ -102,6 +114,7 @@ vi.mock('@/lib/supabase/service', async () => {
 import * as portalDb from '@/lib/customer-portal/db'
 import PortalPage from '@/app/portal/page'
 import ConsumptionPage from '@/app/portal/forbrukning/page'
+import PortalStatusPage from '@/app/portal/status/page'
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const company = uuid(1), customer = uuid(2), user = uuid(3), site = uuid(4), point = uuid(5), gridOwner = uuid(6)
@@ -142,6 +155,8 @@ beforeEach(() => {
     powers_of_attorney: [{ id: uuid(12), company_id: company, customer_id: customer, site_id: site, status: 'signed', scope: 'supplier_switch', signed_at: timestamp, created_at: timestamp }],
     customer_legal_acceptances: ['terms', 'privacy_policy', 'withdrawal_info'].map((acceptance, n) => ({ id: uuid(20 + n), company_id: company, customer_id: customer, acceptance_type: acceptance, accepted_at: timestamp, created_at: timestamp })),
     website_customer_applications: [{ id: uuid(30), company_id: company, customer_id: customer, customer_site_id: site, metering_point_id: point, facility_data_verified_at: timestamp, payload: {}, response_payload: {}, created_at: timestamp }],
+    customer_cases: [],
+    customer_info_requests: [],
   }
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -169,6 +184,47 @@ function observe(data: unknown) {
 }
 
 describe('actual portal overview query budget and preserved detail consumers', () => {
+  it('keeps older scoped active evidence beyond the dashboard detail cap', async () => {
+    const template = io.tables.customer_contracts[0]
+    io.tables.customer_contracts = [
+      ...Array.from({ length: 101 }, (_, index) => ({ ...template, id: uuid(1000 + index) })),
+      { ...template, id: uuid(2000), status: 'active', created_at: '2026-09-01T00:00:00.000Z' },
+      { ...template, id: uuid(2001), status: 'active', company_id: foreignCompany },
+      { ...template, id: uuid(2002), status: 'active', customer_id: foreignCustomer },
+    ]
+    const data = await portalDb.getPortalDashboardData()
+    expect(data.contracts).toHaveLength(100)
+    expect(data.contracts.every(row => row.status === 'signed')).toBe(true)
+    expect(data.customerStatus).toMatchObject({
+      code: 'active', supplier_switch: { can_create_request: false, can_dispatch: false },
+    })
+    expect(io.reads.some(read => read.resource === 'gridex_read_supplier_switch_status_basis_v1')).toBe(false)
+    const active = io.reads.find(read => new URLSearchParams(read.query).get('status') === 'eq.active')
+    expect(active?.resource).toBe('customer_contracts')
+    expect(new URLSearchParams(active?.query).get('limit')).toBe('1')
+
+    io.tables.customer_contracts = io.tables.customer_contracts.filter(row => row.id !== uuid(2000))
+    expect((await overview()).customerStatus).toMatchObject({
+      code: 'pending_supplier_switch', supplier_switch: { can_dispatch: true },
+    })
+    expect(io.reads.filter(read => read.resource === 'gridex_read_supplier_switch_status_basis_v1')).toHaveLength(1)
+  })
+
+  it('renders the exact scoped contract count on Status without transferring contract details', async () => {
+    const template = io.tables.customer_contracts[0]
+    io.tables.customer_contracts = [
+      ...Array.from({ length: 102 }, (_, index) => ({ ...template, id: uuid(1000 + index) })),
+      { ...template, id: uuid(2001), company_id: foreignCompany },
+      { ...template, id: uuid(2002), customer_id: foreignCustomer },
+    ]
+    const html = renderToStaticMarkup(await PortalStatusPage())
+    expect(html).toMatch(/>Avtal<\/p><p[^>]*>102<\/p>/)
+    const contractReads = io.reads.filter(read => read.resource === 'customer_contracts')
+    expect(contractReads).toHaveLength(1)
+    expect(contractReads[0]).toMatchObject({ method: 'HEAD', responseBytes: 0 })
+    expect(new URLSearchParams(contractReads[0].query).get('select')).toBe('id')
+  })
+
   it('reads no raw detail on overview while retaining native monthly totals and status basis', async () => {
     const data = await overview()
     observe(data)

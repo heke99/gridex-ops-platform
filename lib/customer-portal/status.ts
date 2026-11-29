@@ -36,6 +36,7 @@ type Row = Record<string, unknown>
 type StatusInput = {
   customer?: Row | null
   contracts?: Row[] | null
+  hasActiveContract?: boolean
   sites?: Row[] | null
   meteringPoints?: Row[] | null
   powersOfAttorney?: Row[] | null
@@ -209,7 +210,8 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
     || (hasMeteringPoint && hasGridOwner)
   const hasPower = hasSignedPowerOfAttorney(powersOfAttorney)
   const hasLegal = hasLegalAcceptance(legalAcceptances)
-  const isActive = contracts.some((contract) => ACTIVE_CONTRACT_STATUSES.has(textAt(contract, ['status'])?.toLowerCase() ?? ''))
+  const isActive = input.hasActiveContract
+    ?? contracts.some((contract) => ACTIVE_CONTRACT_STATUSES.has(textAt(contract, ['status'])?.toLowerCase() ?? ''))
   const isReady = contracts.some((contract) => READY_CONTRACT_STATUSES.has(textAt(contract, ['status'])?.toLowerCase() ?? ''))
 
   const issues = uniqueIssues([

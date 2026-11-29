@@ -566,11 +566,40 @@ async function listPortalWebsiteApplicationsForDashboard(context: CustomerPortal
   return (data ?? []) as Array<Record<string, unknown>>
 }
 
+export async function countPortalContracts({ companyId, customerIds }: CustomerPortalContext): Promise<number> {
+  if (!companyId || !customerIds.length) return 0
+  const { count, error } = await supabaseService
+    .from('customer_contracts')
+    .select('id', { count: 'exact', head: true })
+    .eq('company_id', companyId)
+    .in('customer_id', customerIds)
+  if (error) throw error
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new InvalidReadModelResponseError()
+  return count
+}
+
+async function hasPortalActiveContract({ companyId, customerIds }: CustomerPortalContext): Promise<boolean> {
+  if (!companyId || !customerIds.length) return false
+  const { data, error } = await supabaseService
+    .from('customer_contracts')
+    .select('id,company_id,customer_id,status')
+    .eq('company_id', companyId)
+    .in('customer_id', customerIds)
+    .eq('status', 'active')
+    .limit(1)
+  if (error) throw error
+  if (!Array.isArray(data) || data.length > 1 || data.some(row =>
+    row.company_id !== companyId || !customerIds.includes(row.customer_id) || row.status !== 'active' || !isUuid(row.id),
+  )) throw new InvalidReadModelResponseError()
+  return data.length === 1
+}
+
 async function loadPortalDashboardBasis(context: CustomerPortalContext) {
-  const [invoices, sites, contracts, powersOfAttorney, legalAcceptances, websiteApplications, consumptionMonths] = await Promise.all([
+  const [invoices, sites, contracts, hasActiveContract, powersOfAttorney, legalAcceptances, websiteApplications, consumptionMonths] = await Promise.all([
     listPortalInvoices(context),
     listPortalSites(context),
     listPortalContracts(context),
+    hasPortalActiveContract(context),
     listPortalPowersOfAttorneyForDashboard(context),
     listPortalLegalAcceptancesForDashboard(context),
     listPortalWebsiteApplicationsForDashboard(context),
@@ -583,6 +612,7 @@ async function loadPortalDashboardBasis(context: CustomerPortalContext) {
   const customerStatus = await readPortalCustomerStatus(context, {
     customer: primaryCustomer as Record<string, unknown> | null,
     contracts: contracts as Array<Record<string, unknown>>,
+    hasActiveContract,
     sites: sites as Array<Record<string, unknown>>,
     meteringPoints: meteringPoints as Array<Record<string, unknown>>,
     powersOfAttorney,

@@ -4,7 +4,7 @@ import Link from "next/link";
 import {
   getCustomerPortalContext,
   listPortalOpenCases,
-  listPortalContracts,
+  countPortalContracts,
   listPortalInfoRequests,
 } from "@/lib/customer-portal/db";
 import { formatDate } from "@/lib/customer-portal/format";
@@ -18,8 +18,8 @@ export default async function PortalStatusPage({
 } = {}) {
   const context = await getCustomerPortalContext();
   const { request_cursor, case_cursor } = await searchParams ?? {};
-  const [contracts, casePage, requestPage] = await Promise.all([
-    listPortalContracts(context),
+  const [contractCount, casePage, requestPage] = await Promise.all([
+    countPortalContracts(context),
     listPortalOpenCases(context, case_cursor),
     listPortalInfoRequests(context, { cursor: request_cursor, count: true }),
   ]);
@@ -50,7 +50,7 @@ export default async function PortalStatusPage({
         <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-sm font-medium text-slate-500">Avtal</p>
           <p className="mt-3 text-3xl font-semibold text-slate-950">
-            {contracts.length}
+            {contractCount}
           </p>
         </article>
         <article className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
