@@ -703,14 +703,17 @@ export async function listPortalCases(
   const rows = page.items.filter(row => stillAllowed.has(row.customer_id))
   const published = new Map(rows.filter(row => row.description_visibility === 'customer').map(row => [row.id, row.customer_id]))
   const descriptions = new Map<string, string | null>()
-  if (published.size) {
+  // Continue with the published case IDs missing from a database-limited response.
+  while (published.size) {
     const result = await supabaseService.from('customer_cases').select('id,company_id,customer_id,description')
       .eq('company_id', companyId).in('id', [...published.keys()]).in('customer_id', [...stillAllowed])
       .eq('metadata->>description_visibility', 'customer').limit(published.size)
     if (result.error) throw result.error
+    if (result.data.length === 0) break
     for (const row of result.data) {
       if (row.company_id !== companyId || published.get(row.id) !== row.customer_id) throw new InvalidReadModelResponseError()
       descriptions.set(row.id, row.description)
+      published.delete(row.id)
     }
   }
   const cases = rows.map(row => ({

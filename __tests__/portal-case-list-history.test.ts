@@ -37,7 +37,7 @@ it('navigates to the original closed case after newer requests with the same upd
     id: id(100 + i), company_id: companyId, customer_id: customerId, support_case: true,
     source: 'tenant_support_web', status: i === 0 ? 'closed' : 'open',
     title: i === 0 ? 'Äldre avslutad supportfråga' : `Syntetisk aktuell fråga ${i}`,
-    description_visibility: i === 0 ? 'customer' : 'internal',
+    description_visibility: i % 20 === 1 ? 'internal' : 'customer',
     created_at: updated, updated_at: updated,
   })).reverse()
   const otherAccount = { ...owned[0], id: id(300), customer_id: retiredId, title: 'Från ett återkallat kundkonto' }
@@ -49,9 +49,14 @@ it('navigates to the original closed case after newer requests with the same upd
     expect(init?.method).toBe('GET')
     expect(url.searchParams.get('company_id')).toBe('eq.' + companyId)
     if (url.searchParams.has('id')) {
-      expect(url.searchParams.get('id')).toBe('in.(' + id(100) + ')')
       expect(url.searchParams.get('metadata->>description_visibility')).toBe('eq.customer')
-      return Response.json([{ id: id(100), company_id: companyId, customer_id: customerId, description: 'Publicerad ursprunglig beskrivning' }])
+      const selected = url.searchParams.get('id')!.slice(4, -1).split(',')
+      const entries = owned.filter(row => selected.includes(row.id) && row.description_visibility === 'customer')
+        .slice(0, 69).map(row => ({
+          id: row.id, company_id: companyId, customer_id: customerId,
+          description: row.id === id(100) ? 'Publicerad ursprunglig beskrivning' : 'Publicerad ' + row.title,
+        }))
+      return Response.json(entries)
     }
     reads.push(url)
     const customers = url.searchParams.get('customer_id')?.slice(4, -1).split(',') ?? []
@@ -71,6 +76,8 @@ it('navigates to the original closed case after newer requests with the same upd
   expect(first).toContain('Syntetisk aktuell fråga 101')
   expect(first).not.toContain('Äldre avslutad supportfråga')
   expect(first).not.toContain('Från ett återkallat kundkonto')
+  expect(first.match(/Publicerad Syntetisk aktuell fråga/g) ?? []).toHaveLength(95)
+  expect(first).not.toContain('Publicerad Syntetisk aktuell fråga 21')
   const href = first.match(/href="([^"]+)"[^>]*>Visa äldre ärenden<\/a>/)?.[1]
   expect(href).toBeDefined()
   const next = new URL(href!.replaceAll('&amp;', '&'), 'https://portal-cases.example.invalid')
