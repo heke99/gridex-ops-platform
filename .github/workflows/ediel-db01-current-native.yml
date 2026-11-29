@@ -600,7 +600,8 @@ jobs:
                     '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
                     '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2',
                     'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0',
-                    'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217'),'function_count':253,
+                    'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
+                    '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'),'function_count':253,
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
@@ -751,7 +752,8 @@ jobs:
                   '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
                   '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2',
                   'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0',
-                  'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217'),
+                  'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
+                  '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -802,6 +804,12 @@ jobs:
                   result['status']='PASS'
               finally:receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
 
+          declaration_guard_capture='406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'
+          declaration_guard_schema=sha(schema_source)==declaration_guard_capture
+          declaration_guard_donor={
+              'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
+              'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
+              'sha256':'8840ebac0380b37528d6757592849cf2293f89dec655284d8b4dd1cc6d3cbe56'}
           reader_roots=['public.ediel_read_prodat_h_accepted_original_v1','public.ediel_read_prodat_customer_masterdata_original_v1']
           reader_names=set(); pending=list(reader_roots)
           false_calls={'gridex_ediel_ack_guide.outbound_prodat_scopes','gridex_received_sources.object_selection_snapshots'}
@@ -822,6 +830,13 @@ jobs:
           if sha('\n'.join(sorted(reader_names)))!='2eedd18c05fa336433f439e51224942b0e0b2e8fae659a33b83e8043415bc076':
               fail('current reader call-closure identity changed')
           relation_keys=[('gridex_customer_masterdata', 'CONSTRAINT', 'preparations customer_masterdata_preparation_actor_operation_key'), ('gridex_customer_masterdata', 'FK CONSTRAINT', 'preparations preparations_cancellation_origin_id_fkey'), ('gridex_customer_masterdata', 'TABLE', 'preparations'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'guide_extensions guide_extensions_pkey'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_inbound_email_message_id_key'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_parse_result_id_key'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_pkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_inbound_email_message_id_fkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_parse_result_id_fkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_source_message_id_fkey'), ('gridex_ediel_header_negative_birth', 'ROW SECURITY', 'guide_extensions'), ('gridex_ediel_header_negative_birth', 'ROW SECURITY', 'receipts'), ('gridex_ediel_header_negative_birth', 'TABLE', 'guide_extensions'), ('gridex_ediel_header_negative_birth', 'TABLE', 'receipts'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'guide_extensions immutable_guide'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'receipts complete_birth'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'receipts immutable_receipt'), ('public', 'TRIGGER', 'ediel_messages assigned_prodat_negative_original_immutable')]
+          declaration_guard_relations=[
+              ('gridex_customer_masterdata','TABLE','declaration_write_scopes'),
+              ('gridex_customer_masterdata','CONSTRAINT','declaration_write_scopes declaration_write_scopes_pkey'),
+              ('gridex_customer_masterdata','ROW SECURITY','declaration_write_scopes'),
+              ('gridex_customer_masterdata','TRIGGER','signed_declarations customer_masterdata_overlap_guard')]
+          if declaration_guard_schema:
+              relation_keys += declaration_guard_relations
           if any(key not in expected for key in relation_keys):fail('delivered relation source object missing')
           delivered_patch_targets=['gridex_ack_authority.read_outbound_originals_v1', 'gridex_customer_life_events.wire_partition_v1', 'gridex_customer_masterdata.bind_original_v1', 'gridex_customer_masterdata.prelock_new_v1', 'gridex_customer_masterdata.require_current_v1', 'gridex_ediel_ack_guide.bound_prodat_response_before_domain_effects_v1', 'gridex_ediel_ack_guide.prodat_original_outcomes_v1', 'gridex_ediel_ack_guide.require_registered_basis_v1', 'gridex_ediel_ack_guide.validate_response_for_message_v1', 'gridex_ediel_ack_replay.create_scope_v2', 'gridex_ediel_ack_replay.read_exact_v2', 'gridex_ediel_ack_replay.read_scope_v2', 'gridex_ediel_ack_replay.require_common_guide_v2', 'gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2', 'gridex_ediel_common_header.assert_ack_v1', 'gridex_ediel_common_header.capture_source', 'gridex_ediel_common_header.require_current_scope_v1', 'gridex_ediel_header_negative_birth.assert_ack_v1', 'gridex_ediel_outbound_owner.prepare_before_fresh_ack_envelope_v1', 'gridex_ediel_technical_ack.select_configured_reply_route_v2', 'gridex_received_sources.confirmed_death_response_v1', 'gridex_received_sources.prodat_structural_response_v1', 'gridex_received_sources.require_domain_response_at_birth_v1', 'gridex_switch_cancellations.bind_message_v1', 'gridex_switch_cancellations.context_v1', 'public.ediel_prepare_customer_masterdata_recovery_v1', 'public.ediel_prepare_customer_masterdata_v1', 'public.ediel_require_switch_cancellation_source_current_v1', 'public.ediel_switch_cancellation_source_v1', 'public.gridex_bind_inbound_ediel_rule_pack_evidence']
           names={'gridex_ediel_technical_ack.require_contrl_v1'}|set(delivered_patch_targets)|reader_names|{name for name in source_functions if name.split('.')[0] in {'gridex_customer_masterdata','gridex_ediel_header_negative_birth'}}
@@ -875,7 +890,10 @@ jobs:
 
           canonical_selection=[{'identity':list(key),'definition_sha256':sha(expected[key]) if key in expected else None}
             for key in sorted(selected)]
-          if sha(json.dumps(canonical_selection,sort_keys=True,separators=(',',':')))!='0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430':
+          guard_catalog_sha256=(
+              'ee07eba5c68412a204d799a1c0926fc92628efd92afe68008e46140c27aea496' if declaration_guard_schema else
+              '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430')
+          if sha(json.dumps(canonical_selection,sort_keys=True,separators=(',',':')))!=guard_catalog_sha256:
               fail('current delivered guard identities, definitions or ACLs differ from the reviewed scope')
 
           e66_dependency_keys=[('-', 'ACL', 'SCHEMA gridex_e66_intake'),
@@ -1349,6 +1367,33 @@ jobs:
                   receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
                   if process.returncode:sys.exit(process.returncode)
 
+          def qualify_declaration_guard_delta(before,after):
+              additions=set(declaration_guard_relations)|{
+                  ('gridex_customer_masterdata','FUNCTION','reject_overlapping_declaration_v1()'),
+                  ('gridex_customer_masterdata','ACL','FUNCTION reject_overlapping_declaration_v1()')}
+              changed={key for key in set(before)|set(after) if before.get(key)!=after.get(key)}
+              if changed!=additions or any(key in before or after.get(key)!=expected[key] for key in additions):
+                  fail('DB01 declaration guard differs from the exact additive forward')
+
+          def apply_current_declaration_guard():
+              # Qualify only the complete new migration on this same BASE database.
+              donor_path=declaration_guard_donor['path']
+              donor_input={key:value for key,value in declaration_guard_donor.items() if key!='path'}
+              if receipt['root_source']['blobs'].get(donor_path)!=donor_input:
+                  fail('DB01 declaration guard donor differs from frozen Git input')
+              earlier_schemas=set(schemas)
+              try:
+                  schemas.clear()
+                  schemas.add('gridex_customer_masterdata')
+                  before,before_db=observe()
+                  apply_qualified_dependencies([declaration_guard_donor])
+                  after,after_db=observe()
+              finally:
+                  schemas.clear()
+                  schemas.update(earlier_schemas)
+              if after_db!=before_db:fail('DB01 declaration guard database identity changed')
+              qualify_declaration_guard_delta(before,after)
+
           def mark_guard_preparation(stage):
               # Only fixed stage names enter evidence. The driver log stays private.
               receipt['current_guard_preparation_stage']=stage
@@ -1417,6 +1462,7 @@ jobs:
                   apply_qualified_dependencies(current_reader_dependencies)
                   apply_current_guard_donors()
                   apply_provider_status_donor()
+                  if declaration_guard_schema:apply_current_declaration_guard()
               finally:
                   receipt['current_read_forward_executions']=executed
                   receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
@@ -1482,7 +1528,7 @@ jobs:
                 'forward_prerequisite_objects':[{'identity':key,'sha256':sha(actual[key])} for key in prerequisite_keys if key in actual],
                 'forward_prerequisite_mismatches':prerequisite_mismatches,
                 'object_hashes':[{'identity':key,'sha256':sha(actual[key])} for key in sorted(selected) if key in actual],
-                'retained_surroundings':'exact_BASE_private_guard_objects_except_18_delivered_ROOT_relation_changes',
+                'retained_surroundings':f'exact_BASE_private_guard_objects_except_{len(relation_keys)}_delivered_ROOT_relation_changes',
                 'scope':'bounded_current_reader_functions_and_delivered_guard_objects_NOT_whole_ROOT_database_parity'}
               receipt['current_guard_result']=result
               mark_guard_qualification('catalog_comparison_recorded')
@@ -1768,7 +1814,8 @@ jobs:
                 '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
                 '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2',
                 'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0',
-                'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217')
+                'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
+                '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
@@ -1809,6 +1856,20 @@ jobs:
               or provider_api!={'status':'PASS','source_sha':receipt['checkout_sha'],
                 'path':'/rpc/gridex_apply_ediel_outbound_provider_status_v1','method':'post','native_or_approval_credit':False}:
               raise RuntimeError('JUnit qualification requires actual national producer provider-status installation and API')
+          declaration_guard_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=='406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'
+          declaration_guard_donor={
+              'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
+              'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
+              'sha256':'8840ebac0380b37528d6757592849cf2293f89dec655284d8b4dd1cc6d3cbe56'}
+          declaration_guard_records=[row for row in receipt.get('current_dependency_executions',[])
+              if row.get('path')==declaration_guard_donor['path']]
+          if declaration_guard_schema:
+              if declaration_guard_records!=[{**declaration_guard_donor,'exit_code':0,'status':'PASS'}] or \
+                  receipt['root_source']['blobs'].get(declaration_guard_donor['path'])!={key:value for key,value in declaration_guard_donor.items() if key!='path'}:
+                  raise RuntimeError('JUnit qualification requires the exact declaration-guard forward')
+          elif declaration_guard_records:
+              raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard forward')
+          guard_functions,guard_relations,guard_objects=(384,22,871) if declaration_guard_schema else (383,18,864)
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \
               database.get('schema_path')!='supabase/schema.sql' or len(database.get('forwards',[]))!=16 or \
               executions!=[{**item,'exit_code':0,'status':'PASS'} for item in database['forwards']] or \
@@ -1819,8 +1880,8 @@ jobs:
                 'e2b209c12edc9c57c3d6f13f3b0da24524c9acbe9bb920571b674feb46eb827c',0,'PASS')] or \
               guard.get('forward_prerequisite_mismatches')!=[] or len(guard.get('forward_prerequisite_objects',[]))!=2 or \
               guard.get('status')!='PASS' or guard.get('source_sha')!=receipt['checkout_sha'] or \
-              guard.get('reader_function_names')!=235 or guard.get('helper_function_names')!=383 or \
-              guard.get('function_definitions')!=383 or guard.get('delivered_relation_objects')!=18 or guard.get('selected_logical_objects')!=864 or \
+              guard.get('reader_function_names')!=235 or guard.get('helper_function_names')!=guard_functions or \
+              guard.get('function_definitions')!=guard_functions or guard.get('delivered_relation_objects')!=guard_relations or guard.get('selected_logical_objects')!=guard_objects or \
               guard.get('source_qualified_dependency_extensions')!=[
                 {'name': 'gridex_utilts_binding.esco_local_time_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'esco_local_time_v1(text, text)'], 'body_sha256': '45b07776f975f4285e0691642071da7c722862577f9dd2872f13e8bc80350ed1'},
                 {'name': 'gridex_utilts_binding.require_s01_l359_basis_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'require_s01_l359_basis_v1(uuid, uuid)'], 'body_sha256': '7e0f5b2674a1c6a9b23eac66f3e16873e76f00eb2057617458e5ecc954377269'},

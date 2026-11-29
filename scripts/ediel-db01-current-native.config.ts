@@ -34,6 +34,7 @@ const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as {
     canonical_facade_basis: {source_revision: string; path: string; historical_alias: string; current_alias: string; base: GitInput; root: GitInput};
     public_creator_input: Record<string, string>}
   current_database_basis: {kind: string; forwards: Array<GitInput & {path: string}>; schema_path: string}
+  current_dependency_executions?: Array<GitInput & {path: string; status: string; exit_code: number}>
   current_s01_source_install?: {status: string; exit_code: number; donor_path: string; donor_sha256: string; source_schema_sha256: string; predecessor_definition_sha256: string; sql_sha256: string}
   current_guard_result?: {source_qualified_dependency_extensions?: Array<{name: string; identity: string[]; body_sha256: string}>; status: string; source_sha: string; source_schema_sha256: string; reader_function_names: number; helper_function_names: number; function_definitions: number; delivered_relation_objects: number; selected_logical_objects: number; mismatches: unknown[]; supplemental_donor_mismatches: unknown[]}
   current_api_schema_result?: {status: string; source_sha: string; rpc_paths: string[]}
@@ -274,6 +275,27 @@ const s01DependencyExtensions = [
     "body_sha256": "0c16b7b82ae38b73eed6c81f9249d1ec485bab4401885e2f00f1c632769f55c8"
   }
 ]
+const currentSchemaSha = fileHash(resolve(root, currentDatabase.schema_path))
+const isDeclarationGuardCapture = currentSchemaSha === '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'
+const expectedGuardCounts = isDeclarationGuardCapture
+  ? {functions: 384, relations: 22, objects: 871}
+  : {functions: 383, relations: 18, objects: 864}
+const declarationGuardPath = 'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql'
+const declarationGuardInput: GitInput = {
+  mode: '100644',
+  git_blob_oid: 'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
+  sha256: '8840ebac0380b37528d6757592849cf2293f89dec655284d8b4dd1cc6d3cbe56',
+}
+const declarationGuardRecords = receipt.current_dependency_executions?.filter(row => row.path === declarationGuardPath) ?? []
+if (phase === 'current' && (
+    isDeclarationGuardCapture
+      ? declarationGuardRecords.length !== 1 || declarationGuardRecords[0].status !== 'PASS' ||
+        declarationGuardRecords[0].exit_code !== 0 || !sameInput(declarationGuardRecords[0], declarationGuardInput) ||
+        !sameInput(receipt.root_source.blobs[declarationGuardPath], declarationGuardInput) ||
+        fileHash(resolve(root, declarationGuardPath)) !== declarationGuardInput.sha256
+      : declarationGuardRecords.length !== 0)) {
+  throw new Error('db01_native_exact_declaration_guard_forward_required')
+}
 if (phase === 'current' && (['current_guard_preparation', 'current_read_forwards', 'current_guard_qualification', 'current_api_schema'].some(name =>
     receipt.phases?.[name]?.status !== 'PASS' || receipt.phases[name].exit_code !== 0) ||
     receipt.current_s01_source_install?.status !== 'PASS' || receipt.current_s01_source_install.exit_code !== 0 ||
@@ -281,18 +303,20 @@ if (phase === 'current' && (['current_guard_preparation', 'current_read_forwards
     receipt.current_s01_source_install.donor_sha256 !== 'ae647d1d240a2e3cfa202906766eed3b13f6d5d15a0afd14885fe36b63da4a5d' ||
     receipt.current_s01_source_install.predecessor_definition_sha256 !== '11de04c3af4dd571693cfe8b249d3a30fc163848a78d1e7aee287ab3c093a7b6' ||
     receipt.current_s01_source_install.sql_sha256 !== 'deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b' ||
-    receipt.current_s01_source_install.source_schema_sha256 !== fileHash(resolve(root, currentDatabase.schema_path)) ||
+    receipt.current_s01_source_install.source_schema_sha256 !== currentSchemaSha ||
     receipt.current_guard_result?.status !== 'PASS' || receipt.current_guard_result.source_sha !== head ||
-    receipt.current_guard_result.reader_function_names !== 235 || receipt.current_guard_result.helper_function_names !== 383 ||
-    receipt.current_guard_result.function_definitions !== 383 || receipt.current_guard_result.delivered_relation_objects !== 18 ||
-    receipt.current_guard_result.selected_logical_objects !== 864 ||
+    receipt.current_guard_result.reader_function_names !== 235 ||
+    receipt.current_guard_result.helper_function_names !== expectedGuardCounts.functions ||
+    receipt.current_guard_result.function_definitions !== expectedGuardCounts.functions ||
+    receipt.current_guard_result.delivered_relation_objects !== expectedGuardCounts.relations ||
+    receipt.current_guard_result.selected_logical_objects !== expectedGuardCounts.objects ||
     !Array.isArray(receipt.current_guard_result.supplemental_donor_mismatches) || receipt.current_guard_result.supplemental_donor_mismatches.length !== 0 ||
     JSON.stringify(receipt.current_guard_result.source_qualified_dependency_extensions) !== JSON.stringify(s01DependencyExtensions) ||
     !Array.isArray(receipt.current_guard_result.mismatches) || receipt.current_guard_result.mismatches.length !== 0 ||
     receipt.current_api_schema_result?.status !== 'PASS' || receipt.current_api_schema_result.source_sha !== head ||
     JSON.stringify(receipt.current_api_schema_result.rpc_paths) !== JSON.stringify([
       '/rpc/ediel_read_prodat_h_accepted_original_v1', '/rpc/ediel_read_prodat_customer_masterdata_original_v1']) ||
-    receipt.current_guard_result.source_schema_sha256 !== fileHash(resolve(root, currentDatabase.schema_path)))) {
+    receipt.current_guard_result.source_schema_sha256 !== currentSchemaSha)) {
   throw new Error('db01_native_actual_current_guard_qualification_required')
 }
 

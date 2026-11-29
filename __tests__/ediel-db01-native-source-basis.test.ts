@@ -52,6 +52,15 @@ const root = resolve(__dirname, '..'), baseRevision = '56e58b95518ec4d5eef210ba1
 const producer = 'lib/ediel/testing/agtEngine.ts', kernel = 'lib/ediel/core/kernel.ts'
 const kernelLegacy = 'lib/ediel/core/kernelLegacy.ts'
 const facade = 'lib/ediel/rulebook/canonicalEdielFacade.ts'
+const declarationGuardPath = 'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql'
+const declarationGuardSchema = '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'
+const declarationGuardCatalog = 'ee07eba5c68412a204d799a1c0926fc92628efd92afe68008e46140c27aea496'
+const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
+const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')
+const declarationGuardProfile = currentFixtureSchemaSha === declarationGuardSchema
+const fixtureGuardCounts = declarationGuardProfile
+  ? {functions: 384, relations: 22, objects: 871}
+  : {functions: 383, relations: 18, objects: 864}
 const adoptedFacadeRevision = 'ca892c14643181656e842bf4d8ffa8b6d829dec2'
 const expectedBaseFacade: Input = {mode: '100644', git_blob_oid: 'a170889bc7a9463e757302989cb596e30f527c6f',
   sha256: 'd395ebef617da8181879605aaf486cae889950316af7e1967d83525ece6a2d8f'}
@@ -92,8 +101,9 @@ for x in ast.parse(s).body:
 print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['current_read_manifest']}))`], {cwd: root, encoding: 'utf8'})
   const declared = JSON.parse(declarations) as {root: string[]; base: string[]; reader: Array<Input & {path: string}>}
   identities = Object.fromEntries(dependencies.map(path => [path, {base: input(baseRevision, path), root: input('HEAD', path)}]))
-  const rootInputs = {...Object.fromEntries(dependencies.map(path => [path, identities[path].root])), [producer]: input('HEAD', producer), 'supabase/schema.sql': input('HEAD', 'supabase/schema.sql'),
+  const rootInputs: Record<string, Input> = {...Object.fromEntries(dependencies.map(path => [path, identities[path].root])), [producer]: input('HEAD', producer), 'supabase/schema.sql': input('HEAD', 'supabase/schema.sql'),
     ...Object.fromEntries(declared.reader.map(item => [item.path, input('HEAD', item.path)]))}
+  if (declarationGuardProfile) rootInputs[declarationGuardPath] = input('HEAD', declarationGuardPath)
   const historical = {kind: 'reconstructed_public_births', default_alias: 'BASE56',
     module_overrides: [{specifier: '@/lib/ediel/testing/agtEngine', path: producer, source: 'ROOT', revision: git('rev-parse', 'HEAD').trim(), ...rootInputs[producer]}],
     canonical_dependency_identity: identities,
@@ -112,7 +122,11 @@ print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['cur
     historical_source_basis: historical, current_source_basis: 'ROOT_only_no_legacy_hint_wrapper',
     current_database_basis: {kind: 'BASE56_repair_two_forwards_plus_delivered_reader_guard_closure', forwards: declared.reader, schema_path: 'supabase/schema.sql'},
     current_s01_source_install: {"donor_path": "supabase/migrations/20261023201053_ediel_s01_area_aggregate_identity.sql", "donor_sha256": "ae647d1d240a2e3cfa202906766eed3b13f6d5d15a0afd14885fe36b63da4a5d", source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex'), "predecessor_definition_sha256": "11de04c3af4dd571693cfe8b249d3a30fc163848a78d1e7aee287ab3c093a7b6", "sql_sha256": "deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b", "status": "PASS", "exit_code": 0},
-    current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: 235, helper_function_names: 383, function_definitions: 383, source_qualified_dependency_extensions: s01DependencyExtensions.map(item => ({...item, identity: [...item.identity]})), delivered_relation_objects: 18, selected_logical_objects: 864, mismatches: [], supplemental_donor_mismatches: [],
+    ...(declarationGuardProfile ? {current_dependency_executions: [{path: declarationGuardPath, ...rootInputs[declarationGuardPath], status: 'PASS', exit_code: 0}]} : {}),
+    current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: 235,
+      helper_function_names: fixtureGuardCounts.functions, function_definitions: fixtureGuardCounts.functions,
+      source_qualified_dependency_extensions: s01DependencyExtensions.map(item => ({...item, identity: [...item.identity]})),
+      delivered_relation_objects: fixtureGuardCounts.relations, selected_logical_objects: fixtureGuardCounts.objects, mismatches: [], supplemental_donor_mismatches: [],
       source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')},
     current_api_schema_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(),
       rpc_paths: ['/rpc/ediel_read_prodat_h_accepted_original_v1', '/rpc/ediel_read_prodat_customer_masterdata_original_v1']},
@@ -322,7 +336,7 @@ it('refuses reversed U5 registry and inbound-selector forward order', async () =
 })
 it.each(['helper_function_names', 'function_definitions'] as const)('refuses a changed exact guard counter %s', async field => {
   const guard = receipt.current_guard_result as Record<string, unknown>
-  for (const count of [373, 376, 378]) {
+  for (const count of [373, 376, 378, declarationGuardProfile ? 383 : 384]) {
     guard[field] = count
     await expect(load('current')).rejects.toThrow('db01_native_actual_current_guard_qualification_required')
   }
@@ -352,24 +366,31 @@ it('does not use a guard result for another source or a different schema', async
   await expect(load('current')).rejects.toThrow('db01_native_actual_current_guard_qualification_required')
 })
 
-it('qualifies function definitions, ACLs and delivered guard objects from the current canonical schema', () => {
+it.each(['classification', 'current'] as const)('qualifies functions, ACLs and delivered objects for the %s profile', profile => {
   const fixtureRoot = join(temp, 'qualified-contrl')
   mkdirSync(join(fixtureRoot, 'supabase'), {recursive: true})
-  const schema = readFileSync(join(root, 'supabase/schema.sql'))
+  const priorSchema = git('show', `${classificationCapture}:supabase/schema.sql`)
+  const schema = profile === 'classification' ? Buffer.from(priorSchema) : readFileSync(join(root, 'supabase/schema.sql'))
+  const isDeclarationGuardProfile = profile === 'current' && declarationGuardProfile
   writeFileSync(join(fixtureRoot, 'supabase/schema.sql'), schema)
+  const predecessor = join(fixtureRoot, 'supabase/schema.predecessor.sql')
+  writeFileSync(predecessor, priorSchema)
   const currentReceipt = structuredClone(receipt) as {
     root_source: {blobs: Record<string, {sha256: string}>}
   }
   currentReceipt.root_source.blobs['supabase/schema.sql'].sha256 = createHash('sha256').update(schema).digest('hex')
   writeFileSync(receiptPath, JSON.stringify(currentReceipt))
-  const python = String.raw`import os,pathlib,textwrap
+  const python = String.raw`import os,pathlib,sys,textwrap
 s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
 s=s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]
 e={}
 exec(textwrap.dedent(s).split('mode=sys.argv[1]',1)[0],e)
-assert len(e['reader_names'])==235 and len(e['relation_keys'])==18 and len(e['names'])==383 and len(e['function_keys'])==383
-assert len(e['canonical_selection'])==864
-assert e['sha'](e['json'].dumps(e['canonical_selection'],sort_keys=True,separators=(',',':'))) == '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
+guard_profile=sys.argv[1]=='1'
+functions,relations,objects=(384,22,871) if guard_profile else (383,18,864)
+assert e['declaration_guard_schema'] is guard_profile
+assert len(e['reader_names'])==235 and len(e['relation_keys'])==relations and len(e['names'])==functions and len(e['function_keys'])==functions
+assert len(e['canonical_selection'])==objects
+assert e['sha'](e['json'].dumps(e['canonical_selection'],sort_keys=True,separators=(',',':'))) == sys.argv[2]
 assert 'gridex_ediel_transport.accepted_source_projection_current_v1' in e['reader_names']
 expected=e['expected']; compare=e['logical_mismatches']
 assert len(e['s01_dependency_extensions'])==4
@@ -400,6 +421,32 @@ for key in keys:
  assert key in expected
  actual=dict(expected);del actual[key];assert compare(actual),('missing',key)
  actual=dict(expected);actual[key]+='\nchanged logical guard';assert compare(actual),('changed',key)
+if guard_profile:
+ prior=e['blocks'](pathlib.Path(sys.argv[3]).read_text())
+ ns='gridex_customer_masterdata'
+ table_acl=(ns,'ACL','TABLE declaration_write_scopes')
+ new_keys=set(e['declaration_guard_relations'])|{(ns,'ACL','FUNCTION reject_overlapping_declaration_v1()'),
+    (ns,'FUNCTION','reject_overlapping_declaration_v1()')}
+ assert len(new_keys)==6 and table_acl not in expected
+ # The live upgrade adds exactly those objects; the collector pins missing direct
+ # table ACL as well. No forged changes to other catalog entries are accepted.
+ before={key:value for key,value in prior.items() if key[0]==ns}
+ after={key:value for key,value in expected.items() if key[0]==ns}
+ qualify_delta=e['qualify_declaration_guard_delta']
+ qualify_delta(before,after)
+ for key in new_keys:
+  actual=dict(after);del actual[key]
+  try:qualify_delta(before,actual)
+  except RuntimeError:pass
+  else:raise AssertionError(('missing declaration guard',key))
+ for key in [(ns,'FUNCTION','unexpected_v1()'),(ns,'POLICY','declaration_write_scopes unexpected'),table_acl]:
+  actual={**after,key:'unexpected additional object'}
+  try:qualify_delta(before,actual)
+  except RuntimeError:pass
+  else:raise AssertionError(('extra declaration guard drift',key))
+ assert compare({**expected,table_acl:'unexpected app ACL'})
+ for key in new_keys:
+  assert compare({**expected,key:expected[key]+'\nchanged guard object'})
 dependency_fingerprint=e['dependency_catalog_fingerprint']
 baseline_dependency_hash=dependency_fingerprint(expected)
 assert baseline_dependency_hash=='d361e2abad5336de57313ae7d082b48ace6501483598d10d9deccf0bef0378fc'
@@ -414,8 +461,22 @@ for key in e['e66_dependency_keys']:
 # Framing normalization never erases an actual function/constraint/ACL body.
 assert e['blocks']('\n--\n-- Name: t; Type: TABLE; Schema: s; Owner: -\n--\nCREATE TABLE s.t(id uuid);\n--\n-- PostgreSQL database dump complete\n--\n\\unrestrict random\n')=={('s','TABLE','t'):'CREATE TABLE s.t(id uuid);'}
 `
-  expect(() => execFileSync('python3', ['-c', python], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
+  const expectedDigest = isDeclarationGuardProfile ? declarationGuardCatalog : '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
+  expect(() => execFileSync('python3', ['-c', python, isDeclarationGuardProfile ? '1' : '0', expectedDigest, predecessor], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
     GRIDEX_DB01_NATIVE_RECEIPT: receiptPath}, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
+})
+
+it.each(['missing', 'failed', 'duplicate', 'substituted'] as const)('refuses declaration-guard forward receipt with %s evidence', async shape => {
+  if (!declarationGuardProfile) {
+    receipt.current_dependency_executions = [{path: declarationGuardPath, status: 'PASS', exit_code: 0}]
+  } else {
+    const executions = receipt.current_dependency_executions as Array<Record<string, unknown>>
+    if (shape === 'missing') executions.pop()
+    if (shape === 'failed') executions[0].exit_code = 1
+    if (shape === 'duplicate') executions.push({...executions[0]})
+    if (shape === 'substituted') executions[0].git_blob_oid = '0'.repeat(40)
+  }
+  await expect(load('current')).rejects.toThrow('db01_native_exact_declaration_guard_forward_required')
 })
 
 it('refuses mismatched guard surroundings and missing actual reader API visibility', async () => {
