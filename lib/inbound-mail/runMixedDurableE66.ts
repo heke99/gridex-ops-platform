@@ -33,8 +33,14 @@ export async function runNextMixedDurableE66(scope: DurableE66Scope) {
   try {
     let next=await step('advance',target)
     if(next.kind==='held' || next.kind==='progress') return {state:next.kind}
-    if (next.kind === 'render' || next.kind === 'render_e50') {
-      const negative = next.kind === 'render_e50'
+    if (next.kind === 'render' || next.kind === 'render_e50' || next.kind === 'render_grid_area_reply') {
+      const e50 = next.kind === 'render_e50'
+      const gridAreaReply = next.kind === 'render_grid_area_reply'
+      const negative = e50 || gridAreaReply
+      const invalidValue = next.invalidValue
+      if (gridAreaReply && (typeof invalidValue !== 'string' || !/^[A-Z0-9]{1,17}$/.test(invalidValue) || invalidValue.length === 3)) {
+        throw new Error('mixed_grid_area_worker_invalid_evidence')
+      }
       const message = await getEdielMessageById(sourceId, {companyId: scope.companyId})
       if (!message?.raw_payload || message.company_id !== scope.companyId || message.environment !== 'test' ||
           message.direction !== 'inbound' || message.message_family !== 'UTILTS' || message.message_code !== 'E66' ||
@@ -42,11 +48,13 @@ export async function runNextMixedDurableE66(scope: DurableE66Scope) {
           (!negative && (typeof next.draftLease !== 'string' || !uuid.test(next.draftLease)))) {
         throw new Error('mixed_e66_worker_draft_scope_invalid')
       }
-      const family = negative ? 'UTILTS_ERR' : 'APERAK'
+      const family = e50 ? 'UTILTS_ERR' : 'APERAK'
       const prepared = await prepareSourceAckDraft({
         actorUserId: scope.actorUserId, sourceMessage: message, ackFamily: family,
-        outcome: negative ? 'negative' : 'positive', messageText: negative ? 'E50' : undefined,
+        outcome: negative ? 'negative' : 'positive', messageText: e50 ? 'E50' : undefined,
         ackScope: 'transaction', relatedTransactionReference: transactionId,
+        ...(gridAreaReply ? { applicationErrors: [{ ercCode: '42', fieldCode: '260a', text: `INCORRECT DATA ${invalidValue}`,
+          referenceQualifier: 'ACW', referenceNumber: transactionId, lineItemReference: transactionId }] } : {}),
       })
       if (prepared.kind === 'existing' && !negative) throw new Error('mixed_e66_worker_draft_already_present')
       if (prepared.kind === 'existing') {
@@ -73,6 +81,10 @@ export async function runNextMixedDurableE66(scope: DurableE66Scope) {
         await step('defer', target)
         return {state: 'held' as const}
       }
+    }
+    if (next.kind === 'grid_area_finalized') {
+      if (typeof next.responseId !== 'string' || !uuid.test(next.responseId)) throw new Error('mixed_grid_area_worker_invalid_finish')
+      return {state: 'finalized' as const}
     }
     if (next.kind === 'finalize_e50') {
       if (typeof next.responseId !== 'string' || !uuid.test(next.responseId)) throw new Error('mixed_e66_worker_invalid_advance')

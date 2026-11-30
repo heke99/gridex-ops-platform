@@ -951,6 +951,7 @@
     "20261129215300_read_test_invoice_replacement_group.sql": "5e72ae55b858c259b2c02955689a351b7ef59bd282b6f56a3db004fff3292420",
     "20261129215400_issue_private_test_replacement_group.sql": "68e775d19b330b54bd09753e893e6e49f413163f9389f7c4f35517b6c9bf8534",
     "20261129215500_preserve_matched_e66_retained_request_source.sql": "cf857f93d8e790f1d50b159d440339fb5c6faef0d754d2ee225831c14cc6c2ca",
+    "20261130005000_finalize_mixed_e66_grid_area_rejection.sql": "6c6b8e2ca8c93e54ffbe461a1276279e1389ab53deed090f73bdeda65188e19f",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
     "batch 4+5+6.sql": "006dffa68ba360e9d3d731a10bb5e6bd5fa24475e2c7f0e12e709f9d5f73663d",
