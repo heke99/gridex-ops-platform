@@ -13,6 +13,45 @@ import archivedDocument from '@/docs/openapi/releases/2026-11-10.1/customer-port
 import immutableLatestDocument from '@/docs/openapi/releases/2026-11-23.1/customer-portal-v1.json'
 import { openApiDocumentResponse, serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
 
+import { GET as getPortal0802_1 } from '@/app/api/v1/openapi/2026-08-02.1/customer-portal-v1.json/route'
+import documentPortal0802_1 from '@/docs/openapi/releases/2026-08-02.1/customer-portal-v1.json'
+import { GET as getWebsite0802_1 } from '@/app/api/v1/openapi/2026-08-02.1/website-integration-v1.json/route'
+import documentWebsite0802_1 from '@/docs/openapi/releases/2026-08-02.1/website-integration-v1.json'
+import { GET as getPortal0803_1 } from '@/app/api/v1/openapi/2026-08-03.1/customer-portal-v1.json/route'
+import documentPortal0803_1 from '@/docs/openapi/releases/2026-08-03.1/customer-portal-v1.json'
+import { GET as getWebsite0803_1 } from '@/app/api/v1/openapi/2026-08-03.1/website-integration-v1.json/route'
+import documentWebsite0803_1 from '@/docs/openapi/releases/2026-08-03.1/website-integration-v1.json'
+import { GET as getPortal0804_1 } from '@/app/api/v1/openapi/2026-08-04.1/customer-portal-v1.json/route'
+import documentPortal0804_1 from '@/docs/openapi/releases/2026-08-04.1/customer-portal-v1.json'
+import { GET as getWebsite0804_1 } from '@/app/api/v1/openapi/2026-08-04.1/website-integration-v1.json/route'
+import documentWebsite0804_1 from '@/docs/openapi/releases/2026-08-04.1/website-integration-v1.json'
+import { GET as getPortal0804_2 } from '@/app/api/v1/openapi/2026-08-04.2/customer-portal-v1.json/route'
+import documentPortal0804_2 from '@/docs/openapi/releases/2026-08-04.2/customer-portal-v1.json'
+import { GET as getWebsite0804_2 } from '@/app/api/v1/openapi/2026-08-04.2/website-integration-v1.json/route'
+import documentWebsite0804_2 from '@/docs/openapi/releases/2026-08-04.2/website-integration-v1.json'
+import { GET as getPortal0804_3 } from '@/app/api/v1/openapi/2026-08-04.3/customer-portal-v1.json/route'
+import documentPortal0804_3 from '@/docs/openapi/releases/2026-08-04.3/customer-portal-v1.json'
+import { GET as getWebsite0804_3 } from '@/app/api/v1/openapi/2026-08-04.3/website-integration-v1.json/route'
+import documentWebsite0804_3 from '@/docs/openapi/releases/2026-08-04.3/website-integration-v1.json'
+import { GET as getPortal0805_1 } from '@/app/api/v1/openapi/2026-08-05.1/customer-portal-v1.json/route'
+import documentPortal0805_1 from '@/docs/openapi/releases/2026-08-05.1/customer-portal-v1.json'
+import { GET as getWebsite0805_1 } from '@/app/api/v1/openapi/2026-08-05.1/website-integration-v1.json/route'
+import documentWebsite0805_1 from '@/docs/openapi/releases/2026-08-05.1/website-integration-v1.json'
+import { GET as getPortal0805_2 } from '@/app/api/v1/openapi/2026-08-05.2/customer-portal-v1.json/route'
+import documentPortal0805_2 from '@/docs/openapi/releases/2026-08-05.2/customer-portal-v1.json'
+import { GET as getWebsite0805_2 } from '@/app/api/v1/openapi/2026-08-05.2/website-integration-v1.json/route'
+import documentWebsite0805_2 from '@/docs/openapi/releases/2026-08-05.2/website-integration-v1.json'
+import { GET as getPortal0810_1 } from '@/app/api/v1/openapi/2026-08-10.1/customer-portal-v1.json/route'
+import documentPortal0810_1 from '@/docs/openapi/releases/2026-08-10.1/customer-portal-v1.json'
+import { GET as getWebsite0810_1 } from '@/app/api/v1/openapi/2026-08-10.1/website-integration-v1.json/route'
+import documentWebsite0810_1 from '@/docs/openapi/releases/2026-08-10.1/website-integration-v1.json'
+import { GET as getPortal0814_1 } from '@/app/api/v1/openapi/2026-08-14.1/customer-portal-v1.json/route'
+import documentPortal0814_1 from '@/docs/openapi/releases/2026-08-14.1/customer-portal-v1.json'
+import { GET as getWebsite0814_1 } from '@/app/api/v1/openapi/2026-08-14.1/website-integration-v1.json/route'
+import documentWebsite0814_1 from '@/docs/openapi/releases/2026-08-14.1/website-integration-v1.json'
+import { GET as laterNormalized } from '@/app/api/v1/openapi/2026-08-19.1/customer-portal-v1.json/route'
+import laterNormalizedDocument from '@/docs/openapi/releases/2026-08-19.1/customer-portal-v1.json'
+
 vi.mock('node:crypto', async original => {
   const native = await original<typeof import('node:crypto')>()
   return { ...native, createHash: vi.fn(native.createHash) }
@@ -60,6 +99,62 @@ describe('serialized OpenAPI response artifacts', () => {
     }
     expect(stringify.mock.calls.filter(([object]) => object === document)).toHaveLength(1)
     expect(createHash).toHaveBeenCalledTimes(1)
+  })
+
+
+  it.each([
+    ['2026-08-02.1', 'customer-portal', getPortal0802_1, documentPortal0802_1],
+    ['2026-08-02.1', 'website-integration', getWebsite0802_1, documentWebsite0802_1],
+    ['2026-08-03.1', 'customer-portal', getPortal0803_1, documentPortal0803_1],
+    ['2026-08-03.1', 'website-integration', getWebsite0803_1, documentWebsite0803_1],
+    ['2026-08-04.1', 'customer-portal', getPortal0804_1, documentPortal0804_1],
+    ['2026-08-04.1', 'website-integration', getWebsite0804_1, documentWebsite0804_1],
+    ['2026-08-04.2', 'customer-portal', getPortal0804_2, documentPortal0804_2],
+    ['2026-08-04.2', 'website-integration', getWebsite0804_2, documentWebsite0804_2],
+    ['2026-08-04.3', 'customer-portal', getPortal0804_3, documentPortal0804_3],
+    ['2026-08-04.3', 'website-integration', getWebsite0804_3, documentWebsite0804_3],
+    ['2026-08-05.1', 'customer-portal', getPortal0805_1, documentPortal0805_1],
+    ['2026-08-05.1', 'website-integration', getWebsite0805_1, documentWebsite0805_1],
+    ['2026-08-05.2', 'customer-portal', getPortal0805_2, documentPortal0805_2],
+    ['2026-08-05.2', 'website-integration', getWebsite0805_2, documentWebsite0805_2],
+    ['2026-08-10.1', 'customer-portal', getPortal0810_1, documentPortal0810_1],
+    ['2026-08-10.1', 'website-integration', getWebsite0810_1, documentWebsite0810_1],
+    ['2026-08-14.1', 'customer-portal', getPortal0814_1, documentPortal0814_1],
+    ['2026-08-14.1', 'website-integration', getWebsite0814_1, documentWebsite0814_1],
+  ] as const)('preserves the published %s %s body and ETag', async (version, name, route, document) => {
+    const expectedBody = `${JSON.stringify(document, null, 2)}\n`
+    const expectedEtag = `"${createHash('sha256').update(expectedBody).digest('base64url')}"`
+    const url = `https://gridex.test/api/v1/openapi/${version}/${name}-v1.json`
+
+    const response = await route(new NextRequest(url))
+    const conditional = await route(new NextRequest(url, { headers: { 'if-none-match': expectedEtag } }))
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(expectedBody)
+    expect(conditional.status).toBe(304)
+    expect(await conditional.text()).toBe('')
+    for (const served of [response, conditional]) {
+      expect(served.headers.get('etag')).toBe(expectedEtag)
+      expect(served.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+      expect(served.headers.get('x-gridex-contract-version')).toBe(version)
+    }
+  })
+
+  it('preserves the normalized representation for a later release with stale source metadata', async () => {
+    const url = 'https://gridex.test/api/v1/openapi/2026-08-19.1/customer-portal-v1.json'
+    const expectedBody = serializeOpenApiDocument(laterNormalizedDocument)
+    const expectedEtag = `"${createHash('sha256').update(expectedBody).digest('base64url')}"`
+    expect(expectedBody).not.toBe(`${JSON.stringify(laterNormalizedDocument, null, 2)}\n`)
+
+    const response = await laterNormalized(new NextRequest(url))
+    const conditional = await laterNormalized(
+      new NextRequest(url, { headers: { 'if-none-match': expectedEtag } }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(expectedBody)
+    expect(response.headers.get('etag')).toBe(expectedEtag)
+    expect(conditional.status).toBe(304)
   })
 
   it('reuses bytes across per-request policy and filename changes', async () => {

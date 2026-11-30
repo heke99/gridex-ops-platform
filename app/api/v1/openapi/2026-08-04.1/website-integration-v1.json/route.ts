@@ -10,6 +10,6 @@ export async function GET(request: NextRequest) {
     request,
     websiteIntegrationOpenApi,
     'gridex-website-integration-v1-2026-08-04.1.json',
-    { cacheControl: 'public, max-age=31536000, immutable' },
+    { cacheControl: 'public, max-age=31536000, immutable', preservePublishedBytes: true },
   )
 }
