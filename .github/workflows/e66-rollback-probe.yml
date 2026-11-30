@@ -78,12 +78,22 @@ jobs:
               docker inspect supabase_db_gridex-ops-platform --format '{{.State.Running}}' | grep -qx true
               snapshot() { "$GRIDEX_PG_DUMP" "$DB_URL" --schema-only | sed '/^\\restrict /d; /^\\unrestrict /d'; }
               snapshot > "$GRIDEX_E66_PROBE_DIR/before.sql"
-              if psql "$DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$file" -c "SELECT CAST('gridex_e66_expected_rollback_probe' AS integer)" > "$GRIDEX_E66_PROBE_DIR/attempt.log" 2>&1; then
+              python3 - "$file" "$GRIDEX_E66_PROBE_DIR/fault.sql" <<'FAULT'
+          import sys
+          from pathlib import Path
+          source = Path(sys.argv[1]).read_bytes()
+          anchor = b"END\n$e66_release_batch$;"
+          assert source.count(anchor) == 1
+          marker = b"RAISE EXCEPTION 'gridex_e66_expected_rollback_probe' USING ERRCODE = 'P7099';\n"
+          Path(sys.argv[2]).write_bytes(source.replace(anchor, marker + anchor))
+          FAULT
+              if psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$GRIDEX_E66_PROBE_DIR/fault.sql" > "$GRIDEX_E66_PROBE_DIR/attempt.log" 2>&1; then
                 exit 1
               fi
-              grep -q '^ERROR:.*gridex_e66_expected_rollback_probe' "$GRIDEX_E66_PROBE_DIR/attempt.log"
+              grep -q 'ERROR:.*P7099: gridex_e66_expected_rollback_probe' "$GRIDEX_E66_PROBE_DIR/attempt.log"
               snapshot > "$GRIDEX_E66_PROBE_DIR/after.sql"
               cmp "$GRIDEX_E66_PROBE_DIR/before.sql" "$GRIDEX_E66_PROBE_DIR/after.sql"
+              sha256sum "$file" "$GRIDEX_E66_PROBE_DIR/before.sql" "$GRIDEX_E66_PROBE_DIR/after.sql" | cut -d " " -f 1 > "$GRIDEX_E66_PROBE_DIR/digests"
               printf 'e66_rollback_verified\n' > "$GRIDEX_E66_PROBE_DIR/result"
               exit 0
             fi
@@ -97,4 +107,5 @@ jobs:
             exit 1
           fi
           grep -qx e66_rollback_verified "$GRIDEX_E66_PROBE_DIR/result"
+          paste -d " " <(printf "%s\n" migration before after) "$GRIDEX_E66_PROBE_DIR/digests"
           echo "E66 migration reached the deliberate fault and the schema matched after rollback."
