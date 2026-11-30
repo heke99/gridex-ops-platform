@@ -154,11 +154,19 @@ vi.mock('@/lib/billing/providers/registry', async (importOriginal) => ({
   listInvoiceProviderCatalog: async (company: string) => { load('providerCatalog', company); return [] },
   loadTenantInvoiceProviderSelection: async (company: string) => { load('providerSelection', company); return null },
 }))
-vi.mock('@/lib/billing/invoiceFileExport', () => ({
-  listInvoiceFiles: async (company: string) => { load('invoiceFiles', company); return [] },
-  loadInvoiceFile: async (company: string) => { load('downloadInvoiceFile', company); return { provider: 'file_export' } },
-  parseInvoiceFileFormat: () => 'csv', renderInvoiceFile: () => ({ body: 'invoice', contentType: 'text/csv', fileName: 'invoice.csv' }),
-}))
+vi.mock('@/lib/billing/invoiceFileExport', async (importOriginal) => {
+  const { rowsSha256 } = await importOriginal<typeof import('@/lib/billing/invoiceFileExport')>()
+  return {
+    listInvoiceFiles: async (company: string) => { load('invoiceFiles', company); return [] },
+    loadInvoiceFile: async (company: string) => {
+      load('downloadInvoiceFile', company)
+      return { provider: 'file_export', rows: [], rows_sha256: rowsSha256([]) }
+    },
+    parseInvoiceFileFormat: () => 'csv',
+    renderInvoiceFile: () => ({ body: 'invoice', contentType: 'text/csv', fileName: 'invoice.csv' }),
+    rowsSha256,
+  }
+})
 vi.mock('@/lib/billing/exportCenter', () => ({
   BillingExportNotFoundError: class extends Error {},
   getBillingExportRunWithItems: async (input: unknown) => { load('downloadExportRun', input); return { run: {}, items: [] } },
