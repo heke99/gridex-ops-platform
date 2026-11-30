@@ -60,6 +60,7 @@ const FILE_ERRORS: Record<string, string> = {
   invoice_file_delivery_unsupported: 'Filexporten stöder inte fakturans valda leveranssätt. Ingen fil skapades.',
   invoice_distribution_missing: 'Fakturan saknar bekräftad faktura-e-post eller komplett fryst fakturaadress. Ingen fil skapades.',
   invoice_file_intent_scope_mismatch: 'Begäran hör till en annan fakturaperiod, leverantör eller miljö. Ladda om sidan för att skapa en ny fil.',
+  invoice_file_month_invalid: 'Fakturamånaden kunde inte verifieras. Ingen fil skapades.',
   invoice_file_intent_invalid: 'Begäran att skapa fakturafil är ogiltig. Ladda om sidan och försök igen.',
   invoice_file_recovery_unavailable: 'Det sparade exportkvittot kunde inte läsas. Försök igen.',
   invoice_file_empty: 'Det finns inga godkända fakturor att lägga i en fil. Godkänn fakturorna först.',
