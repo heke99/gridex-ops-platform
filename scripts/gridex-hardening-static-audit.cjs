@@ -86,9 +86,9 @@ for (const token of ['normalized_metering_values', 'customer_supply_periods', 'v
 }
 assert(!underlay.includes('.limit(20000)'), 'Underlay engine still silently truncates at 20,000 rows.')
 
-const exportCore = read('lib/integrations/billing/invoiceExportCore.ts')
+const approvedDispatch = read('lib/billing/invoiceApprovedDispatch.ts')
 for (const token of ['provider_invoice_guid', 'idempotencyKey', 'assertOutboundAllowed', 'withAutomationLock']) {
-  assert(exportCore.includes(token), `Invoice export core is missing ${token}.`)
+  assert(approvedDispatch.includes(token), `Approved invoice dispatch is missing ${token}.`)
 }
 
 const capwayClient = read('lib/integrations/billing/capway/client.ts')
