@@ -6,6 +6,7 @@ import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
 import { isPriceArea } from '@/lib/pricing/types'
+import { parseBillingMonth } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
 
   try {
     await requireOperationalCompanyId(guard.userId)
-    const body = await request.json().catch(() => ({})) as Record<string, unknown>
+    const body = (await request.json().catch(() => null) ?? {}) as Record<string, unknown>
     if (hasConflictingBillingMonthAliases(body)) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage, error_code: 'invalid_spot_settlement_period', correlation_id: correlationId, retryable: false }, { status: 400 })
     }
@@ -46,7 +47,9 @@ export async function POST(request: Request) {
     const provider = typeof body.provider === 'string' && body.provider.trim() ? body.provider.trim().toLowerCase() : 'elprisetjustnu'
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : null
 
-    if (!/^\d{4}-\d{2}$/.test(billingMonth)) {
+    try {
+      parseBillingMonth(billingMonth)
+    } catch {
       return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.', error_code: 'invalid_spot_settlement_period', correlation_id: correlationId, retryable: false }, { status: 400 })
     }
     if (!isPriceArea(priceArea)) {

@@ -83,6 +83,24 @@ it.each([
   expect(io.import).not.toHaveBeenCalled()
 })
 
+it.each([
+  null,
+  { billing_month: '2026-13', price_area: 'SE3' },
+  { billingMonth: '1999-12', priceArea: 'SE3' },
+])('rejects invalid spot settlement months before calling the lock writer: %o', async body => {
+  const response = await lockMonth(request('lock-month', body))
+  if (!response) throw new Error('Spot endpoint did not return a response')
+
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({
+    error: 'billing_month måste anges som YYYY-MM.',
+    error_code: 'invalid_spot_settlement_period',
+    correlation_id: expect.any(String),
+    retryable: false,
+  })
+  expect(io.lock).not.toHaveBeenCalled()
+})
+
 describe('platform spot import month selection', () => {
   it.each([
     { billing_month: '2026-13' },
