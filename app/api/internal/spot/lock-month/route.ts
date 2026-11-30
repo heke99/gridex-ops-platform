@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
@@ -37,6 +38,9 @@ export async function POST(request: Request) {
   try {
     await requireOperationalCompanyId(guard.userId)
     const body = await request.json().catch(() => ({})) as Record<string, unknown>
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage, error_code: 'invalid_spot_settlement_period', correlation_id: correlationId, retryable: false }, { status: 400 })
+    }
     const billingMonth = typeof body.billing_month === 'string' ? body.billing_month.trim() : typeof body.billingMonth === 'string' ? body.billingMonth.trim() : ''
     const priceArea = typeof body.price_area === 'string' ? body.price_area.trim().toUpperCase() : typeof body.priceArea === 'string' ? body.priceArea.trim().toUpperCase() : ''
     const provider = typeof body.provider === 'string' && body.provider.trim() ? body.provider.trim().toLowerCase() : 'elprisetjustnu'

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
@@ -15,6 +16,9 @@ export async function POST(request: Request) {
   try {
     await requireOperationalCompanyId(access.guard.userId)
     const body = await request.json().catch(() => ({})) as Record<string, unknown>
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
+    }
     const billingMonth = typeof body.billing_month === 'string' ? body.billing_month : typeof body.billingMonth === 'string' ? body.billingMonth : ''
     const rawAreas = Array.isArray(body.price_areas) ? body.price_areas : Array.isArray(body.priceAreas) ? body.priceAreas : undefined
     const priceAreas = rawAreas?.filter((value): value is PriceArea => typeof value === 'string' && isPriceArea(value))
