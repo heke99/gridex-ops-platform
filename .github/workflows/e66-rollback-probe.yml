@@ -73,15 +73,15 @@ jobs:
           root_line = next(line for line in source.splitlines() if line.startswith("ROOT="))
           source = source.replace(root_line, 'ROOT="$GITHUB_WORKSPACE"', 1)
           anchor = '  psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$file"'
-          cutover = '''  if [[ "${file##*/}" == 20261123203100_install_durable_e66_work_and_cutover.sql ]]; then
+          cutover = r'''  if [[ "${file##*/}" == 20261123203100_install_durable_e66_work_and_cutover.sql ]]; then
               [[ "$DB_URL" == 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' ]]
               docker inspect supabase_db_gridex-ops-platform --format '{{.State.Running}}' | grep -qx true
               snapshot() { "$GRIDEX_PG_DUMP" "$DB_URL" --schema-only | sed '/^\\restrict /d; /^\\unrestrict /d'; }
               snapshot > "$GRIDEX_E66_PROBE_DIR/before.sql"
-              if psql "$DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$file" -c "SELECT 1/0" > "$GRIDEX_E66_PROBE_DIR/attempt.log" 2>&1; then
+              if psql "$DB_URL" -X -v ON_ERROR_STOP=1 --single-transaction -f "$file" -c "SELECT CAST('gridex_e66_expected_rollback_probe' AS integer)" > "$GRIDEX_E66_PROBE_DIR/attempt.log" 2>&1; then
                 exit 1
               fi
-              grep -q '^ERROR:  division by zero$' "$GRIDEX_E66_PROBE_DIR/attempt.log"
+              grep -q '^ERROR:.*gridex_e66_expected_rollback_probe' "$GRIDEX_E66_PROBE_DIR/attempt.log"
               snapshot > "$GRIDEX_E66_PROBE_DIR/after.sql"
               cmp "$GRIDEX_E66_PROBE_DIR/before.sql" "$GRIDEX_E66_PROBE_DIR/after.sql"
               printf 'e66_rollback_verified\n' > "$GRIDEX_E66_PROBE_DIR/result"
