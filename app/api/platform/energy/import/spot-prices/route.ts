@@ -20,7 +20,7 @@ function normaliseAreas(value: unknown): PriceArea[] {
 export async function POST(request: Request) {
   try {
     const admin = await requirePlatformAdminActionAccess()
-    const body = await request.json().catch(() => ({})) as Record<string, unknown>
+    const body = (await request.json().catch(() => null) ?? {}) as Record<string, unknown>
     const rawMonth = body.billing_month ?? body.billingMonth
     let billingMonth: string
     try {

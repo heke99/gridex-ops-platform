@@ -16,7 +16,7 @@ export async function POST(request: Request) {
 
   try {
     await requireOperationalCompanyId(access.guard.userId)
-    const body = await request.json().catch(() => ({})) as Record<string, unknown>
+    const body = (await request.json().catch(() => null) ?? {}) as Record<string, unknown>
     if (hasConflictingBillingMonthAliases(body)) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }

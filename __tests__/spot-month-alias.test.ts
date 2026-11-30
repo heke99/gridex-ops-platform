@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/pricing/spot/settlementLocker', () => ({ lockSpotSettlementMonth: io.lock }))
 vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForMonth: io.import }))
 
-function request(endpoint: string, body: Record<string, unknown>) {
+function request(endpoint: string, body: Record<string, unknown> | null) {
   return new Request('http://unit.invalid/api/internal/spot/' + endpoint, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
@@ -69,6 +69,17 @@ it.each([
   const response = await importMonth(request('import-month', { ...fields, price_areas: ['SE3'] }))
 
   expect(response.status).toBe(400)
+  expect(io.import).not.toHaveBeenCalled()
+})
+
+it.each([
+  { endpoint: 'import-month', handler: importMonth },
+  { endpoint: 'platform-import-month', handler: platformImportMonth },
+])('returns a month validation error for null JSON on $endpoint', async ({ endpoint, handler }) => {
+  const response = await handler(request(endpoint, null))
+
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({ error: 'billing_month måste anges som YYYY-MM.' })
   expect(io.import).not.toHaveBeenCalled()
 })
 
