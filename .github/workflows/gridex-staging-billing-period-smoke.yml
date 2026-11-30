@@ -1,0 +1,54 @@
+name: Gridex staging billing period access
+on:
+  push:
+    branches: [codex/gridex-ops-qualification-21e392e7]
+    paths:
+      - .github/workflows/gridex-staging-billing-period-smoke.yml
+      - scripts/staging-billing-period-read-smoke.mjs
+      - scripts/staging-test-password.mjs
+permissions:
+  contents: read
+concurrency:
+  group: gridex-staging-billing-period-smoke
+  cancel-in-progress: false
+jobs:
+  staging-billing-period-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging-e2e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Sign into the loopback app and read the TEST billing period
+        shell: bash
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          # Supabase publishable key for this TEST project, used by the browser.
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_ANON_KEY || 'sb_publishable_XsxmHwyvUW9M0UXJVMD3vw_UBUL9X7X' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          NEXT_PUBLIC_APP_URL: http://127.0.0.1:3100
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$NEXT_PUBLIC_SUPABASE_URL" = https://pqzxwhesganzwyhfmswt.supabase.co
+          test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+          test -n "$SUPABASE_SERVICE_ROLE_KEY"
+
+          node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3100 > "$RUNNER_TEMP/gridex-staging-loopback.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --output /dev/null --retry 10 --retry-connrefused --retry-delay 2 --max-time 40 "$NEXT_PUBLIC_APP_URL/login"
+          node --input-type=module <<'JS'
+          import { rotateStagingTestPassword } from './scripts/staging-test-password.mjs'
+          process.env.GRIDEX_SYNTHETIC_OPERATOR_PASSWORD = await rotateStagingTestPassword()
+          delete process.env.SUPABASE_SERVICE_ROLE_KEY
+          await import('./scripts/staging-billing-period-read-smoke.mjs')
+          JS
