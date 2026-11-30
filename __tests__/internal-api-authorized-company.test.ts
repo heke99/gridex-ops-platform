@@ -18,7 +18,7 @@ vi.mock('@/lib/billing/invoiceReadiness', () => ({
 }))
 vi.mock('@/lib/pricing/engine', () => ({
   calculatePricingPreviewForUnderlay: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { status: 'success' } },
-  calculatePricingPreviewForBillingMonth: vi.fn(),
+  calculatePricingPreviewForBillingMonth: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { underlays: 1, errors: [] } },
   lockPricingPreview: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId) },
 }))
 import { POST as generate } from '@/app/api/internal/billing/generate-underlay/route'
@@ -82,5 +82,33 @@ describe('pricing routes reject invalid input before pricing effects', () => {
     }))
     expect(response.status).toBe(400)
     expect(state.effects).toEqual([])
+  })
+})
+
+
+describe('billing month aliases identify one write period', () => {
+  it.each([
+    { route: 'generate-underlay', handler: generate },
+    { route: 'period-locks', handler: writeLock },
+    { route: 'pricing preview', handler: preview },
+  ])('rejects disagreement before $route writes', async ({ handler }) => {
+    const response = await handler(new Request('https://example.invalid/internal', {
+      method: 'POST',
+      body: JSON.stringify({ billing_month: '2026-09', billingMonth: '2026-10' }),
+    }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'billing_month och billingMonth måste ange samma fakturamånad.' })
+    expect(state.effects).toEqual([])
+  })
+
+  it.each([generate, writeLock, preview])('accepts matching aliases without changing existing billing authority', async handler => {
+    const response = await handler(new Request('https://example.invalid/internal', {
+      method: 'POST',
+      body: JSON.stringify({ billing_month: '2026-09', billingMonth: '2026-09' }),
+    }))
+
+    expect(response.status).toBe(200)
+    expect(state.effects).toEqual([company])
   })
 })

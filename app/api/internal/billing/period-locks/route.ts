@@ -1,3 +1,4 @@
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { parseBillingMonth } from '@/lib/time/stockholm'
@@ -57,6 +58,9 @@ export async function POST(request: Request) {
     const body = payload && typeof payload === 'object' && !Array.isArray(payload)
       ? payload as Record<string, unknown>
       : {}
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
+    }
     const billingMonth = readBillingMonth(body.billing_month ?? body.billingMonth)
     const action = typeof body.action === 'string' ? body.action.trim() : 'lock'
     if (!billingMonth) return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })

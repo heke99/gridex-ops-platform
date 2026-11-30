@@ -103,6 +103,13 @@ describe('underlay generation after a failed outcome for the same intent', () =>
     expectOneAttemptThenLookups()
   })
 
+  it('rejects conflicting month aliases before reading the receipt or starting the engine', async () => {
+    const response = await POST(request(intentKey, { billing_month: '2026-10' }))
+    expect(response.status).toBe(400)
+    expect(io.rpc).not.toHaveBeenCalled()
+    expect(io.engine).not.toHaveBeenCalled()
+  })
+
   it('does no second read when the first read finds the durable receipt', async () => {
     io.rpc.mockResolvedValue({ data: saved, error: null })
     const response = await POST(request())

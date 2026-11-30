@@ -1,3 +1,4 @@
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
@@ -22,11 +23,11 @@ export async function POST(request: Request) {
     const companyId = requestedCompanyId?.trim()
       ? await assertUserCanOperateCompany(access.guard.userId, requestedCompanyId)
       : await requireAdminOperationalCompany(access.guard)
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
+    }
     const snakeCaseMonth = typeof body.billing_month === 'string' ? body.billing_month : null
     const camelCaseMonth = typeof body.billingMonth === 'string' ? body.billingMonth : null
-    if (snakeCaseMonth !== null && camelCaseMonth !== null && snakeCaseMonth.trim() !== camelCaseMonth.trim()) {
-      return NextResponse.json({ error: 'billing_month och billingMonth måste ange samma fakturamånad.' }, { status: 400 })
-    }
     const rawBillingMonth = snakeCaseMonth ?? camelCaseMonth
     if (!rawBillingMonth) return NextResponse.json({ error: 'billing_month krävs.' }, { status: 400 })
     const billingMonth = rawBillingMonth.trim()

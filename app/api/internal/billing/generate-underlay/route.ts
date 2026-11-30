@@ -1,3 +1,4 @@
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
 import { errorCode, internalApiError, isSchemaError } from '@/lib/http/apiError'
@@ -105,6 +106,9 @@ async function generate(request: Request, observation: ReturnType<typeof observe
         code: 'billing_underlay_client_scope_changed',
         error: 'Den aktiva inloggningen eller det valda bolaget har ändrats. Ladda om sidan.',
       }, { status: 409 })
+    }
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }
     const billingMonth = typeof body.billing_month === 'string' ? body.billing_month : typeof body.billingMonth === 'string' ? body.billingMonth : ''
     if (!/^\d{4}-\d{2}$/.test(billingMonth)) return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })

@@ -1,3 +1,4 @@
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
@@ -24,6 +25,10 @@ export async function POST(request: Request) {
     if (billingUnderlayId) {
       const result = await calculatePricingPreviewForUnderlay({ companyId, billingUnderlayId, persist })
       return NextResponse.json({ data: result })
+    }
+
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }
 
     if (/^\d{4}-(0[1-9]|1[0-2])$/.test(billingMonth)) {
