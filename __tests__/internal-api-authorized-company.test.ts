@@ -13,8 +13,8 @@ vi.mock('@/lib/admin/apiGuards', async original => ({
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return {} } }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({
   getBillingPeriodLock: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return null },
-  lockBillingPeriod: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return {} },
-  unlockBillingPeriod: vi.fn(),
+  lockBillingPeriod: async ({ companyId, status }: { companyId: string; status: string }) => { state.effects.push(companyId); return { status } },
+  unlockBillingPeriod: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { status: 'reopened' } },
 }))
 vi.mock('@/lib/pricing/engine', () => ({
   calculatePricingPreviewForUnderlay: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { status: 'success' } },
@@ -55,6 +55,39 @@ describe('billing period lock validates its calendar period', () => {
     expect(read.status).toBe(400)
     expect(write.status).toBe(400)
     expect(state.effects).toEqual([])
+  })
+
+  it.each([
+    { selector: { action: 'unlok' }, error: 'action måste vara lock, unlock eller reopen.' },
+    { selector: { action: 7 }, error: 'action måste vara lock, unlock eller reopen.' },
+    { selector: { action: 'lock', status: 'close' }, error: 'status måste vara locked, exported eller closed.' },
+    { selector: { status: false }, error: 'status måste vara locked, exported eller closed.' },
+  ])('does not replace invalid operation selectors with a lock: $selector', async ({ selector, error }) => {
+    const response = await writeLock(new Request('https://example.invalid/internal', {
+      method: 'POST',
+      body: JSON.stringify({ billing_month: '2026-10', ...selector }),
+    }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error })
+    expect(state.effects).toEqual([])
+  })
+
+  it.each([
+    { selector: {}, status: 'locked' },
+    { selector: { action: 'lock', status: 'exported' }, status: 'exported' },
+    { selector: { action: 'lock', status: 'closed' }, status: 'closed' },
+    { selector: { action: 'unlock' }, status: 'reopened' },
+    { selector: { action: 'reopen' }, status: 'reopened' },
+  ])('keeps the previous transition for valid selectors: $selector', async ({ selector, status }) => {
+    const response = await writeLock(new Request('https://example.invalid/internal', {
+      method: 'POST',
+      body: JSON.stringify({ billing_month: '2026-10', ...selector }),
+    }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ data: { lock: { status } } })
+    expect(state.effects).toEqual([company])
   })
 
   it('rejects a null JSON payload without applying a period lock', async () => {

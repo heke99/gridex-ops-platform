@@ -62,8 +62,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }
     const billingMonth = readBillingMonth(body.billing_month ?? body.billingMonth)
-    const action = typeof body.action === 'string' ? body.action.trim() : 'lock'
     if (!billingMonth) return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
+    const action = body.action === undefined ? 'lock' : typeof body.action === 'string' ? body.action.trim() : null
+    if (action !== 'lock' && action !== 'unlock' && action !== 'reopen') {
+      return NextResponse.json({ error: 'action måste vara lock, unlock eller reopen.' }, { status: 400 })
+    }
 
     if (action === 'unlock' || action === 'reopen') {
       const lock = await unlockBillingPeriod({
@@ -75,8 +78,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ data: { billingMonth, lock } })
     }
 
-    const requestedStatus = typeof body.status === 'string' ? body.status : 'locked'
-    const status = ['locked', 'exported', 'closed'].includes(requestedStatus) ? requestedStatus as 'locked' | 'exported' | 'closed' : 'locked'
+    const status = body.status === undefined ? 'locked' : body.status
+    if (status !== 'locked' && status !== 'exported' && status !== 'closed') {
+      return NextResponse.json({ error: 'status måste vara locked, exported eller closed.' }, { status: 400 })
+    }
     const lock = await lockBillingPeriod({
       companyId,
       billingMonth,
