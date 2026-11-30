@@ -1,0 +1,81 @@
+name: Z03C authenticated time reference diagnostic
+on:
+  push:
+    branches: [codex/z03c-time-reference-probe]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run the Z03C reference check only
+        shell: bash
+        env:
+          GRIDEX_Z03C_REFERENCE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/z03c-reference.py" <<'PY'
+          import email.utils,os,re,sys,time,urllib.request
+          direct_reference_token=None
+          if sys.argv[1:]==['--reference-stdin']:
+              line=sys.stdin.readline(4098)
+              with open(os.devnull,'rb') as empty:
+                  os.dup2(empty.fileno(),sys.stdin.fileno())
+              if not re.fullmatch(r'[!-~]{1,4096}\n',line):
+                  raise RuntimeError('z03c_reference_token_required')
+              direct_reference_token=line[:-1]
+          class TrustedReferenceNoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  return None
+          def trusted_reference():
+              # This admission/restoration reference is used only at ordinary time.
+              # Keep one monotonic budget and obtain a fresh origin response each time.
+              deadline=time.monotonic()+15
+              opener=urllib.request.build_opener(TrustedReferenceNoRedirect())
+              for attempt in range(1,4):
+                  remaining=deadline-time.monotonic()
+                  if remaining<=0:raise TimeoutError()
+                  request=urllib.request.Request('https://api.github.com/?gridex_z03c_clock_nonce='+os.urandom(16).hex(),method='HEAD',headers={'User-Agent':'gridex-z03c-clock-qualification','Cache-Control':'no-cache, no-store','Pragma':'no-cache'})
+                  if direct_reference_token:
+                      request.add_unredirected_header('Authorization','Bearer '+direct_reference_token)
+                  try:
+                      with opener.open(request,timeout=remaining) as response:
+                          date_header=response.headers.get('Date')
+                  except urllib.error.HTTPError as error:
+                      error.z03c_reference_attempts=attempt
+                      try:
+                          if error.code not in {408,429,500,502,503,504} or attempt==3:raise
+                          delay=attempt
+                          retry_after=error.headers.get('Retry-After') if error.headers is not None else None
+                          if retry_after is not None:
+                              retry_after=retry_after.strip()
+                              try:
+                                  if retry_after.isascii() and retry_after.isdecimal():
+                                      delay=max(delay,float(retry_after))
+                                  else:
+                                      retry_at=email.utils.parsedate_to_datetime(retry_after)
+                                      if retry_at.tzinfo is None:raise ValueError()
+                                      delay=max(delay,retry_at.timestamp()-time.time())
+                              except (TypeError,ValueError,OverflowError):
+                                  raise error from None
+                          if delay>=deadline-time.monotonic():raise
+                      finally:
+                          error.close()
+                      time.sleep(delay)
+                      continue
+                  if time.monotonic()>=deadline:raise TimeoutError()
+                  try:
+                      stamp_date=email.utils.parsedate_to_datetime(date_header)
+                      if stamp_date.tzinfo is None:raise ValueError()
+                      stamp=stamp_date.timestamp()
+                  except (TypeError,ValueError,OverflowError):
+                      raise RuntimeError('z03c_trusted_normal_reference_date_invalid') from None
+                  if abs(time.time()-stamp)>30:raise RuntimeError('z03c_trusted_normal_reference_skew')
+                  return stamp
+          trusted_reference()
+          print("Authenticated, fresh GitHub Date accepted by the Z03C reference code.")
+          PY
+          reference_token=${GRIDEX_Z03C_REFERENCE_TOKEN:?Missing GitHub clock reference token}
+          unset GRIDEX_Z03C_REFERENCE_TOKEN
+          exec python3 "$RUNNER_TEMP/z03c-reference.py" --reference-stdin <<< "$reference_token"
