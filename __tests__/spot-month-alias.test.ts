@@ -34,6 +34,7 @@ const paths = [
 describe.each(paths)('spot $endpoint month selection', ({ endpoint, handler, writer, body }) => {
   it('rejects conflicting month aliases before calling its writer', async () => {
     const response = await handler(request(endpoint, { ...body, billing_month: '2026-09', billingMonth: '2026-10' }))
+    if (!response) throw new Error('Spot endpoint did not return a response')
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual(endpoint === 'lock-month' ? {
       error: conflictMessage, error_code: 'invalid_spot_settlement_period', correlation_id: expect.any(String), retryable: false,
@@ -49,6 +50,7 @@ describe.each(paths)('spot $endpoint month selection', ({ endpoint, handler, wri
     { billing_month: '2026-09', billingMonth: '2026-09' },
   ])('passes a single consistent month to its existing writer', async fields => {
     const response = await handler(request(endpoint, { ...body, ...fields }))
+    if (!response) throw new Error('Spot endpoint did not return a response')
     expect(response.status).toBe(200)
     expect(writer).toHaveBeenCalledExactlyOnceWith(endpoint === 'lock-month'
       ? { provider: 'elprisetjustnu', priceArea: 'SE3', billingMonth: '2026-09', actorUserId: 'operator', reason: null }
