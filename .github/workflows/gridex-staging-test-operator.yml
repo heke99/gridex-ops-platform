@@ -25,7 +25,11 @@ jobs:
           const {STAGE_URL,STAGE_KEY,STAGE_ACTOR,GITHUB_RUN_ID}=process.env
           const url='https://pqzxwhesganzwyhfmswt.supabase.co'
           if (STAGE_URL?.replace(/\/$/,'')!==url || !STAGE_KEY || !/^[0-9a-f-]{36}$/i.test(STAGE_ACTOR??'')) {
-            throw Error('Verified staging credentials or authorizing actor unavailable')
+            throw Error(JSON.stringify({
+              stagingUrlConfigured:Boolean(STAGE_URL), stagingUrlMatches:STAGE_URL?.replace(/\/$/,'')===url,
+              serviceKeyConfigured:Boolean(STAGE_KEY), actorConfigured:Boolean(STAGE_ACTOR),
+              actorValid:/^[0-9a-f-]{36}$/i.test(STAGE_ACTOR??''),
+            }))
           }
           async function request(path, phase, body, bearer=STAGE_KEY) {
             const response=await fetch(url+path,{
