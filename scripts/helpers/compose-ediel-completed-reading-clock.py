@@ -54,6 +54,25 @@ def compose(template, suite):
     if not match:
         raise ValueError('completed_reading_controller_template_missing')
     source = textwrap.dedent(match[1])
+    # The direct Z03C job owns its stdin credential. This composed controller
+    # uses its own reviewed admission and credential path. Remove precisely
+    # the direct-only additions, then authenticate the original donor bytes.
+    direct_setup = (
+        "direct_reference_token=None\n"
+        "if sys.argv[1:]==['--reference-stdin']:\n"
+        "    line=sys.stdin.readline(4098)\n"
+        "    with open(os.devnull,'rb') as empty:\n"
+        "        os.dup2(empty.fileno(),sys.stdin.fileno())\n"
+        "    if not re.fullmatch(r'[!-~]{1,4096}\\n',line):\n"
+        "        raise RuntimeError('z03c_reference_token_required')\n"
+        "    direct_reference_token=line[:-1]\n"
+    )
+    direct_header = (
+        "        if direct_reference_token:\n"
+        "            request.add_unredirected_header('Authorization','Bearer '+direct_reference_token)\n"
+    )
+    if direct_setup in source and direct_header in source:
+        source = source.replace(direct_setup, '', 1).replace(direct_header, '', 1)
     if hashlib.sha256(source.encode()).hexdigest() != BASE_CONTROL_SHA256:
         raise ValueError('completed_reading_controller_template_hash_mismatch')
 

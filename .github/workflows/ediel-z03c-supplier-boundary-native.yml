@@ -48,6 +48,7 @@ jobs:
         id: preflight
         shell: bash
         env:
+          GRIDEX_Z03C_REFERENCE_TOKEN: ${{ github.token }}
           GRIDEX_Z03C_MODE: preflight
           GRIDEX_Z03C_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: &controlled_clock_process |
@@ -58,6 +59,14 @@ jobs:
           cat > "$RUNNER_TEMP/z03c-owned-clock-controller.py" <<'PY'
           import contextlib,email.utils,hashlib,json,math,os,pathlib,platform,re,signal,subprocess,sys,time,urllib.request
           privileged_mode=len(sys.argv)>1 and sys.argv[1]=='--privileged-clock'
+          direct_reference_token=None
+          if sys.argv[1:]==['--reference-stdin']:
+              line=sys.stdin.readline(4098)
+              with open(os.devnull,'rb') as empty:
+                  os.dup2(empty.fileno(),sys.stdin.fileno())
+              if not re.fullmatch(r'[!-~]{1,4096}\n',line):
+                  raise RuntimeError('z03c_reference_token_required')
+              direct_reference_token=line[:-1]
           root=pathlib.Path(sys.argv[3]) if privileged_mode else pathlib.Path.cwd()
           temporary=pathlib.Path(sys.argv[4]) if privileged_mode else pathlib.Path(os.environ['RUNNER_TEMP'])
           mode=sys.argv[5] if privileged_mode else os.environ['GRIDEX_Z03C_MODE']
@@ -218,6 +227,8 @@ jobs:
                   remaining=deadline-time.monotonic()
                   if remaining<=0:raise TimeoutError()
                   request=urllib.request.Request('https://api.github.com/?gridex_z03c_clock_nonce='+os.urandom(16).hex(),method='HEAD',headers={'User-Agent':'gridex-z03c-clock-qualification','Cache-Control':'no-cache, no-store','Pragma':'no-cache'})
+                  if direct_reference_token:
+                      request.add_unredirected_header('Authorization','Bearer '+direct_reference_token)
                   try:
                       with opener.open(request,timeout=remaining) as response:
                           date_header=response.headers.get('Date')
@@ -560,7 +571,9 @@ jobs:
                       with open(os.environ['GITHUB_OUTPUT'],'a') as outputs:outputs.write('restored_evidence_ready=true\n')
           sys.exit(exit_code)
           PY
-          python3 "$RUNNER_TEMP/z03c-owned-clock-controller.py"
+          reference_token=${GRIDEX_Z03C_REFERENCE_TOKEN:?Missing GitHub clock reference token}
+          unset GRIDEX_Z03C_REFERENCE_TOKEN
+          exec python3 "$RUNNER_TEMP/z03c-owned-clock-controller.py" --reference-stdin <<< "$reference_token"
       - name: Upload restored-clock preflight proof
         if: always() && steps.preflight.outputs.restored_evidence_ready == 'true'
         uses: actions/upload-artifact@v4
@@ -594,12 +607,14 @@ jobs:
         id: own_preflight
         shell: bash
         env:
+          GRIDEX_Z03C_REFERENCE_TOKEN: ${{ github.token }}
           GRIDEX_Z03C_MODE: preflight
         run: *controlled_clock_process
       - name: Run one original boundary chain and restore before publication
         id: native
         shell: bash
         env:
+          GRIDEX_Z03C_REFERENCE_TOKEN: ${{ github.token }}
           GRIDEX_Z03C_MODE: native
         run: *controlled_clock_process
       - name: Upload redacted proof only after verified restoration
