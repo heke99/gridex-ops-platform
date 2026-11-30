@@ -22,9 +22,14 @@ export async function POST(request: Request) {
     const companyId = requestedCompanyId?.trim()
       ? await assertUserCanOperateCompany(access.guard.userId, requestedCompanyId)
       : await requireAdminOperationalCompany(access.guard)
-    const rawBillingMonth = typeof body.billing_month === 'string' ? body.billing_month : typeof body.billingMonth === 'string' ? body.billingMonth : ''
-    const billingMonth = rawBillingMonth.trim()
+    const snakeCaseMonth = typeof body.billing_month === 'string' ? body.billing_month : null
+    const camelCaseMonth = typeof body.billingMonth === 'string' ? body.billingMonth : null
+    if (snakeCaseMonth !== null && camelCaseMonth !== null && snakeCaseMonth.trim() !== camelCaseMonth.trim()) {
+      return NextResponse.json({ error: 'billing_month och billingMonth måste ange samma fakturamånad.' }, { status: 400 })
+    }
+    const rawBillingMonth = snakeCaseMonth ?? camelCaseMonth
     if (!rawBillingMonth) return NextResponse.json({ error: 'billing_month krävs.' }, { status: 400 })
+    const billingMonth = rawBillingMonth.trim()
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(billingMonth)) {
       return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
     }

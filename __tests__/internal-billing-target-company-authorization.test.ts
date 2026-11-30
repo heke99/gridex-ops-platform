@@ -168,6 +168,31 @@ describe('internal billing authorizes the actual target company', () => {
     expect(state.effects).toEqual([])
   })
 
+  it('rejects disagreeing billing month aliases before preparing drafts', async () => {
+    state.targetPermissions = ['billing_underlay.read', 'billing_underlay.export']
+    const response = await exportCreate(new Request('http://localhost/api/internal/invoice-exports/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: state.target, billing_month: '2026-09', billingMonth: '2026-10' }),
+    }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'billing_month och billingMonth måste ange samma fakturamånad.' })
+    expect(state.effects).toEqual([])
+  })
+
+  it('accepts matching billing month aliases after trimming', async () => {
+    state.targetPermissions = ['billing_underlay.read', 'billing_underlay.export']
+    const response = await exportCreate(new Request('http://localhost/api/internal/invoice-exports/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: state.target, billing_month: '2026-09', billingMonth: ' 2026-09 ' }),
+    }))
+
+    expect(response.status).toBe(200)
+    expect(state.effects).toContainEqual({ operation: 'export_prepare', companyId: state.target })
+  })
+
   for (const route of routes) {
     it(`${route.name} rejects company A permissions for a viewer target B before effects`, async () => {
       state.targetPermissions = ['customers.read']
