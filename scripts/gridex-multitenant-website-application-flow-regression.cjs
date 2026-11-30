@@ -111,7 +111,17 @@ check(applicationProcess.includes('resumeCommittedIdempotentApplication') && app
 check(resolver.includes('customer_portal_link_not_persisted') && resolver.includes('customer_portal_link_verification_failed'), 'portal account and identity linking is fail closed')
 check(resolver.includes('customer_portal_identity_customer_conflict') && resolver.includes(".eq('customer_id', input.customerId)"), 'portal identities cannot be reassigned across customers within a tenant')
 check(resolver.includes("str(verifiedAccount, 'status') !== 'active'") && resolver.includes('verifiedAccount.is_active !== true'), 'portal account is re-read and verified active')
-check(status.includes('lineageScore') && status.includes('customer_contract_id') && status.includes('customer_site_id') && status.includes('metering_point_id'), 'status correlates switch and supply to exact application lineage')
+check(
+  status.includes('loadLinkedWebsiteSwitch(application)') &&
+  status.includes('loadCorrelatedSupply(application)') &&
+  status.includes('if (!customerId || !contractId) return null') &&
+  status.includes('customer_contract_id.eq.${contractId}') &&
+  status.includes('contract_id.eq.${contractId}') &&
+  status.includes('contract_id.is.null') &&
+  status.includes('customer_contract_id.is.null') &&
+  status.includes("query.eq('metering_point_id', meterId)"),
+  'status correlates switch and supply to exact application lineage',
+)
 check(status.includes("from('customer_contracts')") && status.includes('contract_status: clean(contract.status)'), 'status reads actual customer contract status')
 check(status.includes('application_number,customer_number,customer_id') && status.includes('clean(application.customer_number) ?? clean(response.customer_number)'), 'status reads canonical customer_number before legacy response payload')
 check(status.includes("from('customer_operation_jobs')") && status.includes("from('communication_logs')") && status.includes("from('tenant_email_outbox')"), 'status exposes continuation and canonical email delivery truth')
