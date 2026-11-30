@@ -13460,6 +13460,14 @@ CREATE FUNCTION gridex_e66_intake.due_mixed_worker_members_v1(w gridex_e66_intak
   WHERE result.finalized_at IS NULL AND result.final_response_type IS NULL AND result.response_message_id IS NULL
     AND attempt.completed_at IS NULL AND coalesce(attempt.next_attempt_at,w.created_at)<=p_now
     AND (attempt.lease_expires_at IS NULL OR attempt.lease_expires_at<=p_now)
+
+  UNION ALL
+  SELECT rejected.transaction_id,rejected.transaction_index,coalesce(attempt.next_attempt_at,w.created_at)
+  FROM gridex_e66_intake.mixed_grid_area_reply_basis_v1(w,p_actor) rejected
+  LEFT JOIN gridex_e66_intake.mixed_grid_area_replies attempt
+    ON (attempt.source_id,attempt.transaction_id)=(w.source_id,rejected.transaction_id)
+  WHERE attempt.response_id IS NULL AND coalesce(attempt.next_attempt_at,w.created_at)<=p_now
+    AND (attempt.lease_expires_at IS NULL OR attempt.lease_expires_at<=p_now)
 $$;
 
 --
@@ -14258,7 +14266,8 @@ CREATE FUNCTION gridex_e66_intake.mixed_e50_candidates_v1(w gridex_e66_intake.wo
       =(w.source_id,w.company_id,w.environment,member.id)
   CROSS JOIN LATERAL (SELECT
     intent.transaction_facts_text::jsonb #> ARRAY['transactions',(member.ordinality-1)::text] AS value,
-    facts.functional_facts_text::jsonb #> ARRAY['transactions',(member.ordinality-1)::text] AS error) target
+    gridex_e66_intake.mixed_e50_functional_member_v1(
+      facts.functional_facts_text::jsonb,member.id,(member.ordinality-1)::integer) AS error) target
   WHERE (q.source_id,q.actor_id)=(w.source_id,p_actor)
     AND w.environment='test' AND w.phase='mixed_qualified' AND w.lease_token IS NULL
     AND (result.disposition,result.planned_response_type,result.persistence_status)
@@ -14276,6 +14285,24 @@ CREATE FUNCTION gridex_e66_intake.mixed_e50_candidates_v1(w gridex_e66_intake.wo
       WHERE later.previous_assessment_id=assessment.id)
     AND NOT EXISTS (SELECT FROM gridex_e66_intake.mixed_accepted_transactions accepted
       WHERE (accepted.source_id,accepted.transaction_id)=(w.source_id,member.id))
+$$;
+
+--
+-- Name: mixed_e50_functional_member_v1(jsonb, text, integer); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.mixed_e50_functional_member_v1(p_facts jsonb, p_transaction_id text, p_transaction_index integer) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE STRICT
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT jsonb_agg(item)->0
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_facts->'transactions')='array'
+    THEN p_facts->'transactions' ELSE '[]'::jsonb END) AS member(item)
+  WHERE item->>'transactionId'=p_transaction_id OR item->>'transactionIndex'=p_transaction_index::text
+  -- One matching ID and another matching index is conflicting evidence, even
+  -- if a third entry has both keys. Never use physical ordinal as array offset.
+  HAVING count(*)=1 AND bool_and(item->>'transactionId'=p_transaction_id
+    AND item->'transactionIndex'=to_jsonb(p_transaction_index))
 $$;
 
 --
@@ -14540,6 +14567,78 @@ CREATE FUNCTION gridex_e66_intake.mixed_e73_value_fingerprint_v1(m public.meteri
       'previous_value_id',m.previous_value_id, 'revision_number',m.revision_number
     )::text,'UTF8')) END
 $$;
+
+--
+-- Name: mixed_grid_area_reply_basis_v1(gridex_e66_intake.work, uuid); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.mixed_grid_area_reply_basis_v1(w gridex_e66_intake.work, p_actor uuid) RETURNS TABLE(transaction_id text, transaction_index integer, invalid_value text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+  WITH original AS MATERIALIZED (
+    SELECT m.raw_payload, facet.transaction_facts_text::jsonb->'transactions' facts,binding.membership
+    FROM gridex_e66_intake.mixed_qualification_receipts q
+    JOIN gridex_received_sources.validation_assessments a
+      ON (a.id,a.source_message_id,a.company_id,a.environment,a.source_payload_hash)
+        =(q.assessment_id,w.source_id,w.company_id,w.environment,w.payload_sha256)
+    JOIN public.ediel_rule_packs pack ON pack.id::text=a.facts_text::jsonb#>>'{rulePackEvidence,rulePackId}'
+    JOIN gridex_received_sources.utilts_transaction_validations facet
+      ON (facet.assessment_id,facet.source_message_id,facet.company_id,facet.environment,facet.source_payload_hash)
+        =(a.id,w.source_id,w.company_id,w.environment,w.payload_sha256)
+    JOIN gridex_utilts_binding.receipts binding
+      ON (binding.source_message_id,binding.company_id,binding.environment,binding.raw_hash,binding.message_code)
+        =(w.source_id,w.company_id,w.environment,w.payload_sha256,'E66')
+    JOIN public.ediel_messages m
+      ON (m.id,m.company_id,m.environment,m.immutable_payload_hash,m.message_family,m.message_code,m.direction)
+        =(w.source_id,w.company_id,w.environment,w.payload_sha256,'UTILTS','E66','inbound')
+    WHERE (q.source_id,q.actor_id)=(w.source_id,p_actor)
+      AND w.environment='test' AND w.phase='mixed_qualified' AND w.lease_token IS NULL
+      AND pack.family='UTILTS' AND pack.guide_version='25-A-5'
+      AND m.grid_owner_data_request_id IS NULL AND m.application_reference='23-DDQ-E66-T'
+      AND encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')=w.payload_sha256
+      AND NOT EXISTS(SELECT FROM gridex_received_sources.validation_assessments later WHERE later.previous_assessment_id=a.id)
+      AND binding.membership=gridex_ack_authority.wire_v1(m.raw_payload)->'ide'
+  ), candidates AS MATERIALIZED (
+    SELECT member.id,(member.ord-1)::integer AS idx,o.raw_payload
+    FROM original o
+    CROSS JOIN LATERAL jsonb_array_elements_text(o.membership) WITH ORDINALITY member(id,ord)
+    CROSS JOIN LATERAL (SELECT o.facts->(member.ord-1)::integer AS fact) authority
+    JOIN public.ediel_ack_transaction_results a
+      ON (a.source_message_id,a.company_id,a.environment,a.source_transaction_id)
+        =(w.source_id,w.company_id,w.environment,member.id)
+    WHERE (a.disposition,a.planned_response_type,a.persistence_status)
+        =('guide_rejected','negative_aperak','not_applicable')
+      AND a.issue_codes=ARRAY['UTILTS_GRID_AREA_COMPONENT_INVALID']::text[]
+      AND a.persisted_series_id IS NULL
+      AND a.finalized_at IS NULL AND a.final_response_type IS NULL AND a.response_message_id IS NULL
+      AND (authority.fact->>'transactionId',authority.fact->>'transactionIndex',
+           authority.fact->>'disposition',authority.fact->>'responseType',authority.fact->'issueCodes')
+         =(member.id,(member.ord-1)::text,'guide_rejected','negative_aperak',to_jsonb(a.issue_codes))
+      AND NOT EXISTS(SELECT FROM gridex_e66_intake.mixed_accepted_transactions child
+        WHERE (child.source_id,child.transaction_id)=(w.source_id,member.id))
+  )
+  SELECT c.id,c.idx,area.parts->>0
+  FROM candidates c
+  CROSS JOIN LATERAL (
+    WITH tokens AS MATERIALIZED (
+      SELECT (t->>'index')::integer AS ordinal,t AS token
+      FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(c.raw_payload)) t
+    ), own AS (
+      SELECT ordinal FROM tokens WHERE token->>'tag'='IDE' ORDER BY ordinal OFFSET c.idx LIMIT 1
+    ), stop AS (
+      SELECT min(t.ordinal) AS ordinal FROM tokens t,own
+      WHERE t.ordinal>own.ordinal AND t.token->>'tag' IN ('IDE','SEQ','UNT')
+    )
+    SELECT (jsonb_agg(t.token#>'{elements,2}'))->0 AS parts
+    FROM tokens t,own,stop
+    WHERE t.ordinal>own.ordinal AND t.ordinal<stop.ordinal
+      AND t.token->>'tag'='LOC' AND t.token#>>'{elements,1,0}'='239'
+    HAVING count(*)=1
+  ) area
+  WHERE jsonb_array_length(area.parts)=3 AND (area.parts->>1,area.parts->>2)=('SVK','260')
+    AND area.parts->>0 ~ '^[A-Z0-9]{1,17}$' AND length(area.parts->>0)<>3
+$_$;
 
 --
 -- Name: offset_rejection_request_v1(uuid, text, uuid, uuid); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
@@ -16241,6 +16340,98 @@ BEGIN
     RETURN jsonb_build_object('kind','e50_finalized','responseId',response);
   END IF;
   RETURN jsonb_build_object('kind','finalize_e50','responseId',response);
+END
+$$;
+
+--
+-- Name: step_mixed_grid_area_reply_v1(uuid, text, uuid, uuid, text, uuid, text, uuid, jsonb); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.step_mixed_grid_area_reply_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid, p_action text, p_source uuid, p_ide text, p_lease uuid, p_draft jsonb) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  w gridex_e66_intake.work;
+  bad_value text;
+  raw text;
+  reply jsonb;
+  response uuid;
+  finished jsonb;
+BEGIN
+  PERFORM gridex_utilts_binding.lock_storage_graph_v1();
+  SELECT c.* INTO w FROM gridex_e66_intake.work c
+  JOIN gridex_e66_intake.mixed_qualification_receipts q ON q.source_id=c.source_id AND q.actor_id=p_actor
+  WHERE (c.source_id,c.company_id,c.environment,c.mailbox_id)=(p_source,p_company,p_environment,p_mailbox)
+    AND c.phase='mixed_qualified' AND c.lease_token IS NULL AND c.environment='test' FOR UPDATE OF c;
+  PERFORM 1 FROM gridex_e66_intake.mixed_grid_area_replies a
+  WHERE (a.source_id,a.transaction_id,a.lease_token)=(w.source_id,p_ide,p_lease)
+    AND a.response_id IS NULL AND a.finalizing_tx IS NULL AND a.lease_expires_at>clock_timestamp() FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('kind','held','reason','mixed_grid_area_lease_unavailable'); END IF;
+
+  IF p_action='defer' THEN
+    UPDATE gridex_e66_intake.mixed_grid_area_replies SET lease_token=NULL,lease_expires_at=NULL,
+      next_attempt_at=clock_timestamp()+interval '60 seconds'
+    WHERE (source_id,transaction_id)=(p_source,p_ide);
+    RETURN jsonb_build_object('kind','yielded');
+  END IF;
+  SELECT evidence.invalid_value INTO STRICT bad_value
+  FROM gridex_e66_intake.mixed_grid_area_reply_basis_v1(w,p_actor) evidence WHERE evidence.transaction_id=p_ide;
+  IF p_action='advance' THEN
+    RETURN jsonb_build_object('kind','render_grid_area_reply','sourceHash',w.payload_sha256,'invalidValue',bad_value);
+  END IF;
+  IF p_action<>'store' THEN RAISE EXCEPTION 'mixed_grid_area_invalid_action' USING ERRCODE='22023'; END IF;
+  raw:=p_draft->>'rawPayload';
+  IF raw IS NULL OR (gridex_ack_authority.wire_v1(raw)#>'{refs,ACW}') IS DISTINCT FROM jsonb_build_array(p_ide)
+     OR NOT EXISTS(SELECT FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(raw)) t
+       WHERE t->>'tag'='BGM' AND t#>>'{elements,1,0}'='313')
+     OR (SELECT jsonb_agg(t#>>'{elements,1,0}') FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(raw)) t
+       WHERE t->>'tag'='ERC') IS DISTINCT FROM '["42"]'::jsonb
+     OR (SELECT jsonb_agg(jsonb_build_array(t#>>'{elements,1,0}',t#>>'{elements,3,0}',t#>>'{elements,4,0}'))
+       FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(raw)) t WHERE t->>'tag'='FTX')
+       IS DISTINCT FROM jsonb_build_array(jsonb_build_array('AAO','260a','INCORRECT DATA '||bad_value))
+  THEN RAISE EXCEPTION 'mixed_grid_area_canonical_aperak_required' USING ERRCODE='55000'; END IF;
+  IF p_draft ? 'routeProfileId' THEN
+    reply:=gridex_ediel_ack_replay.create_v1(p_company,p_environment,p_source,w.payload_sha256,
+      p_actor,'APERAK','relatedTransactionReference',p_ide,'negative',p_draft,NULL);
+  ELSE
+    reply:=gridex_ediel_ack_replay.read_v1(p_company,p_environment,p_source,p_actor,
+      'APERAK','relatedTransactionReference',p_ide);
+  END IF;
+  response:=(reply#>>'{ackMessage,id}')::uuid;
+  IF response IS NULL OR reply#>>'{ackMessage,status}' IS DISTINCT FROM 'draft'
+    OR reply#>>'{ackMessage,message_sent_at}' IS NOT NULL OR reply#>>'{ackMessage,raw_payload}' IS DISTINCT FROM raw
+    OR NOT EXISTS(SELECT FROM gridex_ediel_ack_replay.creation_receipts r
+      WHERE (r.ack_message_id,r.source_message_id,r.company_id,r.environment,r.actor_user_id,
+             r.source_payload_hash,r.ack_payload_hash,r.family,r.sequence_field,r.sequence_value,r.outcome)
+        =(response,p_source,p_company,p_environment,p_actor,w.payload_sha256,encode(sha256(convert_to(raw,'UTF8')),'hex'),
+          'APERAK','relatedTransactionReference',p_ide,'negative'))
+  THEN RAISE EXCEPTION 'mixed_grid_area_protected_reply_required' USING ERRCODE='55000'; END IF;
+
+  -- The protected original is immutable. Current route qualification still
+  -- governs entering this previously unfinished finalization.
+  LOCK TABLE public.communication_routes,public.ediel_route_profiles,public.ediel_transport_profiles IN SHARE MODE;
+  IF NOT EXISTS(SELECT FROM public.communication_routes r
+    JOIN public.ediel_route_profiles profile ON profile.communication_route_id=r.id AND profile.company_id=r.company_id
+    WHERE r.id=(reply#>>'{ackMessage,communication_route_id}')::uuid
+      AND r.company_id=p_company AND r.route_scope='ediel_ack' AND r.is_active
+      AND r.environment_type IN ('tgt_test','agt_test','bilateral_test')
+      AND profile.environment=p_environment AND profile.application_reference='23-DDQ-E66-T'
+      AND profile.is_enabled AND profile.is_active IS DISTINCT FROM false
+      AND (profile.message_family IS NULL OR profile.message_family='APERAK')
+      AND (profile.business_code IS NULL OR profile.business_code='APERAK')
+    HAVING count(*)=1 AND bool_and(profile.id=(reply#>>'{ackMessage,route_profile_id}')::uuid))
+  THEN RAISE EXCEPTION 'mixed_grid_area_route_profile_required' USING ERRCODE='55000'; END IF;
+
+  UPDATE gridex_e66_intake.mixed_grid_area_replies SET finalizing_tx=pg_current_xact_id(),response_id=response
+  WHERE (source_id,transaction_id)=(p_source,p_ide);
+  finished:=public.gridex_finalize_utilts_transaction_ack_v1(p_company,p_environment,p_source,p_ide,
+    'negative_aperak',response,p_actor,p_mailbox);
+  IF finished->>'status' IS DISTINCT FROM 'finalized' OR finished->>'responseMessageId' IS DISTINCT FROM response::text
+  THEN RAISE EXCEPTION 'mixed_grid_area_finalization_conflict' USING ERRCODE='55000'; END IF;
+  UPDATE gridex_e66_intake.mixed_grid_area_replies SET finalizing_tx=NULL,lease_token=NULL,lease_expires_at=NULL
+  WHERE (source_id,transaction_id)=(p_source,p_ide);
+  RETURN jsonb_build_object('kind','grid_area_finalized','responseId',response);
 END
 $$;
 
@@ -91320,7 +91511,7 @@ BEGIN
     WHERE (w.source_id,w.company_id,w.environment)=(p_source_message_id,p_company_id,p_environment)
       AND w.phase='mixed_qualified'
   ) THEN
-    IF p_actor_user_id IS NULL OR p_mailbox_id IS NULL OR p_response_type NOT IN ('positive_aperak','utilts_err') THEN
+    IF p_actor_user_id IS NULL OR p_mailbox_id IS NULL THEN
       RAISE EXCEPTION 'mixed_finalizer_scope_required' USING ERRCODE='42501';
     END IF;
     IF p_response_type='utilts_err' THEN
@@ -91328,6 +91519,16 @@ BEGIN
         WHERE (ctx.tx,ctx.source_id,ctx.transaction_id,ctx.actor_id,ctx.mailbox_id,ctx.response_id)
           =(pg_current_xact_id_if_assigned(),p_source_message_id,p_transaction_id,p_actor_user_id,p_mailbox_id,p_response_message_id))
       THEN RAISE EXCEPTION 'mixed_e50_finalizer_context_required' USING ERRCODE='42501'; END IF;
+
+    ELSIF p_response_type='negative_aperak' THEN
+      IF NOT EXISTS(SELECT FROM gridex_e66_intake.mixed_grid_area_replies ctx
+        JOIN gridex_e66_intake.work w ON w.source_id=ctx.source_id
+        JOIN gridex_e66_intake.mixed_qualification_receipts q ON q.source_id=ctx.source_id
+        WHERE (ctx.finalizing_tx,ctx.source_id,ctx.transaction_id,ctx.response_id,w.company_id,w.environment,w.mailbox_id,q.actor_id)
+          =(pg_current_xact_id_if_assigned(),p_source_message_id,p_transaction_id,p_response_message_id,
+            p_company_id,p_environment,p_mailbox_id,p_actor_user_id)
+          AND w.environment='test')
+      THEN RAISE EXCEPTION 'mixed_grid_area_finalizer_context_required' USING ERRCODE='42501'; END IF;
     ELSE
     recovery:=gridex_e66_intake.read_mixed_positive_recovery_v1(
       p_company_id,p_environment,p_mailbox_id,p_source_message_id,p_actor_user_id,p_transaction_id);
@@ -124309,6 +124510,20 @@ BEGIN
     IF NOT FOUND THEN RETURN jsonb_build_object('kind','idle'); END IF;
     worker_lease:=gen_random_uuid();
 
+    IF candidate.rejected AND EXISTS(SELECT FROM public.ediel_ack_transaction_results a
+      WHERE (a.company_id,a.environment,a.source_message_id,a.source_transaction_id)
+        =(p_company,p_environment,candidate.source_id,candidate.transaction_id)
+        AND (a.disposition,a.planned_response_type)=('guide_rejected','negative_aperak')) THEN
+      INSERT INTO gridex_e66_intake.mixed_grid_area_replies AS prior
+        (source_id,transaction_id,lease_token,lease_expires_at,next_attempt_at)
+      VALUES(candidate.source_id,candidate.transaction_id,worker_lease,clock_timestamp()+interval '75 seconds',clock_timestamp())
+      ON CONFLICT(source_id,transaction_id) DO UPDATE SET lease_token=excluded.lease_token,
+        lease_expires_at=excluded.lease_expires_at,next_attempt_at=excluded.next_attempt_at
+      WHERE prior.response_id IS NULL AND (prior.lease_expires_at IS NULL OR prior.lease_expires_at<=clock_timestamp())
+        AND prior.next_attempt_at<=clock_timestamp();
+      IF NOT FOUND THEN RETURN jsonb_build_object('kind','idle'); END IF;
+      RETURN jsonb_build_object('kind','claimed','sourceId',candidate.source_id,'transactionId',candidate.transaction_id,'lease',worker_lease);
+    END IF;
     IF candidate.rejected THEN
       INSERT INTO gridex_e66_intake.mixed_e50_attempts AS prior
         (source_id,transaction_id,lease_token,lease_expires_at,next_attempt_at)
@@ -124332,6 +124547,12 @@ BEGIN
   END IF;
 
   PERFORM gridex_utilts_binding.lock_storage_graph_v1();
+
+  IF EXISTS(SELECT FROM gridex_e66_intake.mixed_grid_area_replies a
+    WHERE (a.source_id,a.transaction_id,a.lease_token)=(p_source,p_ide,p_worker_lease)) THEN
+    RETURN gridex_e66_intake.step_mixed_grid_area_reply_v1(p_company,p_environment,p_mailbox,p_actor,p_action,
+      p_source,p_ide,p_worker_lease,p_draft);
+  END IF;
   IF EXISTS (SELECT FROM gridex_e66_intake.mixed_e50_attempts a
     WHERE (a.source_id,a.transaction_id)=(p_source,p_ide)) THEN
     RETURN gridex_e66_intake.step_mixed_e50_v1(p_company,p_environment,p_mailbox,p_actor,p_action,
@@ -135864,6 +136085,22 @@ CREATE TABLE gridex_e66_intake.mixed_e73_request_basis (
     CONSTRAINT mixed_e73_request_basis_check CHECK (((((evidence ->> 'requestId'::text) = (request_id)::text) AND ((evidence ->> 'sentSourceId'::text) = (sent_source_id)::text) AND ((evidence ->> 'transactionId'::text) = transaction_id) AND ((evidence ->> 'status'::text) = 'correlated_unattributed'::text)) IS TRUE)),
     CONSTRAINT mixed_e73_request_basis_check1 CHECK ((evidence_sha256 = encode(sha256(convert_to((evidence)::text, 'UTF8'::name)), 'hex'::text))),
     CONSTRAINT mixed_e73_request_basis_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text])))
+);
+
+--
+-- Name: mixed_grid_area_replies; Type: TABLE; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE TABLE gridex_e66_intake.mixed_grid_area_replies (
+    source_id uuid NOT NULL,
+    transaction_id text NOT NULL,
+    lease_token uuid,
+    lease_expires_at timestamp with time zone,
+    next_attempt_at timestamp with time zone NOT NULL,
+    finalizing_tx xid8,
+    response_id uuid,
+    CONSTRAINT mixed_grid_area_replies_check CHECK (((lease_token IS NULL) = (lease_expires_at IS NULL))),
+    CONSTRAINT mixed_grid_area_replies_check1 CHECK (((finalizing_tx IS NULL) OR ((lease_token IS NOT NULL) AND (response_id IS NOT NULL))))
 );
 
 --
@@ -163401,6 +163638,20 @@ ALTER TABLE ONLY gridex_e66_intake.mixed_e73_ide_completions
 
 ALTER TABLE ONLY gridex_e66_intake.mixed_e73_request_basis
     ADD CONSTRAINT mixed_e73_request_basis_pkey PRIMARY KEY (source_id, transaction_id);
+
+--
+-- Name: mixed_grid_area_replies mixed_grid_area_replies_pkey; Type: CONSTRAINT; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE ONLY gridex_e66_intake.mixed_grid_area_replies
+    ADD CONSTRAINT mixed_grid_area_replies_pkey PRIMARY KEY (source_id, transaction_id);
+
+--
+-- Name: mixed_grid_area_replies mixed_grid_area_replies_response_id_key; Type: CONSTRAINT; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE ONLY gridex_e66_intake.mixed_grid_area_replies
+    ADD CONSTRAINT mixed_grid_area_replies_response_id_key UNIQUE (response_id);
 
 --
 -- Name: mixed_positive_create_context mixed_positive_create_context_pkey; Type: CONSTRAINT; Schema: gridex_e66_intake; Owner: -
@@ -195295,6 +195546,20 @@ ALTER TABLE ONLY gridex_e66_intake.mixed_e73_request_basis
     ADD CONSTRAINT mixed_e73_request_basis_source_id_transaction_id_fkey FOREIGN KEY (source_id, transaction_id) REFERENCES gridex_e66_metering_stage.mixed_normalization_receipts(source_id, transaction_id);
 
 --
+-- Name: mixed_grid_area_replies mixed_grid_area_replies_response_id_fkey; Type: FK CONSTRAINT; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE ONLY gridex_e66_intake.mixed_grid_area_replies
+    ADD CONSTRAINT mixed_grid_area_replies_response_id_fkey FOREIGN KEY (response_id) REFERENCES public.ediel_messages(id);
+
+--
+-- Name: mixed_grid_area_replies mixed_grid_area_replies_source_id_fkey; Type: FK CONSTRAINT; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE ONLY gridex_e66_intake.mixed_grid_area_replies
+    ADD CONSTRAINT mixed_grid_area_replies_source_id_fkey FOREIGN KEY (source_id) REFERENCES gridex_e66_intake.mixed_qualification_receipts(source_id);
+
+--
 -- Name: mixed_prelinked_holds mixed_prelinked_holds_source_id_fkey; Type: FK CONSTRAINT; Schema: gridex_e66_intake; Owner: -
 --
 
@@ -208972,6 +209237,12 @@ ALTER TABLE gridex_e66_intake.mixed_e73_billing_coverage ENABLE ROW LEVEL SECURI
 --
 
 ALTER TABLE gridex_e66_intake.mixed_e73_billing_projections ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: mixed_grid_area_replies; Type: ROW SECURITY; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE gridex_e66_intake.mixed_grid_area_replies ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: technical_rejections; Type: ROW SECURITY; Schema: gridex_e66_intake; Owner: -
@@ -231721,6 +231992,12 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.mixed_billing_admission_v2(p_company uu
 REVOKE ALL ON FUNCTION gridex_e66_intake.mixed_e50_candidates_v1(w gridex_e66_intake.work, p_actor uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION mixed_e50_functional_member_v1(p_facts jsonb, p_transaction_id text, p_transaction_index integer); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.mixed_e50_functional_member_v1(p_facts jsonb, p_transaction_id text, p_transaction_index integer) FROM PUBLIC;
+
+--
 -- Name: FUNCTION mixed_e66_seen_proof_v1(w gridex_e66_intake.work); Type: ACL; Schema: gridex_e66_intake; Owner: -
 --
 
@@ -231743,6 +232020,12 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.mixed_e73_normalized_fingerprint_v1(n p
 --
 
 REVOKE ALL ON FUNCTION gridex_e66_intake.mixed_e73_value_fingerprint_v1(m public.metering_values) FROM PUBLIC;
+
+--
+-- Name: FUNCTION mixed_grid_area_reply_basis_v1(w gridex_e66_intake.work, p_actor uuid); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.mixed_grid_area_reply_basis_v1(w gridex_e66_intake.work, p_actor uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION offset_rejection_request_v1(p_company uuid, p_environment text, p_source uuid, p_actor uuid); Type: ACL; Schema: gridex_e66_intake; Owner: -
@@ -231899,6 +232182,12 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.sg11_forbidden_timestamp_v2(p_raw text)
 --
 
 REVOKE ALL ON FUNCTION gridex_e66_intake.step_mixed_e50_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid, p_action text, p_source uuid, p_ide text, p_lease uuid, p_draft jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION step_mixed_grid_area_reply_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid, p_action text, p_source uuid, p_ide text, p_lease uuid, p_draft jsonb); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.step_mixed_grid_area_reply_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid, p_action text, p_source uuid, p_ide text, p_lease uuid, p_draft jsonb) FROM PUBLIC;
 
 --
 -- Name: FUNCTION yield_mixed_worker_attempt_v1(p_source uuid, p_ide text, p_worker_lease uuid, p_delay boolean); Type: ACL; Schema: gridex_e66_intake; Owner: -
