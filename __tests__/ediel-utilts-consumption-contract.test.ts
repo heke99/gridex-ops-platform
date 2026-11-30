@@ -45,6 +45,8 @@ it.each([{ resolution: '15:806', end: '202607010030', second: '202607010015', ut
   expect(result.contracts[0].observations[0].periodStart).not.toBe(result.contracts[0].observations[1].periodStart)
 })
 it.each([
+  ['E66', '202607010015:203', '202607010000:203'],
+  ['E66', '202602310099:203', '20260701:204'],
   ['E30', '202607010015:203', '202607010000:203'],
   ['S07', '202607010015:203', '202607010000:203'],
   ['E30', '202602310099:203', '20260701:204'],
@@ -76,7 +78,7 @@ it.each([
   expect(extraCommand.p_transactions[0].quantities).toEqual(cleanCommand.p_transactions[0].quantities)
   expect(extra.contracts[0].observations).toEqual(clean.contracts[0].observations)
   expect(extraCommand.p_transactions[0].quantities.map(quantity => 'readingAt' in quantity ? quantity.readingAt : null)).toEqual(
-    code === 'E30' ? ['2026-06-30T23:00:00.000Z', '2026-06-30T23:15:00.000Z'] : [null, null],
+    code !== 'S07' ? ['2026-06-30T23:00:00.000Z', '2026-06-30T23:15:00.000Z'] : [null, null],
   )
 })
 
