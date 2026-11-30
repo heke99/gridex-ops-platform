@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST as importMonth } from '@/app/api/internal/spot/import-month/route'
 import { POST as lockMonth } from '@/app/api/internal/spot/lock-month/route'
+import { POST as platformImportMonth } from '@/app/api/platform/energy/import/spot-prices/route'
+import { ensureSpotPricesForBillingMonth, normalizeSpotAutoImportMonth } from '@/lib/pricing/spot/spotImportScheduler'
 
 const io = vi.hoisted(() => ({
   access: vi.fn(),
@@ -8,7 +10,9 @@ const io = vi.hoisted(() => ({
   import: vi.fn(),
 }))
 vi.mock('@/lib/admin/apiGuards', () => ({ requireAdminApiAccess: io.access }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'platform-operator' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => 'test-company' }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/pricing/spot/settlementLocker', () => ({ lockSpotSettlementMonth: io.lock }))
 vi.mock('@/lib/pricing/spot/spotPriceImporter', () => ({ importSpotPricesForMonth: io.import }))
 
@@ -55,5 +59,56 @@ describe.each(paths)('spot $endpoint month selection', ({ endpoint, handler, wri
     expect(writer).toHaveBeenCalledExactlyOnceWith(endpoint === 'lock-month'
       ? { provider: 'elprisetjustnu', priceArea: 'SE3', billingMonth: '2026-09', actorUserId: 'operator', reason: null }
       : { priceAreas: ['SE3'], billingMonth: '2026-09', createdBy: 'operator' })
+  })
+})
+
+it.each([
+  { billing_month: '2026-13' },
+  { billingMonth: '1999-12' },
+])('rejects invalid spot import months before starting an import: %o', async fields => {
+  const response = await importMonth(request('import-month', { ...fields, price_areas: ['SE3'] }))
+
+  expect(response.status).toBe(400)
+  expect(io.import).not.toHaveBeenCalled()
+})
+
+describe('platform spot import month selection', () => {
+  it.each([
+    { billing_month: '2026-13' },
+    { billingMonth: '1999-12' },
+  ])('rejects invalid billing months before starting an import: %o', async fields => {
+    const response = await platformImportMonth(request('platform-import-month', fields))
+
+    expect(response.status).toBe(400)
+    expect(io.import).not.toHaveBeenCalled()
+  })
+
+  it('keeps canonical month precedence, area normalization and success payload', async () => {
+    const response = await platformImportMonth(request('platform-import-month', {
+      billing_month: '2026-09', billingMonth: '2026-10', priceAreas: ' se3 ',
+    }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, result: { imported: 1 } })
+    expect(io.import).toHaveBeenCalledExactlyOnceWith({
+      billingMonth: '2026-09', priceAreas: ['SE3'], createdBy: 'platform-operator', triggerSource: 'manual',
+    })
+  })
+})
+
+describe('scheduled spot import month selection', () => {
+  it.each(['2026-13', '1999-12'])('rejects invalid billing month %s before starting an import', async billingMonth => {
+    await expect(ensureSpotPricesForBillingMonth({ billingMonth, force: true, reason: 'cron' }))
+      .rejects.toThrow('billing_month måste anges som YYYY-MM eller previous.')
+    expect(io.import).not.toHaveBeenCalled()
+  })
+
+  it('keeps explicit valid months and the previous-month default', () => {
+    const now = new Date('2026-01-15T12:00:00Z')
+
+    expect(normalizeSpotAutoImportMonth('2026-09', now)).toBe('2026-09')
+    for (const value of [undefined, null, '', 'previous']) {
+      expect(normalizeSpotAutoImportMonth(value, now)).toBe('2025-12')
+    }
   })
 })

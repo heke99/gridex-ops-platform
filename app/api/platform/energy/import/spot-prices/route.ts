@@ -3,15 +3,10 @@ import { internalApiError } from '@/lib/http/apiError'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { PRICE_AREAS, isPriceArea, type PriceArea } from '@/lib/pricing/types'
+import { parseBillingMonth } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-function normaliseMonth(value: unknown): string {
-  const raw = typeof value === 'string' ? value : ''
-  if (!/^\d{4}-\d{2}$/.test(raw)) throw new Error('billing_month måste anges som YYYY-MM.')
-  return raw
-}
 
 function normaliseAreas(value: unknown): PriceArea[] {
   if (!value) return PRICE_AREAS
@@ -26,7 +21,13 @@ export async function POST(request: Request) {
   try {
     const admin = await requirePlatformAdminActionAccess()
     const body = await request.json().catch(() => ({})) as Record<string, unknown>
-    const billingMonth = normaliseMonth(body.billing_month ?? body.billingMonth)
+    const rawMonth = body.billing_month ?? body.billingMonth
+    let billingMonth: string
+    try {
+      billingMonth = parseBillingMonth(typeof rawMonth === 'string' ? rawMonth : '').value
+    } catch {
+      return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
+    }
     const priceAreas = normaliseAreas(body.price_areas ?? body.priceAreas)
     const result = await importSpotPricesForMonth({ billingMonth, priceAreas, createdBy: admin.userId, triggerSource: 'manual' })
     return NextResponse.json({ ok: true, result })

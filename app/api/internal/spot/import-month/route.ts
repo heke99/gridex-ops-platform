@@ -5,6 +5,7 @@ import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
+import { parseBillingMonth } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -22,7 +23,11 @@ export async function POST(request: Request) {
     const billingMonth = typeof body.billing_month === 'string' ? body.billing_month : typeof body.billingMonth === 'string' ? body.billingMonth : ''
     const rawAreas = Array.isArray(body.price_areas) ? body.price_areas : Array.isArray(body.priceAreas) ? body.priceAreas : undefined
     const priceAreas = rawAreas?.filter((value): value is PriceArea => typeof value === 'string' && isPriceArea(value))
-    if (!/^\d{4}-\d{2}$/.test(billingMonth)) return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
+    try {
+      parseBillingMonth(billingMonth)
+    } catch {
+      return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
+    }
 
     const result = await importSpotPricesForMonth({ billingMonth, priceAreas, createdBy: access.guard.userId })
     return NextResponse.json({ data: result })
