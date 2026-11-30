@@ -9,7 +9,7 @@ import { isInvoiceFileRecoveryId, recoverInvoiceFileReceipt } from '@/lib/billin
 import { InvoiceProviderConfigError } from '@/lib/billing/providers/registry'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
-import { parseBillingMonth } from '@/lib/time/stockholm'
+import { readSubmittedBillingMonth } from '../billingMonthForm'
 
 function scopeMismatch() {
   return new InvoiceProviderConfigError('invoice_file_intent_scope_mismatch', 'Begäran hör till en annan session eller fakturaperiod.')
@@ -53,17 +53,6 @@ async function resolveExportRequest(
   if (actor.userId !== scope.actorUserId || selected.companyId !== scope.companyId) throw scopeMismatch()
   const result = await createInvoiceFile(input)
   return { result, replayed: 'replayed' in result && result.replayed }
-}
-
-function readSubmittedBillingMonth(formData: FormData) {
-  const months = formData.getAll('billing_month')
-  const [month] = months
-  if (months.length !== 1 || typeof month !== 'string') return null
-  try {
-    return parseBillingMonth(month).value
-  } catch {
-    return null
-  }
 }
 
 export async function submitInvoiceFile(formData: FormData): Promise<string> {

@@ -35,6 +35,7 @@ type PageProps = {
     approval_provider_review?: string | string[]
     dispatch_frozen?: string | string[]
     approval_scope_changed?: string | string[]
+    approval_month_invalid?: string | string[]
     mode?: string
     file?: string | string[]
     file_error?: string
@@ -263,6 +264,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               {groupErrors.map(message => <li key={message}>{message}</li>)}
             </ul>
           </section>
+        ) : null}
+
+        {params.approval_month_invalid === '1' ? (
+          <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            Fakturamånaden kunde inte verifieras. Inga fakturor godkändes eller skickades.
+          </p>
         ) : null}
 
         {params.approval_scope_changed === '1' ? (

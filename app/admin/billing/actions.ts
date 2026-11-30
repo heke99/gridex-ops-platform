@@ -10,6 +10,7 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprovedDispatch'
 import { parseBillingMonth } from '@/lib/time/stockholm'
+import { readSubmittedBillingMonth } from './billingMonthForm'
 import { approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
 import type { InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 
@@ -31,7 +32,8 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
   const actor = await requireAdminActionAccess(['billing_underlay.export'])
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   if (!companyId) throw new Error('Välj ett bolag innan du godkänner fakturor.')
-  const billingMonth = parseBillingMonth(value(formData, 'billing_month')).value
+  const billingMonth = readSubmittedBillingMonth(formData, { trimWhitespace: true })
+  if (!billingMonth) redirect('/admin/billing?approval_month_invalid=1')
   if (!exactApprovalField(formData, 'expected_company_id', companyId)
       || !exactApprovalField(formData, 'expected_actor_user_id', actor.userId)) {
     redirectToReviewChangedInvoiceScope(billingMonth)
