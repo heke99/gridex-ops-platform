@@ -3,7 +3,7 @@ import customerPortalOpenApi from '@/docs/openapi/releases/2026-08-04.1/customer
 import { openApiDocumentResponse } from '@/lib/integrations/openApiResponse'
 
 export const runtime = 'nodejs'
-export const dynamic = 'force-static'
+export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   return openApiDocumentResponse(
