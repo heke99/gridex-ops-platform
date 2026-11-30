@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const m = vi.hoisted(() => ({ row: {} as Record<string, unknown>, race: false, alwaysRace: false, providerCalls: 0, saved: 0 }))
+const m = vi.hoisted(() => ({ row: {} as Record<string, unknown>, race: false, alwaysRace: false, providerCalls: 0, providerEnvironments: [] as string[], saved: 0 }))
 vi.mock('@/lib/admin/apiGuards', async original => ({ ...await original<typeof import('@/lib/admin/apiGuards')>(), requireAdminApiAccess: async () => ({ guard: { userId: 'actor', companyId: 'company' } }) }))
 vi.mock('@/lib/tenant/scope', () => ({ assertUserCanOperateCompany: async (_actor: string, company: string) => company, requireOperationalCompanyId: async () => 'company' }))
-vi.mock('@/lib/integrations/billing/capway/client', () => ({ createCapwayApticClient: async () => ({ dispute: async () => { m.providerCalls++; return { accepted: true } } }) }))
+vi.mock('@/lib/integrations/billing/capway/client', () => ({ createCapwayApticClient: async ({ environment }: { environment: string }) => {
+  m.providerEnvironments.push(environment)
+  return { dispute: async () => { m.providerCalls++; return { accepted: true } } }
+} }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   if (table !== 'invoice_export_items') throw new Error('Unexpected table')
@@ -19,9 +22,30 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 } } }))
 import { POST } from '@/app/api/internal/invoices/[id]/dispute/route'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
-beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); m.race = false; m.alwaysRace = false; m.providerCalls = 0; m.saved = 0; m.row = { id: 'invoice', company_id: 'company', environment: 'test', provider_invoice_guid: 'guid', provider_status: 'unpaid', status_payload: { last_provider_event_occurred_at: '2026-10-12T14:00:00Z', source: 'signed-event' }, updated_at: '2026-10-12T14:00:00Z' } })
+beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); m.race = false; m.alwaysRace = false; m.providerCalls = 0; m.providerEnvironments = []; m.saved = 0; m.row = { id: 'invoice', company_id: 'company', provider: 'capway_aptic', environment: 'test', provider_invoice_guid: 'guid', provider_status: 'unpaid', status_payload: { last_provider_event_occurred_at: '2026-10-12T14:00:00Z', source: 'signed-event' }, updated_at: '2026-10-12T14:00:00Z' } })
 const submit = () => POST(new Request('https://example.invalid/dispute', { method: 'POST', body: '{}' }), { params: Promise.resolve({ id: 'invoice' }) })
 describe('Disputes preserve the signed provider event clock', () => {
+  it.each([
+    { provider: 'nordfin', environment: 'test' },
+    { provider: 'capway_aptic', environment: 'legacy' },
+    { provider: 'capway_aptic', environment: null },
+  ])('rejects an unqualified provider scope before any partner or local write (%o)', async scope => {
+    Object.assign(m.row, scope)
+    const response = await submit()
+    expect(response.status).toBe(409)
+    expect((await response.json()).code).toBe('invoice_dispute_scope_mismatch')
+    expect(m.providerEnvironments).toEqual([])
+    expect(m.providerCalls).toBe(0)
+    expect(m.saved).toBe(0)
+    expect(emitDomainEvent).not.toHaveBeenCalled()
+  })
+
+  it.each(['test', 'production'])('uses the exact %s scope for qualified disputes', async environment => {
+    m.row.environment = environment
+    expect((await submit()).status).toBe(200)
+    expect(m.providerEnvironments).toEqual([environment])
+  })
+
   it('merges the dispute receipt without deleting provider ordering evidence', async () => {
     expect((await submit()).status).toBe(200)
     expect(m.row.status_payload).toEqual({ last_provider_event_occurred_at: '2026-10-12T14:00:00Z', source: 'signed-event', dispute: { accepted: true } })

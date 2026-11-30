@@ -221,6 +221,28 @@ describe('invoice-file distribution validation feedback', () => {
   })
 
   it.each([
+    ['missing', []],
+    ['invalid', ['2026-13']],
+    ['ambiguous', ['2026-02', '2026-03']],
+  ])('gives billing feedback without exporting for a %s month', async (_name, months) => {
+    const form = new URLSearchParams({ export_intent_v2: signInvoiceFileIntent({
+      intentId: '12710000-0000-4000-8000-000000000001',
+      companyId: 'company-delivery', billingMonth: '2026-02', actorUserId: 'actor-delivery',
+      scope: { provider: 'file_export', environment: 'test', selection: [] },
+    }) })
+    for (const month of months) form.append('billing_month', month)
+    const response = await submitInvoiceFileForm(new Request('https://synthetic.invalid/admin/billing/invoice-files/create', {
+      method: 'POST', headers: { origin: 'https://synthetic.invalid' }, body: form,
+    }))
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('/admin/billing?file_error=invoice_file_month_invalid')
+    expect(ports.createFile).not.toHaveBeenCalled()
+    expect(ports.requireAction).not.toHaveBeenCalled()
+    const html = await renderBillingFeedback({ file_error: 'invoice_file_month_invalid' })
+    expect(html).toContain('Fakturamånaden kunde inte verifieras. Ingen fil skapades.')
+  })
+
+  it.each([
     { name: 'legacy', version: null, preparationKind: null },
     { name: 'frozen', version: 2, preparationKind: null },
     { name: 'mixed frozen', version: 2, preparationKind: 'mixed_neutral_v1' },

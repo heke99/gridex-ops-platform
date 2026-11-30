@@ -9,7 +9,7 @@ import { isInvoiceFileRecoveryId, recoverInvoiceFileReceipt } from '@/lib/billin
 import { InvoiceProviderConfigError } from '@/lib/billing/providers/registry'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
-import { parseBillingMonth } from '@/lib/time/stockholm'
+import { readSubmittedBillingMonth } from '../billingMonthForm'
 
 function scopeMismatch() {
   return new InvoiceProviderConfigError('invoice_file_intent_scope_mismatch', 'Begäran hör till en annan session eller fakturaperiod.')
@@ -62,13 +62,15 @@ export async function submitInvoiceFile(formData: FormData): Promise<string> {
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) throw new Error('Du måste vara inloggad.')
-  const billingMonth = parseBillingMonth(String(formData.get('billing_month') ?? '')).value
-
+  const billingMonth = readSubmittedBillingMonth(formData)
   let target: string
   let replayed = false
   try {
     const admin = await requireAdminPageKeyAccess('billing.workspace')
     if (!admin.permissions.includes('billing_underlay.export')) throw new Error('Forbidden')
+
+    if (!billingMonth) return '/admin/billing?file_error=invoice_file_month_invalid'
+
     if (token === null) {
       throw new InvoiceProviderConfigError('invoice_file_intent_invalid', 'Bekräfta aktuellt fakturaunderlag innan en fil skapas.')
     }
@@ -81,7 +83,10 @@ export async function submitInvoiceFile(formData: FormData): Promise<string> {
   } catch (error) {
     unstable_rethrow(error)
     if (!(error instanceof InvoiceProviderConfigError)) throw error
-    target = `/admin/billing?month=${billingMonth}&file_error=${encodeURIComponent(error.code)}`
+    const query = new URLSearchParams()
+    if (billingMonth) query.set('month', billingMonth)
+    query.set('file_error', error.code)
+    target = `/admin/billing?${query}`
   }
   if (!replayed) revalidatePath('/admin/billing')
   return target

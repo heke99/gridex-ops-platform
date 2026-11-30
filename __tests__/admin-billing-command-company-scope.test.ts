@@ -178,6 +178,29 @@ it('carries the rendered company, authenticated actor and configured path in the
   expect(html).toContain('name="expected_environment" value="test"')
 })
 
+it.each([
+  { name: 'missing', months: [] },
+  { name: 'invalid', months: ['2026-13'] },
+  { name: 'ambiguous', months: ['2026-10', '2026-11'] },
+])('rejects a $name billing month before preparing or dispatching invoices', async ({ months }) => {
+  const data = approvalRequest()
+  data.delete('billing_month')
+  for (const submittedMonth of months) data.append('billing_month', submittedMonth)
+
+  await expect(approveAndSendReadyInvoicesAction(data)).rejects.toThrow(
+    new Error('/admin/billing?approval_month_invalid=1'),
+  )
+  expect(fixture.lifecycle).not.toHaveBeenCalled()
+  expect(fixture.companyRead).not.toHaveBeenCalled()
+  expect(fixture.prepare).not.toHaveBeenCalled()
+  expect(fixture.approve).not.toHaveBeenCalled()
+})
+
+it('shows feedback when a batch approval has an invalid month', async () => {
+  const html = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, approval_month_invalid: '1' }) }))
+  expect(html).toContain('Fakturamånaden kunde inte verifieras. Inga fakturor godkändes eller skickades.')
+})
+
 it.each(['other company', 'other actor', 'missing field', 'duplicate field'])('blocks %s before any operation on the newly selected scope', async reason => {
   const data = approvalRequest()
   if (reason === 'other company') setContext(context('company-b', true))
