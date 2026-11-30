@@ -207,7 +207,7 @@ beforeEach(async () => {
   await db.query(`insert into public.user_roles values ($1,$2,$3,'finance','active',true)`, [own.actor, own.company, own.role])
   await db.query(`insert into public.permissions values ($1,'billing.read','billing.read',true),($2,'billing.write','billing.write',true)`, [own.read, own.write])
   await db.query(`insert into public.role_permissions values ($1,$2,'allow'),($1,$3,'allow')`, [own.role, own.read, own.write])
-  invoice = { id: own.invoice, company_id: own.company, provider_invoice_guid: 'synthetic-provider-guid', environment: 'test',
+  invoice = { id: own.invoice, company_id: own.company, provider_invoice_guid: 'synthetic-provider-guid', provider: 'capway_aptic', environment: 'test',
     provider_status: 'exported', status_payload: { retained: 'existing receipt' }, updated_at: '2026-10-13T00:00:00Z' }
   io.cookie.mockImplementation(() => selected ? { value: selected } : undefined)
   io.server.mockImplementation(async () => ({ auth: { getUser: async () => ({ data: { user: authUser ? { id: authUser, email: 'synthetic@example.invalid' } : null }, error: null }) },
