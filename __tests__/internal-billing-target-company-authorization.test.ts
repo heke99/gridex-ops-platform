@@ -152,6 +152,22 @@ beforeEach(() => {
 })
 
 describe('internal billing authorizes the actual target company', () => {
+  it.each([
+    ['billing_month', '1999-12'],
+    ['billingMonth', '2201-01'],
+  ])('rejects an out-of-range invoice preparation period through %s before preparing drafts', async (field, month) => {
+    state.targetPermissions = ['billing_underlay.read', 'billing_underlay.export']
+    const response = await exportCreate(new Request('http://localhost/api/internal/invoice-exports/create', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: state.target, [field]: month }),
+    }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Fakturamånad är ogiltig.' })
+    expect(state.effects).toEqual([])
+  })
+
   for (const route of routes) {
     it(`${route.name} rejects company A permissions for a viewer target B before effects`, async () => {
       state.targetPermissions = ['customers.read']

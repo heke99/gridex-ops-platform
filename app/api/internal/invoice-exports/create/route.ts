@@ -5,6 +5,7 @@ import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/adm
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { parseBillingMonth } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,6 +27,12 @@ export async function POST(request: Request) {
     if (!rawBillingMonth) return NextResponse.json({ error: 'billing_month krävs.' }, { status: 400 })
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(billingMonth)) {
       return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
+    }
+
+    try {
+      parseBillingMonth(billingMonth)
+    } catch {
+      return NextResponse.json({ error: 'Fakturamånad är ogiltig.' }, { status: 400 })
     }
 
     const supabase = await createSupabaseServerClient()
