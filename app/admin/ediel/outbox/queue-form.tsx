@@ -17,7 +17,7 @@ export default function ProcessOutboxForm() {
     <label>Miljö<select name="environment" className="block rounded border p-2">
       <option value="">Alla</option><option value="test">Test</option><option value="production">Produktion</option>
     </select></label>
-    <label>Limit<input name="limit" defaultValue="10" className="block w-20 rounded border p-2" /></label>
+    <label>Max antal<input name="limit" type="number" min={1} max={100} step={1} required defaultValue="10" className="block w-20 rounded border p-2" /></label>
     <button type="submit" disabled={pending} className="rounded bg-slate-950 p-2 font-semibold text-white">Processa kö</button>
     {result ? <QueueRunFeedback result={result} /> : null}
   </form>

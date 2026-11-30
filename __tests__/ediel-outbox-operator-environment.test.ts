@@ -47,3 +47,36 @@ describe.each(actions)('$name', ({ process }) => {
     expect(processOutbox).not.toHaveBeenCalled()
   })
 })
+
+describe.each(actions)('$name batch limit', ({ process }) => {
+  function formWithLimit(...limits: FormDataEntryValue[]) {
+    const form = formWithEnvironment('test')
+    form.delete('limit')
+    for (const limit of limits) form.append('limit', limit)
+    return form
+  }
+
+  it.each([
+    { submitted: '1', expected: 1 },
+    { submitted: '10', expected: 10 },
+    { submitted: '125', expected: 100 },
+  ])('respects a limit of $submitted up to the existing cap', async ({ submitted, expected }) => {
+    await process(formWithLimit(submitted))
+    expect(processOutbox).toHaveBeenCalledExactlyOnceWith({
+      actorUserId: 'synthetic-actor', companyId: 'synthetic-company', environment: 'test', limit: expected,
+    })
+  })
+
+  it.each([
+    { label: 'fractional amount', values: ['1.5'] },
+    { label: 'zero', values: ['0'] },
+    { label: 'empty amount', values: [''] },
+    { label: 'non-numeric amount', values: ['many'] },
+    { label: 'missing amount', values: [] },
+    { label: 'duplicate amount', values: ['1', '10'] },
+    { label: 'file instead of an amount', values: [new File(['1'], 'limit.txt')] },
+  ])('refuses $label without processing any row', async ({ values }) => {
+    await expect(process(formWithLimit(...values))).rejects.toThrow('Ange ett positivt heltal för Ediel-kön.')
+    expect(processOutbox).not.toHaveBeenCalled()
+  })
+})

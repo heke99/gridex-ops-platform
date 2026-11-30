@@ -10,9 +10,14 @@ function formString(value: FormDataEntryValue | null): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
 }
 
-function formNumber(value: FormDataEntryValue | null, fallback: number): number {
-  const parsed = Number(typeof value === 'string' ? value : '')
-  return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 100) : fallback
+function readOutboxLimit(formData: FormData): number {
+  const values = formData.getAll('limit')
+  const [value] = values
+  const limit = typeof value === 'string' ? Number(value) : NaN
+  if (values.length !== 1 || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new Error('Ange ett positivt heltal för Ediel-kön.')
+  }
+  return Math.min(limit, 100)
 }
 
 function readOutboxEnvironment(formData: FormData): 'test' | 'production' | null {
@@ -27,8 +32,8 @@ function readOutboxEnvironment(formData: FormData): 'test' | 'production' | null
 export async function processEdielOutboxAction(formData: FormData) {
   const context = await requireEdielSendActionAccess()
   const environment = readOutboxEnvironment(formData)
+  const limit = readOutboxLimit(formData)
   const { companyId } = await getOperationalCompanyScope(context.userId)
-  const limit = formNumber(formData.get('limit'), 10)
 
   await processEdielOutbox({
     actorUserId: context.userId,
@@ -48,12 +53,13 @@ export async function processEdielOutboxWithResultAction(
 ) {
   const context = await requireEdielSendActionAccess()
   const environment = readOutboxEnvironment(formData)
+  const limit = readOutboxLimit(formData)
   const scope = await getOperationalCompanyScope(context.userId)
   const run = await processEdielOutbox({
     actorUserId: context.userId,
     companyId: scope.companyId,
     environment,
-    limit: formNumber(formData.get('limit'), 10),
+    limit,
   })
   revalidatePath('/admin/ediel/outbox')
   revalidatePath('/admin/ediel/automation')
