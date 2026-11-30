@@ -15,6 +15,7 @@ const capturedArchiveReadSchema = 'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca
 const capturedClassificationReadSchema = 'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217'
 const capturedFindingsSchema = '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac'
 const capturedMatchedE66Schema = '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae'
+const capturedMixedE66RepliesSchema = '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -206,7 +207,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -226,6 +227,7 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedInvoiceSchema, observedSchema: billnegSchema },
     { schema: capturedCustomerSyncSchema, observedSchema: capturedInvoiceSchema },
     { schema: capturedArchiveReadSchema, observedSchema: capturedCustomerSyncSchema },
+    { schema: capturedMixedE66RepliesSchema, observedSchema: capturedMatchedE66Schema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -401,7 +403,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedMatchedE66Schema)
+    expect(schemaSha256).toBe(capturedMixedE66RepliesSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -488,7 +490,7 @@ it.each(['valid', 'missing', 'failed', 'wrong-exit', 'wrong-head', 'wrong-schema
     }
   })
 
-// This case reads and parses ten full schema captures. Keep Vitest's deadline
+// This case parses complete current and historical schema captures. Keep Vitest's deadline
 // outside the bounded Python subprocess so it can report the underlying error.
 it('preserves historical writer closures and pins the current qualified successor', { timeout: 45_000 }, () => {
   const python = String.raw`
@@ -512,10 +514,11 @@ invoice=subprocess.check_output(['git','show','857f8b5c2faf9b99141b5d1bb24ecfe5e
 customer_sync=subprocess.check_output(['git','show','f1101978dce7e3ebdd41ccdd66e2e71bbdc9fdf3:supabase/schema.sql'],text=True)
 classification_read=subprocess.check_output(['git','show','a8a7f8821de4d6af53e66f37f6513c99a844793a:supabase/schema.sql'],text=True)
 findings=subprocess.check_output(['git','show','3aade06a6c589d6cf9f70d782c06036f72fbc230:supabase/schema.sql'],text=True)
+matched_e66=subprocess.check_output(['git','show','36744215a452a970aa6a464bec9ec6ee77765f90:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -523,8 +526,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, successor=results
- del results[-3:]
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, successor=results
+ del results[-4:]
  def changed_objects(before,after):
   return [list(key) for key in sorted(set(before['catalog'])|set(after['catalog']))
           if before['catalog'].get(key)!=after['catalog'].get(key)]
@@ -565,8 +568,11 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    'findingsWriterDefinitionsUnchanged':findings_result['definitions']==classification_read_result['definitions'],
    'findingsWriterAclsUnchanged':findings_result['acl']==classification_read_result['acl'],
    'findingsContrlUnchanged':all(findings_result['catalog'][key]==classification_read_result['catalog'][key] for key in (contrl,contrl_acl)),
-   'matchedE66Changed':changed_objects(findings_result,successor),
-   'matchedE66WriterUnchanged':successor['definitions']==findings_result['definitions'] and successor['acl']==findings_result['acl'],
+   'matchedE66Changed':changed_objects(findings_result,matched_e66_result),
+   'matchedE66WriterUnchanged':matched_e66_result['definitions']==findings_result['definitions'] and matched_e66_result['acl']==findings_result['acl'],
+   'mixedE66RepliesChanged':changed_objects(matched_e66_result,successor),
+   'mixedE66RepliesWriterUnchanged':successor['definitions']==matched_e66_result['definitions'] and successor['acl']==matched_e66_result['acl'],
+   'mixedE66RepliesContrlUnchanged':all(successor['catalog'][key]==matched_e66_result['catalog'][key] for key in (contrl,contrl_acl)),
    'successorRemovedNames':sorted(current_result['names']-successor['names']),
    'changedObjects':changed,'writerCounts':[len(x['names']) for x in results],
    'writerDefinitionDigests':[sha(json.dumps(x['definitions'],sort_keys=True,separators=(',',':'))) for x in results],
@@ -580,11 +586,10 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    '949InWriter':any('gridex_ack_authority.read_outbound_originals_v1' in x['names'] for x in results),'beforeCatalogPin':spec['before_catalog_sha256']}))
 `
   const result = JSON.parse(execFileSync('python3', ['-c', python], {
-    // This probe reads and parses eleven complete schema snapshots from Git.
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -592,7 +597,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     previousWriterSchema,
     billnegSchema,
     invoiceSchema: capturedInvoiceSchema,
-    successorSchema: capturedMatchedE66Schema,
+    successorSchema: capturedMixedE66RepliesSchema,
     archiveReadChanged: [
       ['gridex_ediel_retention', 'POLICY', 'classification_copy_revocations classification_revocations_owner_read'],
       ['gridex_ediel_retention', 'POLICY', 'finance_class_catalog finance_owner_read'],
@@ -614,6 +619,26 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       ['gridex_utilts_binding', 'FUNCTION', 'e66_protected_request_coverage_v1(uuid, uuid, text, tstzrange)'],
     ],
     matchedE66WriterUnchanged: true,
+    mixedE66RepliesChanged: [
+      ['gridex_e66_intake', 'ACL', 'FUNCTION mixed_e50_functional_member_v1(p_facts jsonb, p_transaction_id text, p_transaction_index integer)'],
+      ['gridex_e66_intake', 'ACL', 'FUNCTION mixed_grid_area_reply_basis_v1(w gridex_e66_intake.work, p_actor uuid)'],
+      ['gridex_e66_intake', 'ACL', 'FUNCTION step_mixed_grid_area_reply_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid, p_action text, p_source uuid, p_ide text, p_lease uuid, p_draft jsonb)'],
+      ['gridex_e66_intake', 'CONSTRAINT', 'mixed_grid_area_replies mixed_grid_area_replies_pkey'],
+      ['gridex_e66_intake', 'CONSTRAINT', 'mixed_grid_area_replies mixed_grid_area_replies_response_id_key'],
+      ['gridex_e66_intake', 'FK CONSTRAINT', 'mixed_grid_area_replies mixed_grid_area_replies_response_id_fkey'],
+      ['gridex_e66_intake', 'FK CONSTRAINT', 'mixed_grid_area_replies mixed_grid_area_replies_source_id_fkey'],
+      ['gridex_e66_intake', 'FUNCTION', 'due_mixed_worker_members_v1(gridex_e66_intake.work, uuid, timestamp with time zone)'],
+      ['gridex_e66_intake', 'FUNCTION', 'mixed_e50_candidates_v1(gridex_e66_intake.work, uuid)'],
+      ['gridex_e66_intake', 'FUNCTION', 'mixed_e50_functional_member_v1(jsonb, text, integer)'],
+      ['gridex_e66_intake', 'FUNCTION', 'mixed_grid_area_reply_basis_v1(gridex_e66_intake.work, uuid)'],
+      ['gridex_e66_intake', 'FUNCTION', 'step_mixed_grid_area_reply_v1(uuid, text, uuid, uuid, text, uuid, text, uuid, jsonb)'],
+      ['gridex_e66_intake', 'ROW SECURITY', 'mixed_grid_area_replies'],
+      ['gridex_e66_intake', 'TABLE', 'mixed_grid_area_replies'],
+      ['public', 'FUNCTION', 'gridex_finalize_utilts_transaction_ack_v1(uuid, text, uuid, text, text, uuid, uuid, uuid)'],
+      ['public', 'FUNCTION', 'gridex_step_mixed_e66_worker_v1(uuid, text, uuid, uuid, text, uuid, text, uuid, uuid, jsonb)'],
+    ],
+    mixedE66RepliesWriterUnchanged: true,
+    mixedE66RepliesContrlUnchanged: true,
     customerSyncChanged: [
       ['public', 'ACL', 'FUNCTION gridex_create_customer_sync_document_v1(p_company_id uuid, p_customer_id uuid, p_api_client_id uuid, p_document_id uuid, p_document jsonb, p_customer_number text, p_external_customer_id text)'],
       ['public', 'FUNCTION', 'gridex_create_customer_sync_document_v1(uuid, uuid, uuid, uuid, jsonb, text, text)'],

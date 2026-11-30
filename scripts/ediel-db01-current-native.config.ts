@@ -279,6 +279,7 @@ const currentSchemaSha = fileHash(resolve(root, currentDatabase.schema_path))
 const isDeclarationGuardCapture = [
   '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+  '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
 ].includes(currentSchemaSha)
 const expectedGuardCounts = isDeclarationGuardCapture
   ? {functions: 384, relations: 22, objects: 871}
