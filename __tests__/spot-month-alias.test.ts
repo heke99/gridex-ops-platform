@@ -125,6 +125,33 @@ describe('platform spot import month selection', () => {
   })
 })
 
+describe('internal spot import area selection', () => {
+  it.each([
+    { price_areas: ['SE5'] },
+    { priceAreas: ['SE3', 'SE5'] },
+    { price_areas: [null], priceAreas: ['SE3'] },
+  ])('rejects invalid area entries before starting an import: %o', async fields => {
+    const response = await importMonth(request('import-month', { billing_month: '2026-09', ...fields }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.' })
+    expect(io.import).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { fields: {}, areas: undefined },
+    { fields: { price_areas: [], priceAreas: ['SE4'] }, areas: [] },
+    { fields: { price_areas: ['SE3', 'SE2'], priceAreas: ['SE4'] }, areas: ['SE3', 'SE2'] },
+  ])('preserves the accepted area selection: $fields', async ({ fields, areas }) => {
+    const response = await importMonth(request('import-month', { billing_month: '2026-09', ...fields }))
+
+    expect(response.status).toBe(200)
+    expect(io.import).toHaveBeenCalledExactlyOnceWith({
+      billingMonth: '2026-09', priceAreas: areas, createdBy: 'operator',
+    })
+  })
+})
+
 describe('scheduled spot import month selection', () => {
   it.each(['2026-13', '1999-12'])('rejects invalid billing month %s before starting an import', async billingMonth => {
     await expect(ensureSpotPricesForBillingMonth({ billingMonth, force: true, reason: 'cron' }))

@@ -21,12 +21,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }
     const billingMonth = typeof body.billing_month === 'string' ? body.billing_month : typeof body.billingMonth === 'string' ? body.billingMonth : ''
-    const rawAreas = Array.isArray(body.price_areas) ? body.price_areas : Array.isArray(body.priceAreas) ? body.priceAreas : undefined
-    const priceAreas = rawAreas?.filter((value): value is PriceArea => typeof value === 'string' && isPriceArea(value))
     try {
       parseBillingMonth(billingMonth)
     } catch {
       return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
+    }
+
+    const priceAreas: unknown[] | undefined = Array.isArray(body.price_areas) ? body.price_areas : Array.isArray(body.priceAreas) ? body.priceAreas : undefined
+    if (priceAreas && !priceAreas.every((value): value is PriceArea => typeof value === 'string' && isPriceArea(value))) {
+      return NextResponse.json({ error: 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.' }, { status: 400 })
     }
 
     const result = await importSpotPricesForMonth({ billingMonth, priceAreas, createdBy: access.guard.userId })
