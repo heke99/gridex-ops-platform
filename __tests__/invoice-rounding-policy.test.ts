@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { finalizePricingPreview } from '@/lib/pricing/pricePreviewBuilder'
 import { buildProductionSettlement } from '@/lib/pricing/productionSettlement'
-import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
+import { invoiceDecimal, roundInvoiceMoney, scaleInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import type { PricingPreviewLine } from '@/lib/pricing/types'
 
 function lines(cohort: Array<[vatRate: number, amountExVat: number]>): PricingPreviewLine[] {
@@ -85,5 +85,12 @@ describe('OPS-1811C-08 invoice rounding policy', () => {
       expect(finalizePricingPreview({ lines: lines(cohort.map(r => [...r])), rounding }))
         .toMatchObject({ totalExVat: net, vatAmount: vat, totalIncVat: gross })
     }
+  })
+
+  it('offer annual estimate scales the exact amount and rounds once', () => {
+    expect(scaleInvoiceMoney(1.005, invoiceDecimal(1))).toBe(1.01)
+    expect(scaleInvoiceMoney(-0.33375, invoiceDecimal(12))).toBe(-4.01)
+    expect(scaleInvoiceMoney(0.0004, invoiceDecimal(12))).toBe(0)
+    expect(Object.is(scaleInvoiceMoney(-0.0004, invoiceDecimal(12)), -0)).toBe(false)
   })
 })
