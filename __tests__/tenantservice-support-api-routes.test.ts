@@ -265,10 +265,10 @@ describe('synthetic reference client (docs/examples) against the mounted routes'
       return detail.GET(request, params)
     }
     const { createSupportClient } = await import('../docs/examples/tenant-support-reference-client.mjs')
-    const client = createSupportClient({ apiKey: 'synthetic-key', portalUserId: 'synthetic-portal-user', fetchImpl: routeFetch as unknown as typeof fetch })
-    const opened = await client.openCase({ title: 'Fråga om faktura', message: 'Syntetiskt testärende.' })
+    const client = createSupportClient({ baseUrl: 'https://ops.example.test', apiKey: 'synthetic-key', portalUserId: 'synthetic-portal-user', fetchImpl: routeFetch as unknown as typeof fetch })
+    const opened = await client.openCase({ title: 'Fråga om faktura', message: 'Syntetiskt testärende.' }, 'synthetic-open-key')
     expect(opened.data.status).toBe('received')
-    await client.reply(opened.data.case_reference, 'Tillägg från kunden.')
+    await client.reply(opened.data.case_reference, 'Tillägg från kunden.', 'synthetic-reply-key')
     const read = await client.getCase(opened.data.case_reference)
     expect(read.data.messages.map((message: { author_type: string }) => message.author_type)).toEqual(['customer', 'customer'])
     expect((await client.listCases()).data).toHaveLength(1)

@@ -101,7 +101,7 @@ async function profiledGET(request: NextRequest, contextInput: { params: Promise
       documentReference ? [] : readInvoiceCollection((offset, limit) => {
         const query = supabaseService
           .from('customer_invoice_lines')
-          .select('id,description,quantity,unit_price,amount_ex_vat,vat_amount,amount_inc_vat,metadata,created_at',
+          .select('id,description,quantity,unit_price,amount_ex_vat,vat_amount,amount_inc_vat,created_at',
             offset === 0 ? { count: 'exact' } : undefined)
           .eq('company_id', context.client.company_id)
           .eq('invoice_id', internalInvoiceId)

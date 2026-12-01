@@ -84,6 +84,8 @@ Example payload for an independent identity:
 
 Independent identities require the external identity objects to be deployed; operators verify this with `node scripts/check-ops-api-deployment-contract.cjs --url <db> --require staff_external_identity` before enabling the flow.
 
+**Central Staff flow only.** The Node.js example below signs the claims for API clients without an independent Staff registration. It omits `token_use`, `company_id`, `local_auth_*` and `staff_binding_*`, so an independent registration rejects it; use the [independent Staff server reference](staff-api/server-reference-integration.md) for that flow.
+
 This example uses RS256 and the built-in Node.js crypto library. Use your own configured issuer, audience and key ID. Keep the private PEM in your backend secret store.
 
 ```js
@@ -207,5 +209,6 @@ Errors use the same closed envelope throughout this API:
 | 415 | Attachment content type | Use a supported attachment content type |
 | 429 | Rate limit | Observe `Retry-After`, then use the same operation key with a fresh assertion |
 | 500 / 503 | Processing or required service unavailable | Retain the request ID; retry only when safe and indicated by `retryable` |
+| 503 `idempotency_completion_uncertain` | The write may already be saved (`retryable: true`) | Retry with the same `Idempotency-Key` and unchanged body, signed with a fresh assertion and new `jti`; never switch to a new key |
 
 The OpenAPI document specifies each request, response field, HTTP status and required scope. Discover the active release and document checksums through the release manifest. Existing website and customer portal operations keep their existing behavior.

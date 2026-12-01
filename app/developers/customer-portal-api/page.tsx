@@ -16,6 +16,17 @@ import {
   WEBSITE_INTEGRATION_OPENAPI_URL,
 } from '@/lib/integrations/websiteIntegrationContract'
 import { partnerPublicOpenApi } from '@/lib/partner-api/businessOpenApi'
+
+const firstIntegrationContextCall = `export GRIDEX_API_BASE_URL=https://<your-test-environment>
+export GRIDEX_API_KEY=<server-side API key>
+
+curl -sS "$GRIDEX_API_BASE_URL/api/v1/integration/context" \\
+  -H "Authorization: Bearer $GRIDEX_API_KEY"`
+
+const firstLinkedCustomerRead = `curl -sS "$GRIDEX_API_BASE_URL/api/v1/customer/contracts?limit=10" \\
+  -H "Authorization: Bearer $GRIDEX_API_KEY" \\
+  -H "x-gridex-customer-portal-user-id: $PORTAL_USER_ID" \\
+  -H "x-gridex-customer-assertion: $FRESH_CUSTOMER_ASSERTION"   # only when your organization requires it`
 import {
   PARTNER_API_BASE_URL,
   PARTNER_API_VERSION,
@@ -298,7 +309,11 @@ export default function CustomerPortalApiDocumentationPage() {
               Use the API key only from your backend. Gridex identifies the correct organization from the credential,
               so requests do not need internal database identifiers or organization-selection fields.
             </p>
-            <CopyCodeBlock code={`GRIDEX_API_KEY=gridex_live_xxxxxxxxx\n\nAuthorization: Bearer $GRIDEX_API_KEY`} language="text" label="Authentication example" />
+            <p className="leading-7 text-slate-700">
+              Start with a write-free check that works for both Website and Customer Portal credentials. It needs the{' '}
+              <code>integration_context.read</code> scope and returns the organization and scopes of your key. Use your test environment as the base URL.
+            </p>
+            <CopyCodeBlock code={firstIntegrationContextCall} language="bash" label="First call: integration context" />
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
               Never expose <code>GRIDEX_API_KEY</code> in browser JavaScript, a mobile application, logs, analytics events or client-visible environment variables.
             </div>
@@ -370,6 +385,11 @@ export default function CustomerPortalApiDocumentationPage() {
               The Customer Portal API exposes only data belonging to the verified linked customer identity. Use granular scopes and request only the capabilities your portal needs.
               Available resources include profile data, contracts, sites, invoices, metering values, documents, legal acceptances, powers of attorney, events and notifications.
             </p>
+            <p className="leading-7 text-slate-700">
+              Your first customer read identifies the linked customer with <code>x-gridex-customer-portal-user-id</code>. Listing contracts needs <code>customer_contracts.read</code>.
+              If your organization requires verified customer login, also send a new signed assertion in <code>x-gridex-customer-assertion</code> for every request, including retries; otherwise leave that header out.
+            </p>
+            <CopyCodeBlock code={firstLinkedCustomerRead} language="bash" label="First linked customer read" />
             <p className="leading-7 text-slate-700">
               For customer sync, <code>authenticated_user_reference</code> is the authenticated account subject from your organization&apos;s login system. It must resolve an already linked active account in the API credential&apos;s organization. An unlinked, disabled or other-organization subject does not grant access or create a link.
             </p>

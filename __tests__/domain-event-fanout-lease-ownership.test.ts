@@ -198,3 +198,26 @@ describe('actual domain-event fanout claim ownership', () => {
     expect(io.jobs[0]).toEqual(postponed)
   })
 })
+
+// API-128: the fast path for one event recovers only that event's stale lease;
+// global stale-lease recovery belongs to the scheduled worker.
+describe('event-scoped stale fan-out recovery', () => {
+  const stale = (id: string, company: string, event: string): Row => ({
+    ...job(), id, company_id: company, domain_event_id: event, status: 'processing',
+    locked_by: 'webhook-fanout:dead', locked_at: '2026-10-20T11:00:00.000Z',
+  })
+
+  it('leaves another company’s stale job untouched on the single-event path', async () => {
+    io.jobs = [stale('job-1', 'company-1', 'event-1'), stale('job-foreign', 'company-2', 'event-2')]
+    await processDomainEventWebhookFanout({ eventId: 'event-1', limit: 1 })
+    expect(io.jobs.find(row => row.id === 'job-foreign')).toMatchObject({ status: 'processing', locked_by: 'webhook-fanout:dead' })
+    expect(io.jobs.find(row => row.id === 'job-1')?.status).not.toBe('processing')
+  })
+
+  it('still recovers every stale job in the scheduled worker', async () => {
+    io.jobs = [stale('job-1', 'company-1', 'event-1'), stale('job-foreign', 'company-2', 'event-2')]
+    io.enqueue.mockResolvedValue(0)
+    await processDomainEventWebhookFanout({ limit: 10 })
+    expect(io.jobs.find(row => row.id === 'job-foreign')?.locked_by).not.toBe('webhook-fanout:dead')
+  })
+})

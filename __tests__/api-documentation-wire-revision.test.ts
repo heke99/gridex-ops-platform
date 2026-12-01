@@ -99,6 +99,12 @@ describe('documentation releases preserve the business wire revision', () => {
           expect(withoutDescriptions(actual.properties!.market_reference)).toEqual({ anyOf: [{ $ref: '#/components/schemas/MarketReference' }, { type: 'null' }] })
           actual.properties!.market_reference = { $ref: '#/components/schemas/MarketReference' }
         }
+        // API-178 variant: the mounted route always rejected null elements with 422; 2026-12-01.2 documents it.
+        if (name === 'customer-portal-v1' && schema === 'CustomerNotificationReadRequest') {
+          const items = (actual.properties!.notification_references as { items: { type: unknown } }).items
+          expect(items.type).toBe('string')
+          items.type = ['string', 'null']
+        }
         expect(withoutDescriptions(actual), `${name}: ${schema}`).toEqual(withoutDescriptions(expected))
       }
     }

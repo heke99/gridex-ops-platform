@@ -97,23 +97,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -137,23 +120,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -179,23 +145,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -219,23 +168,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -261,23 +193,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -301,23 +216,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -346,23 +244,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -383,23 +264,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -428,23 +292,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -472,23 +319,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -512,23 +342,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -598,17 +411,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -618,12 +420,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -649,23 +445,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -689,23 +468,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -731,23 +493,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -772,23 +517,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -812,23 +540,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -857,23 +568,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -897,23 +591,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -942,23 +619,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -986,23 +646,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1026,23 +669,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1133,17 +759,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -1153,12 +768,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1184,23 +793,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1224,23 +816,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1266,23 +841,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1307,23 +865,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1347,23 +888,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1392,23 +916,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -1432,23 +939,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1477,23 +967,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -1521,23 +994,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1561,23 +1017,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1668,17 +1107,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -1688,12 +1116,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1719,23 +1141,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1759,23 +1164,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1801,23 +1189,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1842,23 +1213,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -1882,23 +1236,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -1927,23 +1264,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -1967,23 +1287,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2012,23 +1315,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -2056,23 +1342,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2096,23 +1365,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2203,17 +1455,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -2223,12 +1464,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2254,23 +1489,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2294,23 +1512,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2336,23 +1537,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2377,23 +1561,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2417,23 +1584,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2462,23 +1612,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -2502,23 +1635,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2547,23 +1663,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -2591,23 +1690,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2631,23 +1713,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2726,23 +1791,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2766,23 +1814,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2808,23 +1839,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2848,23 +1862,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2890,23 +1887,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -2930,23 +1910,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -2975,23 +1938,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -3012,23 +1958,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3057,23 +1986,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -3101,23 +2013,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3141,23 +2036,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3293,23 +2171,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3333,23 +2194,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3375,23 +2219,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3415,23 +2242,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3457,23 +2267,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3497,23 +2290,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3542,23 +2318,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -3579,23 +2338,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3624,23 +2366,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -3668,23 +2393,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3708,23 +2416,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3803,23 +2494,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3843,23 +2517,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3885,23 +2542,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -3925,23 +2565,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -3967,23 +2590,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4007,23 +2613,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4052,23 +2641,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -4089,23 +2661,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4134,23 +2689,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -4178,23 +2716,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4218,23 +2739,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4316,17 +2820,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -4336,12 +2829,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4367,23 +2854,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4407,23 +2877,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4449,23 +2902,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4490,23 +2926,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4530,23 +2949,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4575,23 +2977,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -4615,23 +3000,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4660,23 +3028,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -4704,23 +3055,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4744,23 +3078,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4852,17 +3169,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -4872,12 +3178,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4903,23 +3203,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -4943,23 +3226,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -4985,23 +3251,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5026,23 +3275,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5066,23 +3298,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5111,23 +3326,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -5151,23 +3349,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5196,23 +3377,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -5240,23 +3404,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5280,23 +3427,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5434,23 +3564,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5474,23 +3587,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5516,23 +3612,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5556,23 +3635,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5598,23 +3660,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5638,23 +3683,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5683,23 +3711,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -5720,23 +3731,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5765,23 +3759,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -5809,23 +3786,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -5849,23 +3809,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5935,17 +3878,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -5955,12 +3887,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -5986,23 +3912,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6026,23 +3935,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6068,23 +3960,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6109,23 +3984,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6149,23 +4007,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6194,23 +4035,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -6234,23 +4058,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6279,23 +4086,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -6323,23 +4113,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6363,23 +4136,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6468,23 +4224,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6508,23 +4247,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6550,23 +4272,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6590,23 +4295,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6632,23 +4320,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6672,23 +4343,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6717,23 +4371,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -6754,23 +4391,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6799,23 +4419,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -6843,23 +4446,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -6883,23 +4469,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -6981,17 +4550,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -7001,12 +4559,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7032,23 +4584,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7072,23 +4607,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7114,23 +4632,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7155,23 +4656,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7195,23 +4679,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7240,23 +4707,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -7280,23 +4730,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7325,23 +4758,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -7369,23 +4785,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7409,23 +4808,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7517,17 +4899,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -7537,12 +4908,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7568,23 +4933,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7608,23 +4956,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7650,23 +4981,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7691,23 +5005,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7731,23 +5028,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7776,23 +5056,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -7816,23 +5079,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -7861,23 +5107,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -7905,23 +5134,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -7945,23 +5157,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8053,17 +5248,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -8073,12 +5257,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8104,23 +5282,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8144,23 +5305,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8186,23 +5330,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8227,23 +5354,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8267,23 +5377,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8312,23 +5405,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -8352,23 +5428,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8397,23 +5456,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -8441,23 +5483,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8481,23 +5506,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8589,17 +5597,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -8609,12 +5606,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8640,23 +5631,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8680,23 +5654,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8722,23 +5679,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8763,23 +5703,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -8803,23 +5726,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8848,23 +5754,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -8888,23 +5777,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -8933,23 +5805,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -8977,23 +5832,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9017,23 +5855,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9125,17 +5946,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -9145,12 +5955,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9176,23 +5980,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9216,23 +6003,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9258,23 +6028,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9299,23 +6052,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9339,23 +6075,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9384,23 +6103,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -9424,23 +6126,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9469,23 +6154,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -9513,23 +6181,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9553,23 +6204,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9681,23 +6315,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9721,23 +6338,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9763,23 +6363,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9803,23 +6386,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9845,23 +6411,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -9885,23 +6434,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -9930,23 +6462,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -9967,23 +6482,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10012,23 +6510,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -10056,23 +6537,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10096,23 +6560,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10214,17 +6661,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
               "Idempotency-Replayed": {
                 "schema": {
                   "type": "string",
@@ -10234,12 +6670,6 @@
                   ]
                 },
                 "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned; false for a new execution. Current authentication, scopes, permission and active membership are checked before any stored result is replayed."
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10265,23 +6695,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10305,23 +6718,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10347,23 +6743,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10388,23 +6767,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10428,23 +6790,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10473,23 +6818,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -10510,23 +6838,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10552,23 +6863,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10592,23 +6886,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10637,23 +6914,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -10681,23 +6941,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10721,23 +6964,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10874,6 +7100,19 @@
               },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
+              },
+              "Content-Length": {
+                "description": "Exact byte length of the released attachment.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "Content-Security-Policy": {
+                "description": "Always default-src 'none'; sandbox. The file is never rendered as active content.",
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "content": {
@@ -10906,23 +7145,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -10946,23 +7168,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -10988,23 +7193,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -11029,23 +7217,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -11069,23 +7240,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11114,23 +7268,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -11151,23 +7288,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11196,23 +7316,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -11240,23 +7343,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -11280,23 +7366,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11641,23 +7710,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -11681,23 +7733,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11723,23 +7758,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -11763,23 +7781,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11805,23 +7806,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -11845,23 +7829,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11890,23 +7857,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
               }
@@ -11927,23 +7877,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -11972,23 +7905,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
               },
@@ -12016,23 +7932,6 @@
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
               },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
-              },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
               },
@@ -12056,23 +7955,6 @@
               },
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
-              },
-              "Content-Disposition": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Content-Type-Options": {
-                "schema": {
-                  "type": "string",
-                  "const": "nosniff"
-                }
-              },
-              "X-Gridex-Sha256": {
-                "schema": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                }
               },
               "X-Gridex-Project-Ref": {
                 "$ref": "#/components/headers/ProjectRef"
@@ -12687,7 +8569,8 @@
         "schema": {
           "type": "integer",
           "minimum": 1
-        }
+        },
+        "description": "Request limit of the current window. Limits apply per API client and operation: the operation is the HTTP method class and the route template, so resource references in the path do not create separate limits, and reads and writes on the same path are counted separately. Write and expensive operations consume more of the configured per-minute budget than reads."
       },
       "RateLimitRemaining": {
         "schema": {

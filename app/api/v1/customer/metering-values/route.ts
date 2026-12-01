@@ -136,13 +136,21 @@ async function profiledGET(request: NextRequest) {
       throw error
     }
 
+    const page = buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
+      limit,
+      companyId: context.client.company_id,
+      customerId: context.identity.customer_id,
+      resource,
+      orderColumn: 'period_start',
+    })
     await logCustomerPortalSuccess({
       request,
       client: context.client,
       startedAt: context.startedAt,
-      resultCount: data?.length ?? 0,
+      resultCount: page.items.length,
       metadata: {
         source_table: 'normalized_metering_values',
+        fetched_count: data?.length ?? 0,
         external_customer_id: context.identity.external_customer_id,
         customer_id: context.identity.customer_id,
         from: from?.value ?? null,
@@ -152,13 +160,6 @@ async function profiledGET(request: NextRequest) {
       },
     })
 
-    const page = buildPortalDatabasePage((data ?? []) as unknown as Array<Record<string, unknown>>, {
-      limit,
-      companyId: context.client.company_id,
-      customerId: context.identity.customer_id,
-      resource,
-      orderColumn: 'period_start',
-    })
     return customerPortalJson({
       data: page.items.map((row) => publicPortalMeteringValue(context.client.company_id, row)),
       page: page.page,

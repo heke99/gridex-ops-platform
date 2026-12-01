@@ -198,10 +198,11 @@ function fanoutRetryAt(attempts: number) {
   return new Date(Date.now() + seconds * 1000).toISOString()
 }
 
-async function recoverStaleWebhookFanoutJobs() {
+/** Global recovery in the scheduled worker; the single-event fast path recovers only its own job (API-128). */
+async function recoverStaleWebhookFanoutJobs(eventId: string | null) {
   const staleBefore = new Date(Date.now() - 15 * 60_000).toISOString()
   const now = new Date().toISOString()
-  const { error } = await supabaseService
+  const recovery = supabaseService
     .from('event_outbox')
     .update({
       status: 'failed',
@@ -215,6 +216,7 @@ async function recoverStaleWebhookFanoutJobs() {
     .eq('destination_key', 'webhook_fanout_v1')
     .eq('status', 'processing')
     .lt('locked_at', staleBefore)
+  const { error } = eventId ? await recovery.eq('domain_event_id', eventId) : await recovery
   if (error) throw error
 }
 
@@ -239,7 +241,7 @@ export async function processDomainEventWebhookFanout(input: {
   limit?: number
 } = {}) {
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 100)
-  await recoverStaleWebhookFanoutJobs()
+  await recoverStaleWebhookFanoutJobs(input.eventId ?? null)
   let query = supabaseService
     .from('event_outbox')
     .select('id,company_id,domain_event_id,status,attempts,max_attempts,available_at')

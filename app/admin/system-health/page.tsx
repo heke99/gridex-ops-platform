@@ -99,6 +99,16 @@ async function countRecentApiErrors(companyId: string | null, statusStart: 400 |
   return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null
 }
 
+// API-138: 429 events are counted in the same bounded window, never over the whole table.
+async function countRecentRateLimitEvents(companyId: string | null, window: { from: string; until: string }) {
+  const query = supabaseService.from('integration_api_rate_limit_events')
+    .select('id', { head: true, count: 'exact' })
+    .gte('created_at', window.from)
+    .lt('created_at', window.until)
+  const { count, error } = await (companyId ? query.eq('company_id', companyId) : query)
+  return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
 function loadRecentApiErrors(companyId: string | null) {
   const now = Date.now()
   const window = {
@@ -108,6 +118,7 @@ function loadRecentApiErrors(companyId: string | null) {
   return Promise.all([
     countRecentApiErrors(companyId, 400, window).catch(() => null),
     countRecentApiErrors(companyId, 500, window).catch(() => null),
+    countRecentRateLimitEvents(companyId, window).catch(() => null),
   ])
 }
 
@@ -118,9 +129,8 @@ export default async function SystemHealthPage() {
   const companyId = scope.companyId
 
   const [
-    [apiClientErrors, apiServerErrors],
+    [apiClientErrors, apiServerErrors, rateLimitEvents],
     webhookFailures,
-    rateLimitEvents,
     edielFailures,
     unresolvedInbound,
     blockedOutbound,
@@ -136,7 +146,6 @@ export default async function SystemHealthPage() {
   ] = await Promise.all([
     loadRecentApiErrors(companyId),
     safeCount('webhook_deliveries', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'dead_letter'] }]).catch(() => 0),
-    safeCount('integration_api_rate_limit_events', companyId).catch(() => safeCount('integration_api_requests', companyId, [{ column: 'error_code', operator: 'eq', value: 'rate_limited' }]).catch(() => 0)),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'blocked'] }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'eq', value: 'unresolved' }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'direction', operator: 'eq', value: 'outbound' }, { column: 'status', operator: 'in', value: ['blocked', 'failed'] }]).catch(() => 0),
@@ -161,13 +170,16 @@ export default async function SystemHealthPage() {
       criticalCount: 0,
       warningCount: 0,
     })),
-    getOpsHealth().catch(() => ({ rows: [], schemaReady: false })),
+    getOpsHealth().catch(() => null),
   ])
 
   const { emails: uncertainEmails, tenantReadFailed } = isPlatformAdmin
     ? await loadUncertainEmails(context.userId)
     : { emails: [], tenantReadFailed: false }
-  const marketPriceHealth = opsHealth.rows.filter((row) => row.check_key.startsWith('spot_'))
+  const marketPriceHealth = opsHealth?.rows.filter((row) => row.check_key.startsWith('spot_')) ?? []
+  const hasMarketPriceReadings = marketPriceHealth.length > 0
+  const marketPriceHealthComplete = hasMarketPriceReadings && opsHealth?.checkVersion === 'v5' && opsHealth.schemaReady
+  const healthVersion = opsHealth?.checkVersion
 
   return (
     <main className="space-y-6">
@@ -183,7 +195,7 @@ export default async function SystemHealthPage() {
         <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />
         <Card label="API-serverfel" value={apiServerErrors} hint="Senaste 24 timmarna · HTTP 5xx" danger />
         <Card label="Webhook-fel" value={webhookFailures} hint="Utskick som misslyckades eller gav upp" danger />
-        <Card label="Begränsade anrop" value={rateLimitEvents} hint="Anrop som stoppades av anropsgränsen" danger />
+        <Card label="Begränsade anrop" value={rateLimitEvents} hint="Senaste 24 timmarna · HTTP 429" danger />
         <Card label="Ediel-fel" value={edielFailures} hint="Blockerade eller misslyckade meddelanden" danger />
         <Card label="Omatchade inkommande" value={unresolvedInbound} hint="Meddelanden som inte kunnat kopplas" danger />
         <Card label="Stoppade utgående" value={blockedOutbound} hint="Skickas inte förrän uppgifterna är kompletta" danger />
@@ -205,35 +217,49 @@ export default async function SystemHealthPage() {
         <p className="mt-1 text-sm text-slate-500">
           Canonical readiness för Elpriset Just Nu, SE1–SE4, rolling 30, freshness och tenantens fallback-policy.
         </p>
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Kontroll</th>
-                <th className="px-3 py-3">Antal</th>
-                <th className="px-3 py-3">Detaljer</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {marketPriceHealth.map((row) => (
-                <tr key={row.check_key} className={row.status === 'blocking' ? 'bg-red-50/50' : row.status === 'warning' ? 'bg-amber-50/50' : ''}>
-                  <td className="px-3 py-3">
-                    <span className={`rounded-full border px-2 py-1 text-xs font-medium ${row.status === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : tone(row.status)}`}>
-                      {formatStatusLabel(row.status)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 font-mono text-xs font-medium text-slate-900">{row.check_key}</td>
-                  <td className="px-3 py-3 text-slate-700">{row.issue_count}</td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{row.details ? JSON.stringify(row.details) : '–'}</td>
+        {!marketPriceHealthComplete ? (
+          <div role="status" className={`mt-4 rounded-xl border px-4 py-3 text-sm ${tone('warning')}`}>
+            <p className="font-medium">
+              {hasMarketPriceReadings ? 'Begränsad marknadspriskontroll' : 'Marknadspriskontrollerna är otillgängliga'}
+            </p>
+            <p className="mt-1">
+              {hasMarketPriceReadings
+                ? 'Raderna visar de enskilda kontroller som gick att läsa. Helhetsbedömningen är otillgänglig.'
+                : 'Driftstatus kunde inte hämta ett användbart kontrollresultat.'}
+            </p>
+            {isPlatformAdmin && healthVersion && healthVersion !== 'v5' ? (
+              <p className="mt-1">Reservversion {healthVersion}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {hasMarketPriceReadings ? (
+          <div className="mt-4 overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Kontroll</th>
+                  <th className="px-3 py-3">Antal</th>
+                  <th className="px-3 py-3">Detaljer</th>
                 </tr>
-              ))}
-              {marketPriceHealth.length === 0 ? (
-                <tr><td colSpan={4} className="px-3 py-8 text-center text-slate-500">Marknadspriskontroller saknas tills den nya migreringen är applicerad.</td></tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {marketPriceHealth.map((row) => (
+                  <tr key={row.check_key} className={row.status === 'blocking' ? 'bg-red-50/50' : row.status === 'warning' ? 'bg-amber-50/50' : ''}>
+                    <td className="px-3 py-3">
+                      <span className={`rounded-full border px-2 py-1 text-xs font-medium ${row.status === 'ok' && marketPriceHealthComplete ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : tone(row.status)}`}>
+                        {formatStatusLabel(row.status)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 font-mono text-xs font-medium text-slate-900">{row.check_key}</td>
+                    <td className="px-3 py-3 text-slate-700">{row.issue_count}</td>
+                    <td className="px-3 py-3 text-xs text-slate-600">{row.details ? JSON.stringify(row.details) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </section>
 
       {isPlatformAdmin && (uncertainEmails.length > 0 || tenantReadFailed) ? (
