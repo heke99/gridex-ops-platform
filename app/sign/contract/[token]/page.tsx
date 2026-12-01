@@ -7,6 +7,7 @@ import {
 } from '@/lib/customer-contracts/onlineSigning'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
+import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
 
@@ -14,7 +15,7 @@ const CONFIRMATION_TEXT = {
   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
   pending: 'Avtalsbekräftelsen förbereds och skickas till din e-postadress så snart den är klar. Signeringen är giltig.',
   failed: 'Avtalsbekräftelsen kunde inte skickas automatiskt. Signeringen är giltig. Kontakta din elhandlare om du inte får bekräftelsen.',
-  unknown: 'Avtalsbekräftelsen skickas till din e-postadress.',
+  unknown: 'Status för avtalsbekräftelsen saknas just nu, så vi kan inte bekräfta att den skickats. Signeringen är giltig.',
 } as const
 
 export const dynamic = 'force-dynamic'
@@ -101,6 +102,9 @@ export default async function ContractSigningPage({
         companyId: receipt.company_id,
         signatureRequestId: receipt.request_id,
       }).catch(() => null)
+    : null
+  const supportHref = confirmationState === 'failed'
+    ? await loadVerifiedCompanySupportMailto(receipt.company_id).catch(() => null)
     : null
   const legalVersions = receipt.legal_versions
   const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
@@ -201,6 +205,14 @@ export default async function ContractSigningPage({
             <p className="mt-2 text-sm leading-6 text-emerald-900">
               Avtalet, priset och villkoren är nu sparade. {CONFIRMATION_TEXT[confirmationState ?? 'unknown']}
             </p>
+            {supportHref ? (
+              <p className="mt-3 text-sm leading-6 text-emerald-900">
+                <a className="font-semibold underline" href={supportHref}>Kontakta {receipt.company_name}</a>
+              </p>
+            ) : null}
+            <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
+              Gå till Mina sidor
+            </a>
             {receipt.signature_snapshot_sha256 ? (
               <p className="mt-3 break-all text-xs text-emerald-800">
                 Kontrollkod för signeringen: {receipt.signature_snapshot_sha256}
@@ -231,7 +243,12 @@ export default async function ContractSigningPage({
                 </label>
               ) : null}
               {!poaTerms || (poaTerms.required && !poaTerms.available) ? (
-                <p role="alert">Fullmaktsvillkoren kunde inte verifieras. Försök ladda om sidan eller kontakta din elhandlare.</p>
+                <div role="alert">
+                  <p>Fullmaktsvillkoren kunde inte verifieras. Försök igen eller kontakta din elhandlare.</p>
+                  <a className="mt-3 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                    Försök igen med samma länk
+                  </a>
+                </div>
               ) : <SignSubmitButton />}
             </form>
           </section>
