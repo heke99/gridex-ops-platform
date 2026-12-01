@@ -68,10 +68,13 @@ export function consumptionWindows(scope: ConsumptionScope, sites: ConsumptionRo
   for (const period of periods) {
     if (period.company_id !== scope.companyId || period.customer_id !== scope.customerId) throw new Error('Foreign supply period')
     if (!['active', 'confirmed_by_grid_owner', 'ending', 'ended'].includes(String(period.status))) continue
-    if (!period.actual_start_date || !period.market_start_at) throw new Error('Confirmed supply authority unavailable')
+    const awaitingActivation = period.status === 'confirmed_by_grid_owner' && period.actual_start_date === null
+    if (!period.market_start_at || (!awaitingActivation && !period.actual_start_date)) throw new Error('Confirmed supply authority unavailable')
     const point = pointMap.get(period.metering_point_id)
     const site = point && siteMap.get(point.customer_site_id ?? point.site_id)
     if (!point || !site || point.company_id !== scope.companyId || site.company_id !== scope.companyId || site.customer_id !== scope.customerId) throw new Error('Unverified supply ownership')
+    // A grid-owner confirmation sets the planned market instant; only activation records the actual start.
+    if (awaitingActivation) { preciseTimestamp(period.market_start_at); continue }
     const effectiveEnd = effectiveEnds.get(period.id)
     if (period.status === 'ended' && !period.actual_end_date && !effectiveEnd) throw new Error('Unverified supply end')
     let from = midnight(period.actual_start_date)

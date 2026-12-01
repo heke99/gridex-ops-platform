@@ -124,3 +124,24 @@ describe('normal Z05 delivery day and exclusive market cutoff', () => {
     expect(meterValueWithinSupply(scope, lastQuarter, windows)).toBe(false)
   })
 })
+
+// masterplan: SITE01.01, UI01.02 (port of #1208)
+describe('grid-owner confirmed move-in awaiting activation', () => {
+  const site2 = { id: 'site-b', company_id: scope.companyId, customer_id: scope.customerId }
+  const point2 = { id: 'point-b', company_id: scope.companyId, customer_site_id: site2.id }
+  const awaiting = { id: 'period-b', company_id: scope.companyId, customer_id: scope.customerId, metering_point_id: point2.id, status: 'confirmed_by_grid_owner', market_start_at: '2026-04-30T22:00:00Z', actual_start_date: null, start_date: '2026-05-01' }
+  it('keeps the earlier verified supply and grants nothing for the new site before activation', () => {
+    const windows = consumptionWindows(scope, [site, site2], [point, point2], [period, awaiting])
+    expect(windows).toHaveLength(1)
+    expect(windows[0].from).toBe('2026-03-28T23:00:00.000Z')
+  })
+  it('still holds a confirmation without the planned market instant', () => {
+    expect(() => consumptionWindows(scope, [site, site2], [point, point2], [{ ...awaiting, market_start_at: null }])).toThrow('Confirmed supply authority unavailable')
+  })
+  it('still verifies ownership of the awaiting site', () => {
+    expect(() => consumptionWindows(scope, [site, { ...site2, customer_id: 'customer-b' }], [point, point2], [awaiting])).toThrow('Unverified supply ownership')
+  })
+  it('still requires an actual start for active supply', () => {
+    expect(() => consumptionWindows(scope, [site2], [point2], [{ ...awaiting, status: 'active' }])).toThrow('Confirmed supply authority unavailable')
+  })
+})
