@@ -505,12 +505,12 @@ export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, op
     throw error
   }
 
-  const tenantReference = await loadExternalTenantReference(event.company_id)
-
   const subscriptions = ((data ?? []) as WebhookSubscriptionRow[])
     .filter((subscription) => options.force || eventMatchesSubscription(event.event_type, subscription.event_types ?? []))
 
   if (subscriptions.length === 0) return 0
+  // Only needed to build a delivery payload; an event without a receiver completes without it (API-130).
+  const tenantReference = await loadExternalTenantReference(event.company_id)
 
   const rows = subscriptions.map((subscription) => ({
     company_id: event.company_id,
