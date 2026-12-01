@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   let updating: Record<string, unknown> | null = null
   let statuses: unknown = null
   const query: Record<string, unknown> = {}
-  for (const op of ['select', 'order', 'limit', 'lte']) query[op] = () => query
+  for (const op of ['select', 'order', 'limit', 'lte', 'not', 'or']) query[op] = () => query
   query.in = (column: string, values: unknown) => { if (column === 'status') statuses = values; return query }
   query.eq = (column: string, value: unknown) => { filters[column] = value; return query }
   query.update = (values: Record<string, unknown>) => { updating = values; return query }

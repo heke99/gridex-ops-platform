@@ -32,17 +32,18 @@ export async function checkAckDeadlines(params: {
   companyId?: string | null
   now?: string | null
   limit?: number
-}): Promise<{ warning: number; critical: number; expired: number; updated: number; readFailures: AckDeadlineReadFailure[] }> {
+}): Promise<{ warning: number; critical: number; expired: number; updated: number; readFailures: AckDeadlineReadFailure[]; unboundTimers: number | null }> {
   const now = params.now ?? new Date().toISOString()
   const nowMs = Date.parse(now)
   if (!Number.isFinite(nowMs)) throw new Error('ack_deadline_now_invalid')
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 200), 1), 500)
   const readTimers = async (statuses: string[], order: string) => {
+    // OPS-1711-56: only tenant-bound timers enter the ordered, limited work set.
     let query = supabaseService.from('ediel_sla_timers')
       .select('id, company_id, ediel_message_id, timer_type, warning_at, critical_at, due_at, status, payload')
-      .in('status', statuses).order(order, { ascending: true }).limit(limit)
+      .in('status', statuses).not('company_id', 'is', null).not('ediel_message_id', 'is', null)
     if (params.companyId) query = query.eq('company_id', params.companyId)
-    const result = await query
+    const result = await query.order(order, { ascending: true }).limit(limit)
     if (result.error) throw result.error
     return result.data ?? []
   }
@@ -51,6 +52,13 @@ export async function checkAckDeadlines(params: {
   const active = await readTimers(['open', 'warning', 'critical'], 'due_at')
   const expiredRows = await readTimers(['expired'], 'updated_at')
   const data = [...active, ...expiredRows]
+  // Unbound active timers are an operator worklist, never attributed to a tenant here. Global sweep only.
+  let unboundTimers: number | null = null
+  if (!params.companyId) {
+    const unbound = await supabaseService.from('ediel_sla_timers').select('id', { count: 'exact', head: true })
+      .in('status', ['open', 'warning', 'critical']).or('company_id.is.null,ediel_message_id.is.null')
+    unboundTimers = unbound.error || typeof unbound.count !== 'number' ? null : unbound.count
+  }
 
   let warning = 0
   let critical = 0
@@ -164,5 +172,5 @@ export async function checkAckDeadlines(params: {
     if (newlyExpired) expired += 1
   }
 
-  return { warning, critical, expired, updated, readFailures }
+  return { warning, critical, expired, updated, readFailures, unboundTimers }
 }

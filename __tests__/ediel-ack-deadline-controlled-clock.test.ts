@@ -42,6 +42,8 @@ vi.mock('@/lib/supabase/service', () => ({
           filters.push(row => row[field] === value)
           return query
         },
+        not: (field: string, _op: string, value: unknown) => { filters.push(row => (row[field] ?? null) !== value); return query },
+        or: () => query,
         in: (field: string, values: unknown[]) => {
           filters.push(row => values.includes(row[field]))
           return query
