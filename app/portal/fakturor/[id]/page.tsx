@@ -37,7 +37,16 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
 
   const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
-  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentClosed || invoice.status === 'paid' ? 'Fakturabelopp' : 'Att betala'
+  // Sent and overdue can conceal a partial settlement and the row stores the original total,
+  // so "Att betala" is only used when the issued invoice is unpaid with a positive total.
+  const invoicedTotal = invoice.amount_inc_vat
+  const paymentDue = !paymentClosed
+    && invoice.status === 'issued'
+    && invoice.paid_at == null
+    && typeof invoicedTotal === 'number'
+    && Number.isFinite(invoicedTotal)
+    && invoicedTotal > 0
+  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDue ? 'Att betala' : 'Fakturabelopp'
   const hasRetiredCopy = invoiceFileAvailability === 'retired'
     || documents.some((document) => document.fileAvailability === 'retired')
 
