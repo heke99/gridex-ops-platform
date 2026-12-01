@@ -53,7 +53,8 @@ function optionalParam(request: NextRequest, key: string): string | null {
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.identity.customer_id)
       .eq('revision_status', 'current')
-      .order('period_start', { ascending: false, nullsFirst: false })
+      // period_start is NOT NULL: the default DESC order matches the keyset indexes.
+      .order('period_start', { ascending: false })
       .order('id', { ascending: false })
       .limit(limit + 1)
 
@@ -61,7 +62,8 @@ function optionalParam(request: NextRequest, key: string): string | null {
     if (to) query = query.lte('period_end', to)
     if (normalizedFacilityId) query = query.eq('facility_id', normalizedFacilityId)
     if (cursor) {
-      query = query.or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
+      // The redundant upper bound lets Postgres start the index range at the cursor.
+      query = query.lte('period_start', cursor.orderValue).or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
     }
 
     const { data, error } = await query
