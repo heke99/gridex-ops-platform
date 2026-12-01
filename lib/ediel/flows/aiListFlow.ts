@@ -3,6 +3,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 
 import { getGridOwnerById } from '@/lib/masterdata/db'
 import {randomUUID} from 'node:crypto'
+import {isDeepStrictEqual} from 'node:util'
 import {createEdielMessageIntent} from '@/lib/ediel/intent/intentEngine'
 import {renderAndQueueAiList} from '@/lib/ediel/intent/aiListGateway'
 import type {CreateAiListMessageIntentInput} from '@/lib/ediel/intent/types'
@@ -33,8 +34,12 @@ export async function prepareAndQueueAiList(params: {
   toDate: string
   communicationRouteId?: string | null
   environment?: EdielEnvironment | null
+  /** Stable form/request reference. A retry with the same reference returns the first intent and message;
+   * omitting it is the explicit path for a deliberately new export (OPS-1711-27). */
+  requestId?: string | null
 }) {
   assertAiListOutboundType(params.listType)
+  if(params.requestId!=null&&!isEvidenceUuid(params.requestId))throw new Error('ai_list_request_reference_invalid')
   if(!isEvidenceUuid(params.actorUserId)||!isEvidenceUuid(params.companyId))throw new Error('ai_list_actor_company_context_required')
   const actorUserId = ensureActorUserId(params.actorUserId)
   const supabase = await makeServerClient()
@@ -71,8 +76,12 @@ export async function prepareAndQueueAiList(params: {
   if(!tenant.identity.roleCodes.includes('electricity_supplier')||tenant.identity.transportEdielId!==routeContext.senderEdielId||params.supplierEdielId&&params.supplierEdielId!==tenant.identity.legalEdielId)throw new Error('ai_list_verified_supplier_network_context_required')
   const routeProfileId=routeContext.routeRuntime?.route_profile_id
   if(!routeProfileId)throw new Error('ai_list_canonical_route_profile_required')
-  const requestId=randomUUID()
+  const requestId=params.requestId??randomUUID()
   const request:CreateAiListMessageIntentInput={operationId:requestId,actorUserId,companyId:params.companyId,environment,market:'electricity',messageFamily:'AI_LIST',messageCode:'AI',businessProcess:'reconciliation',direction:'outbound',senderEdielId:routeContext.senderEdielId,receiverEdielId:routeContext.receiverEdielId,applicationReference:'',interchangeReference:'',messageReference:'',transactionReference:null,routeProfileId,communicationRouteId:routeContext.route.id,customerId:params.customerId,customerSiteId:params.siteId,meteringPointId:params.meteringPointId??null,idempotencyKey:`ai-list-request:${requestId}`,payload:{owner:'ai-list-export-request-v1',fromDate:params.fromDate,toDate:params.toDate,sourceSha256:AI_LIST_SOURCE_PROFILE.sourceSha256,technicalVersion:AI_LIST_SOURCE_PROFILE.technicalVersion,requestId,expectedLegalSupplier:tenant.identity.legalEdielId,expectedLegalNetwork:params.receiverEdielId,...(params.balanceResponsibleEdielId?{expectedBalanceResponsibleEdielId:params.balanceResponsibleEdielId}:{})}}
-  const intent=await createEdielMessageIntent(request)
+  const intent=await createEdielMessageIntent({...request,aiListInsertOnly:true})
+  // The same request reference with different input is a conflict, never a silent reuse of the first export.
+  const sameRequest=(['companyId','environment','senderEdielId','receiverEdielId','routeProfileId','communicationRouteId','customerId','customerSiteId','meteringPointId','operationId','idempotencyKey'] as const)
+    .every(field=>(intent[field]??null)===(request[field]??null))&&isDeepStrictEqual(intent.payload,request.payload)
+  if(!sameRequest)throw new Error('ai_list_request_reference_conflict')
   return renderAndQueueAiList({companyId:params.companyId,actorUserId,intentId:intent.id,routeContext})
 }

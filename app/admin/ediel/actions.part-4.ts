@@ -917,6 +917,8 @@ export async function prepareAiListAction(formData: FormData) {
   const communicationRouteId = formString(formData.get("communicationRouteId"));
   const fromDate = formString(formData.get("fromDate"));
   const toDate = formString(formData.get("toDate"));
+  // Stable form reference (OPS-1711-27); the flow validates it as a UUID.
+  const requestId = formString(formData.get("requestId"));
 
   if (!listType || (listType !== "AI" && listType !== "BI")) {
     throw new Error("listType saknas");
@@ -942,6 +944,7 @@ export async function prepareAiListAction(formData: FormData) {
     fromDate,
     toDate,
     communicationRouteId,
+    requestId,
   });
 
   await revalidateRelatedMessage(message.id);

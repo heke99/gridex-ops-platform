@@ -1,5 +1,6 @@
 // app/admin/ediel/ai-list/page.tsx
 import Link from 'next/link'
+import { randomUUID } from 'node:crypto'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
@@ -283,6 +284,8 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  {selection?.customer && selection.site && !selection.pointResetHref ? <form action={prepareAiListAction} className="grid gap-4 md:grid-cols-3">
  <input type="hidden" name="customerId" value={selection.customer.id} />
  <input type="hidden" name="siteId" value={selection.site.id} />
+ {/* One stable reference per rendered form: a retry after a lost response reuses the same intent (OPS-1711-27). */}
+ <input type="hidden" name="requestId" value={randomUUID()} />
  <p className="text-sm text-slate-700 md:col-span-3">
  AI-listan gäller <strong>{customerLabel(selection.customer)}</strong>
  {' · '}<strong>{selection.site.site_name || selection.site.id}</strong>.
