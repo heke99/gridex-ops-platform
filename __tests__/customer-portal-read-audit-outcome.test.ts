@@ -57,6 +57,7 @@ vi.mock('@/lib/supabase/service', () => ({
         in(key: string, values: unknown[]) { relationship = { [key]: values }; return query },
         order: () => query,
         limit: () => query,
+        gt: () => query,
         then(resolve: (result: QueryReply) => void) {
           m.timeline.push(table)
           expect(filters.company_id).toBe(COMPANY)
@@ -67,11 +68,12 @@ vi.mock('@/lib/supabase/service', () => ({
           expect(table).toBe('metering_points')
           expect(relationship).toEqual(
             typeof relationship === 'string'
-              ? `site_id.in.(${SITE}),customer_site_id.in.(${SITE})`
+              ? `customer_site_id.in.(${SITE}),and(customer_site_id.is.null,site_id.in.(${SITE}))`
               : { site_id: [SITE] },
           )
           const reply = m.meterReplies.shift()
-          return resolve(reply ?? { data: [{ id: ITEM, customer_site_id: SITE, status: 'active' }], error: null })
+          // The complete site read pages with an exact count (API-154).
+          return resolve(reply ?? { data: [{ id: ITEM, customer_site_id: SITE, status: 'active' }], error: null, count: 1 } as QueryReply)
         },
       }
       return query

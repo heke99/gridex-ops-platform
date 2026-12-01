@@ -687,6 +687,9 @@ const SITE_METERING_POINT_PAGE_SIZE = 500
 const MAX_SITE_METERING_POINTS = 10_000
 const MAX_SITE_METERING_POINT_PAGES = 100
 
+// A partial or inconsistent multi-page read; an ordinary first-read failure keeps its own error.
+class SiteMeteringPointsIncompleteError extends Error {}
+
 type MeteringPointPageResult = ListResult & { count: number | null }
 
 async function readCompleteSiteMeteringPoints(
@@ -700,7 +703,7 @@ async function readCompleteSiteMeteringPoints(
     const result = await readPage(lastId)
     if (result.error) {
       if (page === 0) return result // Only the first response can select a legacy projection.
-      throw result.error
+      throw new SiteMeteringPointsIncompleteError('Site metering point page failed after a partial read')
     }
 
     const { data, count } = result
@@ -709,26 +712,26 @@ async function readCompleteSiteMeteringPoints(
     }
     if (!Array.isArray(data) || count === null || !Number.isSafeInteger(count) ||
         count < data.length || data.length > SITE_METERING_POINT_PAGE_SIZE) {
-      throw new Error('Invalid site metering point page')
+      throw new SiteMeteringPointsIncompleteError('Invalid site metering point page')
     }
     total ??= count
     if (total > MAX_SITE_METERING_POINTS || points.length + count !== total) {
-      throw new Error('Site metering point total is too large or changed during read')
+      throw new SiteMeteringPointsIncompleteError('Site metering point total is too large or changed during read')
     }
 
     for (const point of data) {
       const id = point.id
       if (typeof id !== 'string' || !id || (lastId !== null && id <= lastId)) {
-        throw new Error('Site metering point cursor did not advance')
+        throw new SiteMeteringPointsIncompleteError('Site metering point cursor did not advance')
       }
       lastId = id
       points.push(point)
     }
     if (points.length === total) return { data: points, error: null }
-    if (data.length === 0) throw new Error('Site metering point page was incomplete')
+    if (data.length === 0) throw new SiteMeteringPointsIncompleteError('Site metering point page was incomplete')
   }
 
-  throw new Error('Site metering point page limit reached')
+  throw new SiteMeteringPointsIncompleteError('Site metering point page limit reached')
 }
 
 function listMeteringPointsBySites(context: PortalCustomerContext, siteIds: string[], limit?: number) {
@@ -799,7 +802,8 @@ export async function listPortalMeteringPointsForSites(
   return readWithPortalAccessOutcome({ context, route, action: 'read_metering_points_for_site_page' }, async () => {
     try {
       return await listMeteringPointsBySites(context, siteIds)
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SiteMeteringPointsIncompleteError)) throw error
       // API-154: never return a silently truncated metering point list for a complete site page.
       throw new ApiInputError('Mätpunkterna för anläggningarna kunde inte hämtas fullständigt. Försök igen.', 'site_metering_points_read_incomplete', 503)
     }
