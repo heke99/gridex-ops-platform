@@ -29,11 +29,23 @@ function readOutboxEnvironment(formData: FormData): 'test' | 'production' | null
   return environment === '' ? null : environment
 }
 
+async function requireSelectedOutboxCompany(context: { userId: string; companyId?: string | null }): Promise<string> {
+  // The guard's canonical company is the authorization scope; it must be an
+  // explicit company and match the operational view before any queue run.
+  const companyId = context.companyId ?? null
+  if (!companyId) throw new Error('Välj ett bolag för att processa utkorgen.')
+  const companyScope = await getOperationalCompanyScope(context.userId)
+  if (companyScope.companyId !== companyId) {
+    throw new Error('Ladda om utkorgen och kontrollera valt bolag före körning.')
+  }
+  return companyId
+}
+
 export async function processEdielOutboxAction(formData: FormData) {
   const context = await requireEdielSendActionAccess()
+  const companyId = await requireSelectedOutboxCompany(context)
   const environment = readOutboxEnvironment(formData)
   const limit = readOutboxLimit(formData)
-  const { companyId } = await getOperationalCompanyScope(context.userId)
 
   await processEdielOutbox({
     actorUserId: context.userId,
@@ -52,12 +64,12 @@ export async function processEdielOutboxWithResultAction(
   formData: FormData,
 ) {
   const context = await requireEdielSendActionAccess()
+  const companyId = await requireSelectedOutboxCompany(context)
   const environment = readOutboxEnvironment(formData)
   const limit = readOutboxLimit(formData)
-  const scope = await getOperationalCompanyScope(context.userId)
   const run = await processEdielOutbox({
     actorUserId: context.userId,
-    companyId: scope.companyId,
+    companyId,
     environment,
     limit,
   })

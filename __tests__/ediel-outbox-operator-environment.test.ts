@@ -7,7 +7,7 @@ const processOutbox = vi.hoisted(() => vi.fn(async () => ({
 
 vi.mock('@/lib/ediel/outbox/processEdielOutbox', () => ({ processEdielOutbox: processOutbox }))
 vi.mock('@/lib/ediel/outbox/sendOutboxItem', () => ({ sendOutboxItem: vi.fn() }))
-vi.mock('@/lib/ediel/actionAccess', () => ({ requireEdielSendActionAccess: async () => ({ userId: 'synthetic-actor' }) }))
+vi.mock('@/lib/ediel/actionAccess', () => ({ requireEdielSendActionAccess: async () => ({ userId: 'synthetic-actor', companyId: 'synthetic-company' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: 'synthetic-company' }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 

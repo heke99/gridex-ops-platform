@@ -21,6 +21,8 @@ export type EdielOutboxRun = {
 export async function processEdielOutbox(params: {
   actorUserId: string
   companyId?: string | null
+  /** Explicit system scope for the generic cron drain only. Never derived from a missing company. */
+  allCompanies?: true
   limit?: number
   environment?: 'test' | 'production' | string | null
   deadlineMs?: number
@@ -28,6 +30,10 @@ export async function processEdielOutbox(params: {
   seenIds?: ReadonlySet<string>
   journal?: EdielOutboxBatch
 }): Promise<EdielOutboxRun> {
+  const hasCompany = typeof params.companyId === 'string' && params.companyId.length > 0
+  if (hasCompany === (params.allCompanies === true)) {
+    throw new Error('Ediel-kön kräver ett valt bolag eller uttrycklig systemkörning för alla bolag.')
+  }
   const now = params.now ?? Date.now
   const workerId = `ediel-outbox-${params.actorUserId}-${randomUUID()}`
   const limit = Math.max(1, Math.min(params.limit ?? 25, 100))

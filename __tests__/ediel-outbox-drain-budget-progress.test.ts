@@ -130,8 +130,8 @@ it('a zero budget starts neither a claim nor a send', async () => {
 it('preserves the existing array claim API and per-process unique worker identities', async () => {
   io.queue = [row('legacy')]
   expect(await claimEdielOutboxItems({ workerId: 'legacy-worker', limit: 1 })).toHaveLength(1)
-  io.queue = [row('one')]; await processEdielOutbox({ actorUserId: 'same', limit: 1 })
-  io.queue = [row('two')]; await processEdielOutbox({ actorUserId: 'same', limit: 1 })
+  io.queue = [row('one')]; await processEdielOutbox({ actorUserId: 'same', allCompanies: true, limit: 1 })
+  io.queue = [row('two')]; await processEdielOutbox({ actorUserId: 'same', allCompanies: true, limit: 1 })
   expect(io.claims[1].p_worker_id).not.toBe(io.claims[2].p_worker_id)
 })
 it('fences a null-attempt pre-send release with IS NULL rather than omitting the attempt condition', async () => {
@@ -181,4 +181,23 @@ it('includes persisted stale transitions in the normal drain response without st
   })
   expect(io.send).not.toHaveBeenCalled()
   expect(await drain()).toMatchObject({ deliveryUncertain: 0, staleDeliveryUncertain: 0 })
+})
+// OPS-1711-34, OPS-1711-35: a company-less run never silently becomes an all-company run.
+it.each([
+  ['a missing company', {}],
+  ['a null company', { companyId: null }],
+  ['an empty company', { companyId: '' }],
+  ['a company combined with the all-company scope', { companyId: 'allowed', allCompanies: true }],
+])('refuses %s before opening a batch or claiming any row', async (_label, scope) => {
+  io.queue = [row('untouched'), row('other', 'other-company')]
+  await expect(processEdielOutbox({ actorUserId: 'operator', environment: 'test', limit: 5, ...scope } as never))
+    .rejects.toThrow('Ediel-kön kräver ett valt bolag')
+  expect(io.runs.size).toBe(0); expect(io.claims).toHaveLength(0); expect(io.send).not.toHaveBeenCalled()
+})
+it('keeps a single-company run on its company and the generic drain on the explicit all-company scope', async () => {
+  io.queue = [row('own')]
+  await processEdielOutbox({ actorUserId: 'operator', companyId: 'allowed', environment: 'test', limit: 1 })
+  expect(io.claims[0].p_company_id).toBe('allowed')
+  io.queue = [row('any', 'other-company')]
+  expect(await drain({ limit: 1, maxBatches: 1 })).toMatchObject({ claimed: 1 })
 })
