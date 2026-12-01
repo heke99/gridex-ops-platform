@@ -1,0 +1,52 @@
+{
+  "data": {
+    "application_number": "APP-2026-000123",
+    "customer_number": "DX-100123",
+    "contract_number": "AVT-100123",
+    "contract_status": "signed",
+    "status": "accepted",
+    "signed_at": "2026-08-19T10:00:01.000Z",
+    "withdrawal_deadline_at": "2026-09-02T21:59:59.999Z",
+    "signature_snapshot_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "workflow_state": "accepted",
+    "missing_fields": [],
+    "blocking_reasons": [],
+    "grid_owner_verification_issues": [],
+    "warnings": [],
+    "supplier_switch": {
+      "request_reference": null,
+      "status": "not_created",
+      "can_create_request": true,
+      "can_dispatch": false,
+      "blockers": [],
+      "next_action": "create_supplier_switch_request"
+    },
+    "selected_component_references": [],
+    "mandatory_component_references": [],
+    "conditional_component_references": [],
+    "checkout": {
+      "outcome": "agreement_signed",
+      "thank_you_ready": true,
+      "page_state": "success",
+      "customer_action_required": false,
+      "application": {
+        "application_number": "APP-2026-000123",
+        "status": "accepted"
+      },
+      "agreement": {
+        "status": "signed",
+        "contract_number": "AVT-100123",
+        "signed_at": "2026-08-19T10:00:01.000Z",
+        "withdrawal_deadline_at": "2026-09-02T21:59:59.999Z",
+        "signature_snapshot_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "confirmation_email": {
+        "expected": true,
+        "status": "pending"
+      },
+      "status_path": "/api/v1/website/customer-applications/APP-2026-000123"
+    }
+  },
+  "request_id": "1eb19095-9fab-4c38-b6db-d28bd0e924d9",
+  "contract_schema_version": "2026-10-09.1"
+}

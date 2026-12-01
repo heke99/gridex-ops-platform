@@ -180,7 +180,7 @@ check(
   'unified API documentation keeps internal organization and database identifiers server-side',
 )
 check(legacyDocs.includes('Idempotency-Key') && legacyDocs.includes('retry'), 'unified API documentation requires idempotency for registration retries')
-check(legacyDocs.includes('partnerOpenApi') && legacyDocs.includes('partnerEndpointRows'), 'unified API documentation derives Partner endpoints from canonical OpenAPI instead of duplicating endpoint strings')
+check(legacyDocs.includes('partnerPublicOpenApi') && legacyDocs.includes('partnerEndpointRows'), 'unified API documentation derives Partner endpoints from canonical OpenAPI instead of duplicating endpoint strings')
 check(
   normalizedLegacyDocs.includes('hmac-sha256') &&
     normalizedLegacyDocs.includes('verify') &&

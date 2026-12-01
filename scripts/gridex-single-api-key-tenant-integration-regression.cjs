@@ -59,7 +59,7 @@ includes('lib/integrations/tenantContext.ts', 'loadTenantWebsiteFlowReadiness')
 includes('app/admin/platform/api-clients/actions.ts', 'reconcileAndPersistTenantWebsiteClientReadiness')
 
 const developerPage = read('app/developers/customer-portal-api/page.tsx')
-for (const token of ['partnerOpenApi','PARTNER_API_BASE_URL','PARTNER_API_VERSION','Gridex API','Website checkout','Customer Portal','Partner API','Webhooks']) {
+for (const token of ['partnerPublicOpenApi','PARTNER_API_BASE_URL','PARTNER_API_VERSION','Gridex API','Website checkout','Customer Portal','Partner API','Webhooks']) {
   assert(developerPage.includes(token), `unified developer documentation missing ${token}`)
 }
 for (const token of ['GRIDEX_TENANT_ID', 'GRIDEX_EXPECTED_COMPANY_ID']) assert(!developerPage.includes(token), `developer documentation leaks legacy tenant selector ${token}`)

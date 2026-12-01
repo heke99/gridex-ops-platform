@@ -136,7 +136,14 @@ if (!fs.existsSync(publicContractsFixturePath)) {
 }
 
 const partnerRedirectPage = fs.readFileSync('app/developers/partner-api/page.tsx', 'utf8')
-const developerPage = fs.readFileSync('app/developers/customer-portal-api/page.tsx', 'utf8')
+const developerPageSource = fs.readFileSync('app/developers/customer-portal-api/page.tsx', 'utf8')
+// The guide renders its complete response and webhook examples from these fixtures.
+const developerExampleFixtures = [
+  'docs/fixtures/website-checkout-application-response.json',
+  'docs/fixtures/website-application-status-response.json',
+  'docs/fixtures/website-application-status-changed-webhook.json',
+]
+const developerPage = [developerPageSource, ...developerExampleFixtures.map((file) => fs.readFileSync(file, 'utf8'))].join('\n')
 const partnerOpenApiSource = fs.readFileSync('lib/partner-api/openApi.ts', 'utf8')
 const legacyWebsiteGuide = fs.readFileSync('docs/external-website-api-integration-guide.md', 'utf8')
 
@@ -150,7 +157,7 @@ for (const requiredTerm of [
   'Idempotency-Key',
   'HMAC-SHA256',
   'signing_secret',
-  'partnerOpenApi',
+  'partnerPublicOpenApi',
 ]) {
   if (!developerPage.includes(requiredTerm)) {
     failures.push(`Unified API developer guide is missing ${requiredTerm}.`)
@@ -178,7 +185,7 @@ if (
 if (!partnerRedirectPage.includes("redirect('/developers/customer-portal-api#partner-api')")) {
   failures.push('Legacy Partner developer URL must redirect to the unified API guide.')
 }
-if (!developerPage.includes('partnerOpenApi') || !developerPage.includes('PUBLIC_API_ENDPOINT_ROWS')) {
+if (!developerPageSource.includes('partnerPublicOpenApi') || !developerPageSource.includes('PUBLIC_API_ENDPOINT_ROWS')) {
   failures.push('Unified API guide must derive endpoint tables from canonical registries.')
 }
 

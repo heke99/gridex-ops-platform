@@ -159,7 +159,7 @@ describe('Partner API v1 simple public surface', () => {
     expect(docs).toContain("redirect('/developers/customer-portal-api#partner-api')")
     expect(customerPortalDocs).toContain('Gridex API')
     expect(customerPortalDocs).toContain('Partner API')
-    expect(customerPortalDocs).toContain('partnerOpenApi')
+    expect(customerPortalDocs).toContain('partnerPublicOpenApi')
     expect(customerPortalDocs).toContain('PARTNER_API_BASE_URL')
     expect(customerPortalDocs).toContain('/api/partner/v1/openapi.json')
     expect(customerPortalDocs).toContain('server-to-server')
