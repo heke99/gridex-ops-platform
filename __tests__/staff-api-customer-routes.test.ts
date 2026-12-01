@@ -64,7 +64,7 @@ describe('mounted staff customer API', () => {
   it('returns a masked closed response and company-binds detail reads', async () => {
     const { getStaffCustomer } = await import('@/lib/staff-api/customerHandlers')
     const response = await getStaffCustomer(request(), params)
-    expect(detail).toHaveBeenCalledWith(A, ID)
+    expect(detail).toHaveBeenCalledWith(A, ID, expect.objectContaining({ id: ID }))
     const body = await response.json()
     expect(body.data.customer.personal_number_masked).toBe('••••1212')
     expect(JSON.stringify(body)).not.toContain('19121212')

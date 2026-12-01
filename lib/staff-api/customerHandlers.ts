@@ -67,7 +67,8 @@ export async function getStaffCustomer(request: NextRequest, input: Params): Pro
   return withStaffApi(request, { scopes: ['staff_customers.read'], permission: 'customers.read' }, async ctx => {
     const { ref } = await input.params
     const customer = await findStaffCustomer(ctx.companyId, ref)
-    const detail = await getCustomerForCompany(ctx.companyId, customer.id)
+    // findStaffCustomer already read this row with the same company scope.
+    const detail = await getCustomerForCompany(ctx.companyId, customer.id, customer)
     return staffApiJson({ data: { customer: staffCustomerDetail(ctx.companyId, detail) } })
   })
 }

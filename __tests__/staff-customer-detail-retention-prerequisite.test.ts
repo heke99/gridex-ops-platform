@@ -127,6 +127,14 @@ describe('staff customer detail retention prerequisite', () => {
     expect(rpcArguments).toEqual([{ p_company_id: company, p_customer_id: customer }])
   })
 
+  // API-116: the company-bound reference read is reused; child reads keep both scopes.
+  it('reads the customer row once per detail request', async () => {
+    const response = await call()
+    expect(response.status).toBe(200)
+    const customerReads = sdkFetch.mock.calls.filter(([input, init]) => new URL(new Request(input, init).url).pathname === '/rest/v1/customers')
+    expect(customerReads).toHaveLength(1)
+  })
+
   it('fails closed with a safe 500 when the retention RPC is absent', async () => {
     missingRpc = true
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
