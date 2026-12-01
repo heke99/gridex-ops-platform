@@ -158,6 +158,7 @@ function record(value: unknown): JsonRecord {
       startedAt: context.startedAt,
       resultCount: 1,
       metadata: { idempotency_replay: replayed },
+      statusCode: replayed ? 200 : result.statusCode,
     })
     return customerPortalJson(body, { status: replayed ? 200 : result.statusCode })
   } catch (error) {

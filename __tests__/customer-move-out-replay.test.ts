@@ -1,4 +1,4 @@
-// API-58, API-59 (API-59 porterad från PR #1228); loggstatus 201 vs 200 är separat variant.
+// API-58, API-59 (API-59 porterad från PR #1228).
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -226,7 +226,7 @@ describe('Customer move-out creation and durable replay', () => {
     expect((await replay.json()).data).toEqual({ ...completion, replayed: true })
     expect(fixture.commands).toHaveLength(1)
     expect(fixture.ledger?.response_status).toBe(201)
-    expect(fixture.log).toHaveBeenNthCalledWith(1, expect.objectContaining({ metadata: { result_count: 1, idempotency_replay: false } }))
+    expect(fixture.log).toHaveBeenNthCalledWith(1, expect.objectContaining({ statusCode: 201, metadata: { result_count: 1, idempotency_replay: false } }))
     expect(fixture.log).toHaveBeenNthCalledWith(2, expect.objectContaining({ statusCode: 200, metadata: { result_count: 1, idempotency_replay: true } }))
   })
 
