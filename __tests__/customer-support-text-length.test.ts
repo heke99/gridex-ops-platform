@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({
   },
 }))
 
-import { addCustomerSupportMessage, createCustomerSupportCase, SupportConversationError } from '@/lib/customer-service/supportConversation'
+import { addCustomerSupportMessage, addInternalNote, createCustomerSupportCase, recordPhoneInteraction, replyToCustomer, SupportConversationError } from '@/lib/customer-service/supportConversation'
 import { toSupportApiError } from '@/lib/customer-service/supportApi'
 
 const scope = { companyId: 'company', customerId: 'customer', apiClientId: 'client', portalIdentityId: null }
@@ -60,5 +60,29 @@ describe('support text limits (API-73)', () => {
     expect(error).toMatchObject({ code: 'support_text_too_long', status: 422, field: 'message' })
     expect(state.selects).toEqual([])
     expect(state.rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe('category and staff text limits (API-73 variants)', () => {
+  const staff = { companyId: 'company', customerId: 'customer', caseId: 'case', actorUserId: 'user' }
+
+  it('rejects an over-long category before SQL', async () => {
+    const error = await createCustomerSupportCase({ ...scope, title: 'Rubrik', message: 'Hej', category: 'c'.repeat(121), idempotencyKey: 'key-4' })
+      .catch((caught) => caught)
+    expect(error).toMatchObject({ code: 'support_text_too_long', status: 422, field: 'category' })
+    expect(state.rpc).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { field: 'message', call: () => replyToCustomer({ ...staff, message: 'M'.repeat(8001) }) },
+    { field: 'message', call: () => addInternalNote({ ...staff, message: 'M'.repeat(8001) }) },
+    { field: 'summary', call: () => recordPhoneInteraction({ ...staff, direction: 'inbound', summary: 'S'.repeat(8001), verificationMethod: 'unverified' }) },
+    { field: 'verification_reference', call: () => recordPhoneInteraction({ ...staff, direction: 'inbound', summary: 'ok', verificationMethod: 'strong_eid', verificationReference: 'r'.repeat(121) }) },
+    { field: 'representative_name', call: () => recordPhoneInteraction({ ...staff, direction: 'inbound', summary: 'ok', verificationMethod: 'unverified', representative: { name: 'n'.repeat(161) } }) },
+    { field: 'representative_mandate_reference', call: () => recordPhoneInteraction({ ...staff, direction: 'inbound', summary: 'ok', verificationMethod: 'unverified', representative: { mandateReference: 'm'.repeat(121) } }) },
+  ])('rejects over-long staff $field before any database access', async ({ field, call }) => {
+    const error = await call().catch((caught) => caught)
+    expect(error).toMatchObject({ code: 'support_text_too_long', status: 422, field })
+    expect(state.selects).toEqual([])
   })
 })

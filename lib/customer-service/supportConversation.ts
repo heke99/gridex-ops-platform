@@ -96,10 +96,10 @@ function text(value: unknown, maxLength: number): string | null {
 }
 
 /**
- * API-73: customer-submitted text is never truncated. Text above the documented
+ * API-73: submitted customer and staff text is never truncated. Text above the documented
  * limit (counted in characters, like SQL length()) is rejected for its field.
  */
-function boundedCustomerText(value: unknown, maxLength: number, field: string): string | null {
+function boundedText(value: unknown, maxLength: number, field: string): string | null {
   if (typeof value !== 'string') return null
   const normalized = value.replace(/\u0000/g, '').trim()
   if (!normalized) return null
@@ -350,10 +350,11 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   category?: unknown
   idempotencyKey: string
 }) {
-  const title = boundedCustomerText(input.title, 180, 'title')
+  const title = boundedText(input.title, 180, 'title')
   if (!title) throw new SupportConversationError('support_title_required', 'Rubrik krävs.')
-  const message = boundedCustomerText(input.message, MESSAGE_MAX_LENGTH, 'message')
+  const message = boundedText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!message) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
+  const category = boundedText(input.category, 120, 'category') ?? 'support'
   const key = text(input.idempotencyKey, 200)
   if (!key) throw new Error('support_idempotency_key_required')
   // Replay, rolling quota, case/reference/events/audit and bounded legacy
@@ -361,7 +362,7 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   const result = await customerSupportCommand('gridex_create_customer_support_case_v1', {
     p_company_id: input.companyId, p_customer_id: input.customerId,
     p_api_client_id: input.apiClientId, p_portal_identity_id: input.portalIdentityId,
-    p_title: title, p_message: message, p_category: text(input.category, 120) ?? 'support', p_idempotency_key: key,
+    p_title: title, p_message: message, p_category: category, p_idempotency_key: key,
   }) as { case?: SupportCaseRow; reused?: unknown } | null
   const row = result?.case
   if (!row?.id || row.company_id !== input.companyId || row.customer_id !== input.customerId || typeof result?.reused !== 'boolean') {
@@ -372,7 +373,6 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   if (result.reused) {
     const storedClient = row.metadata?.api_client_id
     const storedCategory = (row as { reason_category?: unknown }).reason_category
-    const category = text(input.category, 120) ?? 'support'
     if (
       (storedClient !== undefined && storedClient !== null && String(storedClient) !== input.apiClientId) ||
       row.title !== title || row.description !== message ||
@@ -392,7 +392,7 @@ export async function addCustomerSupportMessage(input: CustomerScope & {
   portalIdentityId: string | null
   message: unknown
 }) {
-  const body = boundedCustomerText(input.message, MESSAGE_MAX_LENGTH, 'message')
+  const body = boundedText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await findCustomerSupportCase(input, input.caseReference)
   if (CLOSED_STATUSES.includes(supportCase.status)) {
@@ -437,7 +437,7 @@ async function loadStaffCase(scope: StaffScope): Promise<SupportCaseRow> {
  * summary the employee wrote; it is labelled as staff-authored, never as a customer message.
  */
 export async function replyToCustomer(scope: StaffScope & { message: unknown; kind?: 'message' | 'phone_summary' }) {
-  const body = text(scope.message, MESSAGE_MAX_LENGTH)
+  const body = boundedText(scope.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await loadStaffCase(scope)
   return insertSupportEvent({
@@ -453,7 +453,7 @@ export async function replyToCustomer(scope: StaffScope & { message: unknown; ki
 
 /** Internal note; never customer-visible through any channel. */
 export async function addInternalNote(scope: StaffScope & { message: unknown }) {
-  const body = text(scope.message, MESSAGE_MAX_LENGTH)
+  const body = boundedText(scope.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Anteckning krävs.')
   const supportCase = await loadStaffCase(scope)
   return insertSupportEvent({
@@ -492,11 +492,18 @@ export async function recordPhoneInteraction(scope: StaffScope & {
   verificationReference?: unknown
   representative?: { name?: unknown; mandateReference?: unknown } | null
 }) {
-  const summary = text(scope.summary, MESSAGE_MAX_LENGTH)
+  const summary = boundedText(scope.summary, MESSAGE_MAX_LENGTH, 'summary')
   if (!summary) throw new SupportConversationError('support_message_required', 'Samtalsanteckning krävs.')
   if (!(scope.verificationMethod in PHONE_VERIFICATION_METHODS)) {
     throw new SupportConversationError('support_phone_verification_invalid', 'Ogiltig verifieringsmetod.')
   }
+  const verificationReference = boundedText(scope.verificationReference, 120, 'verification_reference')
+  const representative = scope.representative
+    ? {
+        name: boundedText(scope.representative.name, 160, 'representative_name'),
+        mandate_reference: boundedText(scope.representative.mandateReference, 120, 'representative_mandate_reference'),
+      }
+    : null
   const supportCase = await loadStaffCase(scope)
   return insertSupportEvent({
     companyId: scope.companyId,
@@ -512,13 +519,11 @@ export async function recordPhoneInteraction(scope: StaffScope & {
       verification: {
         method: scope.verificationMethod,
         // Reference to evidence held elsewhere (e.g. an e-ID transaction id); never codes or secrets.
-        reference: text(scope.verificationReference, 120),
+        reference: verificationReference,
         grants_customer_access: phoneVerificationAllowsCustomerAccess(scope.verificationMethod),
         verified_at: new Date().toISOString(),
       },
-      representative: scope.representative
-        ? { name: text(scope.representative.name, 160), mandate_reference: text(scope.representative.mandateReference, 120) }
-        : null,
+      representative,
     },
     actorUserId: scope.actorUserId,
   })
