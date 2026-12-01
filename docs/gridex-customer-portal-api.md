@@ -126,6 +126,10 @@ Documented in the Partner runtime specification (`/api/partner/v1/openapi.json`)
 - **Channel.** The Partner API selects and quotes offers published on the API channel only. API-only offers are quotable; Website-only offers are never used by the Partner API.
 - **Assurance.** `location.status: "resolved"` and `verified: true` require usable price-area assurance. Identifiers behind stale or unverified geodata are provisional (`status: "partial"`, `verified: false`, warning `location_identifiers_provisional`) and never produce a price. `grid_owner.verified` is geographic identity, not Ediel routing readiness.
 
+## Invoice ordering
+
+The two invoice reads use different orders. `GET /api/v1/customer/invoices` is paginated by when the invoice was created: `created_at` descending, with a stable server-side tie-breaker for equal timestamps (not `invoice_reference`), so a cursor walk neither repeats nor skips invoices. The `invoices` section of `GET /api/v1/customer/portal-bundle` returns at most 100 invoices by billing period: `period_start` descending, invoices without a period last. The orders differ when an invoice for an older period is created later, for example after an import or a correction. Sort on the returned fields in your portal if both views must show the same invoice first.
+
 ## Metering values and month totals
 
 `metering_values` in the portal bundle and `GET /api/v1/customer/metering-values` are bounded detail lists of the latest values. Do not sum a detail page into a month total: a complete month of hourly values has 672–745 intervals per metering point, depending on month length, leap year and Europe/Stockholm daylight-saving transitions; quarter-hour data has four times as many. The OPS-hosted customer portal computes its month cards with a native aggregation over the complete Europe/Stockholm calendar month, bounded to the tenant and the verified customer, counting only the current revision of each value (corrected values are never counted twice) and only gross consumption. A month with missing intervals is shown as incomplete instead of as a complete total.
