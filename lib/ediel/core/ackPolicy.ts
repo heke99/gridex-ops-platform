@@ -13,7 +13,6 @@ import {
 } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { parseCanonicalMessageRow } from '@/lib/ediel/core/canonicalMessage'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
-import { strictIsoDate } from '@/lib/time/stockholm'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { supabaseService } from '@/lib/supabase/service'
 import {readSourceQualifiedProdatBilateralCapability,sourceQualifiedProdatBilateralCapability,type SourceQualifiedProdatBilateralCapability} from './prodatBilateralSourceCapability'
@@ -195,12 +194,16 @@ function policyAckRuleFromPersistedRuntime(sourceMessage: EdielMessageRow): Cano
 
 function referenceDate(sourceMessage: EdielMessageRow): string {
   const value = String(sourceMessage.message_received_at ?? sourceMessage.created_at ?? '').trim()
-  try {
-    strictIsoDate(value.slice(0, 10))
-    return stockholmBusinessDate(new Date(value))
-  } catch {
+  // Stay inside the Ediel source boundary: a real calendar date and a parseable
+  // instant, then the Swedish admission day (same calendar as validation).
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  const instant = new Date(value)
+  const calendar = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null
+  if (!match || !calendar || Number.isNaN(instant.getTime())
+    || calendar.getUTCFullYear() !== Number(match[1]) || calendar.getUTCMonth() + 1 !== Number(match[2]) || calendar.getUTCDate() !== Number(match[3])) {
     throw new Error(`canonical_ack_reference_date_missing:${sourceMessage.id}`)
   }
+  return stockholmBusinessDate(instant)
 }
 
 function booleanPayloadFact(sourceMessage: EdielMessageRow, key: string): boolean | undefined {
