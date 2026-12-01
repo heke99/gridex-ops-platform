@@ -3293,7 +3293,7 @@
             }
           }
         },
-        "description": "Retrieve metering values available to the customer. The list is a bounded detail list of current interval values; it is not a complete-month aggregate. Do not sum it to show monthly totals: a month can contain more values than one response returns. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
+        "description": "Retrieve metering values available to the customer. The list is a bounded detail list of current interval values; it is not a complete-month aggregate. Do not sum it to show monthly totals: a month can contain more values than one response returns. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true. Each value carries direction (consumption, production, net_consumption or net_production) so series of the same metering point and period can be told apart; the same field is returned for metering_values in the portal bundle.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "expensive",
         "x-cache-policy": "no-store",

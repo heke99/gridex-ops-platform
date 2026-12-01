@@ -7,6 +7,7 @@ const ports = vi.hoisted(() => ({
   allowed: true,
   company: '00000000-0000-4000-8000-000000000001',
   customer: '00000000-0000-4000-8000-000000000002',
+  rows: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -44,7 +45,7 @@ vi.mock('@/lib/supabase/service', async () => {
           if (query.searchParams.get('period_start') === 'gte.not-a-date') {
             return Response.json({ code: '22007', message: 'synthetic malformed date' }, { status: 400 })
           }
-          return Response.json([])
+          return Response.json(ports.rows)
         },
       },
     }),
@@ -55,6 +56,7 @@ import { GET } from '@/app/api/v1/customer/metering-values/route'
 import { buildPortalDatabasePage } from '@/lib/customer-portal/keysetPagination'
 
 beforeEach(() => {
+  ports.rows = []
   ports.audit.mockClear()
   ports.queries = []
   ports.allowed = true
@@ -179,6 +181,17 @@ describe('customer metering filters', () => {
     expect((await read({ direction })).status).toBe(200)
     expect(ports.queries[0].searchParams.get('direction')).toBe(`eq.${direction}`)
     expect(ports.queries[0].searchParams.get('customer_id')).toBe(`eq.${ports.customer}`)
+  })
+
+  it('API-172 returns the stored direction on every metering value', async () => {
+    ports.rows = ['consumption', 'production'].map((direction, index) => ({
+      id: `00000000-0000-4000-8000-00000000001${index}`, metering_point_id: '00000000-0000-4000-8000-000000000020',
+      period_start: '2026-10-01T00:00:00Z', period_end: '2026-10-01T01:00:00Z', quantity_kwh: 1, direction,
+    }))
+    const response = await read()
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.map((row: { direction: string }) => row.direction)).toEqual(['consumption', 'production'])
+    expect(ports.queries[0].searchParams.get('select')?.split(',')).toContain('direction')
   })
 
   it('API-172 keeps every direction when the parameter is omitted', async () => {

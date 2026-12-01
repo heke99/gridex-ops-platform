@@ -2,7 +2,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Documentation release 2026-12-01.2 (API contract remediation package P6).
 // Documents the additive optional `direction` filter on customer metering
-// values (API-172) and the 422 codes of its filter validation (API-170/171). The
+// values and the per-row direction field (API-172), the 422 codes of its
+// filter validation (API-170/171) and keeps the API-08 x-api-key sunset. The
 // default wire contract and the minimum supported revision are unchanged, and
 // every prior immutable artifact is preserved byte for byte. Idempotent:
 // running it again on the prepared documents changes nothing. Run
@@ -11,6 +12,7 @@ const fs = require('node:fs')
 const { releaseManifestSchemas, documentVersionedOpenApiHeaders } = require('./lib/openapi-release-schemas.cjs')
 
 const VERSION = '2026-12-01.2'
+const LEGACY_API_KEY_SUNSET_AT = require('../lib/integrations/legacyApiCompatibility.json').legacyApiKeyHeader.sunset_at
 const MINIMUM = '2026-10-02.3'
 const RUNTIME = '2026-10-09.1'
 const PREVIOUS = {
@@ -103,6 +105,7 @@ function documentMeteringDirection(spec) {
     schema: { type: 'string', enum: DIRECTIONS },
     description: 'Only values of this series direction. Without the parameter every stored direction is returned, as before. Use the same value for every page; a cursor from another direction returns 400. Any other value returns 422 invalid_direction.',
   })
+  appendSentence(metering, 'description', 'Each value carries direction (consumption, production, net_consumption or net_production) so series of the same metering point and period can be told apart; the same field is returned for metering_values in the portal bundle.')
   for (const parameter of metering.parameters) {
     const resolved = resolveParameter(spec, parameter)
     if (resolved?.in !== 'query') continue
@@ -135,10 +138,18 @@ function documentAdvancingVersionHeaders(spec) {
   }
 }
 
+// API-08: the legacy header stays accepted until the single catalogue sunset.
+function documentLegacyApiKeySunset(spec) {
+  const legacy = spec.components?.securitySchemes?.legacyApiKeyAuth
+  if (!legacy) return
+  legacy.description = `Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Still accepted until the sunset ${LEGACY_API_KEY_SUNSET_AT}; responses to x-api-key requests carry Deprecation and Sunset headers.`
+  legacy['x-sunset'] = LEGACY_API_KEY_SUNSET_AT
+}
+
 const documenters = {
-  'website-integration-v1': [documentAdvancingVersionHeaders],
-  'customer-portal-v1': [documentMeteringDirection, documentAdvancingVersionHeaders],
-  'staff-v1': [documentAdvancingVersionHeaders],
+  'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
+  'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentAdvancingVersionHeaders],
+  'staff-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
 }
 
 for (const [name, steps] of Object.entries(documenters)) {
