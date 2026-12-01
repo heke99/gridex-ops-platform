@@ -736,7 +736,7 @@ async function updateTenantContractChannelActionImpl(
     .limit(1)
     .maybeSingle();
   if (offerError) throw offerError;
-  if (!offer) throw new Error("Canonical avtalsversion saknas för tilldelningen.");
+  if (!offer) throw new Error("Avtalsversionen för tilldelningen saknas.");
   if (!(["published", "paused"] as const).includes(offer.lifecycle_status as "published" | "paused") && status === "active") {
     throw new Error("Endast en publicerad eller pausad avtalsversion kan aktiveras i en kanal.");
   }
