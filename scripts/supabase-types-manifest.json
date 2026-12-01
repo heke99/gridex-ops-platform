@@ -3,8 +3,8 @@
   "generated_at": "2026-11-30T01:20:44.196657+00:00",
   "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 46333919163",
   "sha256": "4786cff6b7f8619aada09077be5790104fc1b31c9b0d37a6cd186c74b8bf2217",
-  "latest_migration": "20261130005100_bind_mixed_e66_e50_functional_ide.sql",
-  "latest_migration_schema_effect": "Captures the mixed E66 260a rejection response and exact E50 transaction identity binding.",
+  "latest_migration": "20261201100200_install_prodat_unused_ack_guide_edition.sql",
+  "latest_migration_schema_effect": "Three function-body forwards (facility diagnostics session guard, UTILTS finalizer response-message binding, ack-guide edition choice) plus the idempotent a30473a3 edition install; no signature, table, enum or grant change, so generated types are byte-identical.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
