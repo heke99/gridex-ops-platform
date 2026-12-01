@@ -64,6 +64,18 @@ The organization's own support page uses these endpoints. The same cases are han
 
 **Message history continuation.** `GET …/messages` and the case detail return the customer-visible history oldest first, at most 500 messages per response. Without `cursor` the response is the same first page as before. When later messages exist the response carries the header `X-Gridex-Next-Cursor`; call `GET …/messages?cursor=<value>` to read the next 500 (repeat until the header is absent). The response body shape is unchanged. The cursor is opaque and bound to the tenant, the verified customer and the case; a modified cursor, or one from another case, customer or tenant, returns `400 invalid_cursor`.
 
+With the [reference client](examples/tenant-support-reference-client.mjs), read the complete history like this:
+
+```js
+let { body, nextCursor } = await support.getCasePage(caseReference)
+const messages = [...body.data.messages]
+while (nextCursor) {
+  const page = await support.listMessages(caseReference, nextCursor)
+  messages.push(...page.body.data)
+  nextCursor = page.nextCursor
+}
+```
+
 ## Support attachments (2026-10-02.1)
 
 | Method | Path | Scope |
