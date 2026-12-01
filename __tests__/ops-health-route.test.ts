@@ -199,3 +199,31 @@ describe('OPS health HTTP contract', () => {
     expect(rpc).not.toHaveBeenCalled()
   })
 })
+
+describe('OPS health run receipt (API-182)', () => {
+  it('writes one structured receipt per run with status, version and counts but no check details', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      const rows = healthyRows('v5')
+      Object.assign(rows.find(row => row.check_key === 'queue:customer_operation_stale')!, {
+        status: 'warning', issue_count: 2, details: { private_marker: 'synthetic-detail' },
+      })
+      rpc.mockResolvedValueOnce({ data: rows, error: null })
+      const response = await GET(request())
+      expect(response.status).toBe(200)
+      const receipts = info.mock.calls
+        .map(([line]) => { try { return JSON.parse(String(line)) } catch { return null } })
+        .filter(entry => entry?.event === 'ops_health_run')
+      expect(receipts).toHaveLength(1)
+      expect(receipts[0]).toMatchObject({
+        event: 'ops_health_run', http_status: 200, status: 'warning', schema_ready: true,
+        check_version: 'v5', fallback: false, blocking_count: 0, warning_count: 1,
+      })
+      expect(receipts[0].warning_checks).toEqual(['queue:customer_operation_stale'])
+      expect(typeof receipts[0].checked_at).toBe('string')
+      expect(JSON.stringify(receipts[0])).not.toContain('synthetic-detail')
+    } finally {
+      info.mockRestore()
+    }
+  })
+})

@@ -59,6 +59,12 @@ During rollout, if v5 is absent, the endpoint can return still-available v4 or
 v3 diagnostics. Those results identify the selected `check_version`, set
 `fallback: true` and use HTTP 503. A failed check inside an installed version
 is reported against that version.
+Each run writes one structured runtime log line with `event: "ops_health_run"`
+(`checked_at`, `http_status`, `status`, `check_version`, `fallback`, counts and
+the blocking/warning check keys, never check details). Read the daily 02:35 UTC
+run in the deployment's Cron Jobs view and its runtime logs filtered on
+`ops_health_run`. `/admin/system-health` performs its own live reads and is not a
+record of the scheduled run.
 The source RPC includes `workflow:missing_atomic_commit_marker` when the
 provisioning-step relation exists in that schema.
 
