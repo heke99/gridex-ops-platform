@@ -9,17 +9,26 @@ import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
  */
 export const NORDFIN_VAT_PERCENT = 25
 
+/** True for code points in the XML 1.0 Char production; lone surrogates, U+FFFE/U+FFFF and C0 controls are not. */
+function isXml10Char(cp: number) {
+  return cp === 0x9 || cp === 0xa || cp === 0xd || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff)
+}
+
+function xml10Text(value: string) {
+  let out = ''
+  // for..of walks code points; an unpaired surrogate comes through as its own (forbidden) unit.
+  for (const ch of value) if (isXml10Char(ch.codePointAt(0) as number)) out += ch
+  return out
+}
+
 function xml(value: unknown) {
   if (value === null || value === undefined) return ''
-  return String(value)
+  return xml10Text(String(value))
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
-    // XML 1.0 forbids most control characters.
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
 }
 
 function el(name: string, value: unknown, indent: string) {
