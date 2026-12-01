@@ -24,7 +24,7 @@
     "feature": "x-api-key request header",
     "replacement": "Authorization: Bearer <GRIDEX_API_KEY>",
     "status": "deprecated_supported",
-    "sunset_at": null,
+    "sunset_at": "2027-03-31T23:59:59.000Z",
     "previously_announced_sunset_at": "2026-10-31T23:59:59.000Z"
   }
 }
