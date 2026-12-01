@@ -33,6 +33,8 @@ vi.mock('@/lib/supabase/service', async () => {
 const companyId = '10000000-0000-4000-8000-000000000001'
 const invoiceId = '10000000-0000-4000-8000-000000000002'
 const documentId = '10000000-0000-4000-8000-000000000003'
+const customerId = '10000000-0000-4000-8000-000000000004'
+const otherCustomerDocumentId = '10000000-0000-4000-8000-000000000005'
 const invoiceReference = 'inv_synthetic'
 const pdfBytes = Uint8Array.from(minimalPdf('Synthetic invoice'))
 const buckets = ['customer-documents', 'customer-contract-documents', 'contract-pdfs', 'billing-exports']
@@ -60,6 +62,13 @@ async function invoiceTransport(input: RequestInfo | URL, init?: RequestInit) {
   const rows = io.tables[table].filter(row => {
     for (const [column, expression] of url.searchParams) {
       if (['select', 'order', 'limit'].includes(column)) continue
+      if (column === 'or') {
+        const owner = /^\(customer_id\.eq\.([0-9a-f-]{36}),customer_id\.is\.null\)$/u.exec(expression)?.[1]
+        if (table !== 'customer_invoice_documents' || !owner) throw new Error('Unexpected customer document filter')
+        if (row.customer_id === owner || row.customer_id == null) continue
+        return false
+      }
+      if (column === 'customer_id' && expression === 'is.null' && row.customer_id == null) continue
       if (expression.startsWith('eq.') && String(row[column]) === expression.slice(3)) continue
       if (expression.startsWith('in.(') && expression.slice(4, -1).split(',').includes(String(row[column]))) continue
       return false
@@ -79,8 +88,8 @@ beforeEach(() => {
   io.access.mockResolvedValue({ ok: true, client: { id: 'synthetic-client', company_id: companyId } })
   io.requestLog.mockResolvedValue(undefined)
   io.tables = {
-    customer_invoices: [{ id: invoiceId, company_id: companyId, invoice_reference: invoiceReference, status: 'issued' }],
-    customer_invoice_documents: [{ id: documentId, company_id: companyId, invoice_id: invoiceId,
+    customer_invoices: [{ id: invoiceId, company_id: companyId, customer_id: customerId, invoice_reference: invoiceReference, status: 'issued' }],
+    customer_invoice_documents: [{ id: documentId, company_id: companyId, customer_id: customerId, invoice_id: invoiceId,
       document_type: 'invoice_pdf', file_path: 'invoice-fixture.pdf', metadata: {}, created_at: '2026-11-05T12:00:00.000Z' }],
   }
   io.storage = {}
@@ -183,5 +192,37 @@ describe('Partner invoice PDF availability', () => {
     expect(spec.paths['/invoice/{invoice_id}/pdf'].get.responses['502']).toEqual(expect.objectContaining({
       description: expect.stringContaining('invoice_pdf_invalid_document'),
     }))
+  })
+})
+
+// Variant of #1230: a PDF row for the same invoice that belongs to another
+// customer in the same company is never served.
+describe('Partner invoice PDF customer scope', () => {
+  const foreign = () => ({ id: otherCustomerDocumentId, company_id: companyId, customer_id: '10000000-0000-4000-8000-000000000099',
+    invoice_id: invoiceId, document_type: 'invoice_pdf', file_path: 'foreign.pdf', public_url: 'https://synthetic.example.test/foreign.pdf',
+    metadata: {}, created_at: '2026-11-06T12:00:00.000Z' })
+
+  it('serves only the invoice customer document in /invoice/{id}/pdf', async () => {
+    io.tables.customer_invoice_documents = [foreign()]
+    io.storage['customer-documents'] = 'pdf'
+    const response = await get()
+    expect(response.status).toBe(404)
+    expect(io.reads).toHaveLength(0)
+    expect(io.retention).toEqual([])
+  })
+
+  it('serves only the invoice customer document in legacy /invoices/{id}/pdf', async () => {
+    io.tables.customer_invoice_documents = [foreign()]
+    const response = await get(['invoices', invoiceReference, 'pdf'])
+    expect(response.status).toBe(404)
+    expect(JSON.stringify(await response.json())).not.toContain('foreign.pdf')
+  })
+
+  it('keeps legacy customer-less rows of the verified invoice', async () => {
+    io.tables.customer_invoice_documents = [foreign(), { ...io.tables.customer_invoice_documents[0], customer_id: null }]
+    io.storage['customer-documents'] = 'pdf'
+    const response = await get()
+    expect(response.status).toBe(200)
+    expect(io.retention).toEqual([{ p_company_id: companyId, p_retention_class: 'customer_invoice_document_pdf_bytes', p_target_id: documentId }])
   })
 })
