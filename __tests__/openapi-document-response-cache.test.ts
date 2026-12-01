@@ -2,15 +2,15 @@ import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET as latest } from '@/app/api/v1/openapi/customer-portal-v1.json/route'
-import { GET as archived } from '@/app/api/v1/openapi/2026-11-23.1/customer-portal-v1.json/route'
-import { GET as immutableLatest } from '@/app/api/v1/openapi/2026-12-01.1/customer-portal-v1.json/route'
+import { GET as archived } from '@/app/api/v1/openapi/2026-12-01.1/customer-portal-v1.json/route'
+import { GET as immutableLatest } from '@/app/api/v1/openapi/2026-12-01.2/customer-portal-v1.json/route'
 import { GET as releaseManifest } from '@/app/api/v1/openapi/release-manifest.json/route'
 import { GET as legacyCompatibilityStatus } from '@/app/api/v1/openapi/legacy-compatibility.json/route'
 import legacyCompatibilitySpec from '@/docs/openapi/legacy-compatibility-status-v1.json'
 import { publicRouteContract } from '@/lib/api/publicRouteRegistry'
 import latestDocument from '@/docs/openapi/customer-portal-v1.json'
-import archivedDocument from '@/docs/openapi/releases/2026-11-23.1/customer-portal-v1.json'
-import immutableLatestDocument from '@/docs/openapi/releases/2026-12-01.1/customer-portal-v1.json'
+import archivedDocument from '@/docs/openapi/releases/2026-12-01.1/customer-portal-v1.json'
+import immutableLatestDocument from '@/docs/openapi/releases/2026-12-01.2/customer-portal-v1.json'
 import { openApiDocumentResponse, serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
 
 import { GET as getPortal0802_1 } from '@/app/api/v1/openapi/2026-08-02.1/customer-portal-v1.json/route'
@@ -66,8 +66,8 @@ afterEach(() => {
 describe('serialized OpenAPI response artifacts', () => {
   it.each([
     ['current alias', latest, latestDocument, '/api/v1/openapi/customer-portal-v1.json', 'no-store, max-age=0, must-revalidate'],
-    ['versioned latest', immutableLatest, immutableLatestDocument, '/api/v1/openapi/2026-12-01.1/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
-    ['versioned archive', archived, archivedDocument, '/api/v1/openapi/2026-11-23.1/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
+    ['versioned latest', immutableLatest, immutableLatestDocument, '/api/v1/openapi/2026-12-01.2/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
+    ['versioned archive', archived, archivedDocument, '/api/v1/openapi/2026-12-01.1/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
   ] as const)('serializes and hashes the real %s once while preserving its wire representation', async (_scope, route, document, path, policy) => {
     const expectedBody = serializeOpenApiDocument(document)
     const native = await vi.importActual<typeof import('node:crypto')>('node:crypto')

@@ -87,6 +87,8 @@ describe('customer metering filters', () => {
       field: 'to', code: 'invalid_date_range',
     },
     { filters: { from: '2026-10-13', to: '2026-10-12' }, field: 'to', code: 'invalid_date_range' },
+    { filters: { direction: 'export' }, field: 'direction', code: 'invalid_direction' },
+    { filters: { direction: '' }, field: 'direction', code: 'invalid_direction' },
     { filters: { from: '2026-10-14T00:30:00', to: '2026-10-12T24:00:00' }, field: 'to', code: 'invalid_date_range' },
   ])('rejects $filters as $code without reading metering rows', async ({ filters, field, code }) => {
     const response = await read(filters)
@@ -173,10 +175,45 @@ describe('customer metering filters', () => {
     }
   })
 
+  it.each(['consumption', 'production', 'net_consumption', 'net_production'])('API-172 filters on the requested %s direction', async (direction) => {
+    expect((await read({ direction })).status).toBe(200)
+    expect(ports.queries[0].searchParams.get('direction')).toBe(`eq.${direction}`)
+    expect(ports.queries[0].searchParams.get('customer_id')).toBe(`eq.${ports.customer}`)
+  })
+
+  it('API-172 keeps every direction when the parameter is omitted', async () => {
+    expect((await read()).status).toBe(200)
+    expect(ports.queries[0].searchParams.has('direction')).toBe(false)
+  })
+
+  it('API-172 binds a cursor to the requested direction', async () => {
+    const { page } = buildPortalDatabasePage([
+      { id: '00000000-0000-4000-8000-000000000003', period_start: '2026-10-01T00:00:00Z' },
+      { id: '00000000-0000-4000-8000-000000000004', period_start: '2026-09-30T00:00:00Z' },
+    ], { companyId: ports.company, customerId: ports.customer, orderColumn: 'period_start', limit: 1, resource: 'metering-values:::' })
+    expect((await read({ direction: 'production', cursor: page.next_cursor ?? '' })).status).toBe(400)
+    expect(ports.queries).toHaveLength(0)
+  })
+
   it('keeps ordinary scope denial before filter handling', async () => {
     ports.allowed = false
     expect((await read({ facility_id: 'invalid' })).status).toBe(403)
     expect(ports.queries).toHaveLength(0)
     expect(ports.audit).not.toHaveBeenCalled()
+  })
+})
+
+describe('API-172 published direction filter', () => {
+  it('documents the optional direction in the current release only', async () => {
+    const { readFileSync } = await import('node:fs')
+    const parameters = (version: string | null) => {
+      const path = version ? `../docs/openapi/releases/${version}/customer-portal-v1.json` : '../docs/openapi/customer-portal-v1.json'
+      const spec = JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
+      return spec.paths['/api/v1/customer/metering-values'].get.parameters
+        .map((parameter: { $ref?: string; name?: string }) => parameter.name).filter(Boolean)
+    }
+    expect(parameters(null)).toContain('direction')
+    expect(parameters('2026-12-01.2')).toContain('direction')
+    expect(parameters('2026-12-01.1')).not.toContain('direction')
   })
 })
