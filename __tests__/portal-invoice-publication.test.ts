@@ -45,8 +45,9 @@ vi.mock('@/lib/supabase/service', async () => {
           io.reads.push({ table, query: url.searchParams.toString() })
           if (!Object.hasOwn(io.tables, table)) throw new Error(`Unexpected read: ${table}`)
           if (table === 'customer_invoices' && io.invoiceError) return reply(io.invoiceError, 500)
-          if (table === 'customer_invoices' && io.legacySelectMissing && url.searchParams.get('select')?.includes('invoice_export_item_id')) {
-            return reply({ code: '42703', message: 'column invoice_export_item_id does not exist' }, 400)
+          if (table === 'customer_invoices' && io.legacySelectMissing && url.searchParams.get('select')?.split(',').includes('total_kwh')) {
+            // An optional public column absent on an older schema (API-161: private columns are no longer read).
+            return reply({ code: '42703', message: 'column total_kwh does not exist' }, 400)
           }
           let rows = [...io.tables[table]]
           for (const [field, expression] of url.searchParams) {
