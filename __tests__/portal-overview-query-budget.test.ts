@@ -157,6 +157,8 @@ beforeEach(() => {
     website_customer_applications: [{ id: uuid(30), company_id: company, customer_id: customer, customer_site_id: site, metering_point_id: point, facility_data_verified_at: timestamp, payload: {}, response_payload: {}, created_at: timestamp }],
     customer_cases: [],
     customer_info_requests: [],
+    supplier_switch_requests: [],
+    customer_supply_periods: [],
   }
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -252,6 +254,39 @@ describe('actual portal overview query budget and preserved detail consumers', (
     expect(html).toContain('Leverantörsbyte förbereds')
     expect(html).toContain('Faktura TEST-1')
     expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])
+  })
+
+  it('E08/E10/E12: renders the per-site switch state of the own customer only', async () => {
+    io.tables.supplier_switch_requests = [
+      { id: uuid(40), company_id: company, customer_id: customer, site_id: site, metering_point_id: point, status: 'submitted', requested_start_date: '2026-12-01', created_at: timestamp },
+      { id: uuid(41), company_id: foreignCompany, customer_id: customer, site_id: site, metering_point_id: point, status: 'rejected', created_at: '2026-10-02T12:00:00.000Z' },
+      { id: uuid(42), company_id: company, customer_id: foreignCustomer, site_id: site, metering_point_id: point, status: 'rejected', created_at: '2026-10-02T12:00:00.000Z' },
+    ]
+    const html = renderToStaticMarkup(await PortalPage({}))
+    expect(html).toContain('Vi väntar på nätägaren')
+    expect(html).toContain('1 december 2026')
+    expect(html).not.toContain('Bytet behöver åtgärdas')
+    expect(html).not.toContain('Leverantörsbyte förbereds')
+    const switchRead = io.reads.find(read => read.resource === 'supplier_switch_requests')
+    expect(new URLSearchParams(switchRead?.query).get('company_id')).toBe(`eq.${company}`)
+    expect(new URLSearchParams(switchRead?.query).get('customer_id')).toBe(`in.(${customer})`)
+  })
+
+  it('E10: renders a rejected switch with the responsible party instead of the preparing text', async () => {
+    io.tables.supplier_switch_requests = [
+      { id: uuid(40), company_id: company, customer_id: customer, site_id: site, metering_point_id: point, status: 'rejected', rejection_reason_text: 'raw grid text', created_at: timestamp },
+    ]
+    const html = renderToStaticMarkup(await PortalPage({}))
+    expect(html).toContain('Bytet behöver åtgärdas')
+    expect(html).toContain('Vi går igenom orsaken')
+    expect(html).not.toContain('raw grid text')
+    expect(html).not.toContain('Leverantörsbyte förbereds')
+  })
+
+  it('keeps the readiness summary when the per-site supply read fails', async () => {
+    io.failures.supplier_switch_requests = { code: '08006', message: 'Synthetic switch read failure' }
+    const html = renderToStaticMarkup(await PortalPage({}))
+    expect(html).toContain('Leverantörsbyte förbereds')
   })
 
   it('keeps rendering the overview when the exact switch basis is unavailable', async () => {
