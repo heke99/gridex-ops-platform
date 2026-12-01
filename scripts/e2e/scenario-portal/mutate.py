@@ -5,7 +5,7 @@ wt=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..',
 S=os.path.dirname(os.path.abspath(__file__))
 muts=[
  ('K02','app/login/actions.ts',"  const next = getSafeNextPath(String(formData.get('next') ?? '/dashboard'))","  const next = getSafeNextPath('/portal')"),
- ('K03','app/portal/fakturor/[id]/page.tsx',"paymentDue ? 'Att betala' : 'Fakturabelopp'","'Att betala'"),
+ ('K03','app/(invoice-detail)/portal/fakturor/[id]/page.tsx',"paymentDue ? 'Att betala' : 'Fakturabelopp'","'Att betala'"),
  ('K09','app/portal/forbrukning/page.tsx',"month.complete === false ? ' · ofullständig månad' : ''","''"),
  ('K10','app/portal/anlaggningar/page.tsx',"Visa anläggningens avtal","Avtal"),
  ('K14','lib/auth/logoutAction.ts',"  await supabase.auth.signOut()\n","  void supabase\n"),

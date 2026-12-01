@@ -84,7 +84,7 @@ vi.mock('@/app/portal/actions', () => ({ switchPortalAccountAction: async () => 
 
 import CustomerPortalPage from '@/app/portal/page'
 import PortalInvoicesPage from '@/app/portal/fakturor/page'
-import PortalInvoiceDetailPage from '@/app/portal/fakturor/[id]/page'
+import PortalInvoiceDetailPage from '@/app/(invoice-detail)/portal/fakturor/[id]/page'
 import { formatDate, formatSek } from '@/lib/customer-portal/format'
 
 async function renderInvoice(status: string, providerStatus: string | null = null) {
