@@ -21,7 +21,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { readCompletePartnerMeasurements } from './measurementRead'
+import { partnerMeasurementAfterFilter, readCompletePartnerMeasurements } from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -1070,22 +1070,26 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
     const resolutionValues = resolution === '15m'
       ? ['15m', 'PT15M', 'quarterly']
       : ['1h', 'PT1H', 'hourly']
-    const rows = await readCompletePartnerMeasurements((offset, size) => supabaseService
-      .from('normalized_metering_values')
-      .select('id,period_start,quantity_kwh,direction')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_site_id', site.id)
-      // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
-      .eq('revision_status', 'current')
-      // V1 vocabulary is gross CONSUMPTION/PRODUCTION. Net series are not part of this response
-      // (they would otherwise be mislabelled or double counted against gross series).
-      .in('direction', [...SIMPLE_MEASUREMENT_DIRECTIONS])
-      .gte('period_start', stockholmDayStartUtc(from).toISOString())
-      .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
-      .in('resolution', resolutionValues)
-      .order('period_start', { ascending: true })
-      .order('id', { ascending: true })
-      .range(offset, offset + size - 1))
+    const rows = await readCompletePartnerMeasurements((after, size) => {
+      let query = supabaseService
+        .from('normalized_metering_values')
+        .select('id,period_start,quantity_kwh,direction')
+        .eq('company_id', context.client.company_id)
+        .eq('customer_site_id', site.id)
+        // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
+        .eq('revision_status', 'current')
+        // V1 vocabulary is gross CONSUMPTION/PRODUCTION. Net series are not part of this response
+        // (they would otherwise be mislabelled or double counted against gross series).
+        .in('direction', [...SIMPLE_MEASUREMENT_DIRECTIONS])
+        .gte('period_start', stockholmDayStartUtc(from).toISOString())
+        .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
+        .in('resolution', resolutionValues)
+      if (after) query = query.or(partnerMeasurementAfterFilter(after))
+      return query
+        .order('period_start', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(size)
+    })
     const measurements = rows.map((row) => ({
       timestamp: row.period_start,
       // quantity_kwh is the canonical kWh amount normalized at ingest (source Wh/MWh already converted);

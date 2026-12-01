@@ -8,6 +8,7 @@ import { sortRows } from './helpers/postgrestOrFilter'
 type Row = Record<string, unknown>
 const state = vi.hoisted(() => ({
   rows: [] as Row[], cap: 1000, pages: [] as number[], failOffset: -1, repeat: false, databaseOrdered: false,
+  live: false, rangeOffsets: [] as number[], afterPage: null as null | ((page: number) => void),
   timestamps: new WeakMap<Row, Map<string, { raw: string; parsed: number }>>(),
   requestRows: new Map<string, Row[]>(),
 }))
@@ -25,6 +26,18 @@ function rowTimestamp(row: Row, column: string): number {
   columns.set(column, { raw, parsed })
   return parsed
 }
+// Microsecond-precise instant for keyset comparison (Date.parse alone keeps milliseconds only).
+function micros(raw: string): number {
+  const sub = /\.\d{3}(\d{1,3})(?=Z$|[+-]\d{2}:?\d{2}$)/i.exec(raw)?.[1].padEnd(3, '0') ?? '0'
+  return Date.parse(raw) * 1000 + Number(sub)
+}
+// Strict `(period_start, id) > key` predicate parsed from the PostgREST keyset filter the route sends.
+function keysetAfter(filter: string): (row: Row) => boolean {
+  const match = /^period_start\.gt\."([^"]+)",and\(period_start\.eq\."\1",id\.gt\.([0-9a-f-]{36})\)$/.exec(filter)
+  if (!match) throw new Error(`unexpected keyset filter ${filter}`)
+  const time = micros(match[1]), id = match[2]
+  return row => micros(String(row.period_start)) > time || (micros(String(row.period_start)) === time && String(row.id) > id)
+}
 vi.mock('@/lib/integrations/apiAuth', () => ({
   requireIntegrationApiAccess: vi.fn(async () => ({ ok: true, client: { id: 'client_synthetic', company_id: 'company_synthetic' } })),
   logIntegrationApiRequest: vi.fn(async () => {}),
@@ -34,31 +47,35 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const filters: Array<(row: Row) => boolean> = []
     const filterKeys: unknown[][] = []
     const orders: Array<{ column: string; ascending: boolean }> = []
-    let offset = 0, limit = Infinity
+    let offset = 0, limit = Infinity, after: ((row: Row) => boolean) | null = null
     const q: any = {
       select: () => q,
       eq: (k: string, v: unknown) => { filterKeys.push(['eq', k, v]); filters.push(r => r[k] === v); return q },
       in: (k: string, vs: unknown[]) => { filterKeys.push(['in', k, vs]); filters.push(r => vs.includes(r[k])); return q },
       gte: (k: string, v: string) => { filterKeys.push(['gte', k, v]); const boundary = Date.parse(v); filters.push(r => rowTimestamp(r, k) >= boundary); return q },
       lt: (k: string, v: string) => { filterKeys.push(['lt', k, v]); const boundary = Date.parse(v); filters.push(r => rowTimestamp(r, k) < boundary); return q },
+      or: (filter: string) => { after = keysetAfter(filter); return q },
       order: (column: string, options: { ascending: boolean }) => { orders.push({ column, ascending: options.ascending }); return q },
       limit: (n: number) => { limit = n; return q },
-      range: (from: number, to: number) => { offset = from; limit = to - from + 1; return q },
+      range: (from: number, to: number) => { state.rangeOffsets.push(from); offset = from; limit = to - from + 1; return q },
       async maybeSingle() {
         const customer = { id: 'customer_internal', company_id: 'company_synthetic', customer_reference: 'customer_public' }
         const row = table === 'customers' ? customer : { id: 'site_internal', company_id: 'company_synthetic', customer_id: customer.id, facility_reference: 'site_public', site_type: 'consumption' }
         return { data: filters.every(f => f(row)) ? row : null, error: null }
       },
       then(resolve: (v: unknown) => unknown) {
-        state.pages.push(offset)
-        if (offset === state.failOffset) return Promise.resolve({ data: null, error: { code: '08006', message: 'synthetic page outage' } }).then(resolve)
         const key = JSON.stringify([table, filterKeys, orders])
         let rows = state.requestRows.get(key)
         if (rows === undefined) {
           const filtered = state.rows.filter(r => filters.every(f => f(r)))
           rows = state.databaseOrdered ? filtered : sortRows(filtered, orders)
-          state.requestRows.set(key, rows)
+          if (!state.live) state.requestRows.set(key, rows)
         }
+        // Position the keyset continuation resolves to, recorded like the former offset.
+        if (after) { const index = rows.findIndex(after); offset = index < 0 ? rows.length : index }
+        state.pages.push(offset)
+        state.afterPage?.(state.pages.length)
+        if (offset === state.failOffset) return Promise.resolve({ data: null, error: { code: '08006', message: 'synthetic page outage' } }).then(resolve)
         const start = state.repeat ? 0 : offset
         return Promise.resolve({ data: rows.slice(start, start + Math.min(limit, state.cap)), error: null }).then(resolve)
       },
@@ -69,7 +86,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 import { handleSimplePartnerApi } from '@/lib/partner-api/simple'
 import { handlePartnerApi } from '@/lib/partner-api/core'
 
-beforeEach(() => { state.rows = []; state.cap = 1000; state.pages = []; state.failOffset = -1; state.repeat = false; state.databaseOrdered = false; state.timestamps = new WeakMap(); state.requestRows = new Map(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { state.rows = []; state.cap = 1000; state.pages = []; state.failOffset = -1; state.repeat = false; state.databaseOrdered = false; state.live = false; state.rangeOffsets = []; state.afterPage = null; state.timestamps = new WeakMap(); state.requestRows = new Map(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 function reading(i: number, extra: Row = {}): Row & { id: string; period_start: string } {
   return { id: `e0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, company_id: 'company_synthetic', customer_site_id: 'site_internal', period_start: new Date(Date.UTC(2026, 0, 1) + Math.floor(i / 2) * 900000).toISOString(), period_end: new Date(Date.UTC(2026, 0, 1) + (Math.floor(i / 2) + 1) * 900000).toISOString(), resolution: '15m', revision_status: 'current', quantity_kwh: i + 1, direction: i % 2 ? 'production' : 'consumption', unit: 'kWh', ...extra }
 }
@@ -180,6 +197,25 @@ describe('Partner measurements return the complete supported range', () => {
     expect(body.error.code).toBe('measurement_read_incomplete')
     expect(body).not.toHaveProperty('measurements')
   })
+  // masterplan-free regression: API-108, API-112
+  it.each([false, true])('continues from the last (period_start, id) key instead of an offset (legacy=%s)', async legacy => {
+    state.cap = 137
+    state.rows = Array.from({ length: 300 }, (_, i) => reading(i))
+    const response = (await read(legacy))!
+    expect(response.status).toBe(200)
+    expect(state.rangeOffsets).toEqual([])
+    expect(state.pages).toEqual([0, 137, 274, 300])
+  })
+  it.each([false, true])('does not skip a remaining row when an already read row disappears between pages (legacy=%s)', async legacy => {
+    state.cap = 1
+    state.live = true
+    state.rows = [reading(0), reading(1), reading(2)]
+    state.afterPage = page => { if (page === 1) state.rows = state.rows.slice(1) }
+    const response = (await read(legacy))!
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect((legacy ? body.data.measurements : body.measurements).map((row: Row) => row.value)).toEqual([1, 2, 3])
+  })
   it('rejects a backend that repeats a page without progress', async () => {
     state.rows = [reading(0), reading(1)]; state.cap = 1; state.repeat = true
     const r = (await read())!
@@ -196,7 +232,7 @@ describe('Partner measurement paging safety bounds', () => {
       reading(0, { period_start: '2026-01-01T00:00:00.000002Z' }),
       reading(1, { period_start: '2026-01-01T00:00:00.000001Z' }),
     ]
-    await expect(readCompletePartnerMeasurements(async offset => ({ data: rows.slice(offset, offset + 1), error: null })))
+    await expect(readCompletePartnerMeasurements(async after => { const at = rows.findIndex(r => r.id === after?.id) + 1; return { data: rows.slice(at, at + 1), error: null } }))
       .rejects.toMatchObject({ status: 503, code: 'measurement_read_incomplete' })
   })
 
@@ -206,7 +242,7 @@ describe('Partner measurement paging safety bounds', () => {
       reading(0, { period_start: '2026-01-01T01:00:00.123450+01:00' }),
       reading(1, { period_start: '2026-01-01T00:00:00.12345Z' }),
     ]
-    const readRows = () => readCompletePartnerMeasurements(async offset => ({ data: rows.slice(offset, offset + 1), error: null }))
+    const readRows = () => readCompletePartnerMeasurements(async after => { const at = rows.findIndex(r => r.id === after?.id) + 1; return { data: rows.slice(at, at + 1), error: null } })
     await expect(readRows()).resolves.toEqual(rows)
     rows.reverse()
     await expect(readRows()).rejects.toMatchObject({ status: 503, code: 'measurement_read_incomplete' })
@@ -214,14 +250,15 @@ describe('Partner measurement paging safety bounds', () => {
 
   it('fails honestly when the finite row safety bound is exceeded', async () => {
     const { readCompletePartnerMeasurements } = await import('@/lib/partner-api/measurementRead')
-    await expect(readCompletePartnerMeasurements(async (offset, size) => ({
-      data: Array.from({ length: Math.min(size, 150001 - offset) }, (_, index) => reading(offset + index)), error: null,
-    }))).rejects.toMatchObject({ status: 503, code: 'measurement_read_incomplete' })
+    await expect(readCompletePartnerMeasurements(async (after, size) => {
+      const offset = after ? Number(after.id.slice(-12)) : 0
+      return { data: Array.from({ length: Math.min(size, 150001 - offset) }, (_, index) => reading(offset + index)), error: null }
+    })).rejects.toMatchObject({ status: 503, code: 'measurement_read_incomplete' })
   })
   it('bounds the number of pages even when a backend returns only one row per page', async () => {
     const { readCompletePartnerMeasurements } = await import('@/lib/partner-api/measurementRead')
     let calls = 0
-    await expect(readCompletePartnerMeasurements(async offset => { calls += 1; return { data: [reading(offset)], error: null } })).rejects.toMatchObject({ status: 503, code: 'measurement_read_incomplete' })
+    await expect(readCompletePartnerMeasurements(async after => { calls += 1; return { data: [reading(after ? Number(after.id.slice(-12)) : 0)], error: null } })).rejects.toMatchObject({ status: 503, code: 'measurement_read_incomplete' })
     expect(calls).toBe(2000)
   })
 })

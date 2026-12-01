@@ -40,7 +40,8 @@ function term(row: Row, expression: string): boolean {
   const second = expression.indexOf('.', first + 1)
   const column = expression.slice(0, first)
   const op = expression.slice(first + 1, second)
-  const value = expression.slice(second + 1)
+  // PostgREST accepts double-quoted values for reserved characters such as '.', ':' and ','.
+  const value = expression.slice(second + 1).replace(/^"([\s\S]*)"$/, '$1')
   const actual = row[column]
   switch (op) {
     case 'is': return value === 'null' ? actual === null || actual === undefined : String(actual) === value

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { compileSchema } from './helpers/miniJsonSchema'
+import { postgrestOr } from './helpers/postgrestOrFilter'
 
 type Row = Record<string, unknown>
 const m = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], limits: [] as number[], company: 'company_synthetic' }))
@@ -24,6 +25,7 @@ vi.mock('@/lib/supabase/service', () => ({
         gte: (k: string, v: string) => { filters.push((row) => new Date(String(row[k])) >= new Date(v)); return b },
         lte: (k: string, v: string) => { filters.push((row) => String(row[k]) <= v); return b },
         lt: (k: string, v: string) => { filters.push((row) => new Date(String(row[k])) < new Date(v)); return b },
+        or: (e: string) => { filters.push(postgrestOr(e)); return b },
         order: () => b,
         limit: (n: number) => { limit = n; m.limits.push(n); return b },
         range: (from: number, to: number) => { offset = from; limit = to - from + 1; return b },
