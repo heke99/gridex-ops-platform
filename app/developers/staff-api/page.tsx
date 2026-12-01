@@ -50,6 +50,7 @@ const errors = [
   ['429', 'Rate limit exceeded', 'Observe Retry-After and sign a fresh assertion for the retry.'],
   ['412', 'storage_project_mismatch', 'Use the deployment serving the expected project; nothing was executed.'],
   ['500 / 503', 'Processing or service unavailable', 'Keep the request ID; retry only when safe and retryable.'],
+  ['503 idempotency_completion_uncertain', 'The write may already be saved (retryable: true)', 'Retry with the same Idempotency-Key and unchanged body, signed with a fresh assertion and new jti.'],
 ]
 
 export default function StaffApiGuide() {

@@ -209,5 +209,6 @@ Errors use the same closed envelope throughout this API:
 | 415 | Attachment content type | Use a supported attachment content type |
 | 429 | Rate limit | Observe `Retry-After`, then use the same operation key with a fresh assertion |
 | 500 / 503 | Processing or required service unavailable | Retain the request ID; retry only when safe and indicated by `retryable` |
+| 503 `idempotency_completion_uncertain` | The write may already be saved (`retryable: true`) | Retry with the same `Idempotency-Key` and unchanged body, signed with a fresh assertion and new `jti`; never switch to a new key |
 
 The OpenAPI document specifies each request, response field, HTTP status and required scope. Discover the active release and document checksums through the release manifest. Existing website and customer portal operations keep their existing behavior.
