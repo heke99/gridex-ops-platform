@@ -245,6 +245,14 @@ export type OutboundRequestStatus =
   | 'acknowledged'
   | 'failed'
   | 'cancelled'
+  // ACK and business-response statuses written by the inbound ACK/response paths.
+  | 'syntax_accepted'
+  | 'syntax_rejected'
+  | 'application_accepted'
+  | 'application_rejected'
+  | 'functional_rejected'
+  | 'confirmed'
+  | 'business_response_received'
 
 export type OutboundChannelType =
   | 'partner_api'

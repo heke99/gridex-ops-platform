@@ -53,10 +53,16 @@ vi.mock('@/lib/supabase/service', () => ({
       const query = {
         select: () => query,
         eq(key: string, value: unknown) { filters[key] = value; return query },
-        or(expression: string) { relationship = expression; return query },
+        or(expression: string) {
+          // The customer-ownership fence is a separate filter from the site relationship.
+          if (expression === `customer_id.eq.${CUSTOMER},customer_id.is.null`) filters.owner_fence = true
+          else relationship = expression
+          return query
+        },
         in(key: string, values: unknown[]) { relationship = { [key]: values }; return query },
         order: () => query,
         limit: () => query,
+        gt: () => query,
         then(resolve: (result: QueryReply) => void) {
           m.timeline.push(table)
           expect(filters.company_id).toBe(COMPANY)
@@ -65,13 +71,15 @@ vi.mock('@/lib/supabase/service', () => ({
             return resolve({ data: m.siteRows, error: null })
           }
           expect(table).toBe('metering_points')
+          expect(filters.owner_fence).toBe(true)
           expect(relationship).toEqual(
             typeof relationship === 'string'
-              ? `site_id.in.(${SITE}),customer_site_id.in.(${SITE})`
+              ? `customer_site_id.in.(${SITE}),and(customer_site_id.is.null,site_id.in.(${SITE}))`
               : { site_id: [SITE] },
           )
           const reply = m.meterReplies.shift()
-          return resolve(reply ?? { data: [{ id: ITEM, customer_site_id: SITE, status: 'active' }], error: null })
+          // The complete site read pages with an exact count (API-154).
+          return resolve(reply ?? { data: [{ id: ITEM, customer_site_id: SITE, status: 'active' }], error: null, count: 1 } as QueryReply)
         },
       }
       return query

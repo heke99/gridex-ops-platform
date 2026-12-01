@@ -55,10 +55,16 @@ describe('mounted staff customer API', () => {
     expect(run.mock.calls[3][1]).toEqual({ scopes: ['staff_customers.write'], permission: 'customers.write' })
   })
 
+  it('requests only the Staff list summary for the authenticated company', async () => {
+    const { GET } = await import('@/app/api/v1/staff/customers/route')
+    await GET(request())
+    expect(list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: A, summaryOnly: true }))
+  })
+
   it('returns a masked closed response and company-binds detail reads', async () => {
     const { getStaffCustomer } = await import('@/lib/staff-api/customerHandlers')
     const response = await getStaffCustomer(request(), params)
-    expect(detail).toHaveBeenCalledWith(A, ID)
+    expect(detail).toHaveBeenCalledWith(A, ID, expect.objectContaining({ id: ID }))
     const body = await response.json()
     expect(body.data.customer.personal_number_masked).toBe('••••1212')
     expect(JSON.stringify(body)).not.toContain('19121212')

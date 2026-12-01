@@ -154,6 +154,21 @@ async function outboundMessageIdentities(input: {
     return data ? [identityFromRow(data as Record<string, unknown>)] : []
   }
 
+  if (input.outboundMatch.entityType === 'outbound_request' && input.outboundMatch.correlatedOutboundMessageId) {
+    // Verify the exact send the reference hit, never merely the request's newest send.
+    const { data, error } = await supabaseService
+      .from('ediel_messages')
+      .select('id,outbound_request_id,environment,sender_ediel_id,sender_sub_address,receiver_ediel_id,receiver_sub_address')
+      .eq('company_id', input.companyId)
+      .eq('direction', 'outbound')
+      .eq('outbound_request_id', input.outboundMatch.entityId)
+      .eq('id', input.outboundMatch.correlatedOutboundMessageId)
+      .limit(1)
+      .maybeSingle()
+    if (error) throw error
+    return data ? [identityFromRow(data as Record<string, unknown>)] : []
+  }
+
   if (input.outboundMatch.entityType === 'outbound_request') {
     const { data, error } = await supabaseService
       .from('ediel_messages')
@@ -161,8 +176,9 @@ async function outboundMessageIdentities(input: {
       .eq('company_id', input.companyId)
       .eq('direction', 'outbound')
       .eq('outbound_request_id', input.outboundMatch.entityId)
+      // Deterministic latest-first order; the first row is the latest send.
       .order('message_sent_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(10)
     if (error) throw error
     return ((data ?? []) as Array<Record<string, unknown>>).map(identityFromRow)
@@ -221,7 +237,9 @@ export async function verifyInboundAckTransportCorrelation(input: {
     }
   }
 
-  const outbound = [...distinct.values()][0]
+  // All read sends share one party identity (checked above); report the latest send
+  // (first in deterministic order) rather than whichever row the Map kept last.
+  const outbound = identities[0]
   const evaluated = evaluateInboundAckTransportMirror({
     parsed: input.parsed,
     outbound,

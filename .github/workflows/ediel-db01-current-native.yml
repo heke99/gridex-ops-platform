@@ -603,7 +603,8 @@ jobs:
                     'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
                     '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
                     '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
-                    '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a'),'function_count':253,
+                    '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+                    'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'),'function_count':253,
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
@@ -757,7 +758,8 @@ jobs:
                   'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
                   '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
                   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
-                  '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a'),
+                  '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+                  'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -811,7 +813,8 @@ jobs:
           declaration_guard_capture=(
             '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
             '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
-            '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a')
+            '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2')
           declaration_guard_schema=sha(schema_source) in declaration_guard_capture
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
@@ -898,7 +901,7 @@ jobs:
           canonical_selection=[{'identity':list(key),'definition_sha256':sha(expected[key]) if key in expected else None}
             for key in sorted(selected)]
           guard_catalog_sha256=(
-              'ee07eba5c68412a204d799a1c0926fc92628efd92afe68008e46140c27aea496' if declaration_guard_schema else
+              'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8' if declaration_guard_schema else
               '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430')
           if sha(json.dumps(canonical_selection,sort_keys=True,separators=(',',':')))!=guard_catalog_sha256:
               fail('current delivered guard identities, definitions or ACLs differ from the reviewed scope')
@@ -1824,7 +1827,8 @@ jobs:
                 'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
                 '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
                 '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
-                '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a')
+                '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+                'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
@@ -1868,7 +1872,8 @@ jobs:
           declaration_guard_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in (
             '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
             '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
-            '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a')
+            '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',

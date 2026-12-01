@@ -21,7 +21,7 @@ const contractVersion = { type: 'string', const: runtimeContractVersion }
 
 const priorVersion = '2026-08-20.2'
 const publishedVersions = ['2026-08-02.1', '2026-08-03.1', '2026-08-04.3', '2026-08-05.1', '2026-08-05.2', '2026-08-10.1', priorVersion, '2026-10-02.2', '2026-10-02.3', version]
-const legacyApiKeySunset = '2026-10-31T23:59:59.000Z'
+const legacyApiKeySunset = require('../lib/integrations/legacyApiCompatibility.json').legacyApiKeyHeader.sunset_at
 const customerPortalReadScopes = [
   'customer_profile.read',
   'customer_sites.read',

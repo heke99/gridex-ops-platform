@@ -38,6 +38,36 @@ export class SupportAttachmentError extends Error {
   }
 }
 
+/**
+ * API-71: the upload stopped before a content-check result was stored, and
+ * nothing of it remains (no file, no quarantined row). Nothing was written, so
+ * the caller may release its idempotency claim and the client can retry.
+ */
+export class SupportAttachmentUploadAbortedError extends SupportAttachmentError {
+  constructor(readonly cause: unknown) {
+    super('attachment_unavailable', 'Filen kunde inte sparas just nu. Försök igen.', 503)
+    this.name = 'SupportAttachmentUploadAbortedError'
+  }
+}
+
+/** Removes an upload that never got a content-check result. Returns true only when confirmed. */
+async function removeAbortedUpload(input: CaseScope & { rowId: string; storagePath: string }): Promise<boolean> {
+  try {
+    const removed = await supabaseService.from('customer_case_attachments').delete({ count: 'exact' })
+      .eq('company_id', input.companyId)
+      .eq('customer_id', input.customerId)
+      .eq('customer_case_id', input.caseId)
+      .eq('id', input.rowId)
+      .eq('scan_status', 'quarantined')
+    if (removed.error || removed.count !== 1) return false
+    // A leftover private object without a row is never served; the row is what counts.
+    await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).remove([input.storagePath]).catch(() => undefined)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Real file type from the first bytes; the declared type and file name are never trusted. */
 export function detectAttachmentMime(bytes: Buffer): AttachmentMime | null {
   if (bytes.length >= 5 && bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf'
@@ -94,11 +124,13 @@ const COLUMNS = 'id,public_reference,file_name,detected_mime_type,byte_size,sha2
 
 type CaseScope = { companyId: string; customerId: string; caseId: string }
 
-async function assertDailyQuota(scope: CaseScope) {
+async function assertDailyQuota(scope: CaseScope, uploaderKind: SupportAttachmentRow['uploaded_by_kind']) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-  const { count, error } = await tenantSelect(scope.companyId, 'customer_case_attachments', 'id', { count: 'exact', head: true })
+  let query = tenantSelect(scope.companyId, 'customer_case_attachments', 'id', { count: 'exact', head: true })
     .eq('customer_id', scope.customerId)
     .gte('created_at', since)
+  if (uploaderKind === 'customer') query = query.eq('uploaded_by_kind', 'customer')
+  const { count, error } = await query
   if (error) throw error
   if ((count ?? 0) >= SUPPORT_ATTACHMENT_QUOTA_PER_DAY) {
     throw new SupportAttachmentError('attachment_quota_exceeded', 'För många bilagor för kunden det senaste dygnet. Försök igen senare.', 429)
@@ -120,7 +152,7 @@ export async function addSupportAttachment(input: CaseScope & {
   if (input.uploadedBy.kind === 'customer' && input.visibility !== 'customer') {
     throw new SupportAttachmentError('attachment_rejected', 'Kundens bilagor är alltid synliga för kunden.')
   }
-  await assertDailyQuota(input)
+  await assertDailyQuota(input, input.uploadedBy.kind)
 
   const reference = `support_attachment_${randomBytes(18).toString('base64url')}`
   const sha256 = createHash('sha256').update(input.bytes).digest('hex')
@@ -129,7 +161,7 @@ export async function addSupportAttachment(input: CaseScope & {
     contentType: 'application/octet-stream',
     upsert: false,
   })
-  if (upload.error) throw new SupportAttachmentError('attachment_unavailable', 'Filen kunde inte sparas just nu.', 503)
+  if (upload.error) throw new SupportAttachmentUploadAbortedError(upload.error)
 
   const insert = await tenantInsert(input.companyId, 'customer_case_attachments', {
     customer_id: input.customerId,
@@ -160,7 +192,11 @@ export async function addSupportAttachment(input: CaseScope & {
     .eq('customer_case_id', input.caseId)
     .select(COLUMNS)
     .single()
-  if (updated.error) throw updated.error
+  if (updated.error) {
+    const rowId = (insert.data as unknown as SupportAttachmentRow).id
+    if (await removeAbortedUpload({ ...input, rowId, storagePath })) throw new SupportAttachmentUploadAbortedError(updated.error)
+    throw updated.error
+  }
   return updated.data as unknown as SupportAttachmentRow
 }
 
