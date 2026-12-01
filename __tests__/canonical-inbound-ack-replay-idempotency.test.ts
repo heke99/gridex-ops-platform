@@ -1,0 +1,117 @@
+// masterplan: ACK-01
+// Replay idempotency of the canonical inbound ACK updater against a stateful fake store:
+// a reprocessed e-mail must not duplicate audit events, a failed event insert must not be
+// silent, and an exact replay from another e-mail must still complete the outbound update.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const db = vi.hoisted(() => ({
+  tables: {} as Record<string, Row[]>,
+  failNext: {} as Record<string, string | undefined>,
+  seq: 0,
+}))
+
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    from: (table: string) => {
+      const filters: Array<(row: Row) => boolean> = []
+      let op: 'select' | 'insert' | 'update' = 'select'
+      let payload: Row | null = null
+      let lim = Infinity
+      const rows = () => (db.tables[table] ??= [])
+      const q: Record<string, unknown> = {
+        select: () => q,
+        eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return q },
+        not: (key: string, _op: string, list: string) => { filters.push((row) => !list.includes(JSON.stringify(row[key]))); return q },
+        limit: (n: number) => { lim = n; return q },
+        maybeSingle: () => q,
+        insert: (row: Row) => { op = 'insert'; payload = row; return q },
+        update: (row: Row) => { op = 'update'; payload = row; return q },
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+          const run = () => {
+            const failure = db.failNext[`${table}:${op}`]
+            if (failure) { db.failNext[`${table}:${op}`] = undefined; return { data: null, error: { code: 'XX000', message: failure } } }
+            if (op === 'insert') {
+              const row = { id: `${table}-${++db.seq}`, ...payload }
+              rows().push(row)
+              return { data: { id: row.id }, error: null }
+            }
+            const hits = rows().filter((row) => filters.every((f) => f(row)))
+            if (op === 'update') hits.forEach((row) => Object.assign(row, payload))
+            const limited = hits.slice(0, lim)
+            return { data: limited[0] ?? null, error: null }
+          }
+          return Promise.resolve().then(run).then(resolve, reject)
+        },
+      }
+      return q
+    },
+  },
+}))
+vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: async () => 'task' }))
+
+import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
+import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
+
+const parsed = {
+  messageFamily: 'CONTRL', messageCode: 'CONTRL', references: { UCI_ACTION: ['1'] },
+  rawPayload: "UNH+1+CONTRL:2:2:UN:EDIEL2'", senderEdielId: '7300000000002', receiverEdielId: '7300000000001',
+  interchangeReference: 'C-1', applicationReference: null, bgmReference: null, transactionReference: null, errorCodes: [], freeText: [],
+} as unknown as ParsedEdifactEnvelope
+const matched = { status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1', candidates: [{}] } as never
+const noPoint = { status: 'unmatched', candidates: [] } as never
+const run = (mail: string) => applyCanonicalInboundAckStatusUpdate({
+  companyId: 'company', environment: 'test', parsed, outboundMatch: matched, meteringPointMatch: noPoint,
+  inboundEmailMessageId: mail, receivedAt: '2026-11-30T10:00:00.000Z',
+})
+const events = () => db.tables.ediel_message_events ?? []
+const request = () => db.tables.outbound_requests!.find((row) => row.id === 'outbound-1')!
+
+beforeEach(() => {
+  db.seq = 0
+  db.failNext = {}
+  db.tables = {
+    outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
+  }
+})
+
+describe('canonical inbound ACK replay idempotency', () => {
+  it('reprocessing the same e-mail after an outbound failure writes the audit event only once', async () => {
+    db.failNext['outbound_requests:update'] = 'transient'
+    await expect(run('mail-A')).rejects.toThrow('canonical_inbound_ack_request_update_required')
+    expect(events()).toHaveLength(1)
+    await expect(run('mail-A')).resolves.toMatchObject({ status: 'processed', matchStatus: 'matched' })
+    expect(events()).toHaveLength(1)
+    expect(db.tables.ediel_messages).toHaveLength(1)
+    expect(request().status).toBe('syntax_accepted')
+  })
+
+  it('a failed audit event insert is not silent and is recovered once on reprocessing', async () => {
+    db.failNext['ediel_message_events:insert'] = 'event write failed'
+    await expect(run('mail-A')).rejects.toThrow()
+    expect(events()).toHaveLength(0)
+    expect(request().status).toBe('sent')
+    await run('mail-A')
+    expect(events()).toHaveLength(1)
+    expect(events()[0]).toMatchObject({ company_id: 'company', event_type: 'inbound_mail_processed' })
+  })
+
+  it('an exact replay from another e-mail completes the outbound update the original crashed before', async () => {
+    db.failNext['outbound_requests:update'] = 'transient'
+    await expect(run('mail-A')).rejects.toThrow()
+    expect(request().status).toBe('sent')
+    const replay = await run('mail-B')
+    expect(replay).toMatchObject({ status: 'processed', matchStatus: 'ack_exact_replay' })
+    expect(request().status).toBe('syntax_accepted')
+    expect(db.tables.ediel_messages).toHaveLength(1)
+    expect(events()).toHaveLength(1)
+  })
+
+  it('an exact replay after a completed original stays idempotent and does not add events', async () => {
+    await run('mail-A')
+    await expect(run('mail-B')).resolves.toMatchObject({ status: 'processed', matchStatus: 'ack_exact_replay' })
+    expect(request().status).toBe('syntax_accepted')
+    expect(events()).toHaveLength(1)
+    expect(db.tables.ediel_messages).toHaveLength(1)
+  })
+})

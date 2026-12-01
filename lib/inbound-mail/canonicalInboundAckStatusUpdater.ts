@@ -64,10 +64,11 @@ type ExistingInboundAck = {
   message_code: string | null
   inbound_email_message_id: string | null
   raw_payload: string | null
+  message_received_at?: string | null
 }
 
 type ExistingAckDisposition =
-  | { status: 'exact_replay'; id: string }
+  | { status: 'exact_replay'; id: string; receivedAt: string | null }
   | { status: 'identity_conflict'; id: null }
 
 type InboundAckPersistence = { status: 'persisted'; id: string } | ExistingAckDisposition
@@ -84,7 +85,7 @@ function priorAckDisposition(
   }
   return prior.inbound_email_message_id === inboundEmailMessageId
     ? null
-    : { status: 'exact_replay', id: prior.id }
+    : { status: 'exact_replay', id: prior.id, receivedAt: prior.message_received_at ?? null }
 }
 
 async function findExistingInboundAck(input: {
@@ -92,7 +93,7 @@ async function findExistingInboundAck(input: {
   inboundEmailMessageId: string
   parsed: ParsedEdifactEnvelope
 }): Promise<ExistingInboundAck | null> {
-  const fields = 'id,environment,message_family,message_code,inbound_email_message_id,raw_payload'
+  const fields = 'id,environment,message_family,message_code,inbound_email_message_id,raw_payload,message_received_at'
   const byEmail = await supabaseService
     .from('ediel_messages')
     .select(fields)
@@ -215,7 +216,7 @@ async function persistInboundAck(input: {
     const winner = await findExistingInboundAck(identity)
     if (winner) {
       return priorAckDisposition(winner, input.parsed, insertPayload.environment, input.inboundEmailMessageId)
-        ?? { status: 'exact_replay', id: winner.id }
+        ?? { status: 'exact_replay', id: winner.id, receivedAt: winner.message_received_at ?? null }
     }
   }
 
@@ -224,16 +225,27 @@ async function persistInboundAck(input: {
     throw new Error('canonical_inbound_ack_original_persistence_required', { cause: result.error })
   }
 
-  await supabaseService.from('ediel_message_events').insert({
+  const eventType = invalid ? 'manual_note' : 'inbound_mail_processed'
+  // Reprocessing the same e-mail rewrites the same identity; the audit event is
+  // written at most once per persisted ACK and outcome, never silently skipped.
+  if (existing) {
+    const prior = await supabaseService.from('ediel_message_events').select('id')
+      .eq('company_id', input.companyId).eq('ediel_message_id', id).eq('event_type', eventType)
+      .limit(1).maybeSingle()
+    if (prior.error) throw new Error('canonical_inbound_ack_event_required', { cause: prior.error })
+    if (prior.data) return { status: 'persisted', id }
+  }
+  const event = await supabaseService.from('ediel_message_events').insert({
     company_id: input.companyId,
     ediel_message_id: id,
-    event_type: invalid ? 'manual_note' : 'inbound_mail_processed',
+    event_type: eventType,
     event_status: invalid || negative ? 'warning' : 'info',
     message: invalid
       ? `Ogiltig ${ackLabel(input.parsed)} mottagen: ${classification.reason ?? 'okänd orsak'}.`
       : `${negative ? 'Negativ' : 'Positiv'} ${ackLabel(input.parsed)} mottagen.`,
     payload: input.recovery ? { retainedSmimeRecovery: true, outcome: classification.outcome } : payload,
   })
+  if (event.error) throw new Error('canonical_inbound_ack_event_required', { cause: event.error })
   return { status: 'persisted', id }
 }
 
@@ -373,6 +385,20 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   }
 
   if (persistence?.status === 'exact_replay') {
+    // The original e-mail may have persisted the inbound ACK and failed before the
+    // outbound update; a replay re-applies the same idempotent outbound transition.
+    if (safelyCorrelated && inboundEdielMessageId
+        && (classification.outcome === 'positive' || classification.outcome === 'negative')) {
+      await updateOutboundAck({
+        companyId: input.companyId,
+        inboundEdielMessageId,
+        receivedAt: persistence.receivedAt ?? receivedAt,
+        outboundMessageId: input.outboundMessageId,
+        parsed: input.parsed,
+        outboundMatch: input.outboundMatch,
+        recoveredSmime: Boolean(input.recovery),
+      })
+    }
     return {
       status: classification.outcome === 'positive' && safelyCorrelated ? 'processed' : 'manual_review',
       matchStatus: 'ack_exact_replay',
