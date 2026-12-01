@@ -15,6 +15,9 @@ const db = vi.hoisted(() => ({
   itemWrites: 0,
   // Simulates a concurrent writer that commits right after our read.
   beforeFirstUpdate: null as null | (() => void),
+  // Runs once just before the portal mirror is written (API-195).
+  beforeMirror: null as null | (() => Promise<void>),
+  mirrorResults: [] as string[],
 }));
 
 function itemsBuilder() {
@@ -92,7 +95,27 @@ vi.mock("@/lib/supabase/service", () => ({
   supabaseService: {
     from: (table: string) =>
       table === "invoice_export_items" ? itemsBuilder() : table === "invoice_provider_events" ? eventsBuilder() : portalBuilder(),
-    rpc: async () => ({ data: db.events.splice(0), error: null }),
+    rpc: async (name: string, args: Row) => {
+      if (name !== "gridex_mirror_invoice_provider_portal_status") return { data: db.events.splice(0), error: null };
+      if (db.beforeMirror) {
+        const hook = db.beforeMirror;
+        db.beforeMirror = null;
+        await hook();
+      }
+      if (db.portalFail) return { data: null, error: new Error("portal down") };
+      // Mirrors the SQL guard: only the event that last changed the export item may write the portal copy.
+      const last = (db.item.status_payload as Row | undefined)?.last_provider_event_id;
+      if (args.p_company_id !== db.item.company_id || args.p_export_item_id !== db.item.id) {
+        return { data: null, error: new Error("invoice_export_item_not_found") };
+      }
+      if (last !== args.p_provider_event_id) {
+        db.mirrorResults.push("superseded");
+        return { data: "superseded", error: null };
+      }
+      db.mirrorResults.push("applied");
+      db.portal.push({ ...(args.p_row as Row) });
+      return { data: "applied", error: null };
+    },
   },
 }));
 vi.mock("@/lib/platform/schemaReadiness", () => ({ assertPlatformSchemaReady: async () => undefined }));
@@ -151,6 +174,8 @@ beforeEach(() => {
   db.portalFail = false;
   db.itemWrites = 0;
   db.beforeFirstUpdate = null;
+  db.beforeMirror = null;
+  db.mirrorResults = [];
   emitted.keys = [];
   emitted.failNext = 0;
 });
@@ -309,5 +334,29 @@ describe("API-196: follow-up events before acknowledgement", () => {
     ]);
     expect(db.item.provider_status).toBe("paid");
     expect(db.portal.at(-1)?.status).toBe("paid");
+  });
+});
+
+// API-195: the portal copy is written under the same ordering guard as the
+// export item, so a delayed older event cannot overwrite a newer paid status.
+describe("API-195: portal mirror follows the export item version", () => {
+  it("a delayed overdue mirror is superseded by a newer paid event", async () => {
+    db.item.provider_status = "unpaid";
+    db.beforeMirror = async () => {
+      // The newer paid event runs to completion while the older overdue is paused before its mirror.
+      db.events = [event("newer-paid", "invoice.paid", { occurred_at: "2026-10-05T11:00:00Z", paid_at: "2026-10-05T11:00:00Z" })];
+      await processPendingInvoiceProviderEvents({ companyId: COMPANY });
+    };
+    const older = await run(event("older-overdue", "invoice.overdue", { occurred_at: "2026-10-05T10:00:00Z" }));
+    expect(older.processed).toBe(1);
+    expect(db.item.provider_status).toBe("paid");
+    expect(db.mirrorResults).toEqual(["applied", "superseded"]);
+    expect(db.portal.map((row) => row.status)).toEqual(["paid"]);
+  });
+
+  it("sends the tenant and export item identity to the guarded mirror", async () => {
+    await run(event("e1", "invoice.unpaid"));
+    expect(db.mirrorResults).toEqual(["applied"]);
+    expect(db.portal[0]).toMatchObject({ company_id: COMPANY, invoice_export_item_id: "item-1", status: "sent" });
   });
 });

@@ -241,6 +241,7 @@ async function upsertPortalInvoice(input: {
   state: ProviderInvoiceState
   payload: JsonRecord
   paidAt: string | null
+  eventId: string
 }) {
   const status = portalInvoiceStatus(input.state)
   if (!status) return
@@ -254,9 +255,14 @@ async function upsertPortalInvoice(input: {
   const metadata = object(input.item.metadata)
   const billingMonth = text(metadata.billing_month)
   const paidAt = input.state === 'paid' ? input.paidAt : null
-  const response = await supabaseService
-    .from('customer_invoices')
-    .upsert({
+  // The guarded RPC locks the export item and writes the portal copy only
+  // while this event is still the item's last applied provider event, so a
+  // delayed older event cannot overwrite a newer status (API-195).
+  const response = await supabaseService.rpc('gridex_mirror_invoice_provider_portal_status', {
+    p_company_id: input.companyId,
+    p_export_item_id: exportItemId,
+    p_provider_event_id: input.eventId,
+    p_row: {
       company_id: input.companyId,
       customer_id: customerId,
       customer_contract_id: customerContractId,
@@ -274,15 +280,15 @@ async function upsertPortalInvoice(input: {
       vat_amount: number(input.item.vat_amount),
       amount_inc_vat: number(input.item.amount_inc_vat),
       status,
-      ...(paidAt ? { paid_at: paidAt } : {}),
+      paid_at: paidAt,
       source_system: 'canonical_invoice_export',
       raw_payload: input.payload,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'company_id,invoice_export_item_id' })
-    .select('id')
-    .maybeSingle()
+    },
+  })
   if (response.error) throw response.error
-  if (!response.data) throw new Error('Kundportalens fakturaspegel kunde inte uppdateras.')
+  if (response.data !== 'applied' && response.data !== 'superseded') {
+    throw new Error('Kundportalens fakturaspegel kunde inte uppdateras.')
+  }
 }
 
 async function processSingleEvent(event: JsonRecord, token: string): Promise<ProcessEventResult> {
@@ -475,7 +481,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   // Idempotent upsert keyed on (company_id, invoice_export_item_id). If it
   // fails, the event is marked failed and a retry re-applies the same state
   // (same-state transitions are allowed) and completes the mirror.
-  await upsertPortalInvoice({ companyId, item: { ...current, ...update }, state, payload, paidAt })
+  await upsertPortalInvoice({ companyId, item: { ...current, ...update }, state, payload, paidAt, eventId })
   // The inbound event is acknowledged only after its follow-up domain events
   // are stored. Both emits are idempotent on keys derived from the event id, so
   // a publish failure leaves the claim active, the error path marks the event
