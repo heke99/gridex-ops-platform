@@ -109,7 +109,7 @@ describe('customer metering filters', () => {
     expect(Object.fromEntries(ports.queries[0].searchParams)).toMatchObject({
       company_id: 'eq.' + ports.company, customer_id: 'eq.' + ports.customer,
       facility_id: 'eq.735999000000001234', period_start: 'gte.' + from, period_end: 'lte.' + to,
-      revision_status: 'eq.current', order: 'period_start.desc.nullslast,id.desc',
+      revision_status: 'eq.current', order: 'period_start.desc,id.desc',
     })
     expect(ports.audit).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, metadata: expect.objectContaining({ result_count: 0 }) }))
   })

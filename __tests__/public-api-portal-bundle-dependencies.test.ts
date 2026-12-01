@@ -67,7 +67,11 @@ async function readFixture(input: RequestInfo | URL, init?: RequestInit): Promis
     return Response.json([{ id: siteId, customer_id: customerId, status: 'active' }])
   }
   if (table === 'metering_points') {
-    return Response.json([{ id: meteringPointId, customer_id: customerId, customer_site_id: siteId, status: 'active' }])
+    // Like PostgREST, an exact-count request (Prefer: count=exact) gets a Content-Range total;
+    // the complete metering-point read (API-154) relies on it.
+    const exact = new Headers(init?.headers).get('prefer')?.includes('count=exact')
+    return Response.json([{ id: meteringPointId, customer_id: customerId, customer_site_id: siteId, status: 'active' }],
+      exact ? { headers: { 'Content-Range': '0-0/1' } } : undefined)
   }
   return Response.json([])
 }
@@ -125,7 +129,11 @@ describe('Portal Bundle metering-point dependency', () => {
     expect(readsFor('customer_sites')[0].get('company_id')).toBe(`eq.${companyId}`)
     expect(readsFor('customer_sites')[0].get('customer_id')).toBe(`eq.${customerId}`)
     expect(readsFor('metering_points')[0].get('company_id')).toBe(`eq.${companyId}`)
-    expect(readsFor('metering_points')[0].get('or')).toBe(`(site_id.in.(${siteId}),customer_site_id.in.(${siteId}))`)
+    // API-151 canonical/legacy link expression and the customer-ownership fence (#1165).
+    expect(readsFor('metering_points')[0].getAll('or')).toEqual([
+      `(customer_site_id.in.(${siteId}),and(customer_site_id.is.null,site_id.in.(${siteId})))`,
+      `(customer_id.eq.${customerId},customer_id.is.null)`,
+    ])
     const { data } = await response.json()
     expect(data.metering_points).toEqual([expect.objectContaining({
       metering_point_reference: publicReference('metering_point', companyId, meteringPointId),
