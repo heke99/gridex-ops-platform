@@ -1051,6 +1051,9 @@ async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
       throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
     }
     const file = await resolveInvoicePdf(document.data)
+    if (!inspectPdfStructure(file).ok) {
+      throw new SimplePartnerApiError('The stored invoice document is not a readable PDF.', 'invoice_pdf_invalid_document', 502)
+    }
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'invoice.pdf', id: context.id })
     return simpleJson({
       entity_id: invoice.invoice_reference,
