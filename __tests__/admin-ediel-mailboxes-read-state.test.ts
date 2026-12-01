@@ -5,13 +5,14 @@ import EdielMailboxesPage from '@/app/admin/ediel/mailboxes/page'
 
 const state = vi.hoisted(() => ({
   result: 'ready' as 'ready' | 'empty' | 'unavailable',
+  lastError: null as string | null,
   guard: vi.fn(async () => ({ email: 'admin@example.test' })),
   read: vi.fn(),
 }))
 
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: state.guard }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', () => ({
-  isMailboxPollPartialNotice: () => false,
+  isMailboxPollPartialNotice: (value: unknown) => value === 'partial-notice',
   MAILBOX_POLL_PARTIAL: 'Delvis pollad',
 }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -23,7 +24,7 @@ vi.mock('@/lib/supabase/service', () => ({
           order: () => ({
             limit: async () => {
               if (state.result === 'unavailable') return { data: null, error: { code: '57014', message: 'Synthetic database detail' } }
-              const mailbox = { id: 'mailbox-a', email_address: 'synthetic@example.test', is_active: true, tls_required: true, security_status: 'Syntetiskt verifierad' }
+              const mailbox = { id: 'mailbox-a', email_address: 'synthetic@example.test', is_active: true, tls_required: true, security_status: 'private_certificate_configured', last_error: state.lastError }
               return { data: state.result === 'ready' ? [mailbox] : [], error: null }
             },
           }),
@@ -36,6 +37,7 @@ vi.mock('@/lib/supabase/service', () => ({
 beforeEach(() => {
   vi.stubGlobal('React', React)
   state.result = 'ready'
+  state.lastError = null
   state.guard.mockClear()
   state.read.mockClear()
 })
@@ -43,7 +45,7 @@ beforeEach(() => {
 it('renders verified configuration and counts after a successful mailbox read', async () => {
   const html = renderToStaticMarkup(await EdielMailboxesPage())
   expect(html).toContain('synthetic@example.test')
-  expect(html).toContain('Syntetiskt verifierad')
+  expect(html).toContain('Certifikat konfigurerat')
   expect(html).toMatch(/Aktiva<\/p><p[^>]+>1<\/p>/)
   expect(html).not.toContain('role="alert"')
   expect(state.guard).toHaveBeenCalledOnce()
@@ -69,4 +71,11 @@ it('reports the mailbox inventory unavailable without rendering zero counts', as
   expect(html).not.toContain('Inga mailboxes hittades.')
   expect(html).not.toContain('Synthetic database detail')
   expect(html).toContain('/admin/inbound-mail/diagnostics')
+})
+
+it('keeps the partial poll notice instead of reporting a failed poll', async () => {
+  state.lastError = 'partial-notice'
+  const html = renderToStaticMarkup(await EdielMailboxesPage())
+  expect(html).toContain('Delvis pollad')
+  expect(html).not.toContain('Pollning misslyckades')
 })
