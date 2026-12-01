@@ -79,6 +79,18 @@ The organization's own support page uses these endpoints. The same cases are han
 - **Name and type:** the real file type is detected from the bytes, and the file name is sanitized. The name's extension always matches the detected type.
 - **Limit:** at most 20 attachments per customer per 24 hours (`429`).
 - **Closed case:** a new upload on a closed case returns `409 support_case_closed`. Precedence: authentication, scope and case ownership are always checked first; then a retry with the same `Idempotency-Key` and the same bytes of an upload that already succeeded replays the original `201` result (`Idempotency-Replayed: true`, no new file) even if the case was closed in between. The same key with different bytes returns `409`.
+- **Retrying an upload:** the stored request is identified by the case reference, the file bytes, `Content-Type` and the decoded `X-File-Name`. A retry with the same `Idempotency-Key` must resend the same bytes and the same `Content-Type`, and either the same `X-File-Name` or none if the first call sent none. Changing or adding the file name under the same key returns `409 idempotency_conflict`; use a new key for a different upload. For example:
+
+  ```http
+  POST /api/v1/customer/support/cases/{reference}/attachments
+  Content-Type: application/pdf
+  Idempotency-Key: 6f1d1e1c-upload-1
+  X-File-Name: invoice-question.pdf
+
+  <raw PDF bytes>
+  ```
+
+  Repeat exactly this request (headers and bytes) to retry.
 
 **Quarantine.** Every file is stored privately and starts quarantined. It is released only after a content check:
 - the real type must be one of PDF, PNG or JPEG;
