@@ -130,4 +130,33 @@ describe('canonical inbound ACK replay idempotency', () => {
       expect(db.tasks).toEqual([expect.objectContaining({ companyId: 'company', taskType: 'ediel_inbound_ack_conflict', priority: 'urgent' })])
     }
   })
+
+  it('a later positive ACK matched directly to a rejected outbound message is a conflict, not a rollback', async () => {
+    for (const outbound of [{ id: 'out-msg' }, { id: 'out-msg', outbound_request_id: 'outbound-1' }]) {
+      db.tasks = []
+      db.tables.ediel_messages = [
+        { company_id: 'company', direction: 'outbound', ack_outcome: 'negative', contrl_status: 'rejected', ...outbound },
+        { id: 'other-tenant', company_id: 'other', direction: 'outbound', ack_outcome: 'negative', outbound_request_id: 'outbound-1' },
+      ]
+      const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [outbound] } as never
+      const result = await applyCanonicalInboundAckStatusUpdate({
+        companyId: 'company', environment: 'test', parsed, outboundMatch: message, meteringPointMatch: noPoint,
+        inboundEmailMessageId: `mail-${Object.keys(outbound).length}`, receivedAt: '2026-11-30T10:00:00.000Z',
+      })
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+      expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'negative', contrl_status: 'rejected' })
+      expect(db.tasks).toEqual([expect.objectContaining({ taskType: 'ediel_inbound_ack_conflict' })])
+    }
+  })
+
+  it('a positive ACK matched directly to an unacknowledged outbound message is still applied', async () => {
+    db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', ack_outcome: null }]
+    const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [{ id: 'out-msg' }] } as never
+    await expect(applyCanonicalInboundAckStatusUpdate({
+      companyId: 'company', environment: 'test', parsed, outboundMatch: message, meteringPointMatch: noPoint,
+      inboundEmailMessageId: 'mail-ok', receivedAt: '2026-11-30T10:00:00.000Z',
+    })).resolves.toMatchObject({ status: 'processed', matchStatus: 'matched' })
+    expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'positive', contrl_status: 'accepted' })
+    expect(db.tasks).toEqual([])
+  })
 })

@@ -252,8 +252,9 @@ async function persistInboundAck(input: {
 const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received']
 export const OUTBOUND_BUSINESS_RESPONSE_STATUSES = `(${outboundBusinessResponseStatuses.map((status) => JSON.stringify(status)).join(',')})`
 // A rejected outcome is final for ACK processing: a later positive ACK never degrades it.
-const outboundRejectedStatuses: readonly string[] = ['syntax_rejected', 'application_rejected']
-const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
+export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected']
+const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
+export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
 
 type OutboundAckUpdate = 'applied' | 'outcome_conflict'
@@ -317,6 +318,16 @@ async function updateOutboundAck(input: {
     }
   } else if (input.outboundMatch.entityType === 'ediel_message') {
     outboundRequestId = typeof outbound.outbound_request_id === 'string' ? outbound.outbound_request_id : null
+    if (!negative) {
+      // Null-safe guard: only an explicit negative outcome blocks a positive ACK.
+      const scope = supabaseService.from('ediel_messages').select('id')
+        .eq('company_id', input.companyId).eq('direction', 'outbound')
+      const rejected = await (outboundRequestId
+        ? scope.eq('outbound_request_id', outboundRequestId)
+        : scope.eq('id', input.outboundMatch.entityId)).eq('ack_outcome', 'negative').limit(1).maybeSingle()
+      if (rejected.error) throw new Error('canonical_inbound_ack_outbound_state_required', { cause: rejected.error })
+      if (rejected.data) return 'outcome_conflict'
+    }
   }
 
   if (outboundRequestId) {

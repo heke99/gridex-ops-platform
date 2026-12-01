@@ -1,6 +1,9 @@
 import {createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
-import { OUTBOUND_BUSINESS_RESPONSE_STATUSES } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
+import {
+  OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES,
+  OUTBOUND_REJECTED_ACK_STATUSES,
+} from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
@@ -1063,8 +1066,32 @@ export async function applySafeInboundStatusUpdate(input: {
     parseResultId: input.parseResultId ?? null,
   })
 
+  // A later positive ACK never degrades a rejected request; it is an outcome conflict.
+  const positiveAfterRejection = async (isNegative: boolean): Promise<boolean> => {
+    if (isNegative || input.outboundMatch.entityType !== 'outbound_request') return false
+    const current = await supabaseService.from('outbound_requests').select('status')
+      .eq('company_id', input.companyId).eq('id', input.outboundMatch.entityId).maybeSingle()
+    if (current.error) throw new Error('ediel_inbound_ack_request_state_required', { cause: current.error })
+    const status = (current.data as { status?: string } | null)?.status
+    if (!status || !OUTBOUND_REJECTED_ACK_STATUSES.includes(status)) return false
+    await createAckProblemTask({
+      companyId: input.companyId,
+      parsed: input.parsed,
+      outboundMatch: input.outboundMatch,
+      meteringPointMatch: input.meteringPointMatch,
+      responsePayload,
+      title: `Positiv ${input.parsed.messageFamily} efter avvisning kräver manuell granskning`,
+      description: 'Utgående meddelande är redan avvisat; en senare positiv kvittens ändrar inte utfallet.',
+      taskType: 'ediel_inbound_ack_conflict',
+      actorUserId: input.actorUserId ?? null,
+    })
+    await updateInboundEmailStatusOnly({ inboundEmailMessageId: input.inboundEmailMessageId, status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+    return true
+  }
+
   if (input.parsed.messageFamily === 'CONTRL') {
     const isNegative = isNegativeContrL(input.parsed)
+    if (await positiveAfterRejection(isNegative)) return
     if (input.outboundMatch.entityType === 'outbound_request') {
       const ackRequest = supabaseService
         .from('outbound_requests')
@@ -1079,7 +1106,7 @@ export async function applySafeInboundStatusUpdate(input: {
         .eq('id', input.outboundMatch.entityId)
         .eq('company_id', input.companyId)
       // A positive ACK after the business response (e.g. Z04 first) never rolls the request back.
-      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_BUSINESS_RESPONSE_STATUSES))
+      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
 
       await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
       await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
@@ -1104,6 +1131,7 @@ export async function applySafeInboundStatusUpdate(input: {
 
   if (input.parsed.messageFamily === 'APERAK') {
     const isNegative = isNegativeAperak(input.parsed)
+    if (await positiveAfterRejection(isNegative)) return
     if (input.outboundMatch.entityType === 'outbound_request') {
       const ackRequest = supabaseService
         .from('outbound_requests')
@@ -1118,7 +1146,7 @@ export async function applySafeInboundStatusUpdate(input: {
         .eq('id', input.outboundMatch.entityId)
         .eq('company_id', input.companyId)
       // A positive ACK after the business response (e.g. Z04 first) never rolls the request back.
-      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_BUSINESS_RESPONSE_STATUSES))
+      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
 
       await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
       await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
