@@ -69,14 +69,39 @@ function query(table: string) {
 }
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query } }))
+// OPS-1711-14: receipt, case and link are one command (SQL: gridex_record_profile_update_receipt_v1).
+// A failure inside the command stores nothing; a stored legacy submitted receipt gets its case once.
+async function rpc(name: string, args: Row) {
+  if (name !== 'gridex_record_profile_update_receipt_v1') return { data: null, error: { code: '42883' } }
+  const rows = m.tables.customer_portal_completions
+  let saved = rows.find(row => row.company_id === args.p_company_id && row.api_client_id === args.p_api_client_id
+    && row.customer_id === args.p_customer_id && row.completion_type === 'profile_update' && row.idempotency_key === args.p_idempotency_key)
+  const replayed = Boolean(saved)
+  if (!saved && m.failCompletionInsert > 0) {
+    m.failCompletionInsert -= 1
+    return { data: null, error: { code: '08006', message: 'synthetic receipt connection failure' } }
+  }
+  if (!saved) {
+    saved = { id: `row-${++m.nextId}`, completion_reference: `completion_${m.nextId}`, created_at: '2026-11-01T08:00:00Z', linked_case_id: null,
+      company_id: args.p_company_id, api_client_id: args.p_api_client_id, customer_id: args.p_customer_id, site_id: args.p_site_id,
+      completion_type: 'profile_update', idempotency_key: args.p_idempotency_key, status: args.p_needs_review ? 'submitted' : 'accepted',
+      submitted_payload: args.p_payload, result_payload: args.p_result }
+  }
+  if (saved.status === 'submitted' && !saved.linked_case_id) {
+    if (m.failCase > 0) { m.failCase -= 1; return { data: null, error: { code: '08006', message: 'synthetic case failure' } } }
+    m.cases(saved.id)
+    saved.linked_case_id = 'case-synthetic'
+  }
+  if (!replayed) rows.push(saved)
+  return { data: { ...saved, replayed }, error: null }
+}
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc } }))
 vi.mock('@/lib/customer-service/contactChangeTransaction', async (original) => ({
   ...await original<typeof import('@/lib/customer-service/contactChangeTransaction')>(),
   applyCustomerContactChange: m.contactChanges,
 }))
 vi.mock('@/lib/customer-sites/addressIntake', () => ({ applyCustomerSiteAddressCandidate: m.applied }))
 vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: vi.fn() }))
-vi.mock('@/lib/customer-portal/db', () => ({ createPortalCompletionCase: m.cases }))
 vi.mock('@/lib/integrations/apiAuth', async (original) => ({ ...await original<typeof import('@/lib/integrations/apiAuth')>(), logIntegrationApiRequest: vi.fn(), currentIntegrationApiResponseContext: () => null }))
 vi.mock('@/lib/customer-portal/externalApi', async (original) => ({
   ...await original<typeof import('@/lib/customer-portal/externalApi')>(),
@@ -114,12 +139,7 @@ beforeEach(() => {
     Object.assign(m.tables.customers[0], input.customerPatch, { updated_at: '2026-11-01T08:00:00Z' })
   })
   m.applied.mockReset()
-  m.cases.mockReset().mockImplementation(async (input: { completionId: string }) => {
-    if (m.failCase > 0) { m.failCase -= 1; throw Object.assign(new Error('synthetic case failure'), { code: '08006' }) }
-    const completion = m.tables.customer_portal_completions.find(row => row.id === input.completionId)!
-    completion.linked_case_id = 'case-synthetic'
-    return 'case-synthetic'
-  })
+  m.cases.mockReset()
 })
 
 describe('profile-update receipt recovery', () => {
@@ -156,18 +176,21 @@ describe('profile-update receipt recovery', () => {
   })
 
   it('creates the missing review case once when a submitted receipt was stored without it', async () => {
-    m.applied.mockResolvedValue({ status: 'conflict', siteId: SITE, addressHash: 'synthetic-hash', normalized: {}, reason: 'verified_address_conflict' })
-    m.failCase = 1
+    // Legacy receipt from before the single command (OPS-1711-14): submitted, no case.
+    m.tables.customer_portal_completions.push({ id: 'legacy-receipt', completion_reference: 'completion_legacy', created_at: '2026-10-01T08:00:00Z',
+      company_id: COMPANY, api_client_id: 'synthetic-client', customer_id: CUSTOMER, site_id: SITE, completion_type: 'profile_update',
+      idempotency_key: KEY, status: 'submitted', linked_case_id: null,
+      result_payload: { profile_updated: false, facility_updated: false, address_result: { status: 'conflict' } } })
     const facility = { facility_data: { facility_reference: 'facility-synthetic', address: { street: 'Synthetic 1', postal_code: '12345', city: 'Synthetic' } } }
-    const failed = await send(facility)
-    expect(failed.status).toBe(500)
 
     const retry = await send(facility)
+    const replay = await send(facility)
 
     expect(retry.status).toBe(200)
     expect((await retry.json()).data).toMatchObject({ status: 'submitted', facility_updated: false, address_result: { status: 'conflict' } })
-    expect(m.applied).toHaveBeenCalledTimes(1)
-    expect(m.cases).toHaveBeenCalledTimes(2)
+    expect(replay.status).toBe(200)
+    expect(m.applied).not.toHaveBeenCalled()
+    expect(m.cases).toHaveBeenCalledTimes(1)
     expect(m.tables.customer_portal_completions).toMatchObject([{ linked_case_id: 'case-synthetic' }])
   })
 })

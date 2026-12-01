@@ -10,7 +10,6 @@ import {
 } from '@/lib/customer-portal/externalApi'
 import { applyCustomerSiteAddressCandidate } from '@/lib/customer-sites/addressIntake'
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
-import { createPortalCompletionCase } from '@/lib/customer-portal/db'
 import { missingIntegrationApiScopes } from '@/lib/integrations/apiAuth'
 import {
   CustomerContactChangeError,
@@ -175,23 +174,54 @@ async function readProfileReceipt(scope: ProfileReceiptScope): Promise<JsonRecor
   return data ? data as JsonRecord : null
 }
 
+// OPS-1711-14: receipt, review case and their link are written by one database command.
+// The same tenant/client/customer/key returns the stored receipt; a legacy submitted
+// receipt without its case gets that case once, in the same transaction.
+type ProfileReceiptRpc = {
+  rpc(name: 'gridex_record_profile_update_receipt_v1', input: {
+    p_company_id: string; p_api_client_id: string; p_customer_id: string; p_idempotency_key: string
+    p_site_id: string | null; p_payload: JsonRecord; p_result: JsonRecord; p_needs_review: boolean
+  }): PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>
+}
+
+async function recordProfileReceipt(scope: ProfileReceiptScope, input: {
+  siteId: string | null
+  payload: CustomerProfileUpdateRequest | JsonRecord
+  result: JsonRecord
+  needsReview: boolean
+}): Promise<JsonRecord> {
+  const { data, error } = await (supabaseService as unknown as ProfileReceiptRpc).rpc('gridex_record_profile_update_receipt_v1', {
+    p_company_id: scope.companyId,
+    p_api_client_id: scope.apiClientId,
+    p_customer_id: scope.customerId,
+    p_idempotency_key: scope.idempotencyKey,
+    p_site_id: input.siteId,
+    p_payload: input.payload as JsonRecord,
+    p_result: input.result,
+    p_needs_review: input.needsReview,
+  })
+  if (error) throw error
+  const receipt = asRecord(data)
+  if (!receipt.id || (receipt.status === 'submitted' && !receipt.linked_case_id)) {
+    throw new Error('profile_update_receipt_unconfirmed')
+  }
+  return receipt
+}
+
 async function finishProfileReceipt(
   scope: ProfileReceiptScope,
-  receipt: JsonRecord,
-  payload: CustomerProfileUpdateRequest,
+  stored: JsonRecord,
   freshResult?: JsonRecord,
 ) {
-  // A submitted receipt needs its review case; create it if an earlier attempt stopped first.
-  if (receipt.status === 'submitted' && !receipt.linked_case_id) {
-    await createPortalCompletionCase({
-      companyId: scope.companyId,
-      customerId: scope.customerId,
-      siteId: typeof receipt.site_id === 'string' ? receipt.site_id : null,
-      completionId: String(receipt.id),
-      completionType: 'profile_update',
-      payload,
-    })
-  }
+  // A submitted receipt needs its review case; the command completes it if an earlier attempt stopped first.
+  const receipt = stored.status === 'submitted' && !stored.linked_case_id
+    ? await recordProfileReceipt(scope, {
+        siteId: typeof stored.site_id === 'string' ? stored.site_id : null,
+        payload: {},
+        result: asRecord(stored.result_payload),
+        needsReview: true,
+      })
+    : stored
   // A fresh write answers from its own result; a retry from the stored receipt.
   const result = freshResult ?? asRecord(receipt.result_payload)
   return {
@@ -244,7 +274,7 @@ async function profiledPOST(request: NextRequest) {
           idempotencyKey: requireIdempotencyKey(request),
         }
         const storedReceipt = await readProfileReceipt(receiptScope)
-        if (storedReceipt) return finishProfileReceipt(receiptScope, storedReceipt, payload)
+        if (storedReceipt) return finishProfileReceipt(receiptScope, storedReceipt)
 
         // F22: validate every referenced resource before the first mutation so a
         // missing/foreign facility reference can never leave a partial profile change.
@@ -320,28 +350,14 @@ async function profiledPOST(request: NextRequest) {
           facility_updated: facilityAccepted && Boolean(payload.facility_data),
           address_result: addressResult,
         }
-        const completion = await supabaseService
-          .from('customer_portal_completions')
-          .insert({
-            company_id: context.client.company_id,
-            api_client_id: context.client.id,
-            customer_id: context.identity.customer_id,
-            site_id: siteId,
-            completion_type: 'profile_update',
-            idempotency_key: receiptScope.idempotencyKey,
-            status: accepted ? 'accepted' : 'submitted',
-            submitted_payload: payload,
-            result_payload: resultPayload,
-          })
-          .select(PROFILE_RECEIPT_SELECT)
-          .single()
-        if (completion.error) {
-          // A concurrent resumed attempt stored the receipt first: reuse it.
-          const raced = String(completion.error.code ?? '') === '23505' ? await readProfileReceipt(receiptScope) : null
-          if (!raced) throw completion.error
-          return finishProfileReceipt(receiptScope, raced, payload)
-        }
-        return finishProfileReceipt(receiptScope, completion.data as JsonRecord, payload, resultPayload)
+        // A concurrent resumed attempt that stored the receipt first is returned as a replay.
+        const receipt = await recordProfileReceipt(receiptScope, {
+          siteId,
+          payload,
+          result: resultPayload,
+          needsReview: !accepted,
+        })
+        return finishProfileReceipt(receiptScope, receipt, receipt.replayed === true ? undefined : resultPayload)
       },
     })
 

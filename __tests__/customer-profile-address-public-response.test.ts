@@ -38,10 +38,16 @@ function query(table: string) {
   }
   return b
 }
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query } }))
+// OPS-1711-14: the receipt (and any review case) is stored by one database command.
+const rpc = async (name: string, args: Row) => {
+  if (name !== 'gridex_record_profile_update_receipt_v1') return { data: null, error: { code: '42883' } }
+  m.completionCount++
+  const submitted = args.p_needs_review === true
+  return { data: { id: 'completion-internal', completion_reference: 'completion_synthetic', status: submitted ? 'submitted' : 'accepted', created_at: '2026-10-12T12:00:00Z', linked_case_id: submitted ? 'case-synthetic' : null, replayed: false }, error: null }
+}
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc } }))
 vi.mock('@/lib/customer-sites/addressIntake', () => ({ applyCustomerSiteAddressCandidate: m.applied }))
 vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: vi.fn() }))
-vi.mock('@/lib/customer-portal/db', () => ({ createPortalCompletionCase: vi.fn() }))
 vi.mock('@/lib/integrations/apiAuth', async (original) => ({ ...await original<typeof import('@/lib/integrations/apiAuth')>(), logIntegrationApiRequest: vi.fn(), currentIntegrationApiResponseContext: () => null }))
 vi.mock('@/lib/customer-portal/externalApi', async (original) => ({
   ...await original<typeof import('@/lib/customer-portal/externalApi')>(),
