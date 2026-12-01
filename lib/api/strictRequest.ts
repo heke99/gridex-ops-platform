@@ -97,6 +97,8 @@ const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/website/customer-events',
   // API-177: gridex_mark_customer_notifications_read_v1 stores the receipt atomically.
   '/api/v1/customer/notifications/read',
+  // API-56: the profile receipt is keyed and re-read before any write is repeated.
+  '/api/v1/customer/profile-update',
 ])
 
 // Longer than one normal attempt, so a genuinely concurrent request still gets

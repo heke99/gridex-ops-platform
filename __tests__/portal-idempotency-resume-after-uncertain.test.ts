@@ -65,7 +65,7 @@ beforeEach(() => {
   m.executions = []
 })
 
-describe.each(['/api/v1/customer/notifications/read'])('%s after an unconfirmed receipt', operation => {
+describe.each(['/api/v1/customer/notifications/read', '/api/v1/customer/profile-update'])('%s after an unconfirmed receipt', operation => {
   it('answers 503, keeps in-progress inside the lease and then resumes the same ledger row', async () => {
     m.failCompletion = true
     await expect(run(operation)).rejects.toMatchObject({ status: 503, code: 'idempotency_completion_uncertain' })
