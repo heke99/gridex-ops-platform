@@ -131,3 +131,32 @@ it('OPS-1711-67: a resolved operation task is not shown', async () => {
   const html = renderToStaticMarkup(await WorkQueuePage())
   expect(html).not.toContain('Löst driftuppgift')
 })
+
+// finding: OPS-1711-65
+it('OPS-1711-65: one data request in both the summary and the direct read is one action row', async () => {
+  io.queue = [{
+    id: 'request-65', companyId: 'synthetic-company', source: 'Uppgiftsbegäran', customerId: customer.id,
+    customerLabel: 'Syntetisk kund', title: 'Uppgiftsbegäran behöver åtgärd', description: 'Granska.', status: 'needs_review',
+    priority: 'high', createdAt: '2026-10-13T10:00:00Z', href: `/admin/customers/${customer.id}?tab=data-requests`, actionLabel: 'Öppna uppgiftsbegäran',
+  }]
+  io.tables.customer_info_requests = [{
+    ...base, id: 'request-65', operation_id: 'operation-65', status: 'needs_review', request_type: 'z01_customer_masterdata',
+    target_party_type: 'grid_owner', blocker_reason: null, ediel_message_id: null,
+  }]
+  const html = renderToStaticMarkup(await WorkQueuePage())
+  expect(html.match(/Uppgiftsbegäran behöver åtgärd/g)).toHaveLength(1)
+})
+
+it('OPS-1711-65: two different requests in the same company stay two rows', async () => {
+  io.queue = [{
+    id: 'request-a', companyId: 'synthetic-company', source: 'Uppgiftsbegäran', customerId: customer.id,
+    customerLabel: 'Syntetisk kund', title: 'Uppgiftsbegäran behöver åtgärd', description: 'Granska.', status: 'needs_review',
+    priority: 'high', createdAt: '2026-10-13T10:00:00Z', href: '/x', actionLabel: 'Öppna',
+  }]
+  io.tables.customer_info_requests = [{
+    ...base, id: 'request-b', operation_id: 'operation-b', status: 'needs_review', request_type: 'z01_customer_masterdata',
+    target_party_type: 'grid_owner', blocker_reason: null, ediel_message_id: null,
+  }]
+  const html = renderToStaticMarkup(await WorkQueuePage())
+  expect(html.match(/Uppgiftsbegäran behöver åtgärd/g)).toHaveLength(2)
+})

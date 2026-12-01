@@ -208,9 +208,21 @@ async function loadCustomersByIds(supabase: SupabaseClient, companyId: string | 
   return rows
 }
 
+// OPS-1711-65: the summary and a direct read can return the same source object;
+// merge its representations by source and ID before grouping by operation.
+function mergeSourceRepresentations(items: QueueItem[]): QueueItem[] {
+  const bySource = new Map<string, QueueItem>()
+  for (const item of items) {
+    const key = `${item.source}:${item.id}`
+    const current = bySource.get(key)
+    bySource.set(key, current ? { ...current, ...item, operationId: item.operationId ?? current.operationId } : item)
+  }
+  return [...bySource.values()]
+}
+
 function consolidateActionItems(items: QueueItem[]): QueueItem[] {
   const byOperation = new Map<string, QueueItem>()
-  for (const item of items.filter(isOperationActionRequired)) {
+  for (const item of mergeSourceRepresentations(items).filter(isOperationActionRequired)) {
     // Resources with the same operation id are one business chain. Legacy rows
     // without a correlation id stay visible rather than hiding another action.
     const key = item.operationId ? `operation:${item.operationId}` : `${item.source}:${item.id}`

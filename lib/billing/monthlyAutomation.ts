@@ -144,8 +144,12 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
           const meteringBlockers = metering.review + metering.stopped + metering.requested
           // Historic locked estimates have no draft in the month being prepared.
           const reconciliationBlockers = underlayResult.lockedEstimateReconciliationReviewCount ?? 0
+          // OPS-1811B-10: review cases that never became a stored underlay are invisible
+          // to preparation; stored review underlays are already counted there.
+          const unsavedReviewUnderlays = underlayResult.results.filter(row =>
+            row.status === 'needs_review' && !row.underlayId).length
           const blocked = preparation.blocked + meteringBlockers +
-            (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers
+            (preparation.timelineReviewsWithoutUnderlays ?? 0) + reconciliationBlockers + unsavedReviewUnderlays
           const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
           return {
             terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, underlay_result: underlayResult, preparation } },

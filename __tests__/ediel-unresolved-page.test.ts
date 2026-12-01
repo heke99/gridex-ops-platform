@@ -1,11 +1,12 @@
 // finding: OPS-1711-32
+// finding: OPS-1811-16 (variant: utkorgsstopp räknas exakt per status i valt bolag)
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), guard: vi.fn(), scope: vi.fn(), readError: false }))
+const io = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), guard: vi.fn(), scope: vi.fn(), readError: false, outboxSample: null as unknown[] | null, outboxCountFails: false }))
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('https://local-fixture.example.invalid', 'synthetic-key', {
@@ -50,10 +51,12 @@ async function fetchPort(input: RequestInfo | URL, init?: RequestInit) {
       return new Response(null, { headers: { 'content-range': '0-0/1' } })
     }
     if (table === 'ediel_outbox' && init?.method === 'HEAD') {
+      if (io.outboxCountFails) return Response.json({ code: '57014', message: 'fixture_timeout' }, { status: 500 })
       const statuses = url.searchParams.get('status')?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? []
       const total = (fixtures.ediel_outbox as Array<{ status: string }>).filter(row => statuses.includes(row.status)).length
       return new Response(null, { headers: { 'content-range': total ? `0-${total - 1}/${total}` : '*/0' } })
     }
+    if (table === 'ediel_outbox' && io.outboxSample) return Response.json(io.outboxSample)
     return Response.json(fixtures[table])
   }
   if (io.readError) return Response.json({ code: '42703', message: 'internal_fixture_column', details: 'internal_fixture_details' }, { status: 400 })
@@ -95,6 +98,8 @@ beforeEach(async () => {
   io.guard.mockReset().mockResolvedValue({ userId: 'synthetic-operator', email: 'operator@example.invalid' })
   io.scope.mockReset().mockResolvedValue({ companyId, companyName: 'Syntetiskt bolag' })
   io.readError = false
+  io.outboxSample = null
+  io.outboxCountFails = false
   await db.exec('truncate public.ediel_unresolved_items')
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -143,6 +148,24 @@ describe('Ediel unresolved list and overview', () => {
     expect(count(list, 'Outbox stopp')).toBe('1')
     expect(count(overview, 'Manual review')).toBe('1')
     expect(count(overview, 'Outbox fel')).toBe('1')
+  })
+
+  it('counts outbox stops exactly per status in the selected company, not from the newest row sample', async () => {
+    fixtures.ediel_outbox = [
+      { id: id(30), company_id: companyId, status: 'failed' }, { id: id(31), company_id: companyId, status: 'blocked' },
+      { id: id(32), company_id: companyId, status: 'failed' }, { id: id(33), company_id: companyId, status: 'sent' },
+    ]
+    // The newest-first sample is crowded by newer sent rows and contains no stops.
+    io.outboxSample = Array.from({ length: 100 }, (_, n) => ({ id: id(100 + n), company_id: companyId, status: 'sent' }))
+    try {
+      const list = renderToStaticMarkup(await EdielUnresolvedPage())
+      expect(count(list, 'Outbox stopp')).toBe('3')
+      io.outboxCountFails = true
+      const unavailable = renderToStaticMarkup(await EdielUnresolvedPage())
+      expect(count(unavailable, 'Outbox stopp')).toBe('Okänt')
+    } finally {
+      fixtures.ediel_outbox = [{ id: id(22), company_id: companyId, status: 'failed' }]
+    }
   })
 
   it('requires access before reading any dashboard data', async () => {

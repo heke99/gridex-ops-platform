@@ -63,6 +63,7 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
         .select('id,metering_point_id,period_start,period_end,quantity_kwh,quality_status')
         .eq('company_id', input.companyId)
         .in('metering_point_id', ids)
+        .eq('revision_status', 'current')
         .lt('period_start', input.endIso)
         .gt('period_end', input.startIso)
         .order('id', { ascending: true })
@@ -70,7 +71,9 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
       if (cursor) query.gt('id', cursor)
       const { data, error } = await query
       if (error) {
-        if (schemaMissing(error)) return null
+        // A missing schema is only a fallback before any data was used; a
+        // failure on a later page must not turn partial data into "no data".
+        if (rows.length === 0 && !cursor && schemaMissing(error)) return null
         throw error
       }
       const page = (data ?? []) as NormalizedValueRow[]
@@ -145,7 +148,20 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     const windowMs = window.endMs - window.startMs
     const coverage = coveredMs / windowMs
     if (overlapMs > 0) issues.push({ code: 'metering_overlap', message: `Mätvärden överlappar varandra (${Math.round(overlapMs / 3_600_000)} h dubbeltäckning) och riskerar dubbelfakturering.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { overlap_hours: overlapMs / 3_600_000 } })
-    if (coverage < COVERAGE_BLOCK_THRESHOLD) issues.push({ code: 'metering_gap', message: `Mätvärden täcker bara ${(coverage * 100).toFixed(1)} % av perioden (${Math.round((windowMs - coveredMs) / 3_600_000)} h saknas).`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { coverage_percent: coverage * 100, missing_hours: (windowMs - coveredMs) / 3_600_000, time_zone: bounds.timeZone } })
+    const missingMs = windowMs - coveredMs
+    // Quarter-hour contracts need every quarter; the tolerance applies only to coarser resolutions.
+    const requiresExactQuarterCoverage = entry.requiredResolution === 'quarter_hour'
+    const hasGap = requiresExactQuarterCoverage ? missingMs > 0 : coverage < COVERAGE_BLOCK_THRESHOLD
+    if (hasGap) {
+      const missingHours = missingMs / 3_600_000
+      const message = requiresExactQuarterCoverage
+        ? `Mätvärden saknas för ${Math.ceil(missingMs / 60_000)} min av fakturaperioden.`
+        : `Mätvärden täcker bara ${(coverage * 100).toFixed(1)} % av perioden (${Math.round(missingHours)} h saknas).`
+      issues.push({
+        code: 'metering_gap', message, severity: 'blocked', meteringPointId: entry.meteringPointId,
+        details: { coverage_percent: coverage * 100, missing_hours: missingHours, time_zone: bounds.timeZone },
+      })
+    }
     if (entry.requiredResolution && !entry.meterCannotDeliver && intervals.length > 0) {
       // Values must be at least as fine as the contract needs: a monthly total
       // covers the period but cannot price an hourly or quarter-hour contract.
