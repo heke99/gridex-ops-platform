@@ -213,6 +213,7 @@ async function cachedLookup(email: string): Promise<Record<string, unknown> | nu
     .from('ediel_certificate_directory_cache')
     .select('*')
     .eq('smtp_email', email)
+    .neq('lookup_status', 'not_found')
     .order('fetched_at', { ascending: false })
     .limit(1)
     .maybeSingle()
