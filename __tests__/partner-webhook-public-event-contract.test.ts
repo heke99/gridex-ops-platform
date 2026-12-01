@@ -30,13 +30,16 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       limit: (value: number) => { maximum = value; return query },
       maybeSingle: () => { single = true; return query },
       async then<T, U = never>(resolve: (value: { data: Row[] | Row | null; error: null }) => T | PromiseLike<T>, reject?: (error: unknown) => U | PromiseLike<U>) {
+        const created: Row[] = []
         if (inserted) for (const row of inserted) {
-          if (!io.tables[table].some(old => old.idempotency_key === row.idempotency_key)) io.tables[table].push({
+          if (!io.tables[table].some(old => old.idempotency_key === row.idempotency_key)) created.push(row), io.tables[table].push({
             id: `00000000-0000-4000-8000-${String(++io.nextId).padStart(12, '0')}`, status: 'queued', attempts: 0,
             next_attempt_at: '2000-01-01T00:00:00.000Z', locked_at: null, locked_by: null,
             public_delivery_id: null, request_body_hash: null, ...structuredClone(row),
           })
         }
+        // ignoreDuplicates upsert returns only the rows it inserted.
+        if (inserted) return Promise.resolve({ data: structuredClone(created), error: null }).then(resolve, reject)
         if (io.pauseAt === 'projection' && table === 'webhook_subscriptions' && patch && 'failure_count' in patch) {
           io.tables.webhook_subscriptions[0].status = 'paused'
           io.pauseAt = null

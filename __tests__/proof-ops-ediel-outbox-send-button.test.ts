@@ -1,0 +1,41 @@
+// finding: OPS-1811-17
+// The single-item send button is offered only for statuses the queue owner can
+// claim (prepared/queued); failed and blocked rows render without it.
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+
+const rows = [
+  { id: 'row-failed', company_id: 'c', environment: 'production', status: 'failed', last_error: 'smtp_550', created_at: '2026-11-01T00:00:00Z' },
+  { id: 'row-blocked', company_id: 'c', environment: 'test', status: 'blocked', created_at: '2026-11-01T00:00:00Z' },
+  { id: 'row-queued', company_id: 'c', environment: 'production', status: 'queued', created_at: '2026-11-02T00:00:00Z' },
+]
+const work = (list: typeof rows) => ({ rows: list, warning: null, count: list.length })
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ userId: 'u', email: 'u@example.invalid' }), isPlatformAdminContext: () => true }))
+vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: 'c', companyName: 'C' }) }))
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
+vi.mock('@/app/admin/ediel/outbox/actions', () => ({ sendSingleEdielOutboxItemAction: async () => undefined }))
+vi.mock('@/app/admin/ediel/outbox/queue-form', () => ({ default: () => null }))
+vi.mock('@/lib/ediel/outbox/batchJournal', () => ({ listEdielOutboxBatches: async () => [] }))
+vi.mock('@/lib/ediel/outbox/readDeliveryUncertain', () => ({
+  DELIVERY_UNCERTAIN_OUTBOX_SECTION: 'avstamningsbehov', isEdielOutboxArchiveHeld: () => false,
+  readEdielOutboxReconciliation: async () => ({ rows: [], truncated: false, count: 0 }),
+}))
+vi.mock('@/lib/ediel/operations/automationDashboard', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/ediel/operations/automationDashboard')>()),
+  getEdielAutomationDashboard: async () => ({ outboxItems: rows, warnings: [], metrics: {} }),
+  getEdielOutboxWorkload: async () => ({
+    production: { ready: work([rows[2]]), problems: work([rows[0]]) },
+    test: { ready: work([]), problems: work([rows[1]]) },
+  }),
+}))
+
+import EdielOutboxPage from '@/app/admin/ediel/outbox/page'
+
+it('renders the send form only for the claimable queued row, not for failed or blocked rows', async () => {
+  const html = renderToStaticMarkup(await EdielOutboxPage())
+  const forms = [...html.matchAll(/name="outboxItemId" value="([^"]+)"/g)].map(match => match[1])
+  expect(forms).toEqual(['row-queued'])
+  expect(html).toContain('smtp_550')
+})
