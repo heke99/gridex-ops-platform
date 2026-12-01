@@ -69,7 +69,7 @@ vi.mock('@/lib/supabase/service', () => {
         let rows: Row[]
         if (this.operation === 'read') rows = selected.slice(0, this.maximum)
         else {
-          const allowed = ['ediel_messages', 'ediel_message_events', 'ediel_mailboxes', 'ediel_inbound_poll_runs', 'ediel_processing_runs', 'ediel_decision_traces', 'ediel_sla_timers', 'ediel_inbound_cases', 'audit_logs']
+          const allowed = ['ediel_messages', 'ediel_message_events', 'ediel_mailboxes', 'ediel_inbound_poll_runs', 'ediel_processing_runs', 'ediel_decision_traces', 'ediel_sla_timers', 'ediel_inbound_cases', 'audit_logs', 'ediel_outbox']
           if (!allowed.includes(this.table)) throw Error(`Unexpected write ${this.table}`)
           port.writes.push({ table: this.table, operation: this.operation, value: structuredClone(this.value) })
           if (this.operation === 'update') {
@@ -340,7 +340,10 @@ describe('OPS-05 actual caller effects through finite external ports', () => {
     expect(port.calls.some(call => call.name === 'gridex_actor_has_company_permission' && call.args.p_actor_user_id === actor && call.args.p_company_id === company)).toBe(true)
     expect(port.calls.some(call => call.name === 'gridex_read_outbound_acks_for_source_v2')).toBe(true)
     expect(port.calls.some(call => call.name === 'resolve_canonical_ediel_rule_pack_with_witness_v1')).toBe(false)
-    expect(port.writes).toEqual([])
+    // OPS-1811B-22: the retained CONTRL original only gets its missing outbox entry, as prepared.
+    expect(port.writes).toEqual([expect.objectContaining({ table: 'ediel_outbox', operation: 'upsert',
+      value: expect.objectContaining({ ediel_message_id: port.ack.id, status: 'prepared' }) }),
+    expect.objectContaining({ table: 'ediel_message_events', operation: 'insert', value: expect.objectContaining({ message: 'Ediel outbox item prepared by backend automation.' }) })])
     expect(port.ack.raw_payload).toContain('UCI+I+12345:14+54321:14+1')
     assertOriginalAndAckPreserved(before)
   })

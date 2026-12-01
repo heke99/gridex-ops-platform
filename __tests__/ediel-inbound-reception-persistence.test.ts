@@ -76,4 +76,10 @@ describe('live canonical inbound persistence: synthetic native observation ports
   const inserted=h.queries.find(q=>q.table==='ediel_messages'&&q.method==='insert')!.value as Record<string,unknown>
   expect(inserted).toMatchObject({metering_point_id:u(130),customer_id:u(131),site_id:u(132),grid_owner_id:u(133),business_match_status:'partially_matched'})
  })
+ it.each(['missing','ambiguous','not_checked'] as const)('only trusts metering candidate ownership when meteringPointMatch is explicitly matched (%s binds nothing)',async status=>{
+  await createInboundEdielMessage({...input(),outboundMatch:{status:'missing',entityType:null,entityId:null,confidence:0,reasons:[],candidates:[]},
+   meteringPointMatch:{status,entityType:'metering_point',entityId:u(130),confidence:0.5,reasons:[],candidates:[{id:u(130),customer_id:u(131),site_id:u(132),grid_owner_id:u(133)}]}})
+  const inserted=h.queries.find(q=>q.table==='ediel_messages'&&q.method==='insert')!.value as Record<string,unknown>
+  expect(inserted).toMatchObject({metering_point_id:null,customer_id:null,site_id:null,grid_owner_id:null,business_match_status:'business_unresolved'})
+ })
 })

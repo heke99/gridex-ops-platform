@@ -166,9 +166,14 @@ async function createAckIfMissing(params: {
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
     messageText:params.messageText??null,applicationErrors:params.applicationErrors,
     utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference});
-  // A protected immutable original is returned without outbox repair or a new
-  // blocked-event audit. A separately authorized fresh repair has its own port.
-  if(prepared.kind==='existing'){params.onProtectedExisting?.();return prepared.message;}
+  // A protected immutable original is returned without a new ACK or blocked-event
+  // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
+  // an existing queued/sending/sent/failed entry keeps its state and is never requeued.
+  if(prepared.kind==='existing'){
+    params.onProtectedExisting?.();
+    await createOutboxItem({actorUserId:params.actorUserId,message:prepared.message,sourceMessageId:params.sourceMessage.id,status:'prepared'});
+    return prepared.message;
+  }
   const ack = await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
     sourceMessage: params.sourceMessage,
