@@ -1,4 +1,4 @@
-// API-59 (porterad från PR #1228); loggstatus 201 vs 200 är separat variant.
+// API-58, API-59 (API-59 porterad från PR #1228); loggstatus 201 vs 200 är separat variant.
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ const fixture = vi.hoisted(() => ({
   sqlReplay: false,
   commands: [] as Row[],
   log: vi.fn(),
+  identity: { customer_id: 'customer' } as Row,
 }))
 
 const ledgerScope = ['company_id', 'api_client_id', 'customer_id', 'route', 'idempotency_key']
@@ -25,7 +26,7 @@ vi.mock('@/lib/integrations/apiAuth', async (original) => ({
 vi.mock('@/lib/customer-portal/externalApi', async (original) => ({
   ...await original<typeof import('@/lib/customer-portal/externalApi')>(),
   requireCustomerPortalApiContext: async () => ({
-    ok: true, client: { id: 'client', company_id: 'company' }, identity: { customer_id: 'customer' }, startedAt: Date.now(),
+    ok: true, client: { id: 'client', company_id: 'company' }, identity: fixture.identity, startedAt: Date.now(),
   }),
 }))
 
@@ -96,6 +97,7 @@ beforeEach(() => {
   fixture.sqlReplay = false
   fixture.commands = []
   fixture.log.mockClear()
+  fixture.identity = { customer_id: 'customer' }
 })
 
 const oldInvalidAddress = { new_address: 'street' }
@@ -245,5 +247,31 @@ describe('Customer move-out creation and durable replay', () => {
     expect(conflict.status).toBe(409)
     expect(await conflict.json()).toMatchObject({ error: { code: 'idempotency_conflict' } })
     expect(fixture.commands).toHaveLength(1)
+  })
+})
+
+describe('Customer move-out authenticated_user_reference (API-58)', () => {
+  it('accepts the documented body field when it names the resolved portal account', async () => {
+    fixture.identity = { customer_id: 'customer', customer_portal_user_id: 'tenant-subject-1', auth_user_id: null }
+    const response = await submit({ authenticated_user_reference: 'tenant-subject-1' })
+    expect(response.status).toBe(201)
+    expect(fixture.commands).toHaveLength(1)
+    expect(fixture.commands[0]).not.toHaveProperty('authenticated_user_reference')
+  })
+
+  it('rejects a body reference for another account without claiming the key', async () => {
+    fixture.identity = { customer_id: 'customer', customer_portal_user_id: 'tenant-subject-1', auth_user_id: null }
+    const response = await submit({ authenticated_user_reference: 'tenant-subject-2' })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toMatchObject({ error: { code: 'customer_identity_binding_required' } })
+    expect(fixture.ledger).toBeNull()
+    expect(fixture.commands).toHaveLength(0)
+  })
+
+  it('rejects a non-string reference as a field error', async () => {
+    const response = await submit({ authenticated_user_reference: 42 })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: { field: 'authenticated_user_reference' } })
+    expect(fixture.commands).toHaveLength(0)
   })
 })

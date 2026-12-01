@@ -43,6 +43,7 @@ function record(value: unknown): JsonRecord {
       'email',
       'customer_number',
       'external_customer_id',
+      'authenticated_user_reference',
       'customer_contract_reference',
       'facility_reference',
       'requested_move_out_date',
@@ -61,6 +62,31 @@ function record(value: unknown): JsonRecord {
         400,
         unknownFields[0],
       )
+    }
+    // API-58: the documented body field never selects the customer (identity
+    // is resolved from the request headers); it must name that same account.
+    if (payload.authenticated_user_reference !== undefined) {
+      const reference = clean(payload.authenticated_user_reference)
+      if (!reference || reference.length > 200) {
+        throw new ApiInputError(
+          'authenticated_user_reference måste vara en icke-tom sträng på högst 200 tecken.',
+          'invalid_field',
+          400,
+          'authenticated_user_reference',
+        )
+      }
+      const linked = [
+        context.identity.customer_portal_user_id,
+        context.identity.auth_user_id,
+      ].filter((value): value is string => typeof value === 'string' && value.length > 0)
+      if (!linked.includes(reference)) {
+        throw new ApiInputError(
+          'authenticated_user_reference motsvarar inte den kopplade portalanvändaren.',
+          'customer_identity_binding_required',
+          403,
+          'authenticated_user_reference',
+        )
+      }
     }
     const idempotencyKey = requireIdempotencyKey(request)
     const facilityReference = clean(payload.facility_reference)
