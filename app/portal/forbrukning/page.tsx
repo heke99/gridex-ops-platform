@@ -1,5 +1,5 @@
 import { getCustomerPortalContext, listPortalConsumptionPage } from '@/lib/customer-portal/db'
-import { formatDate, formatKwh, formatPeriod, PORTAL_CONSUMPTION_BOUNDARY_NOTICE, PORTAL_CONSUMPTION_REVIEW_NOTICES } from '@/lib/customer-portal/format'
+import { formatDate, formatKwh, formatPeriod, meteringQualityLabel, meteringReadingTypeLabel, PORTAL_CONSUMPTION_BOUNDARY_NOTICE, PORTAL_CONSUMPTION_REVIEW_NOTICES } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
 
@@ -75,7 +75,7 @@ export default async function PortalConsumptionPage() {
               <div key={value.id} className="grid gap-3 px-6 py-4 lg:grid-cols-[1fr_1fr_1fr_160px] lg:items-center">
                 <div>
                   <div className="font-medium text-slate-950">{formatKwh(value.value_kwh)}</div>
-                  <div className="mt-1 text-xs text-slate-500">{value.reading_type} · {value.quality_code ?? 'ingen kvalitetskod'}</div>
+                  <div className="mt-1 text-xs text-slate-500">{meteringReadingTypeLabel(value.reading_type)} · {meteringQualityLabel(value.quality_code)}</div>
                 </div>
                 <div className="text-sm text-slate-600">
                   <div>{interval.label}</div>

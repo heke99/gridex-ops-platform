@@ -42,6 +42,21 @@ describe('new receipt held projection and existing ACK separation',()=>{
   expect(io.status).not.toHaveBeenCalled();expect(io.create).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
   if(match==='missing')expect(io.inbound).toHaveBeenCalledWith(expect.objectContaining({actorUserId:actor,environment:'test',parseResultId:parse}))
  })
+ // OPS-1811-14 (port of #1244): a reference conflict is not a pending duplicate answer.
+ it('gives a held reference conflict its own work heading and keeps both originals reachable',async()=>{
+  const conflict:InboundReception={...held,classification:'identity_conflict',receivedPayloadHash:'b'.repeat(64),reason:'identity_conflict_requires_review'}
+  io.safe.mockRejectedValue(new InboundReceptionHeldError(conflict));io.inbound.mockRejectedValue(new InboundReceptionHeldError(conflict))
+  expect(await processInboundEmailMessage({inboundEmailMessageId:mail,actorUserId:actor})).toEqual({status:'manual_review',companyId:company,parseResultId:parse})
+  expect(io.task).toHaveBeenCalledOnce()
+  const task=io.task.mock.calls[0][0]
+  expect(task.title).toBe('Referenskonflikt i Ediel-mottagning kräver granskning')
+  expect(task.title).not.toMatch(/dubblettsvar/)
+  expect(task.metadata).toMatchObject({sourceId:'request',inboundEmailMessageId:mail,sourceMessageId:sourceId,reception:{classification:'identity_conflict'}})
+ })
+ it('keeps the duplicate-response heading for a genuine protocol duplicate',async()=>{
+  await processInboundEmailMessage({inboundEmailMessageId:mail,actorUserId:actor})
+  expect(io.task.mock.calls[0][0].title).toBe('Ny Ediel-mottagning väntar på källbelagt dubblettsvar')
+ })
  it('checks exact protected reception before even consulting final ACK lifecycle',async()=>{
   expect(await runAutoAckOrchestratorForInboundMessage({actorUserId:actor,sourceMessage:message(),decision,inboundEmailMessageId:mail})).toMatchObject({status:'manual_review',lifecycleStatus:'duplicate_response_held',ackMessageId:null})
   expect(io.read).toHaveBeenCalledWith({companyId:company,messageId:sourceId,actorUserId:actor,inboundEmailMessageId:mail})

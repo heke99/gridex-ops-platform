@@ -582,10 +582,14 @@ export async function processInboundEmailMessage(input: {
     await createInboundMailTask({
       companyId: tenant.companyId,
       customerId: typeof matchedCustomer === 'string' ? matchedCustomer : null,
-      title: 'Ny Ediel-mottagning väntar på källbelagt dubblettsvar',
+      // A reference conflict has incompatible originals and is not a pending
+      // duplicate answer; both originals stay reachable through the metadata.
+      title: receipt.classification === 'identity_conflict'
+        ? 'Referenskonflikt i Ediel-mottagning kräver granskning'
+        : 'Ny Ediel-mottagning väntar på källbelagt dubblettsvar',
       description: receipt.reason,
       taskType: 'ediel_duplicate_response_held',
-      metadata: { sourceId: receipt.responseRequestId, reception: receipt, protocolResponseFailureCode, inboundEmailMessageId: input.inboundEmailMessageId, parseResultId },
+      metadata: { sourceId: receipt.responseRequestId, sourceMessageId: receipt.sourceMessageId, reception: receipt, protocolResponseFailureCode, inboundEmailMessageId: input.inboundEmailMessageId, parseResultId },
       actorUserId: input.actorUserId ?? null,
     })
     return { status: 'manual_review', companyId: tenant.companyId, parseResultId }

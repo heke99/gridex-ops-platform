@@ -70,3 +70,24 @@ export function invoiceStatusTone(status: string): string {
   }
   return 'border-emerald-200 bg-emerald-50 text-emerald-700'
 }
+
+/** Customer-facing reading type; stored provider codes are never shown raw (OPS-1711-06). */
+export function meteringReadingTypeLabel(value: string | null | undefined): string {
+  const type = value?.trim().toLowerCase()
+  if (type === 'consumption') return 'Förbrukning'
+  if (type === 'production') return 'Produktion'
+  if (type === 'estimated') return 'Uppskattad förbrukning'
+  if (type === 'adjustment') return 'Justering'
+  return type ? 'Okänd mättyp' : 'Mättyp ej angiven'
+}
+
+/** Customer-facing quality status; unknown codes get a neutral label (OPS-1711-06). */
+export function meteringQualityLabel(value: string | null | undefined): string {
+  const quality = value?.trim().toLowerCase()
+  if (quality === 'measured' || quality === 'actual') return 'Uppmätt värde'
+  if (quality === 'estimated') return 'Uppskattat värde'
+  if (quality === 'calculated') return 'Beräknat värde'
+  if (quality === 'preliminary' || quality === 'temp' || quality === 'temporary') return 'Preliminärt värde'
+  if (quality === 'corrected') return 'Korrigerat värde'
+  return quality ? 'Okänd kvalitet' : 'Kvalitet ej angiven'
+}
