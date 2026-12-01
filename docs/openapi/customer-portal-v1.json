@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Customer Portal API",
-    "version": "2026-12-01.1",
+    "version": "2026-12-01.2",
     "description": "Production API for customer portals. Access is organization-scoped by the server-side API credential and customer data is limited to the verified linked customer identity."
   },
   "servers": [
@@ -2985,7 +2985,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Only values whose period_start is at or after this ISO 8601 instant. Use the same value for every page."
+            "description": "Only values whose period_start is at or after this ISO 8601 instant. Use the same value for every page. An invalid date returns 422 invalid_date; a range ending before it starts returns 422 invalid_date_range."
           },
           {
             "name": "to",
@@ -2994,7 +2994,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Only values whose period_end is at or before this ISO 8601 instant. Use the same value for every page."
+            "description": "Only values whose period_end is at or before this ISO 8601 instant. Use the same value for every page. An invalid date returns 422 invalid_date; a range ending before it starts returns 422 invalid_date_range."
           },
           {
             "name": "facility_id",
@@ -3003,7 +3003,22 @@
             "schema": {
               "type": "string"
             },
-            "description": "Only values for this facility id of the verified customer. Use the same value for every page."
+            "description": "Only values for this facility id of the verified customer. Use the same value for every page. It must contain exactly 18 digits after removing spaces and hyphens; otherwise 422 invalid_facility_id."
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "consumption",
+                "production",
+                "net_consumption",
+                "net_production"
+              ]
+            },
+            "description": "Only values of this series direction. Without the parameter every stored direction is returned, as before. Use the same value for every page; a cursor from another direction returns 400. Any other value returns 422 invalid_direction."
           }
         ],
         "responses": {
@@ -13492,6 +13507,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-01.2/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-01.2",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-01.2.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612012CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-01.1/customer-portal-v1.json": {
       "get": {
         "summary": "Immutable Customer Portal OpenAPI release 2026-12-01.1",
@@ -16949,19 +17048,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-01.1"
+            "const": "2026-12-01.2"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-01.1"
+            "const": "2026-12-01.2"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-01.1"
+            "const": "2026-12-01.2"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-01.1"
+            "const": "2026-12-01.2"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -16969,7 +17068,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-01.1"
+            "const": "2026-12-01.2"
           },
           "released_at": {
             "type": "string",
@@ -17057,7 +17156,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-01.1"
+            "const": "2026-12-01.2"
           },
           "url": {
             "type": "string",
@@ -17260,7 +17359,7 @@
       "description": "Verifiera API-nyckelns tenantkontext, fasta base URL och one-secret readiness."
     }
   ],
-  "x-gridex-release-version": "2026-12-01.1",
+  "x-gridex-release-version": "2026-12-01.2",
   "x-error-codes": [
     "missing_api_token",
     "invalid_api_token",

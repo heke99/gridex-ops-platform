@@ -37,7 +37,7 @@ async function readFixture(input: RequestInfo | URL, init?: RequestInit): Promis
   if (!data) throw new Error(`Unexpected fixture table: ${table}`)
   const rows = data.filter(row => {
     for (const [column, expression] of url.searchParams) {
-      if (['select', 'order', 'limit', 'offset'].includes(column)) continue
+      if (['select', 'order', 'limit', 'offset'].includes(column) || column.startsWith('workflow.')) continue
       const separator = expression.indexOf('.')
       const operator = expression.slice(0, separator)
       const value = expression.slice(separator + 1)
@@ -65,8 +65,18 @@ async function readFixture(input: RequestInfo | URL, init?: RequestInit): Promis
   // Model the PostgREST max-rows cap so silent truncation is observable.
   const limit = Math.min(Number(url.searchParams.get('limit') ?? rows.length), 1_000)
   const offset = Number(url.searchParams.get('offset') ?? 0)
-  const columns = (url.searchParams.get('select') ?? '').split(',')
-  return Response.json(rows.slice(offset, offset + limit).map(row => Object.fromEntries(columns.map(column => [column, row[column] ?? null]))))
+  // Split the select list on top-level commas so an embedded resource stays one column.
+  const columns = (url.searchParams.get('select') ?? '').match(/[^,(]+(?:\([^)]*\))?/g) ?? []
+  const embedCompany = url.searchParams.get('workflow.company_id')
+  return Response.json(rows.slice(offset, offset + limit).map(row => Object.fromEntries(columns.map(column => {
+    const embedded = /^(\w+):customer_application_workflows!\w+\(([^)]*)\)$/.exec(column)
+    if (!embedded) return [column, row[column] ?? null]
+    const fields = embedded[2].split(',')
+    const linked = (io.rows.customer_application_workflows ?? [])
+      .filter(workflow => workflow.customer_application_id === row.id && (!embedCompany || `eq.${workflow.company_id}` === embedCompany))
+      .map(workflow => Object.fromEntries(fields.map(field => [field, workflow[field] ?? null])))
+    return [embedded[1], linked]
+  }))))
 }
 
 const company = '00000000-0000-4000-8000-0000000000a1'
@@ -231,5 +241,28 @@ describe('mounted application webhook status', () => {
     expect(jobs.searchParams.get('company_id')).toBe(`eq.${company}`)
     expect(jobs.searchParams.get('payload->>application_id')).toBe(`eq.${applicationId}`)
     expect(jobs.searchParams.get('job_type')).toBe('eq.customer_application_continuation')
+  })
+
+  it('API-139 reads the application together with its tenant workflow in one request', async () => {
+    io.rows.customer_application_workflows = [
+      { id: '00000000-0000-4000-8000-0000000000e1', company_id: company, customer_application_id: applicationId,
+        state: 'canonical_data_committed', next_action: 'automatic_processing', updated_at: parentAt },
+    ]
+    const status = await readStatus()
+    expect(status.stage).toBe('canonical_data_committed')
+    const tables = io.requests.map(url => url.pathname.replace(/^\/rest\/v1\//, ''))
+    expect(tables).not.toContain('customer_application_workflows')
+    expect(tables[0]).toBe('website_customer_applications')
+    expect(io.requests[0].searchParams.get('workflow.company_id')).toBe(`eq.${company}`)
+    // Before: application, workflow, jobs, communication, events, deliveries, fan-out = 7.
+    expect(tables).toHaveLength(6)
+  })
+
+  it('API-139 ignores an embedded workflow that belongs to another tenant', async () => {
+    io.rows.customer_application_workflows = [
+      { id: '00000000-0000-4000-8000-0000000000e2', company_id: '00000000-0000-4000-8000-0000000000ff',
+        customer_application_id: applicationId, state: 'completed', updated_at: parentAt },
+    ]
+    expect((await readStatus()).status).not.toBe('completed')
   })
 })

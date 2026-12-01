@@ -53,7 +53,12 @@ vi.mock('@/lib/supabase/service', () => ({
       const query = {
         select: () => query,
         eq(key: string, value: unknown) { filters[key] = value; return query },
-        or(expression: string) { relationship = expression; return query },
+        or(expression: string) {
+          // The customer-ownership fence is a separate filter from the site relationship.
+          if (expression === `customer_id.eq.${CUSTOMER},customer_id.is.null`) filters.owner_fence = true
+          else relationship = expression
+          return query
+        },
         in(key: string, values: unknown[]) { relationship = { [key]: values }; return query },
         order: () => query,
         limit: () => query,
@@ -66,6 +71,7 @@ vi.mock('@/lib/supabase/service', () => ({
             return resolve({ data: m.siteRows, error: null })
           }
           expect(table).toBe('metering_points')
+          expect(filters.owner_fence).toBe(true)
           expect(relationship).toEqual(
             typeof relationship === 'string'
               ? `customer_site_id.in.(${SITE}),and(customer_site_id.is.null,site_id.in.(${SITE}))`

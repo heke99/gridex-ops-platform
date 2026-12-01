@@ -356,21 +356,22 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   applicationNumber: string
   includeWebhookDiagnostics?: boolean
 }) {
+  // API-139: the workflow is embedded in the application read (one round trip).
+  // The embedded rows are filtered to the tenant and re-checked below.
   const applicationResult = await supabaseService
     .from('website_customer_applications')
-    .select('id,company_id,application_number,customer_number,customer_id,customer_site_id,metering_point_id,contract_id,status,next_step,response_payload,updated_at')
+    .select('id,company_id,application_number,customer_number,customer_id,customer_site_id,metering_point_id,contract_id,status,next_step,response_payload,updated_at,workflow:customer_application_workflows!customer_application_workflows_customer_application_id_fkey(id,company_id,state,next_action,failure_code,last_job_id,updated_at)')
     .eq('company_id', input.companyId)
     .eq('application_number', input.applicationNumber)
+    .eq('workflow.company_id', input.companyId)
     .maybeSingle()
-  const application = assertQuery(applicationResult as QueryResult<ApplicationRow>, 'kundansökan')
-  if (!application) throw new WebsiteCustomerApplicationStatusError('application_not_found', 404, 'Kundansökan hittades inte.')
-  const workflowResult = await supabaseService
-    .from('customer_application_workflows')
-    .select('id,state,next_action,failure_code,last_job_id,updated_at')
-    .eq('company_id', input.companyId)
-    .eq('customer_application_id', application.id)
-    .maybeSingle()
-  const workflow = assertQuery(workflowResult as QueryResult<WorkflowRow>, 'ansökningsworkflow')
+  const embedded = assertQuery(applicationResult as QueryResult<ApplicationRow & { workflow?: Array<WorkflowRow & { company_id?: string }> | null }>, 'kundansökan')
+  if (!embedded) throw new WebsiteCustomerApplicationStatusError('application_not_found', 404, 'Kundansökan hittades inte.')
+  const { workflow: workflowRows, ...application } = embedded
+  const tenantWorkflows = (workflowRows ?? []).filter((row) => row.company_id === input.companyId)
+  // (company_id, customer_application_id) is unique; more than one row is a corrupt read.
+  if (tenantWorkflows.length > 1) throw new Error('Multiple workflows for one website customer application')
+  const workflow: WorkflowRow | null = tenantWorkflows[0] ?? null
 
   const jobFields = 'id,status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at,first_blocker_code:result->blockers->0->>code'
   const [switchRow, supplyRow, contractResult, jobResult, communicationResult, webhook] = await Promise.all([
