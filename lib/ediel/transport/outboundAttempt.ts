@@ -47,6 +47,13 @@ export class SmtpPermanentRejectionError extends Error {
   }
 }
 
+/** OPS-1811-16 policy: every 5xx, and in production every 4xx except 408/429,
+ * is a definitive refusal. 408/429 and other test-environment 4xx keep retry/uncertain handling. */
+export function isDefinitiveSmtpRefusal(code: number, environment: string | null | undefined): boolean {
+  if (code >= 500 && code < 600) return true
+  return environment === 'production' && code >= 400 && code < 500 && code !== 408 && code !== 429
+}
+
 export const CANCELLED_APERAK_TRANSPORT = 'ediel_transport_aperak_cancelled'
 export const EDIEL_WORKER_FENCE_LOST = 'ediel_transport_worker_fence_lost'
 
@@ -196,7 +203,7 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
         // scoped attempt is terminal. A lost write response is inconclusive.
         if (value === undefined && receipt?.state === 'observed' && receipt.classification === 'explicit_negative'
           && typeof receipt.observedAt === 'string' && Number.isFinite(Date.parse(receipt.observedAt))
-          && error instanceof Error && code !== null && code >= 500 && code < 600 && code === result.error.responseCode && replyCode === String(code)) {
+          && error instanceof Error && code !== null && isDefinitiveSmtpRefusal(code, message.environment) && code === result.error.responseCode && replyCode === String(code)) {
           throw new SmtpPermanentRejectionError(code)
         }
       }
