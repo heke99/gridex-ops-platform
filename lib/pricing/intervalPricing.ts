@@ -277,6 +277,7 @@ export async function resolveIntervalSpotPricing(input: {
   const exact = input.rounding === "invoice_decimal_v1";
   let exactTotalQuantity = invoiceDecimal(0);
   let exactRawSpotAmount = invoiceDecimal(0);
+  let unpricedZeroIntervals = 0;
 
   if (items.length === 0) {
     return {
@@ -350,6 +351,13 @@ export async function resolveIntervalSpotPricing(input: {
       }
     }
     if (candidates.length === 0 && priceIds === undefined) {
+      // OPS-1811C-02: a verified 0 kWh interval contributes 0 kr whatever the
+      // price, so it needs no market price; it still counts toward the kWh sum.
+      if (quantity === 0) {
+        unpricedZeroIntervals += 1;
+        if (exact) exactTotalQuantity = addInvoiceDecimals(exactTotalQuantity, exactQuantityKwh(item, quantity));
+        continue;
+      }
       errors.push(`Spotpris saknas för mätintervallet ${start}–${end}.`);
       continue;
     }
@@ -403,7 +411,7 @@ export async function resolveIntervalSpotPricing(input: {
 
   if (
     errors.length > 0 ||
-    evidence.length !== items.length ||
+    evidence.length + unpricedZeroIntervals !== items.length ||
     totalQuantity <= 0
   ) {
     return { weightedAverageSekPerKwh: null, evidence, errors, inputSnapshot: receipt };
