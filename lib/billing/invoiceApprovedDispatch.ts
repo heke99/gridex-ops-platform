@@ -74,7 +74,10 @@ function configuredPaymentDays(config: Awaited<ReturnType<typeof resolveCapwayCo
   return Math.max(1, configured ?? 20)
 }
 
-export async function loadItemContext(companyId: string, itemId: string) {
+/** Per-command cache for facts that are identical for every item of one command. */
+export type ItemContextSharedReads = Map<string, Promise<{ data: unknown; error: unknown }>>
+
+export async function loadItemContext(companyId: string, itemId: string, shared?: ItemContextSharedReads) {
   const itemResult = await supabaseService.from('invoice_export_items').select('*').eq('company_id', companyId).eq('id', itemId).single()
   if (itemResult.error) throw itemResult.error
   const item = itemResult.data as Row
@@ -83,13 +86,21 @@ export async function loadItemContext(companyId: string, itemId: string) {
   const underlayId = text(item.billing_underlay_id)
   const runId = text(item.export_run_id)
   if (!pricingRunId || !customerId || !underlayId || !runId) throw new Error('Fakturan saknar canonical pricing-/kund-/underlags-/run-identitet.')
+  const once = (key: string, read: () => PromiseLike<{ data: unknown; error: unknown }>) => {
+    if (!shared) return read()
+    const cached = shared.get(key)
+    if (cached) return cached
+    const pending = Promise.resolve(read())
+    shared.set(key, pending)
+    return pending
+  }
   const [run, pricingRun, lines, customer, underlay, company, invoice] = await Promise.all([
-    supabaseService.from('invoice_export_runs').select('*').eq('company_id', companyId).eq('id', runId).single(),
+    once(`invoice_export_runs:${companyId}:${runId}`, () => supabaseService.from('invoice_export_runs').select('*').eq('company_id', companyId).eq('id', runId).single()),
     supabaseService.from('pricing_runs').select('*').eq('company_id', companyId).eq('id', pricingRunId).single(),
     supabaseService.from('pricing_preview_lines').select('*').eq('company_id', companyId).eq('pricing_run_id', pricingRunId).order('sort_order', { ascending: true }),
     supabaseService.from('customers').select('*').eq('company_id', companyId).eq('id', customerId).single(),
     supabaseService.from('billing_underlays').select('*').eq('company_id', companyId).eq('id', underlayId).single(),
-    supabaseService.from('companies').select('*').eq('id', companyId).maybeSingle(),
+    once(`companies:${companyId}`, () => supabaseService.from('companies').select('*').eq('id', companyId).maybeSingle()),
     supabaseService.from('customer_invoices').select('*').eq('company_id', companyId).eq('invoice_export_item_id', itemId).single(),
   ])
   for (const result of [run, pricingRun, lines, customer, underlay, company, invoice]) if (result.error) throw result.error

@@ -3,6 +3,7 @@ import {
   approval,
   assertItemStillReady,
   loadItemContext,
+  type ItemContextSharedReads,
 } from '@/lib/billing/invoiceApprovedDispatch'
 import { renderNordfinInvoiceXml } from '@/lib/billing/nordfinInvoiceXml'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -699,9 +700,25 @@ async function prepareInvoiceFileRows(
 
   const now = input.now ?? new Date()
   const rows: InvoiceFileRow[] = []
+  // The export run and company are the same for every item of this command; the frozen
+  // legacy rows are read in bounded groups instead of once per item.
+  const shared: ItemContextSharedReads = new Map()
+  const legacyById = new Map<string, Row>()
+  const candidateIds = candidates.map(candidate => candidate.itemId)
+  for (let offset = 0; offset < candidateIds.length; offset += 200) {
+    const legacyRows = await tenantSelect(input.companyId, 'billing_export_run_items', 'id,invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot')
+      .in('id', candidateIds.slice(offset, offset + 200))
+    if (legacyRows.error) throw legacyRows.error
+    for (const row of (legacyRows.data ?? []) as Row[]) {
+      const id = text(row.id)
+      if (!id) continue
+      if (legacyById.has(id)) throw staleSelection()
+      legacyById.set(id, row)
+    }
+  }
   for (const candidate of candidates) {
     const { itemId } = candidate
-    const context = await loadItemContext(input.companyId, itemId)
+    const context = await loadItemContext(input.companyId, itemId, shared)
     const currentApproval = approval(context.item.metadata)
     if (context.item.status !== 'pending' || context.item.export_file_id ||
         currentApproval.status !== 'approved' || currentApproval.review_hash !== candidate.reviewHash ||
@@ -712,10 +729,8 @@ async function prepareInvoiceFileRows(
     }
     // Same checks as an API send: the invoice must still match its underlay and locked pricing.
     await assertItemStillReady(context)
-    const legacy = await tenantSelect(input.companyId, 'billing_export_run_items', 'invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot')
-      .eq('id', itemId)
-      .maybeSingle()
-    if (legacy.error) throw legacy.error
+    const legacyRow = legacyById.get(itemId) ?? null
+    const legacy = { data: legacyRow ? (({ id: _id, ...frozen }) => frozen)(legacyRow) : null }
     const qualifiedLegacyDeliveryMethod = await qualifyLegacyInvoiceFileDelivery(input.companyId, context)
     const facility = await loadFacility(input.companyId, context.underlay)
     const row = buildInvoiceFileRow({
