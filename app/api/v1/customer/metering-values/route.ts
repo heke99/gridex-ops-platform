@@ -17,6 +17,7 @@ import {
 import {
   buildPortalDatabasePage,
   decodePortalCursor,
+  PortalCursorError,
   portalPageLimit,
 } from '@/lib/customer-portal/keysetPagination'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
@@ -56,6 +57,19 @@ function meteringDateBound(params: URLSearchParams, field: 'from' | 'to') {
   return { value, microseconds, localDate: null }
 }
 
+// API-172: the stored series direction (normalized_metering_values_direction_check).
+const METERING_DIRECTIONS = ['consumption', 'production', 'net_consumption', 'net_production'] as const
+
+function meteringDirection(params: URLSearchParams): string | null {
+  const value = params.get('direction')
+  if (value === null) return null
+  const direction = value.trim()
+  if (!(METERING_DIRECTIONS as readonly string[]).includes(direction)) {
+    throw new ApiInputError(`Riktningen måste vara en av ${METERING_DIRECTIONS.join(', ')}.`, 'invalid_direction', 422, 'direction')
+  }
+  return direction
+}
+
 function meteringFacility(params: URLSearchParams): string | null {
   const value = params.get('facility_id')?.trim()
   if (value === undefined) return null
@@ -84,7 +98,9 @@ async function profiledGET(request: NextRequest) {
     }
     const pageInput = publicPageInput(params)
     const limit = portalPageLimit(pageInput.limit)
-    const resource = `metering-values:${from?.value ?? ''}:${to?.value ?? ''}:${normalizedFacilityId ?? ''}`
+    const direction = meteringDirection(params)
+    // Cursors issued without a direction keep their original scope; a direction is part of the scope.
+    const resource = `metering-values:${from?.value ?? ''}:${to?.value ?? ''}:${normalizedFacilityId ?? ''}${direction ? `:${direction}` : ''}`
     const cursor = decodePortalCursor({
       cursor: pageInput.cursor,
       companyId: context.client.company_id,
@@ -94,19 +110,22 @@ async function profiledGET(request: NextRequest) {
 
     let query = supabaseService
       .from('normalized_metering_values')
-      .select('id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,created_at')
+      .select('id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.identity.customer_id)
       .eq('revision_status', 'current')
-      .order('period_start', { ascending: false, nullsFirst: false })
+      // period_start is NOT NULL: the default DESC order matches the keyset indexes.
+      .order('period_start', { ascending: false })
       .order('id', { ascending: false })
       .limit(limit + 1)
 
     if (from) query = query.gte('period_start', from.value)
     if (to) query = query.lte('period_end', to.value)
     if (normalizedFacilityId) query = query.eq('facility_id', normalizedFacilityId)
+    if (direction) query = query.eq('direction', direction)
     if (cursor) {
-      query = query.or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
+      // The redundant upper bound lets Postgres start the index range at the cursor.
+      query = query.lte('period_start', cursor.orderValue).or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
     }
 
     const { data, error } = await query
@@ -129,6 +148,7 @@ async function profiledGET(request: NextRequest) {
         from: from?.value ?? null,
         to: to?.value ?? null,
         facility_id: normalizedFacilityId,
+        direction,
       },
     })
 
@@ -144,7 +164,11 @@ async function profiledGET(request: NextRequest) {
       page: page.page,
     })
   } catch (error) {
-    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error })
+    // A foreign or re-scoped cursor is a client error, as on the documents and events lists.
+    const mapped = error instanceof PortalCursorError
+      ? new ApiInputError('Ogiltig sidmarkör.', error.code, error.status, error.field)
+      : error
+    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: mapped })
   }
 }
 

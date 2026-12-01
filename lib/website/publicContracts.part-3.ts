@@ -8,7 +8,7 @@ import { loadCompanySlugById } from "@/lib/legal/publicLegalDocuments"
 
 
 import { type PublicContractPriceOption, type PublicContractPriceOptionAreaPrice } from "@/lib/external-contracts/publicContractModel"
-import { canonicalSwedishPriceArea } from "@/lib/pricing/types"
+import { canonicalSwedishPriceArea, type PriceArea } from "@/lib/pricing/types"
 import type { PublicContractOffer } from './publicContracts.part-1'
 import { clean, customerTypeAllowed, mapOfferRow, numberOrNull, objectValue, publicOfferReference } from './publicContracts.part-1'
 import type { PortfolioPricingRows, PublicPriceOptionDiagnostic, PublishedPriceOptions } from './publicContracts.part-2'
@@ -313,6 +313,8 @@ export async function loadPublishedPriceOptions(
   return byPublication;
 }
 
+export type PortfolioHistoryScope = { priceArea: PriceArea | null };
+
 export function portfolioPricingKey(portfolioId: string, pricePlanVersionId: string) {
   return `${portfolioId.toLowerCase()}:${pricePlanVersionId.toLowerCase()}`;
 }
@@ -334,6 +336,7 @@ function followsPortfolioHistoryCursor(row: PortfolioHistoryCursor, cursor: Port
 export async function loadPortfolioPricingByOffer(
   companyId: string,
   offers: PublicContractOffer[],
+  historyScope?: PortfolioHistoryScope,
 ): Promise<Map<string, PortfolioPricingRows>> {
   const result = new Map<string, PortfolioPricingRows>();
   const targets = new Map<string, { key: string; portfolioId: string; versionId: string }>();
@@ -373,6 +376,9 @@ export async function loadPortfolioPricingByOffer(
         .order("price_area_code", { ascending: true })
         .order("id", { ascending: true })
         .limit(limit);
+      if (historyScope?.priceArea) query = query.eq("price_area_code", historyScope.priceArea);
+      // Only priced rows can appear in the public history.
+      if (historyScope) query = query.gt("portfolio_price_ore_per_kwh", 0);
       if (pending.length === 1) {
         query = query.in("portfolio_id", [pending[0].portfolioId]).in("price_plan_version_id", [pending[0].versionId]);
       } else {

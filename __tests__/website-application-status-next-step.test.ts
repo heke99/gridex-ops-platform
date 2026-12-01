@@ -25,6 +25,7 @@ vi.mock('@/lib/supabase/service', () => ({
       let columns = '*'
       const filters: Record<string, unknown> = {}
       let limit = Infinity
+      const embedFilters: Record<string, unknown> = {}
       const matches = (row: Row, filter: unknown) => {
         if (!filter || typeof filter !== 'object') return false
         return Object.entries(filter).every(([key, value]) => row[key] === value)
@@ -35,8 +36,16 @@ vi.mock('@/lib/supabase/service', () => ({
           return value && typeof value === 'object' ? matches(row[key] as Row, value) : row[key] === value
         }))
         return rows.slice(0, limit).map(row => columns === '*'
-          ? row : Object.fromEntries(columns.split(',').map(column => {
+          ? row : Object.fromEntries((columns.match(/[^,(]+(?:\([^)]*\))?/g) ?? []).map(column => {
             if (!column.includes(':')) return [column, row[column]]
+            const embedded = /^(\w+):(\w+)!\w+\(([^)]*)\)$/.exec(column)
+            if (embedded) {
+              const fields = embedded[3].split(',')
+              return [embedded[1], (io.tables[embedded[2]] ?? [])
+                .filter(child => child.customer_application_id === row.id &&
+                  Object.entries(embedFilters).every(([key, value]) => child[key] === value))
+                .map(child => Object.fromEntries(fields.map(field => [field, child[field]])))]
+            }
             expect(column).toBe('first_blocker_code:result->blockers->0->>code')
             const blockers = (row.result as Row | null)?.blockers
             const code = Array.isArray(blockers) ? (blockers[0] as Row | undefined)?.code : undefined
@@ -45,7 +54,12 @@ vi.mock('@/lib/supabase/service', () => ({
       }
       const query = {
         select: (value: string) => { columns = value; return query },
-        eq: (column: string, value: unknown) => { filters[column] = value; return query },
+        eq: (column: string, value: unknown) => {
+          // Embedded-resource filters scope the embedded rows, not the parent rows.
+          if (column.includes('.')) embedFilters[column.split('.')[1]] = value
+          else filters[column] = value
+          return query
+        },
         contains: (column: string, value: unknown) => { filters[column] = value; return query },
         or: () => {
           expect(['supplier_switch_requests', 'customer_supply_periods']).toContain(table)

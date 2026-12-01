@@ -87,20 +87,42 @@ describe('exact outbound send correlation for ACKs', () => {
     expect(match.correlatedOutboundMessageId ?? null).toBeNull()
   })
 
-  it('the guard verifies the correlated send, and keeps the legacy request-level choice without one', async () => {
+  it('the guard verifies the correlated send, and falls back to the latest send without one', async () => {
     const base: InboundEntityMatch = { status: 'matched', entityType: 'outbound_request', entityId: 'request-1', confidence: 1, reasons: [], candidates: [] }
     const correlated = await verifyInboundAckTransportCorrelation({
       companyId: 'company', environment: 'test', parsed: contrl('I-1'), outboundMatch: { ...base, correlatedOutboundMessageId: 'send-1' },
     })
     expect(correlated).toMatchObject({ ok: true, outboundMessageId: 'send-1', outboundRequestId: 'request-1' })
     const legacy = await verifyInboundAckTransportCorrelation({ companyId: 'company', environment: 'test', parsed: contrl('I-1'), outboundMatch: { ...base } })
-    // Unchanged legacy behaviour: identical parties collapse to the last-read (oldest) of
-    // the ten newest sends. Only an exact correlated send pins the verified send.
-    expect(legacy).toMatchObject({ ok: true, outboundMessageId: 'send-1' })
+    // Without a correlated send the guard deterministically reports the latest send.
+    expect(legacy).toMatchObject({ ok: true, outboundMessageId: 'send-2' })
     const foreign = await verifyInboundAckTransportCorrelation({
       companyId: 'company', environment: 'test', parsed: contrl('I-1'), outboundMatch: { ...base, correlatedOutboundMessageId: 'foreign' },
     })
     expect(foreign).toMatchObject({ ok: false, reason: 'ack_transport_original_outbound_message_missing' })
+  })
+})
+
+describe('guard fallback selects the latest send deterministically', () => {
+  const base: InboundEntityMatch = { status: 'matched', entityType: 'outbound_request', entityId: 'request-1', confidence: 1, reasons: [], candidates: [] }
+  it('orders by message_sent_at desc (unsent last), then id desc', async () => {
+    db.tables.ediel_messages = [
+      { ...send('send-a', 'I-A', '2026-11-05T10:00:00.000Z'), created_at: '2026-11-09T00:00:00.000Z' },
+      { ...send('send-b', 'I-B', '2026-11-05T10:00:00.000Z'), created_at: '2026-11-01T00:00:00.000Z' },
+      { ...send('send-c', 'I-C', '2026-11-04T10:00:00.000Z') },
+      { ...send('draft', 'I-D', '2026-11-01T00:00:00.000Z'), message_sent_at: null, created_at: '2026-11-10T00:00:00.000Z' },
+    ]
+    const result = await verifyInboundAckTransportCorrelation({ companyId: 'company', environment: 'test', parsed: contrl('I-A'), outboundMatch: base })
+    expect(result).toMatchObject({ ok: true, outboundMessageId: 'send-b' })
+  })
+
+  it('still fails closed when the request has sends to different parties', async () => {
+    db.tables.ediel_messages = [
+      send('send-1', 'I-1', '2026-11-01T10:00:00.000Z'),
+      { ...send('send-2', 'I-2', '2026-11-02T10:00:00.000Z'), receiver_ediel_id: '7300000000009' },
+    ]
+    const result = await verifyInboundAckTransportCorrelation({ companyId: 'company', environment: 'test', parsed: contrl('I-1'), outboundMatch: base })
+    expect(result).toMatchObject({ ok: false, reason: 'ack_transport_original_party_ambiguous:2' })
   })
 })
 

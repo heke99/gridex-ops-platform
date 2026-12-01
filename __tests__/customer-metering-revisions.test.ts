@@ -153,6 +153,19 @@ describe('latest revisions in Customer metering responses', () => {
     expect(io.queries[1].searchParams.get('or')).toContain(`id.lt.${io.rows[1].id}`)
   })
 
+  // API-165: period_start is NOT NULL; read in the keyset index order and bound the cursor range.
+  it('reads metering pages in the non-null keyset index order with a bounded continuation', async () => {
+    const params = new URLSearchParams({ facility_id: facility, limit: '1' })
+    const path = 'https://ops.example.test/api/v1/customer/metering-values'
+    const first = await (await getMeteringValues(new NextRequest(`${path}?${params}`))).json()
+    params.set('cursor', first.page.next_cursor)
+    const second = await (await getMeteringValues(new NextRequest(`${path}?${params}`))).json()
+    expect([...first.data, ...second.data].map((row: Row) => row.quantity_kwh)).toEqual([2.25, 1.75])
+    for (const query of io.queries) expect(query.searchParams.get('order')).toBe('period_start.desc,id.desc')
+    expect(io.queries[0].searchParams.getAll('period_start')).toEqual([])
+    expect(io.queries[1].searchParams.getAll('period_start')).toEqual([`lte.${latest}`])
+  })
+
   it.each([0, 1, 2])('filters before the Portal Bundle limit through %i schema fallbacks', async fallbacks => {
     io.remainingSchemaFallbacks = fallbacks
     const response = await getPortalBundle(new NextRequest(

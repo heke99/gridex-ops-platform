@@ -1,5 +1,5 @@
 // API-08: owner decision 2026-12-01 — x-api-key stays supported until 2027-03-31.
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { describe, expect, it } from 'vitest'
 import { integrationCredential } from '@/lib/integrations/apiAuth'
@@ -31,10 +31,15 @@ describe('legacy x-api-key sunset', () => {
     expect(bearer.headers.get('Sunset')).toBeNull()
   })
 
-  it.each(documents)('publishes the same date in the current and 2026-12-01.1 %s', (name) => {
-    for (const file of [`docs/openapi/${name}.json`, `docs/openapi/releases/${API_DOCUMENTATION_VERSION}/${name}.json`]) {
+  // Every release from 2026-12-01.1 on carries the sunset, including the latest release of each document.
+  it.each(documents)('publishes the same date in the current and every release since 2026-12-01.1 of %s', (name) => {
+    const releases = readdirSync('docs/openapi/releases')
+      .filter((version) => version >= '2026-12-01.1' && existsSync(`docs/openapi/releases/${version}/${name}.json`))
+    expect(releases).toContain('2026-12-01.1')
+    if (name !== 'poa-archive-v1') expect(releases).toContain(API_DOCUMENTATION_VERSION)
+    for (const file of [`docs/openapi/${name}.json`, ...releases.map((version) => `docs/openapi/releases/${version}/${name}.json`)]) {
       const scheme = JSON.parse(readFileSync(file, 'utf8')).components.securitySchemes.legacyApiKeyAuth
-      expect(scheme['x-sunset']).toBe(LEGACY_API_KEY_SUNSET_AT)
+      expect(scheme['x-sunset'], file).toBe(LEGACY_API_KEY_SUNSET_AT)
       expect(scheme.description).toContain(LEGACY_API_KEY_SUNSET_AT)
       expect(scheme.description).not.toContain('2026-10-31')
     }

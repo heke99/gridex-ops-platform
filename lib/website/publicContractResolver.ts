@@ -26,6 +26,7 @@ import {
   loadPublishedPriceOptions,
   portfolioPricingForOffer,
   type CanonicalPublicContractDeliveryReadiness,
+  type PortfolioHistoryScope,
 } from './publicContracts.part-3'
 
 type ResolvePublicContractOfferInput = {
@@ -37,6 +38,7 @@ type ResolvePublicContractOfferInput = {
   productCode?: string | null
   customerType?: string | null
   allowLegacyLookup?: boolean
+  portfolioHistory?: PortfolioHistoryScope
   /**
    * Publication channel the caller sells through. Defaults to `website`.
    * `api` resolves only canonical API-channel publications (Partner API).
@@ -169,7 +171,7 @@ export async function resolvePublicContractOffer(
     await Promise.all([
       loadPublicationReadinessByVersion(companyId, [offer]),
       loadLegalVersionsByBundle(companyId, [offer]),
-      loadPortfolioPricingByOffer(companyId, [offer]),
+      loadPortfolioPricingByOffer(companyId, [offer], input.portfolioHistory),
       loadPublishedPriceOptions(companyId, [offer]),
     ])
 

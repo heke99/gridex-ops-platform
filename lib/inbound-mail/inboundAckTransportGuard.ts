@@ -176,8 +176,9 @@ async function outboundMessageIdentities(input: {
       .eq('company_id', input.companyId)
       .eq('direction', 'outbound')
       .eq('outbound_request_id', input.outboundMatch.entityId)
+      // Deterministic latest-first order; the first row is the latest send.
       .order('message_sent_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(10)
     if (error) throw error
     return ((data ?? []) as Array<Record<string, unknown>>).map(identityFromRow)
@@ -236,7 +237,9 @@ export async function verifyInboundAckTransportCorrelation(input: {
     }
   }
 
-  const outbound = [...distinct.values()][0]
+  // All read sends share one party identity (checked above); report the latest send
+  // (first in deterministic order) rather than whichever row the Map kept last.
+  const outbound = identities[0]
   const evaluated = evaluateInboundAckTransportMirror({
     parsed: input.parsed,
     outbound,

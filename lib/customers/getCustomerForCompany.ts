@@ -29,9 +29,18 @@ export async function getCustomerRecordForCompany(companyId: string, customerId:
   return result.data as StaffCustomerRecord
 }
 
-/** Every child query repeats both company and customer ownership. No unscoped OPS lookup is used. */
-export async function getCustomerForCompany(companyId: string, customerId: string): Promise<StaffCustomerDetail> {
-  const customer = await getCustomerRecordForCompany(companyId, customerId)
+/**
+ * Every child query repeats both company and customer ownership. No unscoped OPS lookup is used.
+ * A caller may pass the row it already read with getCustomerRecordForCompany for the same company.
+ */
+export async function getCustomerForCompany(
+  companyId: string,
+  customerId: string,
+  verifiedCustomer?: StaffCustomerRecord,
+): Promise<StaffCustomerDetail> {
+  const customer = verifiedCustomer?.id === customerId
+    ? verifiedCustomer
+    : await getCustomerRecordForCompany(companyId, customerId)
   const [contacts, addresses, sites, tombstones] = await Promise.all([
     tenantSelect(companyId, 'customer_contacts', 'id,type,name,email,phone,title,is_primary')
       .eq('customer_id', customerId).order('is_primary', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(STAFF_CUSTOMER_CHILD_LIMIT + 1),

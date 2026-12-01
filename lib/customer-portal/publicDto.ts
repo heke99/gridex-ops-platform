@@ -386,6 +386,8 @@ export function publicPortalMeteringValue(
     quantity_kwh: numberOrNull(row.quantity_kwh),
     quality_status: text(row.quality_status),
     status: text(row.status),
+    // API-172: the series direction (consumption, production, net_consumption, net_production).
+    direction: text(row.direction),
     created_at: text(row.created_at),
   }
 }
