@@ -1,8 +1,9 @@
 // API-100: the preferred market price source must win before any row limit.
+// API-101: the covering interval is read through the range-indexed lookup RPC.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, string | number>
-const io = vi.hoisted(() => ({ intervals: [] as Row[], reads: [] as URLSearchParams[] }))
+const io = vi.hoisted(() => ({ intervals: [] as Row[], reads: [] as Array<{ p_sources: string[]; p_price_area: string; p_at: string }> }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/energy/resolutionBinding', () => ({
@@ -21,19 +22,22 @@ vi.mock('@/lib/supabase/service', async () => {
     supabaseService: createClient('http://127.0.0.1:54321', 'synthetic-unit-key', {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
-        fetch: async (input) => {
+        fetch: async (input, init) => {
           const url = new URL(String(input))
           const table = url.pathname.split('/').at(-1)
           if (table === 'spot_price_daily_summaries') {
             return Response.json({ provider_fetched_at: NOW, status: 'verified' })
           }
-          if (table !== 'spot_price_intervals') throw new Error(`Unexpected read: ${table}`)
-          io.reads.push(url.searchParams)
-          const sources = (url.searchParams.get('source') ?? '').replace(/^(eq|in)\.\(?|\)$/g, '').split(',')
+          if (url.pathname !== '/rest/v1/rpc/gridex_spot_price_intervals_at_v1') throw new Error(`Unexpected read: ${url.pathname}`)
+          const args = JSON.parse(String(init?.body)) as { p_sources: string[]; p_price_area: string; p_at: string }
+          io.reads.push(args)
+          // Models the SQL contract: half-open [start, end) cover, newest start first, 20 rows.
+          const at = Date.parse(args.p_at)
           const rows = io.intervals
-            .filter(row => sources.includes(String(row.source)) && row.time_start <= NOW && row.time_end > NOW)
+            .filter(row => args.p_sources.includes(String(row.source)) && row.price_area === args.p_price_area
+              && Date.parse(String(row.time_start)) <= at && Date.parse(String(row.time_end)) > at)
             .sort((a, b) => String(b.time_start).localeCompare(String(a.time_start)))
-          return Response.json(rows.slice(0, Number(url.searchParams.get('limit'))))
+          return Response.json(rows.slice(0, 20))
         },
       },
     }),
@@ -64,7 +68,7 @@ describe('current market price source priority', () => {
     expect(price.provider).toBe('preferred')
     expect(price.price_sek_per_kwh).toBe(0.9)
     expect(price.available_resolutions).toEqual(['hourly'])
-    expect(io.reads).toHaveLength(1)
+    expect(io.reads).toEqual([{ p_sources: ['preferred'], p_price_area: 'SE3', p_at: NOW }])
   })
 
   it('falls back to the remaining sources with at most one extra read', async () => {
@@ -73,6 +77,6 @@ describe('current market price source priority', () => {
     expect(price.provider).toBe('secondary')
     expect(price.selected_resolution).toBe('quarterly')
     expect(price.available_resolutions).toEqual(['quarterly'])
-    expect(io.reads).toHaveLength(2)
+    expect(io.reads.map(read => read.p_sources)).toEqual([['preferred'], ['secondary']])
   })
 })

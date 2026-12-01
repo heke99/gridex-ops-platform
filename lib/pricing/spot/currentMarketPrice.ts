@@ -122,15 +122,12 @@ export async function loadCurrentMarketPrice(input: {
     }))
   })
   const readIntervals = async (sources: string[]) => {
-    const { data, error } = await supabaseService
-      .from('spot_price_intervals')
-      .select('source,price_area,time_start,time_end,sek_per_kwh,resolution')
-      .in('source', sources)
-      .eq('price_area', resolution.priceArea)
-      .lte('time_start', nowIso)
-      .gt('time_end', nowIso)
-      .order('time_start', { ascending: false })
-      .limit(20)
+    // API-101: [time_start, time_end) @> now through the range index (max 20 rows).
+    const { data, error } = await supabaseService.rpc('gridex_spot_price_intervals_at_v1', {
+      p_sources: sources,
+      p_price_area: resolution.priceArea,
+      p_at: nowIso,
+    })
     if (error) throw error
     return supportedRows(data)
   }
