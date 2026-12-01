@@ -140,4 +140,17 @@ describe('scheduled spot import month selection', () => {
       expect(normalizeSpotAutoImportMonth(value, now)).toBe('2025-12')
     }
   })
+
+  it.each([
+    ['2026-03-31T21:59:59Z', '2026-02'],
+    ['2026-03-31T22:00:00Z', '2026-03'],
+    ['2026-12-31T22:59:59Z', '2026-11'],
+    ['2026-12-31T23:00:00Z', '2026-12'],
+  ])('switches the default month at Swedish midnight on %s', (instant, expected) => {
+    const now = new Date(instant)
+
+    expect(normalizeSpotAutoImportMonth(null, now)).toBe(expected)
+    expect(normalizeSpotAutoImportMonth('previous', now)).toBe(expected)
+    expect(normalizeSpotAutoImportMonth('2026-09', now)).toBe('2026-09')
+  })
 })
