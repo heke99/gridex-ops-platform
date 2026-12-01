@@ -192,3 +192,17 @@ export async function resolveWebsiteEnergyContext(input: EnergyResolverInput): P
   pendingResolutions.set(key, pending)
   return pending
 }
+
+/**
+ * API-94: delete one bounded batch of expired platform_energy_lookup_cache rows.
+ * Reads already ignore expired rows, so a failed purge is logged and never blocks the caller.
+ */
+export async function purgeExpiredEnergyLookupCache(limit = 500): Promise<number | null> {
+  const { data, error } = await supabaseService.rpc('gridex_purge_expired_energy_lookup_cache_v1', { p_limit: limit })
+    .then((result) => result, (thrown: { code?: string }) => ({ data: null, error: thrown }))
+  if (error) {
+    console.warn('[website-energy-resolution-cache] expired purge failed', { code: error.code ?? null })
+    return null
+  }
+  return typeof data === 'number' ? data : null
+}
