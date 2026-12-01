@@ -4,6 +4,7 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getAdminUserById } from '@/lib/rbac/getAdminUserById'
 import { getAllRoles } from '@/lib/rbac/getAllRoles'
 import { getAllPermissions } from '@/lib/rbac/getAllPermissions'
+import { getUserPermissionsInCompany } from '@/lib/rbac/getUserPermissionsInCompany'
 import {
  getInternalRoleOptions,
  getPermissionMeta,
@@ -48,6 +49,9 @@ export default async function AdminUserDetailPage({
   getAllPermissions(),
  ])
  if (!user) notFound()
+ const effectivePermissions = current.companyId
+  ? sortPermissions((await getUserPermissionsInCompany(id, current.companyId)).map((key) => ({ key, name: key })))
+  : null
  const roles = getInternalRoleOptions(allRoles)
  const permissions = sortPermissions(allPermissions)
 
@@ -112,6 +116,22 @@ export default async function AdminUserDetailPage({
  <p className="mt-2 text-3xl font-semibold text-red-950">{denyCount}</p>
  </div>
  </section>
+
+ {effectivePermissions ? (
+ <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+ <h2 className="text-lg font-semibold text-slate-950">Effektiva permissions i valt bolag</h2>
+ <p className="mt-1 text-sm text-slate-700">
+ {effectivePermissions.length} behörigheter gäller enbart i det bolag som är valt i adminvyn.
+ </p>
+ <ul className="mt-3 flex flex-wrap gap-2">
+ {effectivePermissions.map((permission) => (
+ <li key={permission.key} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
+ {permission.key}
+ </li>
+ ))}
+ </ul>
+ </section>
+ ) : null}
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
