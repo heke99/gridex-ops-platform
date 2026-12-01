@@ -6,6 +6,7 @@ import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import type { InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { tenantResolutionForStorage } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { supabaseService } from '@/lib/supabase/service'
+import type { OutboundRequestStatus } from '@/lib/cis/types'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
 function nowIso(): string {
@@ -249,10 +250,10 @@ async function persistInboundAck(input: {
   return { status: 'persisted', id }
 }
 
-const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received']
+const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received'] satisfies OutboundRequestStatus[]
 export const OUTBOUND_BUSINESS_RESPONSE_STATUSES = `(${outboundBusinessResponseStatuses.map((status) => JSON.stringify(status)).join(',')})`
 // A rejected outcome is final for ACK processing: a later positive ACK never degrades it.
-export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected']
+export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected'] satisfies OutboundRequestStatus[]
 const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
 export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
@@ -265,7 +266,7 @@ type OutboundAckUpdate = 'applied' | 'outcome_conflict'
 const negativeReplayRequestStatuses = {
   CONTRL: ['queued', 'prepared', 'sent', 'syntax_rejected'],
   APERAK: ['queued', 'prepared', 'sent', 'syntax_accepted', 'application_rejected'],
-} as const
+} as const satisfies Record<'CONTRL' | 'APERAK', readonly OutboundRequestStatus[]>
 const negativeReplaySwitchStatuses = ['queued', 'submitted', 'rejected']
 const negativeReplayDataRequestStatuses = ['pending', 'sent', 'failed']
 

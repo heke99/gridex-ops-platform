@@ -48,6 +48,7 @@ vi.mock('@/lib/supabase/service', () => ({
 import { matchOutboundRequestForInbound, type InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
 import { verifyInboundAckTransportCorrelation } from '@/lib/inbound-mail/inboundAckTransportGuard'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
+import type { OutboundRequestStatus } from '@/lib/cis/types'
 
 const parties = { sender_ediel_id: '7300000000001', receiver_ediel_id: '7300000000002', sender_sub_address: null, receiver_sub_address: null }
 const send = (id: string, interchange: string, sentAt: string, companyId = 'company') => ({
@@ -100,5 +101,15 @@ describe('exact outbound send correlation for ACKs', () => {
       companyId: 'company', environment: 'test', parsed: contrl('I-1'), outboundMatch: { ...base, correlatedOutboundMessageId: 'foreign' },
     })
     expect(foreign).toMatchObject({ ok: false, reason: 'ack_transport_original_outbound_message_missing' })
+  })
+})
+
+describe('outbound request status type matches the ACK statuses written by the schema paths', () => {
+  it('includes every ACK and business response status', () => {
+    const written = [
+      'syntax_accepted', 'syntax_rejected', 'application_accepted', 'application_rejected',
+      'functional_rejected', 'confirmed', 'business_response_received',
+    ] satisfies OutboundRequestStatus[]
+    expect(written).toHaveLength(7)
   })
 })
