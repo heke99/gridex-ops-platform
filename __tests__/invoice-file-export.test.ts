@@ -163,3 +163,22 @@ describe('dispatch hardening (source contract)', () => {
     expect(testCenter).toContain("text(row.billing_provider_environment) !== 'test'")
   })
 })
+
+// finding: OPS-1811-11
+describe('OPS-1811-11 the file never invents an invoice number', () => {
+  const input = (provider: 'file_export' | 'nordfin', invoice: Record<string, unknown>) => ({
+    item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 }, invoice, customer: {}, underlay: {}, lines: [],
+    legacyItem: null, billingMonth: '2026-09', now, provider, nordfinClientId: '48',
+  })
+  it('uses the stored persistent reference for a neutral file without a GX fallback number', () => {
+    const row = buildInvoiceFileRow(input('file_export', { invoice_reference: 'INV-REF-1' }))
+    expect(row.invoice_number).toBeNull()
+    expect(row.invoice_reference).toBe('INV-REF-1')
+  })
+  it('refuses a neutral file row without a stored reference', () => {
+    expect(() => buildInvoiceFileRow(input('file_export', {}))).toThrow()
+  })
+  it('refuses a Nordfin row without a stored invoice number', () => {
+    expect(() => buildInvoiceFileRow(input('nordfin', {}))).toThrow(/fakturanummer/)
+  })
+})
