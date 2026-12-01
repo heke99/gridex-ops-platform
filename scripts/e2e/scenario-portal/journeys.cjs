@@ -1,4 +1,4 @@
-// scenario: K02, K03, K09, K10, K14, K15, P01, P10, 1, 2
+// scenario: K02, K03, K09, K10, K14, K15, P01, P10, 1, 2, 11
 // Real Chromium against local `next dev` with Supabase Auth/REST replaced by
 // scen-e2e/backend.cjs (synthetic data, no external traffic). Usage:
 //   node portal-journeys.cjs [ID,ID...]   -> exit 1 on the first failed assertion
@@ -9,7 +9,7 @@ const base = 'http://127.0.0.1:18782'
 const invoice = '/portal/fakturor/40000000-0000-4000-8000-000000000004'
 const paid = '/portal/fakturor/40000000-0000-4000-8000-000000000044'
 const site = '50000000-0000-4000-8000-000000000005'
-const only = new Set((process.argv[2] || 'K02,K03,K09,K10,P01,K14,K15,P10,1,2').split(','))
+const only = new Set((process.argv[2] || 'K02,K03,K09,K10,P01,K14,K15,P10,1,2,11').split(','))
 const pathOf = page => new URL(page.url()).pathname
 const main = page => page.locator('main').last()
 const results = []
@@ -42,7 +42,7 @@ async function login(page, who = 'linked') {
       assert.ok((await main(page).innerText()).replace(/\s/g, ' ').includes('1 809,51 kr'))
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390 + 1), 'no horizontal overflow at 390 px')
     })
-    const needsMainSession = [...only].some(id => !['P10', 'K15', '1', '2'].includes(id))
+    const needsMainSession = [...only].some(id => !['P10', 'K15', '1', '2', '11'].includes(id))
     if (needsMainSession && pathOf(page) === '/login') { await login(page); await page.waitForURL(u => u.pathname !== '/login', { timeout: 240000 }) }
     await step('K03', async () => {
       await page.goto(base + '/portal/fakturor', { timeout: 240000 })
@@ -165,6 +165,26 @@ async function login(page, who = 'linked') {
       assert.equal(calls['POST /rest/v1/rpc/gridex_ediel_business_expectations_v1'], 3)
       assert.equal(calls['POST /rest/v1/rpc/gridex_ediel_metering_method_expectations_v1'], 3)
       assert.equal(calls['GET /rest/v1/ediel_messages'], 1)
+    })
+    // Effektivisering 11: every action link on the card is allowed for the signed-in role.
+    await step('11', async () => {
+      for (const [who, expectsCaseLink] of [['staff', true], ['reader', false]]) {
+        const ctx = await browser.newContext()
+        const p = await ctx.newPage()
+        await p.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort())
+        await p.goto(base + '/login?next=%2Fdashboard', { timeout: 240000 })
+        await login(p, who)
+        await p.waitForURL(u => u.pathname !== '/login', { timeout: 240000 })
+        await p.goto(base + '/admin/customers/20000000-0000-4000-8000-000000000002?tab=overview', { timeout: 240000 })
+        const hrefs = [...new Set(await p.locator('main a[href^="/admin"]').evaluateAll(as => as.map(a => a.getAttribute('href'))))]
+        assert.ok(hrefs.length > 0)
+        assert.equal(hrefs.some(h => h.startsWith('/admin/customer-cases')), expectsCaseLink, who + ' case link')
+        for (const href of hrefs) {
+          const r = await p.request.get(base + href, { maxRedirects: 0, timeout: 240000 })
+          assert.equal(r.status(), 200, `${who}: ${href} -> ${r.status()} ${r.headers().location ?? ''}`)
+        }
+        await ctx.close()
+      }
     })
   } finally {
     await browser.close()

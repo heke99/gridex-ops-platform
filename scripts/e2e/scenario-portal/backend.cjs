@@ -30,12 +30,13 @@ const data = {
   customer_info_requests: [1, 2, 3].map(n => ({ ...owned, id: `71000000-0000-4000-8000-00000000000${n}`, status: 'sent', request_type: 'grid_owner', ediel_message_id: `e0000000-0000-4000-8000-00000000000${n}` })).concat([{ ...owned, id: requestId, status: 'requested', request_type: 'facility_id', notes: 'Uppge anläggnings-ID för flytten.' }, { ...owned, id:'closed-request', status:'completed', request_type:'contact_information', notes:'Syntetisk stängd begäran.' }]),
   customer_portal_completions: [], customer_cases: [],
   ediel_messages: [1, 2, 3].map(n => ({ id: `e0000000-0000-4000-8000-00000000000${n}`, company_id: company, customer_id: customer, environment: 'test', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z01', status: 'sent', ...dates })),
-  company_memberships: [{ id: 'cm000000-0000-4000-8000-0000000000aa', company_id: company, user_id: '30000000-0000-4000-8000-0000000000aa', membership_role: 'admin', status: 'active', invited_at: dates.created_at, accepted_at: dates.created_at }],
+  company_memberships: [{ id: 'cm000000-0000-4000-8000-0000000000aa', company_id: company, user_id: '30000000-0000-4000-8000-0000000000aa', membership_role: 'admin', status: 'active', invited_at: dates.created_at, accepted_at: dates.created_at }, { id: 'cm000000-0000-4000-8000-0000000000ab', company_id: company, user_id: '30000000-0000-4000-8000-0000000000ab', membership_role: 'member', status: 'active', invited_at: dates.created_at, accepted_at: dates.created_at }],
 }
 const users = {
   linked: { id: userId, email: 'linked@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
   beta: { id: userB, email: 'beta@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
   staff: { id: '30000000-0000-4000-8000-0000000000aa', email: 'staff@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
+  reader: { id: '30000000-0000-4000-8000-0000000000ab', email: 'reader@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
   unlinked: { id: otherUserId, email: 'unlinked@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
 }
 const token = key => [Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: users[key].id, exp: Math.floor(Date.now()/1000)+3600, fixture: key })).toString('base64url'), 'synthetic'].join('.')
@@ -154,6 +155,11 @@ http.createServer(async (req, res) => {
     const name = url.pathname.split('/').at(-1)
     if (!(name in rpc)) console.log('UNSUPPORTED RPC', name)
     const who = (() => { try { return JSON.parse(Buffer.from(req.headers.authorization?.split('.')[1] ?? '', 'base64url')).fixture } catch { return null } })()
+    if (name === 'canonical_authenticated_tenant_context' && who === 'reader') return send({
+      authorized: true, user_id: users.reader.id, user_email: users.reader.email, is_platform_admin: false,
+      selected_company_id: company, roles: [{ role_key: 'customer_service_reader', company_id: company }],
+      permissions: ['customers.read'],
+    })
     if (name === 'canonical_authenticated_tenant_context' && who === 'staff') return send({
       authorized: true, user_id: users.staff.id, user_email: users.staff.email, is_platform_admin: false,
       selected_company_id: company, roles: [{ role_key: 'company_admin', company_id: company }],

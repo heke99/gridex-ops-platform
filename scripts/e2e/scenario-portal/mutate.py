@@ -13,6 +13,7 @@ muts=[
  ('P10','lib/customer-portal/invoiceHistory.ts',"    .eq('company_id', companyId)\n    .in('customer_id', customerIds)\n",""),
  ('1','app/admin/customers/[id]/page.part-4.tsx',"  const processDecisions = new Map","  await import('@/lib/cis/db').then(db => db.listPartnerExportsByCustomerId(id, { companyId: customerCompanyId, limit: 10 })).catch(() => []);\n  const processDecisions = new Map"),
  ('2','app/admin/customers/[id]/page.part-4.tsx',".filter((row) => row.environment === environment && ",".filter((row) => "),
+ ('11','app/admin/customers/[id]/page.part-4.tsx',"          {canReadSupport && !isPlatformAdmin ? (","          {!isPlatformAdmin ? ("),
  ('K15','lib/customer-portal/claim.ts',"Kontrollera uppgifterna eller kontakta kundservice.","Fel."),
 ]
 only=sys.argv[1:] or [m[0] for m in muts]
