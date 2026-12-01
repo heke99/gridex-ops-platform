@@ -138,7 +138,9 @@ describe('customer portal payment display for historical invoices', () => {
     const { list, detail } = await renderInvoice(status, providerStatus)
     expect(list).toContain('Förfallodatum')
     expect(detail).toContain('Förfallodatum')
-    expect(detail).toContain('Att betala')
+    // OPS-1711-57: sent/overdue may hide a partial settlement, so only issued is "Att betala".
+    if (status === 'issued') expect(detail).toContain('Att betala')
+    else expect(detail).not.toContain('Att betala')
     expect(detail).toContain(formatSek(fixture.total))
   })
 })
