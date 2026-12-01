@@ -19,14 +19,27 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 function notificationReferences(payload: Record<string, unknown>): string[] {
+  // Same rules as the published CustomerNotificationReadRequest (API-178):
+  // no extra top-level fields, at most 100 raw elements and no duplicates.
+  const unknownField = Object.keys(payload).find((key) => key !== 'notification_references')
+  if (unknownField) {
+    throw new ApiInputError('Okänt fält i begäran.', 'unknown_field', 422, unknownField)
+  }
   const canonical = Array.isArray(payload.notification_references)
     ? payload.notification_references
     : []
-  const references = Array.from(new Set(
-    canonical
-      .map((value) => String(value).trim())
-      .filter(Boolean),
-  ))
+  if (canonical.length > 100) {
+    throw new ApiInputError(
+      'Högst 100 notiser kan markeras per anrop.',
+      'notification_references_limit_exceeded',
+      422,
+      'notification_references',
+    )
+  }
+  const trimmed = canonical
+    .map((value) => String(value).trim())
+    .filter(Boolean)
+  const references = Array.from(new Set(trimmed))
   if (references.length === 0) {
     throw new ApiInputError(
       'notification_references måste innehålla minst en notis.',
@@ -35,10 +48,10 @@ function notificationReferences(payload: Record<string, unknown>): string[] {
       'notification_references',
     )
   }
-  if (references.length > 100) {
+  if (references.length !== trimmed.length) {
     throw new ApiInputError(
-      'Högst 100 notiser kan markeras per anrop.',
-      'notification_references_limit_exceeded',
+      'notification_references får inte innehålla dubbletter.',
+      'notification_references_duplicate',
       422,
       'notification_references',
     )
