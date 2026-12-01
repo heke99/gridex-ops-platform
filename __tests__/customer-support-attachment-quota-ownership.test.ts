@@ -1,3 +1,4 @@
+// API-69, API-70: customer attachment quota ownership and atomic reservation.
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,9 @@ const io = vi.hoisted(() => ({
   quotaReads: [] as URL[],
   uploads: [] as string[],
   insertedAttachment: null as Row | null,
+  events: [] as string[],
+  reservations: [] as Row[],
+  ledgerWrites: [] as string[],
 }))
 
 const origin = io.origin
@@ -53,9 +57,28 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   if (url.pathname.startsWith('/storage/v1/object/') && method === 'POST') {
     const key = url.pathname.slice('/storage/v1/object/'.length)
     io.uploads.push(key)
+    io.events.push('upload')
     return Response.json({ Key: key, Id: attachmentId })
   }
 
+  // API-70: synthetic stand-in for the reservation command. Its atomicity
+  // (guard lock, count and insert in one transaction) is proven natively; this
+  // models the same predicate: the customer's own uploads in the rolling day.
+  if (url.pathname === '/rest/v1/rpc/gridex_reserve_customer_support_attachment_v1' && method === 'POST') {
+    const args = JSON.parse(String(init?.body)) as Row
+    io.events.push('reserve')
+    io.reservations.push(args)
+    const used = io.quotaRows.filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id &&
+      row.uploaded_by_kind === 'customer' && String(row.created_at) >= cutoff).length
+    if (used >= 20) return Response.json({ code: 'P0001', message: 'support_attachment_quota_exceeded' }, { status: 400 })
+    io.insertedAttachment = {
+      id: attachmentId, public_reference: args.p_public_reference, file_name: args.p_file_name, detected_mime_type: null,
+      byte_size: args.p_byte_size, sha256: args.p_sha256, storage_path: args.p_storage_path, visibility: 'customer',
+      uploaded_by_kind: 'customer', scan_status: 'quarantined', scan_reason: null, created_at: '2026-11-19T12:00:00.000Z',
+      company_id: args.p_company_id, customer_id: args.p_customer_id,
+    }
+    return Response.json(io.insertedAttachment)
+  }
   const table = url.pathname.split('/').at(-1)
   if (table === 'customer_cases' && method === 'GET') {
     expect(search.get('company_id')).toBe(`eq.${companyId}`)
@@ -67,12 +90,18 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   if (table === 'customer_portal_write_idempotency' && method === 'POST') {
     return Response.json([{ id: ledgerId, status: 'processing' }])
   }
+  if (table === 'customer_portal_write_idempotency' && method === 'DELETE') {
+    io.ledgerWrites.push('released')
+    return new Response(null, { status: 204 })
+  }
   if (table === 'customer_portal_write_idempotency' && method === 'PATCH') {
+    if (typeof init?.body === 'string') io.ledgerWrites.push(String((JSON.parse(init.body) as Row).status))
     if (search.has('select')) return Response.json([{ id: ledgerId }])
     return new Response(null, { status: 204 })
   }
   if (table === 'customer_case_attachments' && method === 'HEAD') {
     io.quotaReads.push(url)
+    io.events.push('count')
     expect(new Headers(init?.headers).get('Prefer')).toContain('count=exact')
     const predicates = [...search].filter(([field]) => field !== 'select')
     const count = io.quotaRows.filter(row => predicates.every(([field, filter]) => {
@@ -124,6 +153,12 @@ function staffUpload() {
   })
 }
 
+function expectReservation() {
+  expect(io.quotaReads).toEqual([])
+  expect(io.reservations).toHaveLength(1)
+  expect(io.reservations[0]).toMatchObject({ p_company_id: companyId, p_customer_id: customerId, p_case_id: caseId, p_api_client_id: 'fixture-client' })
+}
+
 function expectQuotaQuery(actor: 'customer' | null) {
   expect(io.quotaReads).toHaveLength(1)
   const query = io.quotaReads[0].searchParams
@@ -136,7 +171,7 @@ function expectQuotaQuery(actor: 'customer' | null) {
 
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-19T12:00:00.000Z'))
-  Object.assign(io, { quotaRows: [], quotaReads: [], uploads: [], insertedAttachment: null })
+  Object.assign(io, { quotaRows: [], quotaReads: [], uploads: [], insertedAttachment: null, events: [], reservations: [], ledgerWrites: [] })
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -147,7 +182,7 @@ describe('support attachment quota ownership', () => {
     const response = await customerUpload()
     expect(response.status).toBe(201)
     expect((await response.json()).data).toMatchObject({ uploaded_by: 'customer', mime_type: 'application/pdf' })
-    expectQuotaQuery('customer')
+    expectReservation()
     expect(io.uploads).toHaveLength(1)
     expect(io.insertedAttachment).toMatchObject({ company_id: companyId, customer_id: customerId, uploaded_by_kind: 'customer' })
   })
@@ -160,7 +195,7 @@ describe('support attachment quota ownership', () => {
     seed(20, { created_at: '2026-11-18T11:59:59.999Z' })
 
     expect((await customerUpload()).status).toBe(201)
-    expectQuotaQuery('customer')
+    expectReservation()
     expect(io.uploads).toHaveLength(1)
   })
 
@@ -172,8 +207,23 @@ describe('support attachment quota ownership', () => {
     const response = await customerUpload()
     expect(response.status).toBe(429)
     expect((await response.json()).error.code).toBe('attachment_quota_exceeded')
-    expectQuotaQuery('customer')
+    expectReservation()
     expect(io.uploads).toEqual([])
+  })
+
+  it('reserves the quota slot atomically before any bytes are stored (API-70)', async () => {
+    seed(19)
+    expect((await customerUpload()).status).toBe(201)
+    expect(io.events).toEqual(['reserve', 'upload'])
+  })
+
+  it('releases the key after a quota refusal so the same upload can be retried (API-70)', async () => {
+    seed(20)
+    const refused = await customerUpload()
+    expect(refused.status).toBe(429)
+    expect(io.ledgerWrites).toEqual(['released'])
+    io.quotaRows = []
+    expect((await customerUpload()).status).toBe(201)
   })
 
   it('retains the previous staff limit over current attachments of both uploader kinds', async () => {

@@ -60,6 +60,16 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    // API-70 stand-in for the atomic reservation command (native proof in the migration test).
+    rpc: async (name: string, args: Row) => {
+      expect(name).toBe('gridex_reserve_customer_support_attachment_v1')
+      if (io.insertError) return { data: null, error: io.insertError }
+      const row = { id: `row-${io.rows.length + 1}`, company_id: args.p_company_id, customer_id: args.p_customer_id,
+        customer_case_id: args.p_case_id, storage_path: args.p_storage_path, uploaded_by_kind: 'customer',
+        visibility: 'customer', scan_status: 'quarantined', created_at: new Date().toISOString() }
+      io.rows.push(row)
+      return { data: row, error: null }
+    },
     from: (table: string) => {
       expect(table).toBe('customer_case_attachments')
       return { delete: (options?: unknown) => {
@@ -98,6 +108,10 @@ class DeleteQuery {
 import { addSupportAttachment, SupportAttachmentUploadAbortedError } from '@/lib/customer-service/supportAttachments'
 
 const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n')
+const staffUpload = () => addSupportAttachment({
+  companyId: 'company', customerId: 'customer', caseId: 'case', bytes: pdf, fileName: 'a.pdf',
+  declaredMime: 'application/pdf', visibility: 'internal', uploadedBy: { kind: 'staff', userId: 'staff-user' },
+})
 const upload = () => addSupportAttachment({
   companyId: 'company', customerId: 'customer', caseId: 'case', bytes: pdf, fileName: 'a.pdf',
   declaredMime: 'application/pdf', visibility: 'customer', uploadedBy: { kind: 'customer', apiClientId: 'client' },
@@ -132,16 +146,30 @@ describe('aborted support attachment uploads (API-71)', () => {
     expect(error).toMatchObject({ code: '08006' })
   })
 
-  it('reports a storage failure before any row exists as an aborted upload', async () => {
+  it('frees the reserved row when the customer file cannot be stored', async () => {
     io.failUpload = true
     const error = await upload().catch(caught => caught)
     expect(error).toBeInstanceOf(SupportAttachmentUploadAbortedError)
     expect(io.rows).toEqual([])
   })
 
-  it('reports a failed row insert as an aborted upload and removes the stored file', async () => {
+  it('keeps the reservation failure (nothing reserved) as its own error', async () => {
     io.insertError = { code: '08006', message: 'synthetic connection failure' }
     const error = await upload().catch(caught => caught)
+    expect(error).not.toBeInstanceOf(SupportAttachmentUploadAbortedError)
+    expect(io.objects.size).toBe(0)
+  })
+
+  it('reports a staff storage failure before any row exists as an aborted upload', async () => {
+    io.failUpload = true
+    const error = await staffUpload().catch(caught => caught)
+    expect(error).toBeInstanceOf(SupportAttachmentUploadAbortedError)
+    expect(io.rows).toEqual([])
+  })
+
+  it('reports a failed staff row insert as an aborted upload and removes the stored file', async () => {
+    io.insertError = { code: '08006', message: 'synthetic connection failure' }
+    const error = await staffUpload().catch(caught => caught)
     expect(error).toBeInstanceOf(SupportAttachmentUploadAbortedError)
     expect(io.rows).toEqual([])
     expect(io.objects.size).toBe(0)
@@ -149,7 +177,7 @@ describe('aborted support attachment uploads (API-71)', () => {
 
   it('keeps the merged-customer insert conflict as its own error', async () => {
     io.insertError = { code: '23514', message: 'customer_merged_write_conflict' }
-    const error = await upload().catch(caught => caught)
+    const error = await staffUpload().catch(caught => caught)
     expect(error).not.toBeInstanceOf(SupportAttachmentUploadAbortedError)
     expect(error).toMatchObject({ code: '23514' })
   })

@@ -29,6 +29,7 @@ import { toSupportApiError } from '@/lib/customer-service/supportApi'
 import {
   SUPPORT_ATTACHMENT_API_MAX_BYTES,
   SUPPORT_ATTACHMENT_MIME_TYPES,
+  SupportAttachmentQuotaExceededError,
   SupportAttachmentUploadAbortedError,
   addSupportAttachment,
   downloadSupportAttachment,
@@ -273,8 +274,10 @@ async function postSupportAttachmentHandler(request: NextRequest, contextInput: 
           visibility: 'customer',
           uploadedBy: { kind: 'customer', apiClientId: context.client.id },
         }).catch((error: unknown) => {
-          // API-71: nothing of the upload remains, so the key is released for a retry.
-          if (error instanceof SupportAttachmentUploadAbortedError) throw new IdempotentWriteNotStartedError(error)
+          // API-70/71: nothing of the upload was written, so the key is released for a retry.
+          if (error instanceof SupportAttachmentUploadAbortedError || error instanceof SupportAttachmentQuotaExceededError) {
+            throw new IdempotentWriteNotStartedError(error)
+          }
           throw error
         })
         if (row.scan_status !== 'released') {
