@@ -69,6 +69,7 @@ vi.mock('@/lib/supabase/service', async () => {
             rows = rows.filter(row => {
               if (op === 'eq') return String(row[field]) === value
               if (op === 'in') return value.slice(1, -1).split(',').includes(String(row[field]))
+              if (op === 'lte') return row[field] != null && String(row[field]) <= value
               throw new Error(`Unexpected filter: ${op}`)
             })
           }

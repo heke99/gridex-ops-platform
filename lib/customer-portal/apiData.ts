@@ -240,6 +240,8 @@ async function portalTablePage(input: {
   table: string
   selects: string[]
   orderColumn: string
+  /** The order column is NOT NULL, so the default DESC order matches its keyset index. */
+  orderColumnNotNull?: boolean
   page: PortalDatabasePageInput
   statuses?: readonly string[]
 }) {
@@ -264,12 +266,13 @@ async function portalTablePage(input: {
       .eq('customer_id', input.context.customerId)
     if (input.statuses) query = query.in('status', input.statuses)
     if (cursor) {
-      query = query.or(
+      // The redundant upper bound lets Postgres start the index range at the cursor.
+      query = query.lte(input.orderColumn, cursor.orderValue).or(
         `${input.orderColumn}.lt.${cursor.orderValue},and(${input.orderColumn}.eq.${cursor.orderValue},id.lt.${cursor.id})`,
       )
     }
     return await query
-      .order(input.orderColumn, { ascending: false, nullsFirst: false })
+      .order(input.orderColumn, input.orderColumnNotNull ? { ascending: false } : { ascending: false, nullsFirst: false })
       .order('id', { ascending: false })
       .limit(limit + 1) as ListResult
   }))
@@ -461,6 +464,7 @@ export async function listPortalInvoicesPage(
     context, page, resource: 'invoices', table: 'customer_invoices',
     selects: [CUSTOMER_INVOICE_SELECT, CUSTOMER_INVOICE_MINIMAL_SELECT],
     orderColumn: 'created_at',
+    orderColumnNotNull: true,
     statuses: PORTAL_PUBLISHED_INVOICE_STATUSES,
   })
 }
