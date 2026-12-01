@@ -99,6 +99,12 @@ async function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promi
     if (search.has('select')) return Response.json([{ id: ledgerId }])
     return new Response(null, { status: 204 })
   }
+  if (table === 'customer_case_attachments' && method === 'GET' && search.get('scan_status') === 'eq.quarantined') {
+    // OPS-1711-64 resume lookup for an interrupted staff upload: none in these fixtures.
+    expect(search.get('company_id')).toBe(`eq.${companyId}`)
+    expect(search.get('uploaded_by_kind')).toBe('eq.staff')
+    return Response.json([])
+  }
   if (table === 'customer_case_attachments' && method === 'HEAD') {
     io.quotaReads.push(url)
     io.events.push('count')
