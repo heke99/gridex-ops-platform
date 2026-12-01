@@ -12,7 +12,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => {
   class Query {
     filters: Array<[string, string, unknown]> = []; orders: Array<[string, boolean]> = []
-    maximum = Infinity; mode = 'select'; pending: Row[] = []; patch: Row = {}; head = false
+    maximum = Infinity; offset = 0; mode = 'select'; pending: Row[] = []; patch: Row = {}; head = false
     constructor(readonly table: string) {}
     select(_fields?: string, options?: { head?: boolean }) { this.head = Boolean(options?.head); return this }
     eq(key: string, value: unknown) { this.filters.push(['eq', key, value]); return this }
@@ -27,13 +27,15 @@ vi.mock('@/lib/supabase/service', () => {
     or(value: string) { this.filters.push(['or', '', value]); return this }
     order(key: string, options: { ascending?: boolean } = {}) { this.orders.push([key, options.ascending ?? true]); return this }
     limit(value: number) { this.maximum = value; return this }
+    range(from: number, to: number) { this.offset = from; this.maximum = to - from + 1; return this }
     insert(value: Row | Row[]) { this.mode = 'insert'; this.pending = (Array.isArray(value) ? value : [value]); return this }
     upsert(value: Row | Row[]) { this.mode = 'upsert'; this.pending = (Array.isArray(value) ? value : [value]); return this }
     update(value: Row) { this.mode = 'update'; this.patch = value; return this }
     delete() { this.mode = 'delete'; return this }
     match(row: Row) {
       return this.filters.every(([op, key, value]) => {
-        const actual = row[key]
+        const [base, path] = key.split('->>')
+        const actual = path === undefined ? row[key] : (row[base] as Row | null)?.[path]
         if (op === 'or') {
           if (['portfolio_monthly_settlements', 'customer_supply_periods'].includes(this.table)) return postgrestOr(String(value))(row)
           // Actual alternatives used here are nullable global provider rows or tenant rows.
@@ -72,7 +74,7 @@ vi.mock('@/lib/supabase/service', () => {
       } else if (this.mode === 'update') rows.forEach(row => Object.assign(row, structuredClone(this.patch)))
       else if (this.mode === 'delete') io.rows[this.table] = io.rows[this.table].filter(row => !this.match(row))
       const cap = this.table === 'portfolio_monthly_settlements' ? io.settlementCap : Infinity
-      rows = [...rows].sort((a, b) => { for (const [key, ascending] of this.orders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 }).slice(0, Math.min(this.maximum, cap))
+      rows = [...rows].sort((a, b) => { for (const [key, ascending] of this.orders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 }).slice(this.offset, this.offset + Math.min(this.maximum, cap))
       return { data: this.head ? null : single ? rows[0] ?? null : rows, error: null, count: rows.length }
     }
     single() { return this.run(true) }

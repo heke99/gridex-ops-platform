@@ -231,6 +231,8 @@ function summarizeWebhook(
   fanoutJobs: EventOutboxRow[],
   hasEvents: boolean,
 ) {
+  // API-146: both workers claim scheduled attempts only in these states.
+  const retryStatuses = ['queued', 'failed']
   const deliveryStatuses = deliveries.map((row) => clean(row.status) ?? 'unknown')
   const fanoutStatuses = fanoutJobs.map((row) => clean(row.status) ?? 'unknown')
   const failedDeliveries = deliveries.filter((row) =>
@@ -274,8 +276,8 @@ function summarizeWebhook(
       deliveries.reduce((sum, row) => sum + numberValue(row.attempts), 0) +
       fanoutJobs.reduce((sum, row) => sum + numberValue(row.attempts), 0),
     next_retry_at: earliest(
-      ...deliveries.map((row) => row.next_attempt_at),
-      ...fanoutJobs.filter((row) => ['queued', 'failed'].includes(clean(row.status) ?? '')).map((row) => row.available_at),
+      ...deliveries.filter((row) => retryStatuses.includes(clean(row.status) ?? '')).map((row) => row.next_attempt_at),
+      ...fanoutJobs.filter((row) => retryStatuses.includes(clean(row.status) ?? '')).map((row) => row.available_at),
     ),
     last_error:
       clean(failedDeliveries.at(0)?.failure_reason) ??
@@ -287,33 +289,64 @@ function summarizeWebhook(
   }
 }
 
+// API-145: counters and status must cover every row, not a newest-first sample.
+// Pages stay below the PostgREST max-rows cap and the total read is bounded.
+const ACTIVITY_PAGE_SIZE = 500
+const ACTIVITY_MAX_PAGES = 40
+const EVENT_ID_CHUNK = 100
+
+async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<QueryResult<T[]>>,
+  component: string,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let index = 0; index < ACTIVITY_MAX_PAGES; index += 1) {
+    const from = index * ACTIVITY_PAGE_SIZE
+    const batch = assertQuery(await page(from, from + ACTIVITY_PAGE_SIZE - 1), component) ?? []
+    rows.push(...batch)
+    if (batch.length < ACTIVITY_PAGE_SIZE) return rows
+  }
+  // Fail closed instead of reporting a status computed from a truncated sample.
+  throw new WebsiteCustomerApplicationStatusError(
+    'application_status_activity_too_large',
+    503,
+    `Underlaget för ${component} är för stort för en statusläsning.`,
+  )
+}
+
+function chunks<T>(values: T[], size: number): T[][] {
+  const result: T[][] = []
+  for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size))
+  return result
+}
+
 async function loadWebhookSummary(companyId: string, applicationId: string) {
-  const events = await supabaseService.from('domain_events').select('id')
-    .eq('company_id', companyId).eq('aggregate_type', 'website_customer_application').eq('aggregate_id', applicationId).limit(100)
-  const domainEvents = assertQuery(events as QueryResult<Array<{ id: string }>>, 'domänhändelser') ?? []
-  const eventIds = domainEvents.map((row) => row.id)
-  const [webhookResult, fanoutResult] = eventIds.length > 0
-    ? await Promise.all([
-        supabaseService
-          .from('webhook_deliveries')
-          .select('status,attempts,max_attempts,next_attempt_at,delivered_at,failed_at,failure_reason,updated_at')
-          .eq('company_id', companyId)
-          .in('domain_event_id', eventIds)
-          .order('created_at', { ascending: false })
-          .limit(100),
-        supabaseService
-          .from('event_outbox')
-          .select('status,attempts,max_attempts,available_at,sent_at,failed_at,last_error,payload,updated_at')
-          .eq('company_id', companyId)
-          .in('domain_event_id', eventIds)
-          .eq('destination_type', 'webhook')
-          .eq('destination_key', 'webhook_fanout_v1')
-          .order('created_at', { ascending: false })
-          .limit(100),
-      ])
-    : [{ data: [], error: null }, { data: [], error: null }]
-  const webhookDeliveries = assertQuery(webhookResult as QueryResult<WebhookDeliveryRow[]>, 'webhookleveranser') ?? []
-  const webhookFanoutJobs = assertQuery(fanoutResult as QueryResult<EventOutboxRow[]>, 'webhook fan-out') ?? []
+  const domainEvents = await readAllPages<{ id: string }>((from, to) => supabaseService.from('domain_events').select('id')
+    .eq('company_id', companyId).eq('aggregate_type', 'website_customer_application').eq('aggregate_id', applicationId)
+    .order('id', { ascending: true }).range(from, to) as PromiseLike<QueryResult<Array<{ id: string }>>>, 'domänhändelser')
+  const eventChunks = chunks(domainEvents.map((row) => row.id), EVENT_ID_CHUNK)
+  const [deliveryChunks, fanoutChunks] = await Promise.all([
+    Promise.all(eventChunks.map((eventIds) => readAllPages<WebhookDeliveryRow>((from, to) => supabaseService
+      .from('webhook_deliveries')
+      .select('status,attempts,max_attempts,next_attempt_at,delivered_at,failed_at,failure_reason,updated_at')
+      .eq('company_id', companyId)
+      .in('domain_event_id', eventIds)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to) as PromiseLike<QueryResult<WebhookDeliveryRow[]>>, 'webhookleveranser'))),
+    Promise.all(eventChunks.map((eventIds) => readAllPages<EventOutboxRow>((from, to) => supabaseService
+      .from('event_outbox')
+      .select('status,attempts,max_attempts,available_at,sent_at,failed_at,last_error,payload,updated_at')
+      .eq('company_id', companyId)
+      .in('domain_event_id', eventIds)
+      .eq('destination_type', 'webhook')
+      .eq('destination_key', 'webhook_fanout_v1')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to) as PromiseLike<QueryResult<EventOutboxRow[]>>, 'webhook fan-out'))),
+  ])
+  const webhookDeliveries = deliveryChunks.flat()
+  const webhookFanoutJobs = fanoutChunks.flat()
 
   return summarizeWebhook(webhookDeliveries, webhookFanoutJobs, domainEvents.length > 0)
 }
@@ -348,14 +381,18 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
       : Promise.resolve({ data: null, error: null }),
     workflow?.id
       ? supabaseService.from('customer_operation_jobs').select(jobFields).eq('company_id', input.companyId).eq('workflow_id', workflow.id).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle()
-      : supabaseService.from('customer_operation_jobs').select(jobFields).eq('company_id', input.companyId).contains('payload', { application_id: application.id }).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).contains('metadata', { application_id: application.id }).order('created_at', { ascending: true }).limit(50),
+      // API-141: the expression equality matches the partial continuation index; containment stays as a guard.
+      : supabaseService.from('customer_operation_jobs').select(jobFields).eq('company_id', input.companyId).eq('payload->>application_id', application.id).contains('payload', { application_id: application.id }).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    // API-140: the expression equality matches communication_logs_application_metadata_idx.
+    // API-144: read the newest window so the latest outcome is never cut off.
+    supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).eq('metadata->>application_id', application.id).contains('metadata', { application_id: application.id }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
     input.includeWebhookDiagnostics === false ? null : loadWebhookSummary(input.companyId, application.id),
   ])
 
   const contract = assertQuery(contractResult as QueryResult<JsonRecord>, 'kundavtal') ?? {}
   const job = assertQuery(jobResult as QueryResult<JobRow>, 'fortsättningsjobb')
-  const communicationLogs = assertQuery(communicationResult as QueryResult<CommunicationRow[]>, 'kommunikationslogg') ?? []
+  // Present the newest window in chronological order, as before.
+  const communicationLogs = (assertQuery(communicationResult as QueryResult<CommunicationRow[]>, 'kommunikationslogg') ?? []).reverse()
 
   const communicationLogIds = communicationLogs.map((row) => row.id)
   const outboxResult = communicationLogIds.length > 0
@@ -436,6 +473,9 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
       clean(switchRow?.updated_at),
       clean(supplyRow?.updated_at),
       application.updated_at,
+      // API-147: recorded email and webhook changes in this sample also move the timestamp.
+      ...communication.triggered.map((entry) => entry.occurred_at),
+      webhook?.updated_at,
     ),
   }
 }
