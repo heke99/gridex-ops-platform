@@ -13,7 +13,8 @@ function query(table: string) {
   const filters: Array<(row: Row) => boolean> = []
   const run = async () => {
     if (table === 'customer_sites') return { data: { id: SITE, facility_reference: 'facility-synthetic' }, error: null }
-    if (table === 'customer_portal_completions') { m.completionCount++; return { data: { id: 'completion-internal', completion_reference: 'completion_synthetic', status: pending?.status, created_at: '2026-10-12T12:00:00Z' }, error: null } }
+    // API-56: the keyed receipt lookup finds no earlier receipt; only the insert returns one.
+    if (table === 'customer_portal_completions') { if (mode !== 'insert') return { data: null, error: null }; m.completionCount++; return { data: { id: 'completion-internal', completion_reference: 'completion_synthetic', status: pending?.status, created_at: '2026-10-12T12:00:00Z' }, error: null } }
     const hit = m.receipts.find((row) => filters.every((match) => match(row))) ?? null
     if (mode === 'update' && hit) Object.assign(hit, pending)
     return { data: mode === 'insert' ? pending : hit, error }

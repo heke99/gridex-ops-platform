@@ -34,7 +34,8 @@ vi.mock('@/lib/supabase/service', () => ({
           if (action === 'update' && site) { m.updates.push(patch); Object.assign(site, patch) }
           return { data: site, error: null }
         }
-        if (table === 'customer_portal_completions') { m.completion++; return { data: { id: 'completion', completion_reference: 'completion_public', status: 'accepted', created_at: '2026-10-09' }, error: null } }
+        // API-56: the keyed receipt lookup finds no earlier receipt; only the insert returns one.
+        if (table === 'customer_portal_completions') { if (action !== 'insert') return { data: null, error: null }; m.completion++; return { data: { id: 'completion', completion_reference: 'completion_public', status: 'accepted', created_at: '2026-10-09' }, error: null } }
         if (table === 'customer_site_address_conflicts') { m.conflicts.push(patch); return { data: null, error: null } }
         if (table === 'customer_site_address_history') { m.history.push(patch); return { data: null, error: null } }
         throw Error(table)

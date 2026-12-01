@@ -33,6 +33,7 @@ function query(table: string) {
   let last = Infinity
   let error: unknown = null
   let columns: string[] | undefined
+  let countRequested = false
   const predicates: Array<(row: Row) => boolean> = []
   const rows = () => {
     if (mode === 'insert') return pending
@@ -42,7 +43,8 @@ function query(table: string) {
     return columns ? result.map(row => Object.fromEntries(columns!.map(key => [key, row[key]]))) : result
   }
   const q = {
-    select: (value: string) => {
+    select: (value: string, options?: { count?: string }) => {
+      if (options?.count === 'exact') countRequested = true
       if (table === 'powers_of_attorney') columns = value.split(',')
       if (table === 'customer_contracts' && m.missingContractColumns) {
         columns = value.split(',')
@@ -100,7 +102,8 @@ function query(table: string) {
       if (table === 'customer_notifications' && mode === 'select' && m.failNotificationReadback) {
         return resolve({ data: null, error: { code: '57014', message: 'synthetic notification readback timeout' } })
       }
-      return resolve({ data: rows(), error })
+      const count = countRequested ? (m.tables[table] ?? []).filter((row) => predicates.every((p) => p(row))).length : null
+      return resolve({ data: rows(), error, count })
     },
   }
   return q
@@ -130,7 +133,7 @@ beforeEach(() => {
     metering_points: [{ ...base, customer_site_id: RESOURCE, status: 'active', metering_point_id: '735999000000001234' }],
     customer_invoices: [{ ...base, invoice_reference: ref('invoice'), status: 'issued', amount_inc_vat: 125, currency: 'SEK', total_kwh: 100 }],
     customer_invoice_lines: [], customer_invoice_documents: [],
-    normalized_metering_values: [{ ...base, quantity_kwh: 0.75, period_start: CREATED, period_end: '2026-10-12T12:15:00Z', resolution: 'PT15M' }],
+    normalized_metering_values: [{ ...base, quantity_kwh: 0.75, period_start: CREATED, period_end: '2026-10-12T12:15:00Z', resolution: 'PT15M', revision_status: 'current' }],
     customer_documents: [{ ...base, document_type: 'customer_document', status: 'uploaded', title: 'Synthetic document', storage_path: 'internal-never-public' }],
     customer_authorization_documents: [],
     customer_legal_acceptances: [{ ...base, acceptance_type: 'terms', accepted_at: CREATED }],
@@ -157,6 +160,26 @@ beforeEach(() => {
       const rows = m.tables.customer_notifications.filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id)
       const data = rows.map(row => ({ id: row.id, notification_reference: publicReference('notification', COMPANY, row.id) }))
       return { data: data.filter(row => (args.p_references as string[]).includes(row.notification_reference!)), error: null }
+    }
+    if (name === 'gridex_mark_customer_notifications_read_v1') {
+      // Finite port of the atomic SQL function (proved in customer-notification-read-atomic-receipt-sql.test.ts).
+      const ledger = m.tables.customer_portal_write_idempotency.find(row => row.id === args.p_idempotency_record_id &&
+        row.company_id === args.p_company_id && row.customer_id === args.p_customer_id &&
+        row.api_client_id === args.p_api_client_id && row.route === '/api/v1/customer/notifications/read')
+      if (ledger?.status === 'completed') return { data: { status: ledger.response_status, body: ledger.response_body, replayed: true }, error: null }
+      if (!ledger || ledger.status !== 'processing') return { data: null, error: { code: '55000', message: 'customer_notification_read_ledger_unavailable' } }
+      if (m.failNotificationReadback) return { data: null, error: { code: '57014', message: 'synthetic receipt write timeout' } }
+      const ids = args.p_notification_ids as string[]
+      const rows = m.tables.customer_notifications.filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id && ids.includes(String(row.id)))
+      if (rows.length !== ids.length) return { data: null, error: { code: 'P0002', message: 'customer_notification_read_incomplete' } }
+      const now = new Date().toISOString()
+      const unread = rows.filter(row => row.read_at === null)
+      unread.forEach(row => Object.assign(row, { status: 'read', read_at: now, updated_at: now }))
+      m.mutations.push('customer_notifications')
+      const readAt = new Date(Math.max(...rows.map(row => Date.parse(String(row.read_at))))).toISOString()
+      const body = { data: { updated_count: unread.length, notification_references: args.p_references, read_at: readAt } }
+      Object.assign(ledger, { status: 'completed', response_status: 200, response_body: body })
+      return { data: { status: 200, body, replayed: false }, error: null }
     }
     if (name === 'portal_customer_documents_page_v2') {
       expect(args).toMatchObject({ p_cursor_created_at: null, p_cursor_source_rank: null, p_cursor_id: null })
@@ -556,7 +579,7 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'unread', read_at: null })
   })
 
-  it('keeps the failed receipt when a notification confirmation fails after updating an unread sibling', async () => {
+  it('leaves notifications unread when the receipt fails and completes them on the same key (API-177)', async () => {
     const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
     const alreadyReadId = '00000000-0000-4000-8000-000000000077'
     const alreadyReadRef = publicReference('notification', COMPANY, alreadyReadId)
@@ -569,17 +592,20 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     m.failNotificationReadback = true
     const request = () => notificationReadRequest('notification-after-write-001', [ref('notification'), alreadyReadRef])
     const first = await POST(request())
-    const committedReadAt = m.tables.customer_notifications[0].read_at
+    const afterFailure = { ...m.tables.customer_notifications[0] }
     m.failNotificationReadback = false
+    // The failed attempt committed nothing, so the ledger row is retryable at once.
     const retry = await POST(request())
+    const receipt = await retry.json()
+    const replay = await POST(request())
 
     expect(first.status).toBe(500)
-    expect(retry.status).toBe(409)
-    expect(await retry.json()).toMatchObject({ error: { code: 'idempotency_previous_attempt_failed' } })
-    expect(m.tables.customer_portal_write_idempotency).toMatchObject([{ status: 'failed' }])
+    expect(afterFailure).toMatchObject({ status: 'unread', read_at: null })
+    expect(retry.status).toBe(200)
+    expect(receipt.data).toMatchObject({ updated_count: 1 })
+    expect((await replay.json()).data).toEqual(receipt.data)
+    expect(m.tables.customer_portal_write_idempotency).toMatchObject([{ status: 'completed', response_body: { data: receipt.data } }])
     expect(m.mutations.filter((table) => table === 'customer_notifications')).toHaveLength(1)
-    expect(committedReadAt).toEqual(expect.any(String))
-    expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'read', read_at: committedReadAt })
     expect(m.tables.customer_notifications[2]).toMatchObject({ status: 'read', read_at: CREATED })
   })
 

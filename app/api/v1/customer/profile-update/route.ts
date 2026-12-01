@@ -1,6 +1,6 @@
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
-import { ApiInputError, executeIdempotentPortalWrite, readJsonObject } from '@/lib/api/strictRequest'
+import { ApiInputError, executeIdempotentPortalWrite, readJsonObject, requireIdempotencyKey } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   customerPortalJson,
@@ -155,7 +155,61 @@ async function resolveFacilitySite(input: {
   return String(result.data.id)
 }
 
- async function profiledPOST(request: NextRequest) {
+const PROFILE_RECEIPT_SELECT = 'id,completion_reference,status,created_at,site_id,linked_case_id,result_payload'
+
+type ProfileReceiptScope = { companyId: string; apiClientId: string; customerId: string; idempotencyKey: string }
+
+// API-56: the receipt is keyed by the API idempotency key, so a retry after a
+// saved change reuses it instead of repeating writes or answering 409.
+async function readProfileReceipt(scope: ProfileReceiptScope): Promise<JsonRecord | null> {
+  const { data, error } = await supabaseService
+    .from('customer_portal_completions')
+    .select(PROFILE_RECEIPT_SELECT)
+    .eq('company_id', scope.companyId)
+    .eq('api_client_id', scope.apiClientId)
+    .eq('customer_id', scope.customerId)
+    .eq('completion_type', 'profile_update')
+    .eq('idempotency_key', scope.idempotencyKey)
+    .maybeSingle()
+  if (error) throw error
+  return data ? data as JsonRecord : null
+}
+
+async function finishProfileReceipt(
+  scope: ProfileReceiptScope,
+  receipt: JsonRecord,
+  payload: CustomerProfileUpdateRequest,
+  freshResult?: JsonRecord,
+) {
+  // A submitted receipt needs its review case; create it if an earlier attempt stopped first.
+  if (receipt.status === 'submitted' && !receipt.linked_case_id) {
+    await createPortalCompletionCase({
+      companyId: scope.companyId,
+      customerId: scope.customerId,
+      siteId: typeof receipt.site_id === 'string' ? receipt.site_id : null,
+      completionId: String(receipt.id),
+      completionType: 'profile_update',
+      payload,
+    })
+  }
+  // A fresh write answers from its own result; a retry from the stored receipt.
+  const result = freshResult ?? asRecord(receipt.result_payload)
+  return {
+    statusCode: 200,
+    body: {
+      data: {
+        completion_reference: receipt.completion_reference,
+        status: receipt.status,
+        created_at: receipt.created_at,
+        profile_updated: result.profile_updated === true,
+        facility_updated: result.facility_updated === true,
+        address_result: result.address_result ?? null,
+      },
+    },
+  }
+}
+
+async function profiledPOST(request: NextRequest) {
   const context = await requireCustomerPortalApiContext(request, {
     anyOf: ['customer_contact.write', 'customer_facility_data.write'],
   })
@@ -183,6 +237,15 @@ async function resolveFacilitySite(input: {
       operation: '/api/v1/customer/profile-update',
       payload,
       execute: async () => {
+        const receiptScope: ProfileReceiptScope = {
+          companyId: context.client.company_id,
+          apiClientId: context.client.id,
+          customerId: context.identity.customer_id,
+          idempotencyKey: requireIdempotencyKey(request),
+        }
+        const storedReceipt = await readProfileReceipt(receiptScope)
+        if (storedReceipt) return finishProfileReceipt(receiptScope, storedReceipt, payload)
+
         // F22: validate every referenced resource before the first mutation so a
         // missing/foreign facility reference can never leave a partial profile change.
         const siteId: string | null = payload.facility_data
@@ -252,6 +315,11 @@ async function resolveFacilitySite(input: {
         )
         const accepted = facilityAccepted && (profileUpdated || Boolean(payload.facility_data))
 
+        const resultPayload = {
+          profile_updated: profileUpdated,
+          facility_updated: facilityAccepted && Boolean(payload.facility_data),
+          address_result: addressResult,
+        }
         const completion = await supabaseService
           .from('customer_portal_completions')
           .insert({
@@ -260,41 +328,20 @@ async function resolveFacilitySite(input: {
             customer_id: context.identity.customer_id,
             site_id: siteId,
             completion_type: 'profile_update',
+            idempotency_key: receiptScope.idempotencyKey,
             status: accepted ? 'accepted' : 'submitted',
             submitted_payload: payload,
-            result_payload: {
-              profile_updated: profileUpdated,
-              address_result: addressResult,
-            },
+            result_payload: resultPayload,
           })
-          .select('id,completion_reference,status,created_at')
+          .select(PROFILE_RECEIPT_SELECT)
           .single()
-        if (completion.error) throw completion.error
-
-        if (!accepted) {
-          await createPortalCompletionCase({
-            companyId: context.client.company_id,
-            customerId: context.identity.customer_id,
-            siteId,
-            completionId: String(completion.data.id),
-            completionType: 'profile_update',
-            payload,
-          })
+        if (completion.error) {
+          // A concurrent resumed attempt stored the receipt first: reuse it.
+          const raced = String(completion.error.code ?? '') === '23505' ? await readProfileReceipt(receiptScope) : null
+          if (!raced) throw completion.error
+          return finishProfileReceipt(receiptScope, raced, payload)
         }
-
-        return {
-          statusCode: 200,
-          body: {
-            data: {
-              completion_reference: completion.data.completion_reference,
-              status: completion.data.status,
-              created_at: completion.data.created_at,
-              profile_updated: profileUpdated,
-              facility_updated: facilityAccepted && Boolean(payload.facility_data),
-              address_result: addressResult,
-            },
-          },
-        }
+        return finishProfileReceipt(receiptScope, completion.data as JsonRecord, payload, resultPayload)
       },
     })
 
