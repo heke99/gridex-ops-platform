@@ -108,7 +108,7 @@ function sdk(lane: 'session' | 'service'): SupabaseClient {
             expect(io.platform ? [COMPANY, OTHER_COMPANY] : [io.company]).toContain(companyFilter)
             expect(query.get('select')).toBe('id,company_id,customer_id')
             expect(query.get('task_type')).toBe('eq.final_invoice_pending')
-            expect(['in.(open,new,pending,action_required)', 'in.(open,new,pending,action_required,in_progress,blocked,pending_review)'])
+            expect(['in.(open,new,pending,action_required,blocked)', 'in.(open,new,pending,action_required,blocked,in_progress,pending_review)'])
               .toContain(statusFilter)
             const statuses = statusFilter!.slice(4, -1).split(',')
             const ids = query.get('id')!.slice(4, -1).split(',')
@@ -127,8 +127,8 @@ function sdk(lane: 'session' | 'service'): SupabaseClient {
             if (io.fault === 'foreign_task_list') return Response.json([task(OTHER_TASK, OTHER_COMPANY, OTHER_CUSTOMER)])
             return Response.json(io.tasks.filter(row => visible(row) && (!statusFilter || statusFilter === 'eq.' + row.status)))
           }
-          const localStatus = ['open', 'new', 'pending', 'action_required']
-          const additional = query.has('or') ? ['in_progress','blocked','pending_review'] : []
+          const localStatus = ['open', 'new', 'pending', 'action_required', 'blocked']
+          const additional = query.has('or') ? ['in_progress','pending_review'] : []
           return Response.json(io.tasks.filter(row => visible(row) && !io.hideFromLocalQueue.has(row.id)
             && (localStatus.includes(row.status) || row.task_type === 'final_invoice_pending' && additional.includes(row.status))))
         }

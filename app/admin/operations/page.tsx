@@ -134,6 +134,12 @@ function lifecycleLabel(status: string): string {
  return 'Redo att slutföra'
  case 'completed':
  return 'Slutförd'
+ case 'cancellation_requested':
+ return 'Annullering begärd'
+ case 'cancellation_sent':
+ return 'Annullering skickad'
+ case 'manual_followup':
+ return 'Manuell uppföljning'
  case 'failed':
  case 'rejected':
  return 'Kräver åtgärd'
@@ -668,6 +674,9 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  'awaiting_dispatch',
  'awaiting_response',
  'ready_to_execute',
+ 'cancellation_requested',
+ 'cancellation_sent',
+ 'manual_followup',
  ].includes(row.lifecycle.stage)
  )
  .slice(0, 12)

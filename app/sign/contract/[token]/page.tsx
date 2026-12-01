@@ -68,7 +68,9 @@ export default async function ContractSigningPage({
   searchParams?: Promise<{ error?: string }>
 }) {
   const { token } = await params
-  const signError = (searchParams ? await searchParams : {}).error === 'not_signed'
+  const errorParam = (searchParams ? await searchParams : {}).error
+  const signError = errorParam === 'not_signed'
+  const outcomeUnknown = errorParam === 'outcome_unknown'
 
   let receipt: Awaited<ReturnType<typeof loadOnlineSignatureReceipt>> | null = null
   try {
@@ -205,6 +207,11 @@ export default async function ContractSigningPage({
             <p className="mt-2 text-sm leading-6 text-emerald-900">
               Avtalet, priset och villkoren är nu sparade. {CONFIRMATION_TEXT[confirmationState ?? 'unknown']}
             </p>
+            {confirmationState === null ? (
+              <a className="mt-3 inline-block text-sm font-semibold text-emerald-950 underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                Läs in status igen
+              </a>
+            ) : null}
             {supportHref ? (
               <p className="mt-3 text-sm leading-6 text-emerald-900">
                 <a className="font-semibold underline" href={supportHref}>Kontakta {receipt.company_name}</a>
@@ -228,6 +235,14 @@ export default async function ContractSigningPage({
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
               </p>
+            ) : null}
+            {outcomeUnknown ? (
+              <div role="status" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
+                <p>Vi kunde inte bekräfta om signeringen sparades. Läs in sidan igen med samma länk innan du signerar på nytt. Om avtalet redan är signerat visas det då.</p>
+                <a className="mt-2 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                  Läs in avtalet igen
+                </a>
+              </div>
             ) : null}
             <form action={signContractAction} className="mt-5">
               <input type="hidden" name="token" value={token} />

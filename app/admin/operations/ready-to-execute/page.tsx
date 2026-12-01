@@ -1,4 +1,5 @@
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
+import { bulkActivationSummaryLines, readBulkActivationSummary } from '@/lib/operations/bulkActivationSummary'
 import CustomerName from '@/components/admin/CustomerName'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -61,6 +62,7 @@ export default async function ReadyToExecuteSwitchesPage({ searchParams }: {
 
  const supabase = await createSupabaseServerClient()
  const params = await searchParams
+ const bulkSummary = readBulkActivationSummary(params)
  const candidates = await readResult(async () => {
  if (Array.isArray(params?.cursor)) throw new InvalidReadModelResponseError()
  return listReadySupplierSwitchCandidatePage(supabase, { companyId, cursor: params?.cursor })
@@ -207,6 +209,12 @@ export default async function ReadyToExecuteSwitchesPage({ searchParams }: {
  <p className="mt-2 text-sm text-slate-700">
  Du kan aktivera högst 1 000 kontrollerade byten åt gången. Om urvalet är större behöver varje ärende aktiveras separat.
  </p>
+ {bulkSummary ? (
+ <div role="status" className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+ <p className="font-semibold">Aktiveringen slutfördes inte för alla byten.</p>
+ {bulkActivationSummaryLines(bulkSummary).map(line => <p key={line}>{line}</p>)}
+ </div>
+ ) : null}
  </div>
 
  <div className="flex flex-wrap gap-3">
