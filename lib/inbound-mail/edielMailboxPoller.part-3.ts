@@ -7,7 +7,7 @@ import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMoni
 
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
-import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, mailboxSkipReason, normalizeEnvironment, nowIso } from './edielMailboxPoller.part-1'
+import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
 import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
 
 export async function runInboundEdielMailEngine(
@@ -70,17 +70,9 @@ export async function runInboundEdielMailEngine(
       30,
     ),
   };
-  const dueMailboxes = configuredMailboxes.filter(
-    (mailbox) => mailboxSkipReason(mailbox, eligibilityOptions) === null,
-  );
-  const skippedLocked = configuredMailboxes.filter(
-    (mailbox) => mailboxSkipReason(mailbox, eligibilityOptions) === "locked",
-  );
-  const skippedNotDue = configuredMailboxes.filter(
-    (mailbox) => mailboxSkipReason(mailbox, eligibilityOptions) === "not_due",
-  );
-  const mailboxes = dueMailboxes.slice(
-    0,
+  const { selected: mailboxes, due: dueMailboxes, skippedLocked, skippedNotDue } = selectDueEdielMailboxes(
+    configuredMailboxes,
+    eligibilityOptions,
     input.pollLimit ?? envInt("EDIEL_INBOUND_MAILBOX_POLL_LIMIT", 10),
   );
   const results = await mapWithConcurrency(

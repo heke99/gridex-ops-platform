@@ -698,6 +698,34 @@ export function mailboxSkipReason(
     : "not_due";
 }
 
+/**
+ * Effektivisering 9: classify every mailbox once against one clock and let the poll
+ * limit take the longest-overdue mailboxes first (never polled, then oldest poll,
+ * then id) so a large registry cannot starve an old due mailbox.
+ */
+export function selectDueEdielMailboxes<T extends EdielMailboxRow>(
+  configured: readonly T[],
+  options: { nowMs?: number; includeLockedOlderThanMinutes?: number; force?: boolean },
+  limit: number,
+): { selected: T[]; due: T[]; skippedLocked: T[]; skippedNotDue: T[] } {
+  const fixed = { ...options, nowMs: options.nowMs ?? Date.now() }
+  const due: T[] = []
+  const skippedLocked: T[] = []
+  const skippedNotDue: T[] = []
+  for (const mailbox of configured) {
+    const reason = mailboxSkipReason(mailbox, fixed)
+    if (reason === null) due.push(mailbox)
+    else if (reason === 'locked') skippedLocked.push(mailbox)
+    else if (reason === 'not_due') skippedNotDue.push(mailbox)
+  }
+  const polledAt = (mailbox: T) => {
+    const value = mailbox.last_polled_at ? new Date(mailbox.last_polled_at).getTime() : Number.NaN
+    return Number.isNaN(value) ? Number.NEGATIVE_INFINITY : value
+  }
+  const ordered = [...due].sort((a, b) => polledAt(a) - polledAt(b) || String(a.id).localeCompare(String(b.id)))
+  return { selected: ordered.slice(0, Math.max(0, limit)), due: ordered, skippedLocked, skippedNotDue }
+}
+
 export function extractHeader(
   rawEmail: string | null,
   headerName: string,
