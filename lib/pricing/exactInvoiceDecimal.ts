@@ -89,3 +89,14 @@ export function invoiceMinorUnitsToNumber(value: bigint): number {
   if (invoiceMinorUnits(invoiceDecimal(result)) !== value) throw new Error("invoice_minor_units_unsafe");
   return result;
 }
+
+/**
+ * OPS-1811C-08: round a decimal money value to whole öre, exact and half away
+ * from zero (docs/billing/rounding-policy.md). Numbers are read through their
+ * shortest decimal spelling, never scaled as binary floats. Never returns -0.
+ */
+export function roundInvoiceMoney(value: number | string | ExactInvoiceDecimal): number {
+  const exact = typeof value === "object" ? value : invoiceDecimal(value);
+  const rounded = invoiceMinorUnitsToNumber(invoiceMinorUnits(exact));
+  return rounded === 0 ? 0 : rounded;
+}

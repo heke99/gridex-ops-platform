@@ -7,11 +7,11 @@ import type {
 } from "@/lib/pricing/types";
 import {
   divideInvoiceDecimals, invoiceDecimal, multiplyInvoiceDecimals,
-  type ExactInvoiceDecimal,
+  roundInvoiceMoney, type ExactInvoiceDecimal,
 } from "@/lib/pricing/exactInvoiceDecimal";
 
 function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
+  return roundInvoiceMoney(value);
 }
 
 function roundKwhPrice(value: number): number {
