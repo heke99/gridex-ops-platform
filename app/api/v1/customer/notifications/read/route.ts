@@ -82,7 +82,23 @@ async function resolveNotificationIds(input: {
   return [...resolved.values()]
 }
 
- async function profiledPOST(request: NextRequest) {
+function notificationReadReceipt(value: unknown): { statusCode: number; body: Record<string, unknown> } {
+  const receipt = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  const body = receipt.body && typeof receipt.body === 'object' && !Array.isArray(receipt.body)
+    ? receipt.body as Record<string, unknown>
+    : null
+  const data = body?.data as Record<string, unknown> | undefined
+  if (
+    !body || typeof receipt.status !== 'number' || !data ||
+    typeof data.updated_count !== 'number' || typeof data.read_at !== 'string' ||
+    !Array.isArray(data.notification_references)
+  ) {
+    throw new Error('Unable to confirm persisted notification read state.')
+  }
+  return { statusCode: receipt.status, body }
+}
+
+async function profiledPOST(request: NextRequest) {
   const context = await requireCustomerPortalApiContext(request, ['customer_notifications.write'])
   if (!context.ok) return context.response
 
@@ -97,7 +113,7 @@ async function resolveNotificationIds(input: {
       customerId: context.identity.customer_id,
       operation: '/api/v1/customer/notifications/read',
       payload: canonicalPayload,
-      execute: async () => {
+      execute: async (claim) => {
         const ids = await resolveNotificationIds({
           companyId: context.client.company_id,
           customerId: context.identity.customer_id,
@@ -105,48 +121,18 @@ async function resolveNotificationIds(input: {
         }).catch((error) => {
           throw new IdempotentWriteNotStartedError(error)
         })
-        const now = new Date().toISOString()
-        const { data, error } = await supabaseService
-          .from('customer_notifications')
-          .update({ status: 'read', read_at: now, updated_at: now })
-          .eq('company_id', context.client.company_id)
-          .eq('customer_id', context.identity.customer_id)
-          .in('id', ids)
-          .is('read_at', null)
-          .select('id,read_at')
+        // API-177: the read update and the replayable receipt (this claim's ledger
+        // row) commit in one transaction. A completed row returns its original receipt.
+        const { data, error } = await supabaseService.rpc('gridex_mark_customer_notifications_read_v1', {
+          p_company_id: context.client.company_id,
+          p_customer_id: context.identity.customer_id,
+          p_api_client_id: context.client.id,
+          p_idempotency_record_id: claim.recordId,
+          p_notification_ids: ids,
+          p_references: references,
+        })
         if (error) throw error
-
-        const updated = data ?? []
-        const updatedIds = new Set(updated.map(row => row.id))
-        const untouchedIds = ids.filter(id => !updatedIds.has(id))
-        const persisted = [...updated]
-        if (untouchedIds.length) {
-          const { data: existing, error: readError } = await supabaseService
-            .from('customer_notifications')
-            .select('id,read_at')
-            .eq('company_id', context.client.company_id)
-            .eq('customer_id', context.identity.customer_id)
-            .in('id', untouchedIds)
-          if (readError) throw readError
-          persisted.push(...(existing ?? []))
-        }
-        const times = persisted.map(row => Date.parse(row.read_at ?? ''))
-        if (times.length !== ids.length || times.some(time => !Number.isFinite(time))) {
-          throw new Error('Unable to confirm persisted notification read state.')
-        }
-        // The legacy scalar represents the latest persisted read time in a batch.
-        const readAt = new Date(Math.max(...times)).toISOString()
-
-        return {
-          statusCode: 200,
-          body: {
-            data: {
-              updated_count: updated.length,
-              notification_references: references,
-              read_at: readAt,
-            },
-          },
-        }
+        return notificationReadReceipt(data)
       },
     })
 

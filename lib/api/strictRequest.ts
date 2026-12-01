@@ -85,7 +85,9 @@ function payloadHash(payload: unknown): string {
 
 /**
  * Operations whose business mutation is itself repeatable for the same idempotency key, so a
- * failed attempt may be retried with the same key without creating duplicates.
+ * failed attempt may be retried with the same key without creating duplicates. Their
+ * re-execution converges on the original durable receipt, so a processing row whose receipt
+ * was never confirmed is also resumed after RESUME_PROCESSING_AFTER_MS (API-177, API-56).
  */
 const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/customer/move-out',
@@ -93,7 +95,13 @@ const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   // API-43: gridex_record_website_customer_event_v1 is atomic and keyed.
   '/api/v1/events',
   '/api/v1/website/customer-events',
+  // API-177: gridex_mark_customer_notifications_read_v1 stores the receipt atomically.
+  '/api/v1/customer/notifications/read',
 ])
+
+// Longer than one normal attempt, so a genuinely concurrent request still gets
+// idempotency_in_progress; afterwards a convergent operation may resume.
+const RESUME_PROCESSING_AFTER_MS = 60_000
 
 export async function claimPortalWriteIdempotency(input: {
   companyId: string
@@ -184,6 +192,24 @@ export async function claimPortalWriteIdempotency(input: {
     )
   }
   const startedAt = Date.parse(String(existing.data.started_at ?? ''))
+  if (
+    RETRYABLE_AFTER_FAILURE_OPERATIONS.has(input.operation) &&
+    Number.isFinite(startedAt) && Date.now() - startedAt > RESUME_PROCESSING_AFTER_MS
+  ) {
+    // Compare-and-set on the observed started_at: only one retry takes over.
+    const resumed = await supabaseService
+      .from('customer_portal_write_idempotency')
+      .update({ started_at: now, updated_at: now })
+      .eq('id', existing.data.id)
+      .eq('company_id', input.companyId)
+      .eq('status', 'processing')
+      .eq('started_at', existing.data.started_at)
+      .select('id')
+      .maybeSingle()
+    if (resumed.error) throw resumed.error
+    if (resumed.data) return { replay: false, recordId: String(resumed.data.id) }
+    throw new ApiInputError('Ett identiskt anrop behandlas redan.', 'idempotency_in_progress', 409)
+  }
   if (Number.isFinite(startedAt) && Date.now() - startedAt > STALE_PROCESSING_MS) {
     // The earlier attempt stopped without a confirmed result (crash, timeout
     // or lost completion). Its business effect is unknown, so it is neither
@@ -315,7 +341,7 @@ export async function executeIdempotentPortalWrite<T>(input: {
   customerId: string | null
   operation: string
   payload: unknown
-  execute: () => Promise<IdempotentWriteResult<T>>
+  execute: (claim: { recordId: string }) => Promise<IdempotentWriteResult<T>>
 }): Promise<IdempotentWriteResult<T> & { replayed: boolean }> {
   const idempotencyKey = requireIdempotencyKey(input.request)
   const claim = await claimPortalWriteIdempotency({
@@ -337,7 +363,7 @@ export async function executeIdempotentPortalWrite<T>(input: {
 
   let result: IdempotentWriteResult<T>
   try {
-    result = await input.execute()
+    result = await input.execute({ recordId: claim.recordId })
   } catch (error) {
     if (error instanceof IdempotentWriteNotStartedError) {
       await releasePortalWriteIdempotency({ recordId: claim.recordId, companyId: input.companyId }).catch(() => undefined)

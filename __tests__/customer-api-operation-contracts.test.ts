@@ -161,6 +161,26 @@ beforeEach(() => {
       const data = rows.map(row => ({ id: row.id, notification_reference: publicReference('notification', COMPANY, row.id) }))
       return { data: data.filter(row => (args.p_references as string[]).includes(row.notification_reference!)), error: null }
     }
+    if (name === 'gridex_mark_customer_notifications_read_v1') {
+      // Finite port of the atomic SQL function (proved in customer-notification-read-atomic-receipt-sql.test.ts).
+      const ledger = m.tables.customer_portal_write_idempotency.find(row => row.id === args.p_idempotency_record_id &&
+        row.company_id === args.p_company_id && row.customer_id === args.p_customer_id &&
+        row.api_client_id === args.p_api_client_id && row.route === '/api/v1/customer/notifications/read')
+      if (ledger?.status === 'completed') return { data: { status: ledger.response_status, body: ledger.response_body, replayed: true }, error: null }
+      if (!ledger || ledger.status !== 'processing') return { data: null, error: { code: '55000', message: 'customer_notification_read_ledger_unavailable' } }
+      if (m.failNotificationReadback) return { data: null, error: { code: '57014', message: 'synthetic receipt write timeout' } }
+      const ids = args.p_notification_ids as string[]
+      const rows = m.tables.customer_notifications.filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id && ids.includes(String(row.id)))
+      if (rows.length !== ids.length) return { data: null, error: { code: 'P0002', message: 'customer_notification_read_incomplete' } }
+      const now = new Date().toISOString()
+      const unread = rows.filter(row => row.read_at === null)
+      unread.forEach(row => Object.assign(row, { status: 'read', read_at: now, updated_at: now }))
+      m.mutations.push('customer_notifications')
+      const readAt = new Date(Math.max(...rows.map(row => Date.parse(String(row.read_at))))).toISOString()
+      const body = { data: { updated_count: unread.length, notification_references: args.p_references, read_at: readAt } }
+      Object.assign(ledger, { status: 'completed', response_status: 200, response_body: body })
+      return { data: { status: 200, body, replayed: false }, error: null }
+    }
     if (name === 'portal_customer_documents_page_v2') {
       expect(args).toMatchObject({ p_cursor_created_at: null, p_cursor_source_rank: null, p_cursor_id: null })
       return { data: m.tables.customer_documents
@@ -559,7 +579,7 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'unread', read_at: null })
   })
 
-  it('keeps the failed receipt when a notification confirmation fails after updating an unread sibling', async () => {
+  it('leaves notifications unread when the receipt fails and completes them on the same key (API-177)', async () => {
     const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
     const alreadyReadId = '00000000-0000-4000-8000-000000000077'
     const alreadyReadRef = publicReference('notification', COMPANY, alreadyReadId)
@@ -572,17 +592,20 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     m.failNotificationReadback = true
     const request = () => notificationReadRequest('notification-after-write-001', [ref('notification'), alreadyReadRef])
     const first = await POST(request())
-    const committedReadAt = m.tables.customer_notifications[0].read_at
+    const afterFailure = { ...m.tables.customer_notifications[0] }
     m.failNotificationReadback = false
+    // The failed attempt committed nothing, so the ledger row is retryable at once.
     const retry = await POST(request())
+    const receipt = await retry.json()
+    const replay = await POST(request())
 
     expect(first.status).toBe(500)
-    expect(retry.status).toBe(409)
-    expect(await retry.json()).toMatchObject({ error: { code: 'idempotency_previous_attempt_failed' } })
-    expect(m.tables.customer_portal_write_idempotency).toMatchObject([{ status: 'failed' }])
+    expect(afterFailure).toMatchObject({ status: 'unread', read_at: null })
+    expect(retry.status).toBe(200)
+    expect(receipt.data).toMatchObject({ updated_count: 1 })
+    expect((await replay.json()).data).toEqual(receipt.data)
+    expect(m.tables.customer_portal_write_idempotency).toMatchObject([{ status: 'completed', response_body: { data: receipt.data } }])
     expect(m.mutations.filter((table) => table === 'customer_notifications')).toHaveLength(1)
-    expect(committedReadAt).toEqual(expect.any(String))
-    expect(m.tables.customer_notifications[0]).toMatchObject({ status: 'read', read_at: committedReadAt })
     expect(m.tables.customer_notifications[2]).toMatchObject({ status: 'read', read_at: CREATED })
   })
 
