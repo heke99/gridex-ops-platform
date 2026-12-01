@@ -13,12 +13,26 @@ function compareAckTime(left: string, right: string): number {
   return subMilliseconds(left) - subMilliseconds(right)
 }
 
+export type AckDeadlineReadFailure = {
+  timerId: string
+  companyId: string
+  stage: 'source' | 'acknowledgements' | 'transaction_results'
+  reason: string
+  /** The timer keeps its status and is re-read on the next bounded sweep. */
+  retry: 'next_sweep'
+}
+
+function readFailureReason(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message
+  return String(error)
+}
+
 export async function checkAckDeadlines(params: {
   actorUserId: string
   companyId?: string | null
   now?: string | null
   limit?: number
-}): Promise<{ warning: number; critical: number; expired: number; updated: number }> {
+}): Promise<{ warning: number; critical: number; expired: number; updated: number; readFailures: AckDeadlineReadFailure[] }> {
   const now = params.now ?? new Date().toISOString()
   const nowMs = Date.parse(now)
   if (!Number.isFinite(nowMs)) throw new Error('ack_deadline_now_invalid')
@@ -42,6 +56,12 @@ export async function checkAckDeadlines(params: {
   let critical = 0
   let expired = 0
   let updated = 0
+  // A read failure local to one timer is reported on that row; the sweep continues (OPS-1711-29).
+  // Failures reading the timer selection itself stay thrown above because they affect every row.
+  const readFailures: AckDeadlineReadFailure[] = []
+  const reportReadFailure = (row: Record<string, unknown>, stage: AckDeadlineReadFailure['stage'], error: unknown) => {
+    readFailures.push({ timerId: String(row.id), companyId: String(row.company_id), stage, reason: readFailureReason(error), retry: 'next_sweep' })
+  }
 
   for (const row of (data ?? []) as Array<Record<string, unknown>>) {
     // Null-tenant raw receipts remain unassigned; a global sweep must never
@@ -50,7 +70,7 @@ export async function checkAckDeadlines(params: {
     const { data: source, error: sourceError } = await supabaseService.from('ediel_messages')
       .select('id,company_id,environment,direction,message_family,raw_payload')
       .eq('company_id', row.company_id).eq('id', row.ediel_message_id).maybeSingle()
-    if (sourceError) throw sourceError
+    if (sourceError) { reportReadFailure(row, 'source', sourceError); continue }
     if (!source) continue
     const technicalContrl = row.timer_type === 'contrl_due'
     // Only PRODAT application completion reads the sent ACK bytes.
@@ -67,13 +87,13 @@ export async function checkAckDeadlines(params: {
       ? await baseQuery.eq('environment', source.environment).eq('message_family', 'CONTRL').eq('status', 'sent')
         .order('message_sent_at', { ascending: true, nullsFirst: false }).order('id', { ascending: true }).limit(1)
       : await baseQuery.in('message_family', ['CONTRL', 'APERAK', 'UTILTS_ERR']).limit(2000)
-    if (ackError) throw ackError
+    if (ackError) { reportReadFailure(row, 'acknowledgements', ackError); continue }
     let transactionResults: Array<Record<string, unknown>> = []
     if (source.message_family === 'UTILTS' && row.timer_type === 'aperak_due') {
       const results = await supabaseService.from('ediel_ack_transaction_results')
         .select('company_id,environment,source_message_id,source_transaction_id,finalized_at,response_message_id')
         .eq('company_id', row.company_id).eq('source_message_id', row.ediel_message_id).limit(1000)
-      if (results.error) throw results.error
+      if (results.error) { reportReadFailure(row, 'transaction_results', results.error); continue }
       transactionResults = results.data ?? []
     }
     const observedAcks = (acknowledgements ?? []).filter(ack => typeof ack.message_sent_at === 'string'
@@ -144,5 +164,5 @@ export async function checkAckDeadlines(params: {
     if (newlyExpired) expired += 1
   }
 
-  return { warning, critical, expired, updated }
+  return { warning, critical, expired, updated, readFailures }
 }

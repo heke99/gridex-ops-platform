@@ -120,14 +120,14 @@ describe('partial PRODAT responses retain every own object deadline', () => {
   })
   it('keeps the real overdue sweep expired for an unanswered sibling', async () => {
     expect(await checkAckDeadlines({ actorUserId: 'actor', companyId: 'tenant-a', now: '2026-10-13T12:31:00Z' }))
-      .toEqual({ warning: 0, critical: 0, expired: 1, updated: 1 })
+      .toEqual({ warning: 0, critical: 0, expired: 1, updated: 1, readFailures: [] })
     expect(io.timer.status).toBe('expired')
     expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ eventStatus: 'error', payload: expect.objectContaining({ status: 'expired' }) }))
   })
   it('resolves the real sweep after complete physical replies using selected source/ACK bytes', async () => {
     io.acks = [ack([a]), ack([b])]
     expect(await checkAckDeadlines({ actorUserId: 'actor', now: '2026-10-13T12:31:00Z' }))
-      .toEqual({ warning: 0, critical: 0, expired: 0, updated: 1 })
+      .toEqual({ warning: 0, critical: 0, expired: 0, updated: 1, readFailures: [] })
     expect(io.timer.status).toBe('resolved')
   })
 
@@ -191,13 +191,13 @@ describe('partial PRODAT responses retain every own object deadline', () => {
   it('resolves the real sweep from a P27 whole rejection', async () => {
     io.acks = [p27(['RFF+Z07:POINT-A', 'RFF+LI:LI-A'])]
     expect(await checkAckDeadlines({ actorUserId: 'actor', companyId: 'tenant-a', now: '2026-10-13T12:31:00Z' }))
-      .toEqual({ warning: 0, critical: 0, expired: 0, updated: 1 })
+      .toEqual({ warning: 0, critical: 0, expired: 0, updated: 1, readFailures: [] })
     expect(io.timer.status).toBe('resolved')
   })
   it('keeps the real sweep expired when only a duplicate-103 reply and one sibling were sent', async () => {
     io.acks = [ack([a]), duplicate103()]
     expect(await checkAckDeadlines({ actorUserId: 'actor', companyId: 'tenant-a', now: '2026-10-13T12:31:00Z' }))
-      .toEqual({ warning: 0, critical: 0, expired: 1, updated: 1 })
+      .toEqual({ warning: 0, critical: 0, expired: 1, updated: 1, readFailures: [] })
     expect(io.timer.status).toBe('expired')
   })
 })
