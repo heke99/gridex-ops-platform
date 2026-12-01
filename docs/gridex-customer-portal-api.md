@@ -8,7 +8,7 @@ BankID is optional. A form click and a client-supplied `method`/metadata value d
 
 Current documentation: **2026-12-01.1**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-01.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-01.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten. The legacy `x-api-key` header remains accepted until **2027-03-31T23:59:59Z**; responses to such requests carry `Deprecation` and `Sunset` headers. Move to `Authorization: Bearer` before then.
 
 Documentation-only revisions leave the default wire contract unchanged. Business requests need no documentation-version header. An older supported representation can be pinned on the credential in OPS; the tenant does not need to copy the latest documentation to keep using the API.
 

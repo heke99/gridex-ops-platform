@@ -45,7 +45,7 @@ export function buildOpenApiReleaseManifest() {
     deprecated_features: Object.values(LEGACY_COMPATIBILITY).map((entry) => ({
       feature: entry.feature,
       replacement: entry.replacement,
-      sunset_at: entry.previously_announced_sunset_at,
+      sunset_at: entry.sunset_at ?? entry.previously_announced_sunset_at,
     })),
     minimum_tenant_integration_version: MINIMUM_TENANT_INTEGRATION_VERSION,
     specifications: {
