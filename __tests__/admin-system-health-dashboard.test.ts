@@ -15,6 +15,7 @@ const io = vi.hoisted(() => ({
   apiReads: [] as URLSearchParams[],
   failedRange: null as string | null,
   missingCountRange: null as string | null,
+  rateReads: [] as URLSearchParams[],
 }))
 
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
@@ -42,6 +43,7 @@ vi.mock('@/lib/supabase/service', async () => {
 async function readFixture(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(input instanceof Request ? input.url : String(input))
   expect(url.origin).toBe('https://synthetic.example.test')
+  if (url.pathname.endsWith('/integration_api_rate_limit_events')) io.rateReads.push(url.searchParams)
   if (!url.pathname.endsWith('/integration_api_requests')) {
     return init?.method === 'HEAD'
       ? new Response(null, { headers: { 'content-range': '*/0' } })
@@ -109,6 +111,7 @@ beforeEach(() => {
   io.apiReads = []
   io.failedRange = null
   io.missingCountRange = null
+  io.rateReads = []
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(windowEnd))
 })
@@ -200,7 +203,8 @@ describe('bounded integration API error measurements', () => {
     const cards = await renderCards()
     expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>3<\/div>/)
     expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>5<\/div>/)
-    expect(cards.match(/Senaste 24 timmarna/g)).toHaveLength(2)
+    // Client errors, server errors and 429 events (API-138) share the window.
+    expect(cards.match(/Senaste 24 timmarna/g)).toHaveLength(3)
     expect(io.apiReads).toHaveLength(2)
     expect(io.apiReads.map((query) => query.getAll('status_code'))).toEqual(expect.arrayContaining([
       ['gte.400', 'lt.500'], ['gte.500', 'lt.600'],
@@ -233,5 +237,17 @@ describe('bounded integration API error measurements', () => {
     expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>Otillgängligt<\/div>/)
     expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>Otillgängligt<\/div>/)
     expect(cards).not.toContain('Synthetic private counter failure')
+  })
+})
+
+// API-138: the rate-limit card reads the same bounded UTC window instead of the whole event table.
+describe('bounded rate-limit event count', () => {
+  it('counts 429 events only within the last 24 hours and says so', async () => {
+    io.health.mockResolvedValue({ checkVersion: 'v5', schemaReady: true, rows: [observedSpot] })
+    const html = renderToStaticMarkup(await SystemHealthPage())
+    expect(io.rateReads).toHaveLength(1)
+    expect(io.rateReads[0].getAll('created_at')).toEqual([`gte.${windowStart}`, `lt.${windowEnd}`])
+    expect(html).toContain('Begränsade anrop')
+    expect(html).toMatch(/Senaste 24 timmarna · HTTP 429/)
   })
 })

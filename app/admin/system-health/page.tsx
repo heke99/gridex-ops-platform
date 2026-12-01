@@ -99,6 +99,16 @@ async function countRecentApiErrors(companyId: string | null, statusStart: 400 |
   return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null
 }
 
+// API-138: 429 events are counted in the same bounded window, never over the whole table.
+async function countRecentRateLimitEvents(companyId: string | null, window: { from: string; until: string }) {
+  const query = supabaseService.from('integration_api_rate_limit_events')
+    .select('id', { head: true, count: 'exact' })
+    .gte('created_at', window.from)
+    .lt('created_at', window.until)
+  const { count, error } = await (companyId ? query.eq('company_id', companyId) : query)
+  return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
 function loadRecentApiErrors(companyId: string | null) {
   const now = Date.now()
   const window = {
@@ -108,6 +118,7 @@ function loadRecentApiErrors(companyId: string | null) {
   return Promise.all([
     countRecentApiErrors(companyId, 400, window).catch(() => null),
     countRecentApiErrors(companyId, 500, window).catch(() => null),
+    countRecentRateLimitEvents(companyId, window).catch(() => null),
   ])
 }
 
@@ -118,9 +129,8 @@ export default async function SystemHealthPage() {
   const companyId = scope.companyId
 
   const [
-    [apiClientErrors, apiServerErrors],
+    [apiClientErrors, apiServerErrors, rateLimitEvents],
     webhookFailures,
-    rateLimitEvents,
     edielFailures,
     unresolvedInbound,
     blockedOutbound,
@@ -136,7 +146,6 @@ export default async function SystemHealthPage() {
   ] = await Promise.all([
     loadRecentApiErrors(companyId),
     safeCount('webhook_deliveries', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'dead_letter'] }]).catch(() => 0),
-    safeCount('integration_api_rate_limit_events', companyId).catch(() => safeCount('integration_api_requests', companyId, [{ column: 'error_code', operator: 'eq', value: 'rate_limited' }]).catch(() => 0)),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'blocked'] }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'eq', value: 'unresolved' }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'direction', operator: 'eq', value: 'outbound' }, { column: 'status', operator: 'in', value: ['blocked', 'failed'] }]).catch(() => 0),
@@ -186,7 +195,7 @@ export default async function SystemHealthPage() {
         <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />
         <Card label="API-serverfel" value={apiServerErrors} hint="Senaste 24 timmarna · HTTP 5xx" danger />
         <Card label="Webhook-fel" value={webhookFailures} hint="Utskick som misslyckades eller gav upp" danger />
-        <Card label="Begränsade anrop" value={rateLimitEvents} hint="Anrop som stoppades av anropsgränsen" danger />
+        <Card label="Begränsade anrop" value={rateLimitEvents} hint="Senaste 24 timmarna · HTTP 429" danger />
         <Card label="Ediel-fel" value={edielFailures} hint="Blockerade eller misslyckade meddelanden" danger />
         <Card label="Omatchade inkommande" value={unresolvedInbound} hint="Meddelanden som inte kunnat kopplas" danger />
         <Card label="Stoppade utgående" value={blockedOutbound} hint="Skickas inte förrän uppgifterna är kompletta" danger />
