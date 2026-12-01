@@ -100,7 +100,10 @@ async function postSupportCaseHandler(request: NextRequest) {
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { action: 'support_case_created', idempotency_replay: result.replayed || sqlReused } })
     return customerPortalJson(result.body, { status: result.statusCode, headers: { 'Idempotency-Replayed': String(result.replayed || sqlReused) } })
   } catch (error) {
-    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
+    const response = handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
+    // The case quota is a rolling 24 h window; its full length is a conservative retry delay.
+    if (isSupportMessageQuotaRejection(error)) response.headers.set('Retry-After', String(SUPPORT_CASE_QUOTA_RETRY_AFTER_SECONDS))
+    return response
   }
 }
 
@@ -133,6 +136,8 @@ async function getSupportMessagesHandler(request: NextRequest, contextInput: Par
     return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
   }
 }
+
+const SUPPORT_CASE_QUOTA_RETRY_AFTER_SECONDS = 24 * 60 * 60
 
 function isSupportMessageQuotaRejection(error: unknown) {
   return error instanceof SupportConversationError && error.status === 429 && error.code === 'support_quota_exceeded'
