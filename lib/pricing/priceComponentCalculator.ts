@@ -6,7 +6,7 @@ import type {
 import {
   addInvoiceDecimals, divideInvoiceDecimals, invoiceDecimal, invoiceDecimalToNumber,
   multiplyInvoiceDecimals, negateInvoiceDecimal, roundConfiguredWholeKrona, subtractInvoiceDecimals,
-  type ExactInvoiceDecimal,
+  roundInvoiceMoney, type ExactInvoiceDecimal,
 } from "@/lib/pricing/exactInvoiceDecimal";
 import {
   displayPricingUnit,
@@ -16,7 +16,7 @@ import {
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 
 function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
+  return roundInvoiceMoney(value);
 }
 
 function daysBetween(start: string, end: string): number {

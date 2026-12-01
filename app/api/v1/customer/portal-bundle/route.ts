@@ -264,33 +264,6 @@ async function buildBundleResponse(input: {
       email: input.identity.email,
     }, input.client.company_id)
 
-    await logCustomerPortalSuccess({
-      request: input.request,
-      client: input.client,
-      startedAt: input.startedAt,
-      resultCount: 1,
-      metadata: {
-        access_mode: input.accessMode,
-        contracts: contracts.length,
-        sites: sites.length,
-        invoices: invoices.length,
-        metering_points: meteringPoints.length,
-        metering_values: meteringValues.length,
-        documents: documents.length,
-        legal_acceptances: legalAcceptances.length,
-        powers_of_attorney: powersOfAttorney.length,
-        notifications: notifications.length,
-        events: events.length,
-        partial_bundle: warnings.length > 0,
-        customer_status: customerStatus.code,
-        data_quality_issues: customerStatus.issues,
-        failed_sections: warnings.map((warning) => warning.section),
-        section_errors: warnings,
-        summary_mode: options.summary,
-        included_optional_sections: Array.from(options.includedOptionalSections),
-      },
-    })
-
     timer.stop({
       status: responseStatus,
       count: contracts.length + sites.length + meteringPoints.length + invoices.length,
@@ -298,7 +271,7 @@ async function buildBundleResponse(input: {
       meta: { summary: options.summary, partial: warnings.length > 0 },
     })
 
-    return customerPortalJson({
+    const response = customerPortalJson({
       data: {
         customer: {
           ...publicCustomer,
@@ -346,6 +319,37 @@ async function buildBundleResponse(input: {
         },
       },
     }, { status: responseStatus, headers })
+    // API-89: audit the status and server request ID the client actually receives.
+    await logCustomerPortalSuccess({
+      request: input.request,
+      statusCode: response.status,
+      requestId: response.headers.get('X-Request-ID'),
+      client: input.client,
+      startedAt: input.startedAt,
+      resultCount: 1,
+      metadata: {
+        access_mode: input.accessMode,
+        contracts: contracts.length,
+        sites: sites.length,
+        invoices: invoices.length,
+        metering_points: meteringPoints.length,
+        metering_values: meteringValues.length,
+        documents: documents.length,
+        legal_acceptances: legalAcceptances.length,
+        powers_of_attorney: powersOfAttorney.length,
+        notifications: notifications.length,
+        events: events.length,
+        partial_bundle: warnings.length > 0,
+        customer_status: customerStatus.code,
+        data_quality_issues: customerStatus.issues,
+        failed_sections: warnings.map((warning) => warning.section),
+        section_errors: warnings,
+        summary_mode: options.summary,
+        included_optional_sections: Array.from(options.includedOptionalSections),
+      },
+    })
+
+    return response
   } catch (error) {
     timer.stop({ status: 500, companyId: input.client.company_id })
     return handleCustomerPortalRouteError({ request: input.request, client: input.client, startedAt: input.startedAt, error })

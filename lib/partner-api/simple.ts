@@ -1029,7 +1029,7 @@ async function getInvoices(request: NextRequest, customerReference: string, site
 async function resolveInvoice(companyId: string, invoiceReference: string) {
   const result = await supabaseService
     .from('customer_invoices')
-    .select('id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
+    .select('id,customer_id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
     .eq('company_id', companyId)
     .eq('invoice_reference', invoiceReference)
     .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -1070,6 +1070,8 @@ async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
       .eq('company_id', context.client.company_id)
       .eq('invoice_id', invoice.id)
       .eq('document_type', 'invoice_pdf')
+      // Only the invoice customer's rows, or legacy customer-less rows of this verified invoice.
+      .or(invoice.customer_id ? `customer_id.eq.${invoice.customer_id},customer_id.is.null` : 'customer_id.is.null')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()

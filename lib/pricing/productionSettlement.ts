@@ -1,4 +1,5 @@
 import type { PricingPreviewLine, SettlementType } from "@/lib/pricing/types";
+import { roundInvoiceMoney } from "@/lib/pricing/exactInvoiceDecimal";
 
 function finiteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -27,7 +28,7 @@ function normalizeVatRate(value: unknown): number {
 }
 
 function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
+  return roundInvoiceMoney(value);
 }
 
 export type ProductionSettlement = {

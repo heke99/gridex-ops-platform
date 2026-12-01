@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import type { CustomerInvoiceStatus } from '@/lib/customer-portal/types'
+import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 
 type PartnerInvoiceLineInput = {
   lineType?: string | null
@@ -60,7 +61,7 @@ function normalizeStatus(status?: string | null): CustomerInvoiceStatus {
 
 
 function roundMoney(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100
+  return roundInvoiceMoney(value)
 }
 
 function normalizedPartnerInvoiceLine(
