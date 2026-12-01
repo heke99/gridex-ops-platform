@@ -5,6 +5,7 @@ import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
 import { buildCanonicalContractSnapshot } from "@/lib/pricing/contractSnapshot";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
+import { invoiceDecimal, scaleInvoiceMoney } from "@/lib/pricing/exactInvoiceDecimal";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import {
   MarketPriceResolutionError,
@@ -705,7 +706,9 @@ export async function calculateOfferQuote(input: {
     );
   }
 
-  const annualFactor = annualConsumptionKwh / monthlyConsumptionKwh;
+  // monthlyConsumptionKwh is annualConsumptionKwh / 12, so the exact annual
+  // factor is 12; scaling the float ratio could drift (OPS-1811C-08).
+  const annualFactor = invoiceDecimal(12);
   const usedSpotFallback = sourceValues.spotSource?.is_indicative === true;
   const usedPortfolioEstimate = sourceValues.portfolioSource?.non_binding === true;
   const priceAssumptions = needsMarketSources ? [
@@ -786,10 +789,9 @@ export async function calculateOfferQuote(input: {
       monthly_ex_vat: preview.totalExVat,
       monthly_vat: preview.vatAmount,
       monthly_inc_vat: preview.totalIncVat,
-      annual_ex_vat: Math.round(preview.totalExVat * annualFactor * 100) / 100,
-      annual_vat: Math.round(preview.vatAmount * annualFactor * 100) / 100,
-      annual_inc_vat:
-        Math.round(preview.totalIncVat * annualFactor * 100) / 100,
+      annual_ex_vat: scaleInvoiceMoney(preview.totalExVat, annualFactor),
+      annual_vat: scaleInvoiceMoney(preview.vatAmount, annualFactor),
+      annual_inc_vat: scaleInvoiceMoney(preview.totalIncVat, annualFactor),
     },
     lines: preview.lines.map((line) => ({
       component_code:

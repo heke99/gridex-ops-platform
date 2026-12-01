@@ -89,9 +89,11 @@ beforeEach(() => {
 })
 
 describe('notification read batches as reference sets (API-65)', () => {
-  it('replays the first receipt when the same set is resent in another order with duplicates', async () => {
+  // API-178 (published request contract) rejects duplicate references before
+  // any write; a reordered set without duplicates is the equivalent retry.
+  it('replays the first receipt when the same set is resent in another order', async () => {
     expect((await markRead([first, second])).status).toBe(200)
-    const retry = await markRead([second, first, second])
+    const retry = await markRead([second, first])
     expect(retry.status).toBe(200)
     expect((await retry.json()).data.notification_references).toEqual([first, second])
     expect(fixture.marks).toHaveLength(1)

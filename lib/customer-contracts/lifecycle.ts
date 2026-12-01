@@ -45,13 +45,9 @@ function operationalStart(input: ContractLifecycleInput): string | null {
   }, 'planning')
 }
 
+// OPS-1811B-20: a stored timestamp is a Stockholm calendar day, never its UTC prefix.
 function normalizeDate(value: string | null | undefined): string | null {
-  if (!value) return null
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  const datePart = trimmed.slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null
-  return datePart
+  return contractCalendarDate(value)
 }
 
 function parseUtcDate(value: string | null | undefined): Date | null {

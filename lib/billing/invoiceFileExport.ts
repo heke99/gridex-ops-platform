@@ -4,10 +4,12 @@ import {
   assertItemStillReady,
   loadItemContext,
 } from '@/lib/billing/invoiceApprovedDispatch'
-import { renderNordfinInvoiceXml } from '@/lib/billing/nordfinInvoiceXml'
+import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billing/nordfinInvoiceXml'
+import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
 import { isVariableOrSpotContractType } from '@/lib/customer-contracts/commitment'
+import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -127,7 +129,7 @@ function num(value: unknown) {
 }
 
 function money(value: unknown) {
-  return Math.round((num(value) ?? 0) * 100) / 100
+  return roundInvoiceMoney(num(value) ?? 0)
 }
 
 function stableJson(value: unknown): string {
@@ -288,7 +290,8 @@ export function monthsRemaining(from: string, end: string) {
 
 function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileContract | null {
   if (!contract) return null
-  const start = text(contract.actual_start_date) ?? text(contract.confirmed_start_date) ?? text(contract.starts_at)?.slice(0, 10) ?? null
+  // OPS-1811B-19: the shared resolver (actual, then confirmed, then planned) anchors binding in the file.
+  const start = resolveContractStartDate(contract, 'planning')
   const type = text(contract.contract_type)
   const bindingMonths = num(contract.binding_months)
   const explicitEnd = text(contract.ends_at)?.slice(0, 10) ?? null
@@ -383,7 +386,7 @@ async function loadFacility(companyId: string, underlay: Row) {
   const [site, mp, contract] = await Promise.all([
     siteId ? tenantSelect(companyId, 'customer_sites', 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh').eq('id', siteId).maybeSingle() : null,
     mpId ? tenantSelect(companyId, 'metering_points', 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh').eq('id', mpId).maybeSingle() : null,
-    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,confirmed_start_date,starts_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
+    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
   ])
   for (const result of [site, mp, contract]) if (result?.error) throw result.error
   return {
@@ -939,10 +942,11 @@ export function renderInvoiceFile(
   file: { id: string; billing_month: string; rows: InvoiceFileRow[]; rows_sha256: string; created_at: string },
   format: InvoiceFileFormat,
   rendererVersion: InvoiceFileRendererVersion = LEGACY_ARTIFACT_RENDERER_VERSION,
+  options: NordfinRenderOptions = {},
 ) {
   const base = `fakturor-${file.billing_month}-${file.id.slice(0, 8)}`
   if (format === 'nordfin_xml') {
-    return nordfinXmlDownload(file, renderNordfinInvoiceXml(file.rows))
+    return nordfinXmlDownload(file, renderNordfinInvoiceXml(file.rows, options))
   }
   const neutral = rendererVersion === NEUTRAL_ARTIFACT_RENDERER_VERSION
   if (format === 'json') {

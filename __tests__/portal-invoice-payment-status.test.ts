@@ -29,7 +29,7 @@ vi.mock('@/lib/customer-portal/db', () => ({
   }),
 }))
 
-import InvoicePage from '@/app/portal/fakturor/[id]/page'
+import InvoicePage from '@/app/(portal-detail)/portal/fakturor/[id]/page'
 
 async function render(status: string, amount: number | null = 950, paidAt: string | null = null, providerStatus: string | null = null) {
   Object.assign(fixture, { status, amount, paidAt, providerStatus })

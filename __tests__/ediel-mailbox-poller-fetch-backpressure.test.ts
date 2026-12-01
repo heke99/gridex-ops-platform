@@ -1,3 +1,4 @@
+// finding: OPS-1711-52
 // Sim finding 20261029-3f1a8ab1/claude-track3/001: pollEdielMailbox ran
 // messageFlagsAdd inside `for await (client.fetch(...))`. ImapFlow forbids IMAP
 // commands while a FETCH iteration is open (client-side deadlock). This ImapFlow

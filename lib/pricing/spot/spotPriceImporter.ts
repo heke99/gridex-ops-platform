@@ -487,8 +487,27 @@ export async function importSpotPricesForMonth(input: {
   const errors: string[] = []
 
   try {
+    const dates = monthDates(input.billingMonth)
+    // One read of the month's day statuses replaces a summary lookup per area and day;
+    // verified/locked days are skipped exactly as importSpotPricesForDayArea would.
+    const settledDays = new Set<string>()
+    if (input.force !== true) {
+      const { data: settled, error: settledError } = await supabaseService
+        .from('spot_price_daily_summaries')
+        .select('price_area,price_date,status')
+        .eq('source', PROVIDER)
+        .in('price_area', priceAreas)
+        .gte('price_date', dates[0])
+        .lte('price_date', dates[dates.length - 1])
+        .in('status', ['verified', 'locked'])
+      if (settledError) throw settledError
+      for (const row of (settled ?? []) as Array<Record<string, unknown>>) {
+        if (row.status === 'verified' || row.status === 'locked') settledDays.add(`${String(row.price_area)}:${String(row.price_date)}`)
+      }
+    }
     for (const priceArea of priceAreas) {
-      for (const calendarDate of monthDates(input.billingMonth)) {
+      for (const calendarDate of dates) {
+        if (settledDays.has(`${priceArea}:${calendarDate}`)) continue
         const day = await importSpotPricesForDayArea({ calendarDate, priceArea, fetchImpl: input.fetchImpl, force: input.force ?? false })
         if (day.error) errors.push(`${priceArea} ${calendarDate}: ${day.error}`)
       }

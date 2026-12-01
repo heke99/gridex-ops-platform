@@ -78,6 +78,8 @@ function eventEnvironment(data: Record<string, unknown>): 'test' | 'production' 
   return value === 'test' || value === 'production' ? value : null
 }
 
+const PUBLIC_EVENT_ID_PATTERN = /^event_[a-f0-9]{32}$/
+
 function opaqueReference(
   prefix: string,
   tenantReference: string,
@@ -219,8 +221,14 @@ export function buildPublicWebhookPayload(
         )
       : null)
 
+  // The database assigns every new event a random opaque reference
+  // (domain_events.public_event_id, 20261202060600). Events created before that
+  // keep the reference they were already delivered and listed with.
+  const storedEventId = (event as DomainEventRow & { public_event_id?: string | null }).public_event_id
   return {
-    event_id: opaqueReference('event', tenantReference, event.id),
+    event_id: storedEventId && PUBLIC_EVENT_ID_PATTERN.test(storedEventId)
+      ? storedEventId
+      : opaqueReference('event', tenantReference, event.id),
     event_type: event.event_type,
     created_at: event.occurred_at,
     organization_reference: organizationReference,
@@ -486,8 +494,16 @@ async function updateSubscriptionFailure(subscription: WebhookSubscriptionRow, d
   throw new Error('webhook_subscription_feedback_changed_concurrently')
 }
 
+export type WebhookFanoutCounts = { matched: number; created: number; reused: number }
+
+/** Matched subscriptions. Use the detailed variant for created/reused delivery rows. */
 export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, options: EnqueueOptions = {}): Promise<number> {
-  if (!event.company_id) return 0
+  return (await enqueueWebhookDeliveriesForEventDetailed(event, options)).matched
+}
+
+export async function enqueueWebhookDeliveriesForEventDetailed(event: DomainEventRow, options: EnqueueOptions = {}): Promise<WebhookFanoutCounts> {
+  const none = { matched: 0, created: 0, reused: 0 }
+  if (!event.company_id) return none
 
   let query = supabaseService
     .from('webhook_subscriptions')
@@ -500,7 +516,7 @@ export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, op
   const { data, error } = await query
 
   if (error) {
-    if (missingSchema(error) && !options.strict) return 0
+    if (missingSchema(error) && !options.strict) return none
     if (missingSchema(error)) throw new Error('webhook_schema_not_ready')
     throw error
   }
@@ -508,7 +524,7 @@ export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, op
   const subscriptions = ((data ?? []) as WebhookSubscriptionRow[])
     .filter((subscription) => options.force || eventMatchesSubscription(event.event_type, subscription.event_types ?? []))
 
-  if (subscriptions.length === 0) return 0
+  if (subscriptions.length === 0) return none
   // Only needed to build a delivery payload; an event without a receiver completes without it (API-130).
   const tenantReference = await loadExternalTenantReference(event.company_id)
 
@@ -523,19 +539,23 @@ export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, op
     payload: buildPublicWebhookPayload(event, tenantReference, isPartnerSubscription(subscription) ? 'partner' : 'website'),
   }))
 
-  const { error: insertError } = await supabaseService
+  // ignoreDuplicates returns only the rows this call inserted.
+  const { data: inserted, error: insertError } = await supabaseService
     .from('webhook_deliveries')
     .upsert(rows, { onConflict: 'idempotency_key', ignoreDuplicates: true })
+    .select('id')
 
   if (insertError) {
     if (missingSchema(insertError) && !options.strict) {
       console.warn('[webhooks] webhook delivery enqueue skipped because live schema is incomplete', insertError)
-      return 0
+      return none
     }
     if (missingSchema(insertError)) throw new Error('webhook_schema_not_ready')
     throw insertError
   }
-  return rows.length
+  const created = Array.isArray(inserted) ? inserted.length : 0
+  if (created > rows.length) throw new Error('webhook_fanout_receipt_invalid')
+  return { matched: rows.length, created, reused: rows.length - created }
 }
 
 async function recoverStaleDeliveries() {

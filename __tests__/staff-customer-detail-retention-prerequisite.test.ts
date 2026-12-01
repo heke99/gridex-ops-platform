@@ -76,7 +76,17 @@ beforeAll(async () => {
   await db.query('INSERT INTO gridex_ediel_retention.record_tombstones VALUES($1,$2,$3,$4,$5,$6)', ['customer_address_history', erasedAddress, company, customer, 'a'.repeat(64), '2030-01-01T00:00:00Z'])
   await db.query(`INSERT INTO gridex_ediel_retention.record_tombstones
     SELECT 'customer_contract_acceptance', ('77777777-7777-4777-8777-' || lpad(g::text, 12, '0'))::uuid, $1, $2, $3, '2030-01-01T00:00:00Z' FROM generate_series(1, 600) g`, [company, customer, 'b'.repeat(64)])
-  await db.exec(actualRpc)
+  // Production-like ownership: the retention owner owns the journal; the whole migration runs.
+  await db.exec(`CREATE ROLE gridex_ediel_retention_owner NOLOGIN NOINHERIT BYPASSRLS;
+    CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    ALTER SCHEMA gridex_ediel_retention OWNER TO gridex_ediel_retention_owner;
+    ALTER TABLE gridex_ediel_retention.record_tombstones OWNER TO gridex_ediel_retention_owner;
+    ALTER TABLE gridex_ediel_retention.record_tombstones ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE gridex_ediel_retention.record_tombstones FORCE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA public TO gridex_ediel_retention_owner;
+    GRANT SELECT, UPDATE ON public.customers TO gridex_ediel_retention_owner;`)
+  if (!actualRpc) throw new Error('Visible address RPC declaration missing')
+  await db.exec(migration)
 })
 afterAll(async () => { await db.close() })
 afterEach(() => { vi.restoreAllMocks() })
@@ -169,5 +179,9 @@ describe('staff customer detail retention prerequisite', () => {
   it('keeps the customer/company scope check and the page bound in SQL', async () => {
     await expect(db.query(`SELECT public.${rpcName}($1::uuid,$2::uuid,101)`, [foreignCompany, customer])).rejects.toThrow('customer_record_customer_scope_required')
     await expect(db.query(`SELECT public.${rpcName}($1::uuid,$2::uuid,102)`, [company, customer])).rejects.toThrow('staff_customer_address_page_invalid')
+    const owner = await db.query<{ owner: string; service: boolean; anon: boolean }>(`SELECT pg_get_userbyid(proowner) AS owner,
+      has_function_privilege('service_role', oid, 'EXECUTE') AS service, has_function_privilege('anon', oid, 'EXECUTE') AS anon
+      FROM pg_proc WHERE proname = $1`, [rpcName])
+    expect(owner.rows).toEqual([{ owner: 'gridex_ediel_retention_owner', service: true, anon: false }])
   })
 })

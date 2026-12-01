@@ -39,6 +39,7 @@ function value(overrides: Partial<Row> = {}): Row {
     period_end: MONTH_END,
     quantity_kwh: 1000,
     quality_status: 'final',
+    revision_status: 'current',
     ...overrides,
   }
 }
@@ -89,6 +90,39 @@ describe('evaluateMeteringCompletenessForMonth', () => {
     const gap = result.issues.find((issue) => issue.code === 'metering_gap')
     expect(gap?.severity).toBe('blocked')
     expect(gap?.meteringPointId).toBe('mp-1')
+  })
+
+  it('reports the exact missing quarter without changing the fallback coverage tolerance', async () => {
+    const start = Date.parse(MONTH_START)
+    const quarter = 15 * 60_000
+    const count = (Date.parse(MONTH_END) - start) / quarter
+    state.tables.normalized_metering_values = Array.from({ length: count - 1 }, (_, index) => value({
+      period_start: new Date(start + index * quarter).toISOString(),
+      period_end: new Date(start + (index + 1) * quarter).toISOString(),
+    }))
+    const input = { companyId: 'company-1', billingMonth: MONTH }
+    const strict = await evaluateMeteringCompletenessForMonth({
+      ...input, meteringPoints: [{ meteringPointId: 'mp-1', requiredResolution: 'quarter_hour' }],
+    })
+    expect(strict.status).toBe('incomplete')
+    expect(strict.issues).toContainEqual(expect.objectContaining({
+      code: 'metering_gap', severity: 'blocked', message: expect.stringContaining('15 min'),
+      details: expect.objectContaining({ missing_hours: 0.25 }),
+    }))
+    const fallback = await evaluateMeteringCompletenessForMonth({
+      ...input, meteringPoints: [{ meteringPointId: 'mp-1' }],
+    })
+    expect(fallback.status).toBe('complete')
+  })
+
+  it('ignores superseded revisions when measuring coverage', async () => {
+    state.tables.normalized_metering_values = [
+      value({ revision_status: 'superseded', period_start: MONTH_START, period_end: MONTH_END }),
+    ]
+    const result = await evaluateMeteringCompletenessForMonth({
+      companyId: 'company-1', billingMonth: MONTH, meteringPoints: [{ meteringPointId: 'mp-1' }],
+    })
+    expect(result.status).not.toBe('complete')
   })
 
   it('blocks on overlapping (duplicate) values that would double-bill', async () => {

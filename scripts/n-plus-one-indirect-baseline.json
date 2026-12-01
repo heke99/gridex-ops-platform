@@ -1,0 +1,12 @@
+{
+  "description": "Known indirect helper calls inside loops found when indirect analysis was added (Effektivisering 12). Each entry is file + helper; new pairs fail the budget. Remove an entry when the loop is batched or marked with a bounded query-loop-budget comment.",
+  "entries": [
+    { "file": "lib/customer-portal/tenantSync.ts", "helper": "syncLegalAcceptance", "reason": "per acceptance in one sync payload; payload-bounded" },
+    { "file": "lib/customer-portal/tenantSync.ts", "helper": "writeDocument", "reason": "per document in one sync payload; payload-bounded" },
+    { "file": "lib/customer-portal/tenantSync.ts", "helper": "syncFacilityData", "reason": "per facility in one sync payload; payload-bounded" },
+    { "file": "lib/pricing/engine.ts", "helper": "calculatePricingPreviewForUnderlay", "reason": "per billing underlay of one period; candidate for batching" },
+    { "file": "lib/pricing/spot/marketPreviewBuilder.ts", "helper": "rebuildMarketPreview", "reason": "fixed 4 reference periods" },
+    { "file": "lib/pricing/spot/spotPriceImporter.ts", "helper": "importSpotPricesForDayArea", "reason": "price areas (4) x calendar days (<=31) import job" },
+    { "file": "lib/website/customerApplicationLegal.ts", "helper": "ensureWebsiteAuthorizationChainFromPowerOfAttorney", "reason": "existing rows limited to 25" }
+  ]
+}

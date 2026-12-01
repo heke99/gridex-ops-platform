@@ -155,7 +155,7 @@ vi.mock('@/lib/supabase/service', async () => {
 })
 
 import { getPortalInvoiceDetail } from '@/lib/customer-portal/db'
-import InvoicePage from '@/app/portal/fakturor/[id]/page'
+import InvoicePage from '@/app/(portal-detail)/portal/fakturor/[id]/page'
 import { GET as openInvoicePdf } from '@/app/portal/fakturor/[id]/pdf/route'
 import { GET as downloadInvoiceUnderlay } from '@/app/portal/fakturor/[id]/underlag/route'
 import { GET } from '@/app/api/v1/customer/invoices/[id]/route'

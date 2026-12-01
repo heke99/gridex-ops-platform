@@ -57,9 +57,9 @@ describe('finalizePricingPreview', () => {
       ],
     })
 
-    expect(result.totalExVat).toBeCloseTo(66.67, 2)
-    expect(Number.isInteger(Math.round(result.totalExVat * 100))).toBe(true)
-    expect(result.totalIncVat).toBeCloseTo(result.totalExVat + result.vatAmount, 2)
+    // OPS-1811C-08: each row net is rounded once (33.333 → 33.33), VAT once
+    // on the 25 % group (66.66 × 0.25 = 16.665 → 16.67, half away from zero).
+    expect(result).toMatchObject({ totalExVat: 66.66, vatAmount: 16.67, totalIncVat: 83.33 })
   })
 
   it('sorts lines by sortOrder', () => {

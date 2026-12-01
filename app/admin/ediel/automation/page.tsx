@@ -153,8 +153,8 @@ export default async function EdielAutomationPage() {
         <section className="grid gap-4 md:grid-cols-4 xl:grid-cols-7">
           <Metric label="Decision traces" value={dashboard.metrics.decisionTraces} severity="ok" />
           <Metric label="Manual review" value={dashboard.metrics.manualReviews} severity={dashboard.metrics.manualReviews > 0 ? 'warn' : 'ok'} />
-          <Metric label="Outbox kö" value={dashboard.metrics.outboxQueued} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxQueued > 0 ? 'warn' : 'ok'} />
-          <Metric label="Outbox fel" value={dashboard.metrics.outboxFailed} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxFailed > 0 ? 'bad' : 'ok'} />
+          <Metric label="Outbox kö" value={dashboard.metrics.outboxQueued} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxQueued === null ? 'neutral' : dashboard.metrics.outboxQueued > 0 ? 'warn' : 'ok'} />
+          <Metric label="Outbox fel" value={dashboard.metrics.outboxFailed} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxFailed === null ? 'neutral' : dashboard.metrics.outboxFailed > 0 ? 'bad' : 'ok'} />
           <Metric label="SLA kritisk" value={criticalSlaCount} severity={criticalSlaCount === null ? 'neutral' : criticalSlaCount > 0 ? 'bad' : 'ok'} />
           <Metric label="Portaldiff" value={dashboard.metrics.portalMismatches} href="/admin/ediel/portal-feedback" severity={dashboard.metrics.portalMismatches > 0 ? 'warn' : 'ok'} />
           <Metric label="Unresolved" value={unresolvedOpen} href="/admin/ediel/unresolved" severity={unresolvedOpen === null ? 'neutral' : unresolvedOpen > 0 ? 'warn' : 'ok'} />
