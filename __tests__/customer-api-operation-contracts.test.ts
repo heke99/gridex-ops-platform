@@ -860,3 +860,38 @@ describe('tenant customer sync documented document event identity', () => {
     expect(outbox()).toEqual([])
   })
 })
+
+describe('published error statuses for customer JSON writes (API-66, API-75, API-87)', () => {
+  const oversized = JSON.stringify({ external_customer_id: 'tenant-customer-subject', padding: 'x'.repeat(256_001) })
+  it.each([
+    ['/api/v1/customer/profile-update', () => import('@/app/api/v1/customer/profile-update/route')],
+    ['/api/v1/customer/move-out', () => import('@/app/api/v1/customer/move-out/route')],
+    ['/api/v1/customer/notifications/read', () => import('@/app/api/v1/customer/notifications/read/route')],
+    ['/api/v1/customer/sync', () => import('@/app/api/v1/customer/sync/route')],
+    ['/api/v1/customer/support/cases', () => import('@/app/api/v1/customer/support/cases/route')],
+    ['/api/v1/customer/support/cases/{reference}/messages', () => import('@/app/api/v1/customer/support/cases/[reference]/messages/route')],
+  ] as const)('POST %s returns the documented 413 for an oversized JSON body', async (path, load) => {
+    const { POST } = await load() as unknown as { POST: (request: NextRequest, context: unknown) => Promise<Response> }
+    const concrete = path.replace('{reference}', 'support_case_synthetic-reference-0000000000')
+    const response = await POST(new NextRequest(`https://synthetic.example${concrete}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'oversized-body-001' },
+      body: oversized,
+    }), { params: Promise.resolve({ reference: 'support_case_synthetic-reference-0000000000' }) })
+    expect(response.status).toBe(413)
+    expect(validateResponse(spec(), path, await response.json(), 'post', '413')).toEqual([])
+    expect(m.mutations.filter((table) => table !== 'customer_portal_api_access_logs')).toEqual([])
+  }, 30_000)
+
+  it('POST notifications/read returns the documented 404 for a reference outside the customer', async () => {
+    const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
+    const absent = publicReference('notification', COMPANY, '00000000-0000-4000-8000-000000000099')
+    const response = await POST(new NextRequest('https://synthetic.example/api/v1/customer/notifications/read', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'notification-absent-doc-001' },
+      body: JSON.stringify({ notification_references: [absent] }),
+    }))
+    expect(response.status).toBe(404)
+    expect(validateResponse(spec(), '/api/v1/customer/notifications/read', await response.json(), 'post', '404')).toEqual([])
+  })
+})

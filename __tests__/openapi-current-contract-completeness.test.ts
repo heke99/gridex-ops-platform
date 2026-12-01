@@ -34,3 +34,43 @@ describe('API-01: Security Scheme Objects are valid OpenAPI 3.1', () => {
     if (legacy) expect(legacy).toMatchObject({ type: 'apiKey', in: 'header', name: 'x-api-key', 'x-deprecated': true })
   })
 })
+
+function operation(name: string, path: string, method: string) {
+  const found = load(name).paths[path]?.[method]
+  expect(found, `${name} ${method.toUpperCase()} ${path}`).toBeDefined()
+  return found!
+}
+
+describe('API-05, API-66, API-75, API-87: runtime statuses are published', () => {
+  it.each([
+    ['website-integration-v1', '/api/v1/website/customer-applications', 'post', ['413', '500']],
+    ['website-integration-v1', '/api/v1/website/customer-applications/{application_number}', 'get', ['401', '403', '429', '500']],
+    ['website-integration-v1', '/api/v1/website/customer-events', 'post', ['422']],
+    ['website-integration-v1', '/api/v1/website/portfolio-prices', 'get', ['500']],
+    ['customer-portal-v1', '/api/v1/customer/invoices/{id}', 'get', ['404']],
+    ['customer-portal-v1', '/api/v1/customer/profile-update', 'post', ['404', '413']],
+    ['customer-portal-v1', '/api/v1/customer/move-out', 'post', ['404', '413']],
+    ['customer-portal-v1', '/api/v1/customer/notifications/read', 'post', ['404', '413']],
+    ['customer-portal-v1', '/api/v1/customer/sync', 'post', ['404', '413']],
+    ['customer-portal-v1', '/api/v1/customer/support/cases', 'post', ['413']],
+    ['customer-portal-v1', '/api/v1/customer/support/cases/{reference}/messages', 'post', ['413']],
+  ] as const)('%s %s %s declares %j with a body', (name, path, method, statuses) => {
+    const responses = operation(name, path, method).responses
+    for (const status of statuses) {
+      expect(responses[status], `${method} ${path} ${status}`).toBeDefined()
+      const response = responses[status].$ref
+        ? load(name).components.responses[String(responses[status].$ref).split('/').pop()!]
+        : responses[status]
+      expect(response.content, `${method} ${path} ${status}`).toBeDefined()
+    }
+  })
+
+  it.each([
+    '/api/v1/customer/support/cases',
+    '/api/v1/customer/support/cases/{reference}/messages',
+    '/api/v1/customer/support/cases/{reference}/attachments',
+  ])('POST %s declares Idempotency-Replayed on 201', (path) => {
+    const headers = operation('customer-portal-v1', path, 'post').responses['201'].headers as Record<string, Json>
+    expect(headers['Idempotency-Replayed']).toMatchObject({ schema: { type: 'string', enum: ['true', 'false'] } })
+  })
+})
