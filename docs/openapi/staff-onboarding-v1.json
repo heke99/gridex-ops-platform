@@ -158,6 +158,15 @@
           },
           "429": {
             "description": "Acceptance refused; response excludes backend details and credentials.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before a new attempt with a freshly signed assertion.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -347,6 +356,15 @@
           },
           "429": {
             "description": "Identity resolution refused without credentials or backend details.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before a new attempt with a freshly signed assertion.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
