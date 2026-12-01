@@ -10,6 +10,7 @@ const ports = vi.hoisted(() => ({
   fileReceipt: vi.fn(),
   fileHistory: vi.fn<() => Promise<unknown[]>>(async () => []),
   rows: vi.fn(),
+  lastRows: [] as Array<{ status: string; underlayId: string }>,
   fileSelection: vi.fn(),
   providerSelection: vi.fn(async () => ({
     invoice_export_target_system: 'file_export',
@@ -50,10 +51,19 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: vi.fn(asyn
 })) }))
 vi.mock('@/lib/billing/invoiceReviewData', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/billing/invoiceReviewData')>(),
-  listInvoiceReviewRows: ports.rows,
+  listInvoiceReviewRows: async (...args: unknown[]) => (ports.lastRows = await ports.rows(...args)),
+}))
+// OPS-1811-08: the approval button counts the exact server selection; derive it from the shown rows.
+vi.mock('@/lib/billing/invoiceApprovalSelection', () => ({
+  readInvoiceApprovalSelection: vi.fn(async () => ({
+    sha256: 'd'.repeat(64),
+    entries: ports.lastRows.filter(row => ['ready_for_review', 'approved'].includes(row.status))
+      .map(row => ({ invoiceExportItemId: row.underlayId, approved: row.status === 'approved' })),
+  })),
 }))
 vi.mock('@/app/admin/billing/actions', () => ({
   approveAndSendReadyInvoicesAction: vi.fn(),
+  prepareInvoiceDraftsAction: vi.fn(),
   approveConsolidatedInvoiceDraftAction: vi.fn(),
   issueConsolidatedInvoiceAction: vi.fn(),
 }))

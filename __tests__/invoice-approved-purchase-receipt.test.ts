@@ -4,6 +4,7 @@ import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/
 import { POST as resetInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/retry/route'
 import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purchase/route'
 import { approveAndSendReadyInvoicesForMonth, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
+import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 
 const ids = vi.hoisted(() => ({
   company: 'a1000000-0000-4000-8000-000000000001',
@@ -79,6 +80,7 @@ function seedRows(): Record<string, Row[]> {
     customer_invoices: [{ ...company, ...approval, ...totals, id: ids.invoice, invoice_export_item_id: ids.item,
       status: 'draft', calculation_snapshot_sha256: 'a'.repeat(64) }],
     billing_export_run_items: [{ ...company, id: ids.item, status: 'pending' }],
+    customer_contracts: [{ ...company, id: ids.contract }],
     billing_export_runs: [{ ...company, id: ids.run, status: 'pending' }],
     invoice_export_attempts: [],
     invoice_dead_letters: [],
@@ -97,9 +99,13 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
       p_review_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
     })
     if (approvePendingFixture) {
+      const context = args.p_expected_context as Row
+      const reviewed = context.reviewed as Row
       const approved = {
         status: 'approved', approved_by: ids.actor, approved_at: '2026-11-30T12:00:00Z',
         review_hash: args.p_review_hash, calculation_snapshot_sha256: 'a'.repeat(64),
+        invoice_snapshot: context.invoice_snapshot, invoice_snapshot_sha256: context.invoice_snapshot_sha256,
+        selection_sha256: reviewed.selection_sha256,
       }
       const item = tables.invoice_export_items.find(row => row.id === args.p_export_item_id)
       const mirror = tables.customer_invoices.find(row => row.invoice_export_item_id === args.p_export_item_id)
@@ -247,6 +253,14 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
   rows = rows.slice(offset, offset + limit)
   const accept = new Headers(init?.headers).get('accept')
   return Response.json(accept === 'application/vnd.pgrst.object+json' ? rows[0] : rows)
+}
+
+/** Approve the selection exactly as the billing page would show it now. */
+async function approveShown(scope: { companyId: string; billingMonth: string; actorUserId: string }) {
+  const company = tables.companies[0]
+  const shown = await readInvoiceApprovalSelection({ companyId: scope.companyId, billingMonth: scope.billingMonth,
+    provider: company.invoice_export_target_system as 'file_export', environment: company.billing_provider_environment as 'test' })
+  return approveAndSendReadyInvoicesForMonth({ ...scope, reviewedSelectionSha256: shown.sha256 })
 }
 
 function send(companyId = ids.company) {
@@ -478,19 +492,19 @@ it.each(['file_export', 'capway_aptic'])('reports price review, temporary locks 
   }
   const scope = { companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }
   approvalResponse = { code: '23514', message: 'price_timeline_invoice_review_required' }
-  expect(await approveAndSendReadyInvoicesForMonth(scope)).toMatchObject({
+  expect(await approveShown(scope)).toMatchObject({
     approved: 0, sent: 0, approvalPriceReview: 1, approvalBusy: 0, failed: 0,
   })
   approvalResponse = { code: '55P03', message: 'invoice_price_timeline_lock_busy' }
-  expect(await approveAndSendReadyInvoicesForMonth(scope)).toMatchObject({
+  expect(await approveShown(scope)).toMatchObject({
     approved: 0, sent: 0, approvalPriceReview: 0, approvalBusy: 1, failed: 0,
   })
   approvalResponse = { code: '23514', message: 'invoice_approval_provider_scope_changed' }
-  expect(await approveAndSendReadyInvoicesForMonth(scope)).toMatchObject({
+  expect(await approveShown(scope)).toMatchObject({
     approved: 0, sent: 0, approvalPriceReview: 0, approvalBusy: 0, approvalProviderReview: 1, failed: 0,
   })
   approvalResponse = { code: '22023', message: 'invoice_approval_provider_scope_changed' }
-  expect(await approveAndSendReadyInvoicesForMonth(scope)).toMatchObject({
+  expect(await approveShown(scope)).toMatchObject({
     approved: 0, sent: 0, approvalPriceReview: 0, approvalBusy: 0, failed: 1,
   })
   expect(enteredPhases.size).toBe(0)
@@ -511,7 +525,7 @@ it.each(['provider on run', 'environment on run', 'provider on item', 'environme
     tables.customer_invoices[0].metadata = { approval: { status: 'pending_review' } }
     approvalResponse = { code: '23514', message: 'price_timeline_invoice_review_required' }
 
-    expect(await approveAndSendReadyInvoicesForMonth({
+    expect(await approveShown({
       companyId: ids.company, actorUserId: ids.actor, billingMonth: '2026-11',
     })).toMatchObject({ approved: 0, sent: 0, approvalPriceReview: 0, approvalBusy: 0, failed: 0 })
     expect(port.fetch.mock.calls.map(([target]) => String(target))).not.toContain(
@@ -546,8 +560,8 @@ it.each(['run', 'item'] as const)('approves the eligible FILE invoice beyond the
   tables.invoice_export_items.push({ ...item, ...old, id: '91000000-0000-4000-8000-000000001002', company_id: 'another-company' })
   approvePendingFixture = true
   const scope = { companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }
-  await expect(approveAndSendReadyInvoicesForMonth(scope)).resolves.toMatchObject({ approved: 1, sent: 0, failed: 0, approveOnly: true })
-  await expect(approveAndSendReadyInvoicesForMonth(scope)).resolves.toMatchObject({ approved: 0, sent: 0, failed: 0, approveOnly: true })
+  await expect(approveShown(scope)).resolves.toMatchObject({ approved: 1, sent: 0, failed: 0, approveOnly: true })
+  await expect(approveShown(scope)).resolves.toMatchObject({ approved: 0, sent: 0, failed: 0, approveOnly: true })
   expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(1)
   expect(providerCalls).toEqual([])
   expect(writes).toEqual([])
@@ -572,7 +586,7 @@ it('keeps chronological approval order even when stable IDs have the inverse ord
   tables.pricing_runs.push({ ...tables.pricing_runs[0], id: laterPriceId, billing_underlay_id: laterUnderlayId })
   listingCap = 1
   approvePendingFixture = true
-  await expect(approveAndSendReadyInvoicesForMonth({ companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }))
+  await expect(approveShown({ companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }))
     .resolves.toMatchObject({ approved: 2, sent: 0, failed: 0 })
   const approvals = port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
   expect(approvals.map(([, init]) => JSON.parse(String(init?.body)).p_export_item_id)).toEqual([ids.item, laterItemId])
@@ -642,4 +656,53 @@ it('never starts sending when the complete test-center candidate list differs fr
   expect(directItemContextReads()).toEqual([])
   expect(providerCalls).toEqual([])
   expect(writes).toEqual([])
+})
+
+// finding: OPS-1811-08, OPS-1711-71, OPS-1811B-05
+function useFileApprovalFixture() {
+  tables.companies[0].invoice_export_target_system = 'file_export'
+  tables.invoice_export_runs[0].provider = 'file_export'
+  tables.invoice_export_items[0].provider = 'file_export'
+  for (const table of ['invoice_export_items', 'customer_invoices']) tables[table][0].metadata = { approval: { status: 'pending_review' } }
+  Object.assign(tables.customers[0], { customer_type: 'private', name: 'Reviewed customer', personal_number: '19900101-1234', customer_number: 'A-1' })
+  Object.assign(tables.billing_export_run_items[0], { invoice_recipient: 'Reviewed recipient', invoice_address_snapshot: { street: 'Reviewed street' } })
+  approvePendingFixture = true
+}
+const monthScope = { companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }
+
+it('OPS-1811-08: refuses with 409 when the shown selection changed before any approval', async () => {
+  const { readInvoiceApprovalSelection, InvoiceApprovalSelectionChangedError } = await import('@/lib/billing/invoiceApprovalSelection')
+  useFileApprovalFixture()
+  const shown = await readInvoiceApprovalSelection({ companyId: ids.company, billingMonth: '2026-11', provider: 'file_export', environment: 'test' })
+  expect(shown.entries.map(entry => entry.invoiceExportItemId)).toEqual([ids.item])
+  // A new calculation version of the same invoice appears after the page was shown.
+  tables.customer_invoices[0].calculation_snapshot_sha256 = 'b'.repeat(64)
+  const refused = approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 })
+  await expect(refused).rejects.toBeInstanceOf(InvoiceApprovalSelectionChangedError)
+  await expect(refused).rejects.toMatchObject({ status: 409, code: 'invoice_approval_selection_changed' })
+  expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(0)
+})
+
+it('OPS-1811-08 + OPS-1711-71: approves exactly the shown entry and sends its frozen snapshot with its hash', async () => {
+  const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
+  const { invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot')
+  useFileApprovalFixture()
+  const shown = await readInvoiceApprovalSelection({ companyId: ids.company, billingMonth: '2026-11', provider: 'file_export', environment: 'test' })
+  await expect(approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 }))
+    .resolves.toMatchObject({ approved: 1, failed: 0, approveOnly: true })
+  const [[, init]] = port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
+  const context = JSON.parse(String(init?.body)).p_expected_context
+  expect(context.reviewed).toEqual({
+    selection_sha256: shown.sha256, invoice_export_item_id: ids.item, customer_invoice_id: ids.invoice,
+    calculation_snapshot_sha256: 'a'.repeat(64),
+  })
+  expect(context.invoice_snapshot).toMatchObject({
+    schema: 'gridex_invoice_approval_snapshot_v1',
+    customer: { id: ids.customer, name: 'Reviewed customer', personal_number: '19900101-1234', customer_number: 'A-1' },
+    contract: { id: ids.contract },
+    distribution: { id: ids.item, invoice_recipient: 'Reviewed recipient', invoice_address_snapshot: { street: 'Reviewed street' } },
+    payment_terms: { payment_days: 20, basis: 'file_default' },
+  })
+  expect(context.invoice_snapshot_sha256).toBe(invoiceApprovalSnapshotSha256(context.invoice_snapshot))
+  expect(tables.invoice_export_items[0].metadata).toMatchObject({ approval: { invoice_snapshot_sha256: context.invoice_snapshot_sha256 } })
 })

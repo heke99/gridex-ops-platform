@@ -9,6 +9,7 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprovedDispatch'
+import { InvoiceApprovalSelectionChangedError } from '@/lib/billing/invoiceApprovalSelection'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { readSubmittedBillingMonth } from './billingMonthForm'
 import { approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
@@ -28,7 +29,14 @@ function redirectToReviewChangedInvoiceScope(billingMonth: string): never {
   redirect(`/admin/billing?${query.toString()}`)
 }
 
-export async function approveAndSendReadyInvoicesAction(formData: FormData) {
+function redirectToChangedApprovalSelection(billingMonth: string): never {
+  // OPS-1811-08: a 409 conflict. The shown selection is no longer the one the server would approve.
+  const query = new URLSearchParams({ month: billingMonth, approval_selection_changed: '1' })
+  redirect(`/admin/billing?${query.toString()}`)
+}
+
+/** Shared guard: the rendered company, actor and invoice path must still be the active ones. */
+async function readInvoiceMonthCommandScope(formData: FormData) {
   const actor = await requireAdminActionAccess(['billing_underlay.export'])
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   if (!companyId) throw new Error('Välj ett bolag innan du godkänner fakturor.')
@@ -53,10 +61,16 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
       || !exactApprovalField(formData, 'expected_environment', environment)) {
     redirectToReviewChangedInvoiceScope(billingMonth)
   }
+  return { actor, companyId, billingMonth, provider, environment }
+}
 
-  // Refresh first so meter values that arrived since the page loaded can make
-  // only the affected customers reviewable. Already-reserved invoices are
-  // idempotently skipped.
+/**
+ * Preparation is its own command. It may create new drafts from meter values
+ * that arrived after the page was shown; those drafts are only approved after
+ * they have been shown in a later view.
+ */
+export async function prepareInvoiceDraftsAction(formData: FormData) {
+  const { actor, companyId, billingMonth, provider, environment } = await readInvoiceMonthCommandScope(formData)
   const preparation = await prepareInvoiceDraftsForReview({
     companyId,
     billingMonth,
@@ -64,16 +78,30 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
     provider,
     actorUserId: actor.userId,
   })
+  revalidatePath('/admin/billing')
+  const query = new URLSearchParams({ month: billingMonth, prepared: '1' })
+  for (const reason of preparation?.groupErrorCodes ?? []) query.append('group_error', reason)
+  redirect(`/admin/billing?${query.toString()}`)
+}
+
+export async function approveAndSendReadyInvoicesAction(formData: FormData) {
+  const { actor, companyId, billingMonth, provider, environment } = await readInvoiceMonthCommandScope(formData)
+  // OPS-1811-08: the command names the exact selection that was shown.
+  const shown = formData.getAll('approval_selection_sha256')
+  const reviewedSelectionSha256 = shown.length === 1 && typeof shown[0] === 'string' && /^[0-9a-f]{64}$/.test(shown[0]) ? shown[0] : null
+  if (!reviewedSelectionSha256) redirectToChangedApprovalSelection(billingMonth)
 
   const result = await approveAndSendReadyInvoicesForMonth({
     companyId,
     billingMonth,
     actorUserId: actor.userId,
+    reviewedSelectionSha256,
     expectedPath: { provider, environment },
   }).catch((error: unknown) => {
     if (error instanceof InvoiceProviderConfigError && error.code === 'invoice_batch_provider_scope_changed') {
       redirectToReviewChangedInvoiceScope(billingMonth)
     }
+    if (error instanceof InvoiceApprovalSelectionChangedError) redirectToChangedApprovalSelection(billingMonth)
     throw error
   })
   revalidatePath('/admin/billing')
@@ -85,7 +113,6 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
     approved: String(result.approved),
   })
   if (result.approveOnly) query.set('mode', 'file')
-  for (const reason of preparation?.groupErrorCodes ?? []) query.append('group_error', reason)
   if (result.approvalBusy > 0) query.set('approval_busy', String(result.approvalBusy))
   if (result.approvalPriceReview > 0) query.set('approval_price_review', String(result.approvalPriceReview))
   if (result.approvalCorrectionReview > 0) query.set('approval_correction_review', String(result.approvalCorrectionReview))
