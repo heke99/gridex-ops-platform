@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
-import { enqueueWebhookDeliveriesForEvent } from '@/lib/integrations/webhooks'
+import { enqueueWebhookDeliveriesForEventDetailed, type WebhookFanoutCounts } from '@/lib/integrations/webhooks'
 
 export type DomainEventPayload = Record<string, unknown>
 
@@ -290,7 +290,7 @@ export async function processDomainEventWebhookFanout(input: {
         .single()
       if (eventResult.error) throw eventResult.error
       const event = eventResult.data as DomainEventRow
-      let deliveryCount: number
+      let fanout: WebhookFanoutCounts
       if (event.source === 'admin_webhook_test' && event.event_type === 'webhook.test') {
         const target = event.payload?.expected_subscription_id
         if (!event.company_id || event.aggregate_type !== 'webhook_subscription' || typeof target !== 'string'
@@ -298,17 +298,17 @@ export async function processDomainEventWebhookFanout(input: {
           || event.aggregate_id !== target || event.payload?.webhook_subscription_id !== target) {
           throw new Error('webhook_test_subscription_required')
         }
-        deliveryCount = await enqueueWebhookDeliveriesForEvent(event, { subscriptionIds: [target], force: true, strict: true })
-        if (deliveryCount === 0) throw new Error('webhook_test_subscription_not_available')
+        fanout = await enqueueWebhookDeliveriesForEventDetailed(event, { subscriptionIds: [target], force: true, strict: true })
+        if (fanout.matched === 0) throw new Error('webhook_test_subscription_not_available')
       } else {
-        deliveryCount = await enqueueWebhookDeliveriesForEvent(event, { strict: true })
+        fanout = await enqueueWebhookDeliveriesForEventDetailed(event, { strict: true })
       }
       const committed = await finalizeWebhookFanoutJob(receipt, {
         status: 'sent',
         attempts,
         sent_at: new Date().toISOString(),
         last_error: null,
-        payload: { delivery_count: deliveryCount },
+        payload: { delivery_count: fanout.matched, deliveries_created: fanout.created, deliveries_reused: fanout.reused },
       })
       if (committed) completed += 1
     } catch (fanoutError) {
