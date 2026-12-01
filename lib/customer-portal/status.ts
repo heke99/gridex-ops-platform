@@ -148,6 +148,108 @@ function hasSignedPowerOfAttorney(rows: Row[], scope: PowerOfAttorneyScope): boo
   })
 }
 
+/** OPS-1711-37: the facts of one contract, read only from its own site, metering point and evidence. */
+type SwitchBinding = {
+  contract: Row | null
+  hasMeteringPoint: boolean
+  hasFacilityId: boolean
+  hasGridOwner: boolean
+  facilityVerified: boolean
+  hasPricePlan: boolean
+  hasPower: boolean
+  hasLegal: boolean
+  contractStatus: string | null
+  isReady: boolean
+}
+
+const SITE_REFERENCES = ['site_id', 'customer_site_id']
+
+function references(row: Row | null | undefined, paths: string[]): string[] {
+  return paths.map((path) => textAt(row, [path])).filter(Boolean) as string[]
+}
+
+function belongsTo(row: Row, paths: string[], allowed: Set<string>): boolean {
+  const refs = references(row, paths)
+  return refs.length === 0 || refs.every((ref) => allowed.has(ref))
+}
+
+/** A supplier-switch power valid today whose site/point/contract binding, if any, is this binding. */
+function hasBoundSwitchPower(rows: Row[], input: { today: string; contractId: string | null; siteIds: Set<string>; pointIds: Set<string> }): boolean {
+  const contractIds = new Set(input.contractId ? [input.contractId] : [])
+  return rows.some((row) => {
+    if (textAt(row, ['status'])?.toLowerCase() !== 'signed') return false
+    const kind = textAt(row, ['scope'])?.toLowerCase()
+    if (kind && kind !== 'supplier_switch') return false
+    if (!belongsTo(row, SITE_REFERENCES, input.siteIds) || !belongsTo(row, ['metering_point_id'], input.pointIds)
+      || !belongsTo(row, ['contract_id', 'customer_contract_id'], contractIds)) return false
+    for (const [key, valid] of [
+      ['valid_from', (date: string) => date <= input.today],
+      ['valid_to', (date: string) => date >= input.today],
+      ['valid_until', (date: string) => date >= input.today],
+    ] as const) {
+      if (valueAt(row, key) == null) continue
+      const date = swedishDate(valueAt(row, key))
+      if (!date || !valid(date)) return false
+    }
+    return true
+  })
+}
+
+function evaluateSwitchBinding(contract: Row | null, input: StatusInput): SwitchBinding {
+  const sites = input.sites ?? []
+  const meteringPoints = input.meteringPoints ?? []
+  const applications = input.applications ?? []
+  const legalAcceptances = input.legalAcceptances ?? []
+  const contractStatus = textAt(contract, ['status'])?.toLowerCase() ?? null
+  if (!contract) {
+    // Without a contract the summary stays customer-wide; nothing can be created or dispatched.
+    const hasMeteringPoint = meteringPoints.some((point) => hasText(point, ['meter_point_id', 'metering_point_id', 'ediel_reference', 'site_facility_id', 'facility_id']))
+    const hasGridOwner = sites.some((site) => hasText(site, ['grid_owner_id', 'grid_owner_ediel_id']))
+      || meteringPoints.some((point) => hasText(point, ['grid_owner_id', 'grid_owner_ediel_id']))
+    return {
+      contract, contractStatus, isReady: false, hasMeteringPoint, hasGridOwner,
+      hasFacilityId: sites.some((site) => hasText(site, ['facility_id', 'normalized_facility_id', 'site_facility_id'])),
+      facilityVerified: applications.some((application) => hasText(application, ['facility_data_verified_at']))
+        || sites.some((site) => textAt(site, ['resolution_status']) === 'facility_verified') || (hasMeteringPoint && hasGridOwner),
+      hasPricePlan: applications.some(hasApplicationPricePlan),
+      hasPower: hasSignedPowerOfAttorney(input.powersOfAttorney ?? [], powerScope(input)),
+      hasLegal: hasLegalAcceptance(legalAcceptances),
+    }
+  }
+  const contractId = textAt(contract, ['id'])
+  // The contract's own site; an unbound contract is unambiguous only for a customer with one site.
+  const contractSiteIds = references(contract, SITE_REFERENCES)
+  const boundSites = contractSiteIds.length > 0
+    ? sites.filter((site) => contractSiteIds.includes(textAt(site, ['id']) ?? ''))
+    : sites.length === 1 ? sites : []
+  const siteIds = new Set([...contractSiteIds, ...boundSites.map((site) => textAt(site, ['id'])).filter(Boolean) as string[]])
+  const contractPointId = textAt(contract, ['metering_point_id'])
+  const boundPoints = meteringPoints.filter((point) => contractPointId
+    ? textAt(point, ['id']) === contractPointId
+    : boundSites.length > 0 && belongsTo(point, SITE_REFERENCES, siteIds))
+  const pointIds = new Set([...(contractPointId ? [contractPointId] : []), ...boundPoints.map((point) => textAt(point, ['id'])).filter(Boolean) as string[]])
+  const sameContract = (row: Row) => {
+    const linked = textAt(row, ['contract_id', 'customer_contract_id'])
+    return !linked || linked === contractId
+  }
+  const boundApplications = applications.filter(sameContract)
+  const hasMeteringPoint = boundPoints.some((point) => hasText(point, ['meter_point_id', 'metering_point_id', 'ediel_reference', 'site_facility_id', 'facility_id']))
+    || Boolean(contractPointId)
+  const hasGridOwner = boundSites.some((site) => hasText(site, ['grid_owner_id', 'grid_owner_ediel_id']))
+    || boundPoints.some((point) => hasText(point, ['grid_owner_id', 'grid_owner_ediel_id']))
+  return {
+    contract, contractStatus, hasMeteringPoint, hasGridOwner,
+    isReady: READY_CONTRACT_STATUSES.has(contractStatus ?? ''),
+    hasFacilityId: boundSites.some((site) => hasText(site, ['facility_id', 'normalized_facility_id', 'site_facility_id'])),
+    facilityVerified: boundApplications.some((application) => hasText(application, ['facility_data_verified_at']))
+      || boundSites.some((site) => textAt(site, ['resolution_status']) === 'facility_verified')
+      || (hasMeteringPoint && hasGridOwner),
+    hasPricePlan: hasContractPricePlan(contract) || boundApplications.some(hasApplicationPricePlan),
+    hasPower: hasBoundSwitchPower(input.powersOfAttorney ?? [], { today: swedishToday(input.today), contractId, siteIds, pointIds }),
+    hasLegal: hasLegalAcceptance(legalAcceptances.filter(sameContract)),
+  }
+}
+
 function hasLegalAcceptance(rows: Row[]): boolean {
   if (rows.length === 0) return false
   const accepted = new Set(rows.map((row) => textAt(row, ['acceptance_type', 'type'])?.toLowerCase()).filter(Boolean))
@@ -238,29 +340,18 @@ export function removeFalsePricePlanBlockers<T extends Row>(row: T, hasPricePlan
 
 export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerStatus {
   const contracts = input.contracts ?? []
-  const sites = input.sites ?? []
-  const meteringPoints = input.meteringPoints ?? []
-  const powersOfAttorney = input.powersOfAttorney ?? []
-  const legalAcceptances = input.legalAcceptances ?? []
-  const applications = input.applications ?? []
 
   const hasContract = contracts.length > 0
-  const primaryContract = contracts[0] ?? null
-  const contractStatus = textAt(primaryContract, ['status'])?.toLowerCase() ?? null
-  const hasPricePlan = contracts.some(hasContractPricePlan) || applications.some(hasApplicationPricePlan)
-  const hasFacilityId = sites.some((site) => hasText(site, ['facility_id', 'normalized_facility_id', 'site_facility_id']))
-  const hasMeteringPoint = meteringPoints.some((point) => hasText(point, ['meter_point_id', 'metering_point_id', 'ediel_reference', 'site_facility_id', 'facility_id']))
-    || contracts.some((contract) => hasText(contract, ['metering_point_id']))
-  const hasGridOwner = sites.some((site) => hasText(site, ['grid_owner_id', 'grid_owner_ediel_id']))
-    || meteringPoints.some((point) => hasText(point, ['grid_owner_id', 'grid_owner_ediel_id']))
-  const facilityVerified = applications.some((application) => hasText(application, ['facility_data_verified_at']))
-    || sites.some((site) => textAt(site, ['resolution_status']) === 'facility_verified')
-    || (hasMeteringPoint && hasGridOwner)
-  const hasPower = hasSignedPowerOfAttorney(powersOfAttorney, powerScope(input))
-  const hasLegal = hasLegalAcceptance(legalAcceptances)
+  // OPS-1711-37: evaluate each contract within its own site/point/evidence and report the most
+  // advanced binding, never a combination of facts from different contracts or sites.
+  const canCreate = (binding: SwitchBinding) => hasContract && binding.contractStatus !== 'draft' && binding.hasMeteringPoint
+    && binding.hasGridOwner && binding.facilityVerified && binding.hasPricePlan
+  const canDispatch = (binding: SwitchBinding) => canCreate(binding) && binding.hasPower && binding.hasLegal && binding.isReady
+  const bindings = hasContract ? contracts.map((contract) => evaluateSwitchBinding(contract, input)) : [evaluateSwitchBinding(null, input)]
+  const selected = bindings.find(canDispatch) ?? bindings.find(canCreate) ?? bindings.find((binding) => binding.isReady) ?? bindings[0]
+  const { contractStatus, hasPricePlan, hasFacilityId, hasMeteringPoint, hasGridOwner, facilityVerified, hasPower, hasLegal, isReady } = selected
   const isActive = input.hasActiveContract
     ?? contracts.some((contract) => ACTIVE_CONTRACT_STATUSES.has(textAt(contract, ['status'])?.toLowerCase() ?? ''))
-  const isReady = contracts.some((contract) => READY_CONTRACT_STATUSES.has(textAt(contract, ['status'])?.toLowerCase() ?? ''))
 
   const issues = uniqueIssues([
     hasContract ? null : 'missing_contract',
@@ -274,14 +365,8 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
     hasPricePlan ? null : 'missing_price_plan',
   ])
 
-  const canCreateSwitchRequest = !isActive
-    && hasContract
-    && contractStatus !== 'draft'
-    && hasMeteringPoint
-    && hasGridOwner
-    && facilityVerified
-    && hasPricePlan
-  const canDispatchSwitchRequest = canCreateSwitchRequest && hasPower && hasLegal && isReady
+  const canCreateSwitchRequest = !isActive && canCreate(selected)
+  const canDispatchSwitchRequest = canCreateSwitchRequest && canDispatch(selected)
 
   function status(
     value: Omit<PortalCustomerStatus, 'supplier_switch' | 'can_start_switch'>,

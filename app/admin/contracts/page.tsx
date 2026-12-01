@@ -55,6 +55,7 @@ import {
   type ContractAdminView,
 } from "@/lib/contracts/adminDto";
 import { formatStatusLabel } from '@/lib/ui/format'
+import { canPresentAdminAction, canPresentOperationalAction } from "@/lib/admin/actionPresentation";
 
 export const dynamic = "force-dynamic";
 
@@ -170,16 +171,52 @@ function tenantContractStatusLabel(status: string): string {
   }
 }
 
+const TENANT_CONTRACT_STATUSES = ["draft", "pending_signature", "signature_failed", "signed", "active", "terminated", "cancelled", "expired"] as const;
+const TENANT_CONTRACT_PAGE_SIZE = 50;
+
+type TenantContractRegisterQuery = { q: string; status: string | null; page: number };
+
+// OPS-1711-07: search text is used inside a PostgREST or() filter; keep it to plain characters.
+function tenantContractSearchText(value: string | undefined): string {
+  return (value ?? "").replace(/[^\p{L}\p{N}@ ._-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+}
+
+function parseTenantContractRegisterQuery(params: ContractsSearchParams): TenantContractRegisterQuery {
+  const status = firstSearchValue(params.contract_status);
+  const page = Number(firstSearchValue(params.contract_page) ?? "1");
+  return {
+    q: tenantContractSearchText(firstSearchValue(params.contract_q)),
+    status: status && (TENANT_CONTRACT_STATUSES as readonly string[]).includes(status) ? status : null,
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  };
+}
+
+function tenantContractRegisterHref(query: TenantContractRegisterQuery, page: number): string {
+  const search = new URLSearchParams();
+  if (query.q) search.set("contract_q", query.q);
+  if (query.status) search.set("contract_status", query.status);
+  search.set("contract_page", String(page));
+  return `/admin/contracts?${search.toString()}#customer-contracts`;
+}
+
+type TenantChannelStatus = "active" | "paused" | "ended";
+
 async function TenantCustomerContracts({
   companyId,
   companyName,
   userEmail,
+  register,
+  actionSuccess,
+  actionError,
   permissions,
   isPlatformAdmin,
 }: {
   companyId: string;
   companyName: string | null;
   userEmail: string | null;
+  register: TenantContractRegisterQuery;
+  actionSuccess?: string;
+  actionError?: string;
   permissions: string[];
   isPlatformAdmin: boolean;
 }) {
@@ -194,21 +231,53 @@ async function TenantCustomerContracts({
     isPlatformAdmin ||
     permissions.some((permission) => permission === "tenants.invite" || permission === "users.write");
   const supabase = await createSupabaseServerClient();
-  const [catalog, legalProfile, legalOverrides, readiness, contractResult] =
+  // OPS-1711-07: find customers by name/number inside this company before paging the register.
+  let matchingCustomerIds: string[] = [];
+  if (register.q) {
+    const pattern = `*${register.q}*`;
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("company_id", companyId)
+      .or(`full_name.ilike.${pattern},company_name.ilike.${pattern},customer_number.ilike.${pattern},email.ilike.${pattern}`)
+      .limit(200);
+    if (error) throw error;
+    matchingCustomerIds = ((data ?? []) as Array<{ id: string }>).map((row) => row.id);
+  }
+  let contractQuery = supabase
+    .from("customer_contracts")
+    .select("*", { count: "exact" })
+    .eq("company_id", companyId);
+  if (register.status) contractQuery = contractQuery.eq("status", register.status);
+  if (register.q) {
+    contractQuery = contractQuery.or([
+      `contract_name.ilike.*${register.q}*`,
+      ...(matchingCustomerIds.length > 0 ? [`customer_id.in.(${matchingCustomerIds.join(",")})`] : []),
+    ].join(","));
+  }
+  const offset = (register.page - 1) * TENANT_CONTRACT_PAGE_SIZE;
+  // OPS-1711-08: offer only the channel transitions this user may perform for this company.
+  const [catalog, legalProfile, legalOverrides, readiness, contractResult, canPauseChannel, canActivateInternal, canActivateWebsite] =
     await Promise.all([
       listCanonicalContractCatalog(companyId),
       getTenantLegalProfile(companyId),
       listTenantLegalOverrides(companyId),
       listPublicationReadiness(companyId),
-      supabase
-        .from("customer_contracts")
-        .select("*")
-        .eq("company_id", companyId)
+      contractQuery
         .order("created_at", { ascending: false })
-        .limit(500),
+        .order("id", { ascending: false })
+        .range(offset, offset + TENANT_CONTRACT_PAGE_SIZE - 1),
+      canPresentAdminAction(["contracts.pause"], { companyId }),
+      canPresentOperationalAction(["contracts.publish.internal", "pricing.publish"], companyId),
+      canPresentOperationalAction(["contracts.publish.website", "pricing.publish"], companyId),
     ]);
   if (contractResult.error) throw contractResult.error;
   const contracts = (contractResult.data ?? []) as CustomerContractRow[];
+  const contractTotal = typeof contractResult.count === "number" ? contractResult.count : null;
+  const allowedChannelStatuses = (channel: string): Set<TenantChannelStatus> => new Set<TenantChannelStatus>([
+    ...((channel === "website" ? canActivateWebsite : canActivateInternal) ? (["active"] as const) : []),
+    ...(canPauseChannel ? (["paused", "ended"] as const) : []),
+  ]);
   const customerIds = Array.from(
     new Set(contracts.map((contract) => contract.customer_id).filter(Boolean)),
   );
@@ -238,6 +307,8 @@ async function TenantCustomerContracts({
         userEmail={userEmail}
       />
       <div className="space-y-4 p-4 sm:p-6">
+        {/* OPS-1711-13: the channel action reports both outcomes back to this view. */}
+        <ActionBanner success={actionSuccess} error={actionError} />
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
             Avtalsutbud
@@ -304,6 +375,7 @@ async function TenantCustomerContracts({
                       </p>
                     ) : null}
                     <p className="mt-3 text-xs text-slate-600">Internt: {formatStatusLabel(internal?.status ?? "paused")} · Hemsida: {formatStatusLabel(website?.status ?? "paused")}</p>
+                    {[allowedChannelStatuses("internal"), allowedChannelStatuses("website")].every((allowed) => allowed.size === 0) ? null : (
                     <details className="mt-3 rounded-xl border border-slate-200 p-3">
                     <summary className="cursor-pointer text-sm font-semibold text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Hantera försäljningskanaler</summary>
                     <div className="mt-3 grid gap-3 lg:grid-cols-2">
@@ -320,7 +392,7 @@ async function TenantCustomerContracts({
                           allowed: item.website_publication_allowed,
                           label: "Hemsida",
                         },
-                      ].map((entry) => (
+                      ].filter((entry) => entry.allowed && allowedChannelStatuses(entry.channel).size > 0).map((entry) => (
                         <form
                           key={entry.channel}
                           action={updateTenantContractChannelAction}
@@ -349,19 +421,17 @@ async function TenantCustomerContracts({
                               name="status"
                               aria-label={`${entry.label}: status`}
                               defaultValue={entry.row?.status ?? "paused"}
-                              disabled={!entry.allowed}
                               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
                             >
-                              <option value="active">Aktiv</option>
-                              <option value="paused">Pausad</option>
-                              <option value="ended">Avslutad</option>
+                              {([["active", "Aktiv"], ["paused", "Pausad"], ["ended", "Avslutad"]] as const).map(([value, label]) => (
+                                <option key={value} value={value} disabled={!allowedChannelStatuses(entry.channel).has(value)}>{label}</option>
+                              ))}
                             </select>
                           </div>
                           <p className="mt-3 text-xs leading-5 text-slate-600">
                             Kanalens giltighet följer den låsta avtalsversionens datum. Aktiv status publicerar via canonical RPC; pausad eller avslutad status avpublicerar endast denna kanal.
                           </p>
                           <button
-                            disabled={!entry.allowed}
                             className="mt-3 rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Spara kanal
@@ -370,6 +440,7 @@ async function TenantCustomerContracts({
                       ))}
                     </div>
                     </details>
+                    )}
                   </article>
                 );
               })
@@ -489,18 +560,44 @@ async function TenantCustomerContracts({
           </section>
         </section>
 
-        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <section id="customer-contracts" className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-5">
             <h2 className="text-lg font-semibold text-slate-950">
-              Tecknade kundavtal
+              Kundavtal
             </h2>
             <p className="mt-1 text-sm text-slate-600">
+              {register.status
+                ? `Avtal med status ${tenantContractStatusLabel(register.status)}, nyast först.`
+                : "Avtal i alla statusar (även utkast och avslutade), nyast först."}{" "}
               Signerade avtal är låsta och visas separat från avtalsutbudet.
+            </p>
+            <form method="get" action="/admin/contracts" className="mt-4 flex flex-wrap items-end gap-3">
+              <label className="grid gap-1 text-sm font-medium text-slate-700">
+                Sök kund, kundnummer eller avtal
+                <input name="contract_q" defaultValue={register.q} maxLength={100} className="h-10 rounded-xl border border-slate-300 px-3 text-sm" />
+              </label>
+              <label className="grid gap-1 text-sm font-medium text-slate-700">
+                Status
+                <select name="contract_status" defaultValue={register.status ?? ""} className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm">
+                  <option value="">Alla statusar</option>
+                  {TENANT_CONTRACT_STATUSES.map((status) => (
+                    <option key={status} value={status}>{tenantContractStatusLabel(status)}</option>
+                  ))}
+                </select>
+              </label>
+              <button className="h-10 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-800">Visa</button>
+            </form>
+            <p className="mt-3 text-sm text-slate-700" role="status">
+              {contractTotal === null
+                ? "Totalt antal avtal kunde inte räknas."
+                : contractTotal === 0
+                  ? "Inga avtal matchar urvalet."
+                  : `Visar ${Math.min(offset + 1, contractTotal)}–${Math.min(offset + contracts.length, contractTotal)} av ${contractTotal} avtal`}
             </p>
           </div>
           {contracts.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-600">
-              Inga kundavtal har registrerats.
+              {register.q || register.status ? "Inga kundavtal matchar sökningen." : "Inga kundavtal har registrerats."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -562,6 +659,12 @@ async function TenantCustomerContracts({
               </table>
             </div>
           )}
+          {register.page > 1 || (contractTotal !== null && offset + contracts.length < contractTotal) ? (
+            <nav aria-label="Kundavtalssidor" className="flex gap-4 border-t border-slate-200 px-6 py-4 text-sm">
+              {register.page > 1 ? <Link href={tenantContractRegisterHref(register, register.page - 1)} className="underline">Föregående sida</Link> : null}
+              {contractTotal !== null && offset + contracts.length < contractTotal ? <Link href={tenantContractRegisterHref(register, register.page + 1)} className="underline">Nästa sida</Link> : null}
+            </nav>
+          ) : null}
         </section>
       </div>
     </div>
@@ -833,6 +936,9 @@ export default async function AdminContractsPage({
       companyId: scope.companyId,
       companyName: scope.companyName,
       userEmail: admin.email,
+      register: parseTenantContractRegisterQuery(resolvedSearchParams),
+      actionSuccess: firstSearchValue(resolvedSearchParams.success),
+      actionError: firstSearchValue(resolvedSearchParams.error),
       permissions: admin.permissions,
       isPlatformAdmin: admin.isPlatformAdmin,
     });

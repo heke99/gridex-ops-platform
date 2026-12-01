@@ -714,6 +714,24 @@ export type BillingExportFile = {
   body: string | Uint8Array;
 };
 
+/** The stored items do not match the run's own row total: no file may be returned as complete (OPS-1711-15). */
+export class BillingExportIncompleteError extends Error {
+  constructor(readonly expected: number, readonly actual: number) {
+    super(`Exportkörningen är ofullständig: ${actual} av ${expected} rader kunde läsas.`);
+    this.name = "BillingExportIncompleteError";
+  }
+}
+
+/** A stored export row cannot be written to a file (OPS-1711-15 variant); the download answers 422, not 500. */
+export class BillingExportValidationError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "BillingExportValidationError";
+  }
+}
+
+const BILLING_EXPORT_ITEM_PAGE_SIZE = 500;
+
 export class BillingExportNotFoundError extends Error {
   constructor() {
     super("Exportkörningen hittades inte för valt bolag.");
@@ -753,18 +771,18 @@ function exportRowFromItem(item: BillingExportRunItemRow) {
       : {};
   const rawEnergyDirection = item.energy_direction ?? underlay.energy_direction;
   if (rawEnergyDirection !== "consumption" && rawEnergyDirection !== "production" && rawEnergyDirection !== "consumption_correction") {
-    throw new Error("billing_export_energy_direction_missing");
+    throw new BillingExportValidationError("billing_export_energy_direction_missing");
   }
   const rawSettlementType = item.settlement_type ?? underlay.settlement_type;
   const settlementType = rawSettlementType ?? (rawEnergyDirection === "consumption" ? "invoice" : null);
   if (rawEnergyDirection === "production" && settlementType !== "credit_invoice" && settlementType !== "self_billing") {
-    throw new Error("billing_export_production_settlement_type_invalid");
+    throw new BillingExportValidationError("billing_export_production_settlement_type_invalid");
   }
   if (rawEnergyDirection === "consumption_correction" && settlementType !== "credit_invoice") {
-    throw new Error("billing_export_consumption_correction_settlement_invalid");
+    throw new BillingExportValidationError("billing_export_consumption_correction_settlement_invalid");
   }
   if (rawEnergyDirection === "consumption" && settlementType !== "invoice") {
-    throw new Error("billing_export_consumption_settlement_type_invalid");
+    throw new BillingExportValidationError("billing_export_consumption_settlement_type_invalid");
   }
   return {
     export_run_item_id: item.id,
@@ -824,22 +842,33 @@ export async function getBillingExportRunWithItems(params: {
   if (runError) throw runError;
   if (!run) throw new BillingExportNotFoundError();
 
-  let itemsQuery = supabaseService
-    .from("billing_export_run_items")
-    .select("*")
-    .eq("billing_export_run_id", params.exportRunId);
-  if (params.companyId)
-    itemsQuery = itemsQuery.eq("company_id", params.companyId);
-  const { data: items, error: itemError } = await itemsQuery.order(
-    "created_at",
-    { ascending: true },
-  );
+  // Read every page in a stable order inside the run's own tenant; a database row cap must
+  // never silently truncate the file (OPS-1711-15).
+  const runCompanyId = String((run as BillingExportRunRow).company_id);
+  const items: BillingExportRunItemRow[] = [];
+  for (let offset = 0; ; offset += BILLING_EXPORT_ITEM_PAGE_SIZE) {
+    const { data: page, error: itemError } = await supabaseService
+      .from("billing_export_run_items")
+      .select("*")
+      .eq("billing_export_run_id", params.exportRunId)
+      .eq("company_id", runCompanyId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + BILLING_EXPORT_ITEM_PAGE_SIZE - 1);
+    if (itemError) throw itemError;
+    const rows = (page ?? []) as BillingExportRunItemRow[];
+    items.push(...rows);
+    if (rows.length < BILLING_EXPORT_ITEM_PAGE_SIZE) break;
+  }
 
-  if (itemError) throw itemError;
+  const expected = Number((run as BillingExportRunRow).rows_total);
+  if (!Number.isInteger(expected) || expected !== items.length) {
+    throw new BillingExportIncompleteError(expected, items.length);
+  }
 
   return {
     run: run as BillingExportRunRow,
-    items: (items ?? []) as BillingExportRunItemRow[],
+    items,
   };
 }
 

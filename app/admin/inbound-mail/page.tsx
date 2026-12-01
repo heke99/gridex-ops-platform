@@ -125,22 +125,31 @@ function nextMailboxAttempt(mailbox: MailboxRow): string {
   return "Tidpunkt ej fastställd. Kontrollera schemat.";
 }
 
-async function safeCount(table: string, filters: Record<string, string> = {}) {
+// OPS-1711-33: a failed count is unknown (null), never zero.
+async function safeCount(table: string, filters: Record<string, string> = {}): Promise<number | null> {
   let query = supabaseService
     .from(table)
     .select("id", { count: "exact", head: true });
   for (const [key, value] of Object.entries(filters))
     query = query.eq(key, value);
-  const { count } = await query;
-  return count ?? 0;
+  const { count, error } = await query;
+  return error || typeof count !== "number" ? null : count;
 }
 
-async function safeOrCount(table: string, orFilter: string) {
-  const { count } = await supabaseService
+async function safeOrCount(table: string, orFilter: string): Promise<number | null> {
+  const { count, error } = await supabaseService
     .from(table)
     .select("id", { count: "exact", head: true })
     .or(orFilter);
-  return count ?? 0;
+  return error || typeof count !== "number" ? null : count;
+}
+
+function CountValue({ value }: { value: number | null }) {
+  return value === null ? <>Okänt</> : <>{value}</>;
+}
+
+function CountUnavailable({ value }: { value: number | null }) {
+  return value === null ? <p role="alert" className="mt-1 text-sm text-red-700">Antalet kunde inte läsas.</p> : null;
 }
 
 function metadataText(mailbox: MailboxRow, key: string): string | null {
@@ -219,7 +228,8 @@ export default async function InboundMailPage() {
       mailbox.environment === "production" &&
       mailbox.metadata?.scope === "platform_shared",
   );
-  const pollRuns = pollRunsResult.error
+  const pollRunsUnavailable = Boolean(pollRunsResult.error);
+  const pollRuns = pollRunsUnavailable
     ? []
     : ((pollRunsResult.data ?? []) as PollRunRow[]);
   const messages = (messagesResult.data ?? []) as InboundEmailRow[];
@@ -227,7 +237,7 @@ export default async function InboundMailPage() {
   const parseByMessageId = new Map(
     parseRows.map((row) => [row.inbound_email_message_id, row]),
   );
-  const failedCount = failedMessageCount + failedJobCount;
+  const failedCount = failedMessageCount === null || failedJobCount === null ? null : failedMessageCount + failedJobCount;
 
   const delayedSources = mailboxes.flatMap(mailbox => listEdielImapRetries(mailbox.metadata as Json)
     .map(retry => ({...retry,mailbox})));
@@ -465,8 +475,9 @@ export default async function InboundMailPage() {
               Inkommande mail
             </p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">
-              {totalMessages}
+              <CountValue value={totalMessages} />
             </p>
+            <CountUnavailable value={totalMessages} />
             <p className="mt-1 text-sm text-slate-700">
               Sparade raw email/EDIFACT-payloads.
             </p>
@@ -476,8 +487,9 @@ export default async function InboundMailPage() {
               Manual review
             </p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">
-              {manualReviewCount}
+              <CountValue value={manualReviewCount} />
             </p>
+            <CountUnavailable value={manualReviewCount} />
             <p className="mt-1 text-sm text-slate-700">
               Osäkra tenant-/kund-/request-matchningar.
             </p>
@@ -487,8 +499,9 @@ export default async function InboundMailPage() {
               Fel
             </p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">
-              {failedCount}
+              <CountValue value={failedCount} />
             </p>
+            <CountUnavailable value={failedCount} />
             <p className="mt-1 text-sm text-slate-700">
               Mail eller köjobb som behöver åtgärd.
             </p>
@@ -655,7 +668,13 @@ export default async function InboundMailPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {pollRuns.length === 0 ? (
+                {pollRunsUnavailable ? (
+                  <tr>
+                    <td colSpan={7} role="alert" className="px-4 py-6 text-center text-red-700">
+                      Poll-körningarna kunde inte läsas. Ladda om sidan för att försöka igen.
+                    </td>
+                  </tr>
+                ) : pollRuns.length === 0 ? (
                   <tr>
                     <td
                       colSpan={7}

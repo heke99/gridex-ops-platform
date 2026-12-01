@@ -193,12 +193,14 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const fileMode = fileProvider !== null
   const batchCount = fileMode ? readyCount : readyCount + allRows.filter((row) => row.status === 'approved').length
   const fileEnvironment = providerSelection?.billing_provider_environment ?? null
-  const invoiceFilesLookup = companyId && fileMode && fileEnvironment
-    ? listInvoiceFiles(companyId).catch(() => [])
-    : []
+  // OPS-1711-39: a failed history read is shown as unknown, never as an empty history.
+  const invoiceFilesLookup: Promise<{ files: Awaited<ReturnType<typeof listInvoiceFiles>>; unavailable: boolean }> = companyId && fileMode && fileEnvironment
+    ? listInvoiceFiles(companyId).then(files => ({ files, unavailable: false }), () => ({ files: [], unavailable: true }))
+    : Promise.resolve({ files: [], unavailable: false })
   let fileIntent: { intentId: string; token: string; count: number; includesGroups: boolean } | null = null
   let filePreviewError: string | null = null
-  if (companyId && user && canExport && admin.permissions.includes('billing_underlay.export') && fileProvider &&
+  // OPS-1711-38: the file covers the company's whole month, so it is offered only in the month overview.
+  if (companyId && !customerFilter && user && canExport && admin.permissions.includes('billing_underlay.export') && fileProvider &&
       (fileEnvironment === 'test' || fileEnvironment === 'production') && providerSelection?.invoice_export_enabled === true) {
     try {
       const [selection, groups] = await Promise.all([
@@ -220,7 +222,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         'Godkända fakturor kunde inte hämtas just nu. Ladda om sidan för att försöka igen.'
     }
   }
-  const invoiceFiles = await invoiceFilesLookup
+  const { files: invoiceFiles, unavailable: invoiceFilesUnavailable } = await invoiceFilesLookup
   const receipt = await receiptLookup
   const archivedFile = receipt?.file
   const archiveVersion = archivedFile?.artifact_archive_version
@@ -393,6 +395,17 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                     : 'Godkända fakturor läggs i en fil som du läser in hos fakturaleverantören. Varje fil kan laddas ner igen med samma innehåll.'}
                 </p>
                 {fileEnvironment === 'test' ? <p className="mt-2 text-xs font-semibold text-amber-700">Testmiljö: filen är märkt för test.</p> : null}
+                {fileIntent ? (
+                  <p className="mt-2 text-sm text-slate-700">
+                    Omfattar bolagets alla valda fakturor för {selectedMonth} · miljö: {fileEnvironment === 'production' ? 'produktion' : 'test'} · mottagare: {fileProvider === 'nordfin' ? 'Nordfin' : 'fakturaleverantör'} · {fileIntent.count} underlag
+                  </p>
+                ) : null}
+                {customerFilter ? (
+                  <p className="mt-2 text-sm text-slate-700">
+                    Fakturafilen gäller hela bolagets månad, inte bara vald kund.{' '}
+                    <Link href={`/admin/billing?month=${selectedMonth}#invoice-file-heading`} className="underline">Skapa den från månadsöversikten</Link>
+                  </p>
+                ) : null}
               </div>
               {fileIntent ? <form action="/admin/billing/invoice-files/create" method="post">
                 <input type="hidden" name="billing_month" value={selectedMonth} />
@@ -404,7 +417,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                 >
                   {fileIntent.includesGroups ? 'Skapa neutral månadsfil' : 'Skapa fakturafil'} ({fileIntent.count} valda)
                 </button>
-              </form> : !canExport ? <p className="text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver skapa fakturafilen.</p> : null}
+              </form> : !canExport && !customerFilter ? <p className="text-sm text-slate-600">Läsbehörighet. En behörig handläggare behöver skapa fakturafilen.</p> : null}
             </div>
             {providerSelection?.invoice_export_enabled !== true ? (
               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Aktivera utskick under <Link href="/admin/billing/integrations" className="underline">Fakturering → Integrationer</Link> innan filer kan skapas.</p>
@@ -414,6 +427,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             ) : null}
             {!receipt?.file && params.file_error ? (
               <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{FILE_ERRORS[params.file_error] ?? 'Fakturafilen kunde inte skapas.'}</p>
+            ) : null}
+            {invoiceFilesUnavailable ? (
+              <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                Tidigare fakturafiler kunde inte läsas.{' '}
+                <Link href={`/admin/billing?month=${selectedMonth}${customerFilter ? `&customer=${encodeURIComponent(customerFilter)}` : ''}`} className="underline">Försök igen</Link>
+              </p>
             ) : null}
             {invoiceFiles.length > 0 ? (
               <details open={Boolean(receipt?.file)} className="mt-4 text-sm">

@@ -9,11 +9,12 @@ import { reprocessInboundEmailAction } from '@/app/admin/inbound-mail/actions'
 import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MULTIPLE_EDIFACT_ORIGINALS, readRetainedImapMime } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 import { inspectRetainedEdifactPart, readRetainedEdifactReviewTarget } from '@/lib/inbound-mail/retainedEdifactReview'
 import { INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED } from '@/lib/inbound-mail/retainedInboundEnvironment'
+import { describeInboundReprocessFeedback } from '@/lib/inbound-mail/reprocessFeedback'
 import InboundManualReviewForm from './InboundManualReviewForm'
 
 export const dynamic = 'force-dynamic'
 
-type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ part?: string | string[] }> }
+type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ part?: string | string[]; reprocess?: string | string[]; job_sync?: string | string[] }> }
 
 function codeBlock(value: unknown) {
   if (typeof value === 'string') return value || '—'
@@ -113,7 +114,9 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
   const heldMime = message.match_status === MULTIPLE_EDIFACT_ORIGINALS ? readRetainedImapMime(message, true) : null
   const physicalMimeParts = heldMime?.kind === 'verified' && heldMime.mime.physicalEdifactCandidateCount > 1
     ? heldMime.mime.physicalEdifactParts : []
-  const selectedPart = (await searchParams)?.part
+  const query = await searchParams
+  const selectedPart = query?.part
+  const reprocessFeedback = query ? describeInboundReprocessFeedback(query) : null
   const canReviewCustomer = physicalMimeParts.length > 0 && canOpenCustomerDetail(admin.permissions)
   const reviewed = physicalMimeParts.map(part => ({ ...part, inspection: inspectRetainedEdifactPart(part.edifactPayload) }))
   const selection = reviewed.find(part => part.position === selectedPart)
@@ -146,6 +149,13 @@ export default async function InboundMailDetailPage({ params, searchParams }: Pr
             <button className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-emerald-950/10 hover:bg-emerald-800">Processa om</button>
           </form>
         </div>
+
+        {reprocessFeedback ? (
+          <section role="status" className="space-y-1 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
+            <p>{reprocessFeedback.processing}</p>
+            <p>{reprocessFeedback.queue}</p>
+          </section>
+        ) : null}
 
         {negativeTechnicalReceipt ? (
           <p className="text-sm font-semibold text-slate-800">Negativ teknisk kvittens sparad</p>

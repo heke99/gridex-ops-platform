@@ -15,8 +15,9 @@ vi.mock('@/lib/admin/guards', () => ({
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'co-1', companyName: 'Bolaget', isPlatformAdmin: false }) }))
 vi.mock('@/lib/tenant/scope', () => ({ listPlatformCompanies: async () => [] }))
 const table = (rows: Array<Record<string, unknown>>) => {
-  const q = { select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q,
-    then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve) }
+  // OPS-1711-07 register: or/range and an exact count on the paged contract read.
+  const q = { select: () => q, eq: () => q, in: () => q, or: () => q, order: () => q, limit: () => q, range: () => q,
+    then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve) }
   return q
 }
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
@@ -26,6 +27,8 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
     : table([{ id: 'cust-1', customer_number: '1', full_name: 'Kund', company_name: null, email: null }]),
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+// OPS-1711-08: channel transitions are not offered to these readers.
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: async () => false, canPresentOperationalAction: async () => false }))
 vi.mock('@/lib/contracts/canonical', () => ({
   getTenantLegalProfile: async () => io.legalProfile,
   listCanonicalContractCatalog: async () => [],

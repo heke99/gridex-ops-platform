@@ -159,6 +159,17 @@ describe('selected-company AI list history and scoped preparation', () => {
     expect(meter?.filters.get('customer_id')).toBe('eq.' + ids.customer)
   })
 
+  // OPS-1711-27: each rendered form carries one stable request reference; a fresh render is a deliberate new export.
+  it('embeds a stable request reference per rendered AI list form', async () => {
+    fixture.permissions.push('communication.write')
+    const pick = (html: string) => html.match(/name="requestId" value="([0-9a-f-]{36})"/)?.[1]
+    const first = pick(await render({ customerId: ids.customer, siteId: ids.site }))
+    const second = pick(await render({ customerId: ids.customer, siteId: ids.site }))
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(second).toBeDefined()
+    expect(second).not.toBe(first)
+  })
+
   it('cannot choose a foreign facility or read meter points for it', async () => {
     fixture.permissions.push('communication.write')
     const html = await render({ customerId: ids.customer, siteId: ids.outsiderSite, meteringPointId: ids.canonicalPoint })

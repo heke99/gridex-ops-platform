@@ -11,7 +11,7 @@ const io = vi.hoisted(() => ({
   permissions: ['billing_underlay.read', 'billing_underlay.export'] as string[],
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
   rows: {
-    billing_export_runs: [{ id: 'run-A', company_id: 'company-A', export_type: 'csv', status: 'completed' }],
+    billing_export_runs: [{ id: 'run-A', company_id: 'company-A', export_type: 'csv', status: 'completed', rows_total: 1 }],
     billing_export_run_items: [{ id: 'item-A', billing_export_run_id: 'run-A', company_id: 'company-A' }],
   } as Record<string, Array<Record<string, unknown>>>,
 }))
@@ -37,7 +37,9 @@ vi.mock('@/lib/supabase/service', () => ({
         select: () => query,
         eq: (k: string, v: unknown) => { read.filters.push([k, v]); return query },
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
-        order: async () => ({ data: rows(), error: null }),
+        // OPS-1711-15: items are read page by page in stable order.
+        order: () => query,
+        range: async (from: number, to: number) => ({ data: rows().slice(from, to + 1), error: null }),
       }
       return query
     },
