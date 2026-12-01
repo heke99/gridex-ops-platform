@@ -42,6 +42,9 @@ type ProcessResult = {
   // True when the provider event was already stored AND fully processed; the
   // replay is acknowledged without re-applying anything.
   duplicate: boolean
+  // A known event whose provider message id is not yet linked to any sender
+  // row. It is stored unprocessed and re-applied once the sender stores the id.
+  pendingCorrelation?: true
 }
 
 export type ResendWebhookProcessingStage =
@@ -436,20 +439,48 @@ async function flagRequestDeliveryFailed(companyId: string, requestId: string, m
   }
   const request = (data as Record<string, unknown> | null) ?? null
   if (!request) return
-  if (!DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES.includes(String(request.status ?? ''))) return
 
   const baseMetadata =
     request.metadata && typeof request.metadata === 'object' && !Array.isArray(request.metadata)
       ? (request.metadata as Record<string, unknown>)
       : {}
 
+  // A retry after a failed site write finds the request already flagged by
+  // this delivery failure; it must still repair the site follow-up.
+  const alreadyFlaggedByDeliveryFailure =
+    request.status === 'needs_review' && baseMetadata.delivery_failed === true
+  if (!alreadyFlaggedByDeliveryFailure) {
+    if (!DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES.includes(String(request.status ?? ''))) return
+    if (!(await flagRequestRow(companyId, requestId, baseMetadata, message ?? tenantMessage, now))) return
+  }
+
+  const siteId = typeof request.customer_site_id === 'string' ? request.customer_site_id : null
+  if (siteId) {
+    // The webhook is acknowledged only when the site follow-up is stored too;
+    // a failure here surfaces as a 5xx so Resend redelivers the event.
+    const siteUpdate = await supabaseService
+      .from('customer_sites')
+      .update({ facility_data_status: 'needs_review', next_action: tenantMessage, updated_at: now })
+      .eq('company_id', companyId)
+      .eq('id', siteId)
+    if (siteUpdate.error) throw siteUpdate.error
+  }
+}
+
+async function flagRequestRow(
+  companyId: string,
+  requestId: string,
+  baseMetadata: Record<string, unknown>,
+  errorMessage: string,
+  now: string,
+): Promise<boolean> {
   const update = await supabaseService
     .from('grid_owner_information_requests')
     .update({
       status: 'needs_review',
       dispatch_status: 'failed',
       last_error_code: 'delivery_failed',
-      last_error_message: message ?? tenantMessage,
+      last_error_message: errorMessage,
       metadata: { ...baseMetadata, delivery_failed: true },
       updated_at: now,
     })
@@ -458,21 +489,11 @@ async function flagRequestDeliveryFailed(companyId: string, requestId: string, m
     .in('status', DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES)
     .select('id')
   if (update.error) {
-    if (isMissingSchema(update.error)) return
+    if (isMissingSchema(update.error)) return false
     throw update.error
   }
   // Raced with a completion: the guard matched nothing, leave the site alone.
-  if (!Array.isArray(update.data) || update.data.length === 0) return
-
-  const siteId = typeof request.customer_site_id === 'string' ? request.customer_site_id : null
-  if (siteId) {
-    await supabaseService
-      .from('customer_sites')
-      .update({ facility_data_status: 'needs_review', next_action: tenantMessage, updated_at: now })
-      .eq('company_id', companyId)
-      .eq('id', siteId)
-      .then(() => undefined, () => undefined)
-  }
+  return Array.isArray(update.data) && update.data.length > 0
 }
 
 function isMissingSchema(error: unknown): boolean {
@@ -527,6 +548,24 @@ export async function processResendWebhookEvent(
     existing,
   }))
 
+  // A delivery event can arrive before the sender has stored the provider
+  // message id. Keep it stored but unprocessed so it is not lost as a
+  // duplicate; replayPendingResendEventsForMessage applies it once the sender
+  // stores the id. Unmatched events never change any tenant row.
+  if (known && providerMessageId && !log && !manualOutbox) {
+    return {
+      ok: true,
+      eventType,
+      providerMessageId,
+      matchedLogId: null,
+      matchedManualOutboxId: null,
+      tracked: false,
+      known,
+      duplicate: false,
+      pendingCorrelation: true,
+    }
+  }
+
   // Status application is idempotent (monotonic guards), so a retry after a
   // partial failure safely re-applies it. The processed marker is written last.
   let matchedManualOutboxId: string | null = null
@@ -555,4 +594,41 @@ export function getResendWebhookHeaders(headers: Headers): ResendWebhookHeaders 
 
   if (!id || !timestamp || !signature) return null
   return { id, timestamp, signature }
+}
+
+const PENDING_REPLAY_LIMIT = 25
+
+// Re-applies stored, still unprocessed Resend events for a provider message id
+// after the sender has stored that id (manual outbox or communication log).
+// Bounded per call; events that still do not match remain unprocessed.
+export async function replayPendingResendEventsForMessage(
+  providerMessageId: string | null,
+): Promise<{ replayed: number; stillPending: number }> {
+  const messageId = typeof providerMessageId === 'string' ? providerMessageId.trim() : ''
+  if (!messageId) return { replayed: 0, stillPending: 0 }
+  const { data, error } = await supabaseService
+    .from('communication_log_events')
+    .select('provider_event_id,event_payload,occurred_at')
+    .eq('provider', 'resend')
+    .eq('provider_message_id', messageId)
+    .is('processed_at', null)
+    .order('occurred_at', { ascending: true })
+    .limit(PENDING_REPLAY_LIMIT)
+  if (error) {
+    if (isMissingSchema(error)) return { replayed: 0, stillPending: 0 }
+    throw error
+  }
+  let replayed = 0
+  let stillPending = 0
+  for (const row of (data ?? []) as Array<{ provider_event_id: unknown; event_payload: unknown }>) {
+    const providerEventId = typeof row.provider_event_id === 'string' ? row.provider_event_id : null
+    const payload = row.event_payload as WebhookEventPayload | null
+    if (!providerEventId || !payload || typeof payload !== 'object') continue
+    // The stored event was verified when it was received; replay uses the
+    // same provider event id so the processed marker stays idempotent.
+    const result = await processResendWebhookEvent(payload, { id: providerEventId, timestamp: '', signature: '' })
+    if (result.pendingCorrelation) stillPending += 1
+    else if (!result.duplicate) replayed += 1
+  }
+  return { replayed, stillPending }
 }

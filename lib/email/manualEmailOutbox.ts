@@ -664,6 +664,15 @@ export async function processManualEmailOutbox(input?: {
       if (!sentUpdate.data?.length) throw new Error('Skickad e-post kunde inte slutmarkeras atomiskt.')
       deliveryPersisted = true
 
+      // Resend events that arrived before the message id was stored are kept
+      // unprocessed; apply them now. Never fails the already persisted send.
+      try {
+        const { replayPendingResendEventsForMessage } = await import('@/lib/email/resendWebhookEvents')
+        await replayPendingResendEventsForMessage(providerMessageId)
+      } catch (replayError) {
+        result.errors.push(`pending-provider-events ${id}: ${errorMessage(replayError)}`)
+      }
+
       try {
         await advanceLinkedRequest({
           companyId,

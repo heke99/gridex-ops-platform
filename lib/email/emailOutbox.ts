@@ -464,6 +464,13 @@ async function markOutboxSent(
     });
     if (sentLog) {
       await emitCommunicationSentDomainEvents(sentLog, { source: 'email_outbox' });
+      // Apply Resend events that arrived before the message id was linked.
+      try {
+        const { replayPendingResendEventsForMessage } = await import("./resendWebhookEvents");
+        await replayPendingResendEventsForMessage(providerMessageId);
+      } catch (error) {
+        console.warn("[email-outbox] pending provider event replay failed", safeError(error));
+      }
     }
   }
 }
