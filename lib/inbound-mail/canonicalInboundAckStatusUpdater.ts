@@ -2,6 +2,7 @@ import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import type { InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
+import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import type { InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { tenantResolutionForStorage } from '@/lib/ediel/tenant/resolveInboundTenant'
@@ -14,7 +15,7 @@ function nowIso(): string {
 }
 
 function candidate(match: InboundEntityMatch): Record<string, unknown> {
-  return match.candidates?.[0] ?? {}
+  return uniqueMatchedRow(match)
 }
 
 function ackLabel(parsed: ParsedEdifactEnvelope): string {

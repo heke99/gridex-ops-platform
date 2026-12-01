@@ -54,4 +54,26 @@ describe('live canonical inbound persistence: synthetic native observation ports
   await expect(createInboundEdielMessage({...input(),environment:null})).rejects.toThrow('duplicate_scope_required');expect(h.queries).toEqual([])
   h.legacy=[original(),{...original(),id:u(50)}];await expect(createInboundEdielMessage(input())).rejects.toThrow('identity_ambiguous');expect(h.rpc).not.toHaveBeenCalled()
  })
+ // OPS-1811-15: an ambiguous match keeps its candidates as evidence but binds no business keys from the first one.
+ it('binds no customer, site, grid owner, request or operation from the first of several ambiguous candidates',async()=>{
+  const cand=(n:number)=>({id:u(60+n),outbound_request_id:u(60+n),operation_id:u(70+n),customer_id:u(80+n),site_id:u(90+n),grid_owner_id:u(100+n)})
+  const ambiguous={status:'ambiguous' as const,entityType:null,entityId:null,confidence:0.5,reasons:['Flera kandidater matchade.'],candidates:[cand(1),cand(2)]}
+  const meterAmbiguous={status:'ambiguous' as const,entityType:null,entityId:null,confidence:0.5,reasons:[],candidates:[{id:u(110),customer_id:u(111),site_id:u(112),grid_owner_id:u(113)},{id:u(120),customer_id:u(121)}]}
+  expect(await createInboundEdielMessage({...input(),outboundMatch:ambiguous,meteringPointMatch:meterAmbiguous})).toBe(u(5))
+  const inserted=h.queries.find(q=>q.table==='ediel_messages'&&q.method==='insert')!.value as Record<string,unknown>
+  expect(inserted).toMatchObject({customer_id:null,site_id:null,grid_owner_id:null,outbound_request_id:null,operation_id:null,metering_point_id:null,related_message_id:null,business_match_status:'business_unresolved',processing_status:'manual_review'})
+ })
+ it('still binds the single verified candidate of a matched outbound request',async()=>{
+  const row={id:u(61),outbound_request_id:u(61),operation_id:u(71),customer_id:u(81),site_id:u(91),grid_owner_id:u(101)}
+  await createInboundEdielMessage({...input(),outboundMatch:{status:'matched',entityType:'outbound_request',entityId:u(61),confidence:1,reasons:[],candidates:[row]}})
+  const inserted=h.queries.find(q=>q.table==='ediel_messages'&&q.method==='insert')!.value as Record<string,unknown>
+  expect(inserted).toMatchObject({customer_id:u(81),site_id:u(91),grid_owner_id:u(101),outbound_request_id:u(61),operation_id:u(71)})
+ })
+ // Replaces the former source-string test inbound-ediel-metering-customer-binding.test.ts with behaviour.
+ it('persists customer/site/grid owner from an exact matched metering point when outbound correlation is missing',async()=>{
+  await createInboundEdielMessage({...input(),outboundMatch:{status:'missing',entityType:null,entityId:null,confidence:0,reasons:[],candidates:[]},
+   meteringPointMatch:{status:'matched',entityType:'metering_point',entityId:u(130),confidence:1,reasons:[],candidates:[{id:u(130),customer_id:u(131),site_id:u(132),grid_owner_id:u(133)}]}})
+  const inserted=h.queries.find(q=>q.table==='ediel_messages'&&q.method==='insert')!.value as Record<string,unknown>
+  expect(inserted).toMatchObject({metering_point_id:u(130),customer_id:u(131),site_id:u(132),grid_owner_id:u(133),business_match_status:'partially_matched'})
+ })
 })
