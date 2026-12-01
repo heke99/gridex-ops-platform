@@ -12,3 +12,6 @@ a loopback gateway (54321: /rest/v1, /auth/v1, /storage/v1) and GreenMail 2.1.3 
 * GoTrue must be started with GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated or user tokens carry an empty role.
 * `stack.sh <replayed-volume>` and `run-native.sh <label> scripts/native-proofs.config.ts <files>` expect the secret files
   (.dbpw, .jwtsec2, .svc, .anon) next to them; paths are scratch-local and must be adapted.
+* Parameters (env.sh): NATIVE_PREFIX (container/volume prefix), NATIVE_STATE (secrets, pki/, harness/ with gateway.mjs as
+  adapter2.mjs, evidence/), NATIVE_TREE, NATIVE_BIN, NATIVE_NODE_MODULES, NATIVE_RUNNER_IMAGE, NATIVE_PG_CONFIG_ARGS
+  (set to "" to start the server without the image's supautils config). Defaults reproduce the original np-* stack.
