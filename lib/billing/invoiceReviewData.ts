@@ -174,10 +174,10 @@ function deriveStatus(input: {
   return { status: 'preparing', label: 'Förbereds', blocker: null }
 }
 
-async function loadUnderlays(companyId: string, billingMonth: string): Promise<Row[]> {
+async function loadUnderlays(companyId: string, billingMonth: string, customerId?: string | null): Promise<Row[]> {
   const { year, month } = monthParts(billingMonth)
   return readInvoiceReviewPages(afterId => {
-    const query = supabaseService
+    let query = supabaseService
       .from('billing_underlays')
       .select('id,customer_id,contract_id,customer_contract_id,status,readiness_status,total_kwh,billing_period_start,billing_period_end,missing_values_count,price_area,billing_block_reason')
       .eq('company_id', companyId)
@@ -185,6 +185,8 @@ async function loadUnderlays(companyId: string, billingMonth: string): Promise<R
       .eq('underlay_month', month)
       .order('id', { ascending: true })
       .limit(1_000)
+    // A selected customer is read with the company filter, not filtered after the whole month.
+    if (customerId) query = query.eq('customer_id', customerId)
     return afterId === null ? query : query.gt('id', afterId)
   }, 'invoice_review_underlay_cursor_not_advanced')
 }
@@ -225,8 +227,10 @@ export async function listInvoiceReviewRows(input: {
   companyId: string
   billingMonth: string
   activePath?: InvoicePath | null
+  /** Only this customer's underlays (and their related rows) are read. */
+  customerId?: string | null
 }): Promise<InvoiceReviewRow[]> {
-  const underlays = await loadUnderlays(input.companyId, input.billingMonth)
+  const underlays = await loadUnderlays(input.companyId, input.billingMonth, input.customerId)
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const items = await loadByIds({
     table: 'invoice_export_items',

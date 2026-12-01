@@ -175,8 +175,10 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     ])
     : [null, null]
   const activePath = invoiceReviewActivePath(providerSelection)
-  const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath }) : []
   const customerFilter = params.customer?.trim() || null
+  // Customer view: only that customer's rows are read. The month counters, batch approval and
+  // file creation that need the whole company month are shown only without a customer filter.
+  const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }) : []
   const rows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
   const edielSourceReviews = companyId
     ? await readInvoiceEdielReviewSources(companyId, admin.userId, rows.filter(row =>
