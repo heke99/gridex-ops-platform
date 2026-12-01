@@ -33,6 +33,7 @@ function query(table: string) {
   let last = Infinity
   let error: unknown = null
   let columns: string[] | undefined
+  let countRequested = false
   const predicates: Array<(row: Row) => boolean> = []
   const rows = () => {
     if (mode === 'insert') return pending
@@ -42,7 +43,8 @@ function query(table: string) {
     return columns ? result.map(row => Object.fromEntries(columns!.map(key => [key, row[key]]))) : result
   }
   const q = {
-    select: (value: string) => {
+    select: (value: string, options?: { count?: string }) => {
+      if (options?.count === 'exact') countRequested = true
       if (table === 'powers_of_attorney') columns = value.split(',')
       if (table === 'customer_contracts' && m.missingContractColumns) {
         columns = value.split(',')
@@ -100,7 +102,8 @@ function query(table: string) {
       if (table === 'customer_notifications' && mode === 'select' && m.failNotificationReadback) {
         return resolve({ data: null, error: { code: '57014', message: 'synthetic notification readback timeout' } })
       }
-      return resolve({ data: rows(), error })
+      const count = countRequested ? (m.tables[table] ?? []).filter((row) => predicates.every((p) => p(row))).length : null
+      return resolve({ data: rows(), error, count })
     },
   }
   return q

@@ -105,7 +105,7 @@ vi.mock('@/lib/supabase/service', async () => {
           if (!Object.hasOwn(io.tables, resource)) throw new Error(`Unexpected data/Storage read: ${resource}`)
           let rows = [...io.tables[resource]]
           for (const [field, expression] of url.searchParams) {
-            if (['select', 'order', 'limit'].includes(field)) continue
+            if (['select', 'order', 'limit', 'offset'].includes(field)) continue
             if (field === 'or' && resource === 'customer_invoice_documents') {
               const ownCustomer = expression.match(/^\(customer_id\.eq\.([0-9a-f-]{36}),customer_id\.is\.null\)$/)
               if (!ownCustomer) throw new Error(`Unexpected document customer scope: ${expression}`)
@@ -134,10 +134,19 @@ vi.mock('@/lib/supabase/service', async () => {
             }
             return 0
           })
+          const total = rows.length
+          const offset = Number(url.searchParams.get('offset') ?? 0)
           const limit = url.searchParams.get('limit')
-          if (limit) rows = rows.slice(0, Number(limit))
+          rows = rows.slice(offset, limit ? offset + Number(limit) : undefined)
           const select = url.searchParams.get('select')
           if (select && select !== '*') rows = rows.map(row => Object.fromEntries(select.split(',').map(field => [field, row[field] ?? null])))
+          // PostgREST reports the exact total in Content-Range when Prefer: count=exact is sent.
+          if (new Headers(init?.headers).get('prefer')?.includes('count=exact')) {
+            return new Response(JSON.stringify(rows), { status: 200, headers: {
+              'content-type': 'application/json',
+              'content-range': `${rows.length ? `${offset}-${offset + rows.length - 1}` : '*'}/${total}`,
+            } })
+          }
           return reply(rows)
         },
       },
