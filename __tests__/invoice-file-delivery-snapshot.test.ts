@@ -556,6 +556,7 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         });
     }
 
+    // finding: OPS-1811B-05 (namn/kundnummer frysta vid godkännande; identitetsnummer ej i snapshot)
     it.each(['A-27', null])('uses the approved customer identity with number %s after a profile change', async (number) => {
         setApprovedCustomerIdentity(number);
         Object.assign(state.tables.customers[0], { name: 'New customer name', customer_number: 'NEW-27' });
