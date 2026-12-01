@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/service', async () => {
   }
 })
 
-import PortalCaseConversationPage from '@/app/portal/arenden/[caseId]/page'
+import PortalCaseConversationPage from '@/app/(portal-detail)/portal/arenden/[caseId]/page'
 import PortalCasesPage from '@/app/portal/arenden/page'
 
 const caseRow = {
