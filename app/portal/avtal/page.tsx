@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
+import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
 import { listPortalContractDeliveryEnds } from "@/lib/customer-portal/contractDeliveryEnds";
 import { portalContractStatus, portalContractTypeLabel } from "@/lib/customer-portal/labels";
@@ -72,7 +72,10 @@ export default async function PortalContractsPage({
   const cards = contracts.map((contract) => {
     const site = contract.site_id ? siteById.get(contract.site_id) : undefined;
     const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
-    return { contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling };
+    return {
+      contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
+      bindingEndsOn: rolling ? null : contractCommitment(contract).bindingEndsOn,
+    };
   });
 
   function pageHref(next?: string) {
@@ -109,7 +112,7 @@ export default async function PortalContractsPage({
         {deliveryEnds === null ? (
           <p role="status" className="text-sm text-slate-600">Verifierade leveransslut kunde inte hämtas. Försök igen.</p>
         ) : null}
-        {cards.map(({ contract, site, notice, rolling }) => (
+        {cards.map(({ contract, site, notice, rolling, bindingEndsOn }) => (
           <article
             key={contract.id}
             className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -191,6 +194,7 @@ export default async function PortalContractsPage({
                 <div>
                   Bindningstid:{" "}
                   <strong>{contract.binding_months ?? "—"} mån</strong>
+                  {bindingEndsOn ? <> · Bindning till <strong>{bindingEndsOn}</strong></> : null}
                 </div>
               ) : null}
               <div>
