@@ -84,6 +84,8 @@ Example payload for an independent identity:
 
 Independent identities require the external identity objects to be deployed; operators verify this with `node scripts/check-ops-api-deployment-contract.cjs --url <db> --require staff_external_identity` before enabling the flow.
 
+**Central Staff flow only.** The Node.js example below signs the claims for API clients without an independent Staff registration. It omits `token_use`, `company_id`, `local_auth_*` and `staff_binding_*`, so an independent registration rejects it; use the [independent Staff server reference](staff-api/server-reference-integration.md) for that flow.
+
 This example uses RS256 and the built-in Node.js crypto library. Use your own configured issuer, audience and key ID. Keep the private PEM in your backend secret store.
 
 ```js
