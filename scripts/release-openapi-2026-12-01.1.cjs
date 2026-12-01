@@ -91,9 +91,97 @@ function documentCustomerPortalStatuses(spec) {
   appendSentence(spec.paths['/api/v1/customer/sync'].post, 'description', 'The JSON request body may be at most 256000 bytes; larger bodies return 413 payload_too_large.')
 }
 
+// ---------------------------------------------------- API-16, API-17, API-18
+function resolveParameter(spec, parameter) {
+  return parameter.$ref ? spec.components.parameters[parameter.$ref.split('/').pop()] : parameter
+}
+
+function addQueryParameter(spec, operation, parameter) {
+  operation.parameters = operation.parameters ?? []
+  const exists = operation.parameters.some((item) => {
+    const resolved = resolveParameter(spec, item)
+    return resolved?.in === 'query' && resolved.name === (parameter.$ref ? resolveParameter(spec, parameter).name : parameter.name)
+  })
+  if (!exists) operation.parameters.push(parameter)
+}
+
+function documentCustomerPortalQueries(spec) {
+  spec.components.parameters.PortalPageLimit = {
+    name: 'limit',
+    in: 'query',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+    description: 'Maximum number of items in this page. Values above 100 are capped at 100; a missing or invalid value uses 50.',
+  }
+  spec.components.parameters.PortalPageCursor = {
+    name: 'cursor',
+    in: 'query',
+    required: false,
+    schema: { type: 'string' },
+    description: 'Opaque continuation value from the previous response. Send it unchanged with the same filters to read the next page. It is bound to the organization, the verified customer and the list; a modified or foreign cursor returns 400.',
+  }
+  for (const resource of ['contracts', 'documents', 'events', 'invoices', 'legal-acceptances', 'metering-values', 'notifications', 'powers-of-attorney', 'sites']) {
+    const operation = spec.paths[`/api/v1/customer/${resource}`].get
+    addQueryParameter(spec, operation, { $ref: '#/components/parameters/PortalPageLimit' })
+    addQueryParameter(spec, operation, { $ref: '#/components/parameters/PortalPageCursor' })
+    appendSentence(operation, 'description', resource === 'sites'
+      ? 'Paged: read page.sites.has_more and send page.sites.next_cursor as cursor to read the next page of sites. A single response is not the complete list while has_more is true.'
+      : 'Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.')
+  }
+  const metering = spec.paths['/api/v1/customer/metering-values'].get
+  addQueryParameter(spec, metering, { name: 'from', in: 'query', required: false, schema: { type: 'string' }, description: 'Only values whose period_start is at or after this ISO 8601 instant. Use the same value for every page.' })
+  addQueryParameter(spec, metering, { name: 'to', in: 'query', required: false, schema: { type: 'string' }, description: 'Only values whose period_end is at or before this ISO 8601 instant. Use the same value for every page.' })
+  addQueryParameter(spec, metering, { name: 'facility_id', in: 'query', required: false, schema: { type: 'string' }, description: 'Only values for this facility id of the verified customer. Use the same value for every page.' })
+
+  const bundleParameters = [
+    { name: 'summary', in: 'query', required: false, schema: { type: 'string', enum: ['1', 'true', 'yes'] }, description: 'Summary mode: limits metering_values, documents and events to 30 items each unless the matching *_limit is supplied. Any other value means full mode.' },
+    { name: 'include', in: 'query', required: false, schema: { type: 'string' }, description: 'Comma-separated optional sections to read: metering_values, documents, events, invoices, notifications. Omitted sections are not read and are returned as empty lists; contracts, sites, metering_points, powers_of_attorney, legal_acceptances and website_applications are always read. Without include every optional section is read.' },
+    { name: 'metering_values_limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1 }, description: 'Maximum number of metering_values items.' },
+    { name: 'documents_limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1 }, description: 'Maximum number of documents items.' },
+    { name: 'events_limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1 }, description: 'Maximum number of events items.' },
+  ]
+  const bundle = spec.paths['/api/v1/customer/portal-bundle']
+  spec.components.schemas.PortalBundleUnavailableEnvelope = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['data', 'request_id', 'contract_schema_version'],
+    description: 'A required bundle section (contracts, sites or metering points) could not be read. data contains every section that was read; data.bundle_status lists the unavailable sections. Retry the bundle or read the listed resources separately.',
+    properties: {
+      ...structuredClone(spec.components.schemas.ClosedPortalResourceEnvelope.properties),
+      data: {
+        type: 'object',
+        required: ['bundle_status'],
+        properties: {
+          bundle_status: {
+            type: 'object',
+            required: ['status', 'complete', 'unavailable_sections', 'warnings'],
+            properties: {
+              status: { type: 'string', const: 'unavailable' },
+              complete: { type: 'boolean', const: false },
+              unavailable_sections: { type: 'array', items: { type: 'string' } },
+              warnings: { type: 'array', items: { type: 'object' } },
+            },
+          },
+        },
+      },
+    },
+  }
+  for (const method of ['get', 'post']) {
+    for (const parameter of bundleParameters) addQueryParameter(spec, bundle[method], structuredClone(parameter))
+    const unavailable = bundle[method].responses['503']
+    const schema = unavailable.content['application/json'].schema
+    if (!schema.oneOf) {
+      unavailable.content['application/json'].schema = {
+        oneOf: [schema, { $ref: '#/components/schemas/PortalBundleUnavailableEnvelope' }],
+      }
+      appendSentence(unavailable, 'description', 'When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable.')
+    }
+  }
+}
+
 const documenters = {
   'website-integration-v1': [documentLegacyApiKeyScheme, documentWebsiteStatuses],
-  'customer-portal-v1': [documentLegacyApiKeyScheme, documentCustomerPortalStatuses],
+  'customer-portal-v1': [documentLegacyApiKeyScheme, documentCustomerPortalStatuses, documentCustomerPortalQueries],
   'staff-v1': [documentLegacyApiKeyScheme],
   'poa-archive-v1': [documentLegacyApiKeyScheme],
 }

@@ -74,3 +74,31 @@ describe('API-05, API-66, API-75, API-87: runtime statuses are published', () =>
     expect(headers['Idempotency-Replayed']).toMatchObject({ schema: { type: 'string', enum: ['true', 'false'] } })
   })
 })
+
+function parameterNames(name: string, op: Operation) {
+  const document = load(name)
+  return (op.parameters ?? []).map((parameter) => {
+    const resolved = parameter.$ref
+      ? document.components.parameters[String(parameter.$ref).split('/').pop()!]
+      : parameter
+    return `${resolved.in}:${resolved.name}`
+  })
+}
+
+describe('API-16, API-17: query options read by the routes are declared', () => {
+  it.each(['contracts', 'documents', 'events', 'invoices', 'legal-acceptances', 'metering-values', 'notifications', 'powers-of-attorney', 'sites'])(
+    'GET /api/v1/customer/%s declares limit and cursor',
+    (resource) => {
+      const names = parameterNames('customer-portal-v1', operation('customer-portal-v1', `/api/v1/customer/${resource}`, 'get'))
+      expect(names).toEqual(expect.arrayContaining(['query:limit', 'query:cursor']))
+      if (resource === 'metering-values') expect(names).toEqual(expect.arrayContaining(['query:from', 'query:to', 'query:facility_id']))
+    },
+  )
+
+  it.each(['get', 'post'])('%s portal-bundle declares the response-size options', (method) => {
+    const names = parameterNames('customer-portal-v1', operation('customer-portal-v1', '/api/v1/customer/portal-bundle', method))
+    expect(names).toEqual(expect.arrayContaining(
+      ['query:summary', 'query:include', 'query:metering_values_limit', 'query:documents_limit', 'query:events_limit'],
+    ))
+  })
+})

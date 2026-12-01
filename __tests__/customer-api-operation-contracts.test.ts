@@ -861,6 +861,33 @@ describe('tenant customer sync documented document event identity', () => {
   })
 })
 
+describe('published portal list and bundle representations (API-16, API-18)', () => {
+  it('GET notifications honours the documented limit and returns a next cursor', async () => {
+    m.tables.customer_notifications.push({ ...m.tables.customer_notifications[0], id: '00000000-0000-4000-8000-000000000031', title: 'Second notification' })
+    const { GET } = await import('@/app/api/v1/customer/notifications/route')
+    const response = await GET(new NextRequest('https://synthetic.example/api/v1/customer/notifications?limit=1'))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.page).toMatchObject({ returned: 1, has_more: true })
+    expect(body.page.next_cursor).toEqual(expect.any(String))
+    expect(validateResponse(spec(), '/api/v1/customer/notifications', body, 'get', '200')).toEqual([])
+  })
+
+  it.each(['get', 'post'] as const)('%s portal-bundle returns the documented 503 data when a required section is unavailable', async (method) => {
+    m.missingContractColumns = new Set(['id'])
+    const route = await import('@/app/api/v1/customer/portal-bundle/route')
+    const url = 'https://synthetic.example/api/v1/customer/portal-bundle'
+    const response = method === 'get'
+      ? await route.GET(new NextRequest(url))
+      : await route.POST(new NextRequest(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ external_customer_id: 'tenant-customer-subject' }) }))
+    expect(response.status).toBe(503)
+    const body = await response.json()
+    expect(body.data.bundle_status).toMatchObject({ status: 'unavailable', complete: false })
+    expect(body.data.bundle_status.unavailable_sections).toContain('contracts')
+    expect(validateResponse(spec(), '/api/v1/customer/portal-bundle', body, method, '503')).toEqual([])
+  })
+})
+
 describe('published error statuses for customer JSON writes (API-66, API-75, API-87)', () => {
   const oversized = JSON.stringify({ external_customer_id: 'tenant-customer-subject', padding: 'x'.repeat(256_001) })
   it.each([
