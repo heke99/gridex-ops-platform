@@ -9,6 +9,8 @@ const io = vi.hoisted(() => ({
   memberships: vi.fn(),
   process: vi.fn(),
   sendSingle: vi.fn(),
+  outboxReads: [] as Array<Array<[string, unknown]>>,
+  outbox: [{ id: 'outbox-item', company_id: 'company-b' }, { id: 'foreign-item', company_id: 'company-a' }],
   revalidate: vi.fn(),
 }))
 
@@ -38,6 +40,19 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from(table: string) {
+      if (table === 'ediel_outbox') {
+        const filters: Array<[string, unknown]> = []
+        io.outboxReads.push(filters)
+        const query = {
+          select: () => query,
+          eq: (column: string, value: unknown) => { filters.push([column, value]); return query },
+          maybeSingle: async () => ({
+            data: io.outbox.find(row => filters.every(([column, value]) => (row as Record<string, unknown>)[column] === value)) ?? null,
+            error: null,
+          }),
+        }
+        return query
+      }
       expect(table).toBe('company_memberships')
       const query = {
         select: () => query,
@@ -86,6 +101,7 @@ function membership(companyId: string, role: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  io.outboxReads = []
   io.companyId = 'company-b'
   io.selectedCompanyId = 'company-b'
   io.platform = true
@@ -161,4 +177,31 @@ it('preserves the separate single-item action', async () => {
 
   expect(io.sendSingle).toHaveBeenCalledExactlyOnceWith({ actorUserId: 'operator', outboxItemId: 'outbox-item' })
   expect(io.process).not.toHaveBeenCalled()
+})
+
+it('sends a single item only within the selected company', async () => {
+  await sendSingleEdielOutboxItemAction(form({ outboxItemId: 'outbox-item' }))
+  expect(io.outboxReads[0]).toEqual([['id', 'outbox-item'], ['company_id', 'company-b']])
+  expect(io.sendSingle).toHaveBeenCalledOnce()
+})
+
+it('refuses a single item from another company without claiming or sending it', async () => {
+  await expect(sendSingleEdielOutboxItemAction(form({ outboxItemId: 'foreign-item' }))).rejects.toThrow('hittades inte')
+  expect(io.sendSingle).not.toHaveBeenCalled()
+  expect(io.revalidate).not.toHaveBeenCalled()
+})
+
+it('refuses a single item without a selected company before reading the queue', async () => {
+  io.selectedCompanyId = null
+  io.companyId = null
+  await expect(sendSingleEdielOutboxItemAction(form({ outboxItemId: 'outbox-item' }))).rejects.toThrow('Välj ett bolag')
+  expect(io.outboxReads).toEqual([])
+  expect(io.sendSingle).not.toHaveBeenCalled()
+})
+
+it('refuses a single item when authorization and view scopes conflict', async () => {
+  io.companyId = 'company-a'
+  await expect(sendSingleEdielOutboxItemAction(form({ outboxItemId: 'foreign-item' }))).rejects.toThrow('Ladda om')
+  expect(io.outboxReads).toEqual([])
+  expect(io.sendSingle).not.toHaveBeenCalled()
 })

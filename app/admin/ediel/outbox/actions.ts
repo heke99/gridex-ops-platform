@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { requireEdielSendActionAccess } from '@/lib/ediel/actionAccess'
 import { processEdielOutbox } from '@/lib/ediel/outbox/processEdielOutbox'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
+import { supabaseService } from '@/lib/supabase/service'
 
 function formString(value: FormDataEntryValue | null): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
@@ -84,6 +85,16 @@ export async function sendSingleEdielOutboxItemAction(formData: FormData) {
   const context = await requireEdielSendActionAccess()
   const outboxItemId = formString(formData.get('outboxItemId'))
   if (!outboxItemId) throw new Error('outboxItemId saknas')
+  const companyId = await requireSelectedOutboxCompany(context)
+  // The item must belong to the selected company before it is claimed.
+  const { data: owned, error } = await supabaseService
+    .from('ediel_outbox')
+    .select('id')
+    .eq('id', outboxItemId)
+    .eq('company_id', companyId)
+    .maybeSingle()
+  if (error) throw error
+  if (!owned) throw new Error('Utkorgsposten hittades inte för valt bolag.')
 
   await sendOutboxItem({ actorUserId: context.userId, outboxItemId })
 
