@@ -119,7 +119,7 @@ describe('API-51 Partner measurements identify their series', () => {
     const { partnerSeriesReference } = await import('@/lib/partner-api/measurementRead')
     expect(partnerSeriesReference('company_synthetic', meterA)).toBe(partnerSeriesReference('company_synthetic', meterA))
     expect(partnerSeriesReference('company_other', meterA)).not.toBe(partnerSeriesReference('company_synthetic', meterA))
-    const schema = partnerOpenApi.components.schemas.Measurement as { properties: Record<string, unknown>; required: string[] }
+    const schema = partnerOpenApi.components.schemas.Measurement as { properties: Record<string, unknown>; required: readonly string[] }
     expect(schema.properties).toHaveProperty('series_id')
     expect(schema.required).not.toContain('series_id')
   })

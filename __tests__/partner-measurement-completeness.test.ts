@@ -277,3 +277,64 @@ describe('Partner measurement paging safety bounds', () => {
     expect(calls).toBe(2000)
   })
 })
+
+// API-109: optional client pagination of the simple measurement route.
+describe('Partner measurement client pagination', () => {
+  async function page(query: string, legacy = false) {
+    const response = (await read(legacy, false, `from_date=2026-01-01&to_date=2026-12-31&resolution=15m&${query}`))!
+    return { response, body: await response.json() }
+  }
+  it('without page_size or cursor returns the unchanged complete response', async () => {
+    state.rows = Array.from({ length: 30 }, (_, i) => reading(i))
+    const { response, body } = await page('')
+    expect(response.status).toBe(200)
+    expect(Object.keys(body)).toEqual(['site_id', 'measurements'])
+    expect(response.headers.get('X-Gridex-Next-Cursor')).toBeNull()
+  })
+  it('walks all rows page by page with an opaque cursor and ends with an empty page', async () => {
+    state.rows = Array.from({ length: 25 }, (_, i) => reading(i))
+    const values: number[] = []
+    let cursor: string | null = null
+    let requests = 0
+    do {
+      const { response, body } = await page(`page_size=10${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+      requests += 1
+      expect(response.status).toBe(200)
+      expect(body.measurements.length).toBeLessThanOrEqual(10)
+      values.push(...body.measurements.map((row: Row) => row.value))
+      cursor = body.next_cursor
+      expect(response.headers.get('X-Gridex-Next-Cursor')).toBe(cursor)
+      if (cursor) expect(cursor).not.toMatch(/e0000000|2026-/)
+    } while (cursor && requests < 10)
+    expect(values).toEqual(Array.from({ length: 25 }, (_, i) => i + 1))
+    expect(requests).toBe(4)
+    expect(state.rangeOffsets).toEqual([])
+  })
+  it('rejects a cursor reused for another date range, resolution or a tampered value', async () => {
+    state.rows = Array.from({ length: 5 }, (_, i) => reading(i))
+    const { body } = await page('page_size=2')
+    const cursor = encodeURIComponent(body.next_cursor)
+    const otherRange = (await read(false, false, `from_date=2026-01-01&to_date=2026-06-30&resolution=15m&page_size=2&cursor=${cursor}`))!
+    expect(otherRange.status).toBe(400)
+    expect((await otherRange.json()).error.code).toBe('invalid_cursor')
+    const otherResolution = (await read(false, false, `from_date=2026-01-01&to_date=2026-12-31&resolution=1h&page_size=2&cursor=${cursor}`))!
+    expect(otherResolution.status).toBe(400)
+    const tampered = (await read(false, false, `from_date=2026-01-01&to_date=2026-12-31&resolution=15m&page_size=2&cursor=${cursor.slice(0, -2)}AA`))!
+    expect(tampered.status).toBe(400)
+  })
+  it.each(['0', '1001', 'abc', '2.5'])('rejects page_size=%s before resource lookups', async size => {
+    const { response, body } = await page(`page_size=${size}`)
+    expect(response.status).toBe(422)
+    expect(body.error.code).toBe('page_size_invalid')
+    expect(state.lookups).toEqual([])
+  })
+  it('documents page_size, cursor and next_cursor in the served OpenAPI', async () => {
+    const { partnerOpenApi } = await import('@/lib/partner-api/openApi')
+    const operation = partnerOpenApi.paths['/customer/{customer_id}/site/{site_id}/measurement'].get as unknown as { parameters: ReadonlyArray<{ name?: string }>; description: string }
+    expect(operation.parameters.map(p => p.name)).toEqual(expect.arrayContaining(['page_size', 'cursor']))
+    expect(operation.description).toMatch(/next_cursor/)
+    const schema = partnerOpenApi.components.schemas.MeasurementResponse as { properties: Record<string, unknown>; required: readonly string[] }
+    expect(schema.properties).toHaveProperty('next_cursor')
+    expect(schema.required).not.toContain('next_cursor')
+  })
+})

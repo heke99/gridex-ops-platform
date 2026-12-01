@@ -17,6 +17,22 @@ function incomplete(): never {
   )
 }
 
+type OrderedKey = { milliseconds: number; subMillisecondMicros: number; id: string }
+
+/** Validates that `row` sorts strictly after `previous` by (period_start, id) at microsecond precision. */
+function nextOrderedKey(row: { id: string; period_start: string }, previous: OrderedKey | null): OrderedKey {
+  const milliseconds = Date.parse(row.period_start)
+  if (!Number.isFinite(milliseconds) || typeof row.id !== 'string' || !UUID.test(row.id)) incomplete()
+  // The UTC millisecond ordering from Date.parse loses the final digits of a PostgreSQL timestamp.
+  const subMillisecondMicros = Number(SUB_MILLISECOND_MICROS.exec(row.period_start)?.[1].padEnd(3, '0') ?? 0)
+  const id = row.id.toLowerCase()
+  if (previous) {
+    const timeOrder = milliseconds - previous.milliseconds || subMillisecondMicros - previous.subMillisecondMicros
+    if (timeOrder < 0 || (timeOrder === 0 && id <= previous.id)) incomplete()
+  }
+  return { milliseconds, subMillisecondMicros, id }
+}
+
 export type PartnerMeasurementKey = { period_start: string; id: string }
 
 /**
@@ -43,7 +59,7 @@ export async function readCompletePartnerMeasurements<T extends { id: string; pe
   readPage: (after: PartnerMeasurementKey | null, size: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
 ): Promise<T[]> {
   const rows: T[] = []
-  let previous: { milliseconds: number; subMillisecondMicros: number; id: string } | null = null
+  let previous: OrderedKey | null = null
   for (let page = 0; page < MAX_PAGES; page += 1) {
     let result: { data: T[] | null; error: unknown }
     try {
@@ -57,16 +73,7 @@ export async function readCompletePartnerMeasurements<T extends { id: string; pe
     if (result.data.length === 0) return rows
     if (rows.length + result.data.length > MAX_ROWS) incomplete()
     for (const row of result.data) {
-      const milliseconds = Date.parse(row.period_start)
-      if (!Number.isFinite(milliseconds) || typeof row.id !== 'string' || !UUID.test(row.id)) incomplete()
-      // The UTC millisecond ordering from Date.parse loses the final digits of a PostgreSQL timestamp.
-      const subMillisecondMicros = Number(SUB_MILLISECOND_MICROS.exec(row.period_start)?.[1].padEnd(3, '0') ?? 0)
-      const id = row.id.toLowerCase()
-      if (previous) {
-        const timeOrder = milliseconds - previous.milliseconds || subMillisecondMicros - previous.subMillisecondMicros
-        if (timeOrder < 0 || (timeOrder === 0 && id <= previous.id)) incomplete()
-      }
-      previous = { milliseconds, subMillisecondMicros, id }
+      previous = nextOrderedKey(row, previous)
       rows.push(row)
     }
   }
@@ -83,4 +90,31 @@ export function partnerSeriesReference(companyId: string, meteringPointId: unkno
   if (typeof meteringPointId !== 'string' || !meteringPointId) return null
   const digest = createHash('sha256').update(`gridex-partner-measurement-series:v1:${companyId}:${meteringPointId.toLowerCase()}`).digest()
   return `mps_${digest.subarray(0, 18).toString('base64url')}`
+}
+
+export const MAX_PARTNER_MEASUREMENT_PAGE_SIZE = PAGE_SIZE
+
+/**
+ * Read one client-visible page (API-109) strictly after `after`. A page that
+ * the backend capped below `size` is still a valid page; completion is only
+ * signalled by an empty page, so the caller returns a continuation key for
+ * every non-empty page.
+ */
+export async function readPartnerMeasurementPage<T extends { id: string; period_start: string }>(
+  readPage: (after: PartnerMeasurementKey | null, size: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  after: PartnerMeasurementKey | null,
+  size: number,
+): Promise<{ rows: T[]; next: PartnerMeasurementKey | null }> {
+  let result: { data: T[] | null; error: unknown }
+  try {
+    result = await readPage(after, size)
+  } catch {
+    return incomplete()
+  }
+  if (result.error) incomplete()
+  if (!Array.isArray(result.data) || result.data.length > size) incomplete()
+  let previous = after ? nextOrderedKey(after, null) : null
+  for (const row of result.data) previous = nextOrderedKey(row, previous)
+  const last = result.data.at(-1)
+  return { rows: result.data, next: last ? { period_start: last.period_start, id: last.id } : null }
 }

@@ -18,10 +18,17 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
 import { supabaseService } from '@/lib/supabase/service'
-import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { buildPortalDatabasePage, decodePortalCursor, encodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { partnerMeasurementAfterFilter, partnerSeriesReference, readCompletePartnerMeasurements } from './measurementRead'
+import {
+  MAX_PARTNER_MEASUREMENT_PAGE_SIZE,
+  partnerMeasurementAfterFilter,
+  partnerSeriesReference,
+  readCompletePartnerMeasurements,
+  readPartnerMeasurementPage,
+  type PartnerMeasurementKey,
+} from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -1090,9 +1097,24 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
     const resolutionValues = resolution === '15m'
       ? ['15m', 'PT15M', 'quarterly']
       : ['1h', 'PT1H', 'hourly']
+    // Optional client pagination (API-109). Without page_size/cursor the complete range is returned as before.
+    const pageSizeParam = request.nextUrl.searchParams.get('page_size')
+    const cursorParam = request.nextUrl.searchParams.get('cursor')
+    const paged = pageSizeParam !== null || cursorParam !== null
+    const pageSize = pageSizeParam === null ? MAX_PARTNER_MEASUREMENT_PAGE_SIZE : Number(pageSizeParam)
+    if (!/^\d+$/.test(pageSizeParam ?? '1') || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PARTNER_MEASUREMENT_PAGE_SIZE) {
+      throw new SimplePartnerApiError(`page_size must be an integer from 1 to ${MAX_PARTNER_MEASUREMENT_PAGE_SIZE}.`, 'page_size_invalid', 422, 'page_size')
+    }
     // Validate the query before any customer/site lookup (API-107).
-    const { site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
-    const rows = await readCompletePartnerMeasurements((after, size) => {
+    const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
+    // The cursor is encrypted and bound to tenant, customer, site, date range and resolution.
+    const cursorScope = {
+      companyId: context.client.company_id,
+      customerId: String(customer.id),
+      resource: `partner_site_measurements:${site.id}:${from}:${to}:${resolution}`,
+    }
+    const cursor = paged ? decodePortalCursor({ ...cursorScope, cursor: cursorParam }) : null
+    const readPage = (after: PartnerMeasurementKey | null, size: number) => {
       let query = supabaseService
         .from('normalized_metering_values')
         .select('id,period_start,quantity_kwh,direction,metering_point_id')
@@ -1111,7 +1133,11 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
         .order('period_start', { ascending: true })
         .order('id', { ascending: true })
         .limit(size)
-    })
+    }
+    const page = paged
+      ? await readPartnerMeasurementPage(readPage, cursor ? { period_start: cursor.orderValue, id: cursor.id } : null, pageSize)
+      : null
+    const rows = page ? page.rows : await readCompletePartnerMeasurements(readPage)
     const measurements = rows.map((row) => ({
       timestamp: row.period_start,
       // quantity_kwh is the canonical kWh amount normalized at ingest (source Wh/MWh already converted);
@@ -1123,7 +1149,18 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
       series_id: partnerSeriesReference(context.client.company_id, row.metering_point_id),
     }))
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'measurement.list', id: context.id })
-    return simpleJson({ site_id: site.facility_reference, measurements }, 200, context.id)
+    if (!page) return simpleJson({ site_id: site.facility_reference, measurements }, 200, context.id)
+    // Every non-empty page carries a continuation; only an empty page ends the walk, so a backend
+    // that capped a page below page_size can never end the series early.
+    const nextCursor = page.next
+      ? encodePortalCursor({ ...cursorScope, tuple: { orderValue: page.next.period_start, id: page.next.id } })
+      : null
+    return simpleJson(
+      { site_id: site.facility_reference, measurements, next_cursor: nextCursor },
+      200,
+      context.id,
+      nextCursor ? { [PARTNER_NEXT_CURSOR_HEADER]: nextCursor } : {},
+    )
   } catch (error) {
     return failureResponse({ request, client: context.client, startedAt: context.startedAt, id: context.id, error })
   }

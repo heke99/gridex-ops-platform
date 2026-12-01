@@ -227,16 +227,19 @@ export const partnerOpenApi = {
       get: {
         summary: 'Get measurements',
         description:
-          'Returns only the current revision of each interval (replaced, superseded and void corrections are excluded before the row limit), so a corrected interval appears once. `value` is always the canonical kWh quantity normalized at ingest (Wh/MWh sources are converted once at ingest and never again) and `unit` is always kWh. `type` is the gross direction CONSUMPTION or PRODUCTION; net series (net_consumption/net_production) are not part of this response, so they are never mislabelled as or added to gross values. from_date/to_date are Europe/Stockholm calendar days: intervals with period_start from 00:00 local on from_date up to (excluding) 00:00 local on the day after to_date, so the last interval of the day is included and DST days have 23 or 25 hourly values.',
+          'Returns only the current revision of each interval (replaced, superseded and void corrections are excluded before the row limit), so a corrected interval appears once. `value` is always the canonical kWh quantity normalized at ingest (Wh/MWh sources are converted once at ingest and never again) and `unit` is always kWh. `type` is the gross direction CONSUMPTION or PRODUCTION; net series (net_consumption/net_production) are not part of this response, so they are never mislabelled as or added to gross values. from_date/to_date are Europe/Stockholm calendar days: intervals with period_start from 00:00 local on from_date up to (excluding) 00:00 local on the day after to_date, so the last interval of the day is included and DST days have 23 or 25 hourly values. Optional pagination: without `page_size` and `cursor` the complete range is returned in one response, unchanged from earlier V1 behaviour; clients that do not paginate should keep requests to at most 31 days at 15m resolution to bound the response size. Send `page_size` (1-1000) to receive at most that many values, ordered by timestamp, plus `next_cursor` (also in `X-Gridex-Next-Cursor`). Send `next_cursor` unchanged as `cursor` with the same from_date, to_date and resolution to continue; the walk is complete when a page returns no values and `next_cursor` is null. A page may contain fewer than `page_size` values without being the last page. The cursor is opaque and bound to the API company, customer, site, date range and resolution; a modified or foreign cursor returns 400 invalid_cursor. Pages continue strictly after the last returned value, so a value is neither repeated nor skipped when earlier values change between pages; pages are not an atomic snapshot.',
         parameters: [
           customerId,
           siteId,
           { name: 'from_date', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
           { name: 'to_date', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
           { name: 'resolution', in: 'query', schema: { type: 'string', enum: ['15m', '1h'], default: '1h' } },
+          { name: 'page_size', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 1000 }, description: 'Enables pagination. Invalid values return 422 page_size_invalid.' },
+          { name: 'cursor', in: 'query', required: false, schema: { type: 'string' }, description: 'Opaque next_cursor of the previous page. Enables pagination (page_size defaults to 1000).' },
         ],
         responses: {
-          '200': { description: 'Complete measurements for the requested supported interval. Backend pagination is drained; results are never silently truncated. A failed or bounded-out read returns 503 measurement_read_incomplete. Concurrent writes are not represented by an atomic snapshot.', content: { 'application/json': { schema: { $ref: '#/components/schemas/MeasurementResponse' } } } },
+          '200': { description: 'Complete measurements for the requested supported interval. Backend pagination is drained; results are never silently truncated. A failed or bounded-out read returns 503 measurement_read_incomplete. Concurrent writes are not represented by an atomic snapshot. In paginated mode the response holds one page and next_cursor.', headers: { 'X-Gridex-Next-Cursor': { description: 'Paginated mode only: present when next_cursor is not null.', schema: { type: 'string' } } }, content: { 'application/json': { schema: { $ref: '#/components/schemas/MeasurementResponse' } } } },
+          '400': errorResponse,
           '401': errorResponse,
           '403': errorResponse,
           '404': errorResponse,
@@ -473,6 +476,7 @@ export const partnerOpenApi = {
         properties: {
           site_id: { type: 'string' },
           measurements: { type: 'array', items: { $ref: '#/components/schemas/Measurement' } },
+          next_cursor: { type: ['string', 'null'], description: 'Paginated mode only (page_size or cursor sent): continuation for the next page; null when the walk is complete.' },
         },
       },
       WebhookSubscriptionInput: {
