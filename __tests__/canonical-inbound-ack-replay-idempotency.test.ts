@@ -11,10 +11,30 @@ const db = vi.hoisted(() => ({
   seq: 0,
   tasks: [] as Row[],
   beforeUpdate: undefined as ((table: string) => void) | undefined,
+  rpcCalls: [] as Row[],
 }))
 
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    // Test double of gridex_apply_negative_ack_to_latest_send_v1; its SQL is proven
+    // in ack-negative-latest-send-guard-sql.test.ts and the native run.
+    rpc: async (name: string, params: Row) => {
+      db.rpcCalls.push({ name, ...params })
+      if (name !== 'gridex_apply_negative_ack_to_latest_send_v1') return { data: null, error: { message: 'unknown rpc' } }
+      const failure = db.failNext['outbound_requests:update']
+      if (failure) { db.failNext['outbound_requests:update'] = undefined; return { data: null, error: { code: 'XX000', message: failure } } }
+      const row = (db.tables.outbound_requests ?? []).find((r) => r.company_id === params.p_company_id && r.id === params.p_outbound_request_id)
+      if (!row) return { data: 'missing', error: null }
+      const latest = (db.tables.ediel_messages ?? [])
+        .filter((m) => m.company_id === params.p_company_id && m.direction === 'outbound' && m.outbound_request_id === params.p_outbound_request_id
+          && !['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(String(m.message_family)))
+        .sort((a, b) => String(b.message_sent_at ?? '').localeCompare(String(a.message_sent_at ?? '')) || String(b.id).localeCompare(String(a.id)))[0]
+      if (latest?.id !== params.p_outbound_message_id) return { data: 'superseded_send', error: null }
+      const allowed = params.p_allowed_statuses as string[] | null
+      if (allowed && !allowed.includes(String(row.status))) return { data: 'status_mismatch', error: null }
+      Object.assign(row, { status: params.p_status, response_payload: params.p_response_payload, failure_reason: params.p_failure_reason, acknowledged_at: null, failed_at: params.p_failed_at })
+      return { data: 'applied', error: null }
+    },
     from: (table: string) => {
       const filters: Array<(row: Row) => boolean> = []
       let op: 'select' | 'insert' | 'update' = 'select'
@@ -88,6 +108,7 @@ beforeEach(() => {
   db.failNext = {}
   db.tasks = []
   db.beforeUpdate = undefined
+  db.rpcCalls = []
   db.tables = {
     outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
   }
@@ -288,6 +309,30 @@ describe('canonical inbound ACK replay idempotency', () => {
       expect(db.tables.supplier_switch_requests[0]!.status).toBe('rejected')
       expect(db.tables.ediel_messages.find((row) => row.id === 'send-2')!.ack_outcome).toBe('negative')
       expect(db.tables.ediel_messages.find((row) => row.id === 'send-1')!.ack_outcome).toBeNull()
+    })
+
+    it('a first negative ACK for an earlier send never rejects a resent request; it is recorded once', async () => {
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z'), sendRow('send-2', '2026-11-02T10:00:00.000Z')]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      const before = JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])
+      const result = await runAck(negativeAperak, 'mail-old', correlatedMatch('send-1'))
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_superseded_send' })
+      const outboundState = () => JSON.stringify([request(), db.tables.ediel_messages!.filter((row) => row.direction === 'outbound'), db.tables.supplier_switch_requests])
+      expect(outboundState()).toBe(JSON.stringify([JSON.parse(before)[0], JSON.parse(before)[1], JSON.parse(before)[2]]))
+      const superseded = () => events().filter((event) => (event.payload as Row | undefined)?.supersededOutboundSend === true)
+      expect(superseded()).toEqual([expect.objectContaining({ company_id: 'company', ediel_message_id: result.inboundEdielMessageId, event_type: 'manual_note', event_status: 'warning' })])
+      await runAck(negativeAperak, 'mail-old', correlatedMatch('send-1'))
+      expect(superseded()).toHaveLength(1)
+      expect(outboundState()).toBe(before)
+    })
+
+    it('a first negative ACK for the latest send rejects as before, through the atomic guard', async () => {
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z'), sendRow('send-2', '2026-11-02T10:00:00.000Z')]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      await expect(runAck(negativeAperak, 'mail-new', correlatedMatch('send-2'))).resolves.toMatchObject({ status: 'manual_review', matchStatus: 'negative_aperak' })
+      expect(request().status).toBe('application_rejected')
+      expect(db.tables.supplier_switch_requests[0]!.status).toBe('rejected')
+      expect(db.rpcCalls).toEqual([expect.objectContaining({ p_company_id: 'company', p_outbound_request_id: 'outbound-1', p_outbound_message_id: 'send-2', p_allowed_statuses: null })])
     })
   })
 })
