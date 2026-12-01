@@ -136,13 +136,14 @@ describe('mounted portfolio price history', () => {
     expect(query.searchParams.get('limit')).toBe('48')
   })
 
-  it('returns no data for a reference present only in another company and does no catalogue fallback', async () => {
+  it('returns no data for a reference present only in another company', async () => {
     io.rows.canonical_visible_public_contracts_v[0].company_id = 'foreign'
     io.rows.canonical_public_contract_delivery_readiness_v[0].company_id = 'foreign'
     const response = await GET(request())
     expect(response.status).toBe(404)
-    expect(queriesFor('canonical_visible_public_contracts_v')).toHaveLength(1)
-    expect(queriesFor('canonical_public_contract_delivery_readiness_v')).toHaveLength(1)
+    for (const url of [...queriesFor('canonical_visible_public_contracts_v'), ...queriesFor('canonical_public_contract_delivery_readiness_v')]) {
+      expect(url.searchParams.get('company_id')).toBe('eq.company')
+    }
     expect(queriesFor('portfolio_monthly_settlements')).toHaveLength(0)
   })
 

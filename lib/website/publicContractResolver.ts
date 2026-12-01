@@ -122,9 +122,7 @@ export async function resolvePublicContractOffer(
 
   // Historical publications can predate canonical_offer_reference. Preserve
   // compatibility for those rare rows while keeping canonical traffic fast.
-  if (readinessRows.length === 0 && sourceRows.length === 0) {
-    return input.portfolioHistory ? null : legacyLookup(input)
-  }
+  if (readinessRows.length === 0 && sourceRows.length === 0) return legacyLookup(input)
 
   if (readinessRows.length > 1 || sourceRows.length > 1) {
     throw consistencyError(offerReference, null, 'TARGET_OFFER_REFERENCE_DUPLICATE')

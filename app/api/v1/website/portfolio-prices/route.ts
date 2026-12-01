@@ -125,7 +125,12 @@ async function getPortfolioPrices(request: NextRequest) {
       !Array.isArray(response.pricing)
         ? (response.pricing as Record<string, unknown>)
         : {};
-    const historical = records(pricing.portfolio_monthly_prices);
+    // The canonical path already filters in SQL; the legacy catalogue fallback does not.
+    const historical = records(pricing.portfolio_monthly_prices).filter(
+      (row) =>
+        !normalizedPriceArea ||
+        canonicalSwedishPriceArea(row.price_area_code) === normalizedPriceArea,
+    );
     const publicMethod =
       pricing.portfolio_method &&
       typeof pricing.portfolio_method === "object" &&
