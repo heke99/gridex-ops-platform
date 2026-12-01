@@ -6,6 +6,7 @@ import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import type { InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { tenantResolutionForStorage } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { supabaseService } from '@/lib/supabase/service'
+import type { OutboundRequestStatus } from '@/lib/cis/types'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
 function nowIso(): string {
@@ -249,10 +250,10 @@ async function persistInboundAck(input: {
   return { status: 'persisted', id }
 }
 
-const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received']
+const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received'] satisfies OutboundRequestStatus[]
 export const OUTBOUND_BUSINESS_RESPONSE_STATUSES = `(${outboundBusinessResponseStatuses.map((status) => JSON.stringify(status)).join(',')})`
 // A rejected outcome is final for ACK processing: a later positive ACK never degrades it.
-export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected']
+export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected'] satisfies OutboundRequestStatus[]
 const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
 export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
@@ -265,7 +266,7 @@ type OutboundAckUpdate = 'applied' | 'outcome_conflict'
 const negativeReplayRequestStatuses = {
   CONTRL: ['queued', 'prepared', 'sent', 'syntax_rejected'],
   APERAK: ['queued', 'prepared', 'sent', 'syntax_accepted', 'application_rejected'],
-} as const
+} as const satisfies Record<'CONTRL' | 'APERAK', readonly OutboundRequestStatus[]>
 const negativeReplaySwitchStatuses = ['queued', 'submitted', 'rejected']
 const negativeReplayDataRequestStatuses = ['pending', 'sent', 'failed']
 
@@ -289,8 +290,19 @@ async function updateOutboundAck(input: {
   let outboundRequestId: string | null = null
   const outbound = candidate(input.outboundMatch)
 
+  const correlatedSendId = input.outboundMatch.correlatedOutboundMessageId ?? null
   if (input.outboundMatch.entityType === 'outbound_request') {
     outboundRequestId = input.outboundMatch.entityId
+    if (negativeReplay && correlatedSendId) {
+      // A replay of an ACK for an earlier send never touches a request that was resent.
+      const latest = await supabaseService.from('ediel_messages').select('id')
+        .eq('company_id', input.companyId).eq('direction', 'outbound').eq('outbound_request_id', outboundRequestId)
+        .not('message_family', 'in', '("CONTRL","APERAK","UTILTS_ERR")')
+        .order('message_sent_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false })
+        .limit(1).maybeSingle()
+      if (latest.error) throw new Error('canonical_inbound_ack_request_update_required', { cause: latest.error })
+      if ((latest.data as { id?: string } | null)?.id !== correlatedSendId) return 'applied'
+    }
     const request = supabaseService.from('outbound_requests').update({
       status: classification.family === 'CONTRL'
         ? negative ? 'syntax_rejected' : 'syntax_accepted'
@@ -378,7 +390,9 @@ async function updateOutboundAck(input: {
       related_message_id: input.inboundEdielMessageId,
       updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('direction', 'outbound')
-      .eq(outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId)
+      .eq(...(negativeReplay && correlatedSendId && outboundRequestId
+        ? ['id', correlatedSendId] as const
+        : [outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId] as const))
     // A negative replay never overwrites an outbound message that has since moved on.
     const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
     if (error) throw error
