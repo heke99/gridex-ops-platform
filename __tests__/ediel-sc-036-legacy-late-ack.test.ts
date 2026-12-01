@@ -6,7 +6,7 @@
 // legacy branches are only reachable by direct callers. The physical intake
 // projection and direct consumer must agree with the canonical ACK outcome.
 import {beforeEach,expect,it,vi} from 'vitest'
-const db=vi.hoisted(()=>({rows:{} as Record<string,Record<string,unknown>[]>}))
+const db=vi.hoisted(()=>({rows:{} as Record<string,Record<string,unknown>[]>,tasks:[] as Record<string,unknown>[]}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
  let op:'select'|'update'|'insert'='select',patch:Record<string,unknown>={};const filters:((r:Record<string,unknown>)=>boolean)[]=[]
  const q:Record<string,unknown>={}
@@ -25,7 +25,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
 vi.mock('@/lib/ediel/services/authorization',()=>({assertEdielTenantActor:async()=>undefined}))
 vi.mock('@/lib/ediel/inbound/receptions',()=>({recordInboundReception:async()=>({first:true}),requireFirstReception:()=>undefined}))
 vi.mock('@/lib/ediel/core/dedupe',async(orig)=>({...(await orig<object>()),findInboundDuplicateByCanonicalIdentity:async()=>null}))
-vi.mock('@/lib/inbound-mail/inboundTaskFactory',()=>({createInboundMailTask:async()=>'task'}))
+vi.mock('@/lib/inbound-mail/inboundTaskFactory',()=>({createInboundMailTask:async(task:Record<string,unknown>)=>{db.tasks.push(task);return 'task'}}))
 import {applySafeInboundStatusUpdate,createInboundEdielMessage,isNegativeAperak,isPositiveAperak} from '@/lib/inbound-mail/inboundStatusUpdater'
 import {parseEdifactPayload} from '@/lib/inbound-mail/edielEmailParser'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -46,7 +46,7 @@ const input=(parsed=ack('APERAK'))=>({companyId:'company',environment:'test',par
  meteringPointMatch:{status:'missing',entityId:null,reasons:[],candidates:[]} as never})
 const run=(family:'APERAK'|'CONTRL')=>applySafeInboundStatusUpdate(input(ack(family)))
 
-beforeEach(()=>{db.rows={
+beforeEach(()=>{db.tasks=[];db.rows={
  outbound_requests:[{id:'outbound-1',company_id:'company',status:'confirmed',response_payload:{z04:'kept'},source_type:'supplier_switch_request',source_id:'switch-1'}],
  supplier_switch_requests:[{id:'switch-1',company_id:'company',status:'accepted'}],
  inbound_email_messages:[{id:'mail',company_id:'company',environment:'test',received_at:'2026-10-04T12:00:00Z'}],
@@ -96,4 +96,15 @@ it.each([
  const before=JSON.stringify(db.rows)
  await expect(applySafeInboundStatusUpdate(input(parsed))).rejects.toThrow('ediel_inbound_aperak_invalid')
  expect(JSON.stringify(db.rows)).toBe(before)
+})
+
+it.each([['APERAK','application_rejected'],['CONTRL','syntax_rejected'],['APERAK','syntax_rejected']] as const)('legacy updater: a later positive %s never degrades %s and opens a conflict task',async(family,status)=>{
+ Object.assign(db.rows.outbound_requests[0],{status,acknowledged_at:null,failed_at:'2026-10-03T12:00:00Z'})
+ Object.assign(db.rows.ediel_messages[0],{ack_outcome:'negative',aperak_status:'rejected'})
+ await run(family)
+ expect(db.rows.outbound_requests[0]).toMatchObject({status,acknowledged_at:null,failed_at:'2026-10-03T12:00:00Z',response_payload:{z04:'kept'}})
+ expect(db.rows.ediel_messages.find(r=>r.id==='z03-out')).toMatchObject({ack_outcome:'negative',aperak_status:'rejected'})
+ expect(db.rows.supplier_switch_requests[0].status).toBe('accepted')
+ expect(db.tasks).toEqual([expect.objectContaining({companyId:'company',taskType:'ediel_inbound_ack_conflict',priority:'urgent'})])
+ expect(db.rows.inbound_email_messages[0]).toMatchObject({processing_status:'manual_review',match_status:'ack_outcome_conflict'})
 })

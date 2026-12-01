@@ -1,0 +1,251 @@
+// masterplan: ACK-01
+// Replay idempotency of the canonical inbound ACK updater against a stateful fake store:
+// a reprocessed e-mail must not duplicate audit events, a failed event insert must not be
+// silent, and an exact replay from another e-mail must still complete the outbound update.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const db = vi.hoisted(() => ({
+  tables: {} as Record<string, Row[]>,
+  failNext: {} as Record<string, string | undefined>,
+  seq: 0,
+  tasks: [] as Row[],
+  beforeUpdate: undefined as ((table: string) => void) | undefined,
+}))
+
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    from: (table: string) => {
+      const filters: Array<(row: Row) => boolean> = []
+      let op: 'select' | 'insert' | 'update' = 'select'
+      let payload: Row | null = null
+      let lim = Infinity
+      const rows = () => (db.tables[table] ??= [])
+      const q: Record<string, unknown> = {
+        select: () => q,
+        eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return q },
+        or: (expr: string) => {
+          // Supports the null-safe guard form `col.is.null,col.neq.value`.
+          const clauses = expr.split(',').map((clause) => clause.split('.'))
+          filters.push((row) => clauses.some(([key, op, value]) =>
+            op === 'is' ? (row[key] ?? null) === null : op === 'neq' ? row[key] !== null && row[key] !== undefined && row[key] !== value : false))
+          return q
+        },
+        in: (key: string, list: unknown[]) => { filters.push((row) => list.includes(row[key])); return q },
+        not: (key: string, _op: string, list: string) => { filters.push((row) => !list.includes(JSON.stringify(row[key]))); return q },
+        limit: (n: number) => { lim = n; return q },
+        maybeSingle: () => q,
+        insert: (row: Row) => { op = 'insert'; payload = row; return q },
+        update: (row: Row) => { op = 'update'; payload = row; return q },
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+          const run = () => {
+            const failure = db.failNext[`${table}:${op}`]
+            if (failure) { db.failNext[`${table}:${op}`] = undefined; return { data: null, error: { code: 'XX000', message: failure } } }
+            if (op === 'insert') {
+              const row = { id: `${table}-${++db.seq}`, ...payload }
+              rows().push(row)
+              return { data: { id: row.id }, error: null }
+            }
+            if (op === 'update') db.beforeUpdate?.(table)
+            const hits = rows().filter((row) => filters.every((f) => f(row)))
+            if (op === 'update') hits.forEach((row) => Object.assign(row, payload))
+            const limited = hits.slice(0, lim)
+            return { data: limited[0] ?? null, error: null }
+          }
+          return Promise.resolve().then(run).then(resolve, reject)
+        },
+      }
+      return q
+    },
+  },
+}))
+vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: async (task: Row) => { db.tasks.push(task); return 'task' } }))
+
+import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
+import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
+
+const parsed = {
+  messageFamily: 'CONTRL', messageCode: 'CONTRL', references: { UCI_ACTION: ['1'] },
+  rawPayload: "UNH+1+CONTRL:2:2:UN:EDIEL2'", senderEdielId: '7300000000002', receiverEdielId: '7300000000001',
+  interchangeReference: 'C-1', applicationReference: null, bgmReference: null, transactionReference: null, errorCodes: [], freeText: [],
+} as unknown as ParsedEdifactEnvelope
+const matched = { status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1', candidates: [{}] } as never
+const noPoint = { status: 'unmatched', candidates: [] } as never
+const run = (mail: string) => applyCanonicalInboundAckStatusUpdate({
+  companyId: 'company', environment: 'test', parsed, outboundMatch: matched, meteringPointMatch: noPoint,
+  inboundEmailMessageId: mail, receivedAt: '2026-11-30T10:00:00.000Z',
+})
+const events = () => db.tables.ediel_message_events ?? []
+const request = () => db.tables.outbound_requests!.find((row) => row.id === 'outbound-1')!
+
+beforeEach(() => {
+  db.seq = 0
+  db.failNext = {}
+  db.tasks = []
+  db.beforeUpdate = undefined
+  db.tables = {
+    outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
+  }
+})
+
+describe('canonical inbound ACK replay idempotency', () => {
+  it('reprocessing the same e-mail after an outbound failure writes the audit event only once', async () => {
+    db.failNext['outbound_requests:update'] = 'transient'
+    await expect(run('mail-A')).rejects.toThrow('canonical_inbound_ack_request_update_required')
+    expect(events()).toHaveLength(1)
+    await expect(run('mail-A')).resolves.toMatchObject({ status: 'processed', matchStatus: 'matched' })
+    expect(events()).toHaveLength(1)
+    expect(db.tables.ediel_messages).toHaveLength(1)
+    expect(request().status).toBe('syntax_accepted')
+  })
+
+  it('a failed audit event insert is not silent and is recovered once on reprocessing', async () => {
+    db.failNext['ediel_message_events:insert'] = 'event write failed'
+    await expect(run('mail-A')).rejects.toThrow()
+    expect(events()).toHaveLength(0)
+    expect(request().status).toBe('sent')
+    await run('mail-A')
+    expect(events()).toHaveLength(1)
+    expect(events()[0]).toMatchObject({ company_id: 'company', event_type: 'inbound_mail_processed' })
+  })
+
+  it('an exact replay from another e-mail completes the outbound update the original crashed before', async () => {
+    db.failNext['outbound_requests:update'] = 'transient'
+    await expect(run('mail-A')).rejects.toThrow()
+    expect(request().status).toBe('sent')
+    const replay = await run('mail-B')
+    expect(replay).toMatchObject({ status: 'processed', matchStatus: 'ack_exact_replay' })
+    expect(request().status).toBe('syntax_accepted')
+    expect(db.tables.ediel_messages).toHaveLength(1)
+    expect(events()).toHaveLength(1)
+  })
+
+  it('an exact replay after a completed original stays idempotent and does not add events', async () => {
+    await run('mail-A')
+    await expect(run('mail-B')).resolves.toMatchObject({ status: 'processed', matchStatus: 'ack_exact_replay' })
+    expect(request().status).toBe('syntax_accepted')
+    expect(events()).toHaveLength(1)
+    expect(db.tables.ediel_messages).toHaveLength(1)
+  })
+
+  it('a later positive ACK never degrades a rejected outbound outcome and opens a conflict task', async () => {
+    for (const status of ['application_rejected', 'syntax_rejected']) {
+      db.tasks = []
+      db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', ack_outcome: 'negative', aperak_status: 'rejected' }]
+      Object.assign(request(), { status, failed_at: '2026-11-29T10:00:00.000Z', acknowledged_at: null })
+      db.tables.ediel_message_events = []
+      const result = await run(`mail-${status}`)
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+      expect(request()).toMatchObject({ status, acknowledged_at: null, failed_at: '2026-11-29T10:00:00.000Z' })
+      expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'negative', aperak_status: 'rejected' })
+      expect(db.tasks).toEqual([expect.objectContaining({ companyId: 'company', taskType: 'ediel_inbound_ack_conflict', priority: 'urgent' })])
+    }
+  })
+
+  it('a later positive ACK matched directly to a rejected outbound message is a conflict, not a rollback', async () => {
+    for (const outbound of [{ id: 'out-msg' }, { id: 'out-msg', outbound_request_id: 'outbound-1' }]) {
+      db.tasks = []
+      db.tables.ediel_messages = [
+        { company_id: 'company', direction: 'outbound', ack_outcome: 'negative', contrl_status: 'rejected', ...outbound },
+        { id: 'other-tenant', company_id: 'other', direction: 'outbound', ack_outcome: 'negative', outbound_request_id: 'outbound-1' },
+      ]
+      const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [outbound] } as never
+      const result = await applyCanonicalInboundAckStatusUpdate({
+        companyId: 'company', environment: 'test', parsed, outboundMatch: message, meteringPointMatch: noPoint,
+        inboundEmailMessageId: `mail-${Object.keys(outbound).length}`, receivedAt: '2026-11-30T10:00:00.000Z',
+      })
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+      expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'negative', contrl_status: 'rejected' })
+      expect(db.tasks).toEqual([expect.objectContaining({ taskType: 'ediel_inbound_ack_conflict' })])
+    }
+  })
+
+  it('a positive ACK matched directly to an unacknowledged outbound message is still applied', async () => {
+    db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', ack_outcome: null }]
+    const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [{ id: 'out-msg' }] } as never
+    await expect(applyCanonicalInboundAckStatusUpdate({
+      companyId: 'company', environment: 'test', parsed, outboundMatch: message, meteringPointMatch: noPoint,
+      inboundEmailMessageId: 'mail-ok', receivedAt: '2026-11-30T10:00:00.000Z',
+    })).resolves.toMatchObject({ status: 'processed', matchStatus: 'matched' })
+    expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'positive', contrl_status: 'accepted' })
+    expect(db.tasks).toEqual([])
+  })
+
+  it('a negative outcome landing between read and write is not overwritten and becomes a conflict', async () => {
+    for (const outbound of [{ id: 'out-msg' }, { id: 'out-msg', outbound_request_id: 'outbound-1' }]) {
+      db.tasks = []
+      db.tables.ediel_messages = [{ company_id: 'company', direction: 'outbound', ack_outcome: null, ...outbound }]
+      db.beforeUpdate = (table) => {
+        const row = db.tables.ediel_messages!.find((candidate) => candidate.id === 'out-msg')!
+        if (table === 'ediel_messages' && row.ack_outcome === null) Object.assign(row, { ack_outcome: 'negative', contrl_status: 'rejected' })
+      }
+      const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [outbound] } as never
+      const result = await applyCanonicalInboundAckStatusUpdate({
+        companyId: 'company', environment: 'test', parsed, outboundMatch: message, meteringPointMatch: noPoint,
+        inboundEmailMessageId: `race-${Object.keys(outbound).length}`, receivedAt: '2026-11-30T10:00:00.000Z',
+      })
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+      expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'negative', contrl_status: 'rejected' })
+      expect(db.tasks).toEqual([expect.objectContaining({ taskType: 'ediel_inbound_ack_conflict' })])
+    }
+  })
+
+  const negativeAperak = {
+    ...parsed, messageFamily: 'APERAK', messageCode: 'APERAK', references: {}, applicationReference: '23-DDQ-PRODAT', interchangeReference: 'A-NEG',
+    messageTypeVersion: { type: 'APERAK', version: 'D', release: '96A', controllingAgency: 'UN', associationAssignedCode: 'E2SE6A' },
+    messageFunctionCode: '27', errorCodes: ['40'], rawPayload: "UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+312+A+27'ERC+40::260'",
+  } as unknown as ParsedEdifactEnvelope
+  const negativeContrl = { ...parsed, references: { UCI_ACTION: ['4'] }, interchangeReference: 'C-NEG' } as unknown as ParsedEdifactEnvelope
+  const switchMatch = { status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1', candidates: [{ source_type: 'supplier_switch_request', source_id: 'switch-1' }] } as never
+  const runAck = (ack: ParsedEdifactEnvelope, mail: string, outboundMatch: never = switchMatch) => applyCanonicalInboundAckStatusUpdate({
+    companyId: 'company', environment: 'test', parsed: ack, outboundMatch, meteringPointMatch: noPoint,
+    inboundEmailMessageId: mail, receivedAt: '2026-11-30T10:00:00.000Z',
+  })
+
+  it.each([['APERAK', 'application_accepted'], ['APERAK', 'confirmed'], ['CONTRL', 'syntax_accepted']] as const)(
+    'an exact replay of a negative %s after the request moved on to %s changes nothing', async (family, later) => {
+      const ack = family === 'APERAK' ? negativeAperak : negativeContrl
+      db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', ack_outcome: null }]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      await runAck(ack, 'mail-A')
+      expect(request().status).toMatch(/rejected$/)
+      // Operator corrects and resends; the request and source move on.
+      Object.assign(request(), { status: later, failed_at: null, acknowledged_at: '2026-12-01T00:00:00.000Z' })
+      Object.assign(db.tables.ediel_messages.find((row) => row.id === 'out-msg')!, { ack_outcome: 'positive' })
+      Object.assign(db.tables.supplier_switch_requests[0]!, { status: 'accepted', failed_at: null })
+      const before = JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])
+      await expect(runAck(ack, 'mail-B')).resolves.toMatchObject({ matchStatus: 'ack_exact_replay' })
+      expect(JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])).toBe(before)
+    })
+
+  it('an exact replay of a negative ACK still completes an interrupted original', async () => {
+    db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', ack_outcome: null }]
+    db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+    db.failNext['supplier_switch_requests:update'] = 'transient'
+    await expect(runAck(negativeAperak, 'mail-A')).rejects.toThrow()
+    expect(db.tables.supplier_switch_requests[0]!.status).toBe('submitted')
+    await runAck(negativeAperak, 'mail-B')
+    expect(request().status).toBe('application_rejected')
+    expect(db.tables.supplier_switch_requests[0]!.status).toBe('rejected')
+  })
+
+  it('a positive ACK matched directly to an outbound message of a rejected request is a conflict', async () => {
+    request().status = 'application_rejected'
+    db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', ack_outcome: null }]
+    const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [{ id: 'out-msg', outbound_request_id: 'outbound-1' }] } as never
+    await expect(runAck(parsed, 'mail-direct', message)).resolves.toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+    expect(db.tables.ediel_messages.find((row) => row.id === 'out-msg')!.ack_outcome).toBeNull()
+    expect(request().status).toBe('application_rejected')
+  })
+
+  it('the conflict task is keyed on the inbound ACK message so replays via new e-mails share one task', async () => {
+    request().status = 'application_rejected'
+    const customerMatch = { status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1', candidates: [{ customer_id: 'customer-1' }] } as never
+    const first = await runAck(parsed, 'mail-A', customerMatch)
+    const second = await runAck(parsed, 'mail-B', customerMatch)
+    expect(second.inboundEdielMessageId).toBe(first.inboundEdielMessageId)
+    expect(db.tasks.map((task) => (task.metadata as Row).sourceId)).toEqual([
+      `ediel-ack:${first.inboundEdielMessageId}`, `ediel-ack:${first.inboundEdielMessageId}`,
+    ])
+  })
+})
