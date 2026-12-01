@@ -2,7 +2,7 @@ import Link from "next/link";
 import { isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
 import { listPortalContractDeliveryEnds } from "@/lib/customer-portal/contractDeliveryEnds";
-import { portalContractTypeLabel } from "@/lib/customer-portal/labels";
+import { portalContractStatus, portalContractTypeLabel } from "@/lib/customer-portal/labels";
 import {
   getCustomerPortalContext,
   getPortalSelectedSite,
@@ -20,18 +20,20 @@ const stockholmStopTime = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Stockholm", dateStyle: "short", timeStyle: "short",
 });
 
-function contractStatusLabel(status: string | null) {
-  const map: Record<string, string> = {
-    draft: "Utkast",
-    pending_signature: "Väntar på signering",
-    signature_failed: "Signering misslyckades – försök igen",
-    signed: "Signerat",
-    active: "Aktivt",
-    terminated: "Avslutat",
-    expired: "Utgånget",
-    cancelled: "Avbrutet",
-  };
-  return map[String(status ?? "")] ?? "Under handläggning";
+const statusClasses = {
+  neutral: "border-slate-200 bg-slate-50 text-slate-700",
+  pending: "border-amber-200 bg-amber-50 text-amber-900",
+  positive: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  error: "border-rose-200 bg-rose-50 text-rose-900",
+};
+
+function ContractStatusBadge({ status }: { status: string | null }) {
+  const { label, tone } = portalContractStatus(status);
+  return (
+    <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusClasses[tone]}`}>
+      {label}
+    </span>
+  );
 }
 
 function siteLabel(site: CustomerPortalSiteRow) {
@@ -135,9 +137,7 @@ export default async function PortalContractsPage({
                   </Link>
                 ) : null}
               </div>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-                {contractStatusLabel(contract.status)}
-              </span>
+              <ContractStatusBadge status={contract.status} />
             </div>
 
             {deliveryEnds?.get(contract.id)?.map(delivery => (
