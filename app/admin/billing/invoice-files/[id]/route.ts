@@ -69,7 +69,9 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
       })
     }
   }
-  const rendered = artifact ?? renderInvoiceFile(file, format)
+  // Without a stored artifact this re-renders an already exported legacy file:
+  // keep its historical bytes (OPS-1811C-08); new exports render strictly.
+  const rendered = artifact ?? renderInvoiceFile(file, format, undefined, { legacyReplay: true })
   const body = typeof rendered.body === 'string' ? rendered.body : new Blob([rendered.body as BlobPart], { type: rendered.contentType })
   return new NextResponse(body, {
     headers: {

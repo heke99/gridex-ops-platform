@@ -1,0 +1,139 @@
+// scenario: K02, K03, K09, K10, K14, K15, P01, P10
+// Real Chromium against local `next dev` with Supabase Auth/REST replaced by
+// scen-e2e/backend.cjs (synthetic data, no external traffic). Usage:
+//   node portal-journeys.cjs [ID,ID...]   -> exit 1 on the first failed assertion
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const base = 'http://127.0.0.1:18782'
+const invoice = '/portal/fakturor/40000000-0000-4000-8000-000000000004'
+const paid = '/portal/fakturor/40000000-0000-4000-8000-000000000044'
+const site = '50000000-0000-4000-8000-000000000005'
+const only = new Set((process.argv[2] || 'K02,K03,K09,K10,P01,K14,K15,P10').split(','))
+const pathOf = page => new URL(page.url()).pathname
+const main = page => page.locator('main').last()
+const results = []
+async function step(id, fn) {
+  if (!only.has(id)) return
+  try { await fn(); results.push({ id, ok: true }) } catch (error) { results.push({ id, ok: false, error: String(error.message).slice(0, 300) }) }
+}
+async function newPage(browser, viewport) {
+  const page = await browser.newPage({ viewport })
+  await page.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort())
+  return page
+}
+async function login(page, who = 'linked') {
+  await page.getByLabel('E-post', { exact: true }).fill(who + '@example.invalid')
+  await page.getByLabel('Lösenord', { exact: true }).fill('synthetic-fixture-password')
+  await page.getByRole('button', { name: 'Logga in', exact: true }).click()
+}
+;(async () => {
+  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
+  try {
+    const page = await newPage(browser, { width: 390, height: 844 })
+    await page.goto(base + invoice, { timeout: 240000 })
+    await step('K02', async () => {
+      assert.equal(pathOf(page), '/login')
+      assert.equal(new URL(page.url()).searchParams.get('next'), invoice)
+      assert.ok(await page.getByRole('heading', { name: 'Logga in på Mina sidor' }).isVisible())
+      await login(page)
+      await page.waitForURL(base + invoice, { timeout: 240000 })
+      assert.ok(await page.getByRole('heading', { name: /TEST-2026-12/ }).isVisible())
+      assert.ok((await main(page).innerText()).replace(/\s/g, ' ').includes('1 809,51 kr'))
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390 + 1), 'no horizontal overflow at 390 px')
+    })
+    const needsMainSession = [...only].some(id => !['P10', 'K15'].includes(id))
+    if (needsMainSession && pathOf(page) === '/login') { await login(page); await page.waitForURL(u => u.pathname !== '/login', { timeout: 240000 }) }
+    await step('K03', async () => {
+      await page.goto(base + '/portal/fakturor', { timeout: 240000 })
+      const link = main(page).getByRole('link', { name: /TEST-2026-12/ })
+      assert.equal(await link.getAttribute('href'), invoice)
+      const listText = await main(page).innerText()
+      assert.ok(/TEST-BETALD[\s\S]*Betald/.test(listText), 'list shows paid status')
+      await page.goto(base + paid, { timeout: 240000 })
+      const detail = await main(page).innerText()
+      assert.ok(detail.includes('Betald'))
+      assert.ok(!/Att betala/i.test(detail), 'paid invoice must not say Att betala')
+      assert.ok(detail.replace(/\s/g, ' ').includes('712,00 kr'))
+    })
+    await step('K09', async () => {
+      await page.goto(base + '/portal/forbrukning', { timeout: 240000 })
+      const text = await main(page).innerText()
+      assert.ok(text.includes('Saknas en period betyder det att mätvärden ännu inte har kommit in'))
+      assert.ok(/2026-11[\s\S]*ofullständig månad[\s\S]*Mätvärden saknas för delar av månaden[\s\S]*2026-10/.test(text), 'incomplete month is labelled')
+    })
+    await step('K10', async () => {
+      await page.goto(base + '/portal/anlaggningar', { timeout: 240000 })
+      const text = await main(page).innerText()
+      assert.ok(text.includes('Testgatan 1') && text.includes('735999999999999999'))
+      const action = main(page).getByRole('link', { name: 'Visa anläggningens avtal' })
+      assert.equal(await action.getAttribute('href'), `/portal/avtal?site_id=${site}`)
+      await action.click()
+      await page.waitForURL(u => u.pathname === '/portal/avtal', { timeout: 240000 })
+      await main(page).getByText('Rörligt elavtal').first().waitFor({ timeout: 60000 })
+    })
+    await step('P01', async () => {
+      await page.goto(base + '/portal/fakturor', { timeout: 240000 })
+      const text = await main(page).innerText()
+      assert.ok(text.includes('TEST-2026-12') && text.includes('TEST-BETALD'), 'own published invoices listed')
+      assert.ok(!text.includes('UTKAST-1'), 'draft is not listed')
+      assert.ok(!text.includes('BETA-2026-11'), 'other company invoice is not listed')
+    })
+    await step('K14', async () => {
+      await page.goto(base + invoice, { timeout: 240000 })
+      await page.getByRole('button', { name: 'Logga ut', exact: true }).click()
+      await page.waitForURL(u => u.pathname === '/login', { timeout: 240000 })
+      await page.goBack({ timeout: 240000 }).catch(() => null)
+      await page.waitForTimeout(1500)
+      await page.reload({ timeout: 240000 }).catch(() => null)
+      assert.equal(pathOf(page), '/login', 'back + reload after logout must not show the invoice')
+      assert.equal(await page.getByText('TEST-2026-12').count(), 0)
+      await page.goto(base + invoice, { timeout: 240000 })
+      assert.equal(pathOf(page), '/login')
+      const pdf = await page.request.get(base + invoice + '/pdf', { maxRedirects: 0 })
+      assert.ok([302, 303, 307, 401, 403, 404].includes(pdf.status()), 'document fetch after logout status ' + pdf.status())
+      assert.ok(!(pdf.headers()['content-type'] ?? '').includes('pdf'))
+    })
+    await step('K15', async () => {
+      const other = await newPage(browser, { width: 1280, height: 900 })
+      await other.goto(base + '/login?next=%2Fportal', { timeout: 240000 })
+      await login(other, 'unlinked')
+      await other.waitForURL(base + '/portal', { timeout: 240000 })
+      assert.ok(await other.getByText('Ingen kundkoppling hittades').isVisible())
+      await other.getByRole('main').getByRole('link', { name: 'Koppla mitt kundkonto' }).click()
+      await other.waitForURL(base + '/portal/koppla-kund', { timeout: 240000 })
+      await other.getByLabel('Personnummer', { exact: true }).fill('199001010000')
+      await other.getByLabel('Förnamn', { exact: true }).fill('Fel')
+      await other.getByLabel('Efternamn', { exact: true }).fill('Namn')
+      await other.getByLabel(/Anläggnings-ID/).fill('735999999999999998')
+      await other.getByRole('button', { name: /Koppla/ }).last().click()
+      await other.getByText('Kundkopplingen kunde inte verifieras. Kontrollera uppgifterna eller kontakta kundservice.').waitFor({ timeout: 120000 })
+      assert.equal(pathOf(other), '/portal/koppla-kund')
+      await other.close()
+    })
+    await step('P10', async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+      const p = await ctx.newPage()
+      await p.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort())
+      const listFor = async who => {
+        await p.goto(base + '/login?next=%2Fportal%2Ffakturor', { timeout: 240000 })
+        await login(p, who)
+        await p.waitForURL(base + '/portal/fakturor', { timeout: 240000 })
+        const text = await main(p).innerText()
+        await p.getByRole('button', { name: 'Logga ut', exact: true }).click()
+        await p.waitForURL(u => u.pathname === '/login', { timeout: 240000 })
+        return text
+      }
+      const first = await listFor('linked')
+      const second = await listFor('beta')
+      const back = await listFor('linked')
+      assert.ok(second.includes('BETA-2026-11') && !second.includes('TEST-2026-12'), 'beta sees only its own invoice')
+      assert.ok(back.includes('TEST-2026-12') && !back.includes('BETA-2026-11'), 'first account sees only its own invoice again')
+      assert.equal(back.includes('TEST-2026-12'), first.includes('TEST-2026-12'))
+      await ctx.close()
+    })
+  } finally {
+    await browser.close()
+  }
+  for (const r of results) console.log(JSON.stringify(r))
+  process.exitCode = results.every(r => r.ok) ? 0 : 1
+})().catch(e => { console.error(e); process.exitCode = 1 })

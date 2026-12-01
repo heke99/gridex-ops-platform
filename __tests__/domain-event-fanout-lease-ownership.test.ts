@@ -47,7 +47,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   }
   return query
 } } }))
-vi.mock('@/lib/integrations/webhooks', () => ({ enqueueWebhookDeliveriesForEvent: io.enqueue }))
+vi.mock('@/lib/integrations/webhooks', () => ({ enqueueWebhookDeliveriesForEvent: io.enqueue,
+  enqueueWebhookDeliveriesForEventDetailed: async (...args: unknown[]) => { const matched = await io.enqueue(...args); return { matched, created: matched, reused: 0 } } }))
 
 import { processDomainEventWebhookFanout } from '@/lib/events/domainEvents'
 

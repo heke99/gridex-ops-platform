@@ -96,6 +96,9 @@ describe('UTILTS createAckIfMissing repairs an unqueued own draft', () => {
   })
 })
 
+// Queue (not OPS-1811B-22 insert-only 'prepared') attempts.
+const queuedCalls = () => io.enqueue.mock.calls.filter(([call]) => (call as { status?: unknown }).status === 'queued')
+
 describe('inboundProcessing createAckIfMissing repairs an unqueued own draft', () => {
   it('queues once before utilts_err_sent; replay adds no row; failure is blocked and propagated', async () => {
     const src = source(); io.getMessage.mockResolvedValue(src); io.existing.mockResolvedValue(ack(src))
@@ -103,15 +106,17 @@ describe('inboundProcessing createAckIfMissing repairs an unqueued own draft', (
     expect(io.outbox).toHaveLength(1); expect(io.order).toEqual(['outbox', 'event:utilts_err_sent'])
     expect(io.enqueue.mock.calls[0][0]).toMatchObject({ status: 'queued', queueOnlyIfInserted: true, payload: { ackFamily: 'UTILTS_ERR', sourceMessageId: src.id } })
     await createNegativeUtiltsResponse({ actorUserId: 'actor', edielMessageId: src.id, messageText: 'E10' })
-    expect(io.outbox).toHaveLength(1); expect(io.enqueue).toHaveBeenCalledTimes(1)
+    expect(io.outbox).toHaveLength(1); expect(queuedCalls()).toHaveLength(1)
     io.outbox.length = 0; io.order.length = 0; io.enqueue.mockRejectedValueOnce(new Error('outbox down'))
     await expect(createNegativeUtiltsResponse({ actorUserId: 'actor', edielMessageId: src.id, messageText: 'E10' })).rejects.toThrow('outbox down')
-    expect(io.order).toEqual(['event:manual_note']); expect(io.enqueue).toHaveBeenCalledTimes(2)
+    expect(io.order).toEqual(['event:manual_note']); expect(queuedCalls()).toHaveLength(2)
     expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({ eventStatus: 'warning', payload: { blockedBy: 'canonical_inbound_ack_guard', ackMessageId: `ack-${A}` } })
   })
   it('a sent original is returned without queueing', async () => {
     const src = source(); io.getMessage.mockResolvedValue(src); io.existing.mockResolvedValue(ack(src, 'sent'))
     await createNegativeUtiltsResponse({ actorUserId: 'actor', edielMessageId: src.id, messageText: 'E10' })
-    expect(io.enqueue).not.toHaveBeenCalled()
+    // OPS-1811B-22: only the insert-only 'prepared' repair may be attempted.
+    expect(queuedCalls()).toHaveLength(0)
+    expect(io.enqueue.mock.calls.every(([call]) => (call as { status?: unknown }).status === 'prepared')).toBe(true)
   })
 })

@@ -1,4 +1,5 @@
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
+import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
 
 /**
  * Nordfin invoice import (XML). Follows Nordfin's "Testfile_Specification_v1" layout
@@ -36,8 +37,21 @@ function el(name: string, value: unknown, indent: string) {
   return text === '' ? `${indent}<${name} />` : `${indent}<${name}>${text}</${name}>`
 }
 
-function amount(value: number) {
+/** Stored decimal → two decimals, exact and half away from zero (OPS-1811C-08). */
+function exactAmount(value: number) {
+  const minor = invoiceMinorUnits(invoiceDecimal(value))
+  const absolute = (minor < BigInt(0) ? -minor : minor).toString().padStart(3, '0')
+  return `${minor < BigInt(0) ? '-' : ''}${absolute.slice(0, -2)}.${absolute.slice(-2)}`
+}
+
+/** Historical binary-float formatter, kept only to replay already exported files byte for byte. */
+function legacyAmount(value: number) {
   return (Math.round(value * 100) / 100).toFixed(2)
+}
+
+export type NordfinRenderOptions = {
+  /** Re-render of an already exported legacy file without a stored artifact. */
+  legacyReplay?: boolean
 }
 
 function kwh(value: number | null | undefined) {
@@ -58,7 +72,8 @@ function period(start: string | null, end: string | null) {
   return start && end ? `${start}-${end}` : null
 }
 
-export function renderNordfinInvoiceXml(rows: InvoiceFileRow[]) {
+export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: NordfinRenderOptions = {}) {
+  const amount = options.legacyReplay ? legacyAmount : exactAmount
   const out: string[] = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<Invoices xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">',
@@ -149,6 +164,11 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[]) {
     for (const line of row.lines) {
       const vatRate = line.vat_rate ?? NORDFIN_VAT_PERCENT / 100
       const vatPercent = vatRate <= 1 ? vatRate * 100 : vatRate
+      // The export reproduces the issued invoice's stored gross amount. Only a
+      // replay of an already exported legacy file keeps its historical fallback.
+      if ((line.amount_inc_vat === null || line.amount_inc_vat === undefined) && !options.legacyReplay) {
+        throw new Error('nordfin_line_amount_inc_vat_missing')
+      }
       const total = line.amount_inc_vat ?? line.amount_ex_vat * (1 + vatPercent / 100)
       out.push('      <InvoiceRowsSpecification>')
       out.push(el('Period', period(row.period_start, row.period_end), '        '))

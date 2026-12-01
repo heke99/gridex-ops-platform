@@ -22,7 +22,7 @@ function row(overrides: Partial<InvoiceFileRow>): InvoiceFileRow {
     customer_type: 'private', identity_number: null, recipient: null, email: null, reference: null, street: 'Gatan 1', postal_code: '111 11',
     city: 'Stad', country: 'SE', billing_month: '2026-10', period_start: '2026-10-01', period_end: '2026-10-31', price_area: 'SE3', kwh: 1,
     amount_ex_vat: 1, vat_amount: 0.25, amount_inc_vat: 1.25, currency: 'SEK', invoice_date: '2026-11-01', due_date: '2026-11-21',
-    lines: [{ description: 'Rad', quantity: 1, unit: 'st', unit_price_ex_vat: 1, amount_ex_vat: 1 }],
+    lines: [{ description: 'Rad', quantity: 1, unit: 'st', unit_price_ex_vat: 1, amount_ex_vat: 1, amount_inc_vat: 1.25 }],
     ...overrides,
   } as InvoiceFileRow
 }
@@ -32,7 +32,7 @@ describe('Nordfin XML 1.0 character filter', () => {
     const out = renderNordfinInvoiceXml([row({
       customer_name: 'A￾B￿C\uD800D\uDC00E\u0001F',
       city: 'Stad \u{1F600}',
-      lines: [{ description: 'Rad\uDBFF', quantity: 1, unit: 'st', unit_price_ex_vat: 1, amount_ex_vat: 1 }],
+      lines: [{ description: 'Rad\uDBFF', quantity: 1, unit: 'st', unit_price_ex_vat: 1, amount_ex_vat: 1, amount_inc_vat: 1.25 }],
     })])
     expect(forbiddenCodePoints(out)).toEqual([])
     expect(out).toContain('<Customername>ABCDEF</Customername>')

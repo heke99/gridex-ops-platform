@@ -18,6 +18,14 @@
 -- every row repeats company and customer ownership. The row lock makes the
 -- function VOLATILE, like the journal RPC it replaces. Only service_role, the
 -- current caller of the Staff detail read, may execute it.
+--
+-- Ownership: record_tombstones is owned by gridex_ediel_retention_owner with
+-- forced RLS and no grants, so the function is owned by that role, exactly like
+-- ediel_customer_record_tombstones_v1. The role already has SELECT/UPDATE on
+-- public.customers; it receives SELECT on only the projected customer_addresses
+-- columns. The temporary CREATE on schema public needed for the owner change is
+-- removed again unless it already existed. The migration role uses SET (not
+-- INHERIT) on the owner role and is restored before the transaction ends.
 
 create function public.gridex_staff_customer_visible_addresses_v1(
   p_company_id uuid,
@@ -61,5 +69,28 @@ begin
 end
 $$;
 
-revoke all on function public.gridex_staff_customer_visible_addresses_v1(uuid, uuid, integer) from public, anon, authenticated;
-grant execute on function public.gridex_staff_customer_visible_addresses_v1(uuid, uuid, integer) to service_role;
+do $$
+declare
+  migration_role text := current_user;
+  owner_had_public_create boolean;
+begin
+  if not exists (
+    select from pg_class t join pg_namespace n on n.oid = t.relnamespace join pg_roles o on o.oid = t.relowner
+    where n.nspname = 'gridex_ediel_retention' and t.relname = 'record_tombstones'
+      and o.rolname = 'gridex_ediel_retention_owner' and not o.rolcanlogin
+      and pg_has_role(migration_role, o.oid, 'SET')
+  ) then
+    raise exception 'staff_visible_addresses_retention_owner_required' using errcode = '42501';
+  end if;
+  grant select (id, company_id, customer_id, type, street_1, street_2, postal_code, city, country, is_active, created_at)
+    on public.customer_addresses to gridex_ediel_retention_owner;
+  owner_had_public_create := has_schema_privilege('gridex_ediel_retention_owner', 'public', 'CREATE');
+  if not owner_had_public_create then grant create on schema public to gridex_ediel_retention_owner; end if;
+  alter function public.gridex_staff_customer_visible_addresses_v1(uuid, uuid, integer) owner to gridex_ediel_retention_owner;
+  set local role gridex_ediel_retention_owner;
+  revoke all on function public.gridex_staff_customer_visible_addresses_v1(uuid, uuid, integer) from public, anon, authenticated, service_role;
+  grant execute on function public.gridex_staff_customer_visible_addresses_v1(uuid, uuid, integer) to service_role;
+  execute format('set local role %I', migration_role);
+  if not owner_had_public_create then revoke create on schema public from gridex_ediel_retention_owner; end if;
+end
+$$;

@@ -1,3 +1,4 @@
+// finding: OPS-1711-32
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import React from 'react'
@@ -47,6 +48,11 @@ async function fetchPort(input: RequestInfo | URL, init?: RequestInit) {
     if (table === 'ediel_sla_timers' && init?.method === 'HEAD') {
       expect(new Headers(init.headers).get('prefer')).toContain('count=exact')
       return new Response(null, { headers: { 'content-range': '0-0/1' } })
+    }
+    if (table === 'ediel_outbox' && init?.method === 'HEAD') {
+      const statuses = url.searchParams.get('status')?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? []
+      const total = (fixtures.ediel_outbox as Array<{ status: string }>).filter(row => statuses.includes(row.status)).length
+      return new Response(null, { headers: { 'content-range': total ? `0-${total - 1}/${total}` : '*/0' } })
     }
     return Response.json(fixtures[table])
   }

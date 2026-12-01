@@ -77,7 +77,7 @@ it('keeps old terminal history from crowding out the scoped active count', async
   const dashboard = await getEdielAutomationDashboard({ companyId, limit: 3 })
   expect(dashboard.metrics.slaCritical).toBe(65)
   expect(dashboard.slaTimers.map(row => row.id)).toEqual(['history-0', 'history-1', 'history-2'])
-  const counts = io.fetch.mock.calls.filter(([, init]) => init?.method === 'HEAD')
+  const counts = io.fetch.mock.calls.filter(([value, init]) => init?.method === 'HEAD' && String(value).includes('/ediel_sla_timers'))
   expect(counts).toHaveLength(1)
   expect(new URL(String(counts[0][0])).searchParams.get('company_id')).toBe('eq.company-a')
 })
