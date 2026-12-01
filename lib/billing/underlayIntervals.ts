@@ -101,7 +101,9 @@ export function segmentBounds(
   if (period.status === "ending" && (marketStartMicros === null || marketStartMicros >= marketEndMicros)) {
     return { start, end, missingMarketEnd: true };
   }
-  const exactStart = period.status === "ending" && marketStart !== null && marketStartMicros !== null
+  // Ended and ending periods share the exact market window: hours between the
+  // civil start date and a later market start had no supply and are not billed.
+  const exactStart = marketStart !== null && marketStartMicros !== null
     && startMicros !== null && marketStartMicros > startMicros ? marketStart : start;
   const endMicros = instantMicros(end);
   return { start: exactStart, end: endMicros !== null && marketEndMicros < endMicros ? marketEnd : end, missingMarketEnd: false };

@@ -208,7 +208,9 @@ export async function findActiveSwitchLifecycleBlock(
     siteId: exactScopeId(params.siteId),
     meteringPointId: exactScopeId(params.meteringPointId),
   }
-  const scopedDecisionFilters = ['scope_type.eq.customer']
+  // Legacy rows without a scope ID cannot be tied to one object; they remain
+  // customer-wide holds and must be selected before the row limit (#1171).
+  const scopedDecisionFilters = ['scope_type.eq.customer', 'scope_id.is.null']
   const exactScopes = [
     ['contract', target.contractId],
     ['site', target.siteId],
@@ -237,8 +239,9 @@ export async function findActiveSwitchLifecycleBlock(
     } else {
       for (const row of decisions ?? []) {
         const scopeType = row.scope_type
-        const scopeId = exactScopeId(typeof row.scope_id === 'string' ? row.scope_id : null)
-        if (scopeType !== 'customer' && (!scopeId || !exactScopes.some(([type]) => type === scopeType))) continue
+        const legacyUnscoped = row.scope_id === null || row.scope_id === undefined
+        const scopeId = legacyUnscoped ? null : exactScopeId(typeof row.scope_id === 'string' ? row.scope_id : null)
+        if (scopeType !== 'customer' && !legacyUnscoped && (!scopeId || !exactScopes.some(([type]) => type === scopeType))) continue
         const block: SwitchLifecycleBlock = {
           source: 'customer_lifecycle_decision',
           id: String(row.id),
