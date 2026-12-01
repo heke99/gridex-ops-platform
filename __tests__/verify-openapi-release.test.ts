@@ -1,3 +1,4 @@
+// finding: OPS-1811C-15 (artefakthash bunden till lokal release; deployrevision ej bunden)
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
