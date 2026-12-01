@@ -58,6 +58,20 @@ it('F26: five-byte %PDF- prefix is rejected before any upload or POA write',asyn
  const r=await handleSimplePartnerApi(req('customer/customer-reference/site/site-reference/powerofattorney',broken),'POST',poaPath)
  expect(r?.status).toBe(422);expect(m.uploads).toBe(0);expect(m.rows).toHaveLength(0)
 })
+// OPS-1811-28: a returned error without a database verdict (lost transport) leaves the outcome unknown.
+it.each([
+ ['lost transport', {message:'TypeError: fetch failed',details:'',hint:'',code:''}],
+ ['gateway timeout without SQLSTATE', {message:'upstream timeout'}],
+])('OPS-1811-28: keeps the uploaded PDF when the POA write outcome is unknown (%s)',async(_n,error)=>{
+ m.failComplete=false;m.poaInsertError=error
+ const r=await handleSimplePartnerApi(req('customer/customer-reference/site/site-reference/powerofattorney',file),'POST',poaPath)
+ expect(r?.status).not.toBe(201);expect(m.uploads).toBe(1);expect(m.removed).toHaveLength(0);expect(m.files.size).toBe(1)
+})
+it.each([['23514'],['P0001'],['PGRST116']])('OPS-1811-28: still removes the owned upload on a definitive database rejection %s',async code=>{
+ m.failComplete=false;m.poaInsertError={code,message:'synthetic rejection'}
+ await handleSimplePartnerApi(req('customer/customer-reference/site/site-reference/powerofattorney',file),'POST',poaPath)
+ expect(m.removed).toHaveLength(1);expect(m.files.size).toBe(0)
+})
 // OPS-1811-25: the stored scope follows the transaction type; a move-out POA is never a supplier-switch POA.
 it.each([['SWITCH','supplier_switch'],['MOVE_OUT','move_out']])('OPS-1811-25: stores %s POA with scope %s',async(transaction_type,scope)=>{
  m.failComplete=false

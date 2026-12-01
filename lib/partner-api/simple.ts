@@ -450,8 +450,18 @@ async function withStoredPoaPdf<R extends { error: unknown }>(
     }
   }
   const result = await mutate()
-  if (result.error && file) await cleanupPoa(file.path)
+  if (result.error && file && isDefinitiveDatabaseRejection(result.error)) await cleanupPoa(file.path)
   return result
+}
+
+/**
+ * True only when the database answered with a verdict (SQLSTATE or PostgREST code). The
+ * installed client also returns an error object for a lost transport response, where the
+ * write may have committed and linked the file; such outcomes keep the upload (OPS-1811-28).
+ */
+function isDefinitiveDatabaseRejection(error: unknown) {
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
+  return typeof code === 'string' && (/^[0-9A-Z]{5}$/.test(code) || /^PGRST\d+$/.test(code))
 }
 
 /** Stored POA scope per partner transaction type; a move-out never grants switch scope (OPS-1811-25). */
