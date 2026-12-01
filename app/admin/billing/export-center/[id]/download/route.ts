@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import {
+  BillingExportIncompleteError,
   BillingExportNotFoundError,
   buildBillingExportFile,
   getBillingExportRunWithItems,
@@ -32,6 +33,10 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   } catch (error) {
     if (error instanceof BillingExportNotFoundError) {
       return new NextResponse('Exportkörningen hittades inte.', { status: 404 })
+    }
+    if (error instanceof BillingExportIncompleteError) {
+      // OPS-1711-15: an incomplete run is never delivered as a finished file.
+      return new NextResponse(error.message, { status: 409, headers: { 'cache-control': 'no-store' } })
     }
     console.error('[billing-export-download] Failed to build export', error)
     return new NextResponse('Kunde inte skapa exportfil.', { status: 500 })
