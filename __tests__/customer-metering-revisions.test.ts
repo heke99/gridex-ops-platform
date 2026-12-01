@@ -97,6 +97,7 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import { GET as getMeteringValues } from '@/app/api/v1/customer/metering-values/route'
 import { GET as getPortalBundle } from '@/app/api/v1/customer/portal-bundle/route'
+import { logCustomerPortalSuccess } from '@/lib/customer-portal/externalApi'
 
 function reading(id: number, quantity: number, start: string, end: string): Row {
   return {
@@ -108,6 +109,7 @@ function reading(id: number, quantity: number, start: string, end: string): Row 
 }
 
 beforeEach(() => {
+  vi.mocked(logCustomerPortalSuccess).mockClear()
   io.queries = []
   io.remainingSchemaFallbacks = 0
   io.rows = [
@@ -151,6 +153,19 @@ describe('latest revisions in Customer metering responses', () => {
       expect(query.searchParams.get('limit')).toBe('2')
     }
     expect(io.queries[1].searchParams.get('or')).toContain(`id.lt.${io.rows[1].id}`)
+  })
+
+  // API-173: the request log counts delivered rows, not the limit+1 lookahead row.
+  it('logs the delivered page size rather than the lookahead fetch', async () => {
+    const params = new URLSearchParams({ from, to, facility_id: facility, limit: '1' })
+    const response = await getMeteringValues(new NextRequest(`https://ops.example.test/api/v1/customer/metering-values?${params}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.data).toHaveLength(1)
+    expect(body.page).toMatchObject({ returned: 1, has_more: true })
+    expect(io.queries[0].searchParams.get('limit')).toBe('2')
+    expect(vi.mocked(logCustomerPortalSuccess)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(logCustomerPortalSuccess).mock.calls[0][0]).toMatchObject({ resultCount: 1 })
   })
 
   it.each([0, 1, 2])('filters before the Portal Bundle limit through %i schema fallbacks', async fallbacks => {
