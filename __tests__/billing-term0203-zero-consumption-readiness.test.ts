@@ -1,3 +1,4 @@
+// finding: OPS-1811B-09
 // simulation: TERM02.03
 // TERM02.03: a complete consumption period with exactly 0 kWh must still be priced with the contracted fixed
 // monthly fee (49.00 net, 12.25 VAT, 61.25 gross). Harness adapted from #1069 commit 8205b7760: drives the real

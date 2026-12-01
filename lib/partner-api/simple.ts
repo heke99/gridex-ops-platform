@@ -780,7 +780,6 @@ async function createContract(request: NextRequest) {
     const customer = customerInput(customerBody)
     const site = siteInput(siteBody)
     const externalCustomerId = stableExternalCustomerId(context.client.id, request)
-    const offerReference = await defaultOfferReference(context.client, customer.customerType)
 
     let poaFile: PreparedPoaPdf | null = null
     let poaPayload: Json | undefined
@@ -812,7 +811,9 @@ async function createContract(request: NextRequest) {
       }
     }
 
-    const rpcPayload: Json = {
+    // OPS-1811-27: today's default offer is resolved inside the write, after a
+    // completed identical request has been replayed by the idempotency ledger.
+    const contractPayload = (offerReference: string): Json => ({
       offer_reference: offerReference,
       external_customer_id: externalCustomerId,
       customer: {
@@ -840,7 +841,7 @@ async function createContract(request: NextRequest) {
       },
       ...(poaPayload ? { power_of_attorney: poaPayload } : {}),
       metadata: { partner_surface: 'simple_v1' },
-    }
+    })
 
     const write = await executeIdempotentPortalWrite<Json>({
       request,
@@ -854,6 +855,10 @@ async function createContract(request: NextRequest) {
         ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
       },
       execute: async () => {
+        // Nothing is written yet: release the key so a corrected publication can retry it.
+        const offerReference = await defaultOfferReference(context.client, customer.customerType)
+          .catch((error: unknown) => { throw new IdempotentWriteNotStartedError(error) })
+        const rpcPayload = contractPayload(offerReference)
         await requirePartnerOfferDirection({
           companyId: context.client.company_id,
           offerReference,
@@ -1029,7 +1034,7 @@ async function getInvoices(request: NextRequest, customerReference: string, site
 async function resolveInvoice(companyId: string, invoiceReference: string) {
   const result = await supabaseService
     .from('customer_invoices')
-    .select('id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
+    .select('id,customer_id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
     .eq('company_id', companyId)
     .eq('invoice_reference', invoiceReference)
     .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -1070,6 +1075,8 @@ async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
       .eq('company_id', context.client.company_id)
       .eq('invoice_id', invoice.id)
       .eq('document_type', 'invoice_pdf')
+      // Only the invoice customer's rows, or legacy customer-less rows of this verified invoice.
+      .or(invoice.customer_id ? `customer_id.eq.${invoice.customer_id},customer_id.is.null` : 'customer_id.is.null')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()

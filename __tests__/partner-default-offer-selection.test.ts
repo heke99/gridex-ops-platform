@@ -149,7 +149,9 @@ beforeEach(() => {
   m.readFailureAt = 0
   m.repeatRows = false
   m.quote.mockResolvedValue({ quote_reference: 'quote_synthetic', estimate: {}, lines: [], offer: { public_name: 'Synthetic' } })
-  m.claim.mockImplementation(async (input: { execute(): Promise<{ statusCode: number; body: unknown }> }) => input.execute())
+  // Like the real ledger: a not-started write releases the key and rethrows its cause.
+  m.claim.mockImplementation(async (input: { execute(): Promise<{ statusCode: number; body: unknown }> }) =>
+    input.execute().catch((error: unknown) => { throw error instanceof Error && error.name === 'IdempotentWriteNotStartedError' ? (error as Error & { cause: unknown }).cause : error }))
   m.rpc.mockImplementation(async (name: string) => ({
     data: name === 'gridex_resolve_partner_api_offer_v1'
       ? { energy_direction: 'consumption' }
@@ -176,7 +178,9 @@ describe.each(operations)('Partner POST /%s automatic offer selection', (operati
     expect(response.status).toBe(409)
     expect((await response.json()).error.code).toBe('default_offer_not_configured')
     expect(m.quote).not.toHaveBeenCalled()
-    expect(m.claim).not.toHaveBeenCalled()
+    // OPS-1811-27: the contract command claims its ledger first so a completed replay wins;
+    // an unresolved offer still makes no quote or contract write.
+    if (operation === 'price') expect(m.claim).not.toHaveBeenCalled()
     expect(m.rpc).not.toHaveBeenCalled()
   })
 
@@ -202,7 +206,9 @@ describe.each(operations)('Partner POST /%s automatic offer selection', (operati
     expect(response.status).toBe(404)
     expect((await response.json()).error.code).toBe('offer_not_found')
     expect(m.quote).not.toHaveBeenCalled()
-    expect(m.claim).not.toHaveBeenCalled()
+    // OPS-1811-27: the contract command claims its ledger first so a completed replay wins;
+    // an unresolved offer still makes no quote or contract write.
+    if (operation === 'price') expect(m.claim).not.toHaveBeenCalled()
     expect(m.rpc).not.toHaveBeenCalled()
   })
 
@@ -213,7 +219,33 @@ describe.each(operations)('Partner POST /%s automatic offer selection', (operati
     const response = await post(operation)
     expect(response.status).toBe(500)
     expect(m.quote).not.toHaveBeenCalled()
-    expect(m.claim).not.toHaveBeenCalled()
+    // OPS-1811-27: the contract command claims its ledger first so a completed replay wins;
+    // an unresolved offer still makes no quote or contract write.
+    if (operation === 'price') expect(m.claim).not.toHaveBeenCalled()
+    expect(m.rpc).not.toHaveBeenCalled()
+  })
+})
+
+// finding: OPS-1811-27
+describe('OPS-1811-27 identical replay after a publication change', () => {
+  beforeEach(() => {
+    m.rows = []
+    m.metadata = {}
+    m.reads = []
+    m.claim.mockReset()
+  })
+  it('returns the completed 201 before resolving today\'s default offer', async () => {
+    const stored = { entity_id: 'contract-ref', customer: { entity_id: 'cust-ref' }, site: { entity_id: 'site-ref' }, power_of_attorney: null }
+    m.claim.mockResolvedValue({ statusCode: 201, body: stored, replayed: true })
+    const response = await post('contract')
+    expect(response.status).toBe(201)
+    expect(await response.json()).toMatchObject({ entity_id: 'contract-ref' })
+  })
+  it('a fresh request still requires a published default offer inside the write', async () => {
+    m.claim.mockImplementation(async ({ execute }: { execute: () => Promise<unknown> }) =>
+      execute().catch((error: Error & { cause?: unknown }) => { throw error.name === 'IdempotentWriteNotStartedError' ? error.cause : error }))
+    const response = await post('contract')
+    expect(response.status).toBe(404)
     expect(m.rpc).not.toHaveBeenCalled()
   })
 })

@@ -1,3 +1,4 @@
+// finding: API-61
 // API-58, API-59 (API-59 porterad från PR #1228).
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'

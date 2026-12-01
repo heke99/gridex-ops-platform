@@ -25,8 +25,26 @@
 -- Style: like the existing index migrations this runs inside the migration
 -- transaction, so CONCURRENTLY is intentionally not used.
 
-create index if not exists record_tombstones_company_customer_created_idx
-  on gridex_ediel_retention.record_tombstones (company_id, customer_id, created_at desc);
+-- record_tombstones is owned by gridex_ediel_retention_owner. The migration role
+-- has SET (not INHERIT) on that role, as in production, so the index is created
+-- as the owner and the migration role is restored inside the same transaction.
+do $$
+declare migration_role text := current_user;
+begin
+  if not exists (
+    select from pg_class t join pg_namespace n on n.oid = t.relnamespace join pg_roles o on o.oid = t.relowner
+    where n.nspname = 'gridex_ediel_retention' and t.relname = 'record_tombstones'
+      and o.rolname = 'gridex_ediel_retention_owner' and not o.rolcanlogin
+      and pg_has_role(migration_role, o.oid, 'SET')
+  ) then
+    raise exception 'record_tombstones_retention_owner_required' using errcode = '42501';
+  end if;
+  set local role gridex_ediel_retention_owner;
+  create index if not exists record_tombstones_company_customer_created_idx
+    on gridex_ediel_retention.record_tombstones (company_id, customer_id, created_at desc);
+  execute format('set local role %I', migration_role);
+end
+$$;
 
 create index if not exists customer_cases_support_page_idx
   on public.customer_cases (company_id, created_at desc, id desc)

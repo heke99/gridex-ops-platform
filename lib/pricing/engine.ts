@@ -644,6 +644,16 @@ export async function calculatePricingPreviewForUnderlay(input: {
     if (!zeroEnergy) {
       sourceValues.spotSekPerKwh = intervalPricing.weightedAverageSekPerKwh;
       sourceValues.exactSpotSekPerKwh = intervalPricing.exactWeightedAverageSekPerKwh;
+      // OPS-1811C-01: price, evidence and line explanation share one source.
+      sourceValues.spotSource = {
+        price_basis: "interval_weighted",
+        interval_resolution: intervalResolution,
+        interval_count: intervalPricing.evidence.length,
+        price_area: underlay.priceArea,
+        period_start: underlay.periodStartInstant,
+        period_end: underlay.periodEndInstant,
+        input_fingerprint: intervalPricing.inputSnapshot?.fingerprint ?? null,
+      };
     }
   }
 

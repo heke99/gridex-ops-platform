@@ -170,13 +170,16 @@ export async function runAutoAckOrchestratorForInboundMessage(params: {
   await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
-    eventType: desiredFamily === 'CONTRL' ? 'contrl_sent' : desiredFamily === 'APERAK' ? 'aperak_sent' : 'utilts_err_sent',
+    // Created/queued/prepared is not transport (OPS-1811B-21); the send path journals 'sent' with its receipt.
+    eventType: params.outbox === false ? 'created' : params.autoSend ? 'queued' : 'prepared',
     eventStatus: params.autoSend ? 'info' : 'warning',
     message: params.autoSend
       ? 'Backend automation created ACK and queued it in outbox.'
       : 'Backend automation created ACK draft/prepared item but did not send automatically.',
     payload: {
       ackMessageId: ack.id,
+      ackFamily: desiredFamily,
+      transportState: 'not_sent',
       desiredFamily,
       desiredOutcome,
       lifecycle,

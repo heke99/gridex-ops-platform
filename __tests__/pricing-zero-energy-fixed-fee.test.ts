@@ -1,3 +1,4 @@
+// finding: OPS-1811C-02
 // Fynd 006: a 0 kWh period with an agreed monthly fee must price the fee
 // (+ VAT) instead of failing; 0 kWh without other components keeps failing.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -151,6 +152,25 @@ describe("zero-energy hourly spot contract keeps the interval-sum check", () => 
     const result = await preview();
     expect(result.status).not.toBe("success");
     expect(result.errors).toContain("Mätintervallens totala kWh stämmer inte med faktureringsunderlaget.");
+  });
+
+  it("prices only the monthly fee for verified 0 kWh intervals without any market price", async () => {
+    const snapshot = hourlySnapshot([0, 0]);
+    fixture.intervalSnapshot = { ...snapshot, prices: [], receipt: { ...snapshot.receipt, price_count: 0 } };
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    expect(result.status).toBe("success");
+    expect(Math.round(result.totalIncVat * 100)).toBe(6125);
+  });
+
+  it("still requires the market price for an interval whose amount depends on it", async () => {
+    const snapshot = hourlySnapshot([0, 3]);
+    fixture.underlay.total_kwh = 3;
+    fixture.intervalSnapshot = { ...snapshot, prices: [], receipt: { ...snapshot.receipt, price_count: 0 } };
+    const result = await preview();
+    expect(result.status).not.toBe("success");
+    expect(result.errors).toContain("Spotpris saknas för mätintervallet 2026-09-01T01:00:00.000Z–2026-09-01T02:00:00.000Z.");
+    expect(result.errors).not.toContain("Spotpris saknas för mätintervallet 2026-09-01T00:00:00.000Z–2026-09-01T01:00:00.000Z.");
   });
 
   it("prices only the monthly fee when all intervals are 0 kWh", async () => {
@@ -324,5 +344,39 @@ describe("TERM02.08 ordinary invoice pricing", () => {
 
     expect(result).toMatchObject({ status: "success", totalExVat: 1.01, vatAmount: 0.25, totalIncVat: 1.26 });
     expect(result.lines).toHaveLength(1);
+  });
+});
+
+describe("OPS-1811C-02 mixed zero and priced intervals", () => {
+  it("prices the consuming interval while an unpriced 0 kWh interval needs no market price", async () => {
+    fixture.underlay.pricing_snapshot = { contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly" };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: null };
+    fixture.underlay.total_kwh = 3;
+    const snapshot = hourlySnapshot([0, 3]);
+    fixture.intervalSnapshot = { ...snapshot, prices: snapshot.prices.slice(1), receipt: { ...snapshot.receipt, price_count: 1 } };
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    expect(result.status).toBe("success");
+  });
+});
+
+// finding: OPS-1811C-01
+describe("OPS-1811C-01 interval-weighted spot line carries its own source", () => {
+  it("does not label the interval-weighted price with the monthly lookup's metadata", async () => {
+    fixture.underlay.pricing_snapshot = { contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly" };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: 9.99, spotSource: { source: "monthly_average", price_month: "2026-08", sek_per_kwh: 9.99 } };
+    fixture.underlay.total_kwh = 5;
+    const snapshot = hourlySnapshot([2, 3]);
+    snapshot.prices[0].sek_per_kwh = 1;
+    snapshot.prices[1].sek_per_kwh = 2;
+    fixture.intervalSnapshot = snapshot;
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    const spot = result.lines.find((l: { metadata?: Record<string, unknown> }) => l.metadata?.source_type === "spot")!;
+    expect(spot.metadata).toMatchObject({ source_price_sek_per_kwh: 1.6, price_basis: "interval_weighted", interval_resolution: "hourly", interval_count: 2 });
+    expect(spot.metadata).not.toHaveProperty("price_month");
+    expect(spot.metadata).not.toHaveProperty("sek_per_kwh");
   });
 });
