@@ -127,7 +127,7 @@ function signedWire(delivery: Row) {
 describe('Partner webhook publisher preserves the scoped public event contract', () => {
   it('genuine partner producer reaches signed transport from actual enqueue and dispatch', async () => {
     const source = event(), original = structuredClone(source), delivery = await enqueue(source)
-    expect(await dispatchDueWebhookDeliveries()).toEqual({ processed: 1, sent: 1, failed: 0, deliveryUncertain: 0 })
+    expect(await dispatchDueWebhookDeliveries()).toEqual({ processed: 1, sent: 1, failed: 0, deliveryUncertain: 0, released: 0 })
     expect(signedWire(delivery)).toMatchObject({ event_type: 'site.created', created_at: source.occurred_at,
       resource: { type: 'site', reference: 'site_SYNTHETIC_public_ref' }, customer: { customer_reference: 'customer_SYNTHETIC_public_ref' },
       data: { site_reference: 'site_SYNTHETIC_public_ref', status: 'active' }, api_version: PARTNER_API_VERSION })
