@@ -145,7 +145,10 @@ export type InboundEngineRunResult = {
   dedupedEmails: number;
   processedJobs: number;
   failedJobs: number;
-  overdueTasks: { ackOverdue: number; z04Overdue: number; z14Overdue: number };
+  overdueTasks: {
+    ackOverdue: number; z04Overdue: number; z14Overdue: number;
+    unavailable: Array<'ack_overdue' | 'z04_overdue' | 'z14_overdue'>; failedWrites: number;
+  };
   inboundEmailMessageIds: string[];
   edielMessageIds: string[];
   debug: {
