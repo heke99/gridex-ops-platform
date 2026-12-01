@@ -712,11 +712,30 @@ async function recordLookupMiss(input: {
     fetched_at: new Date().toISOString(),
     status: 'unknown',
   }
-  const { error } = await supabaseService.from('ediel_certificate_directory_cache').insert(payload)
-  if (error && !isMissingSchema(error)) {
-    // If the legacy unique constraint requires a fingerprint, keep diagnostics in the refresh job instead of failing the action.
-    console.warn('ediel_certificate_lookup_miss_cache_skipped', error.message)
+  // One miss row per tenant/actor/address (partial unique index). Miss rows
+  // carry no fingerprint or certificate material and are never read as found.
+  const table = 'ediel_certificate_directory_cache'
+  const updateMiss = async () => {
+    let query = supabaseService.from(table).update(payload)
+      .eq('lookup_status', 'not_found')
+      .eq('smtp_email', input.lookupAddress)
+    query = input.route.company_id === null ? query.is('company_id', null) : query.eq('company_id', input.route.company_id)
+    query = input.route.actor_id === null ? query.is('platform_market_actor_id', null) : query.eq('platform_market_actor_id', input.route.actor_id)
+    return query.select('id')
   }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const updated = await updateMiss()
+    if (updated.error) {
+      if (isMissingSchema(updated.error)) return
+      throw updated.error
+    }
+    if ((updated.data ?? []).length > 0) return
+    const { error } = await supabaseService.from(table).insert(payload)
+    if (!error) return
+    if (isMissingSchema(error)) return
+    if (String((error as { code?: unknown }).code ?? '') !== '23505') throw error
+  }
+  throw new Error('ediel_certificate_lookup_miss_cache_conflict')
 }
 
 async function syncLiveLookupForRoutes(input: {
