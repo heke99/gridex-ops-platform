@@ -29,6 +29,7 @@ import { toSupportApiError } from '@/lib/customer-service/supportApi'
 import {
   SUPPORT_ATTACHMENT_API_MAX_BYTES,
   SUPPORT_ATTACHMENT_MIME_TYPES,
+  SupportAttachmentUploadAbortedError,
   addSupportAttachment,
   downloadSupportAttachment,
   listSupportAttachmentsContinuation,
@@ -266,6 +267,10 @@ async function postSupportAttachmentHandler(request: NextRequest, contextInput: 
           declaredMime: contentType,
           visibility: 'customer',
           uploadedBy: { kind: 'customer', apiClientId: context.client.id },
+        }).catch((error: unknown) => {
+          // API-71: nothing of the upload remains, so the key is released for a retry.
+          if (error instanceof SupportAttachmentUploadAbortedError) throw new IdempotentWriteNotStartedError(error)
+          throw error
         })
         if (row.scan_status !== 'released') {
           throw new ApiInputError('Filen godkändes inte i innehållskontrollen.', 'attachment_rejected', 422)
