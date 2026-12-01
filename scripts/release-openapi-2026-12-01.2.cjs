@@ -146,10 +146,52 @@ function documentLegacyApiKeySunset(spec) {
   legacy['x-sunset'] = LEGACY_API_KEY_SUNSET_AT
 }
 
+
+// ------------------------------------------------- API-29 (package P8)
+// File headers belong to the binary attachment download only; JSON Staff
+// responses never carry them. The download also declares the Content-Length
+// and Content-Security-Policy it actually sends.
+const FILE_ONLY_HEADERS = ['X-Gridex-Sha256', 'Content-Disposition', 'X-Content-Type-Options']
+const STAFF_FILE_PATH = '/api/v1/staff/cases/{reference}/attachments/{attachmentReference}/file'
+
+function documentStaffFileHeaders(spec) {
+  for (const [path, item] of Object.entries(spec.paths)) {
+    if (!path.startsWith('/api/v1/staff/')) continue
+    for (const operation of Object.values(item)) {
+      for (const response of Object.values(operation?.responses ?? {})) {
+        if (!response?.headers || !response.content?.['application/json']) continue
+        for (const header of FILE_ONLY_HEADERS) delete response.headers[header]
+      }
+    }
+  }
+  const download = spec.paths[STAFF_FILE_PATH]?.get?.responses?.['200']
+  if (!download) throw new Error('Staff attachment download response missing')
+  download.headers = download.headers ?? {}
+  download.headers['Content-Length'] = { description: 'Exact byte length of the released attachment.', schema: { type: 'integer', minimum: 0 } }
+  download.headers['Content-Security-Policy'] = { description: "Always default-src 'none'; sandbox. The file is never rendered as active content.", schema: { type: 'string' } }
+}
+
+// ------------------------------------------------- API-137 (package P8)
+const RATE_LIMIT_UNIT = 'Request limit of the current window. Limits apply per API client and operation: the operation is the HTTP method class and the route template, so resource references in the path do not create separate limits, and reads and writes on the same path are counted separately. Write and expensive operations consume more of the configured per-minute budget than reads.'
+
+function documentRateLimitUnit(spec) {
+  const header = spec.components?.headers?.RateLimitLimit
+  if (!header) throw new Error('RateLimitLimit header component missing')
+  header.description = RATE_LIMIT_UNIT
+}
+
+// --------------------------------------- API-178 contract variant (P8)
+// The route rejects null elements with 422 notification_reference_invalid.
+function documentNotificationReadElements(spec) {
+  const items = spec.components?.schemas?.CustomerNotificationReadRequest?.properties?.notification_references?.items
+  if (!items) throw new Error('CustomerNotificationReadRequest items missing')
+  items.type = 'string'
+}
+
 const documenters = {
-  'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
-  'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentAdvancingVersionHeaders],
-  'staff-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
+  'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit],
+  'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentAdvancingVersionHeaders, documentRateLimitUnit, documentNotificationReadElements],
+  'staff-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit, documentStaffFileHeaders],
 }
 
 for (const [name, steps] of Object.entries(documenters)) {

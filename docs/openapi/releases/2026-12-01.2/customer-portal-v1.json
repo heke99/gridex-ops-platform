@@ -16292,10 +16292,7 @@
             "maxItems": 100,
             "uniqueItems": true,
             "items": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
             }
           }
@@ -17282,7 +17279,8 @@
         "schema": {
           "type": "integer",
           "minimum": 1
-        }
+        },
+        "description": "Request limit of the current window. Limits apply per API client and operation: the operation is the HTTP method class and the route template, so resource references in the path do not create separate limits, and reads and writes on the same path are counted separately. Write and expensive operations consume more of the configured per-minute budget than reads."
       },
       "RateLimitRemaining": {
         "schema": {
