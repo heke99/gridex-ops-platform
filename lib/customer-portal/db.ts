@@ -557,7 +557,8 @@ async function listPortalLegalAcceptancesForDashboard(context: CustomerPortalCon
     .select('id,customer_id,contract_id,contract_application_id,acceptance_type,legal_bundle_version_document_id,legal_module_key,legal_document_version,legal_document_sha256,request_id,trace_id,legal_text_version_id,accepted_at,source,metadata,created_at')
     .eq('company_id', context.companyId)
     .in('customer_id', context.customerIds)
-    .order('accepted_at', { ascending: false, nullsFirst: false })
+    // accepted_at is NOT NULL: the default DESC order matches the customer index.
+    .order('accepted_at', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(100)
 

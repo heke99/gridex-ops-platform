@@ -882,6 +882,7 @@ export async function listPortalLegalAcceptancesPage(
     context, page, resource: 'legal-acceptances', table: 'customer_legal_acceptances',
     selects: [LEGAL_ACCEPTANCE_SELECT, LEGAL_ACCEPTANCE_LEGACY_SELECT, LEGAL_ACCEPTANCE_MINIMAL_SELECT],
     orderColumn: 'accepted_at',
+    orderColumnNotNull: true,
   })
 }
 

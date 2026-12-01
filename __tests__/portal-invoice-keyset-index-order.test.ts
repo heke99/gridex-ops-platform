@@ -1,4 +1,4 @@
-// API-157, API-158: the invoice page must use the keyset index order and a bounded range.
+// API-157, API-158 (+ accepted_at variant): portal pages must use the keyset index order and a bounded range.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = { id: string; company_id: string; customer_id: string; created_at: string; status: string }
@@ -16,13 +16,13 @@ vi.mock('@/lib/supabase/service', async () => {
           const url = new URL(input instanceof Request ? input.url : String(input))
           const table = url.pathname.split('/').at(-1)!
           if (init?.method === 'POST') return new Response('[]', { status: 201 })
-          if (table !== 'customer_invoices') throw new Error(`Unexpected read: ${table}`)
+          if (table !== 'customer_invoices' && table !== 'customer_legal_acceptances') throw new Error(`Unexpected read: ${table}`)
           io.reads.push(url.searchParams)
           let rows = [...io.rows]
           for (const [field, expression] of url.searchParams) {
             if (['select', 'order', 'limit'].includes(field)) continue
             if (field === 'or') {
-              const c = expression.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)\)$/)
+              const c = expression.match(/^\((?:created_at|accepted_at)\.lt\.([^,]+),and\((?:created_at|accepted_at)\.eq\.([^,]+),id\.lt\.([^)]+)\)\)$/)
               if (!c) throw new Error(`Unexpected cursor filter: ${expression}`)
               rows = rows.filter(row => row.created_at < c[1] || (row.created_at === c[2] && row.id < c[3]))
               continue
@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/service', async () => {
             const dot = expression.indexOf('.')
             const op = expression.slice(0, dot)
             const value = expression.slice(dot + 1)
-            const key = field as keyof Row
+            const key = (field === 'accepted_at' ? 'created_at' : field) as keyof Row
             rows = rows.filter(row => {
               if (op === 'eq') return row[key] === value
               if (op === 'in') return value.slice(1, -1).split(',').includes(row[key])
@@ -39,14 +39,15 @@ vi.mock('@/lib/supabase/service', async () => {
             })
           }
           rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
-          return Response.json(rows.slice(0, Number(url.searchParams.get('limit'))))
+          // Acceptance rows expose the same synthetic timestamp as accepted_at (NOT NULL).
+          return Response.json(rows.slice(0, Number(url.searchParams.get('limit'))).map(row => ({ ...row, accepted_at: row.created_at })))
         },
       },
     }),
   }
 })
 
-import { listPortalInvoicesPage, portalContextFromResolved } from '@/lib/customer-portal/apiData'
+import { listPortalInvoicesPage, listPortalLegalAcceptancesPage, portalContextFromResolved } from '@/lib/customer-portal/apiData'
 
 const company = '00000000-0000-4000-8000-000000000001'
 const customer = '00000000-0000-4000-8000-0000000000c1'
@@ -89,5 +90,17 @@ describe('portal invoice keyset reads', () => {
       expect(bound).toMatch(/^lte\./)
       expect(read.get('or')).toContain(`created_at.lt.${bound!.slice(4)}`)
     }
+  })
+
+  it('orders legal acceptances like the non-null accepted_at keyset index', async () => {
+    io.rows = io.rows.filter(row => row.status === 'paid')
+    let cursor: string | null = null
+    do {
+      const page = await listPortalLegalAcceptancesPage(context, { limit: 3, cursor })
+      cursor = page.page.next_cursor
+    } while (cursor)
+    expect(io.reads.length).toBeGreaterThan(1)
+    for (const read of io.reads) expect(read.get('order')).toBe('accepted_at.desc,id.desc')
+    for (const read of io.reads.slice(1)) expect(read.get('accepted_at')).toMatch(/^lte\./)
   })
 })
