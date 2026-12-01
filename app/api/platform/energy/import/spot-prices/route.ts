@@ -8,13 +8,16 @@ import { parseBillingMonth } from '@/lib/time/stockholm'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-function normaliseAreas(value: unknown): PriceArea[] {
-  if (!value) return PRICE_AREAS
-  const parts = Array.isArray(value) ? value : String(value).split(',')
-  const areas = parts.map((part) => String(part).trim().toUpperCase()).filter(Boolean)
+const invalidAreasMessage = 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.'
+
+function normaliseAreas(value: unknown): PriceArea[] | null {
+  if (value === undefined || value === null || value === '') return PRICE_AREAS
+  if (typeof value !== 'string' && !Array.isArray(value)) return null
+  const parts: unknown[] = Array.isArray(value) ? value : value.split(',')
+  if (!parts.every((part) => typeof part === 'string')) return null
+  const areas = (parts as string[]).map((part) => part.trim().toUpperCase()).filter(Boolean)
   if (areas.length === 0) return PRICE_AREAS
-  for (const area of areas) if (!isPriceArea(area)) throw new Error(`Ogiltigt elområde: ${area}`)
-  return areas as PriceArea[]
+  return areas.every(isPriceArea) ? areas as PriceArea[] : null
 }
 
 export async function POST(request: Request) {
@@ -29,6 +32,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'billing_month måste anges som YYYY-MM.' }, { status: 400 })
     }
     const priceAreas = normaliseAreas(body.price_areas ?? body.priceAreas)
+    if (!priceAreas) return NextResponse.json({ error: invalidAreasMessage }, { status: 400 })
     const result = await importSpotPricesForMonth({ billingMonth, priceAreas, createdBy: admin.userId, triggerSource: 'manual' })
     return NextResponse.json({ ok: true, result })
   } catch (error) {

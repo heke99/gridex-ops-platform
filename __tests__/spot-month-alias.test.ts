@@ -123,6 +123,38 @@ describe('platform spot import month selection', () => {
       billingMonth: '2026-09', priceAreas: ['SE3'], createdBy: 'platform-operator', triggerSource: 'manual',
     })
   })
+
+  it.each([
+    { price_areas: false },
+    { price_areas: 0 },
+    { priceAreas: 3 },
+    { price_areas: { area: 'SE3' } },
+    { price_areas: 'SE9' },
+    { priceAreas: ['SE3', 'SE5'] },
+    { price_areas: [3] },
+  ])('rejects a malformed area selection with 400 before starting an import: %o', async fields => {
+    const response = await platformImportMonth(request('platform-import-month', { billing_month: '2026-09', ...fields }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.' })
+    expect(io.import).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { fields: {}, areas: ['SE1', 'SE2', 'SE3', 'SE4'] },
+    { fields: { price_areas: null }, areas: ['SE1', 'SE2', 'SE3', 'SE4'] },
+    { fields: { price_areas: '' }, areas: ['SE1', 'SE2', 'SE3', 'SE4'] },
+    { fields: { price_areas: [] }, areas: ['SE1', 'SE2', 'SE3', 'SE4'] },
+    { fields: { price_areas: 'se1, SE4' }, areas: ['SE1', 'SE4'] },
+    { fields: { priceAreas: ['se2'] }, areas: ['SE2'] },
+  ])('preserves accepted area selections: $fields', async ({ fields, areas }) => {
+    const response = await platformImportMonth(request('platform-import-month', { billing_month: '2026-09', ...fields }))
+
+    expect(response.status).toBe(200)
+    expect(io.import).toHaveBeenCalledExactlyOnceWith({
+      billingMonth: '2026-09', priceAreas: areas, createdBy: 'platform-operator', triggerSource: 'manual',
+    })
+  })
 })
 
 describe('internal spot import area selection', () => {
