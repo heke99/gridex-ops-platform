@@ -454,6 +454,9 @@ async function withStoredPoaPdf<R extends { error: unknown }>(
   return result
 }
 
+/** Stored POA scope per partner transaction type; a move-out never grants switch scope (OPS-1811-25). */
+const POA_SCOPE_BY_TRANSACTION = { SWITCH: 'supplier_switch', MOVE_OUT: 'move_out' } as const
+
 async function cleanupPoa(path: string | null | undefined) {
   if (!path) return
   await supabaseService.storage.from(POA_BUCKET).remove([path]).catch(() => undefined)
@@ -693,7 +696,7 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             customer_id: customer.id,
             site_id: site.id,
             customer_site_id: site.id,
-            scope: 'supplier_switch',
+            scope: POA_SCOPE_BY_TRANSACTION[transactionType],
             status: 'signed',
             signed_at: acceptedAt,
             accepted_at: acceptedAt,
@@ -712,10 +715,16 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             customer_number: customer.customer_number,
             external_customer_id: customer.external_customer_id,
           })
-          .select('power_of_attorney_reference')
+          .select('power_of_attorney_reference,scope,evidence_payload')
           .single())
         if (result.error) throw result.error
-        return { statusCode: 201, body: { entity_id: result.data.power_of_attorney_reference } }
+        // Read back both the stored scope and the transaction type for this intent.
+        const stored = result.data as { power_of_attorney_reference: string; scope?: unknown; evidence_payload?: unknown }
+        if (stored.scope !== POA_SCOPE_BY_TRANSACTION[transactionType]
+            || record(stored.evidence_payload).transaction_type !== transactionType) {
+          throw new Error('partner_poa_scope_readback_mismatch')
+        }
+        return { statusCode: 201, body: { entity_id: stored.power_of_attorney_reference } }
       },
     })
     if (write.replayed) {

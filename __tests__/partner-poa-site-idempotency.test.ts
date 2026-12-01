@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
           if (inserted) {
             const row = { ...inserted, power_of_attorney_reference: `poa_public_${state.rows.length + 1}` }
             state.rows.push(row)
-            return { data: { power_of_attorney_reference: row.power_of_attorney_reference }, error: null }
+            return { data: { power_of_attorney_reference: row.power_of_attorney_reference, scope: row.scope, evidence_payload: row.evidence_payload }, error: null }
           }
           return { data: state.rows.find(matches) ?? null, error: null }
         }

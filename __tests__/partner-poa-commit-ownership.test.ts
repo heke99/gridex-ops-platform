@@ -10,7 +10,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{
   if(table==='customers')return{data:{id:'customer-db',customer_reference:'customer-reference',customer_type:'private',first_name:'Synthetic',last_name:'Person',identity_number:'199001011234'},error:null};
   if(table==='customer_sites')return{data:{id:'site-db',customer_id:'customer-db',facility_reference:'site-reference'},error:null};
   if(table==='powers_of_attorney'&&insert&&m.poaInsertError){m.sequence.push('business_rejected');return{data:null,error:m.poaInsertError}}
-  if(table==='powers_of_attorney'&&insert){m.rows.push(insert);m.sequence.push('business_committed');return{data:{power_of_attorney_reference:'poa-synthetic'},error:null}}
+  if(table==='powers_of_attorney'&&insert){m.rows.push(insert);m.sequence.push('business_committed');return{data:{power_of_attorney_reference:'poa-synthetic',scope:insert.scope,evidence_payload:insert.evidence_payload},error:null}}
   if(table==='customer_portal_write_idempotency'&&insert){if(m.ledger)return{data:null,error:{code:'23505'}};m.ledger={...insert,id:'idempotent-row'};return{data:{id:'idempotent-row'},error:null}}
   if(table==='customer_portal_write_idempotency'&&!patch&&m.ledger?.status==='completed')return{data:m.ledger,error:null};
   if(table==='customer_portal_write_idempotency'&&patch?.status==='completed'){m.sequence.push('completion');if(!m.failComplete&&m.ledger)Object.assign(m.ledger,patch);return m.failComplete?{data:null,error:{code:'08006',message:'synthetic completion outage'}}:{data:{id:'idempotent-row'},error:null}}
@@ -57,4 +57,11 @@ it('F26: five-byte %PDF- prefix is rejected before any upload or POA write',asyn
  m.failComplete=false;const broken={...file,file_base64:Buffer.from('%PDF-').toString('base64')}
  const r=await handleSimplePartnerApi(req('customer/customer-reference/site/site-reference/powerofattorney',broken),'POST',poaPath)
  expect(r?.status).toBe(422);expect(m.uploads).toBe(0);expect(m.rows).toHaveLength(0)
+})
+// OPS-1811-25: the stored scope follows the transaction type; a move-out POA is never a supplier-switch POA.
+it.each([['SWITCH','supplier_switch'],['MOVE_OUT','move_out']])('OPS-1811-25: stores %s POA with scope %s',async(transaction_type,scope)=>{
+ m.failComplete=false
+ const r=await handleSimplePartnerApi(req('customer/customer-reference/site/site-reference/powerofattorney',{...file,transaction_type}),'POST',poaPath)
+ expect(r?.status).toBe(201)
+ expect(m.rows[0]).toMatchObject({scope,evidence_payload:{transaction_type}})
 })
