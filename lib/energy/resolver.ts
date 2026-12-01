@@ -1190,6 +1190,28 @@ export async function resolveReusablePartnerPostalEnergyContext(input: EnergyRes
   return resolveEnergyContext(input)
 }
 
+/**
+ * Reads a fresh address resolution receipt written by saveResolution for the same
+ * company, API client, input snapshot, TTL, resolver version and address evidence
+ * (API-106). A missing function, error or unusable receipt falls back to resolving.
+ */
+async function freshPartnerAddressResolution(
+  input: EnergyResolverInput,
+  partnerClientId: string,
+  evidence: unknown,
+): Promise<EnergyResolverResult | null> {
+  if (!input.companyId) return null
+  const lookup = await Promise.resolve(supabaseService.rpc('gridex_get_fresh_partner_address_resolution_v1', {
+    p_company_id: input.companyId, p_client_id: partnerClientId, p_ttl_hours: resolutionTtlHours(),
+    p_address_evidence: evidence, p_input_snapshot: input, p_resolver_version: RESOLVER_VERSION,
+  })).catch(() => null)
+  if (!lookup || lookup.error || !isRecord(lookup.data)) return null
+  const cached = cachedPartnerPostalResult(lookup.data)
+  if (!cached || cached.resolutionStatus !== 'grid_area_master_validated' ||
+      cached.priceAreaAssurance.status !== 'verified' || cached.priceAreaAssurance.source !== 'address_polygon') return null
+  return cached
+}
+
 async function saveResolution(
   input: EnergyResolverInput,
   resolved: EnergyResolverResult,
@@ -1400,6 +1422,12 @@ async function resolveEnergyContextWithReuse(input: EnergyResolverInput, postalR
         ? await readPartnerAddressSnapshot(input,
             !explicitCode && !input.customerId && !input.customerSiteId && !input.customerApplicationId
               ? options.partnerClientId : undefined) : undefined
+      // API-106: reuse a fresh receipt for the same company, client, input and address evidence.
+      const reusable = snapshot?.addressEvidence && options?.partnerClientId && !explicitCode &&
+          !input.customerId && !input.customerSiteId && !input.customerApplicationId
+        ? await freshPartnerAddressResolution(input, options.partnerClientId, snapshot)
+        : null
+      if (reusable) return reusable
       const cached = snapshot?.coordinates ?? await cachedAddressCoordinates(input)
       if (cached) {
         const geocode: GeocodeLookup = {
