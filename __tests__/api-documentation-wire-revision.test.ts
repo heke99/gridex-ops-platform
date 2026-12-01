@@ -99,6 +99,14 @@ describe('documentation releases preserve the business wire revision', () => {
           expect(withoutDescriptions(actual.properties!.market_reference)).toEqual({ anyOf: [{ $ref: '#/components/schemas/MarketReference' }, { type: 'null' }] })
           actual.properties!.market_reference = { $ref: '#/components/schemas/MarketReference' }
         }
+        // API-113: the mounted Staff list always emits has_more; total/total_pages are omitted only with opt-in include_total=false.
+        if (name === 'staff-v1' && schema === 'StaffCustomerPagination') {
+          expect(actual.properties).toHaveProperty('has_more')
+          delete actual.properties!.has_more
+          const pagination = actual as { required?: string[] }
+          expect(pagination.required).toEqual(['page', 'page_size', 'has_more'])
+          pagination.required = ['page', 'page_size', 'total', 'total_pages']
+        }
         // API-178 variant: the mounted route always rejected null elements with 422; 2026-12-01.2 documents it.
         if (name === 'customer-portal-v1' && schema === 'CustomerNotificationReadRequest') {
           const items = (actual.properties!.notification_references as { items: { type: unknown } }).items

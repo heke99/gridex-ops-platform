@@ -7,7 +7,10 @@
 // default wire contract and the minimum supported revision are unchanged, and
 // every prior immutable artifact is preserved byte for byte. P5 adds the
 // customer write refusals (429 Retry-After, support_text_too_long, move-out
-// identity/object checks) to the unpublished customer-portal document. Idempotent:
+// identity/object checks) to the unpublished customer-portal document. P7 adds
+// (API-113) the Staff list has_more field with the opt-in include_total=false
+// light page. P8 adds Staff file headers on the download only (API-29), the
+// rate-limit unit (API-137) and string-only notification references. Idempotent:
 // running it again on the prepared documents changes nothing. Run
 // `npm run api:materialize` afterwards.
 const fs = require('node:fs')
@@ -152,6 +155,26 @@ function documentCustomerWriteRefusals(spec) {
   appendSentence(notifications, 'description', 'notification_references is a set: duplicates and order do not change the request, so a retry may list the same references in any order under the same Idempotency-Key.')
 }
 
+// ------------------------------------------------------------- API-113
+function documentStaffCustomerLightPage(spec) {
+  const list = spec.paths['/api/v1/staff/customers'].get
+  addQueryParameter(spec, list, {
+    name: 'include_total',
+    in: 'query',
+    required: false,
+    schema: { type: 'string', enum: ['true', 'false'], default: 'true' },
+    description: 'Default true returns the exact total and total_pages as before. false returns a lighter page that only reads page_size + 1 customers and omits total and total_pages; use has_more to decide whether to request the next page. Any other value returns 422 invalid_field.',
+  })
+  const pagination = spec.components.schemas.StaffCustomerPagination
+  pagination.properties.has_more = {
+    type: 'boolean',
+    description: 'Whether a later page has at least one customer. Present in every response.',
+  }
+  pagination.required = ['page', 'page_size', 'has_more']
+  appendSentence(pagination, 'description', 'total and total_pages are present unless include_total=false.')
+}
+
+
 const REVISION_PATTERN = '^\\d{4}-\\d{2}-\\d{2}\\.\\d+$'
 const ALIAS_PATHS = new Set([
   '/api/v1/openapi/poa-archive-v1.json',
@@ -229,7 +252,7 @@ function documentNotificationReadElements(spec) {
 const documenters = {
   'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit],
   'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentCustomerWriteRefusals, documentAdvancingVersionHeaders, documentRateLimitUnit, documentNotificationReadElements],
-  'staff-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit, documentStaffFileHeaders],
+  'staff-v1': [documentLegacyApiKeySunset, documentStaffCustomerLightPage, documentAdvancingVersionHeaders, documentRateLimitUnit, documentStaffFileHeaders],
 }
 
 for (const [name, steps] of Object.entries(documenters)) {

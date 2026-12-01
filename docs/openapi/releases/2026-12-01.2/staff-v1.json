@@ -2159,6 +2159,20 @@
           },
           {
             "$ref": "#/components/parameters/QueryParsing"
+          },
+          {
+            "name": "include_total",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "true"
+            },
+            "description": "Default true returns the exact total and total_pages as before. false returns a lighter page that only reads page_size + 1 customers and omits total and total_pages; use has_more to decide whether to request the next page. Any other value returns 422 invalid_field."
           }
         ],
         "responses": {
@@ -9591,8 +9605,7 @@
         "required": [
           "page",
           "page_size",
-          "total",
-          "total_pages"
+          "has_more"
         ],
         "properties": {
           "page": {
@@ -9611,8 +9624,13 @@
           "total_pages": {
             "type": "integer",
             "minimum": 0
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether a later page has at least one customer. Present in every response."
           }
-        }
+        },
+        "description": "total and total_pages are present unless include_total=false."
       },
       "StaffContactChangeRequest": {
         "type": "object",
