@@ -3,12 +3,12 @@ import { NextRequest } from 'next/server'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import {
   customerPortalJson,
-  handleCustomerPortalRouteError,
   logCustomerPortalSuccess,
   requireCustomerPortalApiContext,
 } from '@/lib/customer-portal/externalApi'
 import { listPortalEventsPage, portalContextFromResolved } from '@/lib/customer-portal/apiData'
 import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { handleCustomerPortalPaginationError } from '@/lib/customer-portal/paginationReadinessError'
 import {
   publicPageInput,
   publicPortalEvent,
@@ -32,7 +32,11 @@ export const dynamic = 'force-dynamic'
     const error = cause instanceof PortalCursorError
       ? new ApiInputError('Ogiltig sidmarkör.', cause.code, cause.status, cause.field)
       : cause
-    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error })
+    // API-156: a missing pagination RPC is reported as 503 platform_schema_not_ready.
+    return handleCustomerPortalPaginationError(
+      { request, client: context.client, startedAt: context.startedAt, error },
+      ['portal_customer_events_page_v1'],
+    )
   }
 }
 
