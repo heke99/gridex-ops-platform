@@ -94,7 +94,7 @@ afterEach(() => vi.useRealTimers())
 describe('bounded integration API error measurements', () => {
   beforeEach(() => {
     io.platform = false
-    io.health.mockResolvedValue({ checkVersion: null, schemaReady: false, rows: [] })
+    io.health.mockResolvedValue({ schemaReady: false, rows: [] })
     io.apiRequests = [400, 418, 499, 500, 502, 503, 503, 599, 200, 301, 600, null].map((status) => ({
       company, status, time: windowStart,
     }))
