@@ -42,6 +42,8 @@ type StatusInput = {
   powersOfAttorney?: Row[] | null
   legalAcceptances?: Row[] | null
   applications?: Row[] | null
+  /** Europe/Stockholm calendar date (YYYY-MM-DD); defaults to the current Swedish date. */
+  today?: string
 }
 
 const PRICE_BLOCKER_FIELD = 'price_plan'
@@ -92,11 +94,57 @@ function fieldName(issue: unknown): string | null {
   return null
 }
 
-function hasSignedPowerOfAttorney(rows: Row[]): boolean {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+const stockholmDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Stockholm',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** Swedish calendar date (YYYY-MM-DD) for a date or timestamp; null when unparseable. */
+function swedishDate(value: unknown): string | null {
+  const text = str(value)
+  if (!text) return null
+  if (ISO_DATE.test(text)) return Number.isNaN(Date.parse(`${text}T00:00:00Z`)) ? null : text
+  const time = Date.parse(text)
+  return Number.isNaN(time) ? null : stockholmDate.format(new Date(time))
+}
+
+function swedishToday(today?: string): string {
+  return (today && ISO_DATE.test(today) ? today : null) ?? stockholmDate.format(new Date())
+}
+
+type PowerOfAttorneyScope = { today: string; siteIds: Set<string>; meteringPointIds: Set<string> }
+
+function powerScope(input: StatusInput): PowerOfAttorneyScope {
+  const ids = (rows: Row[] | null | undefined) => new Set((rows ?? []).map((row) => textAt(row, ['id'])).filter(Boolean) as string[])
+  return { today: swedishToday(input.today), siteIds: ids(input.sites), meteringPointIds: ids(input.meteringPoints) }
+}
+
+/**
+ * Customer-facing summary only: a signed power counts when it is valid today and,
+ * if bound to a site or metering point, that object belongs to this customer.
+ * The switch dispatch path keeps its own stricter evidence gate.
+ */
+function hasSignedPowerOfAttorney(rows: Row[], scope: PowerOfAttorneyScope): boolean {
   return rows.some((row) => {
     const status = textAt(row, ['status'])?.toLowerCase()
-    const scope = textAt(row, ['scope'])?.toLowerCase()
-    return status === 'signed' && (!scope || ['supplier_switch', 'meter_data', 'billing_handoff'].includes(scope))
+    const kind = textAt(row, ['scope'])?.toLowerCase()
+    if (status !== 'signed' || (kind && !['supplier_switch', 'meter_data', 'billing_handoff'].includes(kind))) return false
+    const siteId = textAt(row, ['site_id'])
+    if (siteId && !scope.siteIds.has(siteId)) return false
+    const pointId = textAt(row, ['metering_point_id'])
+    if (pointId && !scope.meteringPointIds.has(pointId)) return false
+    for (const [key, valid] of [
+      ['valid_from', (date: string) => date <= scope.today],
+      ['valid_to', (date: string) => date >= scope.today],
+    ] as const) {
+      if (valueAt(row, key) == null) continue
+      const date = swedishDate(valueAt(row, key))
+      if (!date || !valid(date)) return false
+    }
+    return true
   })
 }
 
@@ -208,7 +256,7 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
   const facilityVerified = applications.some((application) => hasText(application, ['facility_data_verified_at']))
     || sites.some((site) => textAt(site, ['resolution_status']) === 'facility_verified')
     || (hasMeteringPoint && hasGridOwner)
-  const hasPower = hasSignedPowerOfAttorney(powersOfAttorney)
+  const hasPower = hasSignedPowerOfAttorney(powersOfAttorney, powerScope(input))
   const hasLegal = hasLegalAcceptance(legalAcceptances)
   const isActive = input.hasActiveContract
     ?? contracts.some((contract) => ACTIVE_CONTRACT_STATUSES.has(textAt(contract, ['status'])?.toLowerCase() ?? ''))
@@ -329,6 +377,7 @@ export function buildAdminDataChain(input: StatusInput) {
   const legalAcceptances = input.legalAcceptances ?? []
   const applications = input.applications ?? []
   const hasPricePlan = contracts.some(hasContractPricePlan) || applications.some(hasApplicationPricePlan)
+  const hasPower = hasSignedPowerOfAttorney(powersOfAttorney, powerScope(input))
 
   return {
     status,
@@ -338,7 +387,7 @@ export function buildAdminDataChain(input: StatusInput) {
       { label: 'Ansökan', ok: applications.length > 0, detail: applications.length > 0 ? `${applications.length} ansökan/ansökningar` : 'Ingen webbansökan kopplad' },
       { label: 'Avtal', ok: contracts.length > 0, detail: contracts.length > 0 ? `${contracts.length} kundavtal` : 'Saknas' },
       { label: 'Prisplan', ok: hasPricePlan, detail: hasPricePlan ? 'Prisplan/snapshot finns' : 'Saknas eller behöver granskas' },
-      { label: 'Fullmakt', ok: hasSignedPowerOfAttorney(powersOfAttorney), detail: hasSignedPowerOfAttorney(powersOfAttorney) ? 'Signerad' : 'Saknas' },
+      { label: 'Fullmakt', ok: hasPower, detail: hasPower ? 'Signerad' : 'Saknas' },
       { label: 'Juridik', ok: hasLegalAcceptance(legalAcceptances), detail: hasLegalAcceptance(legalAcceptances) ? 'Villkor sparade' : 'Godkännanden saknas' },
       { label: 'Adress', ok: sites.length > 0, detail: sites.length > 0 ? `${sites.length} anläggningsplats` : 'Saknas' },
       { label: 'Mätpunkt', ok: meteringPoints.length > 0, detail: meteringPoints.length > 0 ? `${meteringPoints.length} mätpunkt(er)` : 'Saknas' },
