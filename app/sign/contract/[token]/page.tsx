@@ -7,6 +7,7 @@ import {
 } from '@/lib/customer-contracts/onlineSigning'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
+import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
 
@@ -101,6 +102,9 @@ export default async function ContractSigningPage({
         companyId: receipt.company_id,
         signatureRequestId: receipt.request_id,
       }).catch(() => null)
+    : null
+  const supportHref = confirmationState === 'failed'
+    ? await loadVerifiedCompanySupportMailto(receipt.company_id).catch(() => null)
     : null
   const legalVersions = receipt.legal_versions
   const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
@@ -201,6 +205,11 @@ export default async function ContractSigningPage({
             <p className="mt-2 text-sm leading-6 text-emerald-900">
               Avtalet, priset och villkoren är nu sparade. {CONFIRMATION_TEXT[confirmationState ?? 'unknown']}
             </p>
+            {supportHref ? (
+              <p className="mt-3 text-sm leading-6 text-emerald-900">
+                <a className="font-semibold underline" href={supportHref}>Kontakta {receipt.company_name}</a>
+              </p>
+            ) : null}
             <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
               Gå till Mina sidor
             </a>
