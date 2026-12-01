@@ -273,6 +273,14 @@ const latestSendGuardDb = supabaseService as unknown as {
     p_failure_reason: string
     p_failed_at: string
   }): PromiseLike<{ data: string | null; error: { message?: string } | null }>
+  rpc(name: 'gridex_apply_positive_ack_to_latest_send_v1', params: {
+    p_company_id: string
+    p_outbound_request_id: string
+    p_outbound_message_id: string
+    p_status: 'syntax_accepted' | 'application_accepted'
+    p_response_payload: Record<string, unknown>
+    p_acknowledged_at: string
+  }): PromiseLike<{ data: string | null; error: { message?: string } | null }>
 }
 
 // An exact replay may only finish an interrupted original. A negative replay is applied
@@ -331,6 +339,30 @@ async function updateOutboundAck(input: {
       if (data === 'superseded_send') return negativeReplay ? 'applied' : 'superseded_send'
       if (data === 'status_mismatch' && negativeReplay) return 'applied'
       if (data !== 'applied') throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
+    } else if (correlatedSendId) {
+      // Atomic counterpart for a positive ACK: a superseded send never moves the request;
+      // business responses and rejections keep their existing late-ACK/conflict handling.
+      const { data, error } = await latestSendGuardDb.rpc('gridex_apply_positive_ack_to_latest_send_v1', {
+        p_company_id: input.companyId,
+        p_outbound_request_id: outboundRequestId,
+        p_outbound_message_id: correlatedSendId,
+        p_status: classification.family === 'CONTRL' ? 'syntax_accepted' : 'application_accepted',
+        p_response_payload: {
+          canonicalAck: classification,
+          ...(input.recoveredSmime ? { inboundEdielMessageId: input.inboundEdielMessageId } : { rawPayload: input.parsed.rawPayload }),
+          ...(classification.family === 'CONTRL' && input.outboundMessageId
+              && outbound.message_family === 'PRODAT' && outbound.message_code === 'Z03'
+            ? { ackSource: { inboundMessageId: input.inboundEdielMessageId, outboundMessageId: input.outboundMessageId } }
+            : {}),
+        },
+        p_acknowledged_at: input.receivedAt,
+      })
+      if (error) throw new Error('canonical_inbound_ack_request_update_required', { cause: error })
+      if (data === 'superseded_send') return input.replay ? 'applied' : 'superseded_send'
+      if (data === 'rejected') return 'outcome_conflict'
+      if (data !== 'applied' && data !== 'business_response') {
+        throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
+      }
     } else {
       const request = supabaseService.from('outbound_requests').update({
         status: classification.family === 'CONTRL'
