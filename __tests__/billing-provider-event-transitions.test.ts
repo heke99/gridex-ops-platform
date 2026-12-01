@@ -18,6 +18,7 @@ const db = vi.hoisted(() => ({
   // Runs once just before the portal mirror is written (API-195).
   beforeMirror: null as null | (() => Promise<void>),
   mirrorResults: [] as string[],
+  claims: [] as Array<{ name: string; args: Row }>,
 }));
 
 function itemsBuilder() {
@@ -96,7 +97,10 @@ vi.mock("@/lib/supabase/service", () => ({
     from: (table: string) =>
       table === "invoice_export_items" ? itemsBuilder() : table === "invoice_provider_events" ? eventsBuilder() : portalBuilder(),
     rpc: async (name: string, args: Row) => {
-      if (name !== "gridex_mirror_invoice_provider_portal_status") return { data: db.events.splice(0), error: null };
+      if (name !== "gridex_mirror_invoice_provider_portal_status") {
+        db.claims.push({ name, args });
+        return { data: db.events.splice(0), error: null };
+      }
       if (db.beforeMirror) {
         const hook = db.beforeMirror;
         db.beforeMirror = null;
@@ -135,6 +139,8 @@ import {
   parseProviderTimestamp,
   processPendingInvoiceProviderEvents,
   retryReviewableInvoiceProviderEvents,
+  reprocessInvoiceProviderEventsForOperator,
+  PROVIDER_EVENT_MAX_ATTEMPTS,
 } from "@/lib/billing/providerEventProcessor";
 
 const COMPANY = "c-1";
@@ -176,6 +182,7 @@ beforeEach(() => {
   db.beforeFirstUpdate = null;
   db.beforeMirror = null;
   db.mirrorResults = [];
+  db.claims = [];
   emitted.keys = [];
   emitted.failNext = 0;
 });
@@ -358,5 +365,38 @@ describe("API-195: portal mirror follows the export item version", () => {
     await run(event("e1", "invoice.unpaid"));
     expect(db.mirrorResults).toEqual(["applied"]);
     expect(db.portal[0]).toMatchObject({ company_id: COMPANY, invoice_export_item_id: "item-1", status: "sent" });
+  });
+});
+
+// API-198: automatic retry and the operator's explicit reprocess use separate claim paths;
+// a failure on the last allowed attempt becomes a visible review case, not another retry.
+describe("API-198: retry backoff, attempt cap and operator reprocess", () => {
+  it("cron retry uses the scheduled claim for needs_review and failed", async () => {
+    await retryReviewableInvoiceProviderEvents({ companyId: COMPANY, limit: 50 });
+    expect(db.claims).toEqual([{ name: "gridex_claim_invoice_provider_events",
+      args: expect.objectContaining({ p_company_id: COMPANY, p_statuses: ["needs_review", "failed"], p_limit: 50, p_max_age_days: 30 }) }]);
+  });
+
+  it("operator reprocess uses its own tenant-scoped claim that skips the wait", async () => {
+    db.item.provider_status = "unpaid";
+    db.events = [event("e1", "invoice.paid", { paid_at: "2026-10-05T10:00:00Z", occurred_at: "2026-10-05T10:00:00Z" })];
+    const result = await reprocessInvoiceProviderEventsForOperator({ companyId: COMPANY, limit: 100 });
+    expect(result.processed).toBe(1);
+    expect(db.claims).toEqual([{ name: "gridex_claim_invoice_provider_events_for_operator_v1",
+      args: expect.objectContaining({ p_company_id: COMPANY, p_limit: 100 }) }]);
+    await expect(reprocessInvoiceProviderEventsForOperator({ companyId: "" })).rejects.toThrow();
+  });
+
+  it("marks a failure on the last allowed attempt as needs_review with retry_exhausted", async () => {
+    db.item.provider_status = "unpaid";
+    emitted.failNext = 2;
+    const payload = { paid_at: "2026-10-05T10:00:00Z", occurred_at: "2026-10-05T10:00:00Z" };
+    db.events = [{ ...event("e1", "invoice.paid", payload), attempt_count: PROVIDER_EVENT_MAX_ATTEMPTS - 1 }];
+    await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
+    db.events = [{ ...event("e1", "invoice.paid", payload), attempt_count: PROVIDER_EVENT_MAX_ATTEMPTS }];
+    await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
+    expect(db.marks.map((mark) => mark.status)).toEqual(["failed", "needs_review"]);
+    expect(String(db.marks[1].failure_reason)).toMatch(/^retry_exhausted: /);
+    expect(PROVIDER_EVENT_MAX_ATTEMPTS).toBe(8);
   });
 });

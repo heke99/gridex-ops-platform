@@ -521,6 +521,12 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   return { eventId, outcome: 'processed' }
 }
 
+/**
+ * Automatic needs_review/failed retries stop after this many attempts (API-198). Must equal
+ * max_attempts in gridex_claim_invoice_provider_events (migration 20261201230030).
+ */
+export const PROVIDER_EVENT_MAX_ATTEMPTS = 8
+
 async function claimEvents(input: {
   companyId?: string | null
   statuses: Array<'received' | 'needs_review' | 'failed'>
@@ -548,12 +554,15 @@ async function processClaimed(token: string, events: JsonRecord[]) {
       const eventId = text(event.id) ?? 'unknown'
       const companyId = text(event.company_id)
       if (companyId && eventId !== 'unknown') {
+        const reason = error instanceof Error ? error.message : 'unknown_error'
+        // The last automatic attempt ends as a visible review case, never as dead_letter.
+        const exhausted = Number(event.attempt_count ?? 0) >= PROVIDER_EVENT_MAX_ATTEMPTS
         await markEvent({
           eventId,
           companyId,
           token,
-          status: 'failed',
-          reason: error instanceof Error ? error.message : 'unknown_error',
+          status: exhausted ? 'needs_review' : 'failed',
+          reason: exhausted ? `retry_exhausted: ${reason}` : reason,
         }).catch((markError) => console.error('[invoice-provider-events] failed to mark event', { eventId, error: markError }))
       }
       results.push({ eventId, outcome: 'skipped', reason: error instanceof Error ? error.message : 'unknown_error' })
@@ -585,6 +594,36 @@ export async function retryReviewableInvoiceProviderEvents(input: {
   const maxAgeDays = Math.min(Math.max(input.maxAgeDays ?? 30, 1), 365)
   const claim = await claimEvents({ companyId: input.companyId, statuses: ['needs_review', 'failed'], limit, maxAgeDays })
   const results = await processClaimed(claim.token, claim.events)
+  return {
+    processed: results.filter((row) => row.outcome === 'processed').length,
+    stillNeedsReview: results.filter((row) => row.outcome === 'needs_review').length,
+    failed: results.filter((row) => row.outcome === 'skipped').length,
+    results,
+  }
+}
+
+/**
+ * Operator "Ombearbeta" (API-198): an explicit, company-scoped reprocess that skips the
+ * automatic wait and attempt cap. Kept separate from the cron path on purpose.
+ */
+export async function reprocessInvoiceProviderEventsForOperator(input: {
+  companyId: string
+  limit?: number
+  maxAgeDays?: number
+}) {
+  if (!input.companyId) throw new Error('invoice_provider_operator_reprocess_company_required')
+  await assertPlatformSchemaReady()
+  const limit = Math.min(Math.max(input.limit ?? 100, 1), 200)
+  const maxAgeDays = Math.min(Math.max(input.maxAgeDays ?? 30, 1), 365)
+  const token = randomUUID()
+  const response = await supabaseService.rpc('gridex_claim_invoice_provider_events_for_operator_v1', {
+    p_company_id: input.companyId,
+    p_limit: limit,
+    p_processing_token: token,
+    p_max_age_days: maxAgeDays,
+  })
+  if (response.error) throw response.error
+  const results = await processClaimed(token, (response.data ?? []) as JsonRecord[])
   return {
     processed: results.filter((row) => row.outcome === 'processed').length,
     stillNeedsReview: results.filter((row) => row.outcome === 'needs_review').length,
