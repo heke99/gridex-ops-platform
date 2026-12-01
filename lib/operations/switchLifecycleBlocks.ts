@@ -260,6 +260,12 @@ export async function findActiveSwitchLifecycleBlock(
     if (!databaseShapeMissing(error)) throw error
   }
 
+  // Scope before the row limit: a metering-point task uses its point even when a
+  // site is also stored, so newer wrong-object tasks cannot hide an older hold.
+  const taskScopes = ['and(metering_point_id.is.null,site_id.is.null)']
+  if (target.siteId) taskScopes.push(`and(metering_point_id.is.null,site_id.eq.${target.siteId})`)
+  if (target.meteringPointId) taskScopes.push(`metering_point_id.eq.${target.meteringPointId}`)
+
   try {
     let taskQuery = supabase
       .from('customer_operation_tasks')
@@ -267,7 +273,9 @@ export async function findActiveSwitchLifecycleBlock(
       .eq('customer_id', params.customerId)
       .in('task_type', Array.from(BLOCKING_TASK_TYPES))
       .in('status', ['open', 'in_progress', 'blocked'])
+      .or(taskScopes.join(','))
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(20)
 
     if (params.companyId) taskQuery = taskQuery.eq('company_id', params.companyId)
@@ -299,7 +307,7 @@ export async function findActiveSwitchLifecycleBlock(
         createdAt: row.created_at ? String(row.created_at) : null,
       }
 
-      if (scopeMatches(block, params)) return block
+      if (scopeMatches(block, target)) return block
     }
   } catch (error) {
     if (!databaseShapeMissing(error)) throw error
