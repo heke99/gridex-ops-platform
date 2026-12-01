@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import {
   BillingExportNotFoundError,
@@ -15,13 +15,14 @@ type RouteProps = {
 
 export async function GET(request: NextRequest, { params }: RouteProps) {
   const admin = await requireAdminPageKeyAccess('billing.export_center')
-  const isPlatformAdmin = isPlatformAdminContext(admin)
-  const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
-  const companyId = isPlatformAdmin ? null : scope?.companyId ?? null
-  if (!isPlatformAdmin && !companyId) return new NextResponse('Bolag saknas.', { status: 403 })
-  if (!admin.permissions.includes('billing_underlay.export') && !admin.permissions.includes('billing_underlay.read')) {
+  // Export files are tenant documents: the export permission and an explicitly
+  // selected company are required for every caller, including platform admins.
+  if (!admin.permissions.includes('billing_underlay.export')) {
     return new NextResponse('Saknar behörighet.', { status: 403 })
   }
+  const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
+  const companyId = scope?.companyId ?? null
+  if (!companyId) return new NextResponse('Välj ett bolag.', { status: 403 })
 
   const { id } = await params
   const format = request.nextUrl.searchParams.get('format')
@@ -36,6 +37,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
     return new NextResponse('Kunde inte skapa exportfil.', { status: 500 })
   }
   const { run, items } = runWithItems
+  if (run.company_id !== companyId) return new NextResponse('Exportkörningen hittades inte.', { status: 404 })
   const file = buildBillingExportFile({ run, items, format })
 
   const responseBody = typeof file.body === 'string' ? file.body : new Blob([file.body as BlobPart], { type: file.contentType })

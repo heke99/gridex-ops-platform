@@ -169,7 +169,7 @@ vi.mock('@/lib/billing/invoiceFileExport', async (importOriginal) => {
 })
 vi.mock('@/lib/billing/exportCenter', () => ({
   BillingExportNotFoundError: class extends Error {},
-  getBillingExportRunWithItems: async (input: unknown) => { load('downloadExportRun', input); return { run: {}, items: [] } },
+  getBillingExportRunWithItems: async (input: unknown) => { load('downloadExportRun', input); return { run: { company_id: (input as { companyId: unknown }).companyId }, items: [] } },
   buildBillingExportFile: () => ({ body: 'export', contentType: 'text/csv', fileName: 'export.csv' }),
 }))
 vi.mock('@/lib/tenant/governance', () => ({
@@ -286,7 +286,7 @@ it('renders only the authorized company underlays despite a different legacy sel
 
 const downloads = [
   ['invoice file', 'selected', async () => (await import('@/app/admin/billing/invoice-files/[id]/route')).GET],
-  ['export run', 'global', async () => (await import('@/app/admin/billing/export-center/[id]/download/route')).GET],
+  ['export run', 'selected', async () => (await import('@/app/admin/billing/export-center/[id]/download/route')).GET],
 ] as const
 const request = () => new NextRequest('http://localhost/download?format=csv')
 const routeParams = () => ({ params: Promise.resolve({ id: '00000000-0000-4000-8000-000000000001' }) })
