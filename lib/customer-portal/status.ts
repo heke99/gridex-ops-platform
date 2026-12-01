@@ -487,6 +487,10 @@ export type PortalSiteSupplyState =
   | 'started'
   | 'rejected'
   | 'needs_followup'
+  | 'processing_power_of_attorney'
+  | 'on_hold'
+  | 'move_cancelled'
+  | 'combined_switch'
 
 /** Customer-facing supply state of one site, from its switch request and supply period. */
 export type PortalSiteSupplyStatus = {
@@ -495,8 +499,8 @@ export type PortalSiteSupplyStatus = {
   state: PortalSiteSupplyState
   label: string
   message: string
-  /** Who has the next step: the electricity company, the grid owner, or nobody. */
-  responsible: 'company' | 'grid_owner' | null
+  /** Who has the next step: the electricity company, the grid owner, the customer, or nobody. */
+  responsible: 'company' | 'grid_owner' | 'customer' | null
   /** Date the customer asked for (signed request). */
   requested_start_date: string | null
   /** Date confirmed by the grid owner; not an actual start. */
@@ -513,8 +517,14 @@ type SiteSupplyInput = {
   meteringPoints: Row[]
   switchRequests: Row[]
   supplyPeriods: Row[]
+  /** Signed powers of attorney; one without an archived original is still being processed. */
+  powersOfAttorney?: Row[]
   today?: string
 }
+
+const MOVE_PROCESS_TYPES = new Set(['move_in', 'takeover'])
+const HELD_REQUEST_STATUSES = new Set(['paused', 'blocked'])
+const CANCELLED_REQUEST_STATUSES = new Set(['cancelled', 'cancelled_before_start'])
 
 const LIVE_PERIOD_STATUSES = new Set(['active', 'confirmed_by_grid_owner'])
 const longSwedishDate = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -580,6 +590,17 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
     periods.set(siteId, [...(periods.get(siteId) ?? []), row])
   }
 
+  // A signed, unrevoked power of attorney whose original is not archived yet.
+  const poaPendingSites = new Set<string>()
+  for (const row of (input.powersOfAttorney ?? []).filter(owned)) {
+    const signed = textAt(row, ['status']) === 'signed' && textAt(row, ['signed_at'])
+    const archived = textAt(row, ['document_id']) || textAt(row, ['document_path'])
+    if (!signed || archived || textAt(row, ['revoked_at'])) continue
+    const siteId = requestSite(row)
+    if (siteId) poaPendingSites.add(siteId)
+    else if (sites.length === 1) poaPendingSites.add(textAt(sites[0], ['id']) as string)
+  }
+
   const result: PortalSiteSupplyStatus[] = []
   for (const site of sites) {
     const siteId = textAt(site, ['id']) as string
@@ -628,6 +649,53 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         responsible: null,
         confirmed_start_date: confirmed,
         dates_differ: differ,
+      })
+      continue
+    }
+
+    const moveProcess = MOVE_PROCESS_TYPES.has(textAt(request, ['process_type']) ?? '')
+    const desired = requested ? ` Önskat startdatum: ${dateLabel(requested)}.` : ''
+    if (request && CANCELLED_REQUEST_STATUSES.has(requestStatus ?? '') && moveProcess) {
+      result.push({
+        ...base,
+        state: 'move_cancelled',
+        label: 'Flytten avbröts',
+        message: `Anmälan om flytt till ${address} har avbrutits och skickas inte vidare. Kontakta oss om du vill göra en ny anmälan.`,
+        responsible: 'customer',
+      })
+      continue
+    }
+    if (request && (HELD_REQUEST_STATUSES.has(requestStatus ?? '') || request.lifecycle_blocked === true)
+      && !CANCELLED_REQUEST_STATUSES.has(requestStatus ?? '')) {
+      result.push({
+        ...base,
+        state: 'on_hold',
+        label: 'Bytet väntar på en kontroll hos oss',
+        message: `Vi behöver kontrollera några uppgifter innan anmälan för ${address} kan skickas. Vi kontaktar dig om vi behöver något från dig.`,
+        responsible: 'company',
+      })
+      continue
+    }
+    if ((requestStatus === 'draft' || requestStatus === 'queued') && poaPendingSites.has(siteId)) {
+      result.push({
+        ...base,
+        state: 'processing_power_of_attorney',
+        label: 'Vi behandlar din fullmakt',
+        message: `Din fullmakt för ${address} är signerad. Vi sparar och kontrollerar den innan anmälan skickas. Du behöver inte göra något.`,
+        responsible: 'company',
+      })
+      continue
+    }
+    if (moveProcess && ['draft', 'queued', 'submitted'].includes(requestStatus ?? '')) {
+      const sent = requestStatus === 'submitted'
+      result.push({
+        ...base,
+        state: 'combined_switch',
+        label: 'Kund- och leverantörsbyte pågår',
+        message: (sent
+          ? `Anmälan om kund- och leverantörsbyte för ${address} är skickad till nätägaren. Du behöver inte göra något just nu.`
+          : `Vi förbereder anmälan om kund- och leverantörsbyte för ${address}. Du behöver inte göra något just nu.`) + desired,
+        responsible: sent ? 'grid_owner' : 'company',
       })
       continue
     }
