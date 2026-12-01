@@ -470,8 +470,16 @@ export async function updateJob(job: Pick<JobRow, 'id' | 'lock_token'>, patch: J
     .eq('id', job.id)
   if (job.lock_token) query = query.eq('lock_token', job.lock_token)
   const { data, error } = await query.select('id').maybeSingle()
-  if (error && !missingSchema(error)) throw error
-  if (!error && job.lock_token && !data?.id) throw new Error('customer_operation_job_lock_lost')
+  // A status transition is acknowledged only by a returned row. A missing
+  // column/table is reported as an unpersisted status, never treated as done.
+  if (error && missingSchema(error)) {
+    throw Object.assign(new Error('customer_operation_job_status_not_persisted'), {
+      code: 'customer_operation_job_status_not_persisted',
+      cause: error,
+    })
+  }
+  if (error) throw error
+  if (job.lock_token && !data?.id) throw new Error('customer_operation_job_lock_lost')
 }
 
 export async function enqueue(input: {

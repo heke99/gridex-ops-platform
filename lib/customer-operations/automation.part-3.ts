@@ -389,13 +389,21 @@ export async function processJob(job: JobRow): Promise<JobOutcome> {
   }
 }
 
+type WorkerJobResult = {
+  outcome: JobOutcome | null
+  error: string | null
+  terminal: boolean
+  statusNotPersisted: boolean
+  followUpEventFailed: boolean
+}
+
 export async function processCustomerOperationJobs(input: { workerId: string; limit?: number } = { workerId: 'customer-operation-worker' }) {
   const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
     p_worker_id: input.workerId,
     p_limit: Math.min(Math.max(input.limit ?? 20, 1), 100),
   })
   if (error) {
-    if (missingSchema(error)) return { claimed: 0, completed: 0, needsReview: 0, failed: 0, errors: ['customer_operation_jobs_schema_missing'] }
+    if (missingSchema(error)) return { claimed: 0, completed: 0, needsReview: 0, failed: 0, statusNotPersisted: 0, followUpEventFailures: 0, errors: ['customer_operation_jobs_schema_missing'] }
     throw error
   }
 
@@ -408,9 +416,28 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
   const outcomes = await mapWithConcurrency(
     jobs,
     Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3),
-    async (job) => {
+    async (job): Promise<WorkerJobResult> => {
       try {
-        const outcome = await processJob(job)
+        return await runClaimedJob(job)
+      } catch (error) {
+        // Failure handling itself failed (lost lock, unpersisted status...).
+        // Report it for this job instead of rejecting the whole batch.
+        const message = error instanceof Error ? error.message : 'Kundautomation misslyckades.'
+        console.error('[customer-operation] job failure handling failed', { jobId: job.id, error })
+        return { outcome: null, error: `${job.id}: ${message}`, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
+      }
+    },
+  )
+
+  async function runClaimedJob(job: JobRow): Promise<WorkerJobResult> {
+      let outcome: JobOutcome
+      try {
+        outcome = await processJob(job)
+      } catch (error) {
+        return handleJobError(job, error)
+      }
+      const storedStatus = operationEventStatus(outcome.status)
+      try {
         await updateJob(job, {
           status: operationEventStatus(outcome.status),
           result: outcome.result ?? {},
@@ -424,6 +451,20 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           last_error_message: null,
           completed_at: ['completed', 'needs_review', 'blocked', 'delivery_uncertain', 'failed', 'skipped', 'cancelled'].includes(outcome.status) ? nowIso() : null,
         })
+      } catch (error) {
+        // The business step ran but its status transition was not acknowledged.
+        // Publish nothing: the job is still claimable and is not reported done.
+        const message = error instanceof Error ? error.message : 'customer_operation_job_status_not_persisted'
+        console.error('[customer-operation] job status transition not acknowledged', { jobId: job.id, status: storedStatus, error })
+        return {
+          outcome: null,
+          error: `${job.id}: customer_operation_job_status_not_persisted: ${message}`,
+          terminal: false,
+          statusNotPersisted: true,
+          followUpEventFailed: false,
+        }
+      }
+      try {
         await emitCustomerOperationEvent({
           companyId: job.company_id,
           customerId: job.customer_id,
@@ -439,8 +480,23 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           payload: { job_type: job.job_type, result: outcome.result ?? {} },
           idempotencyKey: `operation-status:${job.id}:${outcome.status}`,
         })
-        return { outcome, error: null as string | null, terminal: false }
       } catch (error) {
+        // The status transition is durable; only the follow-up event is
+        // missing. Never route this into the retry branch (its lock token is
+        // already cleared). The stable idempotency key allows a later replay.
+        console.error('[customer-operation] follow-up event failed after persisted status', { jobId: job.id, status: storedStatus, error })
+        return {
+          outcome,
+          error: `${job.id}: customer_operation_follow_up_event_failed`,
+          terminal: false,
+          statusNotPersisted: false,
+          followUpEventFailed: true,
+        }
+      }
+      return { outcome, error: null, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
+  }
+
+  async function handleJobError(job: JobRow, error: unknown): Promise<WorkerJobResult> {
         const message = error instanceof Error ? error.message : 'Kundautomation misslyckades.'
 
         // Missing/invalid GRIDEX_AUTOMATION_USER_ID is a configuration error,
@@ -505,7 +561,7 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
             },
             idempotencyKey: `automation-configuration-missing:${job.id}`,
           })
-          return { outcome: null, error: `${job.id}: ${message}`, terminal: true }
+          return { outcome: null, error: `${job.id}: ${message}`, terminal: true, statusNotPersisted: false, followUpEventFailed: false }
         }
 
         const terminal = job.attempts >= job.max_attempts
@@ -585,21 +641,25 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
             idempotencyKey: `operation-terminal:${job.id}:${reviewTerminal ? 'needs_review' : 'failed'}`,
           })
         }
-        return { outcome: null, error: `${job.id}: ${message}`, terminal }
-      }
-    },
-  )
+        return { outcome: null, error: `${job.id}: ${message}`, terminal, statusNotPersisted: false, followUpEventFailed: false }
+  }
 
+  let statusNotPersisted = 0
+  let followUpEventFailures = 0
   for (const item of outcomes) {
-    if (item.error) {
-      errors.push(item.error)
+    if (item.error) errors.push(item.error)
+    if (item.statusNotPersisted) statusNotPersisted += 1
+    if (item.followUpEventFailed) followUpEventFailures += 1
+    if (!item.outcome) {
       if (item.terminal) failed += 1
       continue
     }
-    if (item.outcome?.status === 'completed') completed += 1
-    else if (item.outcome?.status === 'needs_review') needsReview += 1
-    else if (item.outcome?.status === 'failed') failed += 1
+    // Count by the status that was stored (delivery_uncertain -> needs_review).
+    const stored = operationEventStatus(item.outcome.status)
+    if (stored === 'completed') completed += 1
+    else if (stored === 'needs_review') needsReview += 1
+    else if (stored === 'failed') failed += 1
   }
 
-  return { claimed: jobs.length, completed, needsReview, failed, errors }
+  return { claimed: jobs.length, completed, needsReview, failed, statusNotPersisted, followUpEventFailures, errors }
 }
