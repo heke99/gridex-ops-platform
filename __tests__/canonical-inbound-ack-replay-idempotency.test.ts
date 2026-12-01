@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   failNext: {} as Record<string, string | undefined>,
   seq: 0,
+  tasks: [] as Row[],
 }))
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -48,7 +49,7 @@ vi.mock('@/lib/supabase/service', () => ({
     },
   },
 }))
-vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: async () => 'task' }))
+vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: async (task: Row) => { db.tasks.push(task); return 'task' } }))
 
 import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
@@ -70,6 +71,7 @@ const request = () => db.tables.outbound_requests!.find((row) => row.id === 'out
 beforeEach(() => {
   db.seq = 0
   db.failNext = {}
+  db.tasks = []
   db.tables = {
     outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
   }
@@ -113,5 +115,19 @@ describe('canonical inbound ACK replay idempotency', () => {
     expect(request().status).toBe('syntax_accepted')
     expect(events()).toHaveLength(1)
     expect(db.tables.ediel_messages).toHaveLength(1)
+  })
+
+  it('a later positive ACK never degrades a rejected outbound outcome and opens a conflict task', async () => {
+    for (const status of ['application_rejected', 'syntax_rejected']) {
+      db.tasks = []
+      db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', ack_outcome: 'negative', aperak_status: 'rejected' }]
+      Object.assign(request(), { status, failed_at: '2026-11-29T10:00:00.000Z', acknowledged_at: null })
+      db.tables.ediel_message_events = []
+      const result = await run(`mail-${status}`)
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+      expect(request()).toMatchObject({ status, acknowledged_at: null, failed_at: '2026-11-29T10:00:00.000Z' })
+      expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'negative', aperak_status: 'rejected' })
+      expect(db.tasks).toEqual([expect.objectContaining({ companyId: 'company', taskType: 'ediel_inbound_ack_conflict', priority: 'urgent' })])
+    }
   })
 })

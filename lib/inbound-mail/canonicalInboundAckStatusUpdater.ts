@@ -251,6 +251,12 @@ async function persistInboundAck(input: {
 
 const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received']
 export const OUTBOUND_BUSINESS_RESPONSE_STATUSES = `(${outboundBusinessResponseStatuses.map((status) => JSON.stringify(status)).join(',')})`
+// A rejected outcome is final for ACK processing: a later positive ACK never degrades it.
+const outboundRejectedStatuses: readonly string[] = ['syntax_rejected', 'application_rejected']
+const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
+  `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
+
+type OutboundAckUpdate = 'applied' | 'outcome_conflict'
 
 async function updateOutboundAck(input: {
   companyId: string
@@ -260,10 +266,10 @@ async function updateOutboundAck(input: {
   parsed: ParsedEdifactEnvelope
   outboundMatch: InboundEntityMatch
   recoveredSmime?: boolean
-}): Promise<void> {
+}): Promise<OutboundAckUpdate> {
   const classification = classifyAckForPersistence(input.parsed)
-  if (classification.outcome !== 'positive' && classification.outcome !== 'negative') return
-  if (input.outboundMatch.status !== 'matched' || !input.outboundMatch.entityId) return
+  if (classification.outcome !== 'positive' && classification.outcome !== 'negative') return 'applied'
+  if (input.outboundMatch.status !== 'matched' || !input.outboundMatch.entityId) return 'applied'
 
   const negative = classification.outcome === 'negative'
   const columns = ackColumns(input.parsed, input.receivedAt)
@@ -291,7 +297,8 @@ async function updateOutboundAck(input: {
     }).eq('company_id', input.companyId).eq('id', outboundRequestId)
     // A positive ACK arriving after the business response (e.g. Z04 before
     // APERAK) completes only the ACK columns; it never rolls back the request.
-    const written = await (negative ? request : request.not('status', 'in', OUTBOUND_BUSINESS_RESPONSE_STATUSES))
+    // A positive ACK after a rejection is an outcome conflict, never a rollback.
+    const written = await (negative ? request : request.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
       .select('id').maybeSingle()
     if (written.error) {
       throw new Error('canonical_inbound_ack_request_update_required', { cause: written.error })
@@ -299,6 +306,10 @@ async function updateOutboundAck(input: {
     if (written.data?.id !== outboundRequestId) {
       const current = await supabaseService.from('outbound_requests').select('status')
         .eq('company_id', input.companyId).eq('id', outboundRequestId).maybeSingle()
+      if (!negative && !written.data && !current.error && current.data?.status
+          && outboundRejectedStatuses.includes(current.data.status)) {
+        return 'outcome_conflict'
+      }
       if (negative || written.data || current.error || !current.data?.status ||
           !outboundBusinessResponseStatuses.includes(current.data.status)) {
         throw new Error('canonical_inbound_ack_request_update_required', { cause: current.error })
@@ -324,10 +335,10 @@ async function updateOutboundAck(input: {
     if (error) throw error
   }
 
-  if (!negative || input.outboundMatch.entityType !== 'outbound_request') return
+  if (!negative || input.outboundMatch.entityType !== 'outbound_request') return 'applied'
   const sourceType = typeof outbound.source_type === 'string' ? outbound.source_type : null
   const sourceId = typeof outbound.source_id === 'string' ? outbound.source_id : null
-  if (!sourceId) return
+  if (!sourceId) return 'applied'
 
   if (sourceType === 'supplier_switch_request') {
     const { error } = await supabaseService.from('supplier_switch_requests').update({
@@ -341,6 +352,32 @@ async function updateOutboundAck(input: {
     }).eq('company_id', input.companyId).eq('id', sourceId)
     if (error) throw error
   }
+  return 'applied'
+}
+
+async function createAckOutcomeConflictTask(input: {
+  companyId: string
+  parsed: ParsedEdifactEnvelope
+  outboundMatch: InboundEntityMatch
+  inboundEmailMessageId: string
+  parseResultId?: string | null
+  actorUserId?: string | null
+}) {
+  await createInboundMailTask({
+    companyId: input.companyId,
+    title: `Positiv ${ackLabel(input.parsed)} efter avvisning kräver manuell granskning`,
+    description: 'Utgående meddelande är redan avvisat; en senare positiv kvittens ändrar inte utfallet.',
+    priority: 'urgent',
+    taskType: 'ediel_inbound_ack_conflict',
+    customerId: candidate(input.outboundMatch).customer_id as string | undefined,
+    metadata: {
+      sourceId: input.inboundEmailMessageId,
+      inboundEmailMessageId: input.inboundEmailMessageId,
+      parseResultId: input.parseResultId ?? null,
+      outboundMatch: input.outboundMatch,
+    },
+    actorUserId: input.actorUserId ?? null,
+  })
 }
 
 export async function applyCanonicalInboundAckStatusUpdate(input: {
@@ -389,7 +426,7 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     // outbound update; a replay re-applies the same idempotent outbound transition.
     if (safelyCorrelated && inboundEdielMessageId
         && (classification.outcome === 'positive' || classification.outcome === 'negative')) {
-      await updateOutboundAck({
+      const replayed = await updateOutboundAck({
         companyId: input.companyId,
         inboundEdielMessageId,
         receivedAt: persistence.receivedAt ?? receivedAt,
@@ -398,6 +435,10 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
         outboundMatch: input.outboundMatch,
         recoveredSmime: Boolean(input.recovery),
       })
+      if (replayed === 'outcome_conflict') {
+        await createAckOutcomeConflictTask(input)
+        return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
+      }
     }
     return {
       status: classification.outcome === 'positive' && safelyCorrelated ? 'processed' : 'manual_review',
@@ -434,7 +475,7 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   }
 
   if (!inboundEdielMessageId) throw new Error('canonical_inbound_ack_original_persistence_required')
-  await updateOutboundAck({
+  const applied = await updateOutboundAck({
     companyId: input.companyId,
     inboundEdielMessageId,
     receivedAt,
@@ -443,6 +484,10 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     outboundMatch: input.outboundMatch,
     recoveredSmime: Boolean(input.recovery),
   })
+  if (applied === 'outcome_conflict') {
+    await createAckOutcomeConflictTask(input)
+    return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
+  }
 
   if (classification.outcome === 'negative') {
     await createInboundMailTask({
