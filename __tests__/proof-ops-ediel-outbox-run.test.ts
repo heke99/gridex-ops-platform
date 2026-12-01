@@ -52,7 +52,7 @@ it('OPS-1811B-23: a repaired earlier transport is reported apart from a new SMTP
 it('OPS-1711-55: a verified row-local projection error is bounded to that row and later rows continue', async () => {
   io.queue = ['A', 'B', 'C']
   io.outcomes.set('A', sent('new_acceptance'))
-  io.outcomes.set('B', async () => { throw new EdielOutboxPreTransportProjectionError('row') })
+  io.outcomes.set('B', async () => { throw new EdielOutboxPreTransportProjectionError() })
   io.outcomes.set('C', sent('new_acceptance'))
   const result = await run()
   expect(result.results.map(r => [r.id, r.status])).toEqual([['A', 'sent'], ['B', 'local_projection_held'], ['C', 'sent']])
