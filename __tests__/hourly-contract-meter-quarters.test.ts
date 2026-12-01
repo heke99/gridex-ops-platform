@@ -1,3 +1,4 @@
+// finding: OPS-1811C-04
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const ports = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: ports }))

@@ -40,3 +40,34 @@ it('the same 5xx without a durable observation remains delivery-uncertain', asyn
   expect(thrown).toBeInstanceOf(SmtpDeliveryUncertainError)
   expect(thrown).not.toBeInstanceOf(SmtpPermanentRejectionError)
 })
+
+// Policy (OPS-1811-16): in production an explicit 4xx other than 408/429 is a
+// definitive refusal; 408, 429 and 5xx-uncertain paths keep their retry/uncertain meaning.
+it.each([450, 451, 452, 421])('a durably observed production %i reply is a definitive refusal', async (code) => {
+  io.observe = () => ({ state: 'observed', classification: 'explicit_negative', observedAt: '2026-12-01T10:00:00.000Z' })
+  const thrown = await attempt(code)
+  expect(thrown).toBeInstanceOf(SmtpPermanentRejectionError)
+  expect(thrown).toMatchObject({ smtpCode: code })
+})
+
+it.each([408, 429])('a production %i reply is never a definitive refusal', async (code) => {
+  io.observe = () => ({ state: 'observed', classification: 'explicit_negative', observedAt: '2026-12-01T10:00:00.000Z' })
+  const thrown = await attempt(code)
+  expect(thrown).toBeInstanceOf(SmtpDeliveryUncertainError)
+  expect(thrown).not.toBeInstanceOf(SmtpPermanentRejectionError)
+})
+
+it('a production 4xx without a durable observation remains delivery-uncertain', async () => {
+  const thrown = await attempt(450)
+  expect(thrown).not.toBeInstanceOf(SmtpPermanentRejectionError)
+})
+
+it('a non-local test-environment 4xx is not promoted to a definitive refusal', async () => {
+  io.observe = () => ({ state: 'observed', classification: 'explicit_negative', observedAt: '2026-12-01T10:00:00.000Z' })
+  const original = message.environment
+  message.environment = 'test'
+  try {
+    const thrown = await attempt(450)
+    expect(thrown).not.toBeInstanceOf(SmtpPermanentRejectionError)
+  } finally { message.environment = original }
+})

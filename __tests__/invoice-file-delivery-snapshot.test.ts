@@ -1,3 +1,5 @@
+// finding: OPS-1711-83
+// finding: OPS-1811-22
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvoiceFileArtifact, InvoiceFileRow } from '@/lib/billing/invoiceFileExport';
@@ -18,6 +20,7 @@ const state = vi.hoisted(() => ({
     tables: {} as FixtureTables,
     writeError: null as { code: string; message: string } | null,
     storedReceipt: null as FixtureRow | null,
+    commitThenLoseResponse: false,
     calls: [] as Array<{
         name: string;
         args: FileRpcArgs;
@@ -29,7 +32,7 @@ const declaredColumns: Record<string, string> = {
     pricing_preview_lines: 'company_id,pricing_run_id,sort_order',
     customer_sites: 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh',
     metering_points: 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh',
-    customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,confirmed_start_date,starts_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
+    customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
     billing_export_run_items: 'invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot'
 };
 function allowedColumns(table: string) {
@@ -166,6 +169,13 @@ vi.mock('@/lib/supabase/service', () => ({
                 name,
                 args: structuredClone(args)
             });
+            if (state.commitThenLoseResponse) {
+                // The archive commits, then the response is lost before the caller sees it.
+                state.storedReceipt = { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256,
+                    replayed: true, provider: 'file_export', environment: args.p_environment, createdAt: args.p_created_at,
+                    artifacts: args.p_artifacts.map(({ bodyBase64: _storedBody, ...manifest }) => manifest) };
+                return { data: null, error: { code: '08006', message: 'connection_lost_after_commit' } };
+            }
             if (state.writeError) return { data: null, error: state.writeError };
             return {
                 data: { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256, replayed: false,
@@ -228,6 +238,7 @@ beforeEach(() => {
     state.storedReceipt = null;
     state.calls = [];
     state.writeError = null;
+    state.commitThenLoseResponse = false;
     state.updates = [];
     state.tables = {
         companies: [{
@@ -463,6 +474,22 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         expect(state.calls).toHaveLength(1);
     });
 
+    it('OPS-1711-83: returns the committed file after a lost write response and a retry replays it without a second write', async () => {
+        state.commitThenLoseResponse = true;
+        const first = await run();
+        expect(first).toMatchObject({ fileId: state.calls[0].args.p_file_id, replayed: true });
+        state.commitThenLoseResponse = false;
+        await expect(run()).resolves.toMatchObject({ fileId: first.fileId, replayed: true, sha256: first.sha256 });
+        expect(state.calls).toHaveLength(1);
+    });
+
+    it('OPS-1811-22: a saved file receipt is returned without entering the period lock', async () => {
+        const receipt = await run();
+        expect(receipt).toMatchObject({ fileId: state.calls[0].args.p_file_id, replayed: false });
+        const { lockBillingPeriodForInvoiceExport } = await import('@/lib/billing/invoiceReadiness');
+        expect(lockBillingPeriodForInvoiceExport).not.toHaveBeenCalled();
+    });
+
     it('preserves the named recoverable archive lock for a retry', async () => {
         state.writeError = { code: '55P03', message: 'invoice_file_finance_lock_busy' };
         await expect(run()).rejects.toMatchObject({ code: 'invoice_file_finance_lock_busy' });
@@ -529,6 +556,7 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         });
     }
 
+    // finding: OPS-1811B-05 (namn/kundnummer frysta vid godkännande; identitetsnummer ej i snapshot)
     it.each(['A-27', null])('uses the approved customer identity with number %s after a profile change', async (number) => {
         setApprovedCustomerIdentity(number);
         Object.assign(state.tables.customers[0], { name: 'New customer name', customer_number: 'NEW-27' });
