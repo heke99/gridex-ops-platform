@@ -248,9 +248,10 @@ export async function getPortalInvoiceDetail(
   lines: CustomerInvoiceLineRow[]
   documents: Array<CustomerInvoiceDocumentRow & { fileAvailability: InvoiceFileAvailability }>
   invoiceFileAvailability: InvoiceFileAvailability | null
+  providerStatus: string | null
 }> {
   if (context.customerIds.length === 0 || !context.companyId) {
-    return { invoice: null, lines: [], documents: [], invoiceFileAvailability: null }
+    return { invoice: null, lines: [], documents: [], invoiceFileAvailability: null, providerStatus: null }
   }
 
   const { data: invoice, error: invoiceError } = await supabaseService
@@ -263,7 +264,7 @@ export async function getPortalInvoiceDetail(
     .maybeSingle()
 
   if (invoiceError) throw invoiceError
-  if (!invoice) return { invoice: null, lines: [], documents: [], invoiceFileAvailability: null }
+  if (!invoice) return { invoice: null, lines: [], documents: [], invoiceFileAvailability: null, providerStatus: null }
   const invoiceFileAvailability = await readInvoiceFileAvailability({
     companyId: context.companyId, retentionClass: 'customer_invoice_pdf_bytes', targetId: invoice.id,
   })
@@ -303,7 +304,26 @@ export async function getPortalInvoiceDetail(
       : { fileAvailability: 'not_retired' as const }),
   }))
 
+  // Settlement state lives on the export item (provider_status); read it for this invoice's
+  // own item only, scoped to the company.
+  const exportItemId = (invoice as { canonical_export_item_id?: string | null; invoice_export_item_id?: string | null })
+    .canonical_export_item_id
+    ?? (invoice as { invoice_export_item_id?: string | null }).invoice_export_item_id
+    ?? null
+  let providerStatus: string | null = null
+  if (exportItemId) {
+    const { data: item, error: itemError } = await supabaseService
+      .from('invoice_export_items')
+      .select('provider_status')
+      .eq('company_id', context.companyId)
+      .eq('id', exportItemId)
+      .maybeSingle()
+    if (itemError) throw itemError
+    providerStatus = typeof item?.provider_status === 'string' ? item.provider_status : null
+  }
+
   return {
+    providerStatus,
     invoice: (invoiceFileAvailability === 'retired' ? { ...invoice, pdf_url: null, pdf_path: null } : invoice) as CustomerInvoiceRow,
     lines: (linesResult.data ?? []) as CustomerInvoiceLineRow[],
     documents,

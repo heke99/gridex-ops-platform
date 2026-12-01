@@ -24,7 +24,7 @@ type PageProps = {
 export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const { id } = await params
   const context = await getCustomerPortalContext()
-  const { invoice, lines, documents, invoiceFileAvailability } = await getPortalInvoiceDetail(context, id)
+  const { invoice, lines, documents, invoiceFileAvailability, providerStatus } = await getPortalInvoiceDetail(context, id)
 
   if (!invoice) notFound()
 
@@ -37,12 +37,15 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
 
   const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
-  // Sent and overdue can conceal a partial settlement and the row stores the original total,
-  // so "Att betala" is only used when the issued invoice is unpaid with a positive total.
+  // Sent/overdue invoices with no recorded payment still owe the total, unless the provider
+  // reports a settled or partly settled state (the row stores the original total only).
   const invoicedTotal = invoice.amount_inc_vat
+  const providerSettled = providerStatus !== null
+    && ['paid', 'partially_paid', 'credited', 'cancelled'].includes(providerStatus)
   const paymentDue = !paymentClosed
-    && invoice.status === 'issued'
+    && invoice.status !== 'paid'
     && invoice.paid_at == null
+    && !providerSettled
     && typeof invoicedTotal === 'number'
     && Number.isFinite(invoicedTotal)
     && invoicedTotal > 0

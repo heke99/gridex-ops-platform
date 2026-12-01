@@ -9,6 +9,7 @@ const reads = vi.hoisted(() => ({
   roles: vi.fn(),
   permissions: vi.fn(),
   permissionsAcrossCompanies: vi.fn(),
+  inCompany: vi.fn(),
 }))
 
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: reads.guard }))
@@ -16,6 +17,7 @@ vi.mock('@/lib/rbac/getAdminUserById', () => ({ getAdminUserById: reads.user }))
 vi.mock('@/lib/rbac/getAllRoles', () => ({ getAllRoles: reads.roles }))
 vi.mock('@/lib/rbac/getAllPermissions', () => ({ getAllPermissions: reads.permissions }))
 vi.mock('@/lib/rbac/getUserPermissions', () => ({ getUserPermissions: reads.permissionsAcrossCompanies }))
+vi.mock('@/lib/rbac/getUserPermissionsInCompany', () => ({ getUserPermissionsInCompany: reads.inCompany }))
 vi.mock('@/app/admin/users/[id]/actions', () => ({
   assignUserRoleAction: vi.fn(),
   removeUserRoleAction: vi.fn(),
@@ -46,6 +48,7 @@ beforeEach(() => {
   reads.permissions.mockResolvedValue([permission])
   // The old reader combines, for example, company A write rights with company B read rights.
   reads.permissionsAcrossCompanies.mockResolvedValue(['contracts.write', 'metering.read', 'customers.read'])
+  reads.inCompany.mockResolvedValue(['customers.read', 'metering.read'])
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -100,5 +103,24 @@ describe('admin user detail permission display', () => {
     expect(reads.roles).not.toHaveBeenCalled()
     expect(reads.permissions).not.toHaveBeenCalled()
     expect(reads.permissionsAcrossCompanies).not.toHaveBeenCalled()
+  })
+
+  it('shows effective permissions for the selected company only (OPS-1711-77)', async () => {
+    const html = await renderPage()
+
+    expect(reads.inCompany).toHaveBeenCalledExactlyOnceWith(subjectId, selectedCompanyId)
+    expect(reads.permissionsAcrossCompanies).not.toHaveBeenCalled()
+    expect(html).toContain('Effektiva permissions i valt bolag')
+    expect(html).toContain('customers.read')
+    expect(html).toContain('metering.read')
+    expect(html).not.toContain('contracts.write')
+  })
+
+  it('skips the effective view without a selected company', async () => {
+    reads.guard.mockResolvedValue({ companyId: null, permissions: [] })
+    const html = await renderPage()
+
+    expect(reads.inCompany).not.toHaveBeenCalled()
+    expect(html).not.toContain('Effektiva permissions i valt bolag')
   })
 })

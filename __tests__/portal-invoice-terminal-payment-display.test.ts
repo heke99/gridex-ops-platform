@@ -76,6 +76,7 @@ vi.mock('@/lib/customer-portal/db', () => ({
     lines: [{ id: 'synthetic-line', line_type: 'energy', description: 'Avläst förbrukning', amount_ex_vat: 270 }],
     documents: [],
     invoiceFileAvailability: null,
+    providerStatus: fixture.providerStatus,
   }),
 }))
 
@@ -134,13 +135,24 @@ describe('customer portal payment display for historical invoices', () => {
     { status: 'overdue', providerStatus: null },
     { status: 'issued', providerStatus: 'partially_credited' },
     { status: 'sent', providerStatus: 'pending' },
+    { status: 'overdue', providerStatus: 'overdue' },
+    { status: 'sent', providerStatus: 'unpaid' },
   ])('preserves payment display for $status with provider metadata $providerStatus', async ({ status, providerStatus }) => {
     const { list, detail } = await renderInvoice(status, providerStatus)
     expect(list).toContain('Förfallodatum')
     expect(detail).toContain('Förfallodatum')
-    // OPS-1711-57: sent/overdue may hide a partial settlement, so only issued is "Att betala".
-    if (status === 'issued') expect(detail).toContain('Att betala')
-    else expect(detail).not.toContain('Att betala')
+    expect(detail).toContain('Att betala')
+    expect(detail).toContain(formatSek(fixture.total))
+  })
+})
+
+describe('OPS-1711-57 provider-settled invoices are not shown as amount due', () => {
+  it.each([
+    ['sent', 'partially_paid'], ['overdue', 'partially_paid'], ['overdue', 'paid'], ['sent', 'credited'], ['sent', 'cancelled'],
+  ])('%s with provider status %s keeps the neutral label', async (status, providerStatus) => {
+    const { detail } = await renderInvoice(status, providerStatus)
+    expect(detail).not.toContain('Att betala')
+    expect(detail).toContain('Fakturabelopp')
     expect(detail).toContain(formatSek(fixture.total))
   })
 })

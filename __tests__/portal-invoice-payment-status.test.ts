@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
-  status: 'issued', amount: 950 as number | null, paidAt: null as string | null,
+  status: 'issued', amount: 950 as number | null, paidAt: null as string | null, providerStatus: null as string | null,
 }))
 
 vi.mock('next/link', () => ({
@@ -25,22 +25,30 @@ vi.mock('@/lib/customer-portal/db', () => ({
       source_system: 'file_export', amount_inc_vat: fixture.amount, amount_ex_vat: 760,
       vat_amount: 190, issued_at: '2026-11-01', paid_at: fixture.paidAt,
     },
-    lines: [], documents: [], invoiceFileAvailability: null,
+    lines: [], documents: [], invoiceFileAvailability: null, providerStatus: fixture.providerStatus,
   }),
 }))
 
 import InvoicePage from '@/app/portal/fakturor/[id]/page'
 
-async function render(status: string, amount: number | null = 950, paidAt: string | null = null) {
-  Object.assign(fixture, { status, amount, paidAt })
+async function render(status: string, amount: number | null = 950, paidAt: string | null = null, providerStatus: string | null = null) {
+  Object.assign(fixture, { status, amount, paidAt, providerStatus })
   return renderToStaticMarkup(await InvoicePage({ params: Promise.resolve({ id: 'test-invoice' }) }))
 }
 
 describe('OPS-1711-57 portal invoice payment label', () => {
-  it('shows amount due for an issued unpaid invoice', async () => {
-    expect(await render('issued')).toContain('>Att betala<')
+  it.each(['issued', 'sent', 'overdue'])('shows amount due for an unpaid %s invoice', async (status) => {
+    expect(await render(status)).toContain('>Att betala<')
   })
-  it.each(['sent', 'overdue', 'paid', 'credited', 'cancelled'])('shows neutral label for %s', async (status) => {
+  it.each(['sent', 'overdue', 'issued'])('keeps the neutral label for %s when the provider reports partial payment', async (status) => {
+    const html = await render(status, 950, null, 'partially_paid')
+    expect(html).not.toContain('>Att betala<')
+    expect(html).toContain('>Fakturabelopp<')
+  })
+  it.each(['paid', 'credited', 'cancelled'])('keeps the neutral label for provider status %s', async (providerStatus) => {
+    expect(await render('overdue', 950, null, providerStatus)).not.toContain('>Att betala<')
+  })
+  it.each(['paid', 'credited', 'cancelled'])('shows neutral label for %s', async (status) => {
     const html = await render(status)
     expect(html).not.toContain('>Att betala<')
     expect(html).toContain('>Fakturabelopp<')
