@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { requireEdielSendActionAccess } from '@/lib/ediel/actionAccess'
 import { processEdielOutbox } from '@/lib/ediel/outbox/processEdielOutbox'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
+import { supabaseService } from '@/lib/supabase/service'
 
 function formString(value: FormDataEntryValue | null): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
@@ -29,11 +30,23 @@ function readOutboxEnvironment(formData: FormData): 'test' | 'production' | null
   return environment === '' ? null : environment
 }
 
+async function requireSelectedOutboxCompany(context: { userId: string; companyId?: string | null }): Promise<string> {
+  // The guard's canonical company is the authorization scope; it must be an
+  // explicit company and match the operational view before any queue run.
+  const companyId = context.companyId ?? null
+  if (!companyId) throw new Error('Välj ett bolag för att processa utkorgen.')
+  const companyScope = await getOperationalCompanyScope(context.userId)
+  if (companyScope.companyId !== companyId) {
+    throw new Error('Ladda om utkorgen och kontrollera valt bolag före körning.')
+  }
+  return companyId
+}
+
 export async function processEdielOutboxAction(formData: FormData) {
   const context = await requireEdielSendActionAccess()
+  const companyId = await requireSelectedOutboxCompany(context)
   const environment = readOutboxEnvironment(formData)
   const limit = readOutboxLimit(formData)
-  const { companyId } = await getOperationalCompanyScope(context.userId)
 
   await processEdielOutbox({
     actorUserId: context.userId,
@@ -52,12 +65,12 @@ export async function processEdielOutboxWithResultAction(
   formData: FormData,
 ) {
   const context = await requireEdielSendActionAccess()
+  const companyId = await requireSelectedOutboxCompany(context)
   const environment = readOutboxEnvironment(formData)
   const limit = readOutboxLimit(formData)
-  const scope = await getOperationalCompanyScope(context.userId)
   const run = await processEdielOutbox({
     actorUserId: context.userId,
-    companyId: scope.companyId,
+    companyId,
     environment,
     limit,
   })
@@ -72,6 +85,16 @@ export async function sendSingleEdielOutboxItemAction(formData: FormData) {
   const context = await requireEdielSendActionAccess()
   const outboxItemId = formString(formData.get('outboxItemId'))
   if (!outboxItemId) throw new Error('outboxItemId saknas')
+  const companyId = await requireSelectedOutboxCompany(context)
+  // The item must belong to the selected company before it is claimed.
+  const { data: owned, error } = await supabaseService
+    .from('ediel_outbox')
+    .select('id')
+    .eq('id', outboxItemId)
+    .eq('company_id', companyId)
+    .maybeSingle()
+  if (error) throw error
+  if (!owned) throw new Error('Utkorgsposten hittades inte för valt bolag.')
 
   await sendOutboxItem({ actorUserId: context.userId, outboxItemId })
 

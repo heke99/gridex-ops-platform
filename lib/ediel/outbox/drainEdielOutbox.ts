@@ -31,7 +31,7 @@ export async function drainEdielOutbox(params: {
   }
   for (;;) {
     if (now() >= deadlineMs) return finish('budget')
-    const run = await processEdielOutbox({ actorUserId: params.actorUserId, companyId: null,
+    const run = await processEdielOutbox({ actorUserId: params.actorUserId, allCompanies: true,
       environment: params.environment ?? null, limit, deadlineMs, now, seenIds: seen, journal })
     batches += 1
     for (const result of run.results) seen.add(String(result.id))

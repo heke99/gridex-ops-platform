@@ -94,7 +94,7 @@ describe('ENV-07 actual queue-message separation', () => {
   it('dispatches incompatible functions and tenants as separate immutable interchanges even with identical wire actors', async () => {
     enqueue('A', 'tenant-A', 'Z03'); enqueue('B', 'tenant-A', 'Z08'); enqueue('C', 'tenant-B', 'Z03')
     const originals = [...port.messages.values()].map(row => row.raw_payload)
-    expect(await processEdielOutbox({ actorUserId: 'worker-actor', limit: 25 })).toMatchObject({ processed: 3, sent: 3, failed: 0 })
+    expect(await processEdielOutbox({ actorUserId: 'worker-actor', allCompanies: true, limit: 25 })).toMatchObject({ processed: 3, sent: 3, failed: 0 })
     expect(port.submitted).toEqual([
       { company: 'tenant-A', raw: originals[0] }, { company: 'tenant-A', raw: originals[1] }, { company: 'tenant-B', raw: originals[2] },
     ])
