@@ -100,3 +100,8 @@ export function roundInvoiceMoney(value: number | string | ExactInvoiceDecimal):
   const rounded = invoiceMinorUnitsToNumber(invoiceMinorUnits(exact));
   return rounded === 0 ? 0 : rounded;
 }
+
+/** Presentation estimate: exact amount × exact factor, rounded once to öre. */
+export function scaleInvoiceMoney(amount: number | string, factor: ExactInvoiceDecimal): number {
+  return roundInvoiceMoney(multiplyInvoiceDecimals(invoiceDecimal(amount), factor));
+}

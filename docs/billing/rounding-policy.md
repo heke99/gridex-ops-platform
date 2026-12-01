@@ -37,11 +37,29 @@ kWh, enhetspriser och intervallbelopp fram till fakturaraden.
 | PDF/export/portal | läser sparade belopp (`invoices`/`invoice_lines`, fryst gruppdokument) |
 | Partner-API-rader utan moms | `lib/customer-portal/partnerInvoices.ts` använder samma exakta avrundning |
 
-Kända undantag som inte räknar fakturabelopp: `intervalPricing.ts` evidensfältet
-`amount_ex_vat` (hashat bevis, oförändrat för att inte bryta bevishashar);
-`offerQuote.ts` årsuppskattning i offert; `nordfinInvoiceXml.ts` formatering av redan
-sparade tvådecimalsbelopp (byte-stabil) och historisk reserv för rader som saknar
-`amount_inc_vat`.
+### Export (Nordfin XML)
+
+`lib/billing/nordfinInvoiceXml.ts` återger sparade belopp. Belopp formateras exakt
+(decimalsträng → öre, halva bort från noll, aldrig `-0`). En ny export där en rad saknar
+sparat brutto (`amount_inc_vat`) stoppas med `nordfin_line_amount_inc_vat_missing`;
+bruttot räknas aldrig fram. Ny export fryser artefaktbytes (`renderInvoiceFileArtifacts`)
+och ompublicering returnerar de sparade bytesen. Endast omrendering av en redan
+exporterad historisk fil utan sparad artefakt (`app/admin/billing/invoice-files/[id]`)
+använder `legacyReplay`, som behåller den historiska formateringen och reserven så att
+filens bytes blir identiska med de redan levererade.
+
+### Offert
+
+`lib/pricing/offerQuote.ts` årsuppskattning (presentationsbelopp): månadsbeloppet × exakt
+faktor 12 med `scaleInvoiceMoney`, avrundat en gång.
+
+### Medvetet undantag: intervallevidens
+
+`lib/pricing/intervalPricing.ts` fältet `amount_ex_vat` i intervallevidensen avrundas
+fortfarande med flyttal. Det är inget fakturabelopp: fakturaraden räknas från de exakta,
+oavrundade intervallbeloppen. Fältet ingår i `evidence_sha256` och i låsta prisbevis och
+kvitton; en ändrad avrundning skulle ge andra hashar för samma underlag och bryta
+verifieringen av redan låsta prissättningskörningar. Det lämnas därför oförändrat.
 
 ## Facit (TERM02.08 m.fl.)
 

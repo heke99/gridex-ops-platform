@@ -38,8 +38,8 @@ function row(overrides: Partial<InvoiceFileRow> = {}): InvoiceFileRow {
     invoice_date: '2026-11-01',
     due_date: '2026-11-21',
     lines: [
-      { description: 'Fakturaavgift', quantity: 1, unit: 'st', unit_price_ex_vat: 47.2, amount_ex_vat: 47.2 },
-      { description: 'Elpris <spot> & påslag', quantity: 412.5, unit: 'kWh', unit_price_ex_vat: 0.5, amount_ex_vat: 205.84 },
+      { description: 'Fakturaavgift', quantity: 1, unit: 'st', unit_price_ex_vat: 47.2, amount_ex_vat: 47.2, amount_inc_vat: 59 },
+      { description: 'Elpris <spot> & påslag', quantity: 412.5, unit: 'kWh', unit_price_ex_vat: 0.5, amount_ex_vat: 205.84, amount_inc_vat: 257.3 },
     ],
     electricity: {
       invoice_type: 'debit',

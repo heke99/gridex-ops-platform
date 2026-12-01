@@ -4,7 +4,7 @@ import {
   assertItemStillReady,
   loadItemContext,
 } from '@/lib/billing/invoiceApprovedDispatch'
-import { renderNordfinInvoiceXml } from '@/lib/billing/nordfinInvoiceXml'
+import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billing/nordfinInvoiceXml'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
 import { isVariableOrSpotContractType } from '@/lib/customer-contracts/commitment'
@@ -939,10 +939,11 @@ export function renderInvoiceFile(
   file: { id: string; billing_month: string; rows: InvoiceFileRow[]; rows_sha256: string; created_at: string },
   format: InvoiceFileFormat,
   rendererVersion: InvoiceFileRendererVersion = LEGACY_ARTIFACT_RENDERER_VERSION,
+  options: NordfinRenderOptions = {},
 ) {
   const base = `fakturor-${file.billing_month}-${file.id.slice(0, 8)}`
   if (format === 'nordfin_xml') {
-    return nordfinXmlDownload(file, renderNordfinInvoiceXml(file.rows))
+    return nordfinXmlDownload(file, renderNordfinInvoiceXml(file.rows, options))
   }
   const neutral = rendererVersion === NEUTRAL_ARTIFACT_RENDERER_VERSION
   if (format === 'json') {
