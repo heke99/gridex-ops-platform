@@ -28,6 +28,10 @@ export async function POST(request: Request) {
     }
 
     const priceAreas: unknown[] | undefined = Array.isArray(body.price_areas) ? body.price_areas : Array.isArray(body.priceAreas) ? body.priceAreas : undefined
+    if (priceAreas === undefined && (body.price_areas ?? body.priceAreas ?? undefined) !== undefined) {
+      return NextResponse.json({ error: 'price_areas måste vara en lista.' }, { status: 400 })
+    }
+
     if (priceAreas && !priceAreas.every((value): value is PriceArea => typeof value === 'string' && isPriceArea(value))) {
       return NextResponse.json({ error: 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.' }, { status: 400 })
     }
