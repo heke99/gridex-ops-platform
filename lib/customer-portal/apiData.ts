@@ -322,32 +322,21 @@ export async function listPortalContractsPage(
 const SITE_SELECT = 'id,facility_reference,customer_id,status,site_name,facility_id,normalized_facility_id,site_type,street,postal_code,city,country,price_area_code,grid_area_code,grid_owner_id,resolution_status,move_in_date,move_out_date,annual_consumption_kwh,metadata,created_at'
 const SITE_LEGACY_SELECT = 'id,customer_id,status,site_name,facility_id,site_type,street,postal_code,city,country,price_area_code,grid_owner_id,move_in_date,move_out_date,annual_consumption_kwh,created_at'
 const SITE_MINIMAL_SELECT = 'id,customer_id,status,site_name,facility_id,street,postal_code,city,country,price_area_code,created_at'
+// Keep the richest compatible projection when only care_of is missing.
+const SITE_SELECTS = [SITE_SELECT, SITE_LEGACY_SELECT, SITE_MINIMAL_SELECT]
+  .flatMap((select) => [`${select},care_of`, select])
 
 export async function listPortalSites(context: PortalCustomerContext, route = '/api/v1/customer/sites') {
   await logPortalAccess({ context, route, action: 'read_sites' })
-  return listWithSchemaFallback([
-    async () => await supabaseService
+  return listWithSchemaFallback(SITE_SELECTS.map((select) => async () =>
+    await supabaseService
       .from('customer_sites')
-      .select(SITE_SELECT)
+      .select(select)
       .eq('company_id', context.companyId)
       .eq('customer_id', context.customerId)
       .order('created_at', { ascending: false })
       .limit(100) as ListResult,
-    async () => await supabaseService
-      .from('customer_sites')
-      .select(SITE_LEGACY_SELECT)
-      .eq('company_id', context.companyId)
-      .eq('customer_id', context.customerId)
-      .order('created_at', { ascending: false })
-      .limit(100) as ListResult,
-    async () => await supabaseService
-      .from('customer_sites')
-      .select(SITE_MINIMAL_SELECT)
-      .eq('company_id', context.companyId)
-      .eq('customer_id', context.customerId)
-      .order('created_at', { ascending: false })
-      .limit(100) as ListResult,
-  ])
+  ))
 }
 
 export async function listPortalSitesPage(
@@ -358,7 +347,7 @@ export async function listPortalSitesPage(
   await logPortalAccess({ context, route, action: 'read_sites_page' })
   return portalTablePage({
     context, page, resource: 'sites', table: 'customer_sites',
-    selects: [SITE_SELECT, SITE_LEGACY_SELECT, SITE_MINIMAL_SELECT], orderColumn: 'created_at',
+    selects: SITE_SELECTS, orderColumn: 'created_at',
   })
 }
 
@@ -691,9 +680,86 @@ export async function listPortalPowersOfAttorneyPage(
   })
 }
 
-const METERING_POINT_SELECT = 'id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,ediel_metering_point_id,site_facility_id,status,metering_type,measurement_type,reading_frequency,grid_owner_id,grid_area_code,price_area_code,start_date,end_date,verification_status,onboarding_status,data_quality_status,created_at'
+const METERING_POINT_SELECT = 'id,customer_id,site_id,customer_site_id,metering_point_id,meter_point_id,ediel_metering_point_id,site_facility_id,status,measurement_type,reading_frequency,grid_owner_id,grid_area_code,price_area_code,start_date,end_date,verification_status,onboarding_status,data_quality_status,created_at'
 const METERING_POINT_LEGACY_SELECT = 'id,customer_id,site_id,metering_point_id,meter_point_id,ediel_metering_point_id,site_facility_id,status,measurement_type,reading_frequency,grid_owner_id,price_area_code,start_date,end_date,created_at'
 const METERING_POINT_MINIMAL_SELECT = 'id,customer_id,site_id,metering_point_id,meter_point_id,status,price_area_code,created_at'
+const SITE_METERING_POINT_PAGE_SIZE = 500
+const MAX_SITE_METERING_POINTS = 10_000
+const MAX_SITE_METERING_POINT_PAGES = 100
+
+// A partial or inconsistent multi-page read; an ordinary first-read failure keeps its own error.
+class SiteMeteringPointsIncompleteError extends Error {}
+
+type MeteringPointPageResult = ListResult & { count: number | null }
+
+async function readCompleteSiteMeteringPoints(
+  readPage: (lastId: string | null) => Promise<MeteringPointPageResult>,
+): Promise<ListResult> {
+  const points: Array<Record<string, unknown>> = []
+  let lastId: string | null = null
+  let total: number | null = null
+
+  for (let page = 0; page < MAX_SITE_METERING_POINT_PAGES; page += 1) {
+    const result = await readPage(lastId)
+    if (result.error) {
+      if (page === 0) return result // Only the first response can select a legacy projection.
+      throw new SiteMeteringPointsIncompleteError('Site metering point page failed after a partial read')
+    }
+
+    const { data, count } = result
+    if (page === 0 && Array.isArray(data) && data.length === 0 && count === null) {
+      return { data: [], error: null }
+    }
+    if (!Array.isArray(data) || count === null || !Number.isSafeInteger(count) ||
+        count < data.length || data.length > SITE_METERING_POINT_PAGE_SIZE) {
+      throw new SiteMeteringPointsIncompleteError('Invalid site metering point page')
+    }
+    total ??= count
+    if (total > MAX_SITE_METERING_POINTS || points.length + count !== total) {
+      throw new SiteMeteringPointsIncompleteError('Site metering point total is too large or changed during read')
+    }
+
+    for (const point of data) {
+      const id = point.id
+      if (typeof id !== 'string' || !id || (lastId !== null && id <= lastId)) {
+        throw new SiteMeteringPointsIncompleteError('Site metering point cursor did not advance')
+      }
+      lastId = id
+      points.push(point)
+    }
+    if (points.length === total) return { data: points, error: null }
+    if (data.length === 0) throw new SiteMeteringPointsIncompleteError('Site metering point page was incomplete')
+  }
+
+  throw new SiteMeteringPointsIncompleteError('Site metering point page limit reached')
+}
+
+function listMeteringPointsBySites(context: PortalCustomerContext, siteIds: string[], limit?: number) {
+  const idFilter = siteIds.join(',')
+  const read = (select: string, hasCustomerSiteId: boolean) => async () => {
+    const scopedQuery = (count?: 'exact') => {
+      const query = supabaseService.from('metering_points').select(select, count ? { count } : undefined)
+        .eq('company_id', context.companyId)
+      return hasCustomerSiteId
+        ? query.or(`customer_site_id.in.(${idFilter}),and(customer_site_id.is.null,site_id.in.(${idFilter}))`)
+        : query.in('site_id', siteIds)
+    }
+    if (limit !== undefined) return await scopedQuery().limit(limit) as ListResult
+
+    return readCompleteSiteMeteringPoints(async (lastId) => {
+      const query = scopedQuery('exact').order('id', { ascending: true }).limit(SITE_METERING_POINT_PAGE_SIZE)
+      return await (lastId === null ? query : query.gt('id', lastId)) as MeteringPointPageResult
+    })
+  }
+
+  return listWithSchemaFallback([
+    read(METERING_POINT_SELECT, true),
+    read(`${METERING_POINT_LEGACY_SELECT},customer_site_id`, true),
+    read(`${METERING_POINT_MINIMAL_SELECT},customer_site_id`, true),
+    read(METERING_POINT_LEGACY_SELECT, false),
+    read(METERING_POINT_MINIMAL_SELECT, false),
+  ])
+}
 
 export async function listPortalMeteringPoints(context: PortalCustomerContext, sites: Array<Record<string, unknown>> = [], route = '/api/v1/customer/sites') {
   await logPortalAccess({ context, route, action: 'read_metering_points' })
@@ -722,32 +788,7 @@ export async function listPortalMeteringPoints(context: PortalCustomerContext, s
     ])
   }
 
-  return listWithSchemaFallback([
-    async () => await supabaseService
-      .from('metering_points')
-      .select(METERING_POINT_SELECT)
-      .eq('company_id', context.companyId)
-      .or(`site_id.in.(${siteIds.join(',')}),customer_site_id.in.(${siteIds.join(',')})`)
-      .limit(100) as ListResult,
-    async () => await supabaseService
-      .from('metering_points')
-      .select(METERING_POINT_SELECT)
-      .eq('company_id', context.companyId)
-      .in('customer_site_id', siteIds)
-      .limit(100) as ListResult,
-    async () => await supabaseService
-      .from('metering_points')
-      .select(METERING_POINT_LEGACY_SELECT)
-      .eq('company_id', context.companyId)
-      .in('site_id', siteIds)
-      .limit(100) as ListResult,
-    async () => await supabaseService
-      .from('metering_points')
-      .select(METERING_POINT_MINIMAL_SELECT)
-      .eq('company_id', context.companyId)
-      .in('site_id', siteIds)
-      .limit(100) as ListResult,
-  ])
+  return listMeteringPointsBySites(context, siteIds, 100)
 }
 
 export async function listPortalMeteringPointsForSites(
@@ -758,18 +799,15 @@ export async function listPortalMeteringPointsForSites(
   await requirePortalRetentionAccess(context)
   const siteIds = sites.map((site) => String(site.id ?? '')).filter(Boolean)
   if (siteIds.length === 0) return []
-  return readWithPortalAccessOutcome({ context, route, action: 'read_metering_points_for_site_page' }, () => listWithSchemaFallback([
-    async () => await supabaseService
-      .from('metering_points')
-      .select(METERING_POINT_SELECT)
-      .eq('company_id', context.companyId)
-      .or(`site_id.in.(${siteIds.join(',')}),customer_site_id.in.(${siteIds.join(',')})`) as ListResult,
-    async () => await supabaseService
-      .from('metering_points')
-      .select(METERING_POINT_LEGACY_SELECT)
-      .eq('company_id', context.companyId)
-      .in('site_id', siteIds) as ListResult,
-  ]))
+  return readWithPortalAccessOutcome({ context, route, action: 'read_metering_points_for_site_page' }, async () => {
+    try {
+      return await listMeteringPointsBySites(context, siteIds)
+    } catch (error) {
+      if (!(error instanceof SiteMeteringPointsIncompleteError)) throw error
+      // API-154: never return a silently truncated metering point list for a complete site page.
+      throw new ApiInputError('Mätpunkterna för anläggningarna kunde inte hämtas fullständigt. Försök igen.', 'site_metering_points_read_incomplete', 503)
+    }
+  })
 }
 
 // Note: the unused createPortalRequest helper (writing customer_portal_requests,

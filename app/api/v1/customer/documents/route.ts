@@ -5,7 +5,6 @@ import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { NextRequest } from 'next/server'
 import {
   customerPortalJson,
-  handleCustomerPortalRouteError,
   logCustomerPortalSuccess,
   requireCustomerPortalApiContext,
 } from '@/lib/customer-portal/externalApi'
@@ -14,6 +13,7 @@ import {
   portalContextFromResolved, readPortalDocumentReferenceAlias,
 } from '@/lib/customer-portal/apiData'
 import { publicReference } from '@/lib/integrations/publicReferences'
+import { handleCustomerPortalPaginationError } from '@/lib/customer-portal/paginationReadinessError'
 import {
   publicPageInput,
   publicPortalDocument,
@@ -67,11 +67,12 @@ async function profiledGET(request: NextRequest) {
       page: page.page,
     })
   } catch (error) {
-    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt,
+    // API-156: a missing pagination RPC is reported as 503 platform_schema_not_ready.
+    return handleCustomerPortalPaginationError({ request, client: context.client, startedAt: context.startedAt,
       error: error instanceof PortalCursorError
         ? new ApiInputError(error.message, error.code, error.status, error.field)
         : error,
-    })
+    }, ['portal_customer_documents_page_v2', 'portal_customer_documents_page_v1'])
   }
 }
 
