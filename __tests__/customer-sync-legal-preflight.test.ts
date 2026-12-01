@@ -25,6 +25,7 @@ const ports = vi.hoisted(() => ({
   applications: [] as Row[],
   legacyTextVersionId: null as string | null,
   persistLegalAcceptances: null as ((body: unknown) => Promise<Response>) | null,
+  readLegalAcceptances: null as (() => Promise<Response>) | null,
 }))
 
 vi.mock('@/lib/supabase/service', async () => {
@@ -128,6 +129,7 @@ beforeEach(() => {
   ports.applications = [boundApplication]
   ports.legacyTextVersionId = null
   ports.persistLegalAcceptances = null
+  ports.readLegalAcceptances = null
   ports.operations = []
   ports.authorize.mockResolvedValue({ ok: true, startedAt: Date.now(), client, identity })
   ports.fetch.mockImplementation(async (url: string | URL, init?: RequestInit) => {
@@ -178,6 +180,7 @@ beforeEach(() => {
     }
     if (table === 'customer_legal_acceptances') {
       if (method === 'POST' && ports.persistLegalAcceptances) return ports.persistLegalAcceptances(body)
+      if (method === 'GET' && ports.readLegalAcceptances) return ports.readLegalAcceptances()
       return Response.json(method === 'POST' ? [{ id: 'test-acceptance' }] : [])
     }
     throw new Error(`Unexpected fixture operation ${method} ${pathname}`)
@@ -431,6 +434,56 @@ describe('mounted customer sync legal preflight (API-81)', () => {
           snapshot: { source_module: { id: documentId }, accepted_document: { document_reference: acceptance.document_reference } },
         },
       ])
+    } finally {
+      await db.close()
+    }
+  }, 15_000)
+
+  it('stores identical evidence without an application once even when concurrent syncs miss each other (API-86)', async () => {
+    const { PGlite } = await import('@electric-sql/pglite')
+    const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8')
+    const table = schema.match(/^CREATE TABLE public\.customer_legal_acceptances \([\s\S]*?^\);$/m)?.[0]
+    if (!table) throw new Error('Canonical legal acceptance table missing')
+    const migration = readFileSync(new URL('../supabase/migrations/20261201170000_customer_legal_acceptance_null_application_uniqueness.sql', import.meta.url), 'utf8')
+    ports.directApplicationId = null
+    ports.applications = []
+    const db = new PGlite()
+    try {
+      await db.exec(table)
+      await db.exec(migration)
+      ports.persistLegalAcceptances = async body => {
+        try {
+          const result = await db.query(`
+            insert into public.customer_legal_acceptances (
+              company_id, customer_id, contract_id, contract_application_id, acceptance_type, source, accepted_at,
+              legal_bundle_version_document_id, legal_module_key, legal_document_version, legal_document_sha256, snapshot, metadata
+            )
+            select company_id, customer_id, contract_id, contract_application_id, acceptance_type, source, accepted_at,
+              legal_bundle_version_document_id, legal_module_key, legal_document_version, legal_document_sha256, snapshot, metadata
+            from jsonb_populate_recordset(null::public.customer_legal_acceptances, $1::jsonb)
+            returning id
+          `, [JSON.stringify(body)])
+          return Response.json(result.rows, { status: 201 })
+        } catch (error) {
+          const issue = error as { code?: string; message?: string }
+          return Response.json({ code: issue.code, message: issue.message }, { status: 409 })
+        }
+      }
+      // Both read-before-insert checks miss the stored row, as with concurrent writers; the post-conflict read sees it.
+      let reads = 0
+      ports.readLegalAcceptances = async () => {
+        reads += 1
+        if (reads <= 2) return Response.json([])
+        const rows = await db.query(`select legal_bundle_version_document_id from public.customer_legal_acceptances`)
+        return Response.json(rows.rows)
+      }
+      const first = await POST(request({ legal_acceptances: [acceptance] }))
+      expect(first.status).toBe(200)
+      const second = await POST(request({ legal_acceptances: [acceptance] }))
+      expect(second.status).toBe(200)
+      expect(await second.json()).toMatchObject({ data: { summary: { legal_acceptances: { created: 0, existing: 1 } } } })
+      const saved = await db.query(`select contract_application_id from public.customer_legal_acceptances`)
+      expect(saved.rows).toEqual([{ contract_application_id: null }])
     } finally {
       await db.close()
     }

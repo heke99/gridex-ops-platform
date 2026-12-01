@@ -654,6 +654,18 @@ async function syncLegalAcceptance(input: {
     if (isMissingPortalSchemaError(result.error)) {
       throw new Error('LEGAL_ACCEPTANCE_SCHEMA_MISMATCH')
     }
+    // API-86: a concurrent sync stored the same exact evidence after our read.
+    // The unique index is the authority; the insert is atomic, so nothing was written.
+    // Only report "existing" when every module is now stored; otherwise fail closed.
+    if (result.error.code === '23505') {
+      const stored = await existingLegalAcceptanceDocumentIds({
+        companyId: input.client.company_id,
+        customerId: input.identity.customer_id,
+        contractId,
+        moduleIds: missingModules.map((module) => module.id),
+      })
+      if (missingModules.every((module) => stored.has(module.id))) return 'existing'
+    }
     throw result.error
   }
   return 'created'
