@@ -1028,7 +1028,6 @@ async function measurements(request: NextRequest, siteReference: string) {
   const context = await auth(request, ['customer_metering.read'])
   if (!context.ok) return context.response
   try {
-    const site = await resolveSite(context.client.company_id, siteReference)
     const from = requireIsoDate(request.nextUrl.searchParams.get('from_date'), 'from_date')
     const to = requireIsoDate(request.nextUrl.searchParams.get('to_date'), 'to_date')
     const resolution = lower(request.nextUrl.searchParams.get('resolution')) ?? '1h'
@@ -1044,6 +1043,8 @@ async function measurements(request: NextRequest, siteReference: string) {
     const resolutionValues = resolution === '15m'
       ? ['15m', 'PT15M', 'quarterly']
       : ['1h', 'PT1H', 'hourly']
+    // Validate the query before any customer/site lookup (API-107).
+    const site = await resolveSite(context.client.company_id, siteReference)
     const rows = await readCompletePartnerMeasurements((after, size) => {
       let query = supabaseService
         .from('normalized_metering_values')

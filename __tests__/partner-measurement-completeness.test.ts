@@ -8,7 +8,7 @@ import { sortRows } from './helpers/postgrestOrFilter'
 type Row = Record<string, unknown>
 const state = vi.hoisted(() => ({
   rows: [] as Row[], cap: 1000, pages: [] as number[], failOffset: -1, repeat: false, databaseOrdered: false,
-  live: false, rangeOffsets: [] as number[], afterPage: null as null | ((page: number) => void),
+  live: false, lookups: [] as string[], rangeOffsets: [] as number[], afterPage: null as null | ((page: number) => void),
   timestamps: new WeakMap<Row, Map<string, { raw: string; parsed: number }>>(),
   requestRows: new Map<string, Row[]>(),
 }))
@@ -59,6 +59,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       limit: (n: number) => { limit = n; return q },
       range: (from: number, to: number) => { state.rangeOffsets.push(from); offset = from; limit = to - from + 1; return q },
       async maybeSingle() {
+        state.lookups.push(table)
         const customer = { id: 'customer_internal', company_id: 'company_synthetic', customer_reference: 'customer_public' }
         const row = table === 'customers' ? customer : { id: 'site_internal', company_id: 'company_synthetic', customer_id: customer.id, facility_reference: 'site_public', site_type: 'consumption' }
         return { data: filters.every(f => f(row)) ? row : null, error: null }
@@ -86,14 +87,14 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 import { handleSimplePartnerApi } from '@/lib/partner-api/simple'
 import { handlePartnerApi } from '@/lib/partner-api/core'
 
-beforeEach(() => { state.rows = []; state.cap = 1000; state.pages = []; state.failOffset = -1; state.repeat = false; state.databaseOrdered = false; state.live = false; state.rangeOffsets = []; state.afterPage = null; state.timestamps = new WeakMap(); state.requestRows = new Map(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { state.rows = []; state.cap = 1000; state.pages = []; state.failOffset = -1; state.repeat = false; state.databaseOrdered = false; state.live = false; state.lookups = []; state.rangeOffsets = []; state.afterPage = null; state.timestamps = new WeakMap(); state.requestRows = new Map(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 function reading(i: number, extra: Row = {}): Row & { id: string; period_start: string } {
   return { id: `e0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, company_id: 'company_synthetic', customer_site_id: 'site_internal', period_start: new Date(Date.UTC(2026, 0, 1) + Math.floor(i / 2) * 900000).toISOString(), period_end: new Date(Date.UTC(2026, 0, 1) + (Math.floor(i / 2) + 1) * 900000).toISOString(), resolution: '15m', revision_status: 'current', quantity_kwh: i + 1, direction: i % 2 ? 'production' : 'consumption', unit: 'kWh', ...extra }
 }
-async function read(legacy = false, mounted = false) {
+async function read(legacy = false, mounted = false, query = 'from_date=2026-01-01&to_date=2026-12-31&resolution=15m') {
   state.requestRows = new Map()
   const path = legacy ? ['sites', 'site_public', 'measurements'] : ['customer', 'customer_public', 'site', 'site_public', 'measurement']
-  const request = new NextRequest(`https://example.invalid/api/partner/v1/${path.join('/')}?from_date=2026-01-01&to_date=2026-12-31&resolution=15m`)
+  const request = new NextRequest(`https://example.invalid/api/partner/v1/${path.join('/')}?${query}`)
   if (mounted) return getPartnerRequest(request, { params: Promise.resolve({ path }) })
   return (legacy ? handlePartnerApi(request, 'GET', path) : handleSimplePartnerApi(request, 'GET', path))
 }
@@ -215,6 +216,20 @@ describe('Partner measurements return the complete supported range', () => {
     expect(response.status).toBe(200)
     const body = await response.json()
     expect((legacy ? body.data.measurements : body.measurements).map((row: Row) => row.value)).toEqual([1, 2, 3])
+  })
+  // API-107: query validation runs after authentication but before customer/site lookups.
+  it.each([
+    [false, 'from_date=2026-02-01&to_date=2026-01-01&resolution=15m', 'measurement_range_invalid'],
+    [true, 'from_date=2026-02-01&to_date=2026-01-01&resolution=15m', 'measurement_range_invalid'],
+    [false, 'from_date=2026-01-01&to_date=2026-01-02&resolution=5m', 'resolution_invalid'],
+    [true, 'from_date=bad&to_date=2026-01-02&resolution=1h', undefined],
+  ])('rejects invalid ranges before resource lookups (legacy=%s, %s)', async (legacy, query, code) => {
+    const response = (await read(legacy, false, query))!
+    expect(response.status).toBe(422)
+    const body = await response.json()
+    if (code) expect(JSON.stringify(body)).toContain(code)
+    expect(state.lookups).toEqual([])
+    expect(state.pages).toEqual([])
   })
   it('rejects a backend that repeats a page without progress', async () => {
     state.rows = [reading(0), reading(1)]; state.cap = 1; state.repeat = true
