@@ -1288,8 +1288,8 @@
         "type": "apiKey",
         "in": "header",
         "name": "x-api-key",
-        "deprecated": true,
-        "description": "Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Sunset: 2026-10-31T23:59:59.000Z."
+        "description": "Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Sunset: 2026-10-31T23:59:59.000Z.",
+        "x-deprecated": true
       }
     }
   },
