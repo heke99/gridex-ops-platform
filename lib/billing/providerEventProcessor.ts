@@ -146,6 +146,22 @@ export function parseProviderTimestamp(value: unknown): string | null {
   }
 }
 
+const FRACTIONAL_SECOND = /\.(\d{1,9})(?=Z$|[+-]\d{2}:?\d{2}$|$)/i
+
+function parseProviderEventTime(value: unknown) {
+  const source = text(value)
+  if (!source) return null
+  const timestamp = parseProviderTimestamp(source)
+  if (!timestamp) return null
+  const fraction = FRACTIONAL_SECOND.exec(source)?.[1] ?? ''
+  return {
+    source,
+    timestamp,
+    epochSecond: Math.floor(Date.parse(timestamp) / 1_000),
+    nanoseconds: Number(fraction.padEnd(9, '0')),
+  }
+}
+
 function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== ''
 }
@@ -225,6 +241,7 @@ async function upsertPortalInvoice(input: {
   state: ProviderInvoiceState
   payload: JsonRecord
   paidAt: string | null
+  eventId: string
 }) {
   const status = portalInvoiceStatus(input.state)
   if (!status) return
@@ -238,9 +255,14 @@ async function upsertPortalInvoice(input: {
   const metadata = object(input.item.metadata)
   const billingMonth = text(metadata.billing_month)
   const paidAt = input.state === 'paid' ? input.paidAt : null
-  const response = await supabaseService
-    .from('customer_invoices')
-    .upsert({
+  // The guarded RPC locks the export item and writes the portal copy only
+  // while this event is still the item's last applied provider event, so a
+  // delayed older event cannot overwrite a newer status (API-195).
+  const response = await supabaseService.rpc('gridex_mirror_invoice_provider_portal_status', {
+    p_company_id: input.companyId,
+    p_export_item_id: exportItemId,
+    p_provider_event_id: input.eventId,
+    p_row: {
       company_id: input.companyId,
       customer_id: customerId,
       customer_contract_id: customerContractId,
@@ -258,15 +280,15 @@ async function upsertPortalInvoice(input: {
       vat_amount: number(input.item.vat_amount),
       amount_inc_vat: number(input.item.amount_inc_vat),
       status,
-      ...(paidAt ? { paid_at: paidAt } : {}),
+      paid_at: paidAt,
       source_system: 'canonical_invoice_export',
       raw_payload: input.payload,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'company_id,invoice_export_item_id' })
-    .select('id')
-    .maybeSingle()
+    },
+  })
   if (response.error) throw response.error
-  if (!response.data) throw new Error('Kundportalens fakturaspegel kunde inte uppdateras.')
+  if (response.data !== 'applied' && response.data !== 'superseded') {
+    throw new Error('Kundportalens fakturaspegel kunde inte uppdateras.')
+  }
 }
 
 async function processSingleEvent(event: JsonRecord, token: string): Promise<ProcessEventResult> {
@@ -352,7 +374,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     }
   }
   const rawOccurredAt = providerEventOccurredAt(payload)
-  const occurredAt = present(rawOccurredAt) ? parseProviderTimestamp(rawOccurredAt) : null
+  const occurredAt = parseProviderEventTime(rawOccurredAt)
   if (present(rawOccurredAt) && !occurredAt) {
     await markEvent({ eventId, companyId, token, status: 'needs_review', reason: 'invalid_provider_event_time' })
     return { eventId, outcome: 'needs_review', reason: 'invalid_provider_event_time' }
@@ -375,8 +397,17 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   for (let attempt = 0; attempt < 5 && !applied; attempt += 1) {
     const currentProviderState = knownState(current.provider_status)
     const statusPayload = object(current.status_payload)
-    const lastOccurredAt = parseProviderTimestamp(statusPayload.last_provider_event_occurred_at)
-    const staleByTime = Boolean(occurredAt && lastOccurredAt && Date.parse(occurredAt) < Date.parse(lastOccurredAt))
+    const lastTimestamp = statusPayload.last_provider_event_occurred_at
+    const sourceTime = parseProviderEventTime(statusPayload.last_provider_event_occurred_at_source)
+    const lastOccurredAt = sourceTime && sourceTime.timestamp === lastTimestamp
+      ? sourceTime
+      : parseProviderEventTime(lastTimestamp)
+    // Equal instants still use the transition table, including a repeat that
+    // completes a previously failed portal mirror.
+    const staleByTime = occurredAt && lastOccurredAt && (
+      occurredAt.epochSecond < lastOccurredAt.epochSecond ||
+      (occurredAt.epochSecond === lastOccurredAt.epochSecond && occurredAt.nanoseconds < lastOccurredAt.nanoseconds)
+    )
     if (staleByTime || !isAllowedProviderTransition(currentProviderState, state)) {
       await markEvent({ eventId, companyId, token, status: 'processed', reason: 'stale_provider_state_ignored' })
       return { eventId, outcome: 'processed', reason: 'stale_provider_state_ignored' }
@@ -392,7 +423,10 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
         last_provider_event_type: text(event.event_type),
         last_provider_state: state,
         last_provider_event_at: nowIso,
-        ...(occurredAt ? { last_provider_event_occurred_at: occurredAt } : {}),
+        ...(occurredAt ? {
+          last_provider_event_occurred_at: occurredAt.timestamp,
+          last_provider_event_occurred_at_source: occurredAt.source,
+        } : {}),
       },
       last_reconciled_at: nowIso,
       reconciliation_status: 'matched',
@@ -447,8 +481,11 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   // Idempotent upsert keyed on (company_id, invoice_export_item_id). If it
   // fails, the event is marked failed and a retry re-applies the same state
   // (same-state transitions are allowed) and completes the mirror.
-  await upsertPortalInvoice({ companyId, item: { ...current, ...update }, state, payload, paidAt })
-  await markEvent({ eventId, companyId, token, status: 'processed' })
+  await upsertPortalInvoice({ companyId, item: { ...current, ...update }, state, payload, paidAt, eventId })
+  // The inbound event is acknowledged only after its follow-up domain events
+  // are stored. Both emits are idempotent on keys derived from the event id, so
+  // a publish failure leaves the claim active, the error path marks the event
+  // failed, and the retry worker re-applies the same state and re-emits.
   await emitDomainEvent({
     companyId,
     eventType: `invoice.provider.${state}`,
@@ -480,6 +517,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
       idempotencyKey: `invoice-public-state:${companyId}:${eventId}:${publicEventType}`,
     })
   }
+  await markEvent({ eventId, companyId, token, status: 'processed' })
   return { eventId, outcome: 'processed' }
 }
 

@@ -23,6 +23,7 @@ vi.mock('@/lib/supabase/service', () => {
     limit() { return this }
     eq(column: string, value: unknown) { this.filters.push((row) => row[column] === value); return this }
     in(column: string, values: unknown[]) { this.filters.push((row) => values.includes(row[column])); return this }
+    is(column: string, value: unknown) { this.filters.push((row) => (row[column] ?? null) === value); return this }
     or(expression: string) {
       // Supports `col.is.null,col.in.(a,b)` used by the manual outbox guard.
       const match = /^(\w+)\.is\.null,\1\.in\.\(([^)]*)\)$/.exec(expression)
@@ -65,7 +66,7 @@ import {
   markCommunicationDelivered,
   markCommunicationSent,
 } from '@/lib/email/communicationLogs'
-import { processResendWebhookEvent, ResendWebhookProcessingError } from '@/lib/email/resendWebhookEvents'
+import { processResendWebhookEvent, replayPendingResendEventsForMessage, ResendWebhookProcessingError } from '@/lib/email/resendWebhookEvents'
 
 const headers = (id: string) => ({ id, timestamp: '1', signature: 'v1,x' })
 const event = (type: string, extra: Row = {}) => ({
@@ -212,5 +213,66 @@ describe('coordinator #6 delivery failure flags only waiting requests of the sam
     await processResendWebhookEvent(event('email.bounced'), headers('c3'))
     expect(db.tables.grid_owner_information_requests[0]).toMatchObject({ status: 'needs_review', dispatch_status: 'failed' })
     expect(db.tables.customer_sites[0].facility_data_status).toBe('needs_review')
+  })
+})
+
+describe('API-33 a negative delivery is not acknowledged until the site follow-up is stored', () => {
+  const seed = () => {
+    db.tables.communication_logs = []
+    db.tables.manual_email_outbox = [{ id: 'out-1', company_id: 'co-1', request_id: 'req-1', delivery_status: 'sent', provider_message_id: 'msg-1' }]
+    db.tables.grid_owner_information_requests = [{ id: 'req-1', company_id: 'co-1', customer_site_id: 'site-1', status: 'waiting_manual_response', metadata: {} }]
+    db.tables.customer_sites = [{ id: 'site-1', company_id: 'co-1', facility_data_status: 'complete' }]
+  }
+
+  it('a site update failure fails the webhook and the retry repairs the site', async () => {
+    seed()
+    db.failures.push({ table: 'customer_sites', op: 'update', error: { code: '40001', message: 'serialization failure' } })
+    const failed = await processResendWebhookEvent(event('email.bounced', { bounce: { message: 'gone' } }), headers('b1')).catch((error) => error)
+    expect(failed).toBeInstanceOf(ResendWebhookProcessingError)
+    expect(db.tables.grid_owner_information_requests[0].status).toBe('needs_review')
+    expect(db.tables.customer_sites[0].facility_data_status).toBe('complete')
+    expect(db.tables.communication_log_events[0].processed_at).toBeNull()
+
+    db.failures = []
+    await processResendWebhookEvent(event('email.bounced', { bounce: { message: 'gone' } }), headers('b1'))
+    expect(db.tables.customer_sites[0].facility_data_status).toBe('needs_review')
+    expect(db.tables.communication_log_events[0].processed_at).toEqual(expect.any(String))
+  })
+
+  it('a request already in review for another reason does not reflag the site', async () => {
+    seed()
+    db.tables.grid_owner_information_requests[0].status = 'needs_review'
+    await processResendWebhookEvent(event('email.bounced'), headers('b2'))
+    expect(db.tables.customer_sites[0].facility_data_status).toBe('complete')
+  })
+})
+
+describe('API-32 an early delivery event stays resumable until the sender stores the message id', () => {
+  it('keeps an unmatched known event unprocessed and applies it when the message id is stored', async () => {
+    db.tables.communication_logs = []
+    const early = await processResendWebhookEvent(event('email.delivered', { email_id: 'msg-early' }), headers('early-1'))
+    expect(early).toMatchObject({ ok: true, tracked: false, pendingCorrelation: true })
+    expect(db.tables.communication_log_events).toHaveLength(1)
+    expect(db.tables.communication_log_events[0].processed_at).toBeNull()
+
+    // A redelivery before correlation is not treated as a processed duplicate.
+    const redelivered = await processResendWebhookEvent(event('email.delivered', { email_id: 'msg-early' }), headers('early-1'))
+    expect(redelivered).toMatchObject({ duplicate: false, pendingCorrelation: true })
+    expect(db.tables.communication_log_events).toHaveLength(1)
+
+    db.tables.manual_email_outbox = [{ id: 'out-9', company_id: 'co-1', request_id: null, status: 'sent', delivery_status: 'sent', provider_message_id: 'msg-early' }]
+    const replay = await replayPendingResendEventsForMessage('msg-early')
+    expect(replay).toEqual({ replayed: 1, stillPending: 0 })
+    expect(db.tables.manual_email_outbox[0].delivery_status).toBe('delivered')
+    expect(db.tables.communication_log_events[0]).toMatchObject({ company_id: 'co-1', processed_at: expect.any(String) })
+
+    expect(await replayPendingResendEventsForMessage('msg-early')).toEqual({ replayed: 0, stillPending: 0 })
+  })
+
+  it('an event without a message id is acknowledged as before', async () => {
+    db.tables.communication_logs = []
+    const result = await processResendWebhookEvent(event('email.delivered', { email_id: undefined }), headers('no-id'))
+    expect(result).not.toHaveProperty('pendingCorrelation')
+    expect(db.tables.communication_log_events[0].processed_at).toEqual(expect.any(String))
   })
 })

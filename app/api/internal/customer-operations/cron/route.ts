@@ -52,6 +52,12 @@ function limit(value: string | null) {
 type CronStepFailure = { failed: true; code: 'customer_operation_step_failed'; trace_id: string }
 type CronStepSkipped = { skippedReason: 'schema_not_deployed' }
 
+function coreStepUnavailable(value: unknown): boolean {
+  const row = value as { skippedReason?: unknown; errors?: unknown } | null
+  if (row?.skippedReason === 'schema_not_deployed') return true
+  return Array.isArray(row?.errors) && row.errors.includes('customer_operation_jobs_schema_missing')
+}
+
 async function run(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
   const requestedLimit = limit(request.nextUrl.searchParams.get('limit'))
@@ -216,6 +222,10 @@ async function run(request: NextRequest) {
     },
   }
 
+  // A skipped optional step is not a failure, but the core job worker is a
+  // hard requirement: when it cannot run, the run is degraded, not green.
+  const degradedSteps = coreStepUnavailable(customerOperations) ? ['customerOperations'] : []
+
   if (failedSteps.length > 0) {
     // All steps were attempted; report which ones failed.
     return NextResponse.json(
@@ -225,9 +235,23 @@ async function run(request: NextRequest) {
         code: 'customer_operation_processing_failed',
         trace_id: failedSteps[0].trace_id,
         failed_steps: failedSteps,
+        ...(degradedSteps.length > 0 ? { degraded_steps: degradedSteps } : {}),
         result,
       },
       { status: 500 },
+    )
+  }
+  if (degradedSteps.length > 0) {
+    console.error('[customer-operations-cron] core step unavailable', { steps: degradedSteps })
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'Kundautomationens kärnsteg kunde inte köras.',
+        code: 'customer_operation_core_step_unavailable',
+        degraded_steps: degradedSteps,
+        result,
+      },
+      { status: 503 },
     )
   }
   return NextResponse.json({ ok: true, result })
