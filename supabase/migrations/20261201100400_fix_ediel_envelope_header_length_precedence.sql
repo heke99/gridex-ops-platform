@@ -63,9 +63,6 @@ BEGIN
   'applicationReference',coalesce(u#>>'{7,0}',''),'environment',CASE WHEN indicator='1' THEN 'test' ELSE 'production' END,'testIndicator',indicator);
 END $$;
 
- IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid=to_regprocedure('gridex_received_sources.wire_tokens_bounded_v1(text,integer)'))
-  IS DISTINCT FROM 'f449d6789e7509ed8db56a739029ff58' THEN
-
 DO $gridex_envelope_fix$
 BEGIN
  IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid=to_regprocedure('gridex_ediel_technical_ack.envelope(text)'))
