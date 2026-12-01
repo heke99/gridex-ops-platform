@@ -327,13 +327,20 @@ describe('admin company selection transport to the actual internal API', () => {
     vi.advanceTimersByTime(15552001 * 1000)
     expect(jar.get(API)).toBe('')
   })
-  it.each([FOREIGN, 'not-a-company', ''])('validates requested selector %j before sending an authorized API target', async company => {
+  it('an absent selector still falls back to the first membership before sending an authorized API target', async () => {
     const jar = legacyJar()
-    await actionSelect(jar, company)
+    await actionSelect(jar, '')
     expect(jar.get(API)).toBe(`${SELECTED}=${A}`)
     expect((await postLock(jar)).status).toBe(200)
     expect(io.locks.get(FOREIGN)).toBeUndefined()
     expect(io.locks.get(A)).toMatchObject({ company_id: A })
+  })
+  it.each([FOREIGN, 'not-a-company'])('OPS-1811-04: reports explicit unavailable selector %j instead of substituting another company', async company => {
+    const jar = legacyJar()
+    await expect(actionSelect(jar, company)).rejects.toThrow('selection refused with status 409')
+    expect(jar.get(API)).toBe('')
+    expect(jar.get(`${ORIGIN}/admin`)).toBe(`${SELECTED}=${A}`)
+    expect(io.locks.size).toBe(0)
   })
   it.each(['select', 'clear-root'])('direct/replayed %s cannot complete with stale legacy and root cookies', async phase => {
     const jar = legacyJar()
@@ -543,13 +550,45 @@ describe('company-scoped admin continuity through selection cleanup', () => {
     const jar = legacyJar(B)
     const url = new URL(await start(jar))
     url.searchParams.set('company_id', FOREIGN)
+    // OPS-1811-04: an explicit unavailable choice is reported, never replaced by the first membership.
     const next = await hop(jar, url.href)
-    expect(next.status).toBe(307)
-    const final = await hop(jar, next.headers.get('location')!)
-    expect(final.status).toBe(307)
-    expect(jar.list(API).find(c => c.name === SELECTED)?.value).toBe(A) // Existing first-membership fallback.
+    expect(next.status).toBe(409)
+    expect(next.headers.get('location')).toBeNull()
+    expect(deliberateCookies(next)).toEqual([])
+    const body = await next.text()
+    expect(body).toContain('Det valda bolaget är inte längre tillgängligt')
+    expect(body).toContain('href="/admin/navigation-mode?mode=platform')
+    expect(jar.list(API).find(c => c.name === SELECTED)?.value).toBeUndefined()
     expect((await postLock(jar)).status).toBe(403)
     expect(io.locks.size).toBe(0)
+  })
+  it('OPS-1811-04: initial explicit choice of an unavailable company keeps the old selection and reports it', async () => {
+    const jar = legacyJar(B)
+    const response = await hop(jar, `/admin/navigation-mode?${new URLSearchParams({ mode: 'company', company_id: FOREIGN, next: '/admin/customers/x' })}`)
+    expect(response.status).toBe(409)
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.headers.get('content-type')).toContain('text/html')
+    expect(deliberateCookies(response)).toEqual([])
+    expect(response.headers.getSetCookie().some(h => h.startsWith(`${SELECTED}=`))).toBe(false)
+    expect(jar.get(`${ORIGIN}/admin`)).toContain(`${SELECTED}=${B}`)
+    // The old object page is not preserved as a continuation target.
+    expect(await response.text()).not.toContain('/admin/customers/x')
+  })
+  it('OPS-1811-04: the action forwards an unavailable explicit choice to the route instead of substituting A', async () => {
+    const jar = legacyJar(B)
+    const req = request(jar, '/admin', { headers: { referer: `${ORIGIN}/admin/billing` } })
+    const form = new FormData()
+    form.set('mode', 'company')
+    form.set('company_id', FOREIGN)
+    let target: string | null = null
+    try { await updateAdminNavigationPreference(form) } catch (error) {
+      if (!isRedirectError(error)) throw error
+      target = getURLFromRedirectError(error)
+    }
+    expect(req.url).toContain('/admin')
+    expect(new URL(target!, ORIGIN).searchParams.get('company_id')).toBe(FOREIGN)
+    const response = await hop(jar, new URL(target!, ORIGIN).href)
+    expect(response.status).toBe(409)
   })
   it('keeps ordinary initial entry on the unchanged ambient page-guard policy', async () => {
     const jar = new Cookies() // A customer context, despite an untrusted B admin-company query.
