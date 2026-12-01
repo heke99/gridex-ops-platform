@@ -104,7 +104,7 @@ A rejected file returns `422 attachment_rejected` and is never served. This is a
 
 **Side effects.** Opening a support case does not stop billing, onboarding, metering requests or switches.
 
-**Reference client.** `docs/examples/tenant-support-reference-client.mjs` is a synthetic, server-side reference integration for the support page. It is tested end to end against the mounted routes.
+**Reference client.** `docs/examples/tenant-support-reference-client.mjs` is a synthetic, server-side reference integration for the support page. It is tested end to end against the mounted routes. It requires an explicit `GRIDEX_API_BASE_URL` (there is no production default) and starts with a read-only `listCases` check; opening a synthetic case needs the separate `--open-synthetic-case` flag. Create the `Idempotency-Key` once before the first write and reuse it with the unchanged body on every retry (`openCaseWithRetry`). When the organization requires signed customer assertions, pass `customerAssertion`; it is called for every attempt, so each retry carries a new assertion and `jti` while key and body stay the same. Errors keep `status`, `requestId` and `retryAfterSeconds` even when a gateway returns a non-JSON body (`transport: true`); structured API errors also carry `code` and `retryable`.
 
 ## Profile and facility address updates (behaviour clarification, 2026-10-09)
 
