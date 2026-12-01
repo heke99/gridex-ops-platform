@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase/service', () => ({
       let op: 'select' | 'insert' | 'update' = 'select'
       let payload: Row | null = null
       let lim = Infinity
+      const orders: Array<[string, boolean]> = []
       const rows = () => (db.tables[table] ??= [])
       const q: Record<string, unknown> = {
         select: () => q,
@@ -34,6 +35,7 @@ vi.mock('@/lib/supabase/service', () => ({
         in: (key: string, list: unknown[]) => { filters.push((row) => list.includes(row[key])); return q },
         not: (key: string, _op: string, list: string) => { filters.push((row) => !list.includes(JSON.stringify(row[key]))); return q },
         limit: (n: number) => { lim = n; return q },
+        order: (key: string, options?: { ascending?: boolean }) => { orders.push([key, options?.ascending !== false]); return q },
         maybeSingle: () => q,
         insert: (row: Row) => { op = 'insert'; payload = row; return q },
         update: (row: Row) => { op = 'update'; payload = row; return q },
@@ -49,6 +51,9 @@ vi.mock('@/lib/supabase/service', () => ({
             if (op === 'update') db.beforeUpdate?.(table)
             const hits = rows().filter((row) => filters.every((f) => f(row)))
             if (op === 'update') hits.forEach((row) => Object.assign(row, payload))
+            for (const [key, ascending] of [...orders].reverse()) {
+              hits.sort((a, b) => (String(a[key] ?? '') < String(b[key] ?? '') ? -1 : String(a[key] ?? '') > String(b[key] ?? '') ? 1 : 0) * (ascending ? 1 : -1))
+            }
             const limited = hits.slice(0, lim)
             return { data: limited[0] ?? null, error: null }
           }
@@ -247,5 +252,42 @@ describe('canonical inbound ACK replay idempotency', () => {
     expect(db.tasks.map((task) => (task.metadata as Row).sourceId)).toEqual([
       `ediel-ack:${first.inboundEdielMessageId}`, `ediel-ack:${first.inboundEdielMessageId}`,
     ])
+  })
+
+  describe('replay correlated to an exact outbound send', () => {
+    const sendRow = (id: string, sentAt: string) => ({
+      id, company_id: 'company', direction: 'outbound', outbound_request_id: 'outbound-1', message_family: 'PRODAT', message_code: 'Z03',
+      ack_outcome: null, message_sent_at: sentAt, created_at: sentAt,
+    })
+    const correlatedMatch = (sendId: string) => ({
+      status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1', correlatedOutboundMessageId: sendId,
+      candidates: [{ source_type: 'supplier_switch_request', source_id: 'switch-1' }],
+    }) as never
+
+    it('an old negative replay referencing the first send changes nothing after a resend back to sent', async () => {
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z')]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      await runAck(negativeAperak, 'mail-A', correlatedMatch('send-1'))
+      expect(request().status).toBe('application_rejected')
+      // Corrected and resent: a new original, request and source back in flight.
+      db.tables.ediel_messages.push(sendRow('send-2', '2026-11-02T10:00:00.000Z'))
+      Object.assign(request(), { status: 'sent', failed_at: null })
+      Object.assign(db.tables.supplier_switch_requests[0]!, { status: 'submitted', failed_at: null })
+      const before = JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])
+      await expect(runAck(negativeAperak, 'mail-B', correlatedMatch('send-1'))).resolves.toMatchObject({ matchStatus: 'ack_exact_replay' })
+      expect(JSON.stringify([request(), db.tables.ediel_messages, db.tables.supplier_switch_requests])).toBe(before)
+    })
+
+    it('a replay referencing the latest send still completes an interrupted original, on that send only', async () => {
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z'), sendRow('send-2', '2026-11-02T10:00:00.000Z')]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      db.failNext['outbound_requests:update'] = 'transient'
+      await expect(runAck(negativeAperak, 'mail-A', correlatedMatch('send-2'))).rejects.toThrow()
+      await runAck(negativeAperak, 'mail-B', correlatedMatch('send-2'))
+      expect(request().status).toBe('application_rejected')
+      expect(db.tables.supplier_switch_requests[0]!.status).toBe('rejected')
+      expect(db.tables.ediel_messages.find((row) => row.id === 'send-2')!.ack_outcome).toBe('negative')
+      expect(db.tables.ediel_messages.find((row) => row.id === 'send-1')!.ack_outcome).toBeNull()
+    })
   })
 })

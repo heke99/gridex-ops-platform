@@ -16,6 +16,9 @@ export type InboundEntityMatch = {
   confidence: number
   reasons: string[]
   candidates: Array<Record<string, unknown>>
+  /** Outbound ediel_messages row (exact send) the inbound reference hit. Absent on
+   * request-reference and other older match paths, which keep request-level behaviour. */
+  correlatedOutboundMessageId?: string | null
 }
 
 function firstReference(parsed: ParsedEdifactEnvelope, keys: string[]): string | null {
@@ -190,6 +193,11 @@ export async function matchOutboundRequestForInbound(input: {
 
   const qualifiedRequests = await environmentQualifiedRequests(linkedOutboundRows ?? [])
   const match = singleOrAmbiguous('outbound_request', qualifiedRequests, [`Utgående begäran prövades mot styrkt original i ${input.environment}.`])
+  if (match.status === 'matched') {
+    // Keep the exact send the reference hit; several hit sends stay request-level.
+    const sends = new Set(edielRows.flatMap((row) => row.outbound_request_id === match.entityId && typeof row.id === 'string' ? [row.id] : []))
+    if (sends.size === 1) match.correlatedOutboundMessageId = [...sends][0]
+  }
   await insertAttempt({ ...input, matchType: 'outbound_request', match })
   return match
 }

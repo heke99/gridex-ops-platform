@@ -154,6 +154,21 @@ async function outboundMessageIdentities(input: {
     return data ? [identityFromRow(data as Record<string, unknown>)] : []
   }
 
+  if (input.outboundMatch.entityType === 'outbound_request' && input.outboundMatch.correlatedOutboundMessageId) {
+    // Verify the exact send the reference hit, never merely the request's newest send.
+    const { data, error } = await supabaseService
+      .from('ediel_messages')
+      .select('id,outbound_request_id,environment,sender_ediel_id,sender_sub_address,receiver_ediel_id,receiver_sub_address')
+      .eq('company_id', input.companyId)
+      .eq('direction', 'outbound')
+      .eq('outbound_request_id', input.outboundMatch.entityId)
+      .eq('id', input.outboundMatch.correlatedOutboundMessageId)
+      .limit(1)
+      .maybeSingle()
+    if (error) throw error
+    return data ? [identityFromRow(data as Record<string, unknown>)] : []
+  }
+
   if (input.outboundMatch.entityType === 'outbound_request') {
     const { data, error } = await supabaseService
       .from('ediel_messages')
