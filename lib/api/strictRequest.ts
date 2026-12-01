@@ -101,6 +101,11 @@ const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/customer/profile-update',
 ])
 
+type LegacyPortalWritePayload = {
+  request: Record<string, unknown>
+  fromCompletedResponse: (response: unknown) => Record<string, unknown> | undefined
+}
+
 // Longer than one normal attempt, so a genuinely concurrent request still gets
 // idempotency_in_progress; afterwards a convergent operation may resume.
 const RESUME_PROCESSING_AFTER_MS = 60_000
@@ -113,6 +118,7 @@ export async function claimPortalWriteIdempotency(input: {
   idempotencyKey: string
   payload: unknown
   invalidRequest?: ApiInputError
+  legacyPayload?: LegacyPortalWritePayload
 }): Promise<{ replay: boolean; recordId: string; statusCode?: number; responseBody?: unknown }> {
   const requestHash = payloadHash(input.payload)
   const now = new Date().toISOString()
@@ -155,8 +161,20 @@ export async function claimPortalWriteIdempotency(input: {
   if (!existing.data) {
     throw input.invalidRequest ?? new Error('Idempotency-raden kunde inte läsas efter konflikt.')
   }
-  if (String(existing.data.request_hash) !== requestHash) {
-    throw new ApiInputError('Idempotency-Key har redan använts med annan payload.', 'idempotency_conflict', 409)
+  const storedHash = String(existing.data.request_hash)
+  if (storedHash !== requestHash) {
+    const legacy = input.legacyPayload
+    // API-65: completed receipts can recover the original payload shape. Confirm
+    // it against the stored hash before treating it as an equivalent retry.
+    const completedPayload = legacy && existing.data.status === 'completed'
+      ? legacy.fromCompletedResponse(existing.data.response_body)
+      : undefined
+    if (!legacy || (
+      storedHash !== payloadHash(legacy.request) &&
+      (completedPayload === undefined || storedHash !== payloadHash(completedPayload))
+    )) {
+      throw new ApiInputError('Idempotency-Key har redan använts med annan payload.', 'idempotency_conflict', 409)
+    }
   }
   if (String(existing.data.status) === 'completed') {
     return {
@@ -358,6 +376,7 @@ export async function executeIdempotentPortalWrite<T>(input: {
   operation: string
   payload: unknown
   invalidRequest?: ApiInputError
+  legacyPayload?: LegacyPortalWritePayload
   execute: (claim: { recordId: string }) => Promise<IdempotentWriteResult<T>>
 }): Promise<IdempotentWriteResult<T> & { replayed: boolean }> {
   const idempotencyKey = requireIdempotencyKey(input.request)
@@ -369,6 +388,7 @@ export async function executeIdempotentPortalWrite<T>(input: {
     idempotencyKey,
     payload: input.payload,
     invalidRequest: input.invalidRequest,
+    legacyPayload: input.legacyPayload,
   })
 
   if (claim.replay) {
