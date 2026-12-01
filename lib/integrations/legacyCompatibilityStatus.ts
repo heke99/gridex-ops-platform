@@ -14,3 +14,16 @@ export const LEGACY_API_KEY_SUNSET_AT: string = LEGACY_COMPATIBILITY.legacyApiKe
 export function legacyApiKeyDeprecationHeaders(): Record<string, string> {
   return { Deprecation: 'true', Sunset: new Date(LEGACY_API_KEY_SUNSET_AT).toUTCString() }
 }
+
+/** Same precedence as integrationCredential: x-api-key counts only without Authorization. */
+export function isLegacyApiKeyRequest(request: { headers: Headers }): boolean {
+  return request.headers.get('authorization') === null && Boolean(request.headers.get('x-api-key')?.trim())
+}
+
+/** Adds the x-api-key Deprecation/Sunset headers to a response for legacy-key requests only. */
+export function withLegacyApiKeyDeprecation<T extends Response>(request: { headers: Headers }, response: T): T {
+  if (isLegacyApiKeyRequest(request)) {
+    for (const [name, value] of Object.entries(legacyApiKeyDeprecationHeaders())) response.headers.set(name, value)
+  }
+  return response
+}

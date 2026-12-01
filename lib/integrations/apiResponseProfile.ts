@@ -5,7 +5,7 @@ import { ApiInputError } from '@/lib/api/strictRequest'
 import { canonicalApiError } from '@/lib/api/apiError'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { API_CONTRACT_PROFILE_REGISTRY, assessApiContractCompatibility, type ApiContractProfile, type ApiSurface } from '@/lib/integrations/apiContractCompatibility'
-import { legacyApiKeyDeprecationHeaders } from '@/lib/integrations/legacyCompatibilityStatus'
+import { isLegacyApiKeyRequest, legacyApiKeyDeprecationHeaders } from '@/lib/integrations/legacyCompatibilityStatus'
 import { API_DOCUMENTATION_VERSION, WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 import { STAFF_ONBOARDING_CONTRACT_VERSION } from '@/lib/staff-api/onboardingContract'
 import websiteMinimum from '@/docs/openapi/releases/2026-10-02.3/website-integration-v1.json'
@@ -144,8 +144,7 @@ async function represent(response: Response, request: NextRequest, context: Prof
   const headers = new Headers(response.headers)
   headers.set('X-Gridex-Contract-Version', revision)
   headers.set('X-Gridex-Documentation-Version', API_DOCUMENTATION_VERSION)
-  // Same credential precedence as integrationCredential: x-api-key only without Authorization.
-  if (request.headers.get('authorization') === null && request.headers.get('x-api-key')?.trim()) {
+  if (isLegacyApiKeyRequest(request)) {
     for (const [name, value] of Object.entries(legacyApiKeyDeprecationHeaders())) headers.set(name, value)
   }
   const document = record(historicalSpecifications[`${context.surface}:${revision}`])
