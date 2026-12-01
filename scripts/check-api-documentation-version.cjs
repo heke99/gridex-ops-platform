@@ -52,7 +52,7 @@ if (!partnerOpenApi.includes(partnerExpected)) {
 if (!partnerGuide.includes("redirect('/developers/customer-portal-api#partner-api')")) {
   failures.push('The legacy Partner developer route must redirect to the unified API page')
 }
-if (!customerPortalDeveloperRoute.includes('PARTNER_API_VERSION') || !customerPortalDeveloperRoute.includes('partnerOpenApi')) {
+if (!customerPortalDeveloperRoute.includes('PARTNER_API_VERSION') || !customerPortalDeveloperRoute.includes('partnerPublicOpenApi')) {
   failures.push('The unified API page must render Partner API version and endpoints from canonical sources')
 }
 

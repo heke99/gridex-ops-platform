@@ -1,4 +1,5 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
@@ -103,7 +104,7 @@ function safeError(error: unknown): { status: number; code: string; message: str
   }
 }
 
-function partnerJson(body: Json, status = 200, id: string = randomUUID()): NextResponse {
+function partnerJson(body: Json, status = 200, id: string = randomUUID(), extraHeaders: Record<string, string> = {}): NextResponse {
   const envelope = {
     ...body,
     request_id: id,
@@ -113,6 +114,7 @@ function partnerJson(body: Json, status = 200, id: string = randomUUID()): NextR
   return NextResponse.json(envelope, {
     status,
     headers: {
+      ...extraHeaders,
       'Cache-Control': 'no-store',
       'X-Request-ID': id,
       'X-Gridex-API-Version': PARTNER_API_VERSION,
@@ -146,7 +148,7 @@ async function auth(
           code: result.errorCode,
           message: result.error,
         },
-      }, result.status, id),
+      }, result.status, id, partnerRateLimitHeaders(result)),
     }
   }
   return { ok: true, client: result.client, startedAt, id }

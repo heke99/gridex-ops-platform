@@ -1,6 +1,11 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { CopyCodeBlock } from '@/components/developers/CopyCodeBlock'
+import websiteApplicationStatusChangedWebhook from '@/docs/fixtures/website-application-status-changed-webhook.json'
+import websiteApplicationStatusResponse from '@/docs/fixtures/website-application-status-response.json'
+import websiteCheckoutApplicationRequest from '@/docs/fixtures/website-checkout-application-request.json'
+import websiteCheckoutApplicationResponse from '@/docs/fixtures/website-checkout-application-response.json'
+import websiteIntegrationOpenApi from '@/docs/openapi/website-integration-v1.json'
 import { PUBLIC_API_ENDPOINT_ROWS } from '@/lib/api/publicRouteRegistry'
 import { STAFF_ONBOARDING_CONTRACT_VERSION } from '@/lib/staff-api/onboardingContract'
 import {
@@ -10,10 +15,10 @@ import {
   WEBSITE_INTEGRATION_CONTRACT_VERSION,
   WEBSITE_INTEGRATION_OPENAPI_URL,
 } from '@/lib/integrations/websiteIntegrationContract'
+import { partnerPublicOpenApi } from '@/lib/partner-api/businessOpenApi'
 import {
   PARTNER_API_BASE_URL,
   PARTNER_API_VERSION,
-  partnerOpenApi,
 } from '@/lib/partner-api/openApi'
 
 export const metadata: Metadata = {
@@ -72,7 +77,7 @@ function ResponsibilityCard({ title, children }: { title: string; children: Reac
 
 function partnerRows(): Array<readonly [string, string, string, string]> {
   const rows: Array<readonly [string, string, string, string]> = []
-  for (const [path, pathItem] of Object.entries(partnerOpenApi.paths)) {
+  for (const [path, pathItem] of Object.entries(partnerPublicOpenApi.paths)) {
     const item = pathItem as Record<string, unknown>
     for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
       const operation = item[method]
@@ -84,127 +89,36 @@ function partnerRows(): Array<readonly [string, string, string, string]> {
   return rows
 }
 
+/** Method/path pairs published in the Website contract; registry paths use [param] segments. */
+const websiteOperations = new Set(
+  Object.entries(websiteIntegrationOpenApi.paths).flatMap(([path, pathItem]) =>
+    ['get', 'post', 'put', 'patch', 'delete']
+      .filter((method) => Boolean((pathItem as Record<string, unknown>)[method]))
+      .map((method) => `${method.toUpperCase()} ${path}`),
+  ),
+)
+
+function isWebsiteOperation(method: string, path: string) {
+  return websiteOperations.has(`${method} ${path.replaceAll(/\[([^\]]+)\]/g, '{$1}')}`)
+}
+
+function withContractVersion<T extends { contract_schema_version: string }>(example: T): T {
+  return { ...example, contract_schema_version: WEBSITE_INTEGRATION_CONTRACT_VERSION }
+}
+
 const checkoutRequest = `POST ${WEBSITE_INTEGRATION_BASE_URL}/website/customer-applications
 Authorization: Bearer $GRIDEX_API_KEY
 Idempotency-Key: checkout_01JEXAMPLE000000000000000
 Content-Type: application/json
 
-{
-  "external_customer_id": "customer_12345",
-  "auth_user_id": "4f6d1e3a-1e84-4c3f-97be-03ac98f21916",
-  "customer_portal_user_id": "4f6d1e3a-1e84-4c3f-97be-03ac98f21916",
-  "offer_reference": "offer_variable_monthly",
-  "quote_reference": "quote_01JEXAMPLE000000000000000",
-  "price_option_reference": "variable_monthly_standard",
-  "invoice_delivery_method": "email",
-  "selected_component_references": [],
-  "site_count": 1,
-  "legal_bundle_version": "2026-08-19",
-  "legal_acceptances": [
-    {
-      "requirement_code": "agreement",
-      "document_reference": "legal_customer_document_example",
-      "document_version": "3",
-      "document_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "accepted": true,
-      "accepted_at": "2026-08-19T10:00:00.000Z"
-    },
-    {
-      "requirement_code": "power_of_attorney",
-      "document_reference": "legal_customer_document_poa_example",
-      "document_version": "2",
-      "document_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "accepted": true,
-      "accepted_at": "2026-08-19T10:00:00.000Z"
-    }
-  ],
-  "customer": {
-    "customer_type": "private",
-    "first_name": "Anna",
-    "last_name": "Andersson",
-    "personal_number": "19900101-1234",
-    "email": "anna@example.se",
-    "phone": "+46701234567"
-  },
-  "site": {
-    "street": "Example Street 1",
-    "postal_code": "11122",
-    "city": "Stockholm",
-    "country": "SE",
-    "annual_consumption_kwh": 4500
-  },
-  "powerOfAttorney": {
-    "accepted": true,
-    "scope": ["supplier_switch", "facility_information_lookup"],
-    "signerName": "Anna Andersson",
-    "signerIdentityNumber": "19900101-1234",
-    "method": "website_acceptance",
-    "acceptedAt": "2026-08-19T10:00:00.000Z",
-    "textVersionId": "00000000-0000-4000-8000-000000000001",
-    "ipAddress": "192.0.2.10",
-    "userAgent": "<customer browser user agent>"
-  }
-}`
+${JSON.stringify(websiteCheckoutApplicationRequest, null, 2)}`
 
-const checkoutResponse = `{
-  "data": {
-    "application_number": "APP-2026-000123",
-    "customer_number": "DX-100123",
-    "contract_number": "AVT-100123",
-    "contract_status": "signed",
-    "signed_at": "2026-08-19T10:00:01.000Z",
-    "checkout": {
-      "outcome": "agreement_signed",
-      "thank_you_ready": true,
-      "page_state": "success",
-      "customer_action_required": false,
-      "application": {
-        "application_number": "APP-2026-000123",
-        "status": "accepted"
-      },
-      "agreement": {
-        "status": "signed",
-        "contract_number": "AVT-100123",
-        "signed_at": "2026-08-19T10:00:01.000Z",
-        "withdrawal_deadline_at": "2026-09-02T21:59:59.999999Z",
-        "signature_snapshot_sha256": "<sha256>"
-      },
-      "confirmation_email": {
-        "expected": true,
-        "status": "pending"
-      },
-      "status_path": "/api/v1/website/customer-applications/APP-2026-000123"
-    }
-  },
-  "request_id": "1eb19095-9fab-4c38-b6db-d28bd0e924d9",
-  "contract_schema_version": "${WEBSITE_INTEGRATION_CONTRACT_VERSION}"
-}`
+const checkoutResponse = JSON.stringify(withContractVersion(websiteCheckoutApplicationResponse), null, 2)
 
 const statusResponse = `GET ${WEBSITE_INTEGRATION_BASE_URL}/website/customer-applications/APP-2026-000123
 Authorization: Bearer $GRIDEX_API_KEY
 
-{
-  "data": {
-    "application_number": "APP-2026-000123",
-    "status": "processing",
-    "contract_number": "AVT-100123",
-    "contract_status": "signed",
-    "signed_at": "2026-08-19T10:00:01.000Z",
-    "communication": {
-      "pending": false,
-      "sent": [
-        { "event_type": "contract.confirmation_sent", "status": "delivered" }
-      ]
-    },
-    "checkout": {
-      "thank_you_ready": true,
-      "page_state": "success",
-      "confirmation_email": { "expected": true, "status": "delivered" }
-    }
-  },
-  "request_id": "1eb19095-9fab-4c38-b6db-d28bd0e924d9",
-  "contract_schema_version": "${WEBSITE_INTEGRATION_CONTRACT_VERSION}"
-}`
+${JSON.stringify(withContractVersion(websiteApplicationStatusResponse), null, 2)}`
 
 const partnerContractExample = `POST ${PARTNER_API_BASE_URL}/contract
 Authorization: Bearer $GRIDEX_API_KEY
@@ -243,31 +157,18 @@ Content-Type: application/json
   "webhook_event": "CONTRACT_STATUS_CHANGE",
   "target_url": "https://partner.example.com/webhooks/gridex",
   "notification_email": "integration@example.com",
-  "signing_secret": "<at-least-32-random-characters>"
+  "signing_secret": "replace-with-your-own-32-plus-character-secret"
 }`
 
 const webhookExample = `POST https://partner.example.com/webhooks/gridex
 X-Gridex-Timestamp: 1787130000
 X-Gridex-Signature: sha256=<hmac_sha256>
-X-Gridex-Event-ID: event_...
+X-Gridex-Event-ID: ${websiteApplicationStatusChangedWebhook.event_id}
+X-Gridex-Event-Type: ${websiteApplicationStatusChangedWebhook.event_type}
 X-Gridex-Delivery-ID: delivery_...
 Content-Type: application/json
 
-{
-  "event_id": "event_...",
-  "event_type": "customer_application.status_changed",
-  "created_at": "2026-08-19T10:01:00.000Z",
-  "aggregate": {
-    "type": "website_customer_application",
-    "reference": "APP-2026-000123"
-  },
-  "data": {
-    "application_number": "APP-2026-000123",
-    "status": "processing",
-    "previous_status": "accepted"
-  },
-  "contract_schema_version": "${WEBSITE_INTEGRATION_CONTRACT_VERSION}"
-}`
+${JSON.stringify(withContractVersion(websiteApplicationStatusChangedWebhook), null, 2)}`
 
 const errorExample = `{
   "error": {
@@ -287,12 +188,7 @@ export default function CustomerPortalApiDocumentationPage() {
   const customerPortalRows = currentRows.filter(([, path]) =>
     path.startsWith('/api/v1/customer/') || path.startsWith('/api/v1/customer-portal/'),
   )
-  const websiteRows = currentRows.filter(([, path]) =>
-    !path.startsWith('/api/v1/customer/') &&
-    !path.startsWith('/api/v1/customer-portal/') &&
-    !path.includes('/diagnostics') &&
-    path !== '/api/v1/contracts',
-  )
+  const websiteRows = currentRows.filter(([method, path]) => isWebsiteOperation(method, path))
   const partnerEndpointRows = partnerRows()
 
   return (
@@ -422,6 +318,11 @@ export default function CustomerPortalApiDocumentationPage() {
               <li>Submit the application with one stable <code>Idempotency-Key</code>.</li>
             </ol>
             <h3 className="text-lg font-semibold text-slate-950">Submit an application</h3>
+            <p className="leading-7 text-slate-700">
+              The identifiers and customer details below are synthetic. Copy <code>quote_reference</code> and{' '}
+              <code>settlement</code> from the same quote response. Submit the <code>resolution_id</code> and{' '}
+              <code>annual_consumption_kwh</code> used to create that quote at the top level of the application.
+            </p>
             <CopyCodeBlock code={checkoutRequest} language="json" label="Checkout request example" />
             <p className="leading-7 text-slate-700">
               For automated power-of-attorney email, record the customer’s IP at acceptance and send it as
@@ -459,7 +360,7 @@ export default function CustomerPortalApiDocumentationPage() {
             </p>
             <CopyCodeBlock code={statusResponse} language="json" label="Application status example" />
             <p className="leading-7 text-slate-700">
-              Agreement state and message-delivery state are separate. A confirmation email can still be queued while the agreement is already validly signed.
+              Agreement state and message-delivery state are separate. A confirmation email can still be queued while the agreement is already validly signed: read <code>data.checkout.agreement</code> for the agreement and <code>data.checkout.confirmation_email</code> for delivery.
               Treat the documented delivery status as authoritative instead of assuming that an email was delivered because the agreement succeeded.
             </p>
           </Section>

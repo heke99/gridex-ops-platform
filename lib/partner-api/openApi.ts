@@ -1,3 +1,4 @@
+import { withPartnerRateLimitResponses } from './rateLimitContract'
 export const PARTNER_API_VERSION = '2026-08-17.1'
 export const PARTNER_API_BASE_URL = 'https://app.gridex.se/api/partner/v1'
 
@@ -21,7 +22,7 @@ const idempotencyHeader = {
 const customerId = { $ref: '#/components/parameters/CustomerId' }
 const siteId = { $ref: '#/components/parameters/SiteId' }
 
-export const partnerOpenApi = {
+export const partnerOpenApi = withPartnerRateLimitResponses({
   openapi: '3.1.0',
   info: {
     title: 'Gridex Partner API',
@@ -539,4 +540,4 @@ export const partnerOpenApi = {
       },
     },
   },
-} as const
+} as const)

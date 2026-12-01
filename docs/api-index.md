@@ -4,10 +4,12 @@ This inventory covers the central OPS implementation reviewed on 2026-10-12, wit
 
 ## Revisions and documentation
 
+The [release manifest](https://app.gridex.se/api/v1/openapi/release-manifest.json) is the authority for the current documentation revision. The table names the revision current in this repository; the review scope below remains the 2026-10-12 inventory.
+
 | Surface | Documentation or specification revision | Business response contract |
 | --- | --- | --- |
-| Website and Customer Portal | 2026-10-12.1 | 2026-10-09.1; earlier registered profiles remain supported |
-| Staff | 2026-10-12.1 | 2026-10-09.1; earlier registered Staff profiles remain supported |
+| Website and Customer Portal | 2026-12-01.1 | 2026-10-09.1; earlier registered profiles remain supported |
+| Staff | 2026-12-01.1 | 2026-10-09.1; earlier registered Staff profiles remain supported |
 | Independent Staff onboarding | 2026-10-05.2 | Separate 2026-10-05.2 schema |
 | Partner | Separate Partner API revision 2026-08-17.1 | Its own contract; not the Website/Customer/Staff response schema |
 
@@ -15,9 +17,9 @@ A documentation revision does not require a tenant integration upgrade or change
 
 Website, Customer and Staff business responses identify their response profile in `X-Gridex-Contract-Version`; `X-Gridex-Documentation-Version` identifies associated documentation. When fetching an OpenAPI document, the former header identifies the document being fetched. The [release manifest implementation](../lib/integrations/openApiReleaseManifest.ts) reports the documentation release separately from `runtime_contract_version`.
 
-- [Website specification](openapi/website-integration-v1.json), [immutable documentation 2026-10-12.1](openapi/releases/2026-10-12.1/website-integration-v1.json) and [integration guide](external-website-api-integration-guide.md).
-- [Customer specification](openapi/customer-portal-v1.json), [immutable documentation 2026-10-12.1](openapi/releases/2026-10-12.1/customer-portal-v1.json) and [Customer Portal guide](gridex-customer-portal-api.md).
-- [Staff specification](openapi/staff-v1.json), [immutable documentation 2026-10-12.1](openapi/releases/2026-10-12.1/staff-v1.json) and [Staff guide](gridex-staff-api.md).
+- [Website specification](openapi/website-integration-v1.json), [immutable documentation 2026-12-01.1](openapi/releases/2026-12-01.1/website-integration-v1.json) and [integration guide](external-website-api-integration-guide.md).
+- [Customer specification](openapi/customer-portal-v1.json), [immutable documentation 2026-12-01.1](openapi/releases/2026-12-01.1/customer-portal-v1.json) and [Customer Portal guide](gridex-customer-portal-api.md).
+- [Staff specification](openapi/staff-v1.json), [immutable documentation 2026-12-01.1](openapi/releases/2026-12-01.1/staff-v1.json) and [Staff guide](gridex-staff-api.md).
 - [Independent onboarding specification](openapi/staff-onboarding-v1.json) and [identity/binding guide](staff-api/independent-onboarding.md).
 - The public compatibility status feed reports the current build and deprecation catalogue for all integration audiences. [Status endpoint](https://app.gridex.se/api/v1/openapi/legacy-compatibility.json) · [Response specification](openapi/legacy-compatibility-status-v1.json)
 - [Partner specification source](../lib/partner-api/openApi.ts) and [unified developer guide](../app/developers/customer-portal-api/page.tsx).

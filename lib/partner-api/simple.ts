@@ -1,4 +1,5 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -218,7 +219,7 @@ async function auth(
     }).catch(() => undefined)
     return {
       ok: false,
-      response: simpleJson({ error: { code: result.errorCode, message: result.error } }, result.status, id),
+      response: simpleJson({ error: { code: result.errorCode, message: result.error } }, result.status, id, partnerRateLimitHeaders(result)),
     }
   }
   return { ok: true, client: result.client, startedAt, id }

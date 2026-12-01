@@ -886,3 +886,65 @@ describe('tenant customer sync documented document event identity', () => {
     expect(outbox()).toEqual([])
   })
 })
+
+describe('published portal list and bundle representations (API-16, API-18)', () => {
+  it('GET notifications honours the documented limit and returns a next cursor', async () => {
+    m.tables.customer_notifications.push({ ...m.tables.customer_notifications[0], id: '00000000-0000-4000-8000-000000000031', title: 'Second notification' })
+    const { GET } = await import('@/app/api/v1/customer/notifications/route')
+    const response = await GET(new NextRequest('https://synthetic.example/api/v1/customer/notifications?limit=1'))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.page).toMatchObject({ returned: 1, has_more: true })
+    expect(body.page.next_cursor).toEqual(expect.any(String))
+    expect(validateResponse(spec(), '/api/v1/customer/notifications', body, 'get', '200')).toEqual([])
+  })
+
+  it.each(['get', 'post'] as const)('%s portal-bundle returns the documented 503 data when a required section is unavailable', async (method) => {
+    m.missingContractColumns = new Set(['id'])
+    const route = await import('@/app/api/v1/customer/portal-bundle/route')
+    const url = 'https://synthetic.example/api/v1/customer/portal-bundle'
+    const response = method === 'get'
+      ? await route.GET(new NextRequest(url))
+      : await route.POST(new NextRequest(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ external_customer_id: 'tenant-customer-subject' }) }))
+    expect(response.status).toBe(503)
+    const body = await response.json()
+    expect(body.data.bundle_status).toMatchObject({ status: 'unavailable', complete: false })
+    expect(body.data.bundle_status.unavailable_sections).toContain('contracts')
+    expect(validateResponse(spec(), '/api/v1/customer/portal-bundle', body, method, '503')).toEqual([])
+  })
+})
+
+describe('published error statuses for customer JSON writes (API-66, API-75, API-87)', () => {
+  const oversized = JSON.stringify({ external_customer_id: 'tenant-customer-subject', padding: 'x'.repeat(256_001) })
+  it.each([
+    ['/api/v1/customer/profile-update', () => import('@/app/api/v1/customer/profile-update/route')],
+    ['/api/v1/customer/move-out', () => import('@/app/api/v1/customer/move-out/route')],
+    ['/api/v1/customer/notifications/read', () => import('@/app/api/v1/customer/notifications/read/route')],
+    ['/api/v1/customer/sync', () => import('@/app/api/v1/customer/sync/route')],
+    ['/api/v1/customer/support/cases', () => import('@/app/api/v1/customer/support/cases/route')],
+    ['/api/v1/customer/support/cases/{reference}/messages', () => import('@/app/api/v1/customer/support/cases/[reference]/messages/route')],
+  ] as const)('POST %s returns the documented 413 for an oversized JSON body', async (path, load) => {
+    const { POST } = await load() as unknown as { POST: (request: NextRequest, context: unknown) => Promise<Response> }
+    const concrete = path.replace('{reference}', 'support_case_synthetic-reference-0000000000')
+    const response = await POST(new NextRequest(`https://synthetic.example${concrete}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'oversized-body-001' },
+      body: oversized,
+    }), { params: Promise.resolve({ reference: 'support_case_synthetic-reference-0000000000' }) })
+    expect(response.status).toBe(413)
+    expect(validateResponse(spec(), path, await response.json(), 'post', '413')).toEqual([])
+    expect(m.mutations.filter((table) => table !== 'customer_portal_api_access_logs')).toEqual([])
+  }, 30_000)
+
+  it('POST notifications/read returns the documented 404 for a reference outside the customer', async () => {
+    const { POST } = await import('@/app/api/v1/customer/notifications/read/route')
+    const absent = publicReference('notification', COMPANY, '00000000-0000-4000-8000-000000000099')
+    const response = await POST(new NextRequest('https://synthetic.example/api/v1/customer/notifications/read', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'notification-absent-doc-001' },
+      body: JSON.stringify({ notification_references: [absent] }),
+    }))
+    expect(response.status).toBe(404)
+    expect(validateResponse(spec(), '/api/v1/customer/notifications/read', await response.json(), 'post', '404')).toEqual([])
+  })
+})

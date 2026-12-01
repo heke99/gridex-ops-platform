@@ -23,8 +23,8 @@ describe('Partner API developer route stays supplier-facing', () => {
       expect(layout).not.toContain(internalTerm)
       expect(page).not.toContain(internalTerm)
     }
-    expect(page).toContain("from '@/lib/partner-api/openApi'")
-    expect(page).toContain('partnerOpenApi')
+    expect(page).toContain("from '@/lib/partner-api/businessOpenApi'")
+    expect(page).toContain('partnerPublicOpenApi')
     expect(page).toContain('Successful checkout response')
     expect(page).toContain('data.checkout')
     expect(page).toContain('thank_you_ready')

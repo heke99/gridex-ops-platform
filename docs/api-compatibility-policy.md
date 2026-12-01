@@ -8,7 +8,7 @@ See the [API migration guide](api-migration-guide.md) for what each documentatio
 
 ## Terms
 
-Current documentation revision is `2026-10-12.1`; the default Website, Customer and Staff wire representation remains `2026-10-09.1`. The separate Staff onboarding representation is `2026-10-05.2`. `info.version` and the manifest's `release_version` identify documentation. `x-contract-schema-version`, the manifest's `runtime_contract_version` and business `contract_schema_version` identify the wire contract. These values need not be equal.
+Current documentation revision is `2026-12-01.1`; the default Website, Customer and Staff wire representation remains `2026-10-09.1`. The separate Staff onboarding representation is `2026-10-05.2`. `info.version` and the manifest's `release_version` identify documentation. `x-contract-schema-version`, the manifest's `runtime_contract_version` and business `contract_schema_version` identify the wire contract. These values need not be equal.
 
 | Term | Rule |
 |---|---|
