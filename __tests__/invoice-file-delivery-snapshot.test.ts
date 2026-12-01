@@ -32,7 +32,7 @@ const declaredColumns: Record<string, string> = {
     pricing_preview_lines: 'company_id,pricing_run_id,sort_order',
     customer_sites: 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh',
     metering_points: 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh',
-    customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,confirmed_start_date,starts_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
+    customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
     billing_export_run_items: 'invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot'
 };
 function allowedColumns(table: string) {

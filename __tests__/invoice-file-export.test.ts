@@ -88,6 +88,20 @@ describe('invoice file export', () => {
     })
   })
 
+  // finding: OPS-1811B-19
+  it.each([
+    [{ actual_start_at: '2026-08-01' }, '2026-08-01', '2027-02-01'],
+    [{ confirmed_start_at: '2026-08-15' }, '2026-08-15', '2027-02-15'],
+    [{ actual_start_date: '2026-08-03', actual_start_at: '2026-08-01' }, '2026-08-03', '2027-02-03'],
+  ])('binds the file contract to the shared start resolver %j, not the planned start', (dates, start, end) => {
+    const exported = buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 },
+      invoice: {}, customer: {}, underlay: {}, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+      contract: { contract_type: 'fixed', starts_at: '2026-07-01', binding_months: 6, ...dates },
+    })
+    expect(exported.electricity?.contract).toMatchObject({ start_date: start, binding_end_date: end })
+  })
+
   it('renders identical CSV for the same rows (re-download gives the same file)', () => {
     const file = { id: 'aaaaaaaa-0000-0000-0000-000000000000', billing_month: '2026-09', rows: [row()], rows_sha256: rowsSha256([row()]), created_at: '2026-10-02T10:00:00Z' }
     const a = renderInvoiceFile(file, 'csv')
