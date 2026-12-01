@@ -25,6 +25,28 @@ kWh, enhetspriser och intervallbelopp fram till fakturaraden.
 - Kreditfakturans referens till originalet följer Skatteverkets vägledning om
   ändringsfakturor (hänvisning till den ursprungliga fakturan).
 
+## Fördelning av gruppmoms på rader
+
+Momsen beräknas per momssats på summan av radnettona. För att varje rad ändå ska ha
+sparad moms och sparat brutto fördelas gruppmomsen i radordning: radens moms är
+ökningen av den avrundade löpande gruppmomsen,
+`moms(rad k) = avrunda(sats × Σ netto(1..k)) − avrunda(sats × Σ netto(1..k−1))`.
+Radens brutto = radens netto + radens moms. Därmed summerar radmomsen exakt till
+gruppmomsen och radbruttona exakt till fakturans brutto, även med negativa rader.
+TS (`finalizePricingPreview`) och SQL (`project_invoice_group_vat_v1`) använder samma
+fördelning. Ägarens fall: rad 1 100,02 + 25,01 = 125,03; rad 2 0,02 + 0,00 = 0,02;
+summa 125,05.
+
+## Skrivare av fakturarader och exportrader
+
+| Tabell | Skrivare | Moms/brutto per rad |
+| --- | --- | --- |
+| `pricing_preview_lines` | `engine.persistPreview` → `public.gridex_persist_pricing_run` (senast `20261129215200`) | `vat_amount`, `amount_inc_vat` skickas alltid från `finalizePricingPreview` och sparas |
+| `invoice_export_items` | `public.gridex_*` reservation (`20261023150000`, `20261123214300`) | fakturans `amount_ex_vat`/`vat_amount`/`amount_inc_vat` från prissättningskörningens totaler |
+| Nordfin-/filexportrader | `buildInvoiceFileRow` läser `pricing_preview_lines` och exportposten | kopierar sparade värden; saknat radbrutto stoppar exporten |
+| Hel kredit | `fullCreditProjection.ts` | spegelvända sparade decimalsträngar |
+| `customer_invoice_lines` (partner-API) | `lib/customer-portal/partnerInvoices.ts` | partnerns värden; saknad moms/brutto räknas med exakt avrundning. Används för portalvisning, inte för Nordfin-export |
+
 ## Implementering
 
 | Väg | Kod |

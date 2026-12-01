@@ -5,6 +5,7 @@ import {
   loadItemContext,
 } from '@/lib/billing/invoiceApprovedDispatch'
 import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billing/nordfinInvoiceXml'
+import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
 import { isVariableOrSpotContractType } from '@/lib/customer-contracts/commitment'
@@ -127,7 +128,7 @@ function num(value: unknown) {
 }
 
 function money(value: unknown) {
-  return Math.round((num(value) ?? 0) * 100) / 100
+  return roundInvoiceMoney(num(value) ?? 0)
 }
 
 function stableJson(value: unknown): string {
