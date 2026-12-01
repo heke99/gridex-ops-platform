@@ -10,7 +10,7 @@ import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { repairAcceptedEdielMessageProjection } from '@/lib/ediel/transport/acceptedProjectionRepair'
-import { CANCELLED_APERAK_TRANSPORT, EDIEL_WORKER_FENCE_LOST, isCancelledAperakTransport, isEdielWorkerFenceLost, LocalTestTransportWaitError, LocalTestTransportWaitUnconfirmedError, SmtpPermanentRejectionError } from '@/lib/ediel/transport/outboundAttempt'
+import { CANCELLED_APERAK_TRANSPORT, EDIEL_WORKER_FENCE_LOST, isCancelledAperakTransport, isEdielWorkerFenceLost, LocalTestTransportWaitError, LocalTestTransportWaitUnconfirmedError, SmtpPermanentRejectionError, SmtpTransientRefusalWaitError } from '@/lib/ediel/transport/outboundAttempt'
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -355,6 +355,11 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: EDIEL_WORKER_FENCE_LOST }
     }
     if (!providerAccepted && error instanceof LocalTestTransportWaitError) {
+      return { status: 'blocked', messageId: null, error: error.code }
+    }
+    // SQL observed the explicit 4xx and requeued the row with backoff in the same
+    // transaction; the server did not take the message, so a later attempt is safe.
+    if (!providerAccepted && error instanceof SmtpTransientRefusalWaitError) {
       return { status: 'blocked', messageId: null, error: error.code }
     }
     const errorMessage = describeOutboxError(error)
