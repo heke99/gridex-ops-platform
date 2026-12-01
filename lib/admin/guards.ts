@@ -37,6 +37,8 @@ type UserRoleRpcRow = string | {
 }
 
 class AdminIdentityInactiveError extends Error {}
+/** Canonical context explicitly denied this signed-in user (e.g. a portal customer). Pages redirect; actions/APIs still throw. */
+class AdminContextDeniedError extends Error {}
 
 type CanonicalTenantContext = {
   authorized?: boolean
@@ -159,6 +161,9 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
       && (context.user_id == null || context.user_id === user.id)) {
       throw new AdminIdentityInactiveError(message)
     }
+    if (context.authorized === false && (context.user_id == null || context.user_id === user.id)) {
+      throw new AdminContextDeniedError(message)
+    }
     throw new Error(message)
   }
 
@@ -195,6 +200,7 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
 export async function requireAdminAccess(): Promise<GuardResult> {
   const base = await loadBaseAdminContext().catch((error: unknown) => {
     if (error instanceof AdminIdentityInactiveError) redirect('/login')
+    if (error instanceof AdminContextDeniedError) redirect('/portal')
     throw error
   })
 

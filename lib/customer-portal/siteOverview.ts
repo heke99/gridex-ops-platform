@@ -92,3 +92,22 @@ export async function listPortalSiteOverviewMeteringPoints(
     if (total === data.length) return points
   }
 }
+
+/** Tenant-scoped display names of the grid owners referenced by the given sites. Unreadable or foreign rows are omitted. */
+export async function listPortalGridOwnerNames(
+  context: CustomerPortalContext,
+  sites: Array<Pick<CustomerPortalSiteRow, 'grid_owner_id'>>,
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  const ids = Array.from(new Set(sites.flatMap(site => site.grid_owner_id && isUuid(site.grid_owner_id) ? [site.grid_owner_id] : [])))
+  if (!context.companyId || !ids.length) return names
+  const { data, error } = await supabaseService.from('grid_owners').select('id,company_id,name')
+    .eq('company_id', context.companyId).in('id', ids).limit(ids.length)
+  if (error || !Array.isArray(data)) return names
+  for (const row of data) {
+    if (row.company_id === context.companyId && ids.includes(row.id) && typeof row.name === 'string' && row.name.trim()) {
+      names.set(row.id, row.name.trim())
+    }
+  }
+  return names
+}

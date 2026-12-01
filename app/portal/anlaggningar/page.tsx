@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { portalSiteStatusLabel } from '@/lib/customer-portal/labels'
 import { getCustomerPortalContext, getPortalSelectedSite } from '@/lib/customer-portal/db'
-import { listPortalSiteOverviewMeteringPoints, listPortalSiteOverviewPage } from '@/lib/customer-portal/siteOverview'
+import { listPortalGridOwnerNames, listPortalSiteOverviewMeteringPoints, listPortalSiteOverviewPage } from '@/lib/customer-portal/siteOverview'
 import { readResult } from '@/lib/read-models/readResult'
 
 export const dynamic = 'force-dynamic'
@@ -24,6 +24,7 @@ export default async function PortalSitesPage({
     definitionVersion: 'portal_site_overview_points_v1', errorCode: 'PORTAL_SITE_OVERVIEW_POINTS_UNAVAILABLE',
   })
   const meteringPoints = meterRead.kind === 'ready' ? meterRead.data : []
+  const gridOwnerNames = await listPortalGridOwnerNames(context, sites).catch(() => new Map<string, string>())
   const pointsBySite = new Map<string, typeof meteringPoints>()
 
   for (const point of meteringPoints) {
@@ -67,9 +68,10 @@ export default async function PortalSitesPage({
                 </span>
               </div>
 
-              <div className="mt-5 grid gap-3 text-sm text-slate-600 md:grid-cols-3">
+              <div className="mt-5 grid gap-3 text-sm text-slate-600 md:grid-cols-2 xl:grid-cols-4">
                 <div>Prisområde: <strong>{site.price_area_code ?? '—'}</strong></div>
                 <div>Anläggnings-ID: <strong>{site.facility_id ?? '—'}</strong></div>
+                <div>Nätägare: <strong>{(site.grid_owner_id && gridOwnerNames.get(site.grid_owner_id)) || '—'}</strong></div>
                 <div>Årsförbrukning: <strong>{site.annual_consumption_kwh ?? '—'} kWh</strong></div>
               </div>
 
@@ -101,7 +103,7 @@ export default async function PortalSitesPage({
             {selection !== undefined
               ? 'Anläggningen kunde inte öppnas. Välj en anläggning från listan.'
               : continued ? 'Inga fler anläggningar att visa.'
-                : 'Inga anläggningar är kopplade till ditt konto ännu. När vi har fått uppgifterna från din nätägare visas de här. Saknar du en anläggning kan du skicka in anläggnings-ID under Komplettera.'}
+                : <>Inga anläggningar är kopplade till ditt konto ännu. När vi har fått uppgifterna från din nätägare visas de här. Saknar du en anläggning kan du skicka in anläggnings-ID under <Link href="/portal/komplettera" className="font-semibold text-slate-900 underline underline-offset-4">Komplettera</Link>.</>}
           </div>
         ) : null}
       </section>
