@@ -259,6 +259,16 @@ export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
 
 type OutboundAckUpdate = 'applied' | 'outcome_conflict'
 
+// An exact replay may only finish an interrupted original. A negative replay is applied
+// only while the target is still before (or exactly at) that ACK outcome; any later
+// state means the replay is a pure duplicate and a no-op.
+const negativeReplayRequestStatuses = {
+  CONTRL: ['queued', 'prepared', 'sent', 'syntax_rejected'],
+  APERAK: ['queued', 'prepared', 'sent', 'syntax_accepted', 'application_rejected'],
+} as const
+const negativeReplaySwitchStatuses = ['queued', 'submitted', 'rejected']
+const negativeReplayDataRequestStatuses = ['pending', 'sent', 'failed']
+
 async function updateOutboundAck(input: {
   companyId: string
   inboundEdielMessageId: string
@@ -267,12 +277,14 @@ async function updateOutboundAck(input: {
   parsed: ParsedEdifactEnvelope
   outboundMatch: InboundEntityMatch
   recoveredSmime?: boolean
+  replay?: boolean
 }): Promise<OutboundAckUpdate> {
   const classification = classifyAckForPersistence(input.parsed)
   if (classification.outcome !== 'positive' && classification.outcome !== 'negative') return 'applied'
   if (input.outboundMatch.status !== 'matched' || !input.outboundMatch.entityId) return 'applied'
 
   const negative = classification.outcome === 'negative'
+  const negativeReplay = negative && input.replay === true
   const columns = ackColumns(input.parsed, input.receivedAt)
   let outboundRequestId: string | null = null
   const outbound = candidate(input.outboundMatch)
@@ -299,11 +311,15 @@ async function updateOutboundAck(input: {
     // A positive ACK arriving after the business response (e.g. Z04 before
     // APERAK) completes only the ACK columns; it never rolls back the request.
     // A positive ACK after a rejection is an outcome conflict, never a rollback.
-    const written = await (negative ? request : request.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
+    const written = await (negativeReplay
+      ? request.in('status', [...negativeReplayRequestStatuses[classification.family === 'CONTRL' ? 'CONTRL' : 'APERAK']])
+      : negative ? request : request.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
       .select('id').maybeSingle()
     if (written.error) {
       throw new Error('canonical_inbound_ack_request_update_required', { cause: written.error })
     }
+    // Request already moved past this ACK: the replay is a pure duplicate.
+    if (negativeReplay && written.data?.id !== outboundRequestId) return 'applied'
     if (written.data?.id !== outboundRequestId) {
       const current = await supabaseService.from('outbound_requests').select('status')
         .eq('company_id', input.companyId).eq('id', outboundRequestId).maybeSingle()
@@ -334,7 +350,14 @@ async function updateOutboundAck(input: {
       if (rejected.error) throw new Error('canonical_inbound_ack_outbound_state_required', { cause: rejected.error })
       return Boolean(rejected.data)
     }
-    if (outboundRequestId && await negativeInScope()) return 'outcome_conflict'
+    if (outboundRequestId) {
+      const request = await supabaseService.from('outbound_requests').select('status')
+        .eq('company_id', input.companyId).eq('id', outboundRequestId).maybeSingle()
+      if (request.error) throw new Error('canonical_inbound_ack_request_update_required', { cause: request.error })
+      const status = (request.data as { status?: string } | null)?.status
+      if (status && outboundRejectedStatuses.includes(status)) return 'outcome_conflict'
+      if (await negativeInScope()) return 'outcome_conflict'
+    }
     const written = await supabaseService.from('ediel_messages').update({
       ...columns,
       related_message_id: input.inboundEdielMessageId,
@@ -349,19 +372,15 @@ async function updateOutboundAck(input: {
     return 'applied'
   }
 
-  if (outboundRequestId) {
-    const { error } = await supabaseService.from('ediel_messages').update({
+  if (outboundRequestId || input.outboundMatch.entityType === 'ediel_message') {
+    const outboundMessages = supabaseService.from('ediel_messages').update({
       ...columns,
       related_message_id: input.inboundEdielMessageId,
       updated_at: nowIso(),
-    }).eq('company_id', input.companyId).eq('direction', 'outbound').eq('outbound_request_id', outboundRequestId)
-    if (error) throw error
-  } else if (input.outboundMatch.entityType === 'ediel_message') {
-    const { error } = await supabaseService.from('ediel_messages').update({
-      ...columns,
-      related_message_id: input.inboundEdielMessageId,
-      updated_at: nowIso(),
-    }).eq('company_id', input.companyId).eq('direction', 'outbound').eq('id', input.outboundMatch.entityId)
+    }).eq('company_id', input.companyId).eq('direction', 'outbound')
+      .eq(outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId)
+    // A negative replay never overwrites an outbound message that has since moved on.
+    const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
     if (error) throw error
   }
 
@@ -371,15 +390,17 @@ async function updateOutboundAck(input: {
   if (!sourceId) return 'applied'
 
   if (sourceType === 'supplier_switch_request') {
-    const { error } = await supabaseService.from('supplier_switch_requests').update({
+    const source = supabaseService.from('supplier_switch_requests').update({
       status: 'rejected', failed_at: nowIso(), failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('id', sourceId)
+    const { error } = await (negativeReplay ? source.in('status', negativeReplaySwitchStatuses) : source)
     if (error) throw error
   }
   if (sourceType === 'grid_owner_data_request') {
-    const { error } = await supabaseService.from('grid_owner_data_requests').update({
+    const source = supabaseService.from('grid_owner_data_requests').update({
       status: 'failed', failed_at: nowIso(), failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('id', sourceId)
+    const { error } = await (negativeReplay ? source.in('status', negativeReplayDataRequestStatuses) : source)
     if (error) throw error
   }
   return 'applied'
@@ -390,6 +411,7 @@ async function createAckOutcomeConflictTask(input: {
   parsed: ParsedEdifactEnvelope
   outboundMatch: InboundEntityMatch
   inboundEmailMessageId: string
+  inboundEdielMessageId: string
   parseResultId?: string | null
   actorUserId?: string | null
 }) {
@@ -401,7 +423,9 @@ async function createAckOutcomeConflictTask(input: {
     taskType: 'ediel_inbound_ack_conflict',
     customerId: candidate(input.outboundMatch).customer_id as string | undefined,
     metadata: {
-      sourceId: input.inboundEmailMessageId,
+      // Keyed on the persisted inbound ACK so replays via new e-mails share one task.
+      sourceId: `ediel-ack:${input.inboundEdielMessageId}`,
+      inboundEdielMessageId: input.inboundEdielMessageId,
       inboundEmailMessageId: input.inboundEmailMessageId,
       parseResultId: input.parseResultId ?? null,
       outboundMatch: input.outboundMatch,
@@ -464,9 +488,10 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
         parsed: input.parsed,
         outboundMatch: input.outboundMatch,
         recoveredSmime: Boolean(input.recovery),
+        replay: true,
       })
       if (replayed === 'outcome_conflict') {
-        await createAckOutcomeConflictTask(input)
+        await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId })
         return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
       }
     }
@@ -515,7 +540,7 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     recoveredSmime: Boolean(input.recovery),
   })
   if (applied === 'outcome_conflict') {
-    await createAckOutcomeConflictTask(input)
+    await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId })
     return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }
   }
 
