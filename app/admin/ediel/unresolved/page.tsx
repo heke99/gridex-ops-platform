@@ -30,7 +30,8 @@ export default async function EdielUnresolvedPage() {
     const decision = String(row.decision ?? '').toLowerCase()
     return decision.includes('manual') || row.can_auto_send === false
   })
-  const failedOutbox = dashboard.outboxItems.filter((row) => ['failed', 'blocked'].includes(String(row.status ?? '').toLowerCase()))
+  // Exact failed/blocked total in the selected company (OPS-1711-26), never a row sample.
+  const outboxStops = dashboard.metrics.outboxFailed
   const criticalSlaCount = dashboard.metrics.slaCritical
 
   return (
@@ -46,7 +47,7 @@ export default async function EdielUnresolvedPage() {
         <section className="grid gap-4 md:grid-cols-4">
           <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-amber-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Unresolved</p><p className="mt-2 text-3xl font-black">{unresolvedOpen ?? 'Okänt'}</p></div>
           <div className="rounded-3xl border border-amber-200 bg-white p-5 text-slate-950"><p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Manual decisions</p><p className="mt-2 text-3xl font-black">{traceManualReviews.length}</p></div>
-          <Link href="/admin/ediel/outbox" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Outbox stopp</p><p className="mt-2 text-3xl font-black">{failedOutbox.length}</p></Link>
+          <Link href="/admin/ediel/outbox" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Outbox stopp</p><p className="mt-2 text-3xl font-black">{outboxStops ?? 'Okänt'}</p></Link>
           <Link href="/admin/ediel/automation" className={`rounded-3xl border bg-white p-5 text-slate-950 ${criticalSlaCount ? 'border-red-200' : 'border-slate-200'}`}>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">SLA kritisk</p>
             <p className="mt-2 text-3xl font-black">{criticalSlaCount ?? 'Okänt'}</p>
