@@ -1,7 +1,9 @@
 import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { getPortalOverviewData } from '@/lib/customer-portal/db'
-import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
+import { PRICE_SERIES_TEST_INVOICE_SOURCE, type CustomerPortalContext } from '@/lib/customer-portal/types'
+import { buildPortalSiteSupplyStatuses, type PortalSiteSupplyStatus } from '@/lib/customer-portal/status'
+import { supabaseService } from '@/lib/supabase/service'
 import { switchPortalAccountAction } from './actions'
 import {
   formatDate,
@@ -16,6 +18,51 @@ import {
 } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
+
+type Rows = Array<Record<string, unknown>>
+
+/** Switch requests and supply periods of the portal tenant's own customers and metering points. */
+async function loadSiteSupplyStatuses(
+  context: CustomerPortalContext,
+  sites: Rows,
+  meteringPoints: Rows,
+): Promise<PortalSiteSupplyStatus[]> {
+  const { companyId, customerIds } = context
+  if (!companyId || customerIds.length === 0 || sites.length === 0) return []
+  const pointIds = meteringPoints.map((point) => point.id).filter((id): id is string => typeof id === 'string')
+  const [requests, periods] = await Promise.all([
+    supabaseService
+      .from('supplier_switch_requests')
+      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,status,requested_start_date,confirmed_start_date,created_at')
+      .eq('company_id', companyId)
+      .in('customer_id', customerIds)
+      .order('created_at', { ascending: false })
+      .limit(100),
+    pointIds.length === 0
+      ? Promise.resolve({ data: [], error: null })
+      : supabaseService
+        .from('customer_supply_periods')
+        .select('id,company_id,customer_id,metering_point_id,status,start_date,end_date,actual_start_date,actual_end_date,created_at')
+        .eq('company_id', companyId)
+        .in('customer_id', customerIds)
+        .in('metering_point_id', pointIds)
+        .order('created_at', { ascending: false })
+        .limit(100),
+  ])
+  if (requests.error || periods.error) {
+    // Fall back to the readiness summary; never show another state than the read proves.
+    console.warn('[portal-overview] supply status read unavailable')
+    return []
+  }
+  return buildPortalSiteSupplyStatuses({
+    companyId,
+    customerIds,
+    sites,
+    meteringPoints,
+    switchRequests: (requests.data ?? []) as Rows,
+    supplyPeriods: (periods.data ?? []) as Rows,
+  })
+}
 
 function EmptyPortalState({ brandName, accountSwitchFailed }: { brandName: string; accountSwitchFailed: boolean }) {
   return (
@@ -68,6 +115,7 @@ export default async function CustomerPortalPage({
     )
   }
 
+  const siteSupplyStatuses = await loadSiteSupplyStatuses(context, sites as Rows, meteringPoints as Rows)
   const brandName = context.branding.brandName
   const latestInvoice = invoices[0] ?? null
   const latestConsumption = consumptionMonths[0] ?? null
@@ -94,10 +142,21 @@ export default async function CustomerPortalPage({
               Här ser du dina fakturor, din förbrukning och dina anläggningar.
               Fakturorna visas först när din faktura har skapats och bekräftats.
             </p>
-            <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-              <div className="font-semibold">{customerStatus.label}</div>
-              <p className="mt-1 leading-6">{customerStatus.message}</p>
-            </div>
+            {siteSupplyStatuses.length > 0 ? (
+              <ul className="mt-5 space-y-3" aria-label="Status per anläggning">
+                {siteSupplyStatuses.map((site) => (
+                  <li key={site.site_id} className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                    <div className="font-semibold">{site.label} · {site.address}</div>
+                    <p className="mt-1 leading-6">{site.message}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                <div className="font-semibold">{customerStatus.label}</div>
+                <p className="mt-1 leading-6">{customerStatus.message}</p>
+              </div>
+            )}
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-slate-50 px-5 py-4">

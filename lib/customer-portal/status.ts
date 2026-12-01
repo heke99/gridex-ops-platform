@@ -394,3 +394,194 @@ export function buildAdminDataChain(input: StatusInput) {
     ],
   }
 }
+
+export type PortalSiteSupplyState =
+  | 'preparing'
+  | 'waiting_grid_owner'
+  | 'confirmed'
+  | 'started'
+  | 'rejected'
+  | 'needs_followup'
+
+/** Customer-facing supply state of one site, from its switch request and supply period. */
+export type PortalSiteSupplyStatus = {
+  site_id: string
+  address: string
+  state: PortalSiteSupplyState
+  label: string
+  message: string
+  /** Who has the next step: the electricity company, the grid owner, or nobody. */
+  responsible: 'company' | 'grid_owner' | null
+  /** Date the customer asked for (signed request). */
+  requested_start_date: string | null
+  /** Date confirmed by the grid owner; not an actual start. */
+  confirmed_start_date: string | null
+  /** Verified start of an activated delivery on or before today. */
+  actual_start_date: string | null
+  dates_differ: boolean
+}
+
+type SiteSupplyInput = {
+  companyId: string | null
+  customerIds: readonly string[]
+  sites: Row[]
+  meteringPoints: Row[]
+  switchRequests: Row[]
+  supplyPeriods: Row[]
+  today?: string
+}
+
+const LIVE_PERIOD_STATUSES = new Set(['active', 'confirmed_by_grid_owner'])
+const longSwedishDate = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+function dateLabel(date: string): string {
+  return longSwedishDate.format(new Date(`${date}T00:00:00Z`))
+}
+
+function siteAddress(site: Row): string {
+  const place = [textAt(site, ['postal_code']), textAt(site, ['city'])].filter(Boolean).join(' ')
+  return [textAt(site, ['street']), place].filter(Boolean).join(', ')
+    || textAt(site, ['site_name'])
+    || 'din anläggning'
+}
+
+function newestFirst(a: Row, b: Row): number {
+  return (textAt(b, ['created_at']) ?? '').localeCompare(textAt(a, ['created_at']) ?? '')
+}
+
+/**
+ * Per-site supply status for the portal. Only rows of the portal tenant and its
+ * linked customers, bound to the customer's own sites/metering points, are used.
+ * States without an agreed customer text (cancellation flows) are omitted.
+ */
+export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSiteSupplyStatus[] {
+  const { companyId } = input
+  if (!companyId || input.customerIds.length === 0) return []
+  const customers = new Set(input.customerIds)
+  const today = swedishToday(input.today)
+  const owned = (row: Row) => textAt(row, ['company_id']) === companyId && customers.has(textAt(row, ['customer_id']) ?? '')
+
+  const sites = input.sites.filter((site) => textAt(site, ['id']) && customers.has(textAt(site, ['customer_id']) ?? ''))
+  const siteIds = new Set(sites.map((site) => textAt(site, ['id']) as string))
+  const pointSite = new Map<string, string>()
+  for (const point of input.meteringPoints) {
+    const pointId = textAt(point, ['id'])
+    const siteId = textAt(point, ['site_id'])
+    if (pointId && siteId && siteIds.has(siteId)) pointSite.set(pointId, siteId)
+  }
+
+  function requestSite(row: Row): string | null {
+    const declared = textAt(row, ['site_id', 'customer_site_id'])
+    const pointId = textAt(row, ['metering_point_id'])
+    const viaPoint = pointId ? pointSite.get(pointId) ?? null : null
+    if (pointId && !viaPoint) return null
+    if (declared && (!siteIds.has(declared) || (viaPoint && viaPoint !== declared))) return null
+    return declared ?? viaPoint
+  }
+
+  const requests = new Map<string, Row>()
+  for (const row of input.switchRequests.filter(owned).sort(newestFirst)) {
+    const siteId = requestSite(row)
+    if (siteId && !requests.has(siteId)) requests.set(siteId, row)
+  }
+
+  const periods = new Map<string, Row[]>()
+  for (const row of input.supplyPeriods.filter(owned)) {
+    const status = textAt(row, ['status'])?.toLowerCase() ?? ''
+    const siteId = pointSite.get(textAt(row, ['metering_point_id']) ?? '')
+    if (!siteId || !LIVE_PERIOD_STATUSES.has(status)) continue
+    const end = swedishDate(valueAt(row, 'actual_end_date')) ?? swedishDate(valueAt(row, 'end_date'))
+    if (end && end < today) continue
+    periods.set(siteId, [...(periods.get(siteId) ?? []), row])
+  }
+
+  const result: PortalSiteSupplyStatus[] = []
+  for (const site of sites) {
+    const siteId = textAt(site, ['id']) as string
+    const address = siteAddress(site)
+    const request = requests.get(siteId) ?? null
+    const sitePeriods = periods.get(siteId) ?? []
+    const requested = swedishDate(valueAt(request, 'requested_start_date'))
+    const base = { site_id: siteId, address, requested_start_date: requested, confirmed_start_date: null, actual_start_date: null, dates_differ: false }
+
+    const started = sitePeriods
+      .filter((row) => textAt(row, ['status']) === 'active')
+      .map((row) => swedishDate(valueAt(row, 'actual_start_date')) ?? swedishDate(valueAt(row, 'start_date')))
+      .filter((date): date is string => Boolean(date && date <= today))
+      .sort()
+      .pop()
+    if (started) {
+      result.push({
+        ...base,
+        state: 'started',
+        label: 'Din elhandel har startat',
+        message: `Leveransen till ${address} startade ${dateLabel(started)}.`,
+        responsible: null,
+        actual_start_date: started,
+      })
+      continue
+    }
+
+    const requestStatus = textAt(request, ['status'])?.toLowerCase() ?? null
+    const periodDate = sitePeriods
+      .map((row) => swedishDate(valueAt(row, 'start_date')))
+      .filter((date): date is string => Boolean(date))
+      .sort()
+      .pop() ?? null
+    if (sitePeriods.length > 0 || requestStatus === 'accepted' || requestStatus === 'completed') {
+      const confirmed = swedishDate(valueAt(request, 'confirmed_start_date')) ?? periodDate
+      const differ = Boolean(requested && confirmed && requested !== confirmed)
+      result.push({
+        ...base,
+        state: 'confirmed',
+        label: 'Bytet är godkänt',
+        message: (confirmed
+          ? `Nätägaren har bekräftat att leveransen till ${address} startar ${dateLabel(confirmed)}.`
+          : `Nätägaren har godkänt bytet för ${address}. Startdatumet visas här när det är bekräftat.`)
+          + (differ && requested ? ` Du önskade ${dateLabel(requested)}.` : '')
+          + ' Du behöver inte göra något.',
+        responsible: null,
+        confirmed_start_date: confirmed,
+        dates_differ: differ,
+      })
+      continue
+    }
+
+    if (requestStatus === 'submitted') {
+      result.push({
+        ...base,
+        state: 'waiting_grid_owner',
+        label: 'Vi väntar på nätägaren',
+        message: `Anmälan om leverantörsbyte för ${address} är skickad till nätägaren. Du behöver inte göra något just nu.`
+          + (requested ? ` Önskat startdatum: ${dateLabel(requested)}.` : ''),
+        responsible: 'grid_owner',
+      })
+    } else if (requestStatus === 'draft' || requestStatus === 'queued') {
+      result.push({
+        ...base,
+        state: 'preparing',
+        label: 'Leverantörsbytet förbereds',
+        message: `Vi förbereder anmälan om leverantörsbyte för ${address}. Du behöver inte göra något just nu.`
+          + (requested ? ` Önskat startdatum: ${dateLabel(requested)}.` : ''),
+        responsible: 'company',
+      })
+    } else if (requestStatus === 'rejected') {
+      result.push({
+        ...base,
+        state: 'rejected',
+        label: 'Bytet behöver åtgärdas',
+        message: `Nätägaren kunde inte genomföra leverantörsbytet för ${address}. Vi går igenom orsaken och kontaktar dig om vi behöver fler uppgifter från dig.`,
+        responsible: 'company',
+      })
+    } else if (requestStatus === 'failed' || requestStatus === 'manual_followup_required') {
+      result.push({
+        ...base,
+        state: 'needs_followup',
+        label: 'Vi följer upp ditt byte',
+        message: `Leverantörsbytet för ${address} behöver en kontroll hos oss. Vi kontaktar dig om vi behöver något från dig.`,
+        responsible: 'company',
+      })
+    }
+  }
+  return result
+}
