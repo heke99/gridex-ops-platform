@@ -1,14 +1,15 @@
-// scenario: K02, K03, K09, K10, K14, K15, P01, P10
+// scenario: K02, K03, K09, K10, K14, K15, P01, P10, 1, 2
 // Real Chromium against local `next dev` with Supabase Auth/REST replaced by
 // scen-e2e/backend.cjs (synthetic data, no external traffic). Usage:
 //   node portal-journeys.cjs [ID,ID...]   -> exit 1 on the first failed assertion
-const { chromium } = require('playwright')
+// PLAYWRIGHT_MODULE selects a Playwright install whose browsers are present (e.g. /opt/node-tools/node_modules/playwright).
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const assert = require('node:assert/strict')
 const base = 'http://127.0.0.1:18782'
 const invoice = '/portal/fakturor/40000000-0000-4000-8000-000000000004'
 const paid = '/portal/fakturor/40000000-0000-4000-8000-000000000044'
 const site = '50000000-0000-4000-8000-000000000005'
-const only = new Set((process.argv[2] || 'K02,K03,K09,K10,P01,K14,K15,P10').split(','))
+const only = new Set((process.argv[2] || 'K02,K03,K09,K10,P01,K14,K15,P10,1,2').split(','))
 const pathOf = page => new URL(page.url()).pathname
 const main = page => page.locator('main').last()
 const results = []
@@ -41,7 +42,7 @@ async function login(page, who = 'linked') {
       assert.ok((await main(page).innerText()).replace(/\s/g, ' ').includes('1 809,51 kr'))
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390 + 1), 'no horizontal overflow at 390 px')
     })
-    const needsMainSession = [...only].some(id => !['P10', 'K15'].includes(id))
+    const needsMainSession = [...only].some(id => !['P10', 'K15', '1', '2'].includes(id))
     if (needsMainSession && pathOf(page) === '/login') { await login(page); await page.waitForURL(u => u.pathname !== '/login', { timeout: 240000 }) }
     await step('K03', async () => {
       await page.goto(base + '/portal/fakturor', { timeout: 240000 })
@@ -130,6 +131,40 @@ async function login(page, who = 'linked') {
       assert.ok(back.includes('TEST-2026-12') && !back.includes('BETA-2026-11'), 'first account sees only its own invoice again')
       assert.equal(back.includes('TEST-2026-12'), first.includes('TEST-2026-12'))
       await ctx.close()
+    })
+    // Effektivisering 1 and 2: staff customer card, counted at the synthetic Supabase boundary.
+    const backend = 'http://127.0.0.1:18783'
+    let staff
+    async function cardCalls(tab) {
+      if (!staff) {
+        staff = await newPage(browser, { width: 1280, height: 900 })
+        await staff.goto(base + '/login?next=%2Fdashboard', { timeout: 240000 })
+        await login(staff, 'staff')
+        await staff.waitForURL(u => u.pathname !== '/login', { timeout: 240000 })
+      }
+      const url = base + '/admin/customers/20000000-0000-4000-8000-000000000002?tab=' + tab
+      await staff.goto(url, { timeout: 240000 })
+      await fetch(backend + '/fixture/reset-calls')
+      await staff.goto(url, { timeout: 240000 })
+      const calls = await (await fetch(backend + '/fixture/calls')).json()
+      assert.equal(pathOf(staff), '/admin/customers/20000000-0000-4000-8000-000000000002')
+      assert.ok((await staff.locator('main').first().innerText()).includes('Kundkort'))
+      const total = Object.entries(calls).filter(([k]) => !k.includes('/fixture/')).reduce((a, [, v]) => a + v, 0)
+      return { calls, total }
+    }
+    await step('1', async () => {
+      for (const [tab, budget] of [['overview', 36], ['billing-metering', 32]]) {
+        const { calls, total } = await cardCalls(tab)
+        assert.equal(calls['GET /rest/v1/partner_exports'] ?? 0, 0, tab + ': unused partner exports are not read')
+        assert.ok(total <= budget, `${tab}: ${total} reads > budget ${budget}`)
+      }
+    })
+    await step('2', async () => {
+      const { calls } = await cardCalls('overview')
+      // 3 sources stored in test: one owner read per source and owner, none for production.
+      assert.equal(calls['POST /rest/v1/rpc/gridex_ediel_business_expectations_v1'], 3)
+      assert.equal(calls['POST /rest/v1/rpc/gridex_ediel_metering_method_expectations_v1'], 3)
+      assert.equal(calls['GET /rest/v1/ediel_messages'], 1)
     })
   } finally {
     await browser.close()

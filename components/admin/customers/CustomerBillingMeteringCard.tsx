@@ -6,7 +6,6 @@ import type {
   GridOwnerDataRequestRow,
   MeteringValueRow,
   OutboundRequestRow,
-  PartnerExportRow,
 } from '@/lib/cis/types'
 import type {
   CustomerSiteRow,
@@ -28,7 +27,6 @@ type Props = {
   dataRequests: GridOwnerDataRequestRow[]
   meteringValues: MeteringValueRow[]
   billingUnderlays: BillingUnderlayRow[]
-  partnerExports: PartnerExportRow[]
   outboundRequests: OutboundRequestRow[]
   isPlatformAdmin?: boolean
   canReadBilling?: boolean

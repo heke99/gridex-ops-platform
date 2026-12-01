@@ -22,21 +22,24 @@ const ownedB = { company_id: companyB, customer_id: customerB, ...dates }
 const data = {
   customer_portal_accounts: [{ ...owned, id: 'a0000000-0000-4000-8000-000000000001', status: 'active', user_id: userId, is_active: true, activated_at: dates.created_at }, { ...ownedB, id: 'a0000000-0000-4000-8000-0000000000b2', status: 'active', user_id: userB, is_active: true, activated_at: dates.created_at }],
   customers: [{ ...owned, id: customer, customer_number: 'K1001', customer_type: 'private', status: 'active', first_name: 'Testkund', last_name: 'Exempel' }, { ...ownedB, id: customerB, customer_number: 'B2002', customer_type: 'private', status: 'active', first_name: 'Betakund', last_name: 'Andra' }],
-  companies: [{ id: company, name: 'Exempel Energi', portal_name: 'Exempel Energi' }, { id: companyB, name: 'Beta Kraft', portal_name: 'Beta Kraft' }],
+  companies: [{ id: company, name: 'Exempel Energi', portal_name: 'Exempel Energi', status: 'active', created_at: dates.created_at }, { id: companyB, name: 'Beta Kraft', portal_name: 'Beta Kraft' }],
   customer_invoices: [{ ...owned, id: invoiceId, status: 'issued', issued_at: '2026-11-05T09:00:00Z', invoice_date: '2026-11-05', invoice_number: 'TEST-2026-12', period_start: '2026-10-01', period_end: '2026-10-31', due_date: '2026-11-30', amount_inc_vat: 1809.51, total_kwh: 910 }, { ...owned, id: paidId, status:'paid', issued_at: '2026-11-01T09:00:00Z', invoice_number:'TEST-BETALD', amount_inc_vat:712, paid_at:'2026-11-11', pdf_path:'synthetic/paid.pdf' }, { ...owned, id:'40000000-0000-4000-8000-0000000000d1', status:'draft', issued_at:null, invoice_number:'UTKAST-1', amount_inc_vat:99 }, { ...ownedB, id:'40000000-0000-4000-8000-0000000000b2', status:'issued', issued_at:'2026-11-06T09:00:00Z', invoice_number:'BETA-2026-11', amount_inc_vat:321 }],
   customer_invoice_lines: [{ ...owned, id: 'line', invoice_id: invoiceId, description: 'Elförbrukning', amount_inc_vat: 1809.51, amount_ex_vat: 1447.608, sort_order: 1 }],
   customer_sites: [{ ...owned, id: site, status: 'active', site_name: 'Min anläggning', street: 'Testgatan 1', postal_code: '12345', city: 'Exempelstad', facility_id: '735999999999999999' }],
   customer_contracts: [{ ...owned, id: contract, site_id: site, status: 'signed', contract_type: 'variable', contract_name: 'Rörligt elavtal', starts_at: '2026-12-01', signed_at: '2026-11-12' }],
-  customer_info_requests: [{ ...owned, id: requestId, status: 'requested', request_type: 'facility_id', notes: 'Uppge anläggnings-ID för flytten.' }, { ...owned, id:'closed-request', status:'completed', request_type:'contact_information', notes:'Syntetisk stängd begäran.' }],
+  customer_info_requests: [1, 2, 3].map(n => ({ ...owned, id: `71000000-0000-4000-8000-00000000000${n}`, status: 'sent', request_type: 'grid_owner', ediel_message_id: `e0000000-0000-4000-8000-00000000000${n}` })).concat([{ ...owned, id: requestId, status: 'requested', request_type: 'facility_id', notes: 'Uppge anläggnings-ID för flytten.' }, { ...owned, id:'closed-request', status:'completed', request_type:'contact_information', notes:'Syntetisk stängd begäran.' }]),
   customer_portal_completions: [], customer_cases: [],
+  ediel_messages: [1, 2, 3].map(n => ({ id: `e0000000-0000-4000-8000-00000000000${n}`, company_id: company, customer_id: customer, environment: 'test', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z01', status: 'sent', ...dates })),
+  company_memberships: [{ id: 'cm000000-0000-4000-8000-0000000000aa', company_id: company, user_id: '30000000-0000-4000-8000-0000000000aa', membership_role: 'admin', status: 'active', invited_at: dates.created_at, accepted_at: dates.created_at }],
 }
 const users = {
   linked: { id: userId, email: 'linked@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
   beta: { id: userB, email: 'beta@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
+  staff: { id: '30000000-0000-4000-8000-0000000000aa', email: 'staff@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
   unlinked: { id: otherUserId, email: 'unlinked@example.invalid', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: dates.created_at },
 }
 const token = key => [Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: users[key].id, exp: Math.floor(Date.now()/1000)+3600, fixture: key })).toString('base64url'), 'synthetic'].join('.')
-const rpc = { gridex_is_current_session_allowed: true, gridex_get_user_roles: [], gridex_portal_monthly_consumption_v1: [], ediel_require_invoice_file_copy_available_v1: null, canonical_authenticated_tenant_context: { authorized: false }, gridex_list_portal_billing_review_months_v1: [], gridex_portal_monthly_consumption_v2: [], gridex_read_supplier_switch_status_basis_v1: [], gridex_portal_consumption_page_v1: { values: [], months: [{ month_key: '2026-11', total_kwh: 14, value_count: 400, is_complete: false, reason_codes: ['coverage_gap'] }, { month_key: '2026-10', total_kwh: 23, value_count: 2976, is_complete: true, reason_codes: [] }] } }
+const rpc = { gridex_is_current_session_allowed: true, gridex_get_user_roles: [], gridex_portal_monthly_consumption_v1: [], ediel_require_invoice_file_copy_available_v1: null, canonical_authenticated_tenant_context: { authorized: false }, gridex_list_portal_billing_review_months_v1: [], gridex_portal_monthly_consumption_v2: [], gridex_read_supplier_switch_status_basis_v1: [], gridex_ediel_business_expectations_v1: [], gridex_ediel_metering_method_expectations_v1: [], gridex_portal_consumption_page_v1: { values: [], months: [{ month_key: '2026-11', total_kwh: 14, value_count: 400, is_complete: false, reason_codes: ['coverage_gap'] }, { month_key: '2026-10', total_kwh: 23, value_count: 2976, is_complete: true, reason_codes: [] }] } }
 let failures = 0
 const CONTROL = new Set(['select','limit','order','offset','or','and','on_conflict','columns'])
 function field(row, key) {
@@ -65,7 +68,16 @@ function project(row, select) {
   if (!select || select === '*') return row
   const out = {}
   for (const raw of select.split(/,(?![^(]*\))/)) {
-    const part = raw.trim(); if (!part || part.includes('(')) continue
+    const part = raw.trim(); if (!part) continue
+    const embed = part.match(/^(?:(\w+):)?(\w+)(?:!\w+)?\((.*)\)$/)
+    if (embed) {
+      const [, alias, table, cols] = embed
+      const fk = { companies: 'company_id', customers: 'customer_id', customer_sites: 'site_id', metering_points: 'metering_point_id' }[table]
+      const target = fk ? (data[table] ?? []).find(other => other.id === row[fk]) : undefined
+      out[alias ?? table] = target ? project(target, cols) : null
+      continue
+    }
+    if (part.includes('(')) continue
     const [alias, expr] = part.includes(':') ? part.split(':') : [part.split('->').pop().replace(/^>/,''), part]
     const val = field(row, expr.replace(/::.*$/,''))
     out[alias] = val === undefined ? null : val
@@ -141,6 +153,12 @@ http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/rest/v1/rpc/')) {
     const name = url.pathname.split('/').at(-1)
     if (!(name in rpc)) console.log('UNSUPPORTED RPC', name)
+    const who = (() => { try { return JSON.parse(Buffer.from(req.headers.authorization?.split('.')[1] ?? '', 'base64url')).fixture } catch { return null } })()
+    if (name === 'canonical_authenticated_tenant_context' && who === 'staff') return send({
+      authorized: true, user_id: users.staff.id, user_email: users.staff.email, is_platform_admin: false,
+      selected_company_id: company, roles: [{ role_key: 'company_admin', company_id: company }],
+      permissions: ['customers.read', 'customers.write', 'contracts.read', 'billing_underlay.read', 'cases.read', 'cases.write', 'ediel.read', 'metering.read', 'communication.read'],
+    })
     return send(typeof rpc[name] === 'function' ? rpc[name](body ? JSON.parse(body) : {}) : rpc[name] ?? null)
   }
   if (req.method === 'POST' && url.pathname.startsWith('/rest/v1/') && !url.pathname.startsWith('/rest/v1/rpc/')) {
