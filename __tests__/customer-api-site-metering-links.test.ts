@@ -196,7 +196,7 @@ describe('customer sites and metering point references', () => {
     expect(fixture.meterReads[0].get('company_id')).toBe(`eq.${company}`)
     const ids = `${firstSite},${secondSite}`
     expect(fixture.meterReads[0].get('or')).toBe(`(customer_site_id.in.(${ids}),and(customer_site_id.is.null,site_id.in.(${ids})))`)
-    expect(fixture.meterReads[0].get('limit')).toBe(endpoint === 'sites' ? '500' : '100')
+    expect(fixture.meterReads[0].get('limit')).toBe('500')
   })
 
   it('returns all 1,001 points from the sole Sites page below a reduced PostgREST row cap', async () => {
@@ -224,16 +224,46 @@ describe('customer sites and metering point references', () => {
     }
   })
 
-  it('keeps the Bundle preview bounded when the full Sites page has more points', async () => {
+  it.each(['bundle GET', 'bundle POST'] as const)('%s returns every site-linked point instead of a 100-row preview', async (endpoint) => {
+    fixture.meterRowsCap = 60
     fixture.meters = Array.from({ length: 110 }, (_, index) => ({
       ...fixture.meters[0],
       id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     }))
+    const response = await request(endpoint)
+    expect(response.status).toBe(200)
+    expect((await response.json()).data.metering_points).toHaveLength(110)
+    expect(fixture.meterReads.length).toBeGreaterThan(1)
+    for (const query of fixture.meterReads) expect(query.get('order')).toBe('id.asc')
+  })
+
+  it('reads every customer-owned point when the customer has no visible site', async () => {
+    fixture.sites = []
+    fixture.meterRowsCap = 60
+    fixture.meters = [
+      ...Array.from({ length: 110 }, (_, index) => ({
+        ...fixture.meters[0], customer_site_id: null,
+        id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+      })),
+      { ...fixture.meters[3] },
+    ]
     const response = await request('bundle GET')
     expect(response.status).toBe(200)
-    expect((await response.json()).data.metering_points).toHaveLength(100)
-    expect(fixture.meterReads).toHaveLength(1)
-    expect(fixture.meterReads[0].get('limit')).toBe('100')
+    expect((await response.json()).data.metering_points).toHaveLength(110)
+    for (const query of fixture.meterReads) {
+      expect(query.get('company_id')).toBe(`eq.${company}`)
+      expect(query.get('customer_id')).toBe(`eq.${customer}`)
+    }
+  })
+
+  it('reports the Bundle metering section unavailable instead of a partial list over the budget', async () => {
+    fixture.meterRowsCap = 1
+    fixture.meterCountOverride = 10_001
+    const response = await request('bundle GET')
+    expect(response.status).toBe(503)
+    const body = await response.json()
+    expect(body.data.bundle_status.unavailable_sections).toContain('metering_points')
+    expect(body.data.metering_points).toEqual([])
   })
 
   it.each(['later permission error', 'unconfirmed count', 'over the row budget'] as const)(
