@@ -35,7 +35,7 @@ function mapCustomerError(error: unknown): never {
 export async function getStaffCustomers(request: NextRequest): Promise<Response> {
   return withStaffApi(request, { scopes: ['staff_customers.read'], permission: 'customers.read' }, async ctx => {
     const query = request.nextUrl.searchParams
-    const allowed = ['q', 'page', 'page_size', 'status', 'customer_type']
+    const allowed = ['q', 'page', 'page_size', 'status', 'customer_type', 'include_total']
     for (const key of query.keys()) {
       if (!allowed.includes(key)) throw new ApiInputError('Okänt sökfält.', 'field_not_allowed', 422, key)
       if (query.getAll(key).length > 1) throw new ApiInputError('Sökfält får bara anges en gång.', 'invalid_field', 422, key)
@@ -47,7 +47,10 @@ export async function getStaffCustomers(request: NextRequest): Promise<Response>
     const customerType = query.get('customer_type') ?? 'all'
     if (!(statuses as readonly string[]).includes(status)) throw new ApiInputError('Ogiltig status.', 'invalid_field', 422, 'status')
     if (!(customerTypes as readonly string[]).includes(customerType)) throw new ApiInputError('Ogiltig kundtyp.', 'invalid_field', 422, 'customer_type')
+    const includeTotal = query.get('include_total') ?? 'true'
+    if (includeTotal !== 'true' && includeTotal !== 'false') throw new ApiInputError('Ogiltigt include_total.', 'invalid_field', 422, 'include_total')
     const page = await listCustomersPageForCompany({
+      includeTotal: includeTotal === 'true',
       companyId: ctx.companyId,
       summaryOnly: true,
       query: search,
@@ -58,7 +61,10 @@ export async function getStaffCustomers(request: NextRequest): Promise<Response>
     })
     return staffApiJson({ data: {
       customers: page.rows.map(row => staffCustomerSummary(ctx.companyId, row)),
-      pagination: { page: page.page, page_size: page.pageSize, total: page.total, total_pages: page.totalPages },
+      // API-113: has_more is additive; the light page omits the exact total.
+      pagination: page.totalKnown
+        ? { page: page.page, page_size: page.pageSize, total: page.total, total_pages: page.totalPages, has_more: page.hasMore }
+        : { page: page.page, page_size: page.pageSize, has_more: page.hasMore },
     } })
   })
 }
