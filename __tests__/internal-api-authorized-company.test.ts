@@ -116,6 +116,31 @@ describe('pricing routes reject invalid input before pricing effects', () => {
     expect(response.status).toBe(400)
     expect(state.effects).toEqual([])
   })
+
+  it.each([
+    { billingMonth: '1999-12' },
+    { billing_month: '2201-01', persist: false },
+  ])('rejects out-of-range preview year before calling the pricing engine: %o', async body => {
+    const response = await preview(new Request('https://example.invalid/internal', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }))
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'billing_underlay_id eller billing_month måste anges.' })
+    expect(state.effects).toEqual([])
+  })
+
+  it('still previews an explicit underlay before considering the month', async () => {
+    const response = await preview(new Request('https://example.invalid/internal', {
+      method: 'POST',
+      body: JSON.stringify({ billing_underlay_id: 'underlay', billingMonth: '1999-12', billing_month: '2201-01' }),
+    }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ data: { status: 'success' } })
+    expect(state.effects).toEqual([company])
+  })
 })
 
 

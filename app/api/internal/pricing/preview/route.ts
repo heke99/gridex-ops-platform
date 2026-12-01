@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { calculatePricingPreviewForBillingMonth, calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
+import { parseBillingMonth } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,13 +32,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }
 
-    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(billingMonth)) {
-      const result = await calculatePricingPreviewForBillingMonth({ companyId, billingMonth, persist })
-      if (result.underlays === 0) return NextResponse.json({ error: result.errors[0], data: result }, { status: 400 })
-      return NextResponse.json({ data: result })
+    try {
+      parseBillingMonth(billingMonth)
+    } catch {
+      return NextResponse.json({ error: 'billing_underlay_id eller billing_month måste anges.' }, { status: 400 })
     }
 
-    return NextResponse.json({ error: 'billing_underlay_id eller billing_month måste anges.' }, { status: 400 })
+    const result = await calculatePricingPreviewForBillingMonth({ companyId, billingMonth, persist })
+    if (result.underlays === 0) return NextResponse.json({ error: result.errors[0], data: result }, { status: 400 })
+    return NextResponse.json({ data: result })
   } catch (error) {
     const internalMessage = error instanceof Error ? error.message : ''
     return internalApiError({ context: 'pricing-preview', error, code: 'pricing_preview_failed', message: 'Prispreview kunde inte skapas.', status: isBillingPeriodLockError(internalMessage) ? 409 : 500 })
