@@ -4,6 +4,7 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import {
   BillingExportIncompleteError,
   BillingExportNotFoundError,
+  BillingExportValidationError,
   buildBillingExportFile,
   getBillingExportRunWithItems,
 } from '@/lib/billing/exportCenter'
@@ -43,7 +44,16 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
   }
   const { run, items } = runWithItems
   if (run.company_id !== companyId) return new NextResponse('Exportkörningen hittades inte.', { status: 404 })
-  const file = buildBillingExportFile({ run, items, format })
+  let file: ReturnType<typeof buildBillingExportFile>
+  try {
+    file = buildBillingExportFile({ run, items, format })
+  } catch (error) {
+    // A row that fails file validation is a data problem in this run, not a server fault; no file is returned.
+    if (error instanceof BillingExportValidationError) {
+      return new NextResponse(`Exportraden kunde inte valideras (${error.code}). Ingen fil skapades.`, { status: 422, headers: { 'cache-control': 'no-store' } })
+    }
+    throw error
+  }
 
   const responseBody = typeof file.body === 'string' ? file.body : new Blob([file.body as BlobPart], { type: file.contentType })
 

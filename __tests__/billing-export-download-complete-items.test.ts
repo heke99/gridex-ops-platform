@@ -72,3 +72,14 @@ describe('OPS-1711-15 complete billing export download', () => {
     expect(await response.text()).not.toContain('foreign-')
   })
 })
+
+describe('OPS-1711-15 variant: invalid export rows', () => {
+  it('answers 422 without a file when a row fails file validation', async () => {
+    io.run.rows_total = 2
+    io.items = items(2).map((row, index) => index === 1 ? { ...row, energy_direction: null } : row)
+    const response = await download()
+    expect(response.status).toBe(422)
+    expect(response.headers.get('content-disposition')).toBeNull()
+    expect(await response.text()).toContain('billing_export_energy_direction_missing')
+  })
+})

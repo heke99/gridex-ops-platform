@@ -722,6 +722,14 @@ export class BillingExportIncompleteError extends Error {
   }
 }
 
+/** A stored export row cannot be written to a file (OPS-1711-15 variant); the download answers 422, not 500. */
+export class BillingExportValidationError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "BillingExportValidationError";
+  }
+}
+
 const BILLING_EXPORT_ITEM_PAGE_SIZE = 500;
 
 export class BillingExportNotFoundError extends Error {
@@ -763,18 +771,18 @@ function exportRowFromItem(item: BillingExportRunItemRow) {
       : {};
   const rawEnergyDirection = item.energy_direction ?? underlay.energy_direction;
   if (rawEnergyDirection !== "consumption" && rawEnergyDirection !== "production" && rawEnergyDirection !== "consumption_correction") {
-    throw new Error("billing_export_energy_direction_missing");
+    throw new BillingExportValidationError("billing_export_energy_direction_missing");
   }
   const rawSettlementType = item.settlement_type ?? underlay.settlement_type;
   const settlementType = rawSettlementType ?? (rawEnergyDirection === "consumption" ? "invoice" : null);
   if (rawEnergyDirection === "production" && settlementType !== "credit_invoice" && settlementType !== "self_billing") {
-    throw new Error("billing_export_production_settlement_type_invalid");
+    throw new BillingExportValidationError("billing_export_production_settlement_type_invalid");
   }
   if (rawEnergyDirection === "consumption_correction" && settlementType !== "credit_invoice") {
-    throw new Error("billing_export_consumption_correction_settlement_invalid");
+    throw new BillingExportValidationError("billing_export_consumption_correction_settlement_invalid");
   }
   if (rawEnergyDirection === "consumption" && settlementType !== "invoice") {
-    throw new Error("billing_export_consumption_settlement_type_invalid");
+    throw new BillingExportValidationError("billing_export_consumption_settlement_type_invalid");
   }
   return {
     export_run_item_id: item.id,
