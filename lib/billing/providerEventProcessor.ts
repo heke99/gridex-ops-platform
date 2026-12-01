@@ -476,7 +476,10 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
   // fails, the event is marked failed and a retry re-applies the same state
   // (same-state transitions are allowed) and completes the mirror.
   await upsertPortalInvoice({ companyId, item: { ...current, ...update }, state, payload, paidAt })
-  await markEvent({ eventId, companyId, token, status: 'processed' })
+  // The inbound event is acknowledged only after its follow-up domain events
+  // are stored. Both emits are idempotent on keys derived from the event id, so
+  // a publish failure leaves the claim active, the error path marks the event
+  // failed, and the retry worker re-applies the same state and re-emits.
   await emitDomainEvent({
     companyId,
     eventType: `invoice.provider.${state}`,
@@ -508,6 +511,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
       idempotencyKey: `invoice-public-state:${companyId}:${eventId}:${publicEventType}`,
     })
   }
+  await markEvent({ eventId, companyId, token, status: 'processed' })
   return { eventId, outcome: 'processed' }
 }
 

@@ -96,7 +96,16 @@ vi.mock("@/lib/supabase/service", () => ({
   },
 }));
 vi.mock("@/lib/platform/schemaReadiness", () => ({ assertPlatformSchemaReady: async () => undefined }));
-vi.mock("@/lib/events/domainEvents", () => ({ emitDomainEvent: async () => undefined }));
+const emitted = vi.hoisted(() => ({ keys: [] as string[], failNext: 0 }));
+vi.mock("@/lib/events/domainEvents", () => ({
+  emitDomainEvent: async (input: { idempotencyKey: string }) => {
+    if (emitted.failNext > 0) {
+      emitted.failNext -= 1;
+      throw new Error("domain event store down");
+    }
+    emitted.keys.push(input.idempotencyKey);
+  },
+}));
 
 import {
   isAllowedProviderTransition,
@@ -142,6 +151,8 @@ beforeEach(() => {
   db.portalFail = false;
   db.itemWrites = 0;
   db.beforeFirstUpdate = null;
+  emitted.keys = [];
+  emitted.failNext = 0;
 });
 
 it('rereads a same-state concurrent operator receipt before merging the signed event', async () => {
@@ -273,5 +284,30 @@ describe("E: paid_at validated before any write; retries complete", () => {
     expect(db.portal).toHaveLength(1);
     expect(db.portal[0].status).toBe("paid");
     expect(db.portal[0].paid_at).toBe("2026-10-05T10:00:00.123Z");
+  });
+});
+
+// API-196: the inbound event is only acknowledged after its follow-up domain
+// events are durable, so a publish failure leaves it retryable.
+describe("API-196: follow-up events before acknowledgement", () => {
+  it("leaves the event failed and retryable when follow-up publication fails, then completes on retry", async () => {
+    db.item.provider_status = "unpaid";
+    emitted.failNext = 1;
+    const payload = { paid_at: "2026-10-05T10:00:00Z", occurred_at: "2026-10-05T10:00:00Z" };
+    const first = await run(event("e1", "invoice.paid", payload));
+    expect(first.failed).toBe(1);
+    expect(db.marks.map((mark) => mark.status)).toEqual(["failed"]);
+    expect(emitted.keys).toEqual([]);
+
+    db.events = [event("e1", "invoice.paid", payload)];
+    const retry = await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
+    expect(retry.processed).toBe(1);
+    expect(db.marks.map((mark) => mark.status)).toEqual(["failed", "processed"]);
+    expect(emitted.keys).toEqual([
+      "invoice-provider-state:c-1:e1",
+      "invoice-public-state:c-1:e1:invoice.paid",
+    ]);
+    expect(db.item.provider_status).toBe("paid");
+    expect(db.portal.at(-1)?.status).toBe("paid");
   });
 });
