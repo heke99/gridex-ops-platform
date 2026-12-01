@@ -318,16 +318,35 @@ async function updateOutboundAck(input: {
     }
   } else if (input.outboundMatch.entityType === 'ediel_message') {
     outboundRequestId = typeof outbound.outbound_request_id === 'string' ? outbound.outbound_request_id : null
-    if (!negative) {
-      // Null-safe guard: only an explicit negative outcome blocks a positive ACK.
-      const scope = supabaseService.from('ediel_messages').select('id')
-        .eq('company_id', input.companyId).eq('direction', 'outbound')
-      const rejected = await (outboundRequestId
-        ? scope.eq('outbound_request_id', outboundRequestId)
-        : scope.eq('id', input.outboundMatch.entityId)).eq('ack_outcome', 'negative').limit(1).maybeSingle()
+  }
+
+  if (!negative && input.outboundMatch.entityType === 'ediel_message') {
+    // Direct outbound-message match: the UPDATE itself is null-safely conditioned so a
+    // concurrent negative outcome is never overwritten (atomic guard). The pre-read is
+    // kept only for the request scope so sibling rows are not partially accepted when a
+    // negative outcome is already recorded.
+    const scopeColumn = outboundRequestId ? 'outbound_request_id' : 'id'
+    const scopeValue = outboundRequestId ?? input.outboundMatch.entityId
+    const negativeInScope = async () => {
+      const rejected = await supabaseService.from('ediel_messages').select('id')
+        .eq('company_id', input.companyId).eq('direction', 'outbound').eq(scopeColumn, scopeValue)
+        .eq('ack_outcome', 'negative').limit(1).maybeSingle()
       if (rejected.error) throw new Error('canonical_inbound_ack_outbound_state_required', { cause: rejected.error })
-      if (rejected.data) return 'outcome_conflict'
+      return Boolean(rejected.data)
     }
+    if (outboundRequestId && await negativeInScope()) return 'outcome_conflict'
+    const written = await supabaseService.from('ediel_messages').update({
+      ...columns,
+      related_message_id: input.inboundEdielMessageId,
+      updated_at: nowIso(),
+    }).eq('company_id', input.companyId).eq('direction', 'outbound').eq(scopeColumn, scopeValue)
+      .or('ack_outcome.is.null,ack_outcome.neq.negative').select('id')
+    if (written.error) throw written.error
+    const rows = Array.isArray(written.data) ? written.data : written.data ? [written.data] : []
+    if (rows.length === 0 || outboundRequestId) {
+      if (await negativeInScope()) return 'outcome_conflict'
+    }
+    return 'applied'
   }
 
   if (outboundRequestId) {

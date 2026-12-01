@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   failNext: {} as Record<string, string | undefined>,
   seq: 0,
   tasks: [] as Row[],
+  beforeUpdate: undefined as ((table: string) => void) | undefined,
 }))
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -23,6 +24,13 @@ vi.mock('@/lib/supabase/service', () => ({
       const q: Record<string, unknown> = {
         select: () => q,
         eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return q },
+        or: (expr: string) => {
+          // Supports the null-safe guard form `col.is.null,col.neq.value`.
+          const clauses = expr.split(',').map((clause) => clause.split('.'))
+          filters.push((row) => clauses.some(([key, op, value]) =>
+            op === 'is' ? (row[key] ?? null) === null : op === 'neq' ? row[key] !== null && row[key] !== undefined && row[key] !== value : false))
+          return q
+        },
         not: (key: string, _op: string, list: string) => { filters.push((row) => !list.includes(JSON.stringify(row[key]))); return q },
         limit: (n: number) => { lim = n; return q },
         maybeSingle: () => q,
@@ -37,6 +45,7 @@ vi.mock('@/lib/supabase/service', () => ({
               rows().push(row)
               return { data: { id: row.id }, error: null }
             }
+            if (op === 'update') db.beforeUpdate?.(table)
             const hits = rows().filter((row) => filters.every((f) => f(row)))
             if (op === 'update') hits.forEach((row) => Object.assign(row, payload))
             const limited = hits.slice(0, lim)
@@ -72,6 +81,7 @@ beforeEach(() => {
   db.seq = 0
   db.failNext = {}
   db.tasks = []
+  db.beforeUpdate = undefined
   db.tables = {
     outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
   }
@@ -158,5 +168,24 @@ describe('canonical inbound ACK replay idempotency', () => {
     })).resolves.toMatchObject({ status: 'processed', matchStatus: 'matched' })
     expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'positive', contrl_status: 'accepted' })
     expect(db.tasks).toEqual([])
+  })
+
+  it('a negative outcome landing between read and write is not overwritten and becomes a conflict', async () => {
+    for (const outbound of [{ id: 'out-msg' }, { id: 'out-msg', outbound_request_id: 'outbound-1' }]) {
+      db.tasks = []
+      db.tables.ediel_messages = [{ company_id: 'company', direction: 'outbound', ack_outcome: null, ...outbound }]
+      db.beforeUpdate = (table) => {
+        const row = db.tables.ediel_messages!.find((candidate) => candidate.id === 'out-msg')!
+        if (table === 'ediel_messages' && row.ack_outcome === null) Object.assign(row, { ack_outcome: 'negative', contrl_status: 'rejected' })
+      }
+      const message = { status: 'matched', entityType: 'ediel_message', entityId: 'out-msg', candidates: [outbound] } as never
+      const result = await applyCanonicalInboundAckStatusUpdate({
+        companyId: 'company', environment: 'test', parsed, outboundMatch: message, meteringPointMatch: noPoint,
+        inboundEmailMessageId: `race-${Object.keys(outbound).length}`, receivedAt: '2026-11-30T10:00:00.000Z',
+      })
+      expect(result).toMatchObject({ status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+      expect(db.tables.ediel_messages!.find((row) => row.id === 'out-msg')).toMatchObject({ ack_outcome: 'negative', contrl_status: 'rejected' })
+      expect(db.tasks).toEqual([expect.objectContaining({ taskType: 'ediel_inbound_ack_conflict' })])
+    }
   })
 })
