@@ -44,7 +44,8 @@ export class SupportConversationError extends Error {
       | 'support_title_required'
       | 'support_phone_verification_invalid'
       | 'support_quota_exceeded'
-      | 'support_text_too_long',
+      | 'support_text_too_long'
+      | 'idempotency_conflict',
     message: string,
     readonly status = 422,
     readonly field?: string,
@@ -365,6 +366,21 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   const row = result?.case
   if (!row?.id || row.company_id !== input.companyId || row.customer_id !== input.customerId || typeof result?.reused !== 'boolean') {
     throw new Error('support_customer_case_result_invalid')
+  }
+  // API-67: SQL finds a reused case by company, customer and key only. It is a
+  // replay only for the same API client and the same stored content.
+  if (result.reused) {
+    const storedClient = row.metadata?.api_client_id
+    const storedCategory = (row as { reason_category?: unknown }).reason_category
+    const category = text(input.category, 120) ?? 'support'
+    if (
+      (storedClient !== undefined && storedClient !== null && String(storedClient) !== input.apiClientId) ||
+      row.title !== title || row.description !== message ||
+      (typeof storedCategory === 'string' && storedCategory !== category)
+    ) {
+      throw new SupportConversationError('idempotency_conflict',
+        'Idempotency-Key har redan använts med annan payload.', 409)
+    }
   }
   return { case: publicSupportCase(row), reused: result.reused }
 }

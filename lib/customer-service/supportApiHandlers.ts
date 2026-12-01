@@ -72,6 +72,8 @@ async function postSupportCaseHandler(request: NextRequest) {
   try {
     const body = await readJsonObject(request)
     const idempotencyKey = requireIdempotencyKey(request)
+    // API-67: SQL may reuse this client's case after a failed HTTP claim; that is a replay.
+    let sqlReused = false
     const result = await executeIdempotentPortalWrite<Record<string, unknown>>({
       request,
       companyId: context.client.company_id,
@@ -90,11 +92,12 @@ async function postSupportCaseHandler(request: NextRequest) {
           category: body.category,
           idempotencyKey,
         })
+        sqlReused = created.reused
         return { statusCode: 201, body: { data: created.case } }
       },
     })
-    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { action: 'support_case_created', idempotency_replay: result.replayed } })
-    return customerPortalJson(result.body, { status: result.statusCode, headers: { 'Idempotency-Replayed': String(result.replayed) } })
+    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { action: 'support_case_created', idempotency_replay: result.replayed || sqlReused } })
+    return customerPortalJson(result.body, { status: result.statusCode, headers: { 'Idempotency-Replayed': String(result.replayed || sqlReused) } })
   } catch (error) {
     return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
   }
