@@ -16874,7 +16874,20 @@ BEGIN
  IF FOUND THEN IF b.company_id IS DISTINCT FROM c OR b.environment IS DISTINCT FROM m.environment OR b.payload_sha256 IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') OR b.original_basis IS DISTINCT FROM p_basis THEN RAISE EXCEPTION 'ediel_ack_guide_original_basis_changed';END IF;RETURN;END IF;
  IF p_kind IN('technical','common') THEN observed:=(p_basis->>'observedAt')::timestamptz;
  ELSE observed:=(gridex_ediel_inbound_context.require_v1(m.company_id,m.id)->>'observedAt')::timestamptz;END IF;
- SELECT * INTO e FROM gridex_ediel_ack_guide.editions ORDER BY installed_at DESC,source_version LIMIT 1 FOR SHARE;
+ -- Newest edition that is not strictly narrower than another edition with the same
+ -- constraints/original sources: a late backfill of an older edition cannot win.
+ WITH scope AS (
+  SELECT x.source_version,x.projection,coalesce((SELECT jsonb_agg(concat_ws('|',s->>'family',s->>'guideVersion',s->>'guideRevision'))
+    FROM jsonb_array_elements(coalesce(x.projection->'registeredGuideScopes',ext.projection->'registeredGuideScopes'))s),'[]'::jsonb) AS scopes
+  FROM gridex_ediel_ack_guide.editions x
+  LEFT JOIN gridex_ediel_ack_guide.edition_extensions l ON l.original_source_version=x.source_version
+  LEFT JOIN gridex_ediel_ack_guide.editions ext ON ext.source_version=l.extended_source_version)
+ SELECT ed.* INTO e FROM gridex_ediel_ack_guide.editions ed JOIN scope c ON c.source_version=ed.source_version
+ WHERE NOT EXISTS(SELECT FROM scope w WHERE w.source_version<>c.source_version
+   AND w.projection->'constraints'=c.projection->'constraints'
+   AND w.projection->'originalSources' IS NOT DISTINCT FROM c.projection->'originalSources'
+   AND w.scopes@>c.scopes AND NOT c.scopes@>w.scopes)
+ ORDER BY ed.installed_at DESC,ed.source_version LIMIT 1 FOR SHARE OF ed;
  IF observed IS NULL OR e.source_version IS NULL OR observed<e.installed_at OR NOT isfinite(observed) THEN RAISE EXCEPTION 'ediel_historical_ack_guide_basis_unavailable';END IF;
  INSERT INTO gridex_ediel_ack_guide.source_bindings VALUES(m.id,p_kind,c,m.environment,encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex'),e.source_version,p_basis);
 END $$;
@@ -91504,6 +91517,12 @@ BEGIN
     OR (p_response_type IN ('positive_aperak','negative_aperak','utilts_err')) IS NOT TRUE
   THEN RAISE EXCEPTION 'utilts_transaction_ack_finalizer_invalid_scope' USING ERRCODE='22023'; END IF;
 
+  IF NOT EXISTS (
+    SELECT FROM public.ediel_messages response
+    WHERE response.id=p_response_message_id AND response.company_id=p_company_id
+      AND response.environment=p_environment AND response.direction='outbound'
+  ) THEN RAISE EXCEPTION 'utilts_transaction_ack_finalizer_response_invalid' USING ERRCODE='22023'; END IF;
+
   -- Take the same graph before obtaining the target ledger row as normalization does.
   PERFORM gridex_utilts_binding.lock_storage_graph_v1();
   IF EXISTS (
@@ -112119,6 +112138,9 @@ CREATE FUNCTION public.gridex_read_facility_request_diagnostics_v1(p_request_ids
     SET search_path TO 'pg_catalog'
     AS $$
   BEGIN
+    IF public.gridex_is_current_session_allowed() IS NOT TRUE THEN
+      RAISE EXCEPTION 'facility_request_diagnostics_session_required' USING ERRCODE='42501';
+    END IF;
     IF NOT public.gridex_user_is_platform_admin() THEN
       RAISE EXCEPTION 'facility_request_diagnostics_platform_required' USING ERRCODE='42501';
     END IF;
