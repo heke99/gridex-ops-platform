@@ -6,6 +6,7 @@ import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import type { InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { tenantResolutionForStorage } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { supabaseService } from '@/lib/supabase/service'
+import type { OutboundRequestStatus } from '@/lib/cis/types'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
 function nowIso(): string {
@@ -249,15 +250,30 @@ async function persistInboundAck(input: {
   return { status: 'persisted', id }
 }
 
-const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received']
+const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received'] satisfies OutboundRequestStatus[]
 export const OUTBOUND_BUSINESS_RESPONSE_STATUSES = `(${outboundBusinessResponseStatuses.map((status) => JSON.stringify(status)).join(',')})`
 // A rejected outcome is final for ACK processing: a later positive ACK never degrades it.
-export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected']
+export const OUTBOUND_REJECTED_ACK_STATUSES: readonly string[] = ['syntax_rejected', 'application_rejected'] satisfies OutboundRequestStatus[]
 const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
 export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
 
-type OutboundAckUpdate = 'applied' | 'outcome_conflict'
+type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send'
+
+// Generated types are captured by GEN after the forward migration; until then the
+// RPC is called through a narrow, explicitly typed port.
+const latestSendGuardDb = supabaseService as unknown as {
+  rpc(name: 'gridex_apply_negative_ack_to_latest_send_v1', params: {
+    p_company_id: string
+    p_outbound_request_id: string
+    p_outbound_message_id: string
+    p_status: 'syntax_rejected' | 'application_rejected'
+    p_allowed_statuses: string[] | null
+    p_response_payload: Record<string, unknown>
+    p_failure_reason: string
+    p_failed_at: string
+  }): PromiseLike<{ data: string | null; error: { message?: string } | null }>
+}
 
 // An exact replay may only finish an interrupted original. A negative replay is applied
 // only while the target is still before (or exactly at) that ACK outcome; any later
@@ -265,7 +281,7 @@ type OutboundAckUpdate = 'applied' | 'outcome_conflict'
 const negativeReplayRequestStatuses = {
   CONTRL: ['queued', 'prepared', 'sent', 'syntax_rejected'],
   APERAK: ['queued', 'prepared', 'sent', 'syntax_accepted', 'application_rejected'],
-} as const
+} as const satisfies Record<'CONTRL' | 'APERAK', readonly OutboundRequestStatus[]>
 const negativeReplaySwitchStatuses = ['queued', 'submitted', 'rejected']
 const negativeReplayDataRequestStatuses = ['pending', 'sent', 'failed']
 
@@ -289,47 +305,73 @@ async function updateOutboundAck(input: {
   let outboundRequestId: string | null = null
   const outbound = candidate(input.outboundMatch)
 
+  const correlatedSendId = input.outboundMatch.correlatedOutboundMessageId ?? null
   if (input.outboundMatch.entityType === 'outbound_request') {
     outboundRequestId = input.outboundMatch.entityId
-    const request = supabaseService.from('outbound_requests').update({
-      status: classification.family === 'CONTRL'
-        ? negative ? 'syntax_rejected' : 'syntax_accepted'
-        : negative ? 'application_rejected' : 'application_accepted',
-      response_payload: {
-        canonicalAck: classification,
-        ...(input.recoveredSmime ? { inboundEdielMessageId: input.inboundEdielMessageId } : { rawPayload: input.parsed.rawPayload }),
-        ...(classification.family === 'CONTRL' && !negative && input.outboundMessageId
-            && outbound.message_family === 'PRODAT' && outbound.message_code === 'Z03'
-          ? { ackSource: { inboundMessageId: input.inboundEdielMessageId, outboundMessageId: input.outboundMessageId } }
-          : {}),
-      },
-      failure_reason: negative ? `${ackLabel(input.parsed)} avvisade meddelandet.` : null,
-      acknowledged_at: negative ? null : input.receivedAt,
-      failed_at: negative ? input.receivedAt : null,
-      updated_at: nowIso(),
-    }).eq('company_id', input.companyId).eq('id', outboundRequestId)
-    // A positive ACK arriving after the business response (e.g. Z04 before
-    // APERAK) completes only the ACK columns; it never rolls back the request.
-    // A positive ACK after a rejection is an outcome conflict, never a rollback.
-    const written = await (negativeReplay
-      ? request.in('status', [...negativeReplayRequestStatuses[classification.family === 'CONTRL' ? 'CONTRL' : 'APERAK']])
-      : negative ? request : request.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
-      .select('id').maybeSingle()
-    if (written.error) {
-      throw new Error('canonical_inbound_ack_request_update_required', { cause: written.error })
-    }
-    // Request already moved past this ACK: the replay is a pure duplicate.
-    if (negativeReplay && written.data?.id !== outboundRequestId) return 'applied'
-    if (written.data?.id !== outboundRequestId) {
-      const current = await supabaseService.from('outbound_requests').select('status')
-        .eq('company_id', input.companyId).eq('id', outboundRequestId).maybeSingle()
-      if (!negative && !written.data && !current.error && current.data?.status
-          && outboundRejectedStatuses.includes(current.data.status)) {
-        return 'outcome_conflict'
+    if (negative && correlatedSendId) {
+      // Atomic: the request row is locked and rejected only while the correlated send is
+      // still its latest original (and, for replays, still before this outcome).
+      const { data, error } = await latestSendGuardDb.rpc('gridex_apply_negative_ack_to_latest_send_v1', {
+        p_company_id: input.companyId,
+        p_outbound_request_id: outboundRequestId,
+        p_outbound_message_id: correlatedSendId,
+        p_status: classification.family === 'CONTRL' ? 'syntax_rejected' : 'application_rejected',
+        p_allowed_statuses: negativeReplay
+          ? [...negativeReplayRequestStatuses[classification.family === 'CONTRL' ? 'CONTRL' : 'APERAK']]
+          : null,
+        p_response_payload: {
+          canonicalAck: classification,
+          ...(input.recoveredSmime ? { inboundEdielMessageId: input.inboundEdielMessageId } : { rawPayload: input.parsed.rawPayload }),
+        },
+        p_failure_reason: `${ackLabel(input.parsed)} avvisade meddelandet.`,
+        p_failed_at: input.receivedAt,
+      })
+      if (error) throw new Error('canonical_inbound_ack_request_update_required', { cause: error })
+      // A replay that no longer applies is a pure duplicate and a no-op.
+      if (data === 'superseded_send') return negativeReplay ? 'applied' : 'superseded_send'
+      if (data === 'status_mismatch' && negativeReplay) return 'applied'
+      if (data !== 'applied') throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
+    } else {
+      const request = supabaseService.from('outbound_requests').update({
+        status: classification.family === 'CONTRL'
+          ? negative ? 'syntax_rejected' : 'syntax_accepted'
+          : negative ? 'application_rejected' : 'application_accepted',
+        response_payload: {
+          canonicalAck: classification,
+          ...(input.recoveredSmime ? { inboundEdielMessageId: input.inboundEdielMessageId } : { rawPayload: input.parsed.rawPayload }),
+          ...(classification.family === 'CONTRL' && !negative && input.outboundMessageId
+              && outbound.message_family === 'PRODAT' && outbound.message_code === 'Z03'
+            ? { ackSource: { inboundMessageId: input.inboundEdielMessageId, outboundMessageId: input.outboundMessageId } }
+            : {}),
+        },
+        failure_reason: negative ? `${ackLabel(input.parsed)} avvisade meddelandet.` : null,
+        acknowledged_at: negative ? null : input.receivedAt,
+        failed_at: negative ? input.receivedAt : null,
+        updated_at: nowIso(),
+      }).eq('company_id', input.companyId).eq('id', outboundRequestId)
+      // A positive ACK arriving after the business response (e.g. Z04 before
+      // APERAK) completes only the ACK columns; it never rolls back the request.
+      // A positive ACK after a rejection is an outcome conflict, never a rollback.
+      const written = await (negativeReplay
+        ? request.in('status', [...negativeReplayRequestStatuses[classification.family === 'CONTRL' ? 'CONTRL' : 'APERAK']])
+        : negative ? request : request.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
+        .select('id').maybeSingle()
+      if (written.error) {
+        throw new Error('canonical_inbound_ack_request_update_required', { cause: written.error })
       }
-      if (negative || written.data || current.error || !current.data?.status ||
-          !outboundBusinessResponseStatuses.includes(current.data.status)) {
-        throw new Error('canonical_inbound_ack_request_update_required', { cause: current.error })
+      // Request already moved past this ACK: the replay is a pure duplicate.
+      if (negativeReplay && written.data?.id !== outboundRequestId) return 'applied'
+      if (written.data?.id !== outboundRequestId) {
+        const current = await supabaseService.from('outbound_requests').select('status')
+          .eq('company_id', input.companyId).eq('id', outboundRequestId).maybeSingle()
+        if (!negative && !written.data && !current.error && current.data?.status
+            && outboundRejectedStatuses.includes(current.data.status)) {
+          return 'outcome_conflict'
+        }
+        if (negative || written.data || current.error || !current.data?.status ||
+            !outboundBusinessResponseStatuses.includes(current.data.status)) {
+          throw new Error('canonical_inbound_ack_request_update_required', { cause: current.error })
+        }
       }
     }
   } else if (input.outboundMatch.entityType === 'ediel_message') {
@@ -378,7 +420,9 @@ async function updateOutboundAck(input: {
       related_message_id: input.inboundEdielMessageId,
       updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('direction', 'outbound')
-      .eq(outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId)
+      .eq(...(negativeReplay && correlatedSendId && outboundRequestId
+        ? ['id', correlatedSendId] as const
+        : [outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId] as const))
     // A negative replay never overwrites an outbound message that has since moved on.
     const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
     if (error) throw error
@@ -404,6 +448,35 @@ async function updateOutboundAck(input: {
     if (error) throw error
   }
   return 'applied'
+}
+
+// A negative ACK for an earlier send of a since-resent request changes no state; it is
+// recorded once on the inbound ACK so the audit trail shows why nothing was rejected.
+async function recordSupersededSendAck(input: {
+  companyId: string
+  inboundEdielMessageId: string
+  parsed: ParsedEdifactEnvelope
+  outboundMatch: InboundEntityMatch
+}) {
+  const message = `${ackLabel(input.parsed)} avser en tidigare sändning; begäran har skickats om och ändras inte.`
+  const prior = await supabaseService.from('ediel_message_events').select('id')
+    .eq('company_id', input.companyId).eq('ediel_message_id', input.inboundEdielMessageId)
+    .eq('event_type', 'manual_note').eq('message', message).limit(1).maybeSingle()
+  if (prior.error) throw new Error('canonical_inbound_ack_event_required', { cause: prior.error })
+  if (prior.data) return
+  const event = await supabaseService.from('ediel_message_events').insert({
+    company_id: input.companyId,
+    ediel_message_id: input.inboundEdielMessageId,
+    event_type: 'manual_note',
+    event_status: 'warning',
+    message,
+    payload: {
+      supersededOutboundSend: true,
+      correlatedOutboundMessageId: input.outboundMatch.correlatedOutboundMessageId ?? null,
+      outboundRequestId: input.outboundMatch.entityId,
+    },
+  })
+  if (event.error) throw new Error('canonical_inbound_ack_event_required', { cause: event.error })
 }
 
 async function createAckOutcomeConflictTask(input: {
@@ -539,6 +612,10 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     outboundMatch: input.outboundMatch,
     recoveredSmime: Boolean(input.recovery),
   })
+  if (applied === 'superseded_send') {
+    await recordSupersededSendAck({ companyId: input.companyId, inboundEdielMessageId, parsed: input.parsed, outboundMatch: input.outboundMatch })
+    return { status: 'manual_review', matchStatus: 'ack_superseded_send', inboundEdielMessageId }
+  }
   if (applied === 'outcome_conflict') {
     await createAckOutcomeConflictTask({ ...input, inboundEdielMessageId })
     return { status: 'manual_review', matchStatus: 'ack_outcome_conflict', inboundEdielMessageId }

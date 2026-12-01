@@ -10,6 +10,7 @@ const fs = require('node:fs')
 const { releaseManifestSchemas, documentVersionedOpenApiHeaders } = require('./lib/openapi-release-schemas.cjs')
 
 const VERSION = '2026-12-01.1'
+const LEGACY_API_KEY_SUNSET_AT = require('../lib/integrations/legacyApiCompatibility.json').legacyApiKeyHeader.sunset_at
 const MINIMUM = '2026-10-02.3'
 const RUNTIME = '2026-10-09.1'
 // The POA archive is an independent document with its own previous revision.
@@ -76,6 +77,10 @@ function documentLegacyApiKeyScheme(spec) {
     const { deprecated, ...rest } = scheme
     spec.components.securitySchemes.legacyApiKeyAuth = { ...rest, 'x-deprecated': deprecated === true }
   }
+  // API-08 owner decision: supported until the single catalogue sunset.
+  const legacy = spec.components.securitySchemes.legacyApiKeyAuth
+  legacy.description = `Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Still accepted until the sunset ${LEGACY_API_KEY_SUNSET_AT}; responses to x-api-key requests carry Deprecation and Sunset headers.`
+  legacy['x-sunset'] = LEGACY_API_KEY_SUNSET_AT
 }
 
 // --------------------------------------------- API-05, API-66, API-75, API-87
