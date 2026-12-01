@@ -108,3 +108,35 @@ it('a parent-worker refusal is isolated from every old job and witness worker',a
 it('a missing parent schema is skipped without skipping any old worker',async()=>{calls.undeployed.add('completedParentDisposition');const response=await call();expect(response.status).toBe(200);expect(calls.ran).toEqual(ALL);expect((await response.json()).result.completedParentDisposition).toEqual({skippedReason:'schema_not_deployed'})})
 
 it('actual cron passes only its validated actor and bounded request limit to the separate parent worker',async()=>{process.env.CUSTOMER_OPERATION_CRON_SECRET='cron-secret-for-tests';const response=await POST(new NextRequest('https://ops.example/api/internal/customer-operations/cron?limit=7',{method:'POST',headers:{authorization:'Bearer cron-secret-for-tests'}}));expect(response.status).toBe(200);expect(calls.parentArgs).toEqual([{actorUserId:'55555555-5555-4555-8555-555555555555',limit:7}])})
+
+// API-210: the core customer-operation worker is a hard requirement. When it
+// cannot run the response reports degraded operation while other steps still run.
+describe('API-210 core step degradation', () => {
+  it('reports degraded operation when the core worker schema is not deployed', async () => {
+    calls.undeployed.add('customerOperations')
+    const response = await call()
+    expect(calls.ran).toEqual(ALL)
+    expect(response.status).toBe(503)
+    const body = await response.json()
+    expect(body).toMatchObject({ ok: false, code: 'customer_operation_core_step_unavailable', degraded_steps: ['customerOperations'] })
+    expect(body.result.customerOperations).toEqual({ skippedReason: 'schema_not_deployed' })
+    expect(body.result.poaExpiry).toEqual({ ok: true })
+  })
+
+  it('reports degraded operation when the worker itself reports a missing job schema', async () => {
+    const automation = await import('@/lib/customer-operations/automation')
+    vi.spyOn(automation, 'processCustomerOperationJobs').mockResolvedValueOnce({
+      claimed: 0, completed: 0, needsReview: 0, failed: 0, errors: ['customer_operation_jobs_schema_missing'],
+    } as never)
+    const response = await call()
+    expect(response.status).toBe(503)
+    expect(await response.json()).toMatchObject({ ok: false, degraded_steps: ['customerOperations'] })
+  })
+
+  it('keeps an optional step skip green', async () => {
+    calls.undeployed.add('businessExpectations')
+    const response = await call()
+    expect(response.status).toBe(200)
+    expect((await response.json()).degraded_steps).toBeUndefined()
+  })
+})
