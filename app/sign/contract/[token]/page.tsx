@@ -231,7 +231,12 @@ export default async function ContractSigningPage({
                 </label>
               ) : null}
               {!poaTerms || (poaTerms.required && !poaTerms.available) ? (
-                <p role="alert">Fullmaktsvillkoren kunde inte verifieras. Försök ladda om sidan eller kontakta din elhandlare.</p>
+                <div role="alert">
+                  <p>Fullmaktsvillkoren kunde inte verifieras. Försök igen eller kontakta din elhandlare.</p>
+                  <a className="mt-3 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                    Försök igen med samma länk
+                  </a>
+                </div>
               ) : <SignSubmitButton />}
             </form>
           </section>
