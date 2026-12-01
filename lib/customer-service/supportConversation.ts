@@ -43,9 +43,11 @@ export class SupportConversationError extends Error {
       | 'support_case_closed'
       | 'support_title_required'
       | 'support_phone_verification_invalid'
-      | 'support_quota_exceeded',
+      | 'support_quota_exceeded'
+      | 'support_text_too_long',
     message: string,
     readonly status = 422,
+    readonly field?: string,
   ) {
     super(message)
     this.name = 'SupportConversationError'
@@ -90,6 +92,21 @@ function text(value: unknown, maxLength: number): string | null {
   if (typeof value !== 'string') return null
   const normalized = value.replace(/\u0000/g, '').trim()
   return normalized ? normalized.slice(0, maxLength) : null
+}
+
+/**
+ * API-73: customer-submitted text is never truncated. Text above the documented
+ * limit (counted in characters, like SQL length()) is rejected for its field.
+ */
+function boundedCustomerText(value: unknown, maxLength: number, field: string): string | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.replace(/\u0000/g, '').trim()
+  if (!normalized) return null
+  if ([...normalized].length > maxLength) {
+    throw new SupportConversationError('support_text_too_long',
+      `${field} får vara högst ${maxLength} tecken.`, 422, field)
+  }
+  return normalized
 }
 
 export function publicSupportStatus(status: string | null | undefined): PublicSupportStatus {
@@ -332,9 +349,9 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   category?: unknown
   idempotencyKey: string
 }) {
-  const title = text(input.title, 180)
+  const title = boundedCustomerText(input.title, 180, 'title')
   if (!title) throw new SupportConversationError('support_title_required', 'Rubrik krävs.')
-  const message = text(input.message, MESSAGE_MAX_LENGTH)
+  const message = boundedCustomerText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!message) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const key = text(input.idempotencyKey, 200)
   if (!key) throw new Error('support_idempotency_key_required')
@@ -359,7 +376,7 @@ export async function addCustomerSupportMessage(input: CustomerScope & {
   portalIdentityId: string | null
   message: unknown
 }) {
-  const body = text(input.message, MESSAGE_MAX_LENGTH)
+  const body = boundedCustomerText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await findCustomerSupportCase(input, input.caseReference)
   if (CLOSED_STATUSES.includes(supportCase.status)) {
