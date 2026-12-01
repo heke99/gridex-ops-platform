@@ -12,6 +12,7 @@ const io = vi.hoisted(() => ({
   failUpdate: false,
   failDelete: false,
   failUpload: false,
+  insertError: null as null | { code: string; message: string },
   deletes: [] as Array<Record<string, unknown>>,
 }))
 
@@ -26,6 +27,7 @@ class Query {
   private matches(row: Row) { return row.company_id === this.company && this.filters.every(([field, value]) => row[field] === value) }
   async single() {
     if (this.op === 'insert') {
+      if (io.insertError) return { data: null, error: io.insertError }
       const row = { id: `row-${io.rows.length + 1}`, company_id: this.company, created_at: new Date().toISOString(), ...this.values }
       io.rows.push(row)
       return { data: row, error: null }
@@ -107,6 +109,7 @@ beforeEach(() => {
   io.failUpdate = false
   io.failDelete = false
   io.failUpload = false
+  io.insertError = null
   io.deletes = []
 })
 
@@ -134,6 +137,21 @@ describe('aborted support attachment uploads (API-71)', () => {
     const error = await upload().catch(caught => caught)
     expect(error).toBeInstanceOf(SupportAttachmentUploadAbortedError)
     expect(io.rows).toEqual([])
+  })
+
+  it('reports a failed row insert as an aborted upload and removes the stored file', async () => {
+    io.insertError = { code: '08006', message: 'synthetic connection failure' }
+    const error = await upload().catch(caught => caught)
+    expect(error).toBeInstanceOf(SupportAttachmentUploadAbortedError)
+    expect(io.rows).toEqual([])
+    expect(io.objects.size).toBe(0)
+  })
+
+  it('keeps the merged-customer insert conflict as its own error', async () => {
+    io.insertError = { code: '23514', message: 'customer_merged_write_conflict' }
+    const error = await upload().catch(caught => caught)
+    expect(error).not.toBeInstanceOf(SupportAttachmentUploadAbortedError)
+    expect(error).toMatchObject({ code: '23514' })
   })
 
   it('still releases a normal upload', async () => {

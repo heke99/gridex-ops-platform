@@ -180,7 +180,10 @@ export async function addSupportAttachment(input: CaseScope & {
   }).select(COLUMNS).single()
   if (insert.error) {
     await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).remove([storagePath]).catch(() => undefined)
-    throw insert.error
+    // No row was written; an unreferenced private object is never served. The
+    // merged-customer conflict keeps its own mapped API error.
+    if (insert.error.message === 'customer_merged_write_conflict') throw insert.error
+    throw new SupportAttachmentUploadAbortedError(insert.error)
   }
 
   const inspection = inspectAttachment(input.bytes)
