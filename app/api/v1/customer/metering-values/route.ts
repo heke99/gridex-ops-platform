@@ -110,7 +110,7 @@ async function profiledGET(request: NextRequest) {
 
     let query = supabaseService
       .from('normalized_metering_values')
-      .select('id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,created_at')
+      .select('id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.identity.customer_id)
       .eq('revision_status', 'current')
