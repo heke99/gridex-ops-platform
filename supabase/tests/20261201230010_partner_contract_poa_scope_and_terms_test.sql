@@ -4,7 +4,7 @@
 -- the offer resolver is replaced inside the transaction with a fixed synthetic offer.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(4);
+select plan(7);
 SET LOCAL session_replication_role = replica;
 ALTER TABLE public.customer_sites DISABLE TRIGGER e035_process_after_write;
 ALTER TABLE public.customer_contracts DISABLE TRIGGER e035_process_after_write;
@@ -29,6 +29,9 @@ BEGIN
   SELECT * INTO p FROM public.powers_of_attorney WHERE customer_contract_id = c.id;
   INSERT INTO results VALUES ('25: MOVE_OUT poa scope is move_out', p.scope = 'move_out');
   INSERT INTO results VALUES ('25: MOVE_OUT evidence transaction_type kept', p.evidence_payload->>'transaction_type' = 'MOVE_OUT');
+  INSERT INTO results VALUES ('B18: binding_months from version', c.binding_months = 24);
+  INSERT INTO results VALUES ('B18: notice_months from version', c.notice_months = 3);
+  INSERT INTO results VALUES ('B18: auto_renew from version', c.auto_renew_enabled = true);
   r := public.gridex_create_partner_contract_v1('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000009',
     jsonb_set(jsonb_set(base,'{external_customer_id}','"ext-2"'),'{customer,identity_number}','"199001011234"') || jsonb_build_object('power_of_attorney', jsonb_build_object('accepted',true,'transaction_type','SWITCH','poa_type','web','signer_name','A B')));
   SELECT p2.* INTO p FROM public.powers_of_attorney p2 JOIN public.customer_contracts c2 ON c2.id=p2.customer_contract_id WHERE c2.customer_contract_reference = r->>'contract_reference';
