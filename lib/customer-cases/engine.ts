@@ -345,7 +345,11 @@ async function updateTableSafely(
         : query.eq(filter.column, String(filter.value))
   }
   const { error } = await query
-  if (error && !['42P01', '42703', 'PGRST205', '23514'].includes(error.code ?? '')) throw error
+  // Every caller is a mandatory stop: an unknown table/column or a rejected value must
+  // surface instead of silently leaving the register running (OPS-1711-44 variant).
+  if (error) {
+    throw Object.assign(new Error(`customer_case_stop_failed:${table}:${error.code ?? 'unknown'}: ${error.message ?? ''}`), { cause: error })
+  }
 }
 
 type StopRegister = {
@@ -462,7 +466,8 @@ export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow
     await updateTableSafely(
       'customer_contracts',
       {
-        status: caseRow.withdrawal_scenario === 'before_prodat_sent' ? 'cancelled_by_customer' : 'manual_review',
+        // The contract status is owned by the lifecycle decision (gridex_register_customer_lifecycle_decision_v1);
+        // 'cancelled_by_customer'/'manual_review' are not allowed by customer_contracts_status_check.
         billing_blocked_by_case_id: caseRow.id,
         updated_by: actorUserId,
         updated_at: now,

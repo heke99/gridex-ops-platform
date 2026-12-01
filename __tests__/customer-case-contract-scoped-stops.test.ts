@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Filter = [op: string, column: string, value: unknown]
 type Call = { table: string; kind: 'update' | 'count'; patch?: Record<string, unknown>; filters: Filter[] }
-const io = vi.hoisted(() => ({ calls: [] as Call[] }))
+const io = vi.hoisted(() => ({ calls: [] as Call[], errors: {} as Record<string, { code: string; message: string }> }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   const call: Call = { table, kind: 'update', filters: [] }
   const q = {
@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     in(column: string, value: unknown) { call.filters.push(['in', column, value]); return q },
     is(column: string, value: unknown) { call.filters.push(['is', column, value]); return q },
     insert: async () => ({ error: null }),
-    then(resolve: (value: unknown) => unknown) { return Promise.resolve({ error: null, count: 2, data: null }).then(resolve) },
+    then(resolve: (value: unknown) => unknown) { return Promise.resolve({ error: call.kind === 'update' ? io.errors[table] ?? null : null, count: 2, data: null }).then(resolve) },
   }
   return q
 } } }))
@@ -36,7 +36,7 @@ const REGISTERS = ['customer_info_requests', 'metering_permissions', 'outbound_r
 function scoped(table: string) { return io.calls.filter(call => call.table === table && call.kind === 'update') }
 function eqValue(call: Call, column: string) { return call.filters.find(([op, col]) => op === 'eq' && col === column)?.[2] }
 
-beforeEach(() => { io.calls = [] })
+beforeEach(() => { io.calls = []; io.errors = {} })
 
 describe('contract-scoped operational stops', () => {
   it('a withdrawal of contract A never filters the five registers on the whole customer only', async () => {
@@ -83,5 +83,19 @@ describe('contract-scoped operational stops', () => {
     const narrow = await previewCustomerCaseOperationalStops(caseRow({ customer_contract_id: CONTRACT_A }))
     expect(narrow.registers.filter(register => register.skipped).map(register => register.table))
       .toEqual(['customer_info_requests', 'metering_permissions', 'outbound_requests', 'partner_exports'])
+  })
+})
+
+// Variant of OPS-1711-44: a mandatory stop must not silently fail on an unknown column or a rejected value.
+describe('mandatory stops report their failures', () => {
+  it.each([['metering_permissions', '42703'], ['billing_underlays', '23514'], ['partner_exports', 'PGRST205'], ['outbound_requests', '42P01']])('rejects when %s fails with %s', async (table, code) => {
+    io.errors[table] = { code, message: 'synthetic' }
+    await expect(applyCustomerCaseOperationalStops(caseRow(), 'actor-1')).rejects.toThrow(`customer_case_stop_failed:${table}:${code}`)
+  })
+  it('blocks the contract by case without writing a status the contract state check rejects', async () => {
+    await applyCustomerCaseOperationalStops(caseRow({ customer_contract_id: CONTRACT_A, site_id: SITE_A, metering_point_id: METER_A }), 'actor-1')
+    const [contract] = scoped('customer_contracts')
+    expect(contract.patch).toMatchObject({ billing_blocked_by_case_id: 'case-1' })
+    expect(contract.patch).not.toHaveProperty('status')
   })
 })
