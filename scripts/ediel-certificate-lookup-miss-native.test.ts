@@ -11,13 +11,15 @@ function tryInsert(columns: Record<string, string | null>) {
   return sql<{r: string}>(`DO $t$ BEGIN
     INSERT INTO public.ediel_certificate_directory_cache(${keys.join(',')}) VALUES(${keys.map(k => lit(columns[k])).join(',')});
     RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='ok';
-   EXCEPTION WHEN OTHERS THEN RAISE NOTICE '%', SQLSTATE; PERFORM set_config('t.r', SQLSTATE||':'||SQLERRM, false); END $t$;
+   EXCEPTION WHEN OTHERS THEN PERFORM set_config('t.r', SQLSTATE||':'||SQLERRM, false); END $t$;
    SELECT jsonb_build_object('r', current_setting('t.r'))`).r
 }
 
 function scope() {
   const company = randomUUID()
-  sql(`INSERT INTO public.companies(id,name,status) VALUES(${lit(company)},'Synthetic miss tenant','active')`)
+  // Schema-only isolated database has no seed rows for company lifecycle
+  // triggers; the synthetic tenant row is fixture input, inserted untriggered.
+  sql(`BEGIN;SET LOCAL session_replication_role=replica;INSERT INTO public.companies(id,name,status) VALUES(${lit(company)},'Synthetic miss tenant','active');COMMIT`)
   return {company_id: company, smtp_email: `${randomUUID()}@example.invalid`, lookup_status: 'not_found'}
 }
 
