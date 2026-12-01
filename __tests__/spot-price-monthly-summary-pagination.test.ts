@@ -39,7 +39,9 @@ function database(intervals: Interval[], stored: { status: string; interval_coun
     let selection: string | undefined
     const reply = (data: unknown) => ({ data, error: null })
     const execute = () => {
-      if (table === 'spot_price_daily_summaries') return reply({ status: 'verified', interval_count: 96, source_checksum: 'prior-day' })
+      // The month's settled-day read (no single price_date) gets an empty set, so every day
+      // still passes through the per-day verified check below.
+      if (table === 'spot_price_daily_summaries') return equals.has('price_date') ? reply({ status: 'verified', interval_count: 96, source_checksum: 'prior-day' }) : reply([])
       if (table === 'spot_price_import_runs') {
         expect(write?.status).toBeDefined()
         if (write?.status !== 'running') {
@@ -72,7 +74,9 @@ function database(intervals: Interval[], stored: { status: string; interval_coun
     const query = {
       select(columns: string) { selection = columns; return query },
       eq(column: string, value: string) { equals.set(column, value); return query },
-      gte(column: string, value: string) { expect(column).toBe('time_start'); floor = value; return query },
+      gte(column: string, value: string) { if (table === 'spot_price_daily_summaries') return query; expect(column).toBe('time_start'); floor = value; return query },
+      lte() { return query },
+      in() { return query },
       lt(column: string, value: string) { expect(column).toBe('time_start'); ceiling = value; return query },
       order(column: string, options: { ascending: boolean }) { expect(options.ascending).toBe(true); order.push(column); return query },
       limit(value: number) { limit = value; return query },
