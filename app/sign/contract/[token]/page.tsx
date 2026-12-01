@@ -201,6 +201,9 @@ export default async function ContractSigningPage({
             <p className="mt-2 text-sm leading-6 text-emerald-900">
               Avtalet, priset och villkoren är nu sparade. {CONFIRMATION_TEXT[confirmationState ?? 'unknown']}
             </p>
+            <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
+              Gå till Mina sidor
+            </a>
             {receipt.signature_snapshot_sha256 ? (
               <p className="mt-3 break-all text-xs text-emerald-800">
                 Kontrollkod för signeringen: {receipt.signature_snapshot_sha256}
