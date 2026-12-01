@@ -144,7 +144,8 @@ describe('public invoice projections', () => {
     expect(io.invoiceQueries).toHaveLength(2)
     for (const index of [0, 1]) {
       expectProjection(publicColumns, index)
-      expect(io.invoiceQueries[index].get('order')).toBe('created_at.desc.nullslast,id.desc')
+      // customer_invoices.created_at is NOT NULL; c838ceb5d (API-157) orders it like its keyset index, without NULLS LAST.
+      expect(io.invoiceQueries[index].get('order')).toBe('created_at.desc,id.desc')
       expect(io.invoiceQueries[index].get('limit')).toBe('2')
     }
     expect(io.payloadSizes[0]).toBeLessThan(2048)
