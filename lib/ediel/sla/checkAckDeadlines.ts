@@ -71,14 +71,43 @@ export async function checkAckDeadlines(params: {
     readFailures.push({ timerId: String(row.id), companyId: String(row.company_id), stage, reason: readFailureReason(error), retry: 'next_sweep' })
   }
 
+  // Effektivisering 7: the selected timers' sources are read per company in bounded
+  // groups instead of once per timer. A failed group read stays a per-timer failure.
+  type SourceRow = { id: string; company_id: string; environment: string; direction: string; message_family: string; raw_payload: unknown }
+  const sourceIdsByCompany = new Map<string, Set<string>>()
+  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+    if (typeof row.company_id !== 'string' || typeof row.ediel_message_id !== 'string') continue
+    const ids = sourceIdsByCompany.get(row.company_id) ?? new Set<string>()
+    ids.add(row.ediel_message_id)
+    sourceIdsByCompany.set(row.company_id, ids)
+  }
+  const sourceByKey = new Map<string, SourceRow>()
+  const sourceReadErrors = new Map<string, unknown>()
+  for (const [companyId, idSet] of sourceIdsByCompany) {
+    const ids = [...idSet]
+    for (let offset = 0; offset < ids.length; offset += 200) {
+      const chunk = ids.slice(offset, offset + 200)
+      const { data: sources, error: sourcesError } = await supabaseService.from('ediel_messages')
+        .select('id,company_id,environment,direction,message_family,raw_payload')
+        .eq('company_id', companyId).in('id', chunk)
+      if (sourcesError) {
+        for (const id of chunk) sourceReadErrors.set(`${companyId}:${id}`, sourcesError)
+        continue
+      }
+      for (const source of (sources ?? []) as SourceRow[]) {
+        if (source.company_id === companyId && chunk.includes(source.id)) sourceByKey.set(`${companyId}:${source.id}`, source)
+      }
+    }
+  }
+
   for (const row of (data ?? []) as Array<Record<string, unknown>>) {
     // Null-tenant raw receipts remain unassigned; a global sweep must never
     // convert them into another tenant's operational record.
     if (typeof row.company_id !== 'string' || typeof row.ediel_message_id !== 'string') continue
-    const { data: source, error: sourceError } = await supabaseService.from('ediel_messages')
-      .select('id,company_id,environment,direction,message_family,raw_payload')
-      .eq('company_id', row.company_id).eq('id', row.ediel_message_id).maybeSingle()
+    const sourceKey = `${row.company_id}:${row.ediel_message_id}`
+    const sourceError = sourceReadErrors.get(sourceKey)
     if (sourceError) { reportReadFailure(row, 'source', sourceError); continue }
+    const source = sourceByKey.get(sourceKey)
     if (!source) continue
     const technicalContrl = row.timer_type === 'contrl_due'
     // Only PRODAT application completion reads the sent ACK bytes.

@@ -11,7 +11,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   const filters: Record<string, unknown> = {}
   const query: Record<string, unknown> = {}
   query.select = (_c: string, o?: { count?: string }) => { counting = o?.count === 'exact'; return query }
-  query.in = (k: string, v: unknown[]) => { preds.push(r => v.includes(r[k])); return query }
+  let sourceIds: unknown[] | null = null
+  query.in = (k: string, v: unknown[]) => { if (table === 'ediel_messages' && k === 'id') sourceIds = v; preds.push(r => v.includes(r[k])); return query }
   query.eq = (k: string, v: unknown) => { filters[k] = v; preds.push(r => r[k] === v); return query }
   query.is = (k: string, v: unknown) => { preds.push(r => (r[k] ?? null) === v); return query }
   query.not = (k: string, _op: string, v: unknown) => { preds.push(r => (r[k] ?? null) !== v); return query }
@@ -21,6 +22,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   query.update = () => { updating = true; return query }
   query.maybeSingle = async () => ({ data: { id: filters.id, company_id: filters.company_id, environment: 'test', message_family: 'PRODAT' }, error: null })
   query.then = (resolve: (v: unknown) => unknown) => {
+    // Sources are read per company in groups (Effektivisering 7).
+    if (table === 'ediel_messages' && sourceIds) return resolve({ data: sourceIds.map(id => ({ id, company_id: filters.company_id, environment: 'test', message_family: 'PRODAT' })), error: null })
     if (table !== 'ediel_sla_timers') return resolve({ data: [], error: null })
     if (updating) { io.updates.push(filters.id); return resolve({ data: [{ id: filters.id }], error: null }) }
     const rows = io.timers.filter(r => preds.every(p => p(r)))
