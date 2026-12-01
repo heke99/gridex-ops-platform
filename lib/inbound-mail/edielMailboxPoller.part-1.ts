@@ -1008,7 +1008,8 @@ export async function markMailboxPollStarted(
 
   if (error) throw error;
   let claimed = data;
-  if (!claimed && !forceLock) {
+  const needsReadback = !claimed && !forceLock;
+  if (needsReadback) {
     // PostgREST can reapply the pre-update OR predicate to the returned row.
     const readback = await supabaseService.from("ediel_mailboxes")
       .select("id,locked_by,locked_at")
@@ -1021,7 +1022,11 @@ export async function markMailboxPollStarted(
   }
 
   const receipt = readInboundLeaseReceipt(claimed);
-  if (claimed && (!receipt || receipt.id !== mailboxId || receipt.locked_by !== owner)) {
+  if (claimed && (
+    !receipt || receipt.id !== mailboxId || receipt.locked_by !== owner ||
+    // #1154: a read-back receipt must carry this claim's exact instant.
+    (needsReadback && Date.parse(receipt.locked_at) !== Date.parse(lockedAt))
+  )) {
     throw new Error("mailbox_poll_claim_invalid");
   }
   return receipt;
