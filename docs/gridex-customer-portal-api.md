@@ -106,7 +106,10 @@ A rejected file returns `422 attachment_rejected` and is never served. This is a
 **Download.** Files are served as `Content-Disposition: attachment` with `nosniff` and a sandboxing CSP. `X-Gridex-Sha256` carries the hash, which is re-verified on every download. A file whose stored bytes no longer match the hash is refused with `409`.
 
 
-**Per-customer quotas.** In addition to the API client's rate limit, each end customer may open at most 50 new support cases per 24 hours and send at most 150 messages per hour. Above that the API returns `429 support_quota_exceeded`. Retrying an `Idempotency-Key` that already created a case is never refused by the quota.
+**Per-customer quotas.** In addition to the API client's rate limit, each end customer has two support quotas. Above either one the API returns `429 support_quota_exceeded`:
+- **New cases:** `POST …/support/cases` is checked against at most 50 new support cases per 24 hours. Opening a case is not checked against the hourly message limit, so its first message is accepted even when that limit is already reached.
+- **Follow-up messages:** `POST …/support/cases/{reference}/messages` is checked against at most 150 customer messages in the last hour. Every customer message counts, including the first message of each new case.
+- **Retrying after `429`:** a quota refusal writes nothing. A refused follow-up message carries `Retry-After` (seconds) and can be retried later with the same `Idempotency-Key` and payload. Retrying an `Idempotency-Key` that already created a case is never refused by the quota.
 
 **Verified customer login (optional, per tenant).** A tenant can let Gridex verify the end customer's login itself (OPS → Inställningar → Kundinloggning). The tenant server then sends the login's signed assertion in `x-gridex-customer-assertion`:
 - Format: compact JWS signed with RS256, PS256 or ES256 (`none` and HS* are rejected).
