@@ -14,7 +14,7 @@ const CONFIRMATION_TEXT = {
   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
   pending: 'Avtalsbekräftelsen förbereds och skickas till din e-postadress så snart den är klar. Signeringen är giltig.',
   failed: 'Avtalsbekräftelsen kunde inte skickas automatiskt. Signeringen är giltig. Kontakta din elhandlare om du inte får bekräftelsen.',
-  unknown: 'Avtalsbekräftelsen skickas till din e-postadress.',
+  unknown: 'Status för avtalsbekräftelsen saknas just nu, så vi kan inte bekräfta att den skickats. Signeringen är giltig.',
 } as const
 
 export const dynamic = 'force-dynamic'
