@@ -179,11 +179,39 @@ function documentCustomerPortalQueries(spec) {
   }
 }
 
+// ------------------------------------------------------------- API-15
+// Current-document aliases and business responses advance with every new
+// documentation revision. A frozen document must therefore describe them by
+// format, not by the revision that happened to be current when it was frozen.
+// Versioned immutable routes keep their exact const.
+const REVISION_PATTERN = '^\\d{4}-\\d{2}-\\d{2}\\.\\d+$'
+const ALIAS_PATHS = new Set([
+  '/api/v1/openapi/website-integration-v1.json',
+  '/api/v1/openapi/customer-portal-v1.json',
+  '/api/v1/openapi/staff-v1.json',
+])
+
+function documentAdvancingVersionHeaders(spec) {
+  const documentation = spec.components?.headers?.GridexDocumentationVersion
+  if (documentation) {
+    documentation.description = 'Current documentation revision of the deployment that served this business response (the info.version of the current OpenAPI document). It advances with new documentation revisions and does not change contract_schema_version or the supported wire schema.'
+    documentation.schema = { type: 'string', pattern: REVISION_PATTERN }
+  }
+  for (const path of ALIAS_PATHS) {
+    for (const status of ['200', '304']) {
+      const header = spec.paths[path]?.get?.responses?.[status]?.headers?.['X-Gridex-Contract-Version']
+      if (!header) continue
+      header.description = 'Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.'
+      header.schema = { type: 'string', pattern: REVISION_PATTERN }
+    }
+  }
+}
+
 const documenters = {
-  'website-integration-v1': [documentLegacyApiKeyScheme, documentWebsiteStatuses],
-  'customer-portal-v1': [documentLegacyApiKeyScheme, documentCustomerPortalStatuses, documentCustomerPortalQueries],
-  'staff-v1': [documentLegacyApiKeyScheme],
-  'poa-archive-v1': [documentLegacyApiKeyScheme],
+  'website-integration-v1': [documentLegacyApiKeyScheme, documentWebsiteStatuses, documentAdvancingVersionHeaders],
+  'customer-portal-v1': [documentLegacyApiKeyScheme, documentCustomerPortalStatuses, documentCustomerPortalQueries, documentAdvancingVersionHeaders],
+  'staff-v1': [documentLegacyApiKeyScheme, documentAdvancingVersionHeaders],
+  'poa-archive-v1': [documentLegacyApiKeyScheme, documentAdvancingVersionHeaders],
 }
 
 for (const [name, steps] of Object.entries(documenters)) {

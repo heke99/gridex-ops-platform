@@ -3319,10 +3319,10 @@
             "description": "Versionerad OpenAPI JSON",
             "headers": {
               "X-Gridex-Contract-Version": {
-                "description": "Revision of the OpenAPI document being fetched; business responses use x-contract-schema-version.",
+                "description": "Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.",
                 "schema": {
                   "type": "string",
-                  "const": "2026-10-12.1"
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
                 }
               },
               "X-Request-ID": {
@@ -3357,10 +3357,10 @@
             "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
             "headers": {
               "X-Gridex-Contract-Version": {
-                "description": "Revision of the OpenAPI document being fetched; business responses use x-contract-schema-version.",
+                "description": "Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.",
                 "schema": {
                   "type": "string",
-                  "const": "2026-10-12.1"
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
                 }
               },
               "X-Request-ID": {
@@ -3403,10 +3403,10 @@
             "description": "Versionerad OpenAPI JSON",
             "headers": {
               "X-Gridex-Contract-Version": {
-                "description": "Revision of the OpenAPI document being fetched; business responses use x-contract-schema-version.",
+                "description": "Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.",
                 "schema": {
                   "type": "string",
-                  "const": "2026-10-12.1"
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
                 }
               },
               "X-Request-ID": {
@@ -3441,10 +3441,10 @@
             "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
             "headers": {
               "X-Gridex-Contract-Version": {
-                "description": "Revision of the OpenAPI document being fetched; business responses use x-contract-schema-version.",
+                "description": "Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.",
                 "schema": {
                   "type": "string",
-                  "const": "2026-10-12.1"
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
                 }
               },
               "X-Request-ID": {
@@ -16955,10 +16955,10 @@
         }
       },
       "GridexDocumentationVersion": {
-        "description": "Optional documentation revision associated with this business response. It does not change contract_schema_version or the supported wire schema.",
+        "description": "Current documentation revision of the deployment that served this business response (the info.version of the current OpenAPI document). It advances with new documentation revisions and does not change contract_schema_version or the supported wire schema.",
         "schema": {
           "type": "string",
-          "const": "2026-10-12.1"
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
         }
       }
     },

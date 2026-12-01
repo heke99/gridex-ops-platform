@@ -1,6 +1,9 @@
 // API contract package P1: the current OpenAPI documents describe the shipped runtime.
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { NextRequest } from 'next/server'
 import { describe, expect, it } from 'vitest'
+import { API_DOCUMENTATION_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
 type Json = Record<string, unknown>
 type Operation = { parameters?: Json[]; responses: Record<string, Json> }
@@ -100,5 +103,36 @@ describe('API-16, API-17: query options read by the routes are declared', () => 
     expect(names).toEqual(expect.arrayContaining(
       ['query:summary', 'query:include', 'query:metering_values_limit', 'query:documents_limit', 'query:events_limit'],
     ))
+  })
+})
+
+describe('API-15: version headers follow the published revision', () => {
+  const { validateSchema } = createRequire(import.meta.url)('../scripts/lib/openapi-schema-validator.cjs') as {
+    validateSchema: (document: unknown, value: unknown, schema: unknown) => string[]
+  }
+  const routes: Record<string, () => Promise<{ GET: (request: NextRequest) => Promise<Response> | Response }>> = {
+    '/api/v1/openapi/website-integration-v1.json': () => import('@/app/api/v1/openapi/website-integration-v1.json/route'),
+    '/api/v1/openapi/customer-portal-v1.json': () => import('@/app/api/v1/openapi/customer-portal-v1.json/route'),
+    '/api/v1/openapi/staff-v1.json': () => import('@/app/api/v1/openapi/staff-v1.json/route'),
+  }
+  const aliases = names.flatMap((name) =>
+    Object.keys(routes).filter((path) => load(name).paths[path]).map((path) => [name, path] as const))
+
+  it.each(aliases)('%s describes the served X-Gridex-Contract-Version of %s for 200 and 304', async (name, path) => {
+    const response = await (await routes[path]()).GET(new NextRequest(`https://synthetic.example${path}`))
+    const served = response.headers.get('x-gridex-contract-version')
+    expect(served).toBe((await response.json()).info.version)
+    for (const status of ['200', '304']) {
+      const header = (operation(name, path, 'get').responses[status].headers as Record<string, Json>)['X-Gridex-Contract-Version']
+      expect(validateSchema(load(name), served, header.schema), `${status}`).toEqual([])
+      expect(validateSchema(load(name), '2099-01-01.1', header.schema), `${status} future revision`).toEqual([])
+    }
+  })
+
+  it.each(names)('%s GridexDocumentationVersion accepts the served and later revisions', (name) => {
+    const header = load(name).components.headers.GridexDocumentationVersion
+    expect(validateSchema(load(name), API_DOCUMENTATION_VERSION, header.schema)).toEqual([])
+    expect(validateSchema(load(name), '2099-01-01.1', header.schema)).toEqual([])
+    expect(validateSchema(load(name), 'not-a-revision', header.schema)).not.toEqual([])
   })
 })
