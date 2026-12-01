@@ -61,8 +61,9 @@ describe('post-#144 inbound manual review metadata and Processa om sync', () => 
 
     // Direct reprocess must sync the related non-terminal job via the shared helper,
     // otherwise the open-review form can remain after a successful Processa om.
+    // OPS-1711-36: the reason-returning variant of the same helper (behaviour: inbound-mail-reprocess-job-sync-feedback.test.ts).
     expect(reprocessFn).toContain('processInboundEmailMessage(')
-    expect(reprocessFn).toContain('syncActiveInboundProcessingJobForMessage(')
+    expect(reprocessFn).toContain('syncActiveInboundProcessingJobForMessageWithReason(')
     expect(actions).toContain('syncActiveInboundProcessingJobForMessage')
 
     expect(poller).toMatch(

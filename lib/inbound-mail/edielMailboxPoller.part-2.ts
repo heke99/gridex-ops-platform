@@ -1,4 +1,5 @@
 // Extracted from edielMailboxPoller.ts; keep public imports on the facade module.
+import type { InboundJobSyncResult } from "@/lib/inbound-mail/reprocessFeedback";
 import type { Database, Json } from "@/supabase/database.types"
 import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, readHeldTechnicalE66ImapUids } from "./edielImapScan"
 import { ImapFlow } from "imapflow"
@@ -990,6 +991,15 @@ export async function syncActiveInboundProcessingJobForMessage(input: {
   outcomeStatus: string;
   errorMessage?: string | null;
 }): Promise<boolean> {
+  return (await syncActiveInboundProcessingJobForMessageWithReason(input)) === "synced";
+}
+
+/** OPS-1711-36: the same idle-job sync, returning why it abstained instead of a bare false. */
+export async function syncActiveInboundProcessingJobForMessageWithReason(input: {
+  inboundEmailMessageId: string;
+  outcomeStatus: string;
+  errorMessage?: string | null;
+}): Promise<InboundJobSyncResult> {
   const nextStatus =
     input.outcomeStatus === "processed" ? "done" : "manual_review";
 
@@ -1009,16 +1019,19 @@ export async function syncActiveInboundProcessingJobForMessage(input: {
 
   if (error) throw error;
   const job = data?.[0] as Pick<InboundProcessingJobRow, "id" | "status" | "locked_by" | "locked_at" | "updated_at"> | undefined;
-  if (!job?.id || job.status === "processing" || job.locked_by !== null || job.locked_at !== null ||
-      typeof job.updated_at !== "string" || !job.updated_at.trim()) return false;
+  if (!job?.id) return "no_active_job";
+  // The active worker keeps its protected ownership; it finalizes the job itself.
+  if (job.status === "processing" || job.locked_by !== null || job.locked_at !== null) return "worker_owns_job";
+  if (typeof job.updated_at !== "string" || !job.updated_at.trim()) return "job_row_incomplete";
 
-  return markInboundProcessingJobFinished({
+  const finished = await markInboundProcessingJobFinished({
     jobId: job.id,
     authority: { kind: "idle", status: job.status, updatedAt: job.updated_at },
     status: nextStatus,
     step: input.outcomeStatus,
     errorMessage: input.errorMessage ?? null,
   });
+  return finished ? "synced" : "concurrent_change";
 }
 
 type RecoveredAckOriginal = {

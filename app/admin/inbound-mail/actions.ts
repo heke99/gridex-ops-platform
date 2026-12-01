@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import { processInboundEmailMessage } from "@/lib/inbound-mail/edielInboundProcessor";
 import {
   pollEdielMailbox,
   processQueuedInboundProcessingJobs,
   runInboundEdielMailEngine,
-  syncActiveInboundProcessingJobForMessage,
+  syncActiveInboundProcessingJobForMessageWithReason,
 } from "@/lib/inbound-mail/edielMailboxPoller";
 import type { EdielMailboxRow } from "@/lib/inbound-mail/edielMailboxPoller.part-1";
 import { supabaseService } from "@/lib/supabase/service";
@@ -314,12 +315,16 @@ export async function reprocessInboundEmailAction(formData: FormData) {
   });
   // Direct reprocess bypasses the queue worker; keep the related job in sync
   // so open-review UI/RPC cannot stay sticky after a successful Processa om.
-  await syncActiveInboundProcessingJobForMessage({
+  // OPS-1711-36: the receipt and the queue sync are reported separately, with
+  // the reason when the sync abstains (for example while a worker holds the job).
+  const jobSync = await syncActiveInboundProcessingJobForMessageWithReason({
     inboundEmailMessageId: id,
     outcomeStatus: outcome.status,
   });
   revalidatePath("/admin/inbound-mail");
   revalidatePath(`/admin/inbound-mail/${id}`);
+  const feedback = new URLSearchParams({ reprocess: outcome.status, job_sync: jobSync });
+  redirect(`/admin/inbound-mail/${encodeURIComponent(id)}?${feedback}`);
 }
 
 export async function resolveInboundManualReviewAction(formData: FormData) {
