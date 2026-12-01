@@ -780,7 +780,6 @@ async function createContract(request: NextRequest) {
     const customer = customerInput(customerBody)
     const site = siteInput(siteBody)
     const externalCustomerId = stableExternalCustomerId(context.client.id, request)
-    const offerReference = await defaultOfferReference(context.client, customer.customerType)
 
     let poaFile: PreparedPoaPdf | null = null
     let poaPayload: Json | undefined
@@ -810,6 +809,35 @@ async function createContract(request: NextRequest) {
         transaction_type: transactionType,
         file_sha256: file.sha256,
       }
+    }
+
+    const idempotencyPayload = {
+      customer: customerBody,
+      site: siteBody,
+      ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
+    }
+    // Effektivisering 10: when the current offer set cannot be resolved, a completed
+    // identical registration is still returned from its stored receipt (read-only,
+    // after auth and idempotency) instead of failing on today's offer state.
+    let offerReference: string
+    try {
+      offerReference = await defaultOfferReference(context.client, customer.customerType)
+    } catch (offerError) {
+      if (!(offerError instanceof SimplePartnerApiError)) throw offerError
+      const notResolved = new ApiInputError(offerError.message, offerError.code, offerError.status)
+      let stored: Awaited<ReturnType<typeof executeIdempotentPortalWrite<Json>>>
+      try {
+        stored = await executeIdempotentPortalWrite<Json>({
+          request, companyId: context.client.company_id, clientId: context.client.id, customerId: null,
+          operation: '/api/partner/v1/contract', payload: idempotencyPayload, invalidRequest: notResolved,
+          execute: async () => { throw notResolved },
+        })
+      } catch (replayError) {
+        if (replayError === notResolved) throw offerError
+        throw replayError
+      }
+      await successLog({ request, client: context.client, startedAt: context.startedAt, status: stored.statusCode, operation: 'contract.create', id: context.id })
+      return simpleJson(stored.body, stored.statusCode, context.id)
     }
 
     const rpcPayload: Json = {
@@ -848,11 +876,7 @@ async function createContract(request: NextRequest) {
       clientId: context.client.id,
       customerId: null,
       operation: '/api/partner/v1/contract',
-      payload: {
-        customer: customerBody,
-        site: siteBody,
-        ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
-      },
+      payload: idempotencyPayload,
       execute: async () => {
         await requirePartnerOfferDirection({
           companyId: context.client.company_id,

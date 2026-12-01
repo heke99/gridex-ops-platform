@@ -176,7 +176,8 @@ describe.each(operations)('Partner POST /%s automatic offer selection', (operati
     expect(response.status).toBe(409)
     expect((await response.json()).error.code).toBe('default_offer_not_configured')
     expect(m.quote).not.toHaveBeenCalled()
-    expect(m.claim).not.toHaveBeenCalled()
+    // Only a read-only replay lookup (invalidRequest) may run; it never claims or writes (scenario 10).
+    expect(m.claim.mock.calls.every(([input]) => input.invalidRequest !== undefined)).toBe(true)
     expect(m.rpc).not.toHaveBeenCalled()
   })
 
@@ -202,7 +203,7 @@ describe.each(operations)('Partner POST /%s automatic offer selection', (operati
     expect(response.status).toBe(404)
     expect((await response.json()).error.code).toBe('offer_not_found')
     expect(m.quote).not.toHaveBeenCalled()
-    expect(m.claim).not.toHaveBeenCalled()
+    expect(m.claim.mock.calls.every(([input]) => input.invalidRequest !== undefined)).toBe(true)
     expect(m.rpc).not.toHaveBeenCalled()
   })
 
