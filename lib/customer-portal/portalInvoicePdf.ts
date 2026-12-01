@@ -14,11 +14,34 @@ type PortalInvoicePdfSource =
       capture?: { copyId: string; objectId: string; hash: string; byteLength: number }
     }
 
+// Partner-supplied locators are only followed on https hosts the deployment
+// trusts: the project's own Supabase host plus PORTAL_INVOICE_PDF_ALLOWED_HOSTS
+// (comma separated; "*.example.se" matches subdomains). Anything else is not
+// redirected to; the private storage copy (or the unavailable screen) is used.
+function trustedPdfHosts(): { exact: Set<string>; suffixes: string[] } {
+  const exact = new Set<string>()
+  const suffixes: string[] = []
+  try {
+    if (process.env.NEXT_PUBLIC_SUPABASE_URL) exact.add(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.toLowerCase())
+  } catch { /* invalid project URL trusts nothing */ }
+  for (const entry of (process.env.PORTAL_INVOICE_PDF_ALLOWED_HOSTS ?? '').split(',')) {
+    const host = entry.trim().toLowerCase()
+    if (!host) continue
+    if (host.startsWith('*.') && host.length > 2) suffixes.push(host.slice(1))
+    else if (!host.includes('*')) exact.add(host)
+  }
+  return { exact, suffixes }
+}
+
 function partnerPdfUrl(raw: string | null | undefined) {
-  if (!raw || !/^https?:\/\//.test(raw)) return null
+  if (!raw || !/^https:\/\//i.test(raw)) return null
   try {
     const url = new URL(raw)
-    return url.username || url.password ? null : url.toString()
+    if (url.protocol !== 'https:' || url.username || url.password) return null
+    const host = url.hostname.toLowerCase()
+    const trusted = trustedPdfHosts()
+    return trusted.exact.has(host) || trusted.suffixes.some(suffix => host.endsWith(suffix))
+      ? url.toString() : null
   } catch {
     return null
   }

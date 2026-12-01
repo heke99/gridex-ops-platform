@@ -204,6 +204,7 @@ async function api() {
 
 beforeEach(() => {
   vi.stubGlobal('React', React)
+  vi.stubEnv('PORTAL_INVOICE_PDF_ALLOWED_HOSTS', 'files.example.test')
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   io.reads = []; io.fileChecks = []; io.documentBatches = []; io.retired = new Set(); io.fileError = null; io.sourceErrors = {}
   io.readGates = {}
@@ -224,7 +225,7 @@ beforeEach(() => {
     customer_invoice_documents: [],
   }
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 describe('actual invoice scalar reads retain history while exact copies retire', () => {
   it('keeps the ordinary published amount/status/lines control and current link', async () => {
