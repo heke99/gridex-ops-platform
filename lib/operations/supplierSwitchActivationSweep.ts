@@ -27,6 +27,9 @@ export type SupplierSwitchActivationSweepResult = {
   blocked: number
   failed: number
   failures: ActivationFailure[]
+  /** OPS-1711-45: due work held for review or retry, and the oldest due start date. */
+  held: number
+  oldestDueDate: string | null
   customerRefresh: {
     attempted: number
     succeeded: number
@@ -138,6 +141,8 @@ export async function processReadySupplierSwitchActivations(
     blocked: integer(payload.blocked),
     failed: integer(payload.failed),
     failures,
+    held: integer(payload.held),
+    oldestDueDate: text(payload.oldestDueDate),
     customerRefresh: {
       attempted: activatedCustomerIds.length,
       succeeded: activatedCustomerIds.length - refreshFailures.length,

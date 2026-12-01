@@ -220,8 +220,11 @@ async function loadNormalizedValues(
   companyId: string,
   start: string,
   end: string,
-  meteringPointId?: string,
+  meteringPointId?: string | null,
+  customerId?: string | null,
 ): Promise<JsonRecord[]> {
+  // The requested scope is applied before qualification so an unqualified source
+  // outside the scope cannot stop a scoped run (OPS-1711-81).
   const rows = await paginatedRows<JsonRecord>(async (from, to) => {
     let query = supabaseService
       .from("normalized_metering_values")
@@ -234,6 +237,7 @@ async function loadNormalizedValues(
       .lt("period_start", end)
       .gt("period_end", start);
     if (meteringPointId) query = query.eq("metering_point_id", meteringPointId);
+    if (customerId) query = query.eq("customer_id", customerId);
     const response = await query
       .order("period_start", { ascending: true })
       .order("id", { ascending: true })
@@ -923,6 +927,8 @@ async function generateBillingUnderlaysOnce(
     input.companyId,
     hasReceivedPeriods ? new Date(Math.min(Date.parse(bounds.start), Date.parse(normalTime.start))).toISOString() : bounds.start,
     hasReceivedPeriods ? new Date(Math.max(Date.parse(bounds.end), Date.parse(normalTime.end))).toISOString() : bounds.end,
+    meteringPointScope,
+    customerScope,
   );
   const values = allValues.filter((row) => {
     if (customerScope && text(row.customer_id) !== customerScope) return false;

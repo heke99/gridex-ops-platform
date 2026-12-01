@@ -137,6 +137,8 @@ vi.mock('@/lib/supabase/service', () => {
         return { data: { id: mail.id, deduped: true }, error: null }
       }
       if (['claim_inbound_processing_jobs', 'gridex_claim_customer_operation_jobs'].includes(name)) return { data: [], error: null }
+      // API-207: the worker terminalizes exhausted jobs in its own bounded batch first.
+      if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') return { data: 0, error: null }
       throw Error(`Unexpected RPC ${name}`)
     })
     return Object.assign(promise, { abortSignal: () => promise })

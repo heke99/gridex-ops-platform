@@ -5,8 +5,10 @@ import { InvalidReadModelResponseError, readResult, type ReadResult } from '@/li
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
 
-export const WORK_QUEUE_TASK_STATUSES = ['open', 'new', 'pending', 'action_required']
-export const ACTIVE_SUPPLY_END_TASK_STATUSES = [...WORK_QUEUE_TASK_STATUSES, 'in_progress', 'blocked', 'pending_review']
+// 'blocked' is actionable (lib/operations/actionableStatus.ts) and open on the
+// operations task page; the work queue must not drop it (OPS-1711-67).
+export const WORK_QUEUE_TASK_STATUSES = ['open', 'new', 'pending', 'action_required', 'blocked']
+export const ACTIVE_SUPPLY_END_TASK_STATUSES = [...WORK_QUEUE_TASK_STATUSES, 'in_progress', 'pending_review']
 export const SUPPLY_END_TASK_TYPE = 'final_invoice_pending'
 
 export const SUPPLY_END_TASK_REVIEW_COPY = {

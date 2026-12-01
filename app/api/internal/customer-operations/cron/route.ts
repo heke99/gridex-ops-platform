@@ -183,6 +183,8 @@ async function run(request: NextRequest) {
         blocked: 0,
         failed: 0,
         failures: [],
+        held: 0,
+        oldestDueDate: null,
         configurationBlocked: true,
       }
 

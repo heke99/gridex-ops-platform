@@ -188,6 +188,32 @@ async function storeStaffUpload(input: StoreInput & {
   visibility: 'customer' | 'internal'
   uploadedBy: { kind: 'staff'; userId: string; apiClientId?: string }
 }): Promise<SupportAttachmentRow> {
+  // OPS-1711-64: a previous upload of the same bytes by the same staff user that
+  // never got a content-check result is the same upload intent. Resume it: store
+  // the identical bytes again under its own path and let the caller finish the
+  // check, instead of creating a second quarantined row.
+  const stuck = await tenantSelect(input.companyId, 'customer_case_attachments', COLUMNS)
+    .eq('customer_id', input.customerId)
+    .eq('customer_case_id', input.caseId)
+    .eq('sha256', input.sha256)
+    .eq('visibility', input.visibility)
+    .eq('uploaded_by_kind', 'staff')
+    .eq('uploaded_by_user_id', input.uploadedBy.userId)
+    .eq('scan_status', 'quarantined')
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+  if (stuck.error) throw new SupportAttachmentUploadAbortedError(stuck.error)
+  const resumable = stuck.data as unknown as SupportAttachmentRow | null
+  if (resumable && resumable.sha256 === input.sha256) {
+    const restored = await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).upload(resumable.storage_path, input.bytes, {
+      contentType: 'application/octet-stream',
+      upsert: true,
+    })
+    if (restored.error) throw new SupportAttachmentError('attachment_unavailable', 'Filen kunde inte sparas just nu.', 503)
+    return resumable
+  }
+
   await assertDailyQuota(input, 'staff')
   const upload = await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).upload(input.storagePath, input.bytes, {
     contentType: 'application/octet-stream',
@@ -237,10 +263,10 @@ export async function addSupportAttachment(input: CaseScope & {
   }
   const reference = `support_attachment_${randomBytes(18).toString('base64url')}`
   const sha256 = createHash('sha256').update(input.bytes).digest('hex')
-  const storagePath = `${input.companyId}/${input.caseId}/${reference}`
   const stored = input.uploadedBy.kind === 'customer'
-    ? await reserveAndStoreCustomerUpload({ ...input, apiClientId: input.uploadedBy.apiClientId, reference, sha256, storagePath })
-    : await storeStaffUpload({ ...input, uploadedBy: input.uploadedBy, reference, sha256, storagePath })
+    ? await reserveAndStoreCustomerUpload({ ...input, apiClientId: input.uploadedBy.apiClientId, reference, sha256, storagePath: `${input.companyId}/${input.caseId}/${reference}` })
+    : await storeStaffUpload({ ...input, uploadedBy: input.uploadedBy, reference, sha256, storagePath: `${input.companyId}/${input.caseId}/${reference}` })
+  const storagePath = stored.storage_path
 
   const inspection = inspectAttachment(input.bytes)
   const patch = inspection.ok
@@ -256,6 +282,17 @@ export async function addSupportAttachment(input: CaseScope & {
     throw updated.error
   }
   return updated.data as unknown as SupportAttachmentRow
+}
+
+/** A quarantine without a result after this long is an interrupted check, not one in progress. */
+export const SUPPORT_ATTACHMENT_INTERRUPTED_AFTER_MS = 15 * 60 * 1000
+
+export type SupportAttachmentScanState = 'released' | 'rejected' | 'checking' | 'interrupted'
+
+export function supportAttachmentScanState(row: Pick<SupportAttachmentRow, 'scan_status' | 'created_at'>, now = Date.now()): SupportAttachmentScanState {
+  if (row.scan_status === 'released' || row.scan_status === 'rejected') return row.scan_status
+  const created = Date.parse(row.created_at)
+  return Number.isFinite(created) && now - created > SUPPORT_ATTACHMENT_INTERRUPTED_AFTER_MS ? 'interrupted' : 'checking'
 }
 
 export async function listSupportAttachments(scope: CaseScope & { audience: 'staff' | 'customer' }): Promise<SupportAttachmentRow[]> {

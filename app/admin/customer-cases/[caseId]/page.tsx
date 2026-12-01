@@ -12,7 +12,7 @@ import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { getCustomerCaseById, listStaffSupportCaseEventPage } from '@/lib/customer-cases/db'
 import { EDIEL_OPERATIONAL_CASE_SOURCE, isTenantSupportCase } from '@/lib/customer-cases/supportScope'
 import { PHONE_VERIFICATION_METHODS, SUPPORT_EVENT_TYPES, publicSupportStatus } from '@/lib/customer-service/supportConversation'
-import { listSupportAttachmentsPage, SUPPORT_ATTACHMENT_LIST_PAGE_SIZE } from '@/lib/customer-service/supportAttachments'
+import { listSupportAttachmentsPage, SUPPORT_ATTACHMENT_LIST_PAGE_SIZE, supportAttachmentScanState } from '@/lib/customer-service/supportAttachments'
 import { addInternalNoteAction, recordPhoneInteractionAction, replyToCustomerAction, uploadSupportAttachmentAction } from '../actions'
 import { formatStatusLabel, formatAdminDateTime } from '@/lib/ui/format'
 
@@ -193,6 +193,8 @@ export default async function SupportCaseDetailPage({ params, searchParams }: {
                       <a className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-800 underline-offset-2 hover:underline" href={`/admin/customer-cases/${supportCase.id}/attachments/${file.public_reference}`}>Godkänd · Ladda ner</a>
                     ) : file.scan_status === 'rejected' ? (
                       <span className="rounded-full bg-red-50 px-3 py-1 font-semibold text-red-800">Stoppad i kontrollen</span>
+                    ) : supportAttachmentScanState(file) === 'interrupted' ? (
+                      <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-800">Kontrollen avbröts · ladda upp samma fil igen för att slutföra</span>
                     ) : (
                       <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-800">Kontrolleras</span>
                     )}

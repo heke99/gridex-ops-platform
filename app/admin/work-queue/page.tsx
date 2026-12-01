@@ -215,7 +215,10 @@ function consolidateActionItems(items: QueueItem[]): QueueItem[] {
     // without a correlation id stay visible rather than hiding another action.
     const key = item.operationId ? `operation:${item.operationId}` : `${item.source}:${item.id}`
     const current = byOperation.get(key)
-    if (!current || rankPriority(item.priority) > rankPriority(current.priority) || new Date(item.createdAt ?? 0).getTime() > new Date(current.createdAt ?? 0).getTime()) {
+    // Priority decides first; time only breaks ties between equal priorities, so a
+    // newer normal action cannot hide an older critical blocker (OPS-1711-66).
+    const priorityDelta = current ? rankPriority(item.priority) - rankPriority(current.priority) : 1
+    if (!current || priorityDelta > 0 || (priorityDelta === 0 && new Date(item.createdAt ?? 0).getTime() > new Date(current.createdAt ?? 0).getTime())) {
       byOperation.set(key, item)
     }
   }

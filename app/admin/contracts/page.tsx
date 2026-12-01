@@ -29,6 +29,16 @@ import {
   listTenantLegalOverrides,
 } from "@/lib/contracts/canonical";
 import { legalProfileMissingFieldDetail } from "@/lib/tenant/companyLegalProfile";
+import {
+  LEGAL_PROFILE_HEADING,
+  LEGAL_PROFILE_REVIEW_LABEL,
+  legalProfileState,
+} from "@/lib/tenant/legalProfileStatus";
+import {
+  CUSTOMER_DETAIL_PAGE_READ,
+  getAdminPageRequirement,
+  hasPermissionRequirement,
+} from "@/lib/admin/accessModel";
 import { toSafeContractError } from "@/lib/errors/safeActionErrors";
 import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminForm";
 import CustomerDisclosurePanel from "@/components/admin/customers/CustomerDisclosurePanel";
@@ -198,6 +208,8 @@ async function TenantCustomerContracts({
   register,
   actionSuccess,
   actionError,
+  permissions,
+  isPlatformAdmin,
 }: {
   companyId: string;
   companyName: string | null;
@@ -205,7 +217,19 @@ async function TenantCustomerContracts({
   register: TenantContractRegisterQuery;
   actionSuccess?: string;
   actionError?: string;
+  permissions: string[];
+  isPlatformAdmin: boolean;
 }) {
+  // OPS-1711-09: offer a link only when its target page admits the reader, and
+  // label it after read or edit rights on that page.
+  const canOpenCustomer =
+    isPlatformAdmin || hasPermissionRequirement(permissions, CUSTOMER_DETAIL_PAGE_READ);
+  const canReadCompanySettings =
+    isPlatformAdmin ||
+    hasPermissionRequirement(permissions, getAdminPageRequirement("company.settings"));
+  const canEditCompanySettings =
+    isPlatformAdmin ||
+    permissions.some((permission) => permission === "tenants.invite" || permission === "users.write");
   const supabase = await createSupabaseServerClient();
   // OPS-1711-07: find customers by name/number inside this company before paging the register.
   let matchingCustomerIds: string[] = [];
@@ -430,26 +454,20 @@ async function TenantCustomerContracts({
               Juridikprofil · read-only
             </p>
             <h2 className="mt-2 text-xl font-black text-slate-950">
-              {(legalProfile?.missing_fields ?? []).length > 0 ||
-              legalProfile?.completeness_status === "incomplete"
-                ? "Juridikprofilen behöver kompletteras"
-                : legalProfile?.review_required ||
-                    !(legalProfile?.reviewed_at ?? legalProfile?.verified_at)
-                  ? "Juridikprofilen är komplett men väntar granskning"
-                  : "Juridikprofilen är granskad och verifierad"}
+              {LEGAL_PROFILE_HEADING[legalProfileState(legalProfile)]}
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">
-              Bolagets juridiska profil genereras från Redigera bolagsuppgifter.
+              Bolagets juridiska profil genereras från bolagsuppgifterna i bolagsinställningar.
               Avtalssidan har ingen separat skrivväg.
             </p>
             <div className="mt-4 grid gap-2 text-sm text-slate-700">
               <p>
                 <strong>Status:</strong>{" "}
-                {legalProfile?.completeness_status ?? "saknas"}
+                {LEGAL_PROFILE_HEADING[legalProfileState(legalProfile)]}
               </p>
               <p>
                 <strong>Granskning krävs:</strong>{" "}
-                {legalProfile?.review_required ? "Ja" : "Nej"}
+                {LEGAL_PROFILE_REVIEW_LABEL[legalProfileState(legalProfile)]}
               </p>
               <p>
                 <strong>Senast synkroniserad:</strong>{" "}
@@ -483,12 +501,18 @@ async function TenantCustomerContracts({
                 })}
               </div>
             ) : null}
-            <Link
-              href="/admin/company-settings#company-profile"
-              className="mt-5 inline-flex rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800"
-            >
-              Redigera bolagsuppgifter
-            </Link>
+            {canReadCompanySettings ? (
+              <Link
+                href="/admin/company-settings#company-profile"
+                className="mt-5 inline-flex rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800"
+              >
+                {canEditCompanySettings ? "Redigera bolagsuppgifter" : "Visa bolagsuppgifter"}
+              </Link>
+            ) : (
+              <p className="mt-5 text-sm text-slate-600">
+                Bolagsuppgifterna hanteras av den som har behörighet till bolagsinställningar.
+              </p>
+            )}
           </section>
           <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-black text-slate-950">
@@ -617,12 +641,16 @@ async function TenantCustomerContracts({
                             : "—"}
                         </td>
                         <td className="px-6 py-4 text-right">
-                          <Link
-                            href={`/admin/customers/${contract.customer_id}?tab=contracts#contracts`}
-                            className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
-                          >
-                            Visa
-                          </Link>
+                          {canOpenCustomer ? (
+                            <Link
+                              href={`/admin/customers/${contract.customer_id}?tab=contracts#contract-${contract.id}`}
+                              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+                            >
+                              Visa avtalet
+                            </Link>
+                          ) : (
+                            <span className="text-xs text-slate-500">Kundkortet kräver kundbehörighet</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -911,6 +939,8 @@ export default async function AdminContractsPage({
       register: parseTenantContractRegisterQuery(resolvedSearchParams),
       actionSuccess: firstSearchValue(resolvedSearchParams.success),
       actionError: firstSearchValue(resolvedSearchParams.error),
+      permissions: admin.permissions,
+      isPlatformAdmin: admin.isPlatformAdmin,
     });
   }
   let offers: ContractOfferRow[] = [];

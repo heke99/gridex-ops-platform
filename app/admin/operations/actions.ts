@@ -1,7 +1,9 @@
 //app/admin/operations/actions.ts
 'use server'
 
+import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
@@ -442,6 +444,24 @@ export async function finalizeSupplierSwitchExecutionAction(
   revalidateSupplierSwitchPaths(result.request.customer_id, result.request.id)
 }
 
+type BulkActivationOutcome =
+  | { requestId: string; outcome: 'completed' | 'already_completed' | 'waiting' | 'blocked_by_company' }
+  | { requestId: string; outcome: 'completed_followup_failed' | 'failed'; code: string }
+
+function bulkErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && error.code) return error.code
+  return error instanceof TypeError ? 'transport' : 'unclassified'
+}
+
+// OPS-1711-48: connection, resource and operator-intervention failures affect
+// every remaining request; stop and report them as unprocessed. Other errors
+// belong to the one request and the run continues with independent requests.
+function isSystemBulkError(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  const code = bulkErrorCode(error)
+  return /^(08|53|57|58|XX)/.test(code)
+}
+
 export async function bulkFinalizeReadySupplierSwitchesAction(): Promise<void> {
   const access = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
   const scope = await resolveAdminTenantReadScope(access)
@@ -455,111 +475,172 @@ export async function bulkFinalizeReadySupplierSwitchesAction(): Promise<void> {
     supabase, access.userId, readyRequests.map(request => request.company_id),
   )
 
+  const runId = randomUUID()
+  const outcomes: BulkActivationOutcome[] = []
   let completedCount = 0
   let alreadyCompletedCount = 0
   let waitingCount = 0
   let blockedByCompanyCount = 0
+  let failedCount = 0
+  let followUpFailedCount = 0
+  let pausedBySystemError = false
   const notDueReason = 'normal_supply_activation_not_due'
 
   for (const request of readyRequests) {
     const requestCompanyId = request.company_id
     if (!requestCompanyId || !writableCompanies.has(requestCompanyId)) {
       blockedByCompanyCount += 1
+      outcomes.push({ requestId: request.id, outcome: 'blocked_by_company' })
       continue
     }
 
     const readiness = getSupplierSwitchActivationReadiness(request)
     let result: Awaited<ReturnType<typeof finalizeSupplierSwitchExecution>>
     try {
-      result = await finalizeSupplierSwitchExecution(supabase, {
-        requestId: request.id,
-        actorUserId: access.userId,
-        executionSource: 'bulk_admin_ready_queue',
-        executionNotes: 'Bulk-aktivering efter inbound PRODAT Z04 och uppnått bekräftat startdatum.',
-        authorizeTargetCompany: async (companyId) => {
-          if (companyId !== requestCompanyId) throw new Error('Ärendets bolag ändrades sedan urvalet. Läs in kön på nytt.')
-        },
-      })
-    } catch (error) {
-      if (!error || typeof error !== 'object' || !('code' in error) || !('message' in error)) throw error
-      if (error.code === '42501' && ['supplier_switch_write_not_allowed', 'normal_supply_activation_actor_forbidden'].includes(String(error.message))) {
-        const currentWritable = await readSwitchActivationCompanyIds(supabase, access.userId, [requestCompanyId])
-        if (!currentWritable.has(requestCompanyId)) {
-          writableCompanies.delete(requestCompanyId)
-          blockedByCompanyCount += 1
-          continue
-        }
-      }
-      if (error.code !== 'P0001' || error.message !== notDueReason) throw error
-
-      await insertAuditLog({
-        actorUserId: access.userId,
-        companyId: requestCompanyId,
-        entityType: 'supplier_switch_request',
-        entityId: request.id,
-        action: 'supplier_switch_request_execution_waiting',
-        metadata: {
-          customerId: request.customer_id,
-          siteId: request.site_id,
-          reasonCode: notDueReason,
+      try {
+        result = await finalizeSupplierSwitchExecution(supabase, {
+          requestId: request.id,
+          actorUserId: access.userId,
           executionSource: 'bulk_admin_ready_queue',
-        },
-      })
-      waitingCount += 1
+          executionNotes: 'Bulk-aktivering efter inbound PRODAT Z04 och uppnått bekräftat startdatum.',
+          authorizeTargetCompany: async (companyId) => {
+            if (companyId !== requestCompanyId) throw new Error('Ärendets bolag ändrades sedan urvalet. Läs in kön på nytt.')
+          },
+        })
+      } catch (error) {
+        if (!error || typeof error !== 'object' || !('code' in error) || !('message' in error)) throw error
+        if (error.code === '42501' && ['supplier_switch_write_not_allowed', 'normal_supply_activation_actor_forbidden'].includes(String(error.message))) {
+          const currentWritable = await readSwitchActivationCompanyIds(supabase, access.userId, [requestCompanyId])
+          if (!currentWritable.has(requestCompanyId)) {
+            writableCompanies.delete(requestCompanyId)
+            blockedByCompanyCount += 1
+            outcomes.push({ requestId: request.id, outcome: 'blocked_by_company' })
+            continue
+          }
+        }
+        if (error.code !== 'P0001' || error.message !== notDueReason) throw error
+
+        await insertAuditLog({
+          actorUserId: access.userId,
+          companyId: requestCompanyId,
+          entityType: 'supplier_switch_request',
+          entityId: request.id,
+          action: 'supplier_switch_request_execution_waiting',
+          metadata: {
+            customerId: request.customer_id,
+            siteId: request.site_id,
+            reasonCode: notDueReason,
+            executionSource: 'bulk_admin_ready_queue',
+            bulkRunId: runId,
+          },
+        })
+        waitingCount += 1
+        outcomes.push({ requestId: request.id, outcome: 'waiting' })
+        continue
+      }
+    } catch (error) {
+      failedCount += 1
+      outcomes.push({ requestId: request.id, outcome: 'failed', code: bulkErrorCode(error) })
+      if (isSystemBulkError(error)) {
+        pausedBySystemError = true
+        break
+      }
       continue
     }
 
     if (result.alreadyCompleted) {
       alreadyCompletedCount += 1
+      outcomes.push({ requestId: request.id, outcome: 'already_completed' })
       revalidateSupplierSwitchPaths(result.request.customer_id, result.request.id)
       continue
     }
 
-    await writeSupplierSwitchExecutionAudit({
-      actorUserId: access.userId,
-      result,
-      executionSource: 'bulk_admin_ready_queue',
-    })
-
-    await createSupplierSwitchEvent(supabase, {
-      switchRequestId: result.request.id,
-      eventType: 'bulk_execution_completed',
-      eventStatus: 'completed',
-      message: 'Leveransen aktiverades från ready-to-execute-kön efter Z04 och uppnått startdatum.',
-      payload: {
-        inboundZ04MessageId: request.inbound_z04_message_id ?? null,
-        effectiveStartDate: readiness.effectiveStartDate,
-        marketDate: readiness.marketDate,
-        executionSource: 'bulk_admin_ready_queue',
-      },
-    })
-
-    await syncCustomerOperationsForCustomer(supabase, result.request.customer_id)
-    revalidateSupplierSwitchPaths(result.request.customer_id, result.request.id)
+    // The activation is committed. A failing follow-up write does not undo it;
+    // it is reported on the request's receipt instead of hiding the activation.
     completedCount += 1
+    try {
+      await writeSupplierSwitchExecutionAudit({
+        actorUserId: access.userId,
+        result,
+        executionSource: 'bulk_admin_ready_queue',
+      })
+
+      await createSupplierSwitchEvent(supabase, {
+        switchRequestId: result.request.id,
+        eventType: 'bulk_execution_completed',
+        eventStatus: 'completed',
+        message: 'Leveransen aktiverades från ready-to-execute-kön efter Z04 och uppnått startdatum.',
+        payload: {
+          inboundZ04MessageId: request.inbound_z04_message_id ?? null,
+          effectiveStartDate: readiness.effectiveStartDate,
+          marketDate: readiness.marketDate,
+          executionSource: 'bulk_admin_ready_queue',
+          bulkRunId: runId,
+        },
+      })
+
+      await syncCustomerOperationsForCustomer(supabase, result.request.customer_id)
+      outcomes.push({ requestId: request.id, outcome: 'completed' })
+    } catch (error) {
+      followUpFailedCount += 1
+      outcomes.push({ requestId: request.id, outcome: 'completed_followup_failed', code: bulkErrorCode(error) })
+      if (isSystemBulkError(error)) {
+        pausedBySystemError = true
+        break
+      }
+    } finally {
+      revalidateSupplierSwitchPaths(result.request.customer_id, result.request.id)
+    }
   }
 
-  await insertAuditLog({
-    actorUserId: access.userId,
-    companyId: scope.companyId,
-    entityType: 'supplier_switch_execution_bulk',
-    entityId: access.userId,
-    action: 'supplier_switch_ready_queue_bulk_execution_ran',
-    metadata: {
-      scannedAcceptedCount: switchRequests.length,
-      readyCount: readyRequests.length - blockedByCompanyCount,
-      completedCount,
-      alreadyCompletedCount,
-      waitingCount,
-      blockedCount: switchRequests.length - readyRequests.length + blockedByCompanyCount,
-      blockedByCompanyCount,
-      readinessRule: 'inbound_z04_plus_effective_start_date',
-    },
-  })
+  const unprocessedCount = readyRequests.length - outcomes.length
+  let receiptStored = true
+  try {
+    await insertAuditLog({
+      actorUserId: access.userId,
+      companyId: scope.companyId,
+      entityType: 'supplier_switch_execution_bulk',
+      entityId: access.userId,
+      action: 'supplier_switch_ready_queue_bulk_execution_ran',
+      metadata: {
+        runId,
+        scannedAcceptedCount: switchRequests.length,
+        readyCount: readyRequests.length - blockedByCompanyCount,
+        completedCount,
+        alreadyCompletedCount,
+        waitingCount,
+        failedCount,
+        followUpFailedCount,
+        unprocessedCount,
+        pausedBySystemError,
+        blockedCount: switchRequests.length - readyRequests.length + blockedByCompanyCount,
+        blockedByCompanyCount,
+        readinessRule: 'inbound_z04_plus_effective_start_date',
+        outcomes,
+      },
+    })
+  } catch {
+    receiptStored = false
+  }
 
   revalidatePath('/admin/operations')
   revalidatePath('/admin/operations/switches')
   revalidatePath('/admin/operations/ready-to-execute')
+
+  if (failedCount > 0 || followUpFailedCount > 0 || unprocessedCount > 0 || !receiptStored) {
+    const summary = new URLSearchParams({
+      bulk_run: runId,
+      completed: String(completedCount),
+      failed: String(failedCount),
+      followup_failed: String(followUpFailedCount),
+      waiting: String(waitingCount),
+      blocked: String(blockedByCompanyCount),
+      unprocessed: String(unprocessedCount),
+      paused: pausedBySystemError ? '1' : '0',
+      receipt: receiptStored ? '1' : '0',
+    })
+    redirect(`/admin/operations/ready-to-execute?${summary}`)
+  }
 }
 
 export async function retryOutboundFromSwitchDetailAction(

@@ -24,6 +24,9 @@ class Query {
   eq(field: string, value: unknown) { this.filters.push([field, value]); return this }
   gte() { return this }
   select() { return this }
+  order() { return this }
+  limit() { return this }
+  async maybeSingle() { return { data: io.rows.find(candidate => this.matches(candidate)) ?? null, error: null } }
   private matches(row: Row) { return row.company_id === this.company && this.filters.every(([field, value]) => row[field] === value) }
   async single() {
     if (this.op === 'insert') {

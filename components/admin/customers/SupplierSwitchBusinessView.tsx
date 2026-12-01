@@ -18,6 +18,9 @@ export const supplierSwitchBusinessProgress: Record<SwitchLifecycleStage, { labe
   ready_to_execute: { label: 'Redo för leveransstart', description: 'Kontrollera det bekräftade startdatumet innan bytet slutförs.' },
   completed: { label: 'Klart', description: 'Leverantörsbytet är slutfört.' },
   cancelled: { label: 'Avbrutet före leveransstart', description: 'Ärendet är avbrutet och går inte vidare till leveransstart.' },
+  cancellation_requested: { label: 'Annullering begärd', description: 'Annulleringen är registrerad men inte skickad. Skicka annulleringen till nätägaren innan något annat görs.' },
+  cancellation_sent: { label: 'Annullering skickad', description: 'Annulleringen är skickad. Invänta nätägarens besked innan ytterligare utskick eller aktivering.' },
+  manual_followup: { label: 'Manuell uppföljning krävs', description: 'Ärendet har stoppats av ett affärsbeslut. Följ upp det manuellt innan bytet fortsätter eller avslutas.' },
   failed: { label: 'Behöver granskas', description: 'Begäran har stoppats eller avvisats. Granska orsaken innan nästa försök.' },
 }
 
@@ -42,9 +45,12 @@ export function getSupplierSwitchBusinessState(
   activation: SupplierSwitchActivationReadiness | null,
 ) {
   const paused = Boolean(request.paused_at || request.lifecycle_blocked)
-  const cancellation = request.status === 'cancellation_requested' || request.status === 'cancellation_sent'
-    ? { label: 'Avbrott pågår', description: 'Följ upp avbrottet innan ytterligare utskick eller aktivering.' }
-    : null
+  // OPS-1711-46: a requested and a sent cancellation need different follow-up.
+  const cancellation = request.status === 'cancellation_requested'
+    ? supplierSwitchBusinessProgress.cancellation_requested
+    : request.status === 'cancellation_sent'
+      ? supplierSwitchBusinessProgress.cancellation_sent
+      : null
   const closed = ['completed', 'cancelled', 'cancelled_before_start', 'rejected'].includes(request.status)
   const progress = cancellation ?? getSupplierSwitchRequestProgress(request.status, paused, stage, activation)
   return { closed, cancellation, paused, progress, showMissingReadiness: !readiness && !closed && !cancellation }

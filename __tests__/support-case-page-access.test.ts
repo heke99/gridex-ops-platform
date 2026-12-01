@@ -192,7 +192,9 @@ describe('support case pages enforce effective case permissions through the real
 
   it('does not let a denied canonical session or customer role use a case permission', async () => {
     io.authorized = false
-    await expect(list()).rejects.toThrow('Behörighetskontrollen nekades')
+    // K13 (6ad6a9284): a page with a denied canonical context redirects to Mina sidor instead of throwing.
+    await expect(list()).rejects.toThrow('REDIRECT /portal')
+    expect(io.reads).toEqual([])
     io.authorized = true
     io.roles = ['customer']
     await expect(list()).rejects.toThrow('REDIRECT /login')

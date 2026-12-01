@@ -181,6 +181,18 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-01 (integration regression): each file guards first and
+  // filters by the selected company; tenant users always carry a company
+  // (resolveAdminSelectedCompanyReadScope throws otherwise), only platform
+  // admins may read across tenants.
+  //  - billing/integrations: requireAdminPageKeyAccess + exact-count queues (OPS-1711-03, b286bb2ec)
+  //  - ediel/messages: requirePlatformAdminAccess + keyset page (OPS-1711-30, d09afcb50)
+  //  - ediel/outbox/actions: requireEdielSendActionAccess + owned item by company_id (919053cef)
+  //  - pricing/price-plans: requirePlatformAdminAccess + keyset versions (OPS-1711-04, 743c1f8bf)
+  "app/admin/billing/integrations/page.tsx",
+  "app/admin/ediel/messages/page.tsx",
+  "app/admin/ediel/outbox/actions.ts",
+  "app/admin/pricing/price-plans/page.tsx",
   // Reviewed 2026-07-03 (production readiness audit): each file guards access
   // via requirePlatformAdminActionAccess / requirePlatformAdminAccess /
   // requireAdminActionAccess / requireAdminPageKeyAccess (+ tenant read scope
