@@ -60,9 +60,21 @@ The organization's own support page uses these endpoints. The same cases are han
 
 **References.** `case_reference` is an opaque public reference. It does not grant access: every lookup is bounded to the verified customer, and another customer receives `404`.
 
-**Writes.** Both POST endpoints require `Idempotency-Key`. The same key with the same payload replays the stored result. The same key with a different payload returns `409`. A closed case rejects new messages with `409 support_case_closed`. `503 idempotency_completion_uncertain` means the write may already be saved but its receipt could not be confirmed: retry with the same key and payload, never with a new key. A stored success is never turned into a failure by a later retry.
+**Writes.** Both POST endpoints require `Idempotency-Key`. Text is never shortened: a `title` above 180 characters or a `message` above 8 000 characters (after trimming) returns `422 support_text_too_long` with `field` naming the field. The same key with the same payload replays the stored result. The same key with a different payload returns `409`. A case whose public status is `resolved` or `closed` accepts no new messages and returns `409 support_case_closed`; hide the reply box for both statuses. `503 idempotency_completion_uncertain` means the write may already be saved but its receipt could not be confirmed: retry with the same key and payload, never with a new key. A stored success is never turned into a failure by a later retry.
 
 **Message history continuation.** `GET …/messages` and the case detail return the customer-visible history oldest first, at most 500 messages per response. Without `cursor` the response is the same first page as before. When later messages exist the response carries the header `X-Gridex-Next-Cursor`; call `GET …/messages?cursor=<value>` to read the next 500 (repeat until the header is absent). The response body shape is unchanged. The cursor is opaque and bound to the tenant, the verified customer and the case; a modified cursor, or one from another case, customer or tenant, returns `400 invalid_cursor`.
+
+With the [reference client](examples/tenant-support-reference-client.mjs), read the complete history like this:
+
+```js
+let { body, nextCursor } = await support.getCasePage(caseReference)
+const messages = [...body.data.messages]
+while (nextCursor) {
+  const page = await support.listMessages(caseReference, nextCursor)
+  messages.push(...page.body.data)
+  nextCursor = page.nextCursor
+}
+```
 
 ## Support attachments (2026-10-02.1)
 
@@ -78,7 +90,19 @@ The organization's own support page uses these endpoints. The same cases are han
 - **Headers:** `Idempotency-Key` is required. `X-File-Name` (URL-encoded) is optional.
 - **Name and type:** the real file type is detected from the bytes, and the file name is sanitized. The name's extension always matches the detected type.
 - **Limit:** at most 20 attachments per customer per 24 hours (`429`).
-- **Closed case:** a new upload on a closed case returns `409 support_case_closed`. Precedence: authentication, scope and case ownership are always checked first; then a retry with the same `Idempotency-Key` and the same bytes of an upload that already succeeded replays the original `201` result (`Idempotency-Replayed: true`, no new file) even if the case was closed in between. The same key with different bytes returns `409`.
+- **Resolved or closed case:** a new upload on a case whose public status is `resolved` or `closed` returns `409 support_case_closed`. Precedence: authentication, scope and case ownership are always checked first; then a retry with the same `Idempotency-Key` and the same bytes of an upload that already succeeded replays the original `201` result (`Idempotency-Replayed: true`, no new file) even if the case was closed in between. The same key with different bytes returns `409`.
+- **Retrying an upload:** the stored request is identified by the case reference, the file bytes, `Content-Type` and the decoded `X-File-Name`. A retry with the same `Idempotency-Key` must resend the same bytes and the same `Content-Type`, and either the same `X-File-Name` or none if the first call sent none. Changing or adding the file name under the same key returns `409 idempotency_conflict`; use a new key for a different upload. For example:
+
+  ```http
+  POST /api/v1/customer/support/cases/{reference}/attachments
+  Content-Type: application/pdf
+  Idempotency-Key: 6f1d1e1c-upload-1
+  X-File-Name: invoice-question.pdf
+
+  <raw PDF bytes>
+  ```
+
+  Repeat exactly this request (headers and bytes) to retry.
 
 **Quarantine.** Every file is stored privately and starts quarantined. It is released only after a content check:
 - the real type must be one of PDF, PNG or JPEG;
@@ -94,7 +118,10 @@ A rejected file returns `422 attachment_rejected` and is never served. This is a
 **Download.** Files are served as `Content-Disposition: attachment` with `nosniff` and a sandboxing CSP. `X-Gridex-Sha256` carries the hash, which is re-verified on every download. A file whose stored bytes no longer match the hash is refused with `409`.
 
 
-**Per-customer quotas.** In addition to the API client's rate limit, each end customer may open at most 50 new support cases per 24 hours and send at most 150 messages per hour. Above that the API returns `429 support_quota_exceeded`. Retrying an `Idempotency-Key` that already created a case is never refused by the quota.
+**Per-customer quotas.** In addition to the API client's rate limit, each end customer has two support quotas. Above either one the API returns `429 support_quota_exceeded`:
+- **New cases:** `POST …/support/cases` is checked against at most 50 new support cases per 24 hours. Opening a case is not checked against the hourly message limit, so its first message is accepted even when that limit is already reached.
+- **Follow-up messages:** `POST …/support/cases/{reference}/messages` is checked against at most 150 customer messages in the last hour. Every customer message counts, including the first message of each new case.
+- **Retrying after `429`:** a quota refusal writes nothing. A refused follow-up message carries `Retry-After` (seconds) and can be retried later with the same `Idempotency-Key` and payload. Retrying an `Idempotency-Key` that already created a case is never refused by the quota.
 
 **Verified customer login (optional, per tenant).** A tenant can let Gridex verify the end customer's login itself (OPS → Inställningar → Kundinloggning). The tenant server then sends the login's signed assertion in `x-gridex-customer-assertion`:
 - Format: compact JWS signed with RS256, PS256 or ES256 (`none` and HS* are rejected).

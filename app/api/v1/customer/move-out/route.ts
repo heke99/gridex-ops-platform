@@ -25,8 +25,12 @@ function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+function isJsonRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function record(value: unknown): JsonRecord {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
+  return isJsonRecord(value) ? value : {}
 }
 
  async function profiledPOST(request: NextRequest) {
@@ -39,6 +43,7 @@ function record(value: unknown): JsonRecord {
       'email',
       'customer_number',
       'external_customer_id',
+      'authenticated_user_reference',
       'customer_contract_reference',
       'facility_reference',
       'requested_move_out_date',
@@ -58,6 +63,31 @@ function record(value: unknown): JsonRecord {
         unknownFields[0],
       )
     }
+    // API-58: the documented body field never selects the customer (identity
+    // is resolved from the request headers); it must name that same account.
+    if (payload.authenticated_user_reference !== undefined) {
+      const reference = clean(payload.authenticated_user_reference)
+      if (!reference || reference.length > 200) {
+        throw new ApiInputError(
+          'authenticated_user_reference måste vara en icke-tom sträng på högst 200 tecken.',
+          'invalid_field',
+          400,
+          'authenticated_user_reference',
+        )
+      }
+      const linked = [
+        context.identity.customer_portal_user_id,
+        context.identity.auth_user_id,
+      ].filter((value): value is string => typeof value === 'string' && value.length > 0)
+      if (!linked.includes(reference)) {
+        throw new ApiInputError(
+          'authenticated_user_reference motsvarar inte den kopplade portalanvändaren.',
+          'customer_identity_binding_required',
+          403,
+          'authenticated_user_reference',
+        )
+      }
+    }
     const idempotencyKey = requireIdempotencyKey(request)
     const facilityReference = clean(payload.facility_reference)
     if (!facilityReference) {
@@ -72,9 +102,9 @@ function record(value: unknown): JsonRecord {
       payload.requested_move_out_date,
       'requested_move_out_date',
     )
-    const newAddress = record(payload.new_address)
-    const contactDetails = record(payload.contact_details)
-    const metadata = record(payload.metadata)
+    const invalidObjectField = ['new_address', 'contact_details', 'metadata'].find(
+      (field) => payload[field] !== undefined && !isJsonRecord(payload[field]),
+    )
     const result = await executeIdempotentPortalWrite<Record<string, unknown>>({
       request,
       companyId: context.client.company_id,
@@ -82,6 +112,9 @@ function record(value: unknown): JsonRecord {
       customerId: context.identity.customer_id,
       operation: '/api/v1/customer/move-out',
       payload,
+      invalidRequest: invalidObjectField
+        ? new ApiInputError(`${invalidObjectField} måste vara ett JSON-objekt.`, 'invalid_json_object', 400, invalidObjectField)
+        : undefined,
       execute: async () => {
         const { data, error } = await supabaseService
           .rpc('gridex_submit_customer_move_out_v1', {
@@ -95,9 +128,9 @@ function record(value: unknown): JsonRecord {
                 clean(payload.customer_contract_reference),
               requested_move_out_date: moveOutDate,
               reason: clean(payload.reason),
-              new_address: newAddress,
-              contact_details: contactDetails,
-              metadata,
+              new_address: record(payload.new_address),
+              contact_details: record(payload.contact_details),
+              metadata: record(payload.metadata),
             },
           })
         if (error) throw error
