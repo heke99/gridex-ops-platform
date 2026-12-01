@@ -360,3 +360,23 @@ describe("OPS-1811C-02 mixed zero and priced intervals", () => {
     expect(result.status).toBe("success");
   });
 });
+
+// finding: OPS-1811C-01
+describe("OPS-1811C-01 interval-weighted spot line carries its own source", () => {
+  it("does not label the interval-weighted price with the monthly lookup's metadata", async () => {
+    fixture.underlay.pricing_snapshot = { contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly" };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: 9.99, spotSource: { source: "monthly_average", price_month: "2026-08", sek_per_kwh: 9.99 } };
+    fixture.underlay.total_kwh = 5;
+    const snapshot = hourlySnapshot([2, 3]);
+    snapshot.prices[0].sek_per_kwh = 1;
+    snapshot.prices[1].sek_per_kwh = 2;
+    fixture.intervalSnapshot = snapshot;
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    const spot = result.lines.find((l: { metadata?: Record<string, unknown> }) => l.metadata?.source_type === "spot")!;
+    expect(spot.metadata).toMatchObject({ source_price_sek_per_kwh: 1.6, price_basis: "interval_weighted", interval_resolution: "hourly", interval_count: 2 });
+    expect(spot.metadata).not.toHaveProperty("price_month");
+    expect(spot.metadata).not.toHaveProperty("sek_per_kwh");
+  });
+});
