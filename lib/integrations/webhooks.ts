@@ -840,6 +840,8 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
       providerResponded = true
       responseStatus = response.status
       responseBody = response.body
+      // Kept so an incomplete/oversized response body can be followed up; there is no dedicated column.
+      const bodyReadError = response.bodyReadError ?? null
 
       if (response.ok) {
         await finalizeClaimedDelivery(delivery, {
@@ -852,7 +854,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
           delivery_uncertain_at: null,
-          failure_reason: null,
+          failure_reason: bodyReadError,
           locked_at: null,
           locked_by: null,
           target_url: targetUrl,
@@ -879,7 +881,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
           response_body: responseBody.slice(0, 4000),
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
-          failure_reason: `HTTP ${responseStatus}`,
+          failure_reason: bodyReadError ? `HTTP ${responseStatus}: ${bodyReadError}` : `HTTP ${responseStatus}`,
           locked_at: null,
           locked_by: null,
           target_url: targetUrl,
