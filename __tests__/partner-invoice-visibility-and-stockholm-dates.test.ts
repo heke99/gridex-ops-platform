@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { sortRows } from './helpers/postgrestOrFilter'
+import { minimalPdf } from './helpers/minimalPdf'
 import { postgrestOr } from './helpers/postgrestOrFilter'
 import { simulatePartnerSiteInvoicePage } from './helpers/partnerSiteInvoiceRpc'
 
@@ -11,7 +12,8 @@ const m = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
   inserts: [] as string[],
   readRetention: vi.fn(),
-  download: vi.fn(async () => ({ data: new Blob(['%PDF-1.7\n%%EOF']), error: null })),
+  // A structurally valid PDF: the Partner PDF route rejects non-PDF bytes (API-55).
+  download: vi.fn(async () => ({ data: new Blob([Uint8Array.from((await import('./helpers/minimalPdf')).minimalPdf())]), error: null })),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/integrations/apiAuth', () => ({
@@ -213,7 +215,7 @@ describe('Partner invoice PDF retention through the public dispatcher', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       entity_id: reference,
-      file_base64: Buffer.from('%PDF-1.7\n%%EOF').toString('base64'),
+      file_base64: minimalPdf().toString('base64'),
       file_extension: 'pdf',
     })
     expect(m.download).toHaveBeenCalledExactlyOnceWith('x.pdf')

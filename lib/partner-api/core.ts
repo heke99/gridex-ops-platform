@@ -17,7 +17,7 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { readCompletePartnerMeasurements } from './measurementRead'
+import { partnerMeasurementAfterFilter, readCompletePartnerMeasurements } from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -1028,7 +1028,6 @@ async function measurements(request: NextRequest, siteReference: string) {
   const context = await auth(request, ['customer_metering.read'])
   if (!context.ok) return context.response
   try {
-    const site = await resolveSite(context.client.company_id, siteReference)
     const from = requireIsoDate(request.nextUrl.searchParams.get('from_date'), 'from_date')
     const to = requireIsoDate(request.nextUrl.searchParams.get('to_date'), 'to_date')
     const resolution = lower(request.nextUrl.searchParams.get('resolution')) ?? '1h'
@@ -1044,18 +1043,24 @@ async function measurements(request: NextRequest, siteReference: string) {
     const resolutionValues = resolution === '15m'
       ? ['15m', 'PT15M', 'quarterly']
       : ['1h', 'PT1H', 'hourly']
-    const rows = await readCompletePartnerMeasurements((offset, size) => supabaseService
-      .from('normalized_metering_values')
-      .select('id,period_start,period_end,resolution,quantity_kwh,unit,direction,quality_status')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_site_id', site.id)
-      .eq('revision_status', 'current')
-      .gte('period_start', stockholmDayStartUtc(from).toISOString())
-      .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
-      .in('resolution', resolutionValues)
-      .order('period_start', { ascending: true })
-      .order('id', { ascending: true })
-      .range(offset, offset + size - 1))
+    // Validate the query before any customer/site lookup (API-107).
+    const site = await resolveSite(context.client.company_id, siteReference)
+    const rows = await readCompletePartnerMeasurements((after, size) => {
+      let query = supabaseService
+        .from('normalized_metering_values')
+        .select('id,period_start,period_end,resolution,quantity_kwh,unit,direction,quality_status')
+        .eq('company_id', context.client.company_id)
+        .eq('customer_site_id', site.id)
+        .eq('revision_status', 'current')
+        .gte('period_start', stockholmDayStartUtc(from).toISOString())
+        .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
+        .in('resolution', resolutionValues)
+      if (after) query = query.or(partnerMeasurementAfterFilter(after))
+      return query
+        .order('period_start', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(size)
+    })
     const values = rows.map((row) => ({
       timestamp: row.period_start,
       period_end: row.period_end,
