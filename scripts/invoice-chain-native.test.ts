@@ -1,0 +1,221 @@
+// masterplan: none (billing chain native proofs)
+// Scenario/finding IDs proved here: OPS-1811C-08 / TERM02.08 (rounding decision through SQL + export),
+// BILLNEG01.01 (concurrent prepare), BILLNEG01.02 / OPS-1811-21 (concurrent approve, two sessions),
+// BILLNEG01.03 (file replay keeps frozen rows/bytes).
+//
+// Everything runs against the owned offline native stack (scripts/native-stack): real Z03/Z04 supply
+// activation, real UTILTS E66 ingestion, real spot import (synthetic provider responses via fetchImpl,
+// no external traffic), generateBillingUnderlaysForMonth -> calculatePricingPreviewForUnderlay(persist)
+// -> lockPricingPreview -> prepareInvoiceDraftsForReview -> approveAndSendReadyInvoicesForMonth ->
+// createInvoiceFile (Nordfin). No invoice row is seeded by SQL.
+import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { activatedSupply, receiveHourlyE66, ingest, must, type Ground } from '@/scripts/helpers/invoice-chain-native-fixture'
+import { nativeSql as sql, literal } from '@/scripts/helpers/ediel-normal-switch-native-fixture'
+import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts/helpers/ediel-customer-record-retention-native-fixture'
+import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
+import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
+import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispatchEnabled } from '@/lib/billing/providers/registry'
+import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
+import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
+import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprovedDispatch'
+import { previewInvoiceFileSelection, createInvoiceFile } from '@/lib/billing/invoiceFileExport'
+import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
+
+const MONTH = '2026-10'
+const START = '2026-10-28'
+
+// ---- synthetic elprisetjustnu day (quarter rows, Stockholm offsets incl. the 2026-10-25 25-hour day) ----
+function offsetMinutes(ms: number) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Stockholm', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms))
+  const get = (type: string) => Number(parts.find(part => part.type === type)!.value)
+  return Math.round((Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute')) - ms) / 60000)
+}
+function localIso(ms: number) {
+  const offset = offsetMinutes(ms)
+  return `${new Date(ms + offset * 60000).toISOString().slice(0, 19)}+${String(offset / 60).padStart(2, '0')}:00`
+}
+function localMidnight(date: string) {
+  return Date.parse(`${date}T00:00:00Z`) - offsetMinutes(Date.parse(`${date}T12:00:00Z`) - 12 * 3600_000) * 60000
+}
+function spotDay(date: string, sekPerKwh = 0.5) {
+  const next = new Date(Date.parse(`${date}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10)
+  const rows = []
+  for (let t = localMidnight(date); t < localMidnight(next); t += 900_000) {
+    rows.push({ SEK_per_kWh: sekPerKwh, EUR_per_kWh: 0.045, EXR: 11.1, time_start: localIso(t), time_end: localIso(t + 900_000) })
+  }
+  return rows
+}
+const syntheticSpotProvider = (async (url: string) => {
+  const match = /prices\/(\d{4})\/(\d{2})-(\d{2})_SE3\.json/.exec(String(url))
+  if (!match) return new Response('[]', { status: 404 })
+  return new Response(JSON.stringify(spotDay(`${match[1]}-${match[2]}-${match[3]}`)), { status: 200, headers: { 'content-type': 'application/json' } })
+}) as unknown as typeof fetch
+
+type Chain = { f: Ground; underlayId: string; pricingRunId: string; approvers: [string, string] }
+type Item = { id: string; status: string; amount_ex_vat: string; vat_amount: string; amount_inc_vat: string; metadata: Record<string, unknown> }
+
+async function buildPricedChain(): Promise<Chain> {
+  const { f } = await activatedSupply(START)
+  for (const day of [28, 29, 30, 31]) {
+    const result = await ingest(f, await receiveHourlyE66(f, 2026, 10, day))
+    must(result.error === null && result.returned === 24, `ingest_${day}:${JSON.stringify(result)}`)
+  }
+  const spot = await importSpotPricesForMonth({ billingMonth: MONTH, priceAreas: ['SE3'], fetchImpl: syntheticSpotProvider })
+  must(spot.result.SE3?.status !== 'incomplete', `spot_month_incomplete:${JSON.stringify(spot)}`)
+  // Billing reads only an explicitly locked settlement month (separate product step).
+  const locked = sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.spot_price_monthly_summaries WHERE price_area='SE3' AND billing_month='${MONTH}' AND status='locked'))`)
+  if (!locked) await lockSpotSettlementMonth({ priceArea: 'SE3', billingMonth: MONTH, actorUserId: f.actorUserId, reason: 'synthetic native settlement' })
+  await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
+  await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
+  await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+  const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
+  must(generated.underlays === 1 && generated.readyForPricing === 1, `underlay:${JSON.stringify(generated)}`)
+  const underlayId = String(generated.results[0].underlayId)
+  const priced = await calculatePricingPreviewForUnderlay({ companyId: f.companyId, billingUnderlayId: underlayId, persist: true })
+  must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
+  await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
+  const first = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
+  const second = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
+  return { f, underlayId, pricingRunId: priced.pricingRunId, approvers: [first.id, second.id] }
+}
+
+const items = (companyId: string) => sql<Item[]>(`SELECT coalesce(json_agg(json_build_object('id',id,'status',status,'amount_ex_vat',amount_ex_vat::text,'vat_amount',vat_amount::text,'amount_inc_vat',amount_inc_vat::text,'metadata',metadata) ORDER BY id),'[]') FROM public.invoice_export_items WHERE company_id=${literal(companyId)}`)
+const invoices = (companyId: string) => sql<Array<Record<string, unknown>>>(`SELECT coalesce(json_agg(json_build_object('id',id,'status',status,'invoice_number',invoice_number,'amount_ex_vat',amount_ex_vat::text,'vat_amount',vat_amount::text,'amount_inc_vat',amount_inc_vat::text,'approval',metadata->'approval') ORDER BY id),'[]') FROM public.customer_invoices WHERE company_id=${literal(companyId)} AND invoice_export_item_id IS NOT NULL`)
+const approvalEvents = (companyId: string) => sql<Array<{ actor: string; aggregate: string }>>(`SELECT coalesce(json_agg(json_build_object('actor',actor_user_id,'aggregate',aggregate_id) ORDER BY id),'[]') FROM public.domain_events WHERE company_id=${literal(companyId)} AND event_type='invoice.approved'`)
+const minor = (value: string | number) => invoiceMinorUnits(invoiceDecimal(String(value)))
+
+
+/** Holds the company row in a separate psql session until both product calls are observed waiting on it. */
+async function withHeldCompanyRow<T>(companyId: string, expectedWaiters: number, run: () => Promise<T>): Promise<{ value: T; observedWaiters: number }> {
+  const child = spawn('psql', ['postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-XAtq', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] })
+  child.stderr.resume()
+  const closed = new Promise<number | null>(resolve => child.once('close', resolve))
+  const pid = await new Promise<number>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('lock_controller_not_ready')), 5000)
+    child.stdout.on('data', (data: Buffer) => { const value = Number(String(data).trim().split('\n').at(-1)); if (Number.isSafeInteger(value) && value > 0) { clearTimeout(timer); resolve(value) } })
+    child.stdin.write(`BEGIN; SET LOCAL idle_in_transaction_session_timeout='20s'; SELECT pg_backend_pid() FROM public.companies WHERE id=${literal(companyId)} FOR UPDATE;\n`)
+  })
+  const pending = run()
+  void pending.catch(() => undefined)
+  let observedWaiters = 0
+  try {
+    const deadline = Date.now() + 4000
+    while (Date.now() < deadline) {
+      // Sessions whose blocking chain (direct or through another waiter) ends at the controller.
+      observedWaiters = sql<number>(`WITH RECURSIVE chain(root,blocker,path) AS (
+          SELECT pid,b,ARRAY[pid] FROM pg_stat_activity CROSS JOIN LATERAL unnest(pg_blocking_pids(pid)) b WHERE pid<>${pid}
+          UNION ALL SELECT c.root,n,c.path||c.blocker FROM chain c CROSS JOIN LATERAL unnest(pg_blocking_pids(c.blocker)) n WHERE NOT c.blocker=ANY(c.path))
+        SELECT to_jsonb(count(DISTINCT root)) FROM chain WHERE blocker=${pid}`)
+      if (observedWaiters >= expectedWaiters) break
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+  } finally {
+    child.stdin.end('ROLLBACK;\n')
+    await closed
+  }
+  return { value: await pending, observedWaiters }
+}
+
+let chain: Chain
+beforeAll(async () => { chain = await buildPricedChain() }, 900_000)
+
+describe.sequential('invoice chain on the owned native stack', () => {
+  it('OPS-1811C-08 / TERM02.08: the SQL group VAT projection gives the owner case 100,04 + 25,01 = 125,05 (row VAT 25,01 / 0,00)', () => {
+    // Row nets are rounded once (half away from zero) before the group: 100,015 -> 100,02 and 0,015 -> 0,02.
+    expect([minor('100.015'), minor('0.015'), minor('-0.005')]).toEqual([BigInt(10002), BigInt(2), BigInt(-1)])
+    const underlay = randomUUID(), run = randomUUID()
+    const projection = sql<{ netMinor: number; vatMinor: number; grossMinor: number; lines: Array<{ netMinor: number; vatMinor: number; grossMinor: number }> }>(
+      `SELECT gridex_invoice_groups.project_invoice_group_vat_v1(${literal(JSON.stringify([
+        { underlayId: underlay, pricingRunId: run, lineId: randomUUID(), ordinal: 1, netMinor: 10002, vatRate: 0.25 },
+        { underlayId: underlay, pricingRunId: run, lineId: randomUUID(), ordinal: 2, netMinor: 2, vatRate: 0.25 },
+      ]))}::jsonb)`)
+    expect([projection.netMinor, projection.vatMinor, projection.grossMinor]).toEqual([10004, 2501, 12505])
+    expect(projection.lines.map(line => [line.netMinor, line.vatMinor, line.grossMinor])).toEqual([[10002, 2501, 12503], [2, 0, 2]])
+    // SQL numeric round() is half away from zero in both directions, like the TS decimal module.
+    expect(sql<number[]>(`SELECT jsonb_build_array(round(100.015,2),round(-0.005,2),round(0.005,2))`)).toEqual([100.02, -0.01, 0.01])
+  })
+
+  it('OPS-1811C-08: the persisted pricing run, its lines and the SQL money basis agree under one rounding rule', () => {
+    const { f, underlayId, pricingRunId } = chain
+    const run = sql<{ ex: string; vat: string; inc: string; policy: string }>(`SELECT json_build_object('ex',total_ex_vat::text,'vat',vat_amount::text,'inc',total_inc_vat::text,'policy',metadata->>'rounding_policy') FROM public.pricing_runs WHERE id=${literal(pricingRunId)}`)
+    expect(run.policy).toBe('invoice_decimal_v1')
+    const lines = sql<Array<{ id: string; ex: string; vat: string; inc: string; rate: string }>>(`SELECT coalesce(json_agg(json_build_object('id',id,'ex',amount_ex_vat::text,'vat',vat_amount::text,'inc',amount_inc_vat::text,'rate',vat_rate::text) ORDER BY sort_order,id),'[]') FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(pricingRunId)}`)
+    expect(lines.length).toBeGreaterThan(1)
+    // Independent oracle: group VAT = round(rate * sum(row nets)), rows = increments of the rounded running total.
+    const net = lines.reduce((sum, line) => sum + minor(line.ex), BigInt(0))
+    const vat = lines.reduce((sum, line) => sum + minor(line.vat), BigInt(0))
+    expect(net).toBe(minor(run.ex))
+    expect(vat).toBe(minor(run.vat))
+    expect(net + vat).toBe(minor(run.inc))
+    for (const line of lines) expect(minor(line.ex) + minor(line.vat)).toBe(minor(line.inc))
+    // The SQL money basis recomputes the stored lines with project_invoice_group_vat_v1 and must match the run.
+    const basis = sql<{ netMinor: number; vatMinor: number; grossMinor: number }>(`SELECT gridex_locked_pricing_evidence.verify_money_receipt_v1(${literal(f.companyId)},${literal(underlayId)},${literal(pricingRunId)},true)`)
+    expect([BigInt(basis.netMinor), BigInt(basis.vatMinor), BigInt(basis.grossMinor)]).toEqual([net, vat, net + vat])
+  })
+
+  it('BILLNEG01.01: two concurrent prepares give exactly one draft and no false "missing draft" outcome', async () => {
+    const { f } = chain
+    const prepare = () => prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
+    const { value: results, observedWaiters } = await withHeldCompanyRow(f.companyId, 2, () => Promise.all([prepare(), prepare()]))
+    // Both preparations were inside the database at the same time, waiting (directly or behind each other) on the held row.
+    expect(observedWaiters).toBe(2)
+    expect(results.flatMap(result => result.errors)).toEqual([])
+    expect(results.map(result => result.created).sort()).toEqual([0, 1])
+    expect(results.reduce((sum, result) => sum + result.created + result.alreadyPrepared, 0)).toBe(2)
+    expect(items(f.companyId)).toHaveLength(1)
+    expect(invoices(f.companyId)).toHaveLength(1)
+    // Sequential replay finds the same draft.
+    const replay = await prepare()
+    expect([replay.created, replay.alreadyPrepared, replay.errors.length]).toEqual([0, 1, 0])
+    expect(items(f.companyId)).toHaveLength(1)
+  })
+
+  it('BILLNEG01.02 / OPS-1811-21: two concurrent approvals by different actors store one approver everywhere and emit one event', async () => {
+    const { f, approvers } = chain
+    // An actor without billing_underlay.export in this company is refused and writes nothing.
+    const refused = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: f.actorUserId })
+    expect([refused.approved, refused.failed]).toEqual([0, 1])
+    expect(approvalEvents(f.companyId)).toEqual([])
+    expect((items(f.companyId)[0].metadata.approval as Record<string, unknown>).status).toBe('pending_review')
+    // Contention: while another session holds the company row, both approvals are refused as busy (55P03,
+    // retryable) and nothing is written.
+    const { value: busy, observedWaiters } = await withHeldCompanyRow(f.companyId, 99, () => Promise.all(approvers.map(actorUserId =>
+      approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId }))))
+    expect(observedWaiters).toBe(0)
+    expect(busy.map(result => [result.approved, result.approvalBusy, result.failed])).toEqual([[0, 1, 0], [0, 1, 0]])
+    expect(approvalEvents(f.companyId)).toEqual([])
+    expect((items(f.companyId)[0].metadata.approval as Record<string, unknown>).status).toBe('pending_review')
+    // Race without the external hold: exactly one approves; the other replays or is told to retry.
+    const [first, second] = await Promise.all(approvers.map(actorUserId =>
+      approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId })))
+    expect([...first.errors, ...second.errors]).toEqual([])
+    expect(first.approved + second.approved).toBe(1)
+    const [item] = items(f.companyId)
+    const [invoice] = invoices(f.companyId)
+    const approval = item.metadata.approval as Record<string, unknown>
+    expect(approval.status).toBe('approved')
+    expect(invoice.approval).toEqual(approval)
+    const winner = first.approved === 1 ? approvers[0] : approvers[1]
+    expect(approval.approved_by).toBe(winner)
+    expect(approvalEvents(f.companyId)).toEqual([{ actor: winner, aggregate: item.id }])
+    // Sequential retry by the other approver: nothing new.
+    const again = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: approvers.find(actor => actor !== winner)! })
+    expect([again.approved, again.failed]).toEqual([0, 0])
+    expect(approvalEvents(f.companyId)).toHaveLength(1)
+    expect(items(f.companyId)[0].metadata.approval).toEqual(approval)
+  })
+
+  it('OPS-1811-11: a Nordfin file is refused with an explicit code when the approved invoice has no stored number (no fabricated number, no file)', async () => {
+    const { f, approvers } = chain
+    const selection = await previewInvoiceFileSelection({ companyId: f.companyId, billingMonth: MONTH, provider: 'nordfin', environment: 'test' })
+    expect(selection).toHaveLength(1)
+    expect(invoices(f.companyId).map(invoice => invoice.invoice_number)).toEqual([null])
+    const input = { companyId: f.companyId, billingMonth: MONTH, actorUserId: approvers[0], exportIntentId: randomUUID(), exportIntentScope: { provider: 'nordfin' as const, environment: 'test' as const, selection } }
+    await expect(createInvoiceFile(input)).rejects.toMatchObject({ code: 'nordfin_invoice_number_required' })
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)} AND export_file_id IS NOT NULL`)).toBe(0)
+    expect(invoices(f.companyId).map(invoice => invoice.invoice_number)).toEqual([null])
+  })
+})
