@@ -17,7 +17,14 @@ vi.mock('@/lib/admin/apiGuards', () => ({
   },
 }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: async () => ({ userId: 'operator', email: 'operator@example.test', companyId: 'company', permissions: io.permissions }) }))
-vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'company', companyName: 'Testbolag' }) }))
+vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'company', companyName: 'Testbolag', isPlatformAdmin: io.platform }) }))
+// OPS-1711-03 (b286bb2ec, PR #1110): the billing page counts its work queues with exact per-tenant counts.
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+  const rows = table === 'invoice_dead_letters' && io.failedPosts ? [{ id: 'RAW-FAILED-INVOICE' }] : []
+  const query = { select: () => query, eq: () => query, order: () => query, limit: () => query,
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve) }
+  return query
+} } }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('header', null, React.createElement('h1', null, title)) }))
 vi.mock('@/components/admin/CustomerName', () => ({ default: () => 'Syntetisk kund' }))
 vi.mock('@/components/admin/customer-login/CustomerLoginSetup', () => ({ default: () => React.createElement('p', null, 'RAW-KEY-CONFIG') }))

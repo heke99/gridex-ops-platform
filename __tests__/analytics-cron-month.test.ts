@@ -45,6 +45,9 @@ function roster(companies: string[]) {
     const chain = {
       select: () => chain,
       in: () => chain,
+      // API-35 (270748771) pages the roster in keyset order.
+      gt: () => chain,
+      order: () => chain,
       limit: async () => ({ data: companies.map((id) => ({ id })), error: null }),
     }
     return chain

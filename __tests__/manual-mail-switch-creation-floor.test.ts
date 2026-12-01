@@ -78,7 +78,8 @@ function database(currentSite: CustomerSiteRow | null, proofFloor: string | null
         eq(field: string, value: unknown) { filters[field] = value; return query },
         in() { return query },
         or(scope: string) {
-          if (table !== 'customer_lifecycle_decisions') throw new Error(`Undeclared OR filter on ${table}`)
+          // OPS-1711-42 (55394858a) scopes lifecycle tasks by object before the row limit.
+          if (!['customer_lifecycle_decisions', 'customer_operation_tasks'].includes(table)) throw new Error(`Undeclared OR filter on ${table}`)
           read.lifecycleScope = scope
           return query
         },

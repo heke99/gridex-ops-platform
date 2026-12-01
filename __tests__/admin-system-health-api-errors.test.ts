@@ -116,7 +116,10 @@ describe('bounded integration API error measurements', () => {
     const cards = await renderCards()
     expect(cards).toMatch(/API-klientfel<\/div><div[^>]+>3<\/div>/)
     expect(cards).toMatch(/API-serverfel<\/div><div[^>]+>5<\/div>/)
-    expect(cards.match(/Senaste 24 timmarna/g)).toHaveLength(2)
+    // Both API error cards use the 24h window; API-138 (cbb22e6c2) bounds the 429 card the same way.
+    expect(cards).toContain('Senaste 24 timmarna · HTTP 4xx')
+    expect(cards).toContain('Senaste 24 timmarna · HTTP 5xx')
+    expect(cards.match(/Senaste 24 timmarna/g)).toHaveLength(3)
     expect(io.apiReads).toHaveLength(2)
     expect(io.apiReads.map((query) => query.getAll('status_code'))).toEqual(expect.arrayContaining([
       ['gte.400', 'lt.500'], ['gte.500', 'lt.600'],
