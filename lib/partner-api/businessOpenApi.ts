@@ -1,4 +1,5 @@
 import { partnerOpenApi } from './openApi'
+import { withPartnerRateLimitResponses } from './rateLimitContract'
 
 const errorResponse = {
   description: 'Error',
@@ -37,7 +38,7 @@ const cityParameter = {
 const nullableString = { type: ['string', 'null'] } as const
 const nullableNumber = { type: ['number', 'null'] } as const
 
-export const partnerPublicOpenApi = {
+export const partnerPublicOpenApi = withPartnerRateLimitResponses({
   ...partnerOpenApi,
   info: {
     ...partnerOpenApi.info,
@@ -295,4 +296,4 @@ export const partnerPublicOpenApi = {
       },
     },
   },
-} as const
+} as const)

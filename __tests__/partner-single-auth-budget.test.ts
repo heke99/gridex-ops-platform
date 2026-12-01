@@ -73,7 +73,7 @@ vi.mock('@/lib/api/strictRequest', async (importOriginal) => ({
 }))
 vi.mock('@/lib/partner-api/business', () => ({ handleBusinessPartnerApi: vi.fn(async () => null) }))
 
-import { POST } from '@/app/api/partner/v1/[[...path]]/route'
+import { GET, POST } from '@/app/api/partner/v1/[[...path]]/route'
 
 function createWebhook() {
   return POST(
@@ -116,6 +116,35 @@ describe('F4: one authentication and one rate-limit charge per Partner request',
     expect(second.status).toBe(429)
     expect(m.authCalls).toBe(2)
     expect(m.createCalls).toBe(1)
+  })
+
+  it('API-19: a rate-limited request returns the documented 429 with retry and reset headers', async () => {
+    m.budget = 1
+    expect((await createWebhook()).status).toBe(201)
+    const limited = await createWebhook()
+    expect(limited.status).toBe(429)
+    const body = await limited.json()
+    expect(body.error.code).toBe('rate_limited')
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1)
+    expect(Date.parse(limited.headers.get('X-RateLimit-Reset') ?? '')).not.toBeNaN()
+    expect(limited.headers.get('X-RateLimit-Limit')).toBe('1')
+    expect(limited.headers.get('X-RateLimit-Remaining')).toBe('0')
+
+    const spec = await (await GET(new NextRequest('https://example.invalid/api/partner/v1/openapi.json'), {
+      params: Promise.resolve({ path: ['openapi.json'] }),
+    })).json() as {
+      paths: Record<string, Record<string, { responses?: Record<string, { $ref?: string; headers?: Record<string, unknown> }> }>>
+      components: { responses: Record<string, { headers?: Record<string, unknown> }> }
+    }
+    const operations = Object.entries(spec.paths).flatMap(([path, item]) =>
+      Object.entries(item).filter(([method]) => ['get', 'post', 'delete'].includes(method)).map(([method, operation]) => ({ path, method, operation })))
+    expect(operations.length).toBeGreaterThan(0)
+    for (const { path, method, operation } of operations) {
+      const reference = operation.responses?.['429']
+      const documented = reference?.$ref ? spec.components.responses[reference.$ref.split('/').pop()!] : reference
+      expect(documented, `${method} ${path}`).toBeDefined()
+      expect(Object.keys(documented?.headers ?? {}), `${method} ${path}`).toEqual(expect.arrayContaining(['Retry-After', 'X-RateLimit-Reset']))
+    }
   })
 
   it('a revocation between requests is honoured on the next request', async () => {

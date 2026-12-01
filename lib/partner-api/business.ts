@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
 import { ApiInputError, readJsonObject } from '@/lib/api/strictRequest'
 import {
@@ -340,12 +341,13 @@ function normalizeError(error: unknown): BusinessPartnerApiError {
   )
 }
 
-function businessJson(body: Json, status: number, id: string) {
+function businessJson(body: Json, status: number, id: string, extraHeaders: Record<string, string> = {}) {
   return NextResponse.json(
     status >= 400 ? { ...body, request_id: id } : body,
     {
       status,
       headers: {
+        ...extraHeaders,
         'Cache-Control': 'no-store',
         'X-Request-ID': id,
         'X-Gridex-API-Version': PARTNER_API_VERSION,
@@ -379,6 +381,7 @@ async function auth(
         { error: { code: result.errorCode, message: result.error } },
         result.status,
         id,
+        partnerRateLimitHeaders(result),
       ),
     }
   }

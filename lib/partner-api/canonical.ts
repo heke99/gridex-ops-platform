@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   logIntegrationApiRequest,
@@ -26,12 +27,13 @@ function requestId(request: NextRequest) {
   return candidate && candidate.length <= 128 ? candidate : randomUUID()
 }
 
-function canonicalJson(body: JsonObject, status: number, id: string) {
+function canonicalJson(body: JsonObject, status: number, id: string, extraHeaders: Record<string, string> = {}) {
   return NextResponse.json(
     { ...body, request_id: id, api_version: PARTNER_API_VERSION },
     {
       status,
       headers: {
+        ...extraHeaders,
         'Cache-Control': 'no-store',
         'X-Request-ID': id,
         'X-Gridex-API-Version': PARTNER_API_VERSION,
@@ -141,6 +143,7 @@ async function requireCustomerSite(
         { error: { code: access.errorCode, message: access.error } },
         access.status,
         id,
+        partnerRateLimitHeaders(access),
       ),
     }
   }
