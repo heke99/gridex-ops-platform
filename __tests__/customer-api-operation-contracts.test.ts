@@ -35,9 +35,10 @@ function query(table: string) {
   let columns: string[] | undefined
   let countRequested = false
   const predicates: Array<(row: Row) => boolean> = []
-  const rows = () => {
-    if (mode === 'insert') return pending
-    const result = (m.tables[table] ?? []).filter((row) => predicates.every((p) => p(row))).slice(first, Math.min(last + 1, first + limit))
+  const matchingRows = () => mode === 'insert' ? pending : (m.tables[table] ?? []).filter((row) => predicates.every((p) => p(row)))
+  const rows = (matching = matchingRows()) => {
+    if (mode === 'insert') return matching
+    const result = matching.slice(first, Math.min(last + 1, first + limit))
     if (mode === 'update') result.forEach((row) => Object.assign(row, patch))
     if (mode === 'delete') m.tables[table] = m.tables[table].filter((row) => !result.includes(row))
     return columns ? result.map(row => Object.fromEntries(columns!.map(key => [key, row[key]]))) : result
@@ -70,6 +71,13 @@ function query(table: string) {
     or: (expression: string) => {
       const clauses = [...expression.matchAll(/(\w+)\.in\.\(([^)]+)\)/g)]
       if (clauses.length) predicates.push((row) => clauses.some(([, key, values]) => values.split(',').includes(String(row[key]))))
+      return q
+    },
+    gt: (key: string, value: string) => {
+      predicates.push((row) => {
+        const current = field(row, key)
+        return typeof current === 'string' && current > value
+      })
       return q
     },
     order: () => q,
