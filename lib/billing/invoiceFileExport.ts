@@ -185,6 +185,11 @@ function approvedCustomerIdentity(item: Row, invoice: Row, customer: Row) {
   return { number: snapshot.number, name: snapshot.name }
 }
 
+/** Format check for a frozen invoice e-mail: one @, a dotted domain, no whitespace or control characters. */
+export function isInvoiceEmailAddress(value: string) {
+  return value.length <= 254 && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f.]+(\.[^\s@\x00-\x1f\x7f.]+)+$/.test(value)
+}
+
 export function buildInvoiceFileRow(input: {
   item: Row
   invoice: Row
@@ -737,6 +742,10 @@ async function prepareInvoiceFileRows(
     }
     if (!row.delivery_method && !row.email && !completePostalAddress) {
       throw new InvoiceProviderConfigError('invoice_distribution_missing', 'Fakturan saknar bekräftad faktura-e-post eller komplett fryst fakturaadress.')
+    }
+    // Presence is not enough: a malformed stored address would be written into the file as the e-mail channel.
+    if (row.email && !isInvoiceEmailAddress(row.email)) {
+      throw new InvoiceProviderConfigError('invoice_distribution_email_invalid', `Faktura ${row.invoice_number ?? itemId} har en ogiltig fryst faktura-e-post.`)
     }
     rows.push(row)
   }

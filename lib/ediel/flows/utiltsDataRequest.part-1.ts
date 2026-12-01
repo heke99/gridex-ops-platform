@@ -550,18 +550,17 @@ export async function createAckIfMissing(params: {
     draft,
   })
 
+  // OPS-1811B-21: the kernel only creates the ACK original. Created, queued and durably
+  // sent are separate facts; transport is recorded by the send path with its own receipt.
   await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
-    eventType:
-      params.ackFamily === 'CONTRL'
-        ? 'contrl_sent'
-        : params.ackFamily === 'APERAK'
-          ? 'aperak_sent'
-          : 'utilts_err_sent',
-    eventStatus: 'success',
-    message: `${params.ackFamily} hanterad via canonical kernel.`,
+    eventType: 'created',
+    eventStatus: 'info',
+    message: `${params.ackFamily}-kvittens skapad via canonical kernel; inte skickad.`,
     payload: {
+      ackFamily: params.ackFamily,
+      transportState: 'not_sent',
       ackMessageId: ackMessage.id,
       outcome: params.outcome ?? null,
       ackScope: params.ackScope ?? null,

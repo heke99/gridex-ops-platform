@@ -590,4 +590,16 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
             city: null
         });
     });
+    // OPS-1811B-04: a non-empty but malformed frozen address must not pass the presence check.
+    it.each(['not-an-email', 'a b@example.invalid', 'kund@', 'kund@example'])('refuses explicit email delivery with malformed frozen email %s', async (email) => {
+        state.tables.customer_invoices[0].calculation_snapshot = { invoice_delivery_method: 'email' };
+        legacy().invoice_address_snapshot.email = email;
+        await expect(run()).rejects.toMatchObject({ code: 'invoice_distribution_email_invalid' });
+        expect(state.calls).toEqual([]);
+    });
+    it('refuses a malformed fallback email on a historical draft without a delivery choice', async () => {
+        legacy().invoice_address_snapshot.email = 'ogiltig adress';
+        await expect(run()).rejects.toMatchObject({ code: 'invoice_distribution_email_invalid' });
+        expect(state.calls).toEqual([]);
+    });
 });

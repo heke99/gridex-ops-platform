@@ -13,6 +13,7 @@ import { projectDsnTransportCandidates } from './dsnTransportCandidates'
 import {recordDsnSourceObservation,type DsnSourceField} from './dsnSourceObservations'
 import { resolveTenantForInboundEdiel } from '@/lib/inbound-mail/inboundTenantResolver'
 import { matchMeteringPointForInbound, matchOutboundRequestForInbound } from '@/lib/inbound-mail/inboundMatcher'
+import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import {
@@ -578,7 +579,7 @@ export async function processInboundEmailMessage(input: {
     }
     // The native receipt/request and NEW mail hold already committed. The old
     // canonical original, first validation and ACK are deliberately untouched.
-    const matchedCustomer = outboundMatch.candidates?.[0]?.customer_id ?? meteringPointMatch.candidates?.[0]?.customer_id
+    const matchedCustomer = uniqueMatchedRow(outboundMatch).customer_id ?? uniqueMatchedRow(meteringPointMatch).customer_id
     await createInboundMailTask({
       companyId: tenant.companyId,
       customerId: typeof matchedCustomer === 'string' ? matchedCustomer : null,

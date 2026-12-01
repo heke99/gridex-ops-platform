@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
-import { retryReviewableInvoiceProviderEvents } from '@/lib/billing/providerEventProcessor'
+import { reprocessInvoiceProviderEventsForOperator } from '@/lib/billing/providerEventProcessor'
 import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway/auth'
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -229,7 +229,8 @@ export async function testCapwayConnectionAction(): Promise<void> {
 export async function reprocessInvoiceProviderEventsAction(): Promise<void> {
   const { context, companyId } = await requireScopedBillingCompany()
 
-  const result = await retryReviewableInvoiceProviderEvents({
+  // Explicit operator reprocess: its own path, not the scheduled retry with wait and cap (API-198).
+  const result = await reprocessInvoiceProviderEventsForOperator({
     companyId,
     limit: 100,
   })

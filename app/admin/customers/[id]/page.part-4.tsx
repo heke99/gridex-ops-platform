@@ -737,6 +737,8 @@ export async function CustomerAdminDetailPage({
   const canReadSupport = canPresentAdminLink(access, getAdminPageRequirement("support.cases"));
   const canRegisterContact = !isPlatformAdmin && canReadSupport && hasPermissionRequirement(access.permissions, { anyOf: ["cases.write"] });
   const canEditCustomer = !isPlatformAdmin && hasPermissionRequirement(access.permissions, { anyOf: ["masterdata.write"] });
+  // Same requirement as requestCustomerDataAutomationAction/requestSupplierSwitchAutomationAction (OPS-1811-03).
+  const canStartCustomerOperations = isPlatformAdmin || access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE);
   // F12: masked identity-change history; null while the migration is not applied yet.
   const [identityChanges, billingRevisions] = activeTab === "profile" && customerCompanyId
     ? await Promise.all([
@@ -896,6 +898,7 @@ export async function CustomerAdminDetailPage({
             manualRequests={manualRequestSummaries}
             billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
             isTestData={customer.is_test_data === true}
+            canStartOperations={canStartCustomerOperations}
           />
 
           {canReadSupport && !isPlatformAdmin ? (
@@ -1427,6 +1430,7 @@ export async function CustomerAdminDetailPage({
                 manualRequests={manualRequestSummaries}
                 billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
                 isTestData={customer.is_test_data === true}
+                canStartOperations={canStartCustomerOperations}
                 showTechnicalDiagnostics
               />
               <CustomerWebsiteTraceabilityCard

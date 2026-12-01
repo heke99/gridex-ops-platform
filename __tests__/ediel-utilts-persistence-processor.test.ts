@@ -628,7 +628,12 @@ it.each(['object-first', 'point-first'] as const)('keeps the L359 aggregate sibl
   expect(aperaks).toHaveLength(1)
   const pointId = order === 'object-first' ? 'GRIDEX2607E66002' : 'GRIDEX2607E66001'
   expect(JSON.stringify(aperaks[0][0].draft)).toContain(pointId)
-  expect(io.event.mock.calls.filter(([call]) => call.eventType === 'aperak_sent').map(([call]) => call.payload.relatedTransactionReference)).toEqual([pointId])
+  // OPS-1811B-21: a created ACK draft is logged as created, never as sent; transport is counted only from its own receipt.
+  expect(io.event.mock.calls.filter(([call]) => /_sent$/.test(call.eventType))).toEqual([])
+  const created = io.event.mock.calls.filter(([call]) => call.eventType === 'created' && call.payload?.ackFamily === 'APERAK')
+  expect(created.map(([call]) => call.payload.relatedTransactionReference)).toEqual([pointId])
+  expect(created[0][0]).toMatchObject({ eventStatus: 'info', payload: { transportState: 'not_sent' } })
+  expect(created[0][0].message).toContain('inte skickad')
   expect(io.meter).not.toHaveBeenCalled(); expect(io.bill).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
 })
 it.each(['object-first', 'point-first'] as const)('keeps a LOCALUNQUALIFIED S01 %s object held when its aggregate sibling has a guide error', async order => {

@@ -13,6 +13,18 @@ export const dynamic = 'force-dynamic'
 
 const PRIVATE_HEADERS = { 'Cache-Control': 'no-store, private, max-age=0' }
 
+const UNAVAILABLE_SELECTION_HTML = `<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><title>Bolagsvalet kunde inte genomföras</title></head>
+<body><main>
+<h1>Det valda bolaget är inte längre tillgängligt</h1>
+<p role="alert">Du har inte längre åtkomst till bolaget du valde. Inget annat bolag har valts i dess ställe.</p>
+<ul>
+<li><a href="/admin/navigation-mode?mode=platform&amp;next=%2Fadmin">Gå till neutral plattformsvy</a></li>
+<li><a href="/admin">Tillbaka till översikten och välj ett annat bolag</a></li>
+</ul>
+</main></body></html>
+`
+
 function safeNextPath(value: string | null, request: NextRequest): URL {
   const fallback = new URL('/admin', request.url)
   if (!value?.startsWith('/admin')) return fallback
@@ -54,10 +66,13 @@ export async function GET(request: NextRequest) {
   }
 
   let selectedCompanyId: string | null = null
+  let explicitChoiceUnavailable = false
   if (mode === 'company_view') {
-    selectedCompanyId = memberships.some((company) => company.companyId === requestedCompanyId)
-      ? requestedCompanyId
-      : memberships[0]?.companyId ?? null
+    const requestedIsMember = memberships.some((company) => company.companyId === requestedCompanyId)
+    // Only an absent choice falls back to the first membership. An explicit, no longer
+    // available company is reported below and never replaced by another one (OPS-1811-04).
+    explicitChoiceUnavailable = requestedCompanyId !== null && !requestedIsMember
+    selectedCompanyId = requestedIsMember ? requestedCompanyId : requestedCompanyId === null ? memberships[0]?.companyId ?? null : null
   }
 
   if (step !== null && step !== 'clear-root' && step !== 'select') {
@@ -69,6 +84,14 @@ export async function GET(request: NextRequest) {
   // normally, so the browser receives each cookie response below.
   if (request.headers.get('rsc') === '1') {
     return new NextResponse(null, { status: 204, headers: PRIVATE_HEADERS })
+  }
+
+  if (explicitChoiceUnavailable) {
+    // No cookie is written and the old object page is not kept as continuation target.
+    return new NextResponse(UNAVAILABLE_SELECTION_HTML, {
+      status: 409,
+      headers: { ...PRIVATE_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+    })
   }
 
   if (step !== 'select') {

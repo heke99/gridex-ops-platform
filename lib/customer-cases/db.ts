@@ -383,15 +383,17 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
   })
 
   if (row.billing_blocked || row.case_type === 'withdrawal') {
-    await applyCustomerCaseOperationalStops(row, input.actorUserId ?? null)
+    const stops = await applyCustomerCaseOperationalStops(row, input.actorUserId ?? null)
     await createCustomerCaseEvent({
       companyId: row.company_id,
       customerCaseId: row.id,
       customerId: row.customer_id,
       eventType: 'operational_stop_applied',
       eventStatus: 'warning',
-      message: 'Onboarding, outbound, mätvärdesbegäran och fakturering blockerades enligt ärendets status.',
-      payload: { scenario: row.withdrawal_scenario, billingBlocked: row.billing_blocked },
+      message: stops.scope === 'contract'
+        ? `Stopp tillämpades för det valda avtalet${stops.skippedRegisters.length ? '; register utan anläggning eller mätpunkt kräver manuell kontroll' : ''}.`
+        : 'Onboarding, outbound, mätvärdesbegäran och fakturering blockerades enligt ärendets status.',
+      payload: { scenario: row.withdrawal_scenario, billingBlocked: row.billing_blocked, stopScope: stops },
       actorUserId: input.actorUserId ?? null,
     })
   }

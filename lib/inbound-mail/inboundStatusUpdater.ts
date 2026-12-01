@@ -24,6 +24,7 @@ import { resolveCancellationBirthProfile } from '@/lib/inbound-mail/cancellation
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import { normalizeEdifactMessageCode } from '@/lib/inbound-mail/edielEmailParser'
 import type { InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
+import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { classifyProductionInboundDecision } from '@/lib/ediel/inbound/productionInboundDecisionEngine'
 import { tenantResolutionForStorage, type InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
@@ -207,12 +208,12 @@ function mergeTenantResolutionIntoPayload(
 }
 
 function matchedOutboundRow(match: InboundEntityMatch): Record<string, unknown> {
-  return match.candidates?.[0] ?? {}
+  return uniqueMatchedRow(match)
 }
 
 function matchedContext(input: { outboundMatch: InboundEntityMatch; meteringPointMatch: InboundEntityMatch }) {
   const outbound = matchedOutboundRow(input.outboundMatch)
-  const metering = input.meteringPointMatch.status === 'matched' ? input.meteringPointMatch.candidates?.[0] ?? {} : {}
+  const metering = uniqueMatchedRow(input.meteringPointMatch)
   return {
     customerId: typeof outbound.customer_id === 'string' ? outbound.customer_id : typeof metering.customer_id === 'string' ? metering.customer_id : null,
     siteId: typeof outbound.site_id === 'string' ? outbound.site_id : typeof metering.site_id === 'string' ? metering.site_id : null,
@@ -352,18 +353,16 @@ export async function createInboundEdielMessage(input: {
   const matchedOutboundRequestId =
     input.outboundMatch?.status === 'matched' && input.outboundMatch.entityType === 'outbound_request'
       ? input.outboundMatch.entityId
-      : typeof input.outboundMatch?.candidates?.[0]?.outbound_request_id === 'string'
-        ? input.outboundMatch.candidates[0].outbound_request_id as string
+      : typeof uniqueMatchedRow(input.outboundMatch).outbound_request_id === 'string'
+        ? uniqueMatchedRow(input.outboundMatch).outbound_request_id as string
         : null
   const matchedOutboundEdielMessageId =
     input.outboundMatch?.status === 'matched' && input.outboundMatch.entityType === 'ediel_message'
       ? input.outboundMatch.entityId
       : null
   const matchedMeteringPointId = input.meteringPointMatch?.status === 'matched' ? input.meteringPointMatch.entityId : null
-  const matchedOutbound = input.outboundMatch?.candidates?.[0] ?? {}
-  const matchedMetering = input.meteringPointMatch?.status === 'matched'
-    ? input.meteringPointMatch.candidates?.[0] ?? {}
-    : {}
+  const matchedOutbound = uniqueMatchedRow(input.outboundMatch)
+  const matchedMetering = uniqueMatchedRow(input.meteringPointMatch)
 
   const payload = payloadForInbound({
     parsed: input.parsed,

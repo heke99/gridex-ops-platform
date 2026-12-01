@@ -329,89 +329,134 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   }
 }
 
+type StopFilter = { column: string; value: string | string[] | null; op?: 'eq' | 'in' | 'is' }
+
 async function updateTableSafely(
   table: string,
   patch: Record<string, unknown>,
-  filters: Array<{ column: string; value: string | string[]; op?: 'eq' | 'in' }>
+  filters: StopFilter[]
 ) {
   let query = supabaseService.from(table).update(patch)
   for (const filter of filters) {
     query = filter.op === 'in' && Array.isArray(filter.value)
       ? query.in(filter.column, filter.value)
-      : query.eq(filter.column, String(filter.value))
+      : filter.op === 'is'
+        ? query.is(filter.column, null)
+        : query.eq(filter.column, String(filter.value))
   }
   const { error } = await query
   if (error && !['42P01', '42703', 'PGRST205', '23514'].includes(error.code ?? '')) throw error
 }
 
-export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow, actorUserId: string | null) {
-  const now = new Date().toISOString()
-  const baseFilters = [
+type StopRegister = {
+  table: 'customer_info_requests' | 'metering_permissions' | 'outbound_requests' | 'partner_exports' | 'billing_underlays'
+  /** Each filter set is one update; several sets cover current and legacy reference columns. */
+  filterSets: StopFilter[][]
+  skipped: string | null
+}
+
+export type CustomerCaseStopPlan = {
+  scope: 'customer' | 'contract'
+  contractId: string | null
+  registers: StopRegister[]
+}
+
+/**
+ * Derives every local stop from the case's verified scope (OPS-1711-44). A case without a
+ * contract keeps the customer-wide stops. A contract case narrows each register to the
+ * contract (underlays) or to its site/metering point; when neither is known the site-scoped
+ * registers are skipped and reported instead of being broadened to the whole customer.
+ */
+export function planCustomerCaseOperationalStops(caseRow: CustomerCaseRow): CustomerCaseStopPlan {
+  const base: StopFilter[] = [
     { column: 'company_id', value: caseRow.company_id },
     { column: 'customer_id', value: caseRow.customer_id },
   ]
+  const outboundOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready_to_send'] }
+  const exportOpen: StopFilter = { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready'] }
+  const contractId = caseRow.customer_contract_id
+  if (!contractId) {
+    return { scope: 'customer', contractId: null, registers: [
+      { table: 'customer_info_requests', filterSets: [base], skipped: null },
+      { table: 'metering_permissions', filterSets: [base], skipped: null },
+      { table: 'outbound_requests', filterSets: [[...base, outboundOpen]], skipped: null },
+      { table: 'partner_exports', filterSets: [[...base, exportOpen]], skipped: null },
+      { table: 'billing_underlays', filterSets: [base], skipped: null },
+    ] }
+  }
+  const site = caseRow.site_id
+  const meter = caseRow.metering_point_id
+  const missing = 'Avtalets anläggning och mätpunkt saknas; registret stoppas inte kundbrett utan kräver manuell kontroll.'
+  const bySite = (columns: string[], extra: StopFilter[] = []) =>
+    site ? columns.map(column => [...base, { column, value: site }, ...extra]) : []
+  const byMeterOrSite = (siteColumns: string[], extra: StopFilter[] = []) =>
+    meter ? [[...base, { column: 'metering_point_id', value: meter }, ...extra]] : bySite(siteColumns, extra)
+  const register = (table: StopRegister['table'], filterSets: StopFilter[][]): StopRegister =>
+    ({ table, filterSets, skipped: filterSets.length ? null : missing })
+  return { scope: 'contract', contractId, registers: [
+    register('customer_info_requests', bySite(['site_id'])),
+    register('metering_permissions', byMeterOrSite(['site_id', 'customer_site_id'])),
+    register('outbound_requests', byMeterOrSite(['site_id', 'customer_site_id'], [outboundOpen])),
+    register('partner_exports', byMeterOrSite(['site_id'], [exportOpen])),
+    register('billing_underlays', [
+      [...base, { column: 'customer_contract_id', value: contractId }],
+      [...base, { column: 'contract_id', value: contractId }, { column: 'customer_contract_id', op: 'is', value: null }],
+    ]),
+  ] }
+}
 
-  await Promise.all([
-    updateTableSafely(
-      'customer_info_requests',
-      {
-        status: 'cancelled',
-        blocker_reason: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`,
-        updated_by: actorUserId,
-        updated_at: now,
-      },
-      baseFilters
-    ),
-    updateTableSafely(
-      'metering_permissions',
-      {
-        status: 'cancelled',
-        last_blocker: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`,
-        updated_by: actorUserId,
-        updated_at: now,
-      },
-      baseFilters
-    ),
-    updateTableSafely(
-      'outbound_requests',
-      {
-        status: 'cancelled',
-        failure_reason: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`,
-        customer_case_id: caseRow.id,
-        updated_by: actorUserId,
-        updated_at: now,
-      },
-      [
-        ...baseFilters,
-        { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready_to_send'] },
-      ]
-    ),
-    updateTableSafely(
-      'partner_exports',
-      {
-        status: 'cancelled',
-        failure_reason: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`,
-        customer_case_id: caseRow.id,
-        updated_by: actorUserId,
-        updated_at: now,
-      },
-      [
-        ...baseFilters,
-        { column: 'status', op: 'in', value: ['draft', 'pending', 'queued', 'prepared', 'ready'] },
-      ]
-    ),
-    updateTableSafely(
-      'billing_underlays',
-      {
-        readiness_status: 'blocked',
-        failure_reason: `Manuell kontroll krävs på grund av kundärende ${caseRow.id}.`,
-        billing_blocked_by_case_id: caseRow.id,
-        updated_by: actorUserId,
-        updated_at: now,
-      },
-      baseFilters
-    ),
-  ])
+/** Read-only dry run of the stops: which registers, how many rows, and what is skipped. */
+export async function previewCustomerCaseOperationalStops(caseRow: CustomerCaseRow) {
+  const plan = planCustomerCaseOperationalStops(caseRow)
+  const registers = []
+  // query-loop-budget: five fixed registers, at most two filter sets each
+  for (const item of plan.registers) {
+    let affected = 0
+    for (const filters of item.filterSets) {
+      let query = supabaseService.from(item.table).select('id', { count: 'exact', head: true })
+      for (const filter of filters) {
+        query = filter.op === 'in' && Array.isArray(filter.value)
+          ? query.in(filter.column, filter.value)
+          : filter.op === 'is'
+            ? query.is(filter.column, null)
+            : query.eq(filter.column, String(filter.value))
+      }
+      const { count, error } = await query
+      if (error) throw error
+      affected += count ?? 0
+    }
+    registers.push({ table: item.table, filterSets: item.filterSets.length, affected, skipped: item.skipped })
+  }
+  return { scope: plan.scope, contractId: plan.contractId, registers }
+}
+
+const STOP_PATCH: Record<StopRegister['table'], (caseRow: CustomerCaseRow, actorUserId: string | null, now: string) => Record<string, unknown>> = {
+  customer_info_requests: (caseRow, actorUserId, now) => ({
+    status: 'cancelled', blocker_reason: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`, updated_by: actorUserId, updated_at: now,
+  }),
+  metering_permissions: (caseRow, actorUserId, now) => ({
+    status: 'cancelled', last_blocker: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`, updated_by: actorUserId, updated_at: now,
+  }),
+  outbound_requests: (caseRow, actorUserId, now) => ({
+    status: 'cancelled', failure_reason: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`, customer_case_id: caseRow.id,
+    updated_by: actorUserId, updated_at: now,
+  }),
+  partner_exports: (caseRow, actorUserId, now) => ({
+    status: 'cancelled', failure_reason: `Stoppat av kundärende ${caseRow.id}: ${caseRow.title}`, customer_case_id: caseRow.id,
+    updated_by: actorUserId, updated_at: now,
+  }),
+  billing_underlays: (caseRow, actorUserId, now) => ({
+    readiness_status: 'blocked', failure_reason: `Manuell kontroll krävs på grund av kundärende ${caseRow.id}.`,
+    billing_blocked_by_case_id: caseRow.id, updated_by: actorUserId, updated_at: now,
+  }),
+}
+
+export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow, actorUserId: string | null) {
+  const now = new Date().toISOString()
+  const plan = planCustomerCaseOperationalStops(caseRow)
+
+  await Promise.all(plan.registers.flatMap(item =>
+    item.filterSets.map(filters => updateTableSafely(item.table, STOP_PATCH[item.table](caseRow, actorUserId, now), filters))))
 
   if (caseRow.customer_contract_id) {
     await updateTableSafely(
@@ -466,6 +511,12 @@ export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow
         created_by: actorUserId,
       })
     }
+  }
+
+  return {
+    scope: plan.scope,
+    contractId: plan.contractId,
+    skippedRegisters: plan.registers.filter(item => item.skipped).map(item => item.table),
   }
 }
 
