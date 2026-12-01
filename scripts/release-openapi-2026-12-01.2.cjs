@@ -5,7 +5,9 @@
 // values and the per-row direction field (API-172), the 422 codes of its
 // filter validation (API-170/171) and keeps the API-08 x-api-key sunset. The
 // default wire contract and the minimum supported revision are unchanged, and
-// every prior immutable artifact is preserved byte for byte. Idempotent:
+// every prior immutable artifact is preserved byte for byte. P5 adds the
+// customer write refusals (429 Retry-After, support_text_too_long, move-out
+// identity/object checks) to the unpublished customer-portal document. Idempotent:
 // running it again on the prepared documents changes nothing. Run
 // `npm run api:materialize` afterwards.
 const fs = require('node:fs')
@@ -114,6 +116,42 @@ function documentMeteringDirection(spec) {
   }
 }
 
+// ------------------------------------- P5: API-58/59/65/67/68/70/71/73
+// Documents existing runtime behaviour of the customer write routes: the
+// per-customer support quotas (429 support_quota_exceeded with Retry-After,
+// 429 attachment_quota_exceeded), field errors instead of silent truncation,
+// the move-out identity/object checks and the reference-set notification batch.
+function ensureRetryAfter(spec, operation) {
+  const response = operation.responses['429']
+  if (!response) return
+  if (response.$ref) operation.responses['429'] = structuredClone(spec.components.responses[response.$ref.split('/').pop()])
+  const resolved = operation.responses['429']
+  resolved.headers = resolved.headers ?? {}
+  if (!resolved.headers['Retry-After']) resolved.headers['Retry-After'] = { $ref: '#/components/headers/RetryAfter' }
+}
+
+function documentCustomerWriteRefusals(spec) {
+  const cases = spec.paths['/api/v1/customer/support/cases'].post
+  const messages = spec.paths['/api/v1/customer/support/cases/{reference}/messages'].post
+  const attachments = spec.paths['/api/v1/customer/support/cases/{reference}/attachments'].post
+  const moveOut = spec.paths['/api/v1/customer/move-out'].post
+  const notifications = spec.paths['/api/v1/customer/notifications/read'].post
+  for (const operation of [cases, messages]) {
+    ensureRetryAfter(spec, operation)
+    appendSentence(operation.responses['422'], 'description', 'support_text_too_long: title (above 180 characters), message (above 8000 characters) or category (above 120 characters) exceeds its documented limit after trimming; error.field names the field. Text is never shortened.')
+  }
+  appendSentence(cases.responses['429'], 'description', 'support_quota_exceeded: the end customer opened 50 support cases in the last 24 hours. Nothing was written; Retry-After (86400) gives a conservative delay and the same Idempotency-Key and payload may be retried.')
+  appendSentence(cases.responses['409'], 'description', 'idempotency_conflict is also returned when the Idempotency-Key already identifies a support case of this customer opened by another API client or with other content.')
+  appendSentence(cases.responses['201'], 'description', 'Idempotency-Replayed is true when an earlier attempt with the same key had already created this case.')
+  appendSentence(messages.responses['429'], 'description', 'support_quota_exceeded: the end customer sent 150 messages in the last hour (the first message of a new case counts but is not checked). Nothing was written; Retry-After (3600) gives a conservative delay and the same Idempotency-Key and payload may be retried.')
+  ensureRetryAfter(spec, attachments)
+  appendSentence(attachments.responses['429'], 'description', 'attachment_quota_exceeded: the end customer uploaded 20 attachments in the last 24 hours (staff files never count). The slot is reserved atomically; nothing was written and the same Idempotency-Key may be retried later.')
+  appendSentence(attachments.responses['503'], 'description', 'attachment_unavailable: the upload stopped before its content check was stored and nothing of it remains; retry with the same Idempotency-Key, headers and bytes.')
+  appendSentence(moveOut.responses['400'], 'description', 'invalid_json_object: new_address, contact_details or metadata was sent with a non-object value (error.field names it); the key is not reserved. invalid_field: authenticated_user_reference is not a non-empty string of at most 200 characters.')
+  appendSentence(moveOut.responses['403'], 'description', 'customer_identity_binding_required with error.field authenticated_user_reference: the body field names another account than the linked portal user resolved for the request. The field never selects the customer.')
+  appendSentence(notifications, 'description', 'notification_references is a set: duplicates and order do not change the request, so a retry may list the same references in any order under the same Idempotency-Key.')
+}
+
 const REVISION_PATTERN = '^\\d{4}-\\d{2}-\\d{2}\\.\\d+$'
 const ALIAS_PATHS = new Set([
   '/api/v1/openapi/poa-archive-v1.json',
@@ -148,7 +186,7 @@ function documentLegacyApiKeySunset(spec) {
 
 const documenters = {
   'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
-  'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentAdvancingVersionHeaders],
+  'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentCustomerWriteRefusals, documentAdvancingVersionHeaders],
   'staff-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
 }
 

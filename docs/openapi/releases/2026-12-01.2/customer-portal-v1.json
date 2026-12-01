@@ -3484,7 +3484,7 @@
             }
           },
           "400": {
-            "description": "Ogiltig JSON eller validering.",
+            "description": "Ogiltig JSON eller validering. invalid_json_object: new_address, contact_details or metadata was sent with a non-object value (error.field names it); the key is not reserved. invalid_field: authenticated_user_reference is not a non-empty string of at most 200 characters.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3544,7 +3544,7 @@
             }
           },
           "403": {
-            "description": "Scope, IP eller origin tillåts inte. When the tenant requires a verified customer login: customer_assertion_required (header missing) or customer_assertion_invalid (signature, issuer, audience, subject, lifetime or replay check failed).",
+            "description": "Scope, IP eller origin tillåts inte. When the tenant requires a verified customer login: customer_assertion_required (header missing) or customer_assertion_invalid (signature, issuer, audience, subject, lifetime or replay check failed). customer_identity_binding_required with error.field authenticated_user_reference: the body field names another account than the linked portal user resolved for the request. The field never selects the customer.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4585,7 +4585,7 @@
             }
           }
         },
-        "description": "Mark customer notifications as read.",
+        "description": "Mark customer notifications as read. notification_references is a set: duplicates and order do not change the request, so a retry may list the same references in any order under the same Idempotency-Key.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "write",
         "x-cache-policy": "no-store",
@@ -10094,7 +10094,7 @@
         },
         "responses": {
           "201": {
-            "description": "Lyckat svar.",
+            "description": "Lyckat svar. Idempotency-Replayed is true when an earlier attempt with the same key had already created this case.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10248,7 +10248,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. idempotency_conflict is also returned when the Idempotency-Key already identifies a support case of this customer opened by another API client or with other content.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10311,7 +10311,7 @@
             }
           },
           "422": {
-            "description": "Affärsvalidering misslyckades.",
+            "description": "Affärsvalidering misslyckades. support_text_too_long: title (above 180 characters), message (above 8000 characters) or category (above 120 characters) exceeds its documented limit after trimming; error.field names the field. Text is never shortened.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -10344,7 +10344,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "429": {
-            "description": "API-klientens trafikgräns har överskridits.",
+            "description": "API-klientens trafikgräns har överskridits. support_quota_exceeded: the end customer opened 50 support cases in the last 24 hours. Nothing was written; Retry-After (86400) gives a conservative delay and the same Idempotency-Key and payload may be retried.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -11607,7 +11607,7 @@
             }
           },
           "422": {
-            "description": "Affärsvalidering misslyckades.",
+            "description": "Affärsvalidering misslyckades. support_text_too_long: title (above 180 characters), message (above 8000 characters) or category (above 120 characters) exceeds its documented limit after trimming; error.field names the field. Text is never shortened.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -11640,7 +11640,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "429": {
-            "description": "API-klientens trafikgräns har överskridits.",
+            "description": "API-klientens trafikgräns har överskridits. support_quota_exceeded: the end customer sent 150 messages in the last hour (the first message of a new case counts but is not checked). Nothing was written; Retry-After (3600) gives a conservative delay and the same Idempotency-Key and payload may be retried.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -12582,7 +12582,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "429": {
-            "description": "API-klientens trafikgräns har överskridits.",
+            "description": "API-klientens trafikgräns har överskridits. attachment_quota_exceeded: the end customer uploaded 20 attachments in the last 24 hours (staff files never count). The slot is reserved atomically; nothing was written and the same Idempotency-Key may be retried later.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -12645,7 +12645,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. attachment_unavailable: the upload stopped before its content check was stored and nothing of it remains; retry with the same Idempotency-Key, headers and bytes.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
