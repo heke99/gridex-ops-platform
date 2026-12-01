@@ -908,6 +908,12 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
   const context = await auth(request, ['customer_power_of_attorney.read'])
   if (!context.ok) return context.response
   try {
+    // API-110: include_document=false returns status and availability without reading Storage.
+    const includeDocumentParam = request.nextUrl.searchParams.get('include_document')
+    if (includeDocumentParam !== null && !['true', 'false'].includes(includeDocumentParam)) {
+      throw new SimplePartnerApiError('include_document must be true or false.', 'include_document_invalid', 422, 'include_document')
+    }
+    const includeDocument = includeDocumentParam !== 'false'
     const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
     const result = await supabaseService
       .from('powers_of_attorney')
@@ -922,7 +928,7 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
     if (!result.data) throw new SimplePartnerApiError('Power of attorney not found.', 'power_of_attorney_not_found', 404)
     const evidence = record(result.data.evidence_payload)
     const path = text(result.data.document_path)
-    const file = path ? await readPrivateFile(POA_BUCKET, path, MAX_POA_BYTES) : null
+    const file = path && includeDocument ? await readPrivateFile(POA_BUCKET, path, MAX_POA_BYTES) : null
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'power_of_attorney.get', id: context.id })
     return simpleJson({
       entity_id: result.data.power_of_attorney_reference,
@@ -934,6 +940,7 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
       valid_from: result.data.valid_from,
       valid_to: result.data.valid_to,
       revoked_at: result.data.revoked_at,
+      ...(includeDocument ? {} : { document_available: Boolean(path) }),
     }, 200, context.id)
   } catch (error) {
     return failureResponse({ request, client: context.client, startedAt: context.startedAt, id: context.id, error })

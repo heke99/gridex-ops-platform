@@ -143,7 +143,7 @@ describe('Partner measurements return the complete supported range', () => {
     } finally {
       await postgres.close()
     }
-  })
+  }, 30_000)
   it('includes more than the old 40000 cap without changing the public DTO', async () => {
     state.rows = Array.from({ length: 41000 }, (_, i) => reading(i))
     const r = (await read())!

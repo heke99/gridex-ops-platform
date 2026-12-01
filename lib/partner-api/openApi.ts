@@ -119,12 +119,18 @@ export const partnerOpenApi = {
       },
       get: {
         summary: 'Get power of attorney',
-        parameters: [customerId, siteId],
+        description: 'Returns the latest power of attorney for the site. By default the stored PDF is returned as base64. Send `include_document=false` to check status and validity only: the file is then not read, `file_base64`/`file_extension` are null and `document_available` states whether a document is stored.',
+        parameters: [
+          customerId,
+          siteId,
+          { name: 'include_document', in: 'query', required: false, schema: { type: 'boolean', default: true }, description: 'false omits the file content and adds document_available. Any value other than true/false returns 422 include_document_invalid.' },
+        ],
         responses: {
           '200': { description: 'Power of attorney', content: { 'application/json': { schema: { $ref: '#/components/schemas/PowerOfAttorney' } } } },
           '401': errorResponse,
           '403': errorResponse,
           '404': errorResponse,
+          '422': errorResponse,
         },
       },
     },
@@ -388,6 +394,7 @@ export const partnerOpenApi = {
           transaction_type: { type: 'string', enum: ['SWITCH', 'MOVE_OUT'] },
           file_base64: { type: ['string', 'null'] },
           file_extension: { type: ['string', 'null'] },
+          document_available: { type: 'boolean', description: 'Present only when include_document=false: whether a document is stored.' },
         },
       },
       CreateContractRequest: {
