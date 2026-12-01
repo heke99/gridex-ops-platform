@@ -55,8 +55,8 @@ export type EdielAutomationDashboard = {
   metrics: {
     decisionTraces: number
     manualReviews: number
-    outboxQueued: number
-    outboxFailed: number
+    outboxQueued: number | null
+    outboxFailed: number | null
     slaCritical: number | null
     portalMismatches: number
     unresolvedOpen: number | null
@@ -95,6 +95,21 @@ async function safeTableRows(params: {
     return { rows: data as unknown as EdielAutomationRow[], warning: null }
   } catch {
     return unavailable
+  }
+}
+
+const OUTBOX_ACTIVE_STATUSES: readonly string[] = ['prepared', 'queued', 'sending']
+
+// Exact status-filtered total across environments for the selected scope. Never
+// derived from a newest-first row sample, where test history can crowd it out.
+async function readOutboxStatusCount(companyId: string | null, statuses: readonly string[]): Promise<number | null> {
+  try {
+    let query = supabaseService.from('ediel_outbox').select('id', { count: 'exact', head: true }).in('status', statuses)
+    if (companyId) query = query.eq('company_id', companyId)
+    const { count, error } = await query
+    return !error && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+  } catch {
+    return null
   }
 }
 
@@ -170,7 +185,7 @@ export async function getEdielAutomationDashboard(params?: {
 }): Promise<EdielAutomationDashboard> {
   const limit = params?.limit ?? 50
   const evaluatedAt = new Date().toISOString()
-  const [decisionTraces, outboxItems, slaTimers, portalFeedback, unresolvedItems, slaCritical, closedSlaHistory] = await Promise.all([
+  const [decisionTraces, outboxItems, slaTimers, portalFeedback, unresolvedItems, slaCritical, closedSlaHistory, outboxQueued, outboxFailed] = await Promise.all([
     safeTableRows({
       table: 'ediel_decision_traces',
       unavailableMessage: 'Beslutshistoriken kunde inte läsas.',
@@ -216,10 +231,14 @@ export async function getEdielAutomationDashboard(params?: {
     }),
     readCriticalSlaCount(params?.companyId ?? null, evaluatedAt),
     params?.includeClosedSlaHistory ? readClosedSlaHistory(params?.companyId ?? null, evaluatedAt) : Promise.resolve(null),
+    readOutboxStatusCount(params?.companyId ?? null, OUTBOX_ACTIVE_STATUSES),
+    readOutboxStatusCount(params?.companyId ?? null, ['failed', 'blocked']),
   ])
 
   const warnings = [decisionTraces.warning, outboxItems.warning, slaTimers.warning, portalFeedback.warning, unresolvedItems.warning,
-    slaCritical === null ? 'Kritiska kvittensfrister kunde inte räknas.' : null]
+    slaCritical === null ? 'Kritiska kvittensfrister kunde inte räknas.' : null,
+    outboxQueued === null ? 'Utkorgens kö kunde inte räknas.' : null,
+    outboxFailed === null ? 'Utkorgens fel kunde inte räknas.' : null]
     .filter((item): item is string => Boolean(item))
 
   return {
@@ -233,8 +252,8 @@ export async function getEdielAutomationDashboard(params?: {
     metrics: {
       decisionTraces: decisionTraces.rows.length,
       manualReviews: decisionTraces.rows.filter(isManualTrace).length,
-      outboxQueued: outboxItems.rows.filter((row) => ['prepared', 'queued', 'sending'].includes(statusOf(row))).length,
-      outboxFailed: outboxItems.rows.filter((row) => statusOf(row) === 'failed' || statusOf(row) === 'blocked').length,
+      outboxQueued,
+      outboxFailed,
       slaCritical,
       portalMismatches: portalFeedback.rows.filter(isPortalMismatch).length,
       unresolvedOpen: unresolvedItems.warning ? null : unresolvedItems.rows.length,
