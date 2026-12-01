@@ -1,3 +1,5 @@
+// finding: OPS-1711-83
+// finding: OPS-1811-22
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvoiceFileArtifact, InvoiceFileRow } from '@/lib/billing/invoiceFileExport';
@@ -18,6 +20,7 @@ const state = vi.hoisted(() => ({
     tables: {} as FixtureTables,
     writeError: null as { code: string; message: string } | null,
     storedReceipt: null as FixtureRow | null,
+    commitThenLoseResponse: false,
     calls: [] as Array<{
         name: string;
         args: FileRpcArgs;
@@ -166,6 +169,13 @@ vi.mock('@/lib/supabase/service', () => ({
                 name,
                 args: structuredClone(args)
             });
+            if (state.commitThenLoseResponse) {
+                // The archive commits, then the response is lost before the caller sees it.
+                state.storedReceipt = { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256,
+                    replayed: true, provider: 'file_export', environment: args.p_environment, createdAt: args.p_created_at,
+                    artifacts: args.p_artifacts.map(({ bodyBase64: _storedBody, ...manifest }) => manifest) };
+                return { data: null, error: { code: '08006', message: 'connection_lost_after_commit' } };
+            }
             if (state.writeError) return { data: null, error: state.writeError };
             return {
                 data: { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256, replayed: false,
@@ -228,6 +238,7 @@ beforeEach(() => {
     state.storedReceipt = null;
     state.calls = [];
     state.writeError = null;
+    state.commitThenLoseResponse = false;
     state.updates = [];
     state.tables = {
         companies: [{
@@ -461,6 +472,22 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         state.writeError = { code: '23514', message };
         await expect(run()).rejects.toMatchObject({ code: 'invoice_file_selection_changed' });
         expect(state.calls).toHaveLength(1);
+    });
+
+    it('OPS-1711-83: returns the committed file after a lost write response and a retry replays it without a second write', async () => {
+        state.commitThenLoseResponse = true;
+        const first = await run();
+        expect(first).toMatchObject({ fileId: state.calls[0].args.p_file_id, replayed: true });
+        state.commitThenLoseResponse = false;
+        await expect(run()).resolves.toMatchObject({ fileId: first.fileId, replayed: true, sha256: first.sha256 });
+        expect(state.calls).toHaveLength(1);
+    });
+
+    it('OPS-1811-22: a saved file receipt is returned without entering the period lock', async () => {
+        const receipt = await run();
+        expect(receipt).toMatchObject({ fileId: state.calls[0].args.p_file_id, replayed: false });
+        const { lockBillingPeriodForInvoiceExport } = await import('@/lib/billing/invoiceReadiness');
+        expect(lockBillingPeriodForInvoiceExport).not.toHaveBeenCalled();
     });
 
     it('preserves the named recoverable archive lock for a retry', async () => {
