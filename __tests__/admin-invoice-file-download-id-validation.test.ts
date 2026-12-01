@@ -169,3 +169,19 @@ it('renders historical JSON from rows whose keys were reordered by storage', asy
   expect(await response.json()).toMatchObject({ rows_sha256: archive.rows_sha256, invoices: archive.rows })
   expect(io.renderInvoiceFile).toHaveBeenCalledOnce()
 })
+
+// finding: OPS-1811B-26
+it('refuses Nordfin XML for a neutral file before reading any artifact or rendering', async () => {
+  const response = await get(archiveId, 'nordfin_xml')
+  expect(response.status).toBe(400)
+  expect(io.readArtifact).not.toHaveBeenCalled()
+  expect(io.renderInvoiceFile).not.toHaveBeenCalled()
+})
+
+it('refuses a legacy Nordfin render when the stored rows lack one uniform ClientId', async () => {
+  const rows = [{ invoice_number: 'A', nordfin_client_id: '48' }, { invoice_number: 'B', nordfin_client_id: '49' }] as InvoiceFileRow[]
+  io.loadInvoiceFile.mockResolvedValue({ ...legacyArchive(), provider: 'nordfin', rows, rows_sha256: rowsSha256(rows) })
+  const response = await get(archiveId, 'nordfin_xml')
+  expect(response.status).toBe(409)
+  expect(io.renderInvoiceFile).not.toHaveBeenCalled()
+})
