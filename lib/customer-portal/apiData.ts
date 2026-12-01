@@ -13,12 +13,16 @@ import {
   portalPageLimit,
 } from '@/lib/customer-portal/keysetPagination'
 
+const PORTAL_BUNDLE_ROUTE = '/api/v1/customer/portal-bundle'
+const bundleRetentionCheck = Symbol('bundleRetentionCheck')
+
 export type PortalCustomerContext = {
   companyId: string
   customerId: string
   externalCustomerId: string | null
   customerNumber: string | null
   provider: string
+  readonly [bundleRetentionCheck]?: () => Promise<void>
 }
 
 export function isMissingSchemaError(error: unknown): boolean {
@@ -75,6 +79,19 @@ export function portalContextFromResolved(input: {
   }
 }
 
+/** A new Bundle request owns one lazy retention verification for its sections. */
+export function portalBundleContextFromResolved(input: Parameters<typeof portalContextFromResolved>[0]): PortalCustomerContext {
+  const context = portalContextFromResolved(input)
+  let check: Promise<void> | undefined
+  return Object.freeze({
+    ...context,
+    [bundleRetentionCheck]: () => {
+      check ??= requirePortalRetentionAccess(context)
+      return check
+    },
+  })
+}
+
 export function shouldLogPortalAccess(route: string): boolean {
   return route !== '/api/v1/customer/portal-bundle'
 }
@@ -106,7 +123,8 @@ async function writePortalAccess(input: PortalAccess) {
 }
 
 async function logPortalAccess(input: PortalAccess) {
-  await requirePortalRetentionAccess(input.context)
+  const sharedCheck = input.route === PORTAL_BUNDLE_ROUTE ? input.context[bundleRetentionCheck]?.() : undefined
+  await (sharedCheck ?? requirePortalRetentionAccess(input.context))
   await writePortalAccess(input)
 }
 
@@ -222,6 +240,8 @@ async function portalTablePage(input: {
   table: string
   selects: string[]
   orderColumn: string
+  /** The order column is NOT NULL, so the default DESC order matches its keyset index. */
+  orderColumnNotNull?: boolean
   page: PortalDatabasePageInput
   statuses?: readonly string[]
 }) {
@@ -246,12 +266,13 @@ async function portalTablePage(input: {
       .eq('customer_id', input.context.customerId)
     if (input.statuses) query = query.in('status', input.statuses)
     if (cursor) {
-      query = query.or(
+      // The redundant upper bound lets Postgres start the index range at the cursor.
+      query = query.lte(input.orderColumn, cursor.orderValue).or(
         `${input.orderColumn}.lt.${cursor.orderValue},and(${input.orderColumn}.eq.${cursor.orderValue},id.lt.${cursor.id})`,
       )
     }
     return await query
-      .order(input.orderColumn, { ascending: false, nullsFirst: false })
+      .order(input.orderColumn, input.orderColumnNotNull ? { ascending: false } : { ascending: false, nullsFirst: false })
       .order('id', { ascending: false })
       .limit(limit + 1) as ListResult
   }))
@@ -432,6 +453,7 @@ export async function listPortalInvoicesPage(
     context, page, resource: 'invoices', table: 'customer_invoices',
     selects: [CUSTOMER_INVOICE_SELECT, CUSTOMER_INVOICE_MINIMAL_SELECT],
     orderColumn: 'created_at',
+    orderColumnNotNull: true,
     statuses: PORTAL_PUBLISHED_INVOICE_STATUSES,
   })
 }

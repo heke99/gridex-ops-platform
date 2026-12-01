@@ -49,6 +49,7 @@ export async function getStaffCustomers(request: NextRequest): Promise<Response>
     if (!(customerTypes as readonly string[]).includes(customerType)) throw new ApiInputError('Ogiltig kundtyp.', 'invalid_field', 422, 'customer_type')
     const page = await listCustomersPageForCompany({
       companyId: ctx.companyId,
+      summaryOnly: true,
       query: search,
       page: pageNumber(query.get('page'), 'page', 1, 1_000_000),
       pageSize: pageNumber(query.get('page_size'), 'page_size', 25, 100),
@@ -66,7 +67,8 @@ export async function getStaffCustomer(request: NextRequest, input: Params): Pro
   return withStaffApi(request, { scopes: ['staff_customers.read'], permission: 'customers.read' }, async ctx => {
     const { ref } = await input.params
     const customer = await findStaffCustomer(ctx.companyId, ref)
-    const detail = await getCustomerForCompany(ctx.companyId, customer.id)
+    // findStaffCustomer already read this row with the same company scope.
+    const detail = await getCustomerForCompany(ctx.companyId, customer.id, customer)
     return staffApiJson({ data: { customer: staffCustomerDetail(ctx.companyId, detail) } })
   })
 }
