@@ -61,6 +61,50 @@ function sql<T = unknown>(input: string, maxBuffer = 2000000): T {   if (process
   if (result === 't' || result === 'f') return (result === 't') as T
   return result ? JSON.parse(result) as T : undefined as T
 }
+// The mocked ACK creation must leave what createCanonicalAckMessage leaves: a
+// persisted outbound ediel_messages row in the source's company/environment,
+// related to the source (the finalizer binds its response id to that row). The
+// row is inserted through the real contract triggers with the canonical outbound
+// rule-pack evidence, a route and a route profile of the source company; it
+// carries no payload. A technical CONTRL never reaches the finalizer and keeps
+// the plain mock result.
+type AckCall = { sourceMessage: EdielMessageRow; ackFamily: string; outcome?: string; ackScope?: string }
+function persistAckRow(call: AckCall): { id: string } {
+  const { sourceMessage, ackFamily } = call
+  if (ackFamily === 'CONTRL') return { id: sourceMessage.id }
+  const family = ackFamily === 'UTILTS_ERR' ? 'UTILTS' : ackFamily
+  if ((call.ackScope ?? 'message') !== 'transaction') {
+    // The outbound ACK scope index admits one live ACK per source/family/outcome; a retry reuses it as production does.
+    const existing = sql<string | null>(`SELECT to_jsonb(id) FROM public.ediel_messages WHERE related_message_id=${lit(sourceMessage.id)} AND direction='outbound'
+      AND message_family=${lit(family)} AND coalesce(ack_outcome,'')=${lit(call.outcome ?? '')} AND status NOT IN ('cancelled','failed')
+      AND coalesce(parsed_payload->>'ackScope','message')<>'transaction' LIMIT 1;`)
+    if (existing) return { id: existing }
+  }
+  const id = randomUUID(), route = randomUUID(), profile = randomUUID()
+  const inserted = sql<number>(`BEGIN;
+    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,route_type,target_system)
+    SELECT ${lit(route)},company_id,'Synthetic ACK route '||${lit(route)},'meter_values','bilateral_test',true,'ediel_partner','ediel'
+      FROM public.ediel_messages WHERE id=${lit(sourceMessage.id)};
+    INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,
+      application_reference,is_enabled,is_active,payload_format,transport_security_mode)
+    SELECT ${lit(profile)},company_id,${lit(route)},'Synthetic ACK profile','test','edifact',receiver_ediel_id,sender_ediel_id,
+      coalesce(application_reference,'23-DDQ-E66-T'),true,true,'edifact','unencrypted' FROM public.ediel_messages WHERE id=${lit(sourceMessage.id)};
+    WITH reg AS (SELECT basis FROM public.resolve_canonical_ediel_rule_pack_with_witness_v1(
+        'electricity','UTILTS','E73','','outbound',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date) AS basis),
+      ins AS (INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,related_message_id,
+        ack_outcome,parsed_payload,sender_ediel_id,receiver_ediel_id,application_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,
+        rule_profile_version,rule_pack_checksum,rule_pack_snapshot,communication_route_id,route_profile_id,source_operation_id)
+      SELECT ${lit(id)},s.company_id,s.environment,'outbound','edifact',${lit(family)},${lit(ackFamily)},'draft',s.id,
+        ${lit(call.outcome ?? null)},${lit({ ackScope: call.ackScope ?? 'message' })}::jsonb,s.receiver_ediel_id,s.sender_ediel_id,
+        coalesce(s.application_reference,'23-DDQ-E66-T'),(reg.basis->>'rule_pack_id')::uuid,reg.basis->>'profile_key',(reg.basis->>'message_profile_id')::uuid,
+        reg.basis->>'original_version',reg.basis->'original_snapshot'->'rulePack'->>'source_hash',reg.basis->'original_snapshot',${lit(route)},${lit(profile)},
+        'synthetic-ack-'||${lit(id)}
+      FROM public.ediel_messages s CROSS JOIN reg WHERE s.id=${lit(sourceMessage.id)} RETURNING 1)
+    SELECT count(*) FROM ins;
+    COMMIT;`)
+  if (inserted !== 1) throw Error('native_ack_fixture_outbound_row_not_persisted')
+  return { id }
+}
 async function seed({ matchSentRequest = false, withImapReceipt = false, withDataRequest = true } = {}) {   const ids = { source: randomUUID(), company: randomUUID(), customer: randomUUID(), point: randomUUID(), site: randomUUID(), grid: randomUUID(), request: randomUUID(), actor: randomUUID(), ediel: '', issuer: '' }
   const { ediel, issuer } = seedUtiltsConsumptionParties(sql, lit, ids.actor)
   const message = energyHandoffMessage('2026-10-01', ids.company)
@@ -155,7 +199,7 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
 beforeEach(() => {   vi.clearAllMocks()
   effects.readRaw = null
   effects.status.mockResolvedValue(null); effects.complete.mockResolvedValue(null); effects.outbound.mockResolvedValue(null)
-  effects.ack.mockImplementation(async ({ sourceMessage }: { sourceMessage: EdielMessageRow }) => ({ id: sourceMessage.id }))
+  effects.ack.mockImplementation(async (call: AckCall) => persistAckRow(call))
   effects.meter.mockResolvedValue({ status: 'stored', meteringValue: { id: 'observed-meter' } })
   effects.bill.mockResolvedValue({ id: 'observed-underlay' }) })
 it.each(['quantity', 'timezone', 'resolution-format'])('full processor persisted interruption rejects actual runtime %s retry before ACK/completion or sinks', async kind => {
@@ -1459,12 +1503,12 @@ it.each(['object-first', 'point-first'] as const)(
    FROM public.ediel_ack_transaction_results WHERE source_message_id=${lit(source.id)} AND company_id=${lit(f.ids.company)}`)
 
   let aperakInterrupted = false
-  effects.ack.mockImplementation(async ({ sourceMessage, ackFamily }: { sourceMessage: EdielMessageRow; ackFamily: string }) => {
-    if (ackFamily === 'APERAK' && !aperakInterrupted) {
+  effects.ack.mockImplementation(async (call: AckCall) => {
+    if (call.ackFamily === 'APERAK' && !aperakInterrupted) {
       aperakInterrupted = true
       throw new Error('after_mixed_s01_reservation_before_ack')
     }
-    return { id: sourceMessage.id }
+    return await persistAckRow(call)
   })
   await expect(run()).rejects.toThrow('after_mixed_s01_reservation_before_ack')
   expect(outcomes().find(row => row.id === heldId)).toMatchObject({ disposition: 'internal_review', plan: 'none', final: null, series: null })
