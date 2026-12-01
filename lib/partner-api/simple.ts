@@ -21,7 +21,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { partnerMeasurementAfterFilter, readCompletePartnerMeasurements } from './measurementRead'
+import { partnerMeasurementAfterFilter, partnerSeriesReference, readCompletePartnerMeasurements } from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -1095,7 +1095,7 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
     const rows = await readCompletePartnerMeasurements((after, size) => {
       let query = supabaseService
         .from('normalized_metering_values')
-        .select('id,period_start,quantity_kwh,direction')
+        .select('id,period_start,quantity_kwh,direction,metering_point_id')
         .eq('company_id', context.client.company_id)
         .eq('customer_site_id', site.id)
         // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
@@ -1119,6 +1119,8 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
       value: row.quantity_kwh === null || row.quantity_kwh === undefined ? null : Number(row.quantity_kwh),
       unit: 'kWh' as const,
       type: String(row.direction).toUpperCase(),
+      // One series per metering point; several meters on a site can share a timestamp (API-51).
+      series_id: partnerSeriesReference(context.client.company_id, row.metering_point_id),
     }))
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'measurement.list', id: context.id })
     return simpleJson({ site_id: site.facility_reference, measurements }, 200, context.id)

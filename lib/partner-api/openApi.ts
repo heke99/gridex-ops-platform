@@ -463,6 +463,7 @@ export const partnerOpenApi = {
           value: { type: ['number', 'null'] },
           unit: { type: 'string', const: 'kWh' },
           type: { type: 'string', enum: ['CONSUMPTION', 'PRODUCTION'] },
+          series_id: { type: ['string', 'null'], description: 'Opaque, stable reference of the metering point series the value belongs to. Values are per series, not a site aggregate: a site with several metering points can return several values with the same timestamp and type, distinguished by series_id.' },
         },
       },
       MeasurementResponse: {

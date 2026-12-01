@@ -97,3 +97,30 @@ describe('F14 Partner measurement unit and direction', () => {
     expect(JSON.stringify(partnerOpenApi.paths['/customer/{customer_id}/site/{site_id}/measurement'])).toMatch(/net/i)
   })
 })
+
+describe('API-51 Partner measurements identify their series', () => {
+  const meterA = 'a0000000-0000-4000-8000-000000000001'
+  const meterB = 'a0000000-0000-4000-8000-000000000002'
+  it('two current rows for different metering points at the same interval stay distinguishable', async () => {
+    m.rows = [
+      reading(0, 'current', 1, 'kWh', 'consumption', { metering_point_id: meterA }),
+      reading(0, 'current', 1, 'kWh', 'consumption', { metering_point_id: meterB }),
+      reading(1, 'current', 2, 'kWh', 'consumption', { metering_point_id: meterA }),
+    ]
+    const body = await measurements()
+    expect(validate(body)).toBe(true)
+    const series = body.measurements.map((x: Row) => x.series_id)
+    expect(series[0]).toMatch(/^mps_[A-Za-z0-9_-]{22,}$/)
+    expect(series[0]).not.toBe(series[1])
+    expect(series[2]).toBe(series[0])
+    expect(JSON.stringify(body)).not.toContain(meterA)
+  })
+  it('the series reference is stable and bound to the company', async () => {
+    const { partnerSeriesReference } = await import('@/lib/partner-api/measurementRead')
+    expect(partnerSeriesReference('company_synthetic', meterA)).toBe(partnerSeriesReference('company_synthetic', meterA))
+    expect(partnerSeriesReference('company_other', meterA)).not.toBe(partnerSeriesReference('company_synthetic', meterA))
+    const schema = partnerOpenApi.components.schemas.Measurement as { properties: Record<string, unknown>; required: string[] }
+    expect(schema.properties).toHaveProperty('series_id')
+    expect(schema.required).not.toContain('series_id')
+  })
+})

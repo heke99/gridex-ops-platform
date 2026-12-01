@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { ApiInputError } from '@/lib/api/strictRequest'
 
 const PAGE_SIZE = 1000
@@ -70,4 +71,16 @@ export async function readCompletePartnerMeasurements<T extends { id: string; pe
     }
   }
   return incomplete()
+}
+
+/**
+ * Public, stable series reference for one metering point (API-51). Derived
+ * one-way from the company and the internal metering point id, so the internal
+ * UUID is never exposed and the same meter yields different references for
+ * different companies.
+ */
+export function partnerSeriesReference(companyId: string, meteringPointId: unknown): string | null {
+  if (typeof meteringPointId !== 'string' || !meteringPointId) return null
+  const digest = createHash('sha256').update(`gridex-partner-measurement-series:v1:${companyId}:${meteringPointId.toLowerCase()}`).digest()
+  return `mps_${digest.subarray(0, 18).toString('base64url')}`
 }
