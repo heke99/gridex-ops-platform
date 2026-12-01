@@ -24,7 +24,7 @@ import { resumeCustomerIntake } from '@/lib/customer-operations/customerIntakeOr
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, missingAutomationUserJobResult } from '@/lib/customer-operations/automationConfig'
 import type { JobOutcome, JobRow } from './automation.part-1'
-import { blockerResult, clean, mapWithConcurrency, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
+import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
 
 export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
@@ -397,37 +397,114 @@ type WorkerJobResult = {
   followUpEventFailed: boolean
 }
 
-export async function processCustomerOperationJobs(input: { workerId: string; limit?: number } = { workerId: 'customer-operation-worker' }) {
-  const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
-    p_worker_id: input.workerId,
-    p_limit: Math.min(Math.max(input.limit ?? 20, 1), 100),
-  })
+const CUSTOMER_OPERATION_HEARTBEAT_MS = 60_000
+
+// Renews the token-bound heartbeat while the job runs so the claim does not
+// treat a long, live job as a stale lock (API-206). A lost token stops renewal.
+function startJobHeartbeat(job: JobRow): () => void {
+  if (!job.lock_token) return () => undefined
+  let stopped = false
+  const timer = setInterval(() => {
+    if (stopped) return
+    void supabaseService
+      .from('customer_operation_jobs')
+      .update({ heartbeat_at: nowIso() })
+      .eq('id', job.id)
+      .eq('lock_token', job.lock_token as string)
+      .eq('status', 'running')
+      .select('id')
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (error || !data) {
+          stopped = true
+          clearInterval(timer)
+        }
+      }, () => undefined)
+  }, CUSTOMER_OPERATION_HEARTBEAT_MS)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
+}
+
+// Exhausted jobs are terminalized in a separate, bounded batch whose size is
+// reported in the run result (API-207).
+async function terminalizeExhaustedJobs(limit: number): Promise<number> {
+  const { data, error } = await supabaseService.rpc('gridex_terminalize_exhausted_customer_operation_jobs', { p_limit: limit })
   if (error) {
-    if (missingSchema(error)) return { claimed: 0, completed: 0, needsReview: 0, failed: 0, statusNotPersisted: 0, followUpEventFailures: 0, errors: ['customer_operation_jobs_schema_missing'] }
+    if (missingSchema(error) || (error as { code?: string }).code === 'PGRST202') return 0
     throw error
   }
+  return Number(data ?? 0) || 0
+}
 
-  const jobs = ((data ?? []) as unknown as JobRow[])
+export async function processCustomerOperationJobs(input: { workerId: string; limit?: number } = { workerId: 'customer-operation-worker' }) {
+  const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
+  const exhaustedTerminalized = await terminalizeExhaustedJobs(limit)
+  const concurrency = Math.max(1, Math.min(Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
+
+  // A job is claimed (attempt charged, lock taken) only when a worker slot is
+  // free, never while it waits behind other jobs (API-205).
+  const jobs: JobRow[] = []
+  let remaining = limit
+  let drained = false
+  let schemaMissing = false
+  let claimError: unknown = null
+  async function claimOne(): Promise<JobRow | null> {
+    if (drained || remaining <= 0) return null
+    remaining -= 1
+    const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
+      p_worker_id: input.workerId,
+      p_limit: 1,
+    })
+    if (error) {
+      drained = true
+      if (missingSchema(error)) schemaMissing = true
+      else claimError ??= error
+      return null
+    }
+    const row = ((data ?? []) as unknown as JobRow[])[0]
+    if (!row) {
+      drained = true
+      return null
+    }
+    jobs.push(row)
+    return row
+  }
+
   let completed = 0
   let needsReview = 0
   let failed = 0
   const errors: string[] = []
 
-  const outcomes = await mapWithConcurrency(
-    jobs,
-    Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3),
-    async (job): Promise<WorkerJobResult> => {
+  const outcomes: WorkerJobResult[] = []
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    for (;;) {
+      const job = await claimOne()
+      if (!job) return
+      const stopHeartbeat = startJobHeartbeat(job)
       try {
-        return await runClaimedJob(job)
+        outcomes.push(await runClaimedJob(job))
       } catch (error) {
         // Failure handling itself failed (lost lock, unpersisted status...).
         // Report it for this job instead of rejecting the whole batch.
         const message = error instanceof Error ? error.message : 'Kundautomation misslyckades.'
         console.error('[customer-operation] job failure handling failed', { jobId: job.id, error })
-        return { outcome: null, error: `${job.id}: ${message}`, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
+        outcomes.push({ outcome: null, error: `${job.id}: ${message}`, terminal: false, statusNotPersisted: false, followUpEventFailed: false })
+      } finally {
+        stopHeartbeat()
       }
-    },
-  )
+    }
+  }))
+
+  if (jobs.length === 0) {
+    if (claimError) throw claimError
+    if (schemaMissing) {
+      return { claimed: 0, completed: 0, needsReview: 0, failed: 0, statusNotPersisted: 0, followUpEventFailures: 0, exhaustedTerminalized, errors: ['customer_operation_jobs_schema_missing'] }
+    }
+  } else if (claimError) {
+    errors.push(`claim: ${claimError instanceof Error ? claimError.message : String((claimError as { message?: unknown }).message ?? 'claim_failed')}`)
+  }
 
   async function runClaimedJob(job: JobRow): Promise<WorkerJobResult> {
       let outcome: JobOutcome
@@ -661,5 +738,5 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
     else if (stored === 'failed') failed += 1
   }
 
-  return { claimed: jobs.length, completed, needsReview, failed, statusNotPersisted, followUpEventFailures, errors }
+  return { claimed: jobs.length, completed, needsReview, failed, statusNotPersisted, followUpEventFailures, exhaustedTerminalized, errors }
 }

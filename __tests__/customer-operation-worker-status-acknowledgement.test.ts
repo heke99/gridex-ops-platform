@@ -12,6 +12,11 @@ const state = vi.hoisted(() => ({
   emitted: [] as Row[],
   emitFail: false,
   outcome: { status: 'completed', result: { ok: true } } as Row | Error,
+  claimCalls: [] as Row[],
+  terminalized: 0 as number,
+  terminalizeError: null as null | { code: string; message: string },
+  gate: null as null | Promise<void>,
+  started: 0,
 }))
 
 vi.mock('@/lib/supabase/service', () => {
@@ -34,7 +39,13 @@ vi.mock('@/lib/supabase/service', () => {
   }
   return {
     supabaseService: {
-      rpc: async () => ({ data: state.jobs.splice(0), error: null }),
+      rpc: async (name: string, args: Row) => {
+        if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') {
+          return state.terminalizeError ? { data: null, error: state.terminalizeError } : { data: state.terminalized, error: null }
+        }
+        state.claimCalls.push(args)
+        return { data: state.jobs.splice(0, Number(args.p_limit)), error: null }
+      },
       from: () => table(),
     },
   }
@@ -48,6 +59,8 @@ vi.mock('@/lib/customers/customerOperationEvents', () => ({
 }))
 const continuation = vi.hoisted(() => ({
   continueWebsiteCustomerApplication: async () => {
+    state.started += 1
+    if (state.gate) await state.gate
     if (state.outcome instanceof Error) throw state.outcome
     return state.outcome
   },
@@ -89,6 +102,11 @@ beforeEach(() => {
   state.emitted = []
   state.emitFail = false
   state.outcome = { status: 'completed', result: { ok: true } }
+  state.claimCalls = []
+  state.terminalized = 0
+  state.terminalizeError = null
+  state.gate = null
+  state.started = 0
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
@@ -149,5 +167,57 @@ describe('customer operation worker status acknowledgement', () => {
     const result = await processCustomerOperationJobs({ workerId: 'w', limit: 5 })
     expect(result).toMatchObject({ claimed: 1, completed: 1, errors: [] })
     expect(state.emitted).toEqual([expect.objectContaining({ eventType: 'operation.completed', idempotencyKey: 'operation-status:a:completed' })])
+  })
+})
+
+describe('customer operation worker claiming', () => {
+  it('API-205: claims a job only when a worker slot is free', async () => {
+    state.jobs = [job('a'), job('b'), job('c'), job('d')]
+    let release!: () => void
+    state.gate = new Promise<void>((resolve) => { release = resolve })
+    const run = processCustomerOperationJobs({ workerId: 'w', limit: 10 })
+    await vi.waitFor(() => expect(state.started).toBe(3))
+    // Three slots are busy: the fourth job is not claimed (no attempt charged).
+    expect(state.claimCalls).toHaveLength(3)
+    expect(state.claimCalls.every((call) => call.p_limit === 1)).toBe(true)
+    expect(state.jobs.map((row) => row.id)).toEqual(['d'])
+    release()
+    const result = await run
+    expect(result).toMatchObject({ claimed: 4, completed: 4 })
+  })
+
+  it('API-205: never claims more than the requested limit', async () => {
+    state.jobs = [job('a'), job('b'), job('c')]
+    const result = await processCustomerOperationJobs({ workerId: 'w', limit: 2 })
+    expect(result.claimed).toBe(2)
+    expect(state.jobs).toHaveLength(1)
+  })
+
+  it('API-207: reports exhausted jobs terminalized by the separate bounded step', async () => {
+    state.terminalized = 7
+    const result = await processCustomerOperationJobs({ workerId: 'w', limit: 5 })
+    expect(result).toMatchObject({ claimed: 0, exhaustedTerminalized: 7 })
+  })
+
+  it('API-206: renews the token-bound heartbeat while a job runs', async () => {
+    vi.useFakeTimers()
+    try {
+      state.jobs = [job('a')]
+      let release!: () => void
+      state.gate = new Promise<void>((resolve) => { release = resolve })
+      const run = processCustomerOperationJobs({ workerId: 'w', limit: 1 })
+      await vi.waitFor(() => expect(state.started).toBe(1))
+      await vi.advanceTimersByTimeAsync(61_000)
+      const heartbeats = state.updates.filter((update) => 'heartbeat_at' in update.patch && !('status' in update.patch))
+      expect(heartbeats.length).toBeGreaterThanOrEqual(1)
+      expect(heartbeats[0]).toMatchObject({ id: 'a', token: 'token-a' })
+      release()
+      await run
+      const count = state.updates.length
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(state.updates).toHaveLength(count)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
