@@ -102,6 +102,13 @@ vi.mock('@/lib/supabase/service', () => {
       if (name === 'canonical_tenant_operation_decision') return { data: { allowed: true, reason_code: 'synthetic-ready', company_status: 'active', capability_status: 'active', production_status: 'active', state_version: 1 }, error: null }
       if (name === 'gridex_customer_application_runtime_contract_v1') return { data: { ready: true, checks: {} }, error: null }
       if (name === 'canonical_next_application_number') return { data: 'SYNTHETIC-APPLICATION', error: null }
+      if (name === 'gridex_spot_price_intervals_at_v1') {
+        // Half-open [time_start, time_end) cover of p_at, newest start first (API-101 SQL contract).
+        const at = Date.parse(String(args.p_at)), sources = args.p_sources as string[]
+        const rows = (io.rows.spot_price_intervals ?? []).filter(row => sources.includes(String(row.source)) && row.price_area === args.p_price_area
+          && Date.parse(String(row.time_start)) <= at && Date.parse(String(row.time_end)) > at)
+        return { data: rows.sort((a, b) => String(b.time_start).localeCompare(String(a.time_start))).slice(0, 20), error: null }
+      }
       if (name === 'canonical_onboard_customer_graph') {
         // Finite transactional RPC receipt. This records the real command and
         // supplies resources for subsequent real rereads; PostgreSQL itself is

@@ -111,20 +111,8 @@ export async function loadCurrentMarketPrice(input: {
   }
 
   const nowIso = now.toISOString()
-  const providers = policies.map((policy) => policy.sourceKey)
-  const { data: intervals, error: intervalError } = await supabaseService
-    .from('spot_price_intervals')
-    .select('source,price_area,time_start,time_end,sek_per_kwh,resolution')
-    .in('source', providers)
-    .eq('price_area', resolution.priceArea)
-    .lte('time_start', nowIso)
-    .gt('time_end', nowIso)
-    .order('time_start', { ascending: false })
-    .limit(20)
-  if (intervalError) throw intervalError
-
   const policyBySource = new Map(policies.map((policy) => [policy.sourceKey, policy]))
-  const rows = ((intervals ?? []) as Array<Record<string, unknown>>).filter((row) => {
+  const supportedRows = (data: unknown) => ((data ?? []) as Array<Record<string, unknown>>).filter((row) => {
     const policy = policyBySource.get(String(row.source))
     const rowResolution = text(row.resolution) === 'quarter_hour' ? 'quarterly' : 'hourly'
     return Boolean(policy && policySupports({
@@ -133,7 +121,23 @@ export async function loadCurrentMarketPrice(input: {
       resolution: rowResolution,
     }))
   })
-  rows.sort((left, right) => {
+  const readIntervals = async (sources: string[]) => {
+    // API-101: [time_start, time_end) @> now through the range index (max 20 rows).
+    const { data, error } = await supabaseService.rpc('gridex_spot_price_intervals_at_v1', {
+      p_sources: sources,
+      p_price_area: resolution.priceArea,
+      p_at: nowIso,
+    })
+    if (error) throw error
+    return supportedRows(data)
+  }
+  // API-100: read the highest-priority source first so lower-priority rows can
+  // never push it past the row limit. A fallback makes at most one extra read.
+  const [preferred, ...fallbacks] = policies.map((policy) => policy.sourceKey)
+  let candidates = await readIntervals([preferred])
+  if (candidates.length === 0 && fallbacks.length > 0) candidates = await readIntervals(fallbacks)
+
+  candidates.sort((left, right) => {
     const leftPolicy = policyBySource.get(String(left.source))
     const rightPolicy = policyBySource.get(String(right.source))
     const priority = (leftPolicy?.priority ?? Number.MAX_SAFE_INTEGER) -
@@ -143,6 +147,8 @@ export async function loadCurrentMarketPrice(input: {
     const rightRank = text(right.resolution) === 'quarter_hour' ? 0 : 1
     return leftRank - rightRank
   })
+  // available_resolutions describes the selected source only.
+  const rows = candidates.filter((row) => String(row.source) === String(candidates[0]?.source))
   const selected = rows[0]
   if (!selected) {
     throw new CurrentMarketPriceError({

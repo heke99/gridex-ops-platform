@@ -38,6 +38,31 @@ beforeEach(() => {
 })
 
 describe('mandatory company staff customer pagination', () => {
+  // API-113: additive has_more and an opt-in light page without an exact total.
+  it('serves the light page through the bounded SQL read when include_total=false', async () => {
+    db.set('customers', [{ id: NEW, company_id: A, full_name: 'Newer Customer' }, { id: OLD, company_id: A, full_name: 'Older Customer' }])
+    rpc.mockResolvedValue({ data: { customer_ids: [NEW, OLD], has_more: true }, error: null })
+    const { GET } = await import('@/app/api/v1/staff/customers/route')
+    const response = await GET(new NextRequest('https://example.test/api/v1/staff/customers?page_size=2&include_total=false'))
+    expect(response.status).toBe(200)
+    const { data } = await response.json()
+    expect(data.pagination).toEqual({ page: 1, page_size: 2, has_more: true })
+    expect(data.customers.map((customer: { display_name: string }) => customer.display_name)).toEqual(['Newer Customer', 'Older Customer'])
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('gridex_staff_customer_search_light_v1', {
+      p_company_id: A, p_query: '', p_page: 1, p_page_size: 2, p_status: 'all', p_customer_type: 'all',
+    })
+    expect(calls[0].filters).toEqual([['company_id', A], ['id', [NEW, OLD]]])
+  })
+
+  it('reports has_more false on the last exact page and rejects an invalid include_total', async () => {
+    rpc.mockResolvedValue({ data: { customer_ids: [OLD], total: 3 }, error: null })
+    const { GET } = await import('@/app/api/v1/staff/customers/route')
+    const last = await (await GET(new NextRequest('https://example.test/api/v1/staff/customers?page=2&page_size=2'))).json()
+    expect(last.data.pagination).toEqual({ page: 2, page_size: 2, total: 3, total_pages: 2, has_more: false })
+    await expect(GET(new NextRequest('https://example.test/api/v1/staff/customers?include_total=no')))
+      .rejects.toMatchObject({ status: 422, code: 'invalid_field', field: 'include_total' })
+  })
+
   it('mounts the Staff list with one scoped customer read and preserves the SQL page order', async () => {
     db.set('customers', [
       { id: OLD, company_id: A, full_name: 'Older Customer' },
@@ -52,7 +77,7 @@ describe('mandatory company staff customer pagination', () => {
 
     expect(response.status).toBe(200)
     const { data } = await response.json()
-    expect(data.pagination).toEqual({ page: 2, page_size: 2, total: 42, total_pages: 21 })
+    expect(data.pagination).toEqual({ page: 2, page_size: 2, total: 42, total_pages: 21, has_more: true })
     expect(data.customers.map((customer: { display_name: string }) => customer.display_name)).toEqual(['Newer Customer', 'Older Customer'])
     expect(data.customers[0]).toMatchObject({ personal_number_masked: '••••1212' })
     expect(data.customers[0]).not.toHaveProperty('site_count')
