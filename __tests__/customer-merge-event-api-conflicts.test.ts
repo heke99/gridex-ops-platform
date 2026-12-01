@@ -70,7 +70,19 @@ function builder(table: string) {
   return api
 }
 
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => builder(table) } }))
+// The atomic event function inserts customer_events inside the database; the same
+// merged-write guard fires from that table and is surfaced through the RPC error.
+async function recordWebsiteCustomerEventRpc(name: string, args: { p_command: Row }) {
+  if (name !== 'gridex_record_website_customer_event_v1') throw new Error(`Unexpected RPC: ${name}`)
+  if (injectedGuardTable === 'customer_events') {
+    injectedGuardHits.push('customer_events')
+    return { data: null, error: { code: injectedGuardCode, message: injectedGuardMessage } }
+  }
+  const row = { id: nextId(), ...args.p_command }
+  db.customer_events = [...(db.customer_events ?? []), row]
+  return { data: { customer_event_id: row.id, domain_event_id: nextId(), replayed: false }, error: null }
+}
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => builder(table), rpc: recordWebsiteCustomerEventRpc } }))
 vi.mock('@/lib/customer-portal/keysetPagination', () => ({
   portalPageLimit: (value?: number | null) => Math.min(Math.max(Math.trunc(value ?? 50), 1), 100),
   decodePortalCursor: () => null,
@@ -137,7 +149,7 @@ beforeEach(() => {
   auth.customerId = CUSTOMER_A1
 })
 
-vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => ({ id: '10000000-0000-4000-8000-000000000001' }), listDomainEventsForCompany: async () => [] }))
+vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => ({ id: '10000000-0000-4000-8000-000000000001' }), attemptWebhookFanoutFastPath: async () => undefined, listDomainEventsForCompany: async () => [] }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: async () => undefined }))
 
 describe('mounted customer event merge conflicts', () => {

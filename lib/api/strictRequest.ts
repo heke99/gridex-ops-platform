@@ -90,6 +90,9 @@ function payloadHash(payload: unknown): string {
 const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/customer/move-out',
   '/api/v1/customer/support/cases',
+  // API-43: gridex_record_website_customer_event_v1 is atomic and keyed.
+  '/api/v1/events',
+  '/api/v1/website/customer-events',
 ])
 
 export async function claimPortalWriteIdempotency(input: {
