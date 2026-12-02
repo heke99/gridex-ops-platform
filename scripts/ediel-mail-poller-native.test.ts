@@ -1,7 +1,7 @@
 // scenarios: EDIEL02.01, EDIEL02.02 (originals half), EDIEL02.06 (MIME/UNA half).
 // The product's ordinary poller (pollEdielMailbox / processQueuedInboundProcessingJobs) reads a GreenMail mailbox over verified IMAPS
 // (resolveImapTls, rejectUnauthorized) and stores through the real PostgreSQL intake RPC. Mails are delivered over verified SMTPS.
-// Not covered here (BLOCKERAD, needs the canonical received-source chain): the conflict signal on a later changed original,
+// Findings F4/F5 were found by this suite and are fixed in lib/inbound-mail. Not covered here (BLOCKERAD, needs the canonical received-source chain): the conflict signal on a later changed original,
 // the mirrored syntax ACK for a wrong UNT, EDIEL02.03 / 02.04 / E21 business ordering.
 import {randomUUID} from 'node:crypto'
 import {beforeEach, describe, expect, it, vi} from 'vitest'
@@ -58,13 +58,13 @@ describe('EDIEL02.01 exact retake of the same IMAP message', () => {
     expect(mails(companyId)).toHaveLength(1); expect(jobs(companyId)).toHaveLength(1)
   })
 
-  it.fails('NYTT FYND (låg): an exact retake repairs a processing job that went missing for a stored original, once', async () => {
+  it('an exact retake repairs a processing job that went missing for a stored original, once (F5)', async () => {
     const {mailboxId, companyId} = seedPollMailbox()
     await deliverRaw(edifactMail({messageId: `${randomUUID()}@example.invalid`, edifact: wire('RTK000000003')}))
     await poll(mailboxId)
     sql(`DELETE FROM public.inbound_processing_jobs WHERE company_id=${lit(companyId)}; SELECT to_jsonb(true)`)
     await pollEdielMailbox({mailbox: await loadMailbox(mailboxId), trackUids: false})
-    expect(jobs(companyId)).toHaveLength(1) // required; observed: deduped, still zero jobs
+    expect(jobs(companyId)).toHaveLength(1)
     await pollEdielMailbox({mailbox: await loadMailbox(mailboxId), trackUids: false})
     expect(jobs(companyId)).toHaveLength(1)
   })
@@ -117,13 +117,14 @@ describe('EDIEL02.06 MIME and syntax at the physical original', () => {
       .toEqual({ic: 'ALT000000001', snd: '7350000000001', fam: 'UTILTS', code: 'E66', raw: w})
   })
 
-  it.fails('NYTT FYND: a broken MIME mail with no delivery-status structure is not classified as a delivery status notification', async () => {
+  it('a broken MIME mail with no delivery-status structure is quarantined as malformed MIME, not classified as a delivery status notification (F4)', async () => {
     const {mailboxId, companyId} = seedPollMailbox()
     await deliverRaw(head('BRK') + `--BRK\r\nContent-Type: application/edifact\r\nContent-Transfer-Encoding: base64\r\n\r\n!!!notbase64!!!\r\n`)
     await poll(mailboxId)
     await processQueuedInboundProcessingJobs({environment: 'test', limit: 200})
     const [row] = mails(companyId)
-    expect(row.mp?.classification).not.toBe('delivery_status_notification') // observed: delivery_status_notification / dsn_transport_review
-    expect(row.ms).not.toBe('dsn_transport_review')
+    expect(row.mp?.classification).toBe('malformed_mime')
+    expect(row.ms).toBe('mime_structure_quarantine')
+    expect(row.st).toBe('manual_review')
   })
 })

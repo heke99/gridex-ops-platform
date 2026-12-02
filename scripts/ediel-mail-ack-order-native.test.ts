@@ -68,8 +68,8 @@ describe('E21: technical receipt and business answer in both orders (positive)',
     expect(await receive(receipt(f, 'CONTRL+'))).toMatchObject({orig: {status: 'sent', aperak: 'pending', ack: 'positive'}})
     const end = await receive(receipt(f, 'APERAK+'))
     expect(end).toMatchObject({orig: {ack: 'positive'}, switch: 'prepared', anyTasks: 0})
-    // observed to settle as `sent` in most runs and `acknowledged` in some (same inputs): both are non-failed; the cause is not isolated
-    expect(['sent', 'acknowledged']).toContain(end.orig.status)
+    // deterministic: both positive receipts answered -> the ACK authority acknowledges the original, in either arrival order
+    expect(end.orig.status).toBe('acknowledged')
     expect(['accepted', 'received']).toContain(end.orig.contrl); expect(['accepted', 'received']).toContain(end.orig.aperak)
     expect(end.inbound.map(m => m.st)).toEqual(['validated', 'validated'])
   })
@@ -79,8 +79,8 @@ describe('E21: technical receipt and business answer in both orders (positive)',
     expect(await receive(receipt(f, 'APERAK+'))).toMatchObject({orig: {contrl: 'pending', ack: 'positive'}})
     const end = await receive(receipt(f, 'CONTRL+'))
     expect(end).toMatchObject({orig: {ack: 'positive'}, switch: 'prepared', anyTasks: 0})
-    // observed to settle as `sent` in most runs and `acknowledged` in some (same inputs): both are non-failed; the cause is not isolated
-    expect(['sent', 'acknowledged']).toContain(end.orig.status)
+    // deterministic: both positive receipts answered -> the ACK authority acknowledges the original, in either arrival order
+    expect(end.orig.status).toBe('acknowledged')
     expect(['accepted', 'received']).toContain(end.orig.contrl); expect(['accepted', 'received']).toContain(end.orig.aperak)
     expect(end.inbound.map(m => m.st)).toEqual(['validated', 'validated'])
   })
@@ -103,18 +103,21 @@ describe('EDIEL02.04 / E21: later receipts are classified against the establishe
     expect(['accepted', 'received']).toContain(end.orig.contrl)
   })
 
-  it.fails('NYTT FYND: a negative CONTRL after a positive APERAK is an own handler task, not a silent rewrite to failed', async () => {
+  it('a negative CONTRL after a positive APERAK opens an own handler task (F1)', async () => {
     const {f, receive} = await sentChain()
     await receive(receipt(f, 'APERAK+'))
     const end = await receive(receipt(f, 'CONTRL-'))
-    expect(end.conflictTasks + end.anyTasks).toBeGreaterThan(0) // observed: switch/original -> failed, aperak stays accepted, zero tasks
+    expect(end.anyTasks).toBeGreaterThan(0)
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)} AND task_type='ediel_negative_contrl' AND status='open'`)).toBe(1)
   })
 
-  it.fails('NYTT FYND: a positive APERAK after a negative CONTRL does not flip the failed original to a positive outcome (no contradictory customer message)', async () => {
+  it('a positive APERAK after a negative CONTRL opens a conflict task and does not flip the failed original to a positive outcome (F2)', async () => {
     const {f, receive} = await sentChain()
     expect(await receive(receipt(f, 'CONTRL-'))).toMatchObject({orig: {status: 'failed', ack: 'negative'}, switch: 'failed'})
     const end = await receive(receipt(f, 'APERAK+'))
-    expect(end.orig.ack).toBe('negative') // observed: ack_outcome 'positive' on a failed original, still no task
+    expect(end.orig.ack).toBe('negative')
+    expect(end.orig.status).toBe('failed')
+    expect(end.conflictTasks).toBe(1)
   })
 })
 

@@ -41,7 +41,7 @@ describe('EDIEL03.05 deadline sweep', () => {
     expect(await sweep(f, '2026-12-02T15:30:00.000Z')).toMatchObject({expired: 1}); expect(timer(timerId).status).toBe('expired')
   })
 
-  it.fails('NYTT FYND: a transient audit-write failure at expiry is recovered by a later sweep (the review event must exist exactly once)', async () => {
+  it('a transient audit-write failure at expiry is recovered by a later sweep: the review event exists exactly once (F3)', async () => {
     const {f, timerId} = await seedOverdue()
     sql(`CREATE FUNCTION public.natmail_fail_event() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
         IF NEW.ediel_message_id='${f.originalZ03.id}' AND NEW.message LIKE 'Ediel SLA timer is now%' THEN RAISE EXCEPTION 'natmail_injected_audit_write_failure' USING ERRCODE='XX001'; END IF; RETURN NEW; END $f$;
@@ -51,6 +51,8 @@ describe('EDIEL03.05 deadline sweep', () => {
     expect(slaEvents(f)).toBe(0)                  // ... but its review event was lost
     sql(`DROP TRIGGER natmail_fail_event ON public.ediel_message_events; SELECT to_jsonb(true)`)
     await sweep(f)
-    expect(slaEvents(f)).toBe(1) // required: recovered. Currently never written: the next sweep sees status===row.status and skips the timer.
+    expect(slaEvents(f)).toBe(1)
+    await sweep(f)
+    expect(slaEvents(f)).toBe(1) // recovered exactly once
   })
 })

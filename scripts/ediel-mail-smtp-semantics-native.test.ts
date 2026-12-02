@@ -1,8 +1,5 @@
 // scenarios: EDIEL03.01 (SMTP 4xx transient), OPS-1711-54 (verified transport + local follow-up error).
-// BEROR_PÅ_OPS-D: the SMTP 4xx/5xx classification and the outbox outcome live in lib/ediel/transport and lib/ediel/outbox, which the
-// OPS-D worker is changing. Tests marked `it.fails` assert the REQUIRED behaviour and currently fail against this base (verified red);
-// when OPS-D lands they start passing and vitest then flags them, so the marker must be removed. The baseline tests below them pass
-// today and pin the invariants that must stay true (one copy, accepted journal, no blind resend).
+// EDIEL03.01 is proven on the merged OPS-D change (migration 20261202080010). OPS-1711-54 is implemented below by migration 202612021600xx.
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
 vi.mock('server-only', () => ({}))
 import {processEdielOutbox} from '@/lib/ediel/outbox/processEdielOutbox'
@@ -53,7 +50,7 @@ describe('OPS-1711-54: transport verified, local follow-up failed', () => {
     } finally { removeInjection() }
   })
 
-  it.fails('BEROR_PÅ_OPS-D required: the journal outcome names verified transport + local follow-up failure and a reconciliation task is opened', async () => {
+  it('the journal outcome names verified transport + local follow-up failure and a reconciliation task is opened once (OPS-1711-54)', async () => {
     const f = await chain(SMTPS)
     injectFollowUpFailure(f.companyId)
     try {
@@ -74,19 +71,42 @@ describe('EDIEL03.01: explicit SMTP 4xx is transient, separate from unknown outc
     expect(scripted.messages).toHaveLength(0)
   })
 
-  it.fails('BEROR_PÅ_OPS-D required: 450 at RCPT returns the item to a scheduled wait (queued, unlocked), not delivery_uncertain', async () => {
+  const refusals = (f: Fixture) => sql<Array<{smtp_code: number; retry_number: number; waiting: boolean; consumed: boolean}>>(
+    `SELECT coalesce(jsonb_agg(jsonb_build_object('smtp_code',smtp_code,'retry_number',retry_number,'waiting',not_before>clock_timestamp(),'consumed',consumed_at IS NOT NULL) ORDER BY retry_number),'[]')
+     FROM gridex_ediel_transport.transient_refusals_v1 WHERE message_id=${literal(f.originalZ03.id)}`)
+  // The observation is immutable, so the first backoff (1 minute) is waited out for real.
+  const waitUntilDue = async (f: Fixture) => { for (let i = 0; i < 40 && refusals(f)[0]?.waiting; i++) await new Promise(r => setTimeout(r, 2000)) }
+
+  it('450 at RCPT is a scheduled transient refusal: queued with the retry wait, no early resend, one retry once due and then sent', {timeout: 150000}, async () => {
     scripted.script.rcpt = '450 4.2.0 mailbox busy, try later'
     const f = await chain(scripted.port)
     const run = await drain(f)
     expect(run.deliveryUncertain).toBe(0)
-    expect(outbox(f)).toMatchObject({status: 'queued', locked_at: null})
+    expect(outbox(f)).toMatchObject({status: 'queued', locked_at: null, last_error: 'ediel_smtp_transient_refusal_retry_wait'})
+    expect(refusals(f)).toEqual([{smtp_code: 450, retry_number: 1, waiting: true, consumed: false}])
+    const contacts = scripted.stats.connections
+    expect((await drain(f)).results).toEqual([]) // not yet due: the claim fence holds it
+    expect(scripted.stats.connections).toBe(contacts)
+    await waitUntilDue(f); scripted.script.rcpt = undefined
+    expect((await drain(f)).results).toMatchObject([{status: 'sent'}])
+    expect(scripted.messages).toHaveLength(1)
+    expect(refusals(f)).toMatchObject([{consumed: true}])
   })
 
-  it.fails('BEROR_PÅ_OPS-D required: 451 after DATA (explicit refusal, nothing stored) is transient as well', async () => {
+  it('451 after DATA (explicit refusal, nothing stored) is transient as well', async () => {
     scripted.script.afterData = '451 4.3.0 local error in processing'
     const f = await chain(scripted.port)
     const run = await drain(f)
     expect(run.deliveryUncertain).toBe(0)
-    expect(outbox(f).status).toBe('queued')
+    expect(outbox(f)).toMatchObject({status: 'queued', last_error: 'ediel_smtp_transient_refusal_retry_wait'})
+    expect(refusals(f)).toMatchObject([{smtp_code: 451, retry_number: 1}])
+  })
+
+  it('a connection dropped after DATA stays delivery_uncertain and never enters the transient retry schedule', async () => {
+    scripted.script.afterData = 'drop'
+    const f = await chain(scripted.port)
+    await drain(f)
+    expect(outbox(f).status).toBe('delivery_uncertain')
+    expect(refusals(f)).toEqual([])
   })
 })
