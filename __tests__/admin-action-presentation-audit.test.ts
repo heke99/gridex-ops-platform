@@ -142,6 +142,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/tenant/scope') return { requireOperationalCompanyId: inertAction }
     if (name === '@/lib/billing/invoiceFileAccess') return load('lib/billing/invoiceFileAccess.ts')
     if (name === '@/lib/billing/readInvoiceEdielReview') return load('lib/billing/readInvoiceEdielReview.ts')
+    // Complete tenant billing settings: no settings notice in these presentation checks.
+    if (name === '@/lib/billing/billingSettings') return { loadCompanyBillingSettings: async () => ({ revision: 1, savedAt: null, values: null, profileId: 'ops:r1', missing: [], consolidationIssuerConfigured: true }) }
+    if (name === '@/lib/billing/billingSettingsModel') return load('lib/billing/billingSettingsModel.ts')
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }
     // OPS-1811-08: the approval button carries the server-side selection of the shown ready rows.
