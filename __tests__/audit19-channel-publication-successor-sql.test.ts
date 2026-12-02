@@ -16,8 +16,11 @@ const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_cu
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const coreName = 'public.gridex_publish_contract_channel'
 const core = coreName + '(uuid,uuid,text,uuid)'
-const helperBeforeHash = 'ef491015524922d0f679678c1854d0fa398c979607ba5e82cd765c1453c116a2'
-const helperAfterHash = 'de5e1627aa6e99c3c158784fde923a6986bad7631381d17ee572891fca485f75'
+// Predecessor = main helper after 20261030131500 (ef491015) plus 20261201160200's move-out pin (ef2da2aa).
+const helperBeforeHash = 'ef2da2aaff70315104972a0de846bd0736dfb86618c365eaaa971b82c9191781'
+const helperAfterHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
+const moveOutOldPin = '"public.gridex_submit_customer_move_out_v1":"73d3c38f0cc53a4e8b11ccdae2d676666dcff528f83c5129cbdb5c07058078e8"'
+const moveOutPin = '"public.gridex_submit_customer_move_out_v1":"15cdf0d450a75302953e13f09f792b7bae989d9fa2ca34a51593a48c5c2d8568"'
 const oldCoreHash = 'e06f4b770cda17e95553f2297c0db310419022a3e817df01931b6359bfd36c47'
 const coreHash = '07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049'
 const action = 'ediel.retention.decision_original_reviewed'
@@ -67,7 +70,7 @@ function stripMaps(source: string) {
   return source.replace(/\$contracts\$[\s\S]*?\$contracts\$/, '<HASH_MAP>')
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
-const mainHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1').replace('1610d0a87a9eeae06e593b9465cc675a63abb403092241ce76dc5c2dc2db637f', 'edacde4cbe5c0dfdd7cd89a14cc40ad5f84ef4737e7a5e93a3a13b01147e7f27')
+const mainHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1').replace('1610d0a87a9eeae06e593b9465cc675a63abb403092241ce76dc5c2dc2db637f', 'edacde4cbe5c0dfdd7cd89a14cc40ad5f84ef4737e7a5e93a3a13b01147e7f27').replace(moveOutOldPin, moveOutPin)
 const mainCore = definition(schema, coreName)
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
@@ -156,6 +159,9 @@ describe('audit19 requalifies the reviewed publisher source after immutable reus
     await apply()
     const after = await source(helper)
     expect(hash(after)).toBe(helperAfterHash)
+    // Both qualifications persist: 160200's move-out pin and this publisher pin.
+    expect(after).toContain(moveOutPin)
+    expect(after).toContain('"public.gridex_publish_contract_channel":"07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049"')
     expect(stripMaps(after)).toBe(stripMaps(body(mainHelper)))
     const beforeContracts = map(body(mainHelper), 'contracts')
     const afterContracts = map(after, 'contracts')
