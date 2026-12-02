@@ -159,6 +159,19 @@ export async function checkAckDeadlines(params: {
 
     if (status === row.status) {
       if (status === 'expired') {
+        // EDIEL03.05: the status commits before its review event. A transient event-write failure must be
+        // recovered here: an expired timer without its expiry event gets exactly one on the next visit.
+        const recorded = await supabaseService.from('ediel_message_events').select('id')
+          .eq('company_id', row.company_id).eq('ediel_message_id', row.ediel_message_id as string)
+          .eq('event_type', 'manual_note').eq('event_status', 'error')
+          .eq('event_payload->>timerId', String(row.id)).eq('event_payload->>status', 'expired').limit(1)
+        if (!recorded.error && (recorded.data ?? []).length === 0 && typeof row.ediel_message_id === 'string') {
+          await createEdielMessageEvent({
+            actorUserId: params.actorUserId, edielMessageId: row.ediel_message_id, eventType: 'manual_note', eventStatus: 'error',
+            message: 'Ediel SLA timer is now expired.',
+            payload: { timerId: row.id, timerType: row.timer_type, status: 'expired', dueAt: row.due_at, recovered: true },
+          }).catch(() => null)
+        }
         const visited = await supabaseService.from('ediel_sla_timers')
           .update({ updated_at: now }).eq('id', row.id).eq('company_id', row.company_id).eq('status', 'expired')
         if (visited.error) throw visited.error

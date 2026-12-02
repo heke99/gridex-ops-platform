@@ -96,7 +96,8 @@ export async function processEdielOutbox(params: {
         if (result.status === 'failed') run.failed += 1
         if (result.status === 'blocked') run.blocked += 1
         if (result.status === 'delivery_uncertain') run.deliveryUncertain += 1
-        await journal.note({kind:'outcome',...claimBinding,status:result.status,
+        await journal.note({kind:'outcome',...claimBinding,
+          status:result.status==='delivery_uncertain' && result.transportVerified ? 'transport_verified_local_followup_failed' : result.status,
           ...(result.status==='sent' ? {delivery:result.delivery} : {})})
         if (result.status==='delivery_uncertain' && result.persistenceFailed) {
           run.stoppedBy='dependency_failure'
