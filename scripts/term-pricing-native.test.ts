@@ -1,4 +1,4 @@
-// Scenario IDs proved here: TERM02.04 (month import beyond the read cap), TERM02.07 and TERM02.02 (stored distinct
+// Scenario IDs proved here: TERM02.06/TERM02.07 (25-hour autumn day billed without gap), TERM02.04 (month import beyond the read cap), TERM02.07 and TERM02.02 (stored distinct
 // autumn 02:00 hours, negative/zero prices), TERM03.01 (summer move-in first underlay).
 // Owned offline native stack; real supply activation, UTILTS E66 ingest, spot import through the product importer
 // with a synthetic provider (no egress), generateBillingUnderlaysForMonth and calculatePricingPreviewForUnderlay.
@@ -33,6 +33,26 @@ describe.sequential('TERM pricing on the owned native stack', () => {
     const wall = autumn.map(row => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', timeZoneName: 'longOffset' }).format(new Date(`${row.start}:00Z`)))
     expect(wall[0]).toContain('02:00'); expect(wall[1]).toContain('02:00'); expect(wall[0]).not.toBe(wall[1])
   })
+
+  it('TERM02.06 + TERM02.07: the 25-hour autumn day 2026-10-25 is billed as 25 distinct UTC hours without a gap or duplicate', async () => {
+    const { f } = await activatedSupply('2026-09-30')
+    for (let day = 1; day <= 31; day++) {
+      const result = await ingest(f, await receiveHourlyE66(f, 2026, 10, day))
+      expect(result).toEqual({ error: null, returned: day === 25 ? 25 : 24 })
+    }
+    const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: '2026-10', createdBy: f.actorUserId })
+    const october = generated.results.find(result => result.status === 'ready_for_pricing')
+    must(october, `october_underlay:${JSON.stringify(generated)}`)
+    const underlay = sql<{ readiness: string; missing: number; values: number; distinct: number; autumn: string[] }>(`SELECT json_build_object('readiness',u.readiness_status,'missing',u.missing_values_count,'values',u.source_meter_value_count,
+      'distinct',(SELECT count(DISTINCT i.period_start) FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id),
+      'autumn',(SELECT coalesce(json_agg(to_char(i.period_start AT TIME ZONE 'UTC','HH24:MI') ORDER BY i.period_start),'[]') FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id AND i.period_start>='2026-10-24T22:00:00Z' AND i.period_start<'2026-10-25T23:00:00Z'))
+      FROM public.billing_underlays u WHERE u.company_id=${literal(f.companyId)} AND u.id=${literal(String(october.underlayId))}`)
+    expect({ readiness: underlay.readiness, missing: underlay.missing, values: underlay.values, distinct: underlay.distinct }).toEqual({ readiness: 'ready', missing: 0, values: 31 * 24, distinct: 31 * 24 })
+    // The billing month runs in fixed normal time (2026-09-30T23:00Z..2026-10-31T23:00Z = 744 h); the 25 local
+    // hours of 25 October (00:00 CEST ... 02:00 CEST, 02:00 CET ... 23:00 CET) are all inside it, both 02:00 kept apart.
+    expect(underlay.autumn).toHaveLength(25)
+    expect(underlay.autumn.slice(0, 4)).toEqual(['22:00', '23:00', '00:00', '01:00'])
+  }, 900_000)
 
   it('TERM03.01: a summer move-in bills from the market start without a false gap', async () => {
     const { f, periodId } = await activatedSupply('2026-09-30')

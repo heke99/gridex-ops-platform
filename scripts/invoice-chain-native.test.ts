@@ -21,7 +21,8 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
-import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprovedDispatch'
+import { approveAndSendReadyInvoicesForMonth as approveMonth } from '@/lib/billing/invoiceApprovedDispatch'
+import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { previewInvoiceFileSelection, createInvoiceFile } from '@/lib/billing/invoiceFileExport'
 import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
 
@@ -61,6 +62,13 @@ async function buildPricedChain(): Promise<Chain> {
 const items = (companyId: string) => sql<Item[]>(`SELECT coalesce(json_agg(json_build_object('id',id,'status',status,'amount_ex_vat',amount_ex_vat::text,'vat_amount',vat_amount::text,'amount_inc_vat',amount_inc_vat::text,'metadata',metadata) ORDER BY id),'[]') FROM public.invoice_export_items WHERE company_id=${literal(companyId)}`)
 const invoices = (companyId: string) => sql<Array<Record<string, unknown>>>(`SELECT coalesce(json_agg(json_build_object('id',id,'status',status,'invoice_number',invoice_number,'amount_ex_vat',amount_ex_vat::text,'vat_amount',vat_amount::text,'amount_inc_vat',amount_inc_vat::text,'approval',metadata->'approval') ORDER BY id),'[]') FROM public.customer_invoices WHERE company_id=${literal(companyId)} AND invoice_export_item_id IS NOT NULL`)
 const approvalEvents = (companyId: string) => sql<Array<{ actor: string; aggregate: string }>>(`SELECT coalesce(json_agg(json_build_object('actor',actor_user_id,'aggregate',aggregate_id) ORDER BY id),'[]') FROM public.domain_events WHERE company_id=${literal(companyId)} AND event_type='invoice.approved'`)
+/** The product approval command with the selection hash the reviewer saw (OPS-1811-08). */
+async function reviewedSelection(companyId: string) {
+  return (await readInvoiceApprovalSelection({ companyId, billingMonth: MONTH, provider: 'nordfin', environment: 'test' })).sha256
+}
+async function approveAndSendReadyInvoicesForMonth(input: { companyId: string; billingMonth: string; actorUserId: string; reviewedSelectionSha256?: string }) {
+  return approveMonth({ ...input, reviewedSelectionSha256: input.reviewedSelectionSha256 ?? await reviewedSelection(input.companyId) })
+}
 const minor = (value: string | number) => invoiceMinorUnits(invoiceDecimal(String(value)))
 
 
@@ -177,15 +185,17 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect((items(f.companyId)[0].metadata.approval as Record<string, unknown>).status).toBe('pending_review')
     // Contention: while another session holds the company row, both approvals are refused as busy (55P03,
     // retryable) and nothing is written.
+    // Both reviewers saw the same approval page (same reviewed selection hash).
+    const page = await reviewedSelection(f.companyId)
     const { value: busy, observedWaiters } = await withHeldCompanyRow(f.companyId, 99, () => Promise.all(approvers.map(actorUserId =>
-      approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId }))))
+      approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId, reviewedSelectionSha256: page }))))
     expect(observedWaiters).toBe(0)
     expect(busy.map(result => [result.approved, result.approvalBusy, result.failed])).toEqual([[0, 1, 0], [0, 1, 0]])
     expect(approvalEvents(f.companyId)).toEqual([])
     expect((items(f.companyId)[0].metadata.approval as Record<string, unknown>).status).toBe('pending_review')
     // Race without the external hold: exactly one approves; the other replays or is told to retry.
     const [first, second] = await Promise.all(approvers.map(actorUserId =>
-      approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId })))
+      approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId, reviewedSelectionSha256: page })))
     expect([...first.errors, ...second.errors]).toEqual([])
     expect(first.approved + second.approved).toBe(1)
     const [item] = items(f.companyId)
