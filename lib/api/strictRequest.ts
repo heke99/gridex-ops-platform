@@ -7,13 +7,16 @@ export class ApiInputError extends Error {
   readonly status: number
   readonly code: string
   readonly field: string | null
+  /** True when this specific refusal may be retried identically (O4); codes can also imply it. */
+  readonly retryable: boolean
 
-  constructor(message: string, code = 'invalid_request', status = 422, field: string | null = null) {
+  constructor(message: string, code = 'invalid_request', status = 422, field: string | null = null, options: { retryable?: boolean } = {}) {
     super(message)
     this.name = 'ApiInputError'
     this.status = status
     this.code = code
     this.field = field
+    this.retryable = options.retryable === true
   }
 }
 

@@ -68,7 +68,7 @@ export function staffApiError(error: unknown): Response {
     code: known ? error.code : 'internal_error', message: known ? error.message : 'The request could not be completed.',
     requestId: currentStaffRequestId(), field: known ? error.field ?? undefined : undefined,
     // The write may be saved: the only safe recovery is a retry with the same key and body.
-    retryable: error instanceof IdempotentWriteCompletionUncertainError,
+    retryable: error instanceof IdempotentWriteCompletionUncertainError || (error instanceof ApiInputError && error.retryable),
   }), { status: known ? error.status : 500 })
 }
 
