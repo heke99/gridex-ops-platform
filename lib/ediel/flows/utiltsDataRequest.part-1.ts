@@ -9,6 +9,8 @@ import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import { createEdielMessageEvent, linkEdielMessage, listEdielTestRuns } from '@/lib/ediel/db'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
+import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
+import { formatErrorMessage } from '@/lib/errors'
 
 
 import { findOpenOutboundBySource, syncGridOwnerDataRequestFromOutbound, applyEdielOutboundProviderStatus } from '@/lib/cis/db'
@@ -539,20 +541,63 @@ export async function createAckIfMissing(params: {
   utiltsHeaderRejected?: boolean
 }) {
   const prepared=await prepareSourceAckDraft(params)
-  if(prepared.kind==='existing')return prepared.message
-  const draft=prepared.draft
+  // Fynd 025: only an own unqueued draft (queueRepair) re-enters the queue
+  // branch; every other existing original is returned untouched.
+  if(prepared.kind==='existing'&&prepared.queueRepair!==true)return prepared.message
 
-  const ackMessage = await createCanonicalAckMessage({
+  const ackMessage = prepared.kind==='existing' ? prepared.message : await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
     sourceMessage: params.sourceMessage,
     ackFamily: params.ackFamily,
     outcome: params.outcome,
-    draft,
+    draft: prepared.draft,
   })
 
   // OPS-1811B-21: the kernel only creates the ACK original. Created, queued and durably
   // sent are separate facts; transport is recorded by the send path with its own receipt.
-  await createEdielMessageEvent({
+  // Queuing is its own fact: a fresh draft enters the outbox here, and a queue
+  // failure is audited as blocked and propagated, never swallowed (#971).
+  if (['draft', 'prepared', 'queued', 'failed'].includes(String(ackMessage.status))) {
+    try {
+      await createOutboxItem({
+        actorUserId: params.actorUserId,
+        message: ackMessage,
+        sourceMessageId: params.sourceMessage.id,
+        status: 'queued',
+        queueOnlyIfInserted: true,
+        payload: {
+          createdBy: 'inbound_backend_automation',
+          ackFamily: params.ackFamily,
+          outcome: params.outcome ?? null,
+          sourceMessageId: params.sourceMessage.id,
+          messageFamily: params.sourceMessage.message_family,
+          messageCode: params.sourceMessage.message_code,
+        },
+      })
+    } catch (error) {
+      await createEdielMessageEvent({
+        actorUserId: params.actorUserId,
+        edielMessageId: params.sourceMessage.id,
+        eventType: 'manual_note',
+        eventStatus: 'warning',
+        message: `${params.ackFamily} skapades inte: outbox queue misslyckades: ${formatErrorMessage(error, 'okänt fel')}`,
+        payload: {
+          blockedBy: 'canonical_inbound_ack_guard',
+          ackFamily: params.ackFamily,
+          ackMessageId: ackMessage.id,
+          sourceMessageId: params.sourceMessage.id,
+          messageFamily: params.sourceMessage.message_family,
+          messageCode: params.sourceMessage.message_code,
+          ackScope: params.ackScope ?? null,
+          relatedTransactionReference: params.relatedTransactionReference ?? null,
+        },
+      })
+      throw error
+    }
+  }
+
+  // A repaired existing draft was already recorded as created.
+  if (prepared.kind !== 'existing') await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
     eventType: 'created',

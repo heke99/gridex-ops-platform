@@ -1,4 +1,4 @@
-// masterplan: none (PR #946 port: T5/001 customer-less idempotency rows for seven server-constant routes)
+// finding: PR #946 port: T5/001 customer-less idempotency rows for seven server-constant routes
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

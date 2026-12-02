@@ -179,11 +179,15 @@ export async function runInboundEdielMailEngine(
         envInt("EDIEL_INBOUND_MESSAGE_CONCURRENCY", 4),
         async (edielMessageId) => {
           try {
-            await processInboundEdielMessage({
+            const message = await processInboundEdielMessage({
               actorUserId: input.actorUserId ?? "system",
               edielMessageId,
               ...(polledE66RequestScope ? { polledE66RequestScope } : {}),
             });
+            // RAD 61: a persisted routing hold is an operational warning for
+            // this exact message, not a processed result.
+            if (message?.processing_status === "routing_unresolved")
+              return { edielMessageId, status: "failed" as const, error: "routing_unresolved" };
             return { edielMessageId, status: "processed" as const };
           } catch (error) {
             if (error instanceof E66RequestDeferred) return { edielMessageId, status: "deferred" as const };

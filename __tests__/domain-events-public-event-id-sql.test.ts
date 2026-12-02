@@ -1,4 +1,4 @@
-// masterplan: none (PR #950 port: T5/003 random stored public event reference)
+// finding: PR #950 port: T5/003 random stored public event reference
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
