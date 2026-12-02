@@ -6,6 +6,7 @@ import { canonicalUtiltsProfileForMessage } from '@/lib/ediel/rulebook/canonical
 import {canonicalUtiltsTransactions} from '@/lib/ediel/utilts/canonicalObservationScope'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
+import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
 
 export type InboundRequestDecisionStatus = 'ready_to_answer' | 'pending_review' | 'not_applicable'
 
@@ -90,7 +91,7 @@ async function matchMeteringPointWithinTenant(input: {
   return { status: 'not_found' as const, row: null, count: 0 }
 }
 
-async function findActiveAuthorization(input: {
+export async function findActiveAuthorization(input: {
   companyId: string
   customerId: string | null
   customerSiteId: string | null
@@ -113,16 +114,22 @@ async function findActiveAuthorization(input: {
 
   const poa = await supabaseService
     .from('powers_of_attorney')
-    .select('id,status,valid_from,valid_to')
+    .select('id,company_id,customer_id,status,revoked_at,valid_from,valid_to,valid_until,expires_at')
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
     .in('status', ['active', 'signed', 'valid'])
+    .is('revoked_at', null)
     .order('valid_from', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .limit(25)
 
-  if (!poa.error && poa.data) return { status: 'active_power_of_attorney' as const, row: poa.data as Record<string, unknown> }
   if (poa.error && !isMissingSchemaError(poa.error)) throw poa.error
+  // Same validity boundary as reads: a POA past its end is not authority even
+  // while the stored status still says signed (before the expiry sweep).
+  const now = new Date()
+  const current = ((poa.error ? [] : poa.data ?? []) as Record<string, unknown>[]).find((row) =>
+    row.company_id === input.companyId && row.customer_id === input.customerId && !row.revoked_at
+    && powerOfAttorneyIsWithinValidity(row, now))
+  if (current) return { status: 'active_power_of_attorney' as const, row: current }
 
   return { status: 'missing_authorization' as const, row: null }
 }
