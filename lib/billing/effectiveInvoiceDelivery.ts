@@ -110,6 +110,8 @@ export function resolveEffectiveInvoiceDelivery(input: {
  * invoice review and export read the contract only. `shared` uses the single resolver
  * above for all of them. Switch with GRIDEX_INVOICE_DELIVERY_RESOLVER=shared after the
  * invoice_email backfill is reviewed.
+ * Owner decision 2026-12-02 (OPS-1811B-01): the legacy readiness fallback to the contact
+ * email stays; see docs/billing/invoice-delivery-contact-email-fallback.md.
  */
 export type InvoiceDeliveryMode = 'shared' | 'legacy'
 
