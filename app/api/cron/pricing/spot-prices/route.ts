@@ -56,14 +56,20 @@ export async function POST(request: NextRequest) {
   const requestedDate = request.nextUrl.searchParams.get('calendar_date') ?? request.nextUrl.searchParams.get('calendarDate')
   let priceAreas: ReturnType<typeof normalizeSpotAutoImportAreas>
   let explicitDate: string | null = null
+  let invalidParameter: 'price_areas' | 'calendar_date' = 'price_areas'
   try {
     priceAreas = normalizeSpotAutoImportAreas(request.nextUrl.searchParams.get('price_areas') ?? request.nextUrl.searchParams.get('priceAreas'))
+    invalidParameter = 'calendar_date'
     if (requestedDate) explicitDate = strictIsoDate(requestedDate, 'calendar_date')
-  } catch (error) {
+  } catch {
+    // Fixed client-facing text: internal error messages never leave the API boundary.
     return NextResponse.json({
       ok: false,
       code: 'invalid_spot_price_cron_parameters',
-      error: error instanceof Error ? error.message : 'Ogiltiga parametrar.',
+      error: invalidParameter === 'calendar_date'
+        ? 'calendar_date måste anges som YYYY-MM-DD.'
+        : 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.',
+      field: invalidParameter,
     }, { status: 400 })
   }
 
