@@ -4,6 +4,10 @@ Avstämning `2026-10-18T23:18:10Z`: main `63580ae0a84b97b3e44d46cc21bdc349b8c978
 
 **119/121 regler VERIFIED + 214/231 kontrakt PASSED = 333/352. Kvar: 2 regler och 17 kontrakt.** Ledgerns SHA256 är `cbee793cbeb4f5ebef3e5069c9d77b42adfd3e1de8403bdbaeb940065d3c0e79`. Endast VERIFIED/PASSED ger registergodkännande; antalen beskriver Ediel-registret.
 
+## Release OPS integrerade uppföljningar (2026-12-02)
+
+Observerat 2026-12-02 mot PR #1283 (draft), head `930f1bf72fdedc3023e73770049cb25b93c71d2e`, bas `codex/gridex-billing-followups-20261130`, intervall `441366e5..930f1bf72`. CI: inga failure i check-runs; fyra in_progress. Schema-fångster adopterade: run 46848224002 och run 46865738842. db01 omkvalificerad: `4d9140a3e`, `46e15586d`. Staging-apply pågår enligt uppdragsgivaren. Produktionssläpp planerat i kväll 21:00 Europe/Stockholm med ägarens godkännande. Öppna punkter: se [open-blockers](open-blockers.md#release-2026-12-02-pr-1283). Masterplanens siffror ovan är oförändrade.
+
 ## Kvarvarande registerposter
 
 | Typ/status | Exakta ID |
