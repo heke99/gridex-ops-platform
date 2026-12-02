@@ -278,6 +278,48 @@ describe.sequential('invoice chain on the owned native stack', () => {
   })
 })
 
+describe.sequential('owner rounding case through the product chain into Nordfin XML', () => {
+  it('TERM02.08 / OPS-1811C-08: rows 100,015 + 0,015 kr give 100,02 + 0,02 = 100,04, VAT 25,01, 125,05 in the approved invoice and the Nordfin XML', async () => {
+    // Two fixed monthly rows of 100,015 and 0,015 SEK, zero energy (0 kWh every hour, no markup, no invoice fee).
+    const { f } = await activatedSupply('2026-09-30', { invoiceFeeSek: 0, priceComponents: [
+      { component_code: 'spot_markup', component_type: 'markup', name: 'Påslag', calculation_type: 'per_kwh', amount: 0, unit: 'ore_per_kwh', website_card_visible: true },
+      { component_code: 'monthly_fee', component_type: 'fee', name: 'Månadsavgift', calculation_type: 'fixed_monthly', amount: 100.015, unit: 'sek_month', website_card_visible: true },
+      { component_code: 'service_fee', component_type: 'fee', name: 'Serviceavgift', calculation_type: 'fixed_monthly', amount: 0.015, unit: 'sek_month', website_card_visible: true },
+    ] })
+    for (let day = 1; day <= 31; day++) must((await ingest(f, await receiveHourlyE66(f, 2026, 10, day, () => '0'))).error === null, `ingest_${day}`)
+    await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
+    await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
+    await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+    const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
+    const ready = generated.results.find(result => result.status === 'ready_for_pricing')
+    must(ready, `underlay:${JSON.stringify(generated)}`)
+    const priced = await calculatePricingPreviewForUnderlay({ companyId: f.companyId, billingUnderlayId: String(ready.underlayId), persist: true })
+    must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
+    await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
+    const lines = sql<Array<{ type: string; ex: string; vat: string; inc: string }>>(`SELECT coalesce(json_agg(json_build_object('type',line_type,'ex',amount_ex_vat::text,'vat',vat_amount::text,'inc',amount_inc_vat::text) ORDER BY sort_order,id),'[]') FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(priced.pricingRunId)} AND amount_ex_vat<>0`)
+    expect(lines.map(line => [minor(line.ex), minor(line.vat), minor(line.inc)])).toEqual([[BigInt(10002), BigInt(2501), BigInt(12503)], [BigInt(2), BigInt(0), BigInt(2)]])
+    sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+    const prepared = await prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
+    expect([prepared.created, prepared.errors]).toEqual([1, []])
+    const approver = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
+    const approved = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: approver.id })
+    expect([approved.approved, approved.failed]).toEqual([1, 0])
+    provisionInternalIssuer(f.companyId, 'OWN', 100001)
+    const selection = await previewInvoiceFileSelection({ companyId: f.companyId, billingMonth: MONTH, provider: 'nordfin', environment: 'test' })
+    const receipt = await createInvoiceFile({ companyId: f.companyId, billingMonth: MONTH, actorUserId: approver.id, exportIntentId: randomUUID(), exportIntentScope: { provider: 'nordfin', environment: 'test', selection } })
+    const [invoice] = invoices(f.companyId)
+    expect([invoice.invoice_number, invoice.amount_ex_vat, invoice.vat_amount, invoice.amount_inc_vat].map(String)).toEqual(['OWN-000100001', '100.04', '25.01', '125.05'])
+    const xml = nordfinXml(f.companyId, receipt.fileId)
+    const tag = (name: string) => [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map(match => match[1])
+    expect({ number: tag('InvoiceNumber'), invoice: tag('InvoiceAmount'), ex: tag('AmountExclVat'), vat: tag('InvoiceVATAmount') })
+      .toEqual({ number: ['OWN-000100001'], invoice: [expect.stringMatching(/^125[.,]05$/)], ex: [expect.stringMatching(/^100[.,]04$/)], vat: [expect.stringMatching(/^25[.,]01$/)] })
+    const rowAmounts = tag('Amount').map(value => minor(value.replace(',', '.'))).filter(value => value !== BigInt(0))
+    expect(rowAmounts).toEqual([BigInt(10002), BigInt(2)])
+    const rowTotals = tag('Total').map(value => minor(value.replace(',', '.'))).filter(value => value !== BigInt(0))
+    expect(rowTotals).toEqual([BigInt(12503), BigInt(2)])
+  }, 1_800_000)
+})
+
 /** Owner rollout step (not an app writer): explicit seller, environment, issue authority and an existing series. */
 function provisionInternalIssuer(companyId: string, prefix: string, next: number) {
   sql(`UPDATE public.companies SET billing_settings=jsonb_set(coalesce(billing_settings,'{}'),'{invoice_profile}',coalesce(billing_settings->'invoice_profile','{}')||jsonb_build_object('consolidation',

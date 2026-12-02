@@ -92,7 +92,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
 }
 
 // ---- Supply: real Z03 (fixture) + synthetic grid-owner Z04 L + real activation ----
-export async function activatedSupply(startDate: string, options: Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'external'> = {}): Promise<{ f: Ground; periodId: string }> {
+export async function activatedSupply(startDate: string, options: Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'invoiceFeeSek' | 'external'> = {}): Promise<{ f: Ground; periodId: string }> {
   for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
   const f = await seedNormalSwitchNativeFixture({ ...options, requestedStartDate: startDate, provider: email => {
     vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)

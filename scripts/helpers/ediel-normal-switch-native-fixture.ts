@@ -58,9 +58,9 @@ export function futureNativeSupplyDate(days=14){
 export type NormalSwitchStageNativeFixture={companyId:string;actorUserId:string;customerId:string;siteId:string;pointId:string;contractId:string;switchId:string;external:string;sender:string;receiver:string;gridId:string;routeId:string;routeProfileId:string;marketActorId:string;customerIdentity:{id:string;qualifier:'SE2';agency:'260'};requestedStartDate:string;brpEdielId:string;gridAreaCode:string;documentSha256:string;authorizationDocumentId:string;powerOfAttorneyId:string}
 export type NormalSwitchNativeRequestInput=Omit<NormalSwitchStageNativeFixture,'switchId'>&{invoiceeSnapshot:Record<string,unknown>}
 /** Optional, backward compatible: `contractType` is the signed customer contract's type (default: the column default
- * variable_monthly, as before); `priceComponents` replaces the plan's markup/fee components (default 4 öre/kWh + 49 SEK/month). */
+ * variable_monthly, as before); `invoiceFeeSek` is the offer's invoice fee (default 19); `priceComponents` replaces the plan's markup/fee components (default 4 öre/kWh + 49 SEK/month). */
 export type NormalSwitchPriceComponent={component_code:string;component_type:string;name:string;calculation_type:string;amount:number;unit:string;website_card_visible:boolean}
-type NormalSwitchFixtureInput={contractType?:'variable_monthly'|'variable_hourly'|'variable_quarterly';priceComponents?:NormalSwitchPriceComponent[];requestedStartDate?:string;external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
+type NormalSwitchFixtureInput={invoiceFeeSek?:number;contractType?:'variable_monthly'|'variable_hourly'|'variable_quarterly';priceComponents?:NormalSwitchPriceComponent[];requestedStartDate?:string;external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
 export function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal:true}):Promise<NormalSwitchStageNativeFixture>
 export function seedNormalSwitchNativeFixture(input?:NormalSwitchFixtureInput&{deferOriginal?:false}):Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
 export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal?:boolean}={}){
@@ -104,7 +104,7 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  const componentAmount=(code:string,fallback:number)=>pricing.price_components.find(component=>component.component_code===code)?.amount??fallback
  const offer={name:`Synthetic archive ${contractId}`,slug:`synthetic-archive-${contractId}`,
   lifecycle_status:'draft',contract_type:'variable_hourly',customer_type:'both',pricing_model:'spot',energy_direction:'consumption',
-  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:19,default_binding_months:0,
+  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:input.invoiceFeeSek??19,default_binding_months:0,
   default_notice_months:1,automatic_renewal:true,automatic_renewal_term_months:12,
   power_of_attorney_required:true,valid_from:'2026-09-24'}
  const organizationNumber=sql<string>(nativeFixtureCompanyIdentitySql(companyId,
