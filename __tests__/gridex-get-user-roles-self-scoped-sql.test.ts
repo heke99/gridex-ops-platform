@@ -1,4 +1,4 @@
-// masterplan: none (PR #948 port: T5/005 missing RPC, T5/007 cross-user role read)
+// finding: PR #948 port: T5/005 missing RPC, T5/007 cross-user role read
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

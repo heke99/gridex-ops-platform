@@ -31,6 +31,11 @@ vi.mock('@/lib/supabase/service', () => {
     is(key: string, value: unknown) { this.filters.push({ key, operator: 'is', value }); return this }
     not(key: string, operator: string, value: unknown) { if (operator !== 'is' || value !== null) throw Error('Undeclared NOT'); this.filters.push({ key, operator: 'is not', value }); return this }
     in(key: string, value: unknown[]) { this.filters.push({ key, operator: 'in', value }); return this }
+    or(expression: string) { this.filters.push({ key: '', operator: 'or', value: expression.split(',').map((part) => {
+      const match = /^([a-z_0-9]+)\.(eq|is|not\.is)\.(.+)$/.exec(part)
+      if (!match || ((match[2] === 'is' || match[2] === 'not.is') && match[3] !== 'null')) throw Error(`Undeclared OR ${part}`)
+      return { key: match[1], operator: match[2] === 'eq' ? '=' : match[2] === 'is' ? 'is' : 'is not', value: match[2] === 'eq' ? match[3] : null }
+    }) }); return this }
     order() { return this }
     limit(maximum: number) { this.maximum = maximum; return this }
     abortSignal() { return this }
@@ -50,7 +55,9 @@ vi.mock('@/lib/supabase/service', () => {
         const parameters: unknown[] = []
         const parameter = (value: unknown) => { parameters.push(value); return `$${parameters.length}` }
         const column = (key: string) => { if (!/^[a-z_][a-z_0-9]*$/.test(key)) throw Error(`Undeclared column ${key}`); return `"${key}"` }
-        const where = this.filters.map(({ key, operator, value }) => operator === 'is' || operator === 'is not'
+        const where = this.filters.map(({ key, operator, value }) => operator === 'or'
+          ? `(${(value as Array<{ key: string; operator: string; value: unknown }>).map((part) => part.operator === '=' ? `${column(part.key)}=${parameter(part.value)}` : `${column(part.key)} ${part.operator} null`).join(' or ')})`
+          : operator === 'is' || operator === 'is not'
           ? value === null ? `${column(key)} ${operator} null` : (() => { throw Error('Undeclared IS') })()
           : operator === 'in' ? `${column(key)} in (${(value as unknown[]).map(parameter).join(',')})`
           : `${column(key)}=${parameter(value)}`).join(' and ')

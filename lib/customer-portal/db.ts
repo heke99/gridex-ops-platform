@@ -487,8 +487,10 @@ export async function listPortalMonthlyConsumption(
 export async function listPortalConsumptionPage(context: CustomerPortalContext): Promise<{
   values: CustomerPortalMeteringValueRow[]
   months: CustomerConsumptionMonth[]
+  /** Complete-month totals per site (K09); empty when the database predates site_months. */
+  siteMonths: Array<{ siteId: string; months: CustomerConsumptionMonth[] }>
 }> {
-  if (context.customerIds.length === 0 || !context.companyId) return { values: [], months: [] }
+  if (context.customerIds.length === 0 || !context.companyId) return { values: [], months: [], siteMonths: [] }
   const args = portalConsumptionMonthArgs(context.companyId, context.customerIds, {})
   type PageRpc = (name: 'gridex_portal_consumption_page_v1', params: typeof args) => PromiseLike<{ data: unknown; error: unknown }>
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as PageRpc
@@ -501,7 +503,17 @@ export async function listPortalConsumptionPage(context: CustomerPortalContext):
     || data.values.some(row => !row || !isUuid(row.id) || !context.customerIds.includes(row.customer_id))) {
     throw new InvalidReadModelResponseError()
   }
-  return { values: data.values, months: portalConsumptionMonths(data.months) }
+  const rawSiteMonths: unknown = 'site_months' in data ? data.site_months : []
+  if (!Array.isArray(rawSiteMonths)
+    || rawSiteMonths.some(row => !row || !isUuid(row.site_id) || typeof row.month_key !== 'string')) {
+    throw new InvalidReadModelResponseError()
+  }
+  const bySite = new Map<string, PortalConsumptionMonthRow[]>()
+  for (const row of rawSiteMonths as Array<PortalConsumptionMonthRow & { site_id: string }>) {
+    bySite.set(row.site_id, [...(bySite.get(row.site_id) ?? []), row])
+  }
+  const siteMonths = [...bySite].map(([siteId, rows]) => ({ siteId, months: portalConsumptionMonths(rows) }))
+  return { values: data.values, months: portalConsumptionMonths(data.months), siteMonths }
 }
 
 /**

@@ -20,7 +20,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
   let statuses: unknown = null
   const query: Record<string, unknown> = {}
   for (const op of ['select', 'order', 'limit', 'lte', 'not', 'or']) query[op] = () => query
-  query.in = (column: string, values: unknown) => { if (column === 'status') statuses = values; return query }
+  let sourceIds: unknown[] | null = null
+  query.in = (column: string, values: unknown) => { if (column === 'status') statuses = values; if (column === 'id') sourceIds = values as unknown[]; return query }
   query.eq = (column: string, value: unknown) => { filters[column] = value; return query }
   query.update = (values: Record<string, unknown>) => { updating = values; return query }
   query.maybeSingle = async () => {
@@ -35,6 +36,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
     if (table === 'ediel_sla_timers') {
       if (io.failTimers) return resolve({ data: null, error: { message: 'timer read failed' } })
       return resolve({ data: Array.isArray(statuses) && statuses.includes('open') ? timers : [], error: null })
+    }
+    // Sources are read per company in groups (Effektivisering 7).
+    if (table === 'ediel_messages' && sourceIds) {
+      if (sourceIds.includes(io.failSourceFor)) return resolve({ data: null, error: { message: 'source read failed' } })
+      return resolve({ data: sourceIds.map(id => ({ id, company_id: filters.company_id, environment: 'test', message_family: 'PRODAT' })), error: null })
     }
     if (table === 'ediel_messages' && filters.related_message_id === io.failAckFor) return resolve({ data: null, error: { message: 'ack read failed' } })
     return resolve({ data: [], error: null })

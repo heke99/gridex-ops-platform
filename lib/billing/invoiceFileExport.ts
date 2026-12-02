@@ -3,7 +3,9 @@ import {
   approval,
   assertItemStillReady,
   loadItemContext,
+  type ItemContextSharedReads,
 } from '@/lib/billing/invoiceApprovedDispatch'
+import { INVOICE_FILE_DEFAULT_PAYMENT_DAYS, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoiceApprovalSnapshot } from '@/lib/billing/invoiceApprovalSnapshot'
 import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billing/nordfinInvoiceXml'
 import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -153,11 +155,11 @@ function stockholmDate(date: Date) {
 }
 
 /** Same default payment term as the API send (20 days). */
-export const INVOICE_FILE_PAYMENT_DAYS = 20
+export const INVOICE_FILE_PAYMENT_DAYS = INVOICE_FILE_DEFAULT_PAYMENT_DAYS
 
-export function invoiceDates(now: Date) {
+export function invoiceDates(now: Date, paymentDays: number = INVOICE_FILE_PAYMENT_DAYS) {
   const invoiceDate = stockholmDate(now)
-  return { invoiceDate, dueDate: addCalendarDays(invoiceDate, INVOICE_FILE_PAYMENT_DAYS) }
+  return { invoiceDate, dueDate: addCalendarDays(invoiceDate, paymentDays) }
 }
 
 function customerName(customer: Row) {
@@ -207,6 +209,8 @@ export function buildInvoiceFileRow(input: {
   nordfinClientId?: string | null
   provider?: FileProvider
   qualifiedLegacyDeliveryMethod?: InvoiceFileRow['delivery_method']
+  /** Frozen payment term from the approval snapshot; older approvals use the file default. */
+  paymentDays?: number | null
 }): InvoiceFileRow {
   const itemId = text(input.item.id)
   if (!itemId) throw new Error('Fakturaposten saknar ID.')
@@ -216,7 +220,7 @@ export function buildInvoiceFileRow(input: {
   const deliveryMethod = selectedMethod === 'paper' || selectedMethod === 'email' ? selectedMethod : null
   const email = deliveryMethod ? text(address.email) : text(address.email) ?? text(input.legacyItem?.invoice_email)
   const country = text(address.country)
-  const { invoiceDate, dueDate } = invoiceDates(input.now)
+  const { invoiceDate, dueDate } = invoiceDates(input.now, input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS)
   const neutral = input.provider === 'file_export'
   const invoiceReference = text(input.invoice.invoice_reference)
   if (neutral && !invoiceReference) throw staleSelection()
@@ -394,6 +398,18 @@ async function loadFacility(companyId: string, underlay: Row) {
     meteringPoint: (mp?.data ?? null) as Row | null,
     contract: (contract?.data ?? null) as Row | null,
   }
+}
+
+/** Older approvals saved no snapshot: read exactly what they saved and the rest as before (no backfill). */
+async function loadOlderApprovalSources(
+  companyId: string,
+  itemId: string,
+  context: Awaited<ReturnType<typeof loadItemContext>>,
+  legacyRowFor: (itemId: string) => Promise<Row | null>,
+) {
+  const legacyItem = await legacyRowFor(itemId)
+  const facility = await loadFacility(companyId, context.underlay)
+  return { ...facility, legacyItem, customer: context.customer }
 }
 
 async function loadSelection(companyId: string) {
@@ -702,9 +718,34 @@ async function prepareInvoiceFileRows(
 
   const now = input.now ?? new Date()
   const rows: InvoiceFileRow[] = []
+  // The export run and company are the same for every item of this command (scenario 5).
+  // Items approved before OPS-1711-71 still read their frozen legacy row; those rows are read
+  // once in bounded groups, and only if such an item is present.
+  const shared: ItemContextSharedReads = new Map()
+  const candidateIds = candidates.map(candidate => candidate.itemId)
+  let legacyById: Map<string, Row> | null = null
+  const legacyRowFor = async (itemId: string): Promise<Row | null> => {
+    if (!legacyById) {
+      const loaded = new Map<string, Row>()
+      for (let offset = 0; offset < candidateIds.length; offset += 200) {
+        const legacyRows = await tenantSelect(input.companyId, 'billing_export_run_items', 'id,invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot')
+          .in('id', candidateIds.slice(offset, offset + 200))
+        if (legacyRows.error) throw legacyRows.error
+        for (const row of (legacyRows.data ?? []) as Row[]) {
+          const id = text(row.id)
+          if (!id) continue
+          if (loaded.has(id)) throw staleSelection()
+          loaded.set(id, row)
+        }
+      }
+      legacyById = loaded
+    }
+    const row = legacyById.get(itemId)
+    return row ? (({ id: _id, ...frozen }) => frozen)(row) : null
+  }
   for (const candidate of candidates) {
     const { itemId } = candidate
-    const context = await loadItemContext(input.companyId, itemId)
+    const context = await loadItemContext(input.companyId, itemId, shared)
     const currentApproval = approval(context.item.metadata)
     if (context.item.status !== 'pending' || context.item.export_file_id ||
         currentApproval.status !== 'approved' || currentApproval.review_hash !== candidate.reviewHash ||
@@ -715,25 +756,32 @@ async function prepareInvoiceFileRows(
     }
     // Same checks as an API send: the invoice must still match its underlay and locked pricing.
     await assertItemStillReady(context)
-    const legacy = await tenantSelect(input.companyId, 'billing_export_run_items', 'invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot')
-      .eq('id', itemId)
-      .maybeSingle()
-    if (legacy.error) throw legacy.error
+    // A new approval froze every field the file reads; never read live rows for it.
+    let snapshot: InvoiceApprovalSnapshot | null
+    try {
+      snapshot = readApprovedInvoiceSnapshot(context.item, context.invoice)
+    } catch {
+      throw staleSelection()
+    }
     const qualifiedLegacyDeliveryMethod = await qualifyLegacyInvoiceFileDelivery(input.companyId, context)
-    const facility = await loadFacility(input.companyId, context.underlay)
+    const frozen = snapshot
+      ? {
+          site: snapshot.site, meteringPoint: snapshot.metering_point, contract: snapshot.contract,
+          legacyItem: snapshot.distribution, customer: snapshot.customer,
+        }
+      : await loadOlderApprovalSources(input.companyId, itemId, context, legacyRowFor)
     const row = buildInvoiceFileRow({
-      ...facility,
+      ...frozen,
       provider: selected.provider,
       qualifiedLegacyDeliveryMethod,
       nordfinClientId,
       item: context.item,
       invoice: context.invoice,
-      customer: context.customer,
       underlay: context.underlay,
       lines: context.lines,
-      legacyItem: (legacy.data ?? null) as Row | null,
       billingMonth: input.billingMonth,
       now,
+      paymentDays: snapshotPaymentDays(snapshot),
     })
     // Use only the chosen transport in the approved draft. Historical drafts may lack that choice.
     const completePostalAddress = row.street && row.postal_code && row.city && row.country

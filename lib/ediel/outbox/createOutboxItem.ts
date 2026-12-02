@@ -137,9 +137,10 @@ export async function createOutboxItem(input: CreateEdielOutboxItemInput): Promi
   if (newlyQueued) await createEdielMessageEvent({
     actorUserId: input.actorUserId,
     edielMessageId: input.message.id,
-    eventType: 'queued',
+    // The journal follows the stored state: only a queued entry is 'queued' (OPS-1811B-21 variant).
+    eventType: saved?.status === 'queued' ? 'queued' : saved?.status === 'draft' ? 'created' : 'prepared',
     eventStatus: 'info',
-    message: 'Ediel outbox item prepared by backend automation.',
+    message: saved?.status === 'queued' ? 'Ediel outbox item queued by backend automation.' : 'Ediel outbox item prepared by backend automation.',
     payload: {
       outboxItemId: saved?.id ?? null,
       outboxStatus: row.status,

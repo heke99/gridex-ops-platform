@@ -16,8 +16,9 @@ const form = readFileSync('app/admin/inbound-mail/[id]/InboundManualReviewForm.t
 
 describe('post-#143 inbound manual review reopen after requeue', () => {
   it('clears sticky review_resolved_at when the worker re-enters manual_review', () => {
-    // Default form action is requeue; resolve RPC always stamps review_resolved_at.
-    expect(form).toContain('defaultValue="queued"')
+    // Default form action is requeue (except an S/MIME review that requires an
+    // explicit choice, #1244); resolve RPC always stamps review_resolved_at.
+    expect(form).toContain("defaultValue={requireNextStatusChoice ? '' : 'queued'}")
     expect(resolveMigration).toMatch(/review_resolved_at\s*=\s*v_resolved_at/)
 
     // Open-review UI and the SECURITY DEFINER command both require a null stamp.

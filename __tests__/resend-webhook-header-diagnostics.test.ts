@@ -32,7 +32,7 @@ afterEach(() => {
 describe('resend webhook header diagnostics', () => {
   it('returns 400 missing_headers when any signature header is absent', async () => {
     for (const headers of [
-      {},
+      {} as Record<string, string>,
       { 'webhook-id': 'msg_1', 'webhook-timestamp': '1700000000' },
       { 'svix-id': 'msg_1', 'svix-signature': 'v1,abc' },
     ]) {

@@ -145,7 +145,10 @@ export type InboundEngineRunResult = {
   dedupedEmails: number;
   processedJobs: number;
   failedJobs: number;
-  overdueTasks: { ackOverdue: number; z04Overdue: number; z14Overdue: number };
+  overdueTasks: {
+    ackOverdue: number; z04Overdue: number; z14Overdue: number;
+    unavailable: Array<'ack_overdue' | 'z04_overdue' | 'z14_overdue'>; failedWrites: number;
+  };
   inboundEmailMessageIds: string[];
   edielMessageIds: string[];
   debug: {
@@ -695,6 +698,34 @@ export function mailboxSkipReason(
     : "not_due";
 }
 
+/**
+ * Effektivisering 9: classify every mailbox once against one clock and let the poll
+ * limit take the longest-overdue mailboxes first (never polled, then oldest poll,
+ * then id) so a large registry cannot starve an old due mailbox.
+ */
+export function selectDueEdielMailboxes<T extends EdielMailboxRow>(
+  configured: readonly T[],
+  options: { nowMs?: number; includeLockedOlderThanMinutes?: number; force?: boolean },
+  limit: number,
+): { selected: T[]; due: T[]; skippedLocked: T[]; skippedNotDue: T[] } {
+  const fixed = { ...options, nowMs: options.nowMs ?? Date.now() }
+  const due: T[] = []
+  const skippedLocked: T[] = []
+  const skippedNotDue: T[] = []
+  for (const mailbox of configured) {
+    const reason = mailboxSkipReason(mailbox, fixed)
+    if (reason === null) due.push(mailbox)
+    else if (reason === 'locked') skippedLocked.push(mailbox)
+    else if (reason === 'not_due') skippedNotDue.push(mailbox)
+  }
+  const polledAt = (mailbox: T) => {
+    const value = mailbox.last_polled_at ? new Date(mailbox.last_polled_at).getTime() : Number.NaN
+    return Number.isNaN(value) ? Number.NEGATIVE_INFINITY : value
+  }
+  const ordered = [...due].sort((a, b) => polledAt(a) - polledAt(b) || String(a.id).localeCompare(String(b.id)))
+  return { selected: ordered.slice(0, Math.max(0, limit)), due: ordered, skippedLocked, skippedNotDue }
+}
+
 export function extractHeader(
   rawEmail: string | null,
   headerName: string,
@@ -1008,7 +1039,8 @@ export async function markMailboxPollStarted(
 
   if (error) throw error;
   let claimed = data;
-  if (!claimed && !forceLock) {
+  const needsReadback = !claimed && !forceLock;
+  if (needsReadback) {
     // PostgREST can reapply the pre-update OR predicate to the returned row.
     const readback = await supabaseService.from("ediel_mailboxes")
       .select("id,locked_by,locked_at")
@@ -1021,7 +1053,11 @@ export async function markMailboxPollStarted(
   }
 
   const receipt = readInboundLeaseReceipt(claimed);
-  if (claimed && (!receipt || receipt.id !== mailboxId || receipt.locked_by !== owner)) {
+  if (claimed && (
+    !receipt || receipt.id !== mailboxId || receipt.locked_by !== owner ||
+    // #1154: a read-back receipt must carry this claim's exact instant.
+    (needsReadback && Date.parse(receipt.locked_at) !== Date.parse(lockedAt))
+  )) {
     throw new Error("mailbox_poll_claim_invalid");
   }
   return receipt;
@@ -1066,7 +1102,7 @@ export async function findExistingInboundEmail(input: {
   interchangeReference?: string | null;
   transactionReference?: string | null;
   externalReference?: string | null;
-}): Promise<{ id: string; scope: string; reason: string } | null> {
+}): Promise<{ id: string; scope: string; reason: string; rawMessageSha256?: string | null } | null> {
   // Phase 1: before tenant resolution, only mailbox-scoped immutable mail identity
   // is safe for dedupe. Business references must not be tenant-neutral in a
   // shared mailbox because two tenants can legitimately receive the same
@@ -1110,37 +1146,51 @@ export async function findExistingInboundEmail(input: {
   const environment = normalizeEnvironment(input.environment) ?? "test";
   if (!companyId) return null;
 
+  // Finding 016 step 2: a business reference only identifies a duplicate when
+  // the content is identical. Same reference with a different raw sha is a
+  // conflict and must be inserted so reception/identity_conflict can see it.
+  // NULL sha on either side keeps the previous (reference-only) behaviour:
+  // without input sha no filter is applied; stored NULL-sha rows still match.
+  const inputSha = stringOrNull(input.rawMessageSha256);
+  const shaFilter = inputSha
+    ? `raw_message_sha256.eq.${inputSha},raw_message_sha256.is.null`
+    : null;
+
   if (input.senderEdielId && input.interchangeReference) {
     const { data, error } = await supabaseService
       .from("inbound_email_messages")
-      .select("id")
+      .select("id, raw_message_sha256")
       .eq("environment", environment)
       .eq("company_id", companyId)
       .eq("sender_ediel_id", input.senderEdielId)
       .eq("interchange_reference", input.interchangeReference)
+      .or(shaFilter ?? "id.not.is.null")
       .limit(1)
       .maybeSingle();
 
     if (error) throw error;
-    const id = (data as { id?: string } | null)?.id;
-    if (id) return { id, scope: "tenant_environment", reason: "interchange_reference" };
+    const row = data as { id?: string; raw_message_sha256?: string | null } | null;
+    const id = row?.id;
+    if (id) return { id, rawMessageSha256: row?.raw_message_sha256 ?? null, scope: "tenant_environment", reason: "interchange_reference" };
   }
 
   if (input.senderEdielId && input.transactionReference && input.externalReference) {
     const { data, error } = await supabaseService
       .from("inbound_email_messages")
-      .select("id")
+      .select("id, raw_message_sha256")
       .eq("environment", environment)
       .eq("company_id", companyId)
       .eq("sender_ediel_id", input.senderEdielId)
       .eq("transaction_reference", input.transactionReference)
       .eq("external_reference", input.externalReference)
+      .or(shaFilter ?? "id.not.is.null")
       .limit(1)
       .maybeSingle();
 
     if (error) throw error;
-    const id = (data as { id?: string } | null)?.id;
-    if (id) return { id, scope: "tenant_environment", reason: "transaction_external_reference" };
+    const row = data as { id?: string; raw_message_sha256?: string | null } | null;
+    const id = row?.id;
+    if (id) return { id, rawMessageSha256: row?.raw_message_sha256 ?? null, scope: "tenant_environment", reason: "transaction_external_reference" };
   }
 
   return null;

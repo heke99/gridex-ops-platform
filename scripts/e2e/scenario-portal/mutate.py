@@ -11,6 +11,9 @@ muts=[
  ('K14','lib/auth/logoutAction.ts',"  await supabase.auth.signOut()\n","  void supabase\n"),
  ('P01','lib/customer-portal/invoiceHistory.ts',"    .in('status', PORTAL_PUBLISHED_INVOICE_STATUSES)\n",""),
  ('P10','lib/customer-portal/invoiceHistory.ts',"    .eq('company_id', companyId)\n    .in('customer_id', customerIds)\n",""),
+ ('1','app/admin/customers/[id]/page.part-4.tsx',"  const processDecisions = new Map","  await import('@/lib/cis/db').then(db => db.listPartnerExportsByCustomerId(id, { companyId: customerCompanyId, limit: 10 })).catch(() => []);\n  const processDecisions = new Map"),
+ ('2','app/admin/customers/[id]/page.part-4.tsx',".filter((row) => row.environment === environment && ",".filter((row) => "),
+ ('11','app/admin/customers/[id]/page.part-4.tsx',"          {canReadSupport && !isPlatformAdmin ? (","          {!isPlatformAdmin ? ("),
  ('K15','lib/customer-portal/claim.ts',"Kontrollera uppgifterna eller kontakta kundservice.","Fel."),
 ]
 only=sys.argv[1:] or [m[0] for m in muts]
@@ -19,7 +22,7 @@ for id_,f,a,b in muts:
   p=os.path.join(wt,f); orig=open(p).read(); assert a in orig,(id_,a)
   open(p,'w').write(orig.replace(a,b,1))
   try:
-    r=subprocess.run(['node',S+'/journeys.cjs',id_],cwd=wt,capture_output=True,text=True,timeout=900)
+    r=subprocess.run(['node',S+'/journeys.cjs',id_],cwd=wt,env={**os.environ,'PLAYWRIGHT_MODULE':os.environ.get('PLAYWRIGHT_MODULE','/opt/node-tools/node_modules/playwright')},capture_output=True,text=True,timeout=900)
     print('MUT',id_,'rc=',r.returncode,r.stdout.strip()[:200],r.stderr.strip()[-300:],flush=True)
   finally:
     open(p,'w').write(orig)

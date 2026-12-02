@@ -170,6 +170,17 @@ async function createAckIfMissing(params: {
   // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
   // an existing queued/sending/sent/failed entry keeps its state and is never requeued.
   if(prepared.kind==='existing'){
+    // Fynd 025 (#977): an own draft whose enqueue failed earlier has no outbox row; it
+    // is queued insert-only. Failure is audited as blocked and propagated.
+    if(prepared.queueRepair===true){
+      const ack=prepared.message;
+      try{await createOutboxItem({actorUserId:params.actorUserId,message:ack,sourceMessageId:params.sourceMessage.id,status:"queued",queueOnlyIfInserted:true,
+        payload:{createdBy:"inbound_backend_automation",ackFamily:params.ackFamily,outcome:params.outcome??null,sourceMessageId:params.sourceMessage.id,
+          messageFamily:params.sourceMessage.message_family,messageCode:params.sourceMessage.message_code}});}
+      catch(error){await createAckBlockedEvent({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
+        reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});throw error;}
+      return ack;
+    }
     params.onProtectedExisting?.();
     await createOutboxItem({actorUserId:params.actorUserId,message:prepared.message,sourceMessageId:params.sourceMessage.id,status:'prepared'});
     return prepared.message;

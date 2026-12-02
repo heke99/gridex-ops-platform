@@ -343,7 +343,7 @@ describe('OPS-05 actual caller effects through finite external ports', () => {
     // OPS-1811B-22: the retained CONTRL original only gets its missing outbox entry, as prepared.
     expect(port.writes).toEqual([expect.objectContaining({ table: 'ediel_outbox', operation: 'upsert',
       value: expect.objectContaining({ ediel_message_id: port.ack.id, status: 'prepared' }) }),
-    expect.objectContaining({ table: 'ediel_message_events', operation: 'insert', value: expect.objectContaining({ message: 'Ediel outbox item prepared by backend automation.' }) })])
+    expect.objectContaining({ table: 'ediel_message_events', operation: 'insert', value: expect.objectContaining({ event_type: 'prepared', event_status: 'info' }) })])
     expect(port.ack.raw_payload).toContain('UCI+I+12345:14+54321:14+1')
     assertOriginalAndAckPreserved(before)
   })

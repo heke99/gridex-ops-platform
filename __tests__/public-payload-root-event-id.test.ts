@@ -1,15 +1,16 @@
-// Finding 20261029-3f1a8ab1/claude-track5/003: the public payload guard accepts
-// the opaque event reference at exactly $.event_id (webhook root) and
-// $.data[n].event_id (event list), nowhere else and in no other format.
+// Finding 20261029-3f1a8ab1/claude-track5/003: the generic public payload guard accepts
+// the opaque event reference only at $.data[n].event_id (event list). The webhook root
+// $.event_id is validated by the Partner publisher itself (buildPublicWebhookPayload,
+// partner-webhook-public-event-contract), so the generic root restriction is kept.
 import { describe, expect, it } from 'vitest'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 
 const REF = `event_${'0123456789abcdef'.repeat(2)}`
 
 describe('public payload event_id exception', () => {
-  it('accepts the opaque reference at the webhook root and in the event list', () => {
-    expect(() => assertPublicResponsePayload({ event_id: REF, event_type: 'site.created', data: {} })).not.toThrow()
+  it('accepts the opaque reference in the event list but not at a generic response root', () => {
     expect(() => assertPublicResponsePayload({ data: [{ event_id: REF }] })).not.toThrow()
+    expect(() => assertPublicResponsePayload({ event_id: REF, event_type: 'site.created', data: {} })).toThrow(/\$\.event_id/)
   })
 
   it('rejects a UUID at $.event_id', () => {

@@ -94,7 +94,7 @@ it.each([companyA, companyB, null])('uses the invoice destination company for a 
     isPlatformAdmin: true, canReadBilling: true, customerId,
     sites: [], meteringPoints: [], gridOwners: [], dataRequests: [], meteringValues: [],
     billingUnderlays: [octoberUnderlay],
-    outboundRequests: [], partnerExports: [],
+    outboundRequests: [],
   }))
   expect(markup).toContain('2026-10')
   const billingLink = `href="/admin/billing?customer=${customerId}&amp;month=2026-10"`

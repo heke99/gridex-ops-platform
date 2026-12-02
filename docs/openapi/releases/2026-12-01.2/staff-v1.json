@@ -9605,7 +9605,8 @@
         "required": [
           "page",
           "page_size",
-          "has_more"
+          "total",
+          "total_pages"
         ],
         "properties": {
           "page": {
@@ -9630,7 +9631,7 @@
             "description": "Whether a later page has at least one customer. Present in every response."
           }
         },
-        "description": "total and total_pages are present unless include_total=false."
+        "description": "Default page with the exact total. has_more is additive and present in every response."
       },
       "StaffContactChangeRequest": {
         "type": "object",
@@ -10618,7 +10619,14 @@
                 }
               },
               "pagination": {
-                "$ref": "#/components/schemas/StaffCustomerPagination"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StaffCustomerPagination"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StaffCustomerLightPagination"
+                  }
+                ]
               }
             }
           },
@@ -11206,6 +11214,31 @@
             "$ref": "#/components/schemas/StaffCasePage"
           }
         }
+      },
+      "StaffCustomerLightPagination": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "page",
+          "page_size",
+          "has_more"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Whether a later page has at least one customer."
+          }
+        },
+        "description": "Returned only with include_total=false: no total or total_pages."
       }
     },
     "responses": {

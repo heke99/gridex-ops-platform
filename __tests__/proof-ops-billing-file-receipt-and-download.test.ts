@@ -59,6 +59,7 @@ vi.mock('@/lib/billing/invoiceReviewData', async importOriginal => ({
 }))
 vi.mock('@/app/admin/billing/actions', () => ({
   approveAndSendReadyInvoicesAction: vi.fn(),
+  prepareInvoiceDraftsAction: vi.fn(),
   approveConsolidatedInvoiceDraftAction: vi.fn(),
   issueConsolidatedInvoiceAction: vi.fn(),
 }))

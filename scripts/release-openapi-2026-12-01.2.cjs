@@ -165,13 +165,33 @@ function documentStaffCustomerLightPage(spec) {
     schema: { type: 'string', enum: ['true', 'false'], default: 'true' },
     description: 'Default true returns the exact total and total_pages as before. false returns a lighter page that only reads page_size + 1 customers and omits total and total_pages; use has_more to decide whether to request the next page. Any other value returns 422 invalid_field.',
   })
+  // The default (and every pinned client) keeps the exact total: StaffCustomerPagination keeps its
+  // published required fields and only gains the optional has_more. The opt-in light page has its own
+  // schema so include_total=false never weakens the default contract.
   const pagination = spec.components.schemas.StaffCustomerPagination
   pagination.properties.has_more = {
     type: 'boolean',
     description: 'Whether a later page has at least one customer. Present in every response.',
   }
-  pagination.required = ['page', 'page_size', 'has_more']
-  appendSentence(pagination, 'description', 'total and total_pages are present unless include_total=false.')
+  pagination.required = ['page', 'page_size', 'total', 'total_pages']
+  pagination.description = 'Default page with the exact total. has_more is additive and present in every response.'
+  spec.components.schemas.StaffCustomerLightPagination = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['page', 'page_size', 'has_more'],
+    properties: {
+      page: { type: 'integer', minimum: 1 },
+      page_size: { type: 'integer', minimum: 1, maximum: 100 },
+      has_more: { type: 'boolean', description: 'Whether a later page has at least one customer.' },
+    },
+    description: 'Returned only with include_total=false: no total or total_pages.',
+  }
+  spec.components.schemas.getApiV1StaffCustomersResponse.properties.data.properties.pagination = {
+    oneOf: [
+      { $ref: '#/components/schemas/StaffCustomerPagination' },
+      { $ref: '#/components/schemas/StaffCustomerLightPagination' },
+    ],
+  }
 }
 
 

@@ -11,7 +11,8 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { invoiceReviewActivePath, listInvoiceReviewRows, type InvoiceReviewStatus } from '@/lib/billing/invoiceReviewData'
 import { readInvoiceEdielReviewSources } from '@/lib/billing/readInvoiceEdielReview'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
-import { approveAndSendReadyInvoicesAction } from './actions'
+import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction } from './actions'
+import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { listInvoiceFiles, loadInvoiceFilePeriodReconciliation, loadInvoiceFileReceipt, previewInvoiceFileGroups, previewInvoiceFileSelection } from '@/lib/billing/invoiceFileExport'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
 import { loadInvoiceFileEffects } from '@/lib/billing/invoiceFileReconciliation'
@@ -36,6 +37,8 @@ type PageProps = {
     dispatch_frozen?: string | string[]
     approval_scope_changed?: string | string[]
     approval_month_invalid?: string | string[]
+    approval_selection_changed?: string | string[]
+    prepared?: string | string[]
     mode?: string
     file?: string | string[]
     file_error?: string
@@ -175,8 +178,10 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     ])
     : [null, null]
   const activePath = invoiceReviewActivePath(providerSelection)
-  const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath }) : []
   const customerFilter = params.customer?.trim() || null
+  // Customer view: only that customer's rows are read. The month counters, batch approval and
+  // file creation that need the whole company month are shown only without a customer filter.
+  const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }) : []
   const rows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
   const edielSourceReviews = companyId
     ? await readInvoiceEdielReviewSources(companyId, admin.userId, rows.filter(row =>
@@ -191,7 +196,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const missingMeterCount = allRows.filter((row) => row.status === 'missing_meter_values').length
   const fileProvider = isFileProvider(providerSelection?.invoice_export_target_system) ? providerSelection.invoice_export_target_system : null
   const fileMode = fileProvider !== null
-  const batchCount = fileMode ? readyCount : readyCount + allRows.filter((row) => row.status === 'approved').length
+  // OPS-1811-08: the button carries the exact selection the server will approve; the action refuses a changed one.
+  const approvalSelection = canExport && companyId && !customerFilter && activePath
+    ? await readInvoiceApprovalSelection({ companyId, billingMonth: selectedMonth, ...activePath }).catch(() => null)
+    : null
+  const batchCount = approvalSelection
+    ? (fileMode ? approvalSelection.entries.filter(entry => !entry.approved).length : approvalSelection.entries.length)
+    : 0
   const fileEnvironment = providerSelection?.billing_provider_environment ?? null
   // OPS-1711-39: a failed history read is shown as unknown, never as an empty history.
   const invoiceFilesLookup: Promise<{ files: Awaited<ReturnType<typeof listInvoiceFiles>>; unavailable: boolean }> = companyId && fileMode && fileEnvironment
@@ -278,6 +289,18 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         {params.approval_scope_changed === '1' ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
             Bolagsvalet, inloggningen eller fakturavägen har ändrats. Granska fakturorna i den aktuella vyn innan du försöker igen.
+          </p>
+        ) : null}
+
+        {params.approval_selection_changed === '1' ? (
+          <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            Urvalet av fakturor har ändrats sedan sidan visades. Inga fakturor godkändes eller skickades. Granska den aktuella listan och godkänn igen.
+          </p>
+        ) : null}
+
+        {params.prepared === '1' ? (
+          <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
+            Fakturaunderlagen har uppdaterats. Nya utkast godkänns först när de har visats i listan.
           </p>
         ) : null}
 
@@ -488,17 +511,31 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             ) : null}
           </div>
 
-          {canExport && companyId && !customerFilter && batchCount > 0 ? (
-            <form action={approveAndSendReadyInvoicesAction}>
-              <input type="hidden" name="billing_month" value={selectedMonth} />
-              <input type="hidden" name="expected_company_id" value={companyId} />
-              <input type="hidden" name="expected_actor_user_id" value={admin.userId} />
-              <input type="hidden" name="expected_provider" value={providerSelection?.invoice_export_target_system ?? ''} />
-              <input type="hidden" name="expected_environment" value={providerSelection?.billing_provider_environment ?? ''} />
-              <button className="h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800">
-                {fileMode ? `Godkänn ${batchCount} klara fakturor` : `Godkänn och skicka ${batchCount} klara fakturor`}
-              </button>
-            </form>
+          {canExport && companyId && !customerFilter && activePath ? (
+            <div className="flex flex-wrap items-end gap-3">
+              <form action={prepareInvoiceDraftsAction}>
+                <input type="hidden" name="billing_month" value={selectedMonth} />
+                <input type="hidden" name="expected_company_id" value={companyId} />
+                <input type="hidden" name="expected_actor_user_id" value={admin.userId} />
+                <input type="hidden" name="expected_provider" value={providerSelection?.invoice_export_target_system ?? ''} />
+                <input type="hidden" name="expected_environment" value={providerSelection?.billing_provider_environment ?? ''} />
+                <button className="h-11 rounded-xl border border-slate-300 px-5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Uppdatera fakturaunderlag</button>
+              </form>
+              {approvalSelection && batchCount > 0 ? (
+                <form action={approveAndSendReadyInvoicesAction}>
+                  <input type="hidden" name="billing_month" value={selectedMonth} />
+                  <input type="hidden" name="expected_company_id" value={companyId} />
+                  <input type="hidden" name="expected_actor_user_id" value={admin.userId} />
+                  <input type="hidden" name="expected_provider" value={providerSelection?.invoice_export_target_system ?? ''} />
+                  <input type="hidden" name="expected_environment" value={providerSelection?.billing_provider_environment ?? ''} />
+                  <input type="hidden" name="approval_selection_sha256" value={approvalSelection.sha256} />
+                  <button className="h-11 rounded-xl bg-slate-950 px-5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800">
+                    {fileMode ? `Godkänn ${batchCount} klara fakturor` : `Godkänn och skicka ${batchCount} klara fakturor`}
+                  </button>
+                </form>
+              ) : null}
+              {!approvalSelection ? <p role="alert" className="text-sm text-amber-900">Urvalet för godkännande kunde inte läsas. Ladda om sidan.</p> : null}
+            </div>
           ) : null}
         </section>
 

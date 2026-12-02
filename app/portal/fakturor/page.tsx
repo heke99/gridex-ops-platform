@@ -2,6 +2,7 @@ import { readPortalInvoiceReviewMonths } from '@/lib/billing/readInvoiceEdielRev
 import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { getCustomerPortalContext } from '@/lib/customer-portal/db'
+import { readPortalFirstInvoicePeriod } from '@/lib/customer-portal/firstInvoicePeriod'
 import { listPortalInvoiceHistory } from '@/lib/customer-portal/invoiceHistory'
 import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import {
@@ -32,6 +33,9 @@ export default async function PortalInvoicesPage({
     readPortalInvoiceReviewMonths(context.companyId, context.customerIds),
   ])
   const invoices = page?.invoices ?? []
+  const firstPeriod = page && !page.continued && invoices.length === 0
+    ? await readPortalFirstInvoicePeriod(context.companyId, context.customerIds)
+    : null
 
   return (
     <div className="space-y-6">
@@ -93,7 +97,9 @@ export default async function PortalInvoicesPage({
             <div className="px-6 py-12 text-center text-sm text-slate-500">
               {!page ? 'Länken till äldre fakturor är inte giltig.'
                 : page.continued ? 'Inga fler äldre fakturor.'
-                : 'Du har inga fakturor ännu. När din första faktura är klar visas den här, vanligtvis efter din första hela förbrukningsmånad.'}
+                : firstPeriod
+                  ? `Du har inga fakturor ännu. Din första faktura avser ${firstPeriod.start} – ${firstPeriod.end} och skapas efter månadsskiftet.`
+                  : 'Du har inga fakturor ännu. Den första fakturan avser tiden från leveransstart till slutet av samma månad och visas här när den är klar.'}
             </div>
           ) : null}
         </div>

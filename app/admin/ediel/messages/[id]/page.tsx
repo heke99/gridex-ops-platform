@@ -14,6 +14,7 @@ import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getTenantLiveAccessForAdmin } from '@/lib/tenant/liveAccess'
 import {
  getEdielMessageById,
+ isAckEnqueueBlockedEvent,
  listEdielMessageEvents,
 } from '@/lib/ediel/db'
 import {
@@ -170,6 +171,7 @@ function getIssueEvents(events: EdielMessageEventRow[]): EdielMessageEventRow[] 
  event.payload?.duplicateBlocked === true ||
  event.payload?.ackConflict === true ||
  event.payload?.reason === 'UTILTS_E66_SG11_TIMESTAMP_QUANTITY_NOT_ALLOWED' ||
+ isAckEnqueueBlockedEvent(event) ||
  event.event_status === 'error'
  )
 }

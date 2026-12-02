@@ -30,10 +30,10 @@ async function loadSiteSupplyStatuses(
   const { companyId, customerIds } = context
   if (!companyId || customerIds.length === 0 || sites.length === 0) return []
   const pointIds = meteringPoints.map((point) => point.id).filter((id): id is string => typeof id === 'string')
-  const [requests, periods] = await Promise.all([
+  const [requests, periods, powers] = await Promise.all([
     supabaseService
       .from('supplier_switch_requests')
-      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,status,requested_start_date,confirmed_start_date,created_at')
+      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,status,process_type,lifecycle_blocked,requested_start_date,confirmed_start_date,created_at')
       .eq('company_id', companyId)
       .in('customer_id', customerIds)
       .order('created_at', { ascending: false })
@@ -48,6 +48,14 @@ async function loadSiteSupplyStatuses(
         .in('metering_point_id', pointIds)
         .order('created_at', { ascending: false })
         .limit(100),
+    supabaseService
+      .from('powers_of_attorney')
+      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,status,signed_at,document_id,document_path,revoked_at')
+      .eq('company_id', companyId)
+      .in('customer_id', customerIds)
+      .eq('status', 'signed')
+      .is('revoked_at', null)
+      .limit(100),
   ])
   if (requests.error || periods.error) {
     // Fall back to the readiness summary; never show another state than the read proves.
@@ -61,6 +69,8 @@ async function loadSiteSupplyStatuses(
     meteringPoints,
     switchRequests: (requests.data ?? []) as Rows,
     supplyPeriods: (periods.data ?? []) as Rows,
+    // An unreadable power-of-attorney list only hides the archive notice, never another state.
+    powersOfAttorney: powers.error ? [] : (powers.data ?? []) as Rows,
   })
 }
 

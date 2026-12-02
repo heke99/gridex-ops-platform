@@ -40,8 +40,6 @@ import CustomerIdentityChangePanel from "@/components/admin/customers/CustomerId
 import CustomerBillingProfileHistory from "@/components/admin/customers/CustomerBillingProfileHistory"
 import { listBillingProfileRevisions } from "@/lib/customer-service/billingProfileRevisions"
 import { listCustomerIdentityChanges } from "@/lib/customer-service/identityChange"
-import { buildCustomerCardWorkflow } from "@/lib/customer-operations/customerCardWorkflow"
-import { buildTenantCustomerCardView } from "@/lib/customer-operations/customerCardTenantView"
 import CustomerGridOwnerFileImportCard from "@/components/admin/customers/CustomerGridOwnerFileImportCard"
 import CustomerContractOfferEligibilityCard from "@/components/admin/customers/CustomerContractOfferEligibilityCard"
 import CustomerOperationsReadinessStrip from "@/components/admin/customers/CustomerOperationsReadinessStrip"
@@ -51,9 +49,10 @@ import CustomerFacilityWorkflowCard from "@/components/admin/customers/CustomerF
 import CustomerBusinessActionsCard from "@/components/admin/customers/CustomerBusinessActionsCard"
 import CustomerAuthorizationDocumentsCard from "@/components/admin/customers/CustomerAuthorizationDocumentsCard"
 import CustomerDataRequestsCard from "@/components/admin/customers/CustomerDataRequestsCard"
-import { listBillingUnderlaysByCustomerId, listGridOwnerDataRequestsByCustomerId, listMeteringValuesByCustomerId, listOutboundRequestsByCustomerId, listPartnerExportsByCustomerId } from "@/lib/cis/db"
+import { listBillingUnderlaysByCustomerId, listGridOwnerDataRequestsByCustomerId, listMeteringValuesByCustomerId, listOutboundRequestsByCustomerId } from "@/lib/cis/db"
 import { listCustomerInfoRequestsByCustomerId, listZ01RepairEventsByCustomerId } from "@/lib/onboarding/infoRequests"
 import { resolveEdielDispatchState } from "@/lib/ediel/intent/dispatchState"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { readEdielProcessNextActions, type EdielProcessNextAction } from "@/lib/ediel/operations/processNextAction"
 import { listManualGridOwnerRequestSummaries } from "@/lib/customer-operations/manualRequestSummary"
 import { listCustomerAuthorizationDocumentsByCustomerId, listCustomerBlockersByCustomerId, listPowersOfAttorneyByCustomerId, listSupplierSwitchEventsByRequestIds, listSupplierSwitchRequestsByCustomerId } from "@/lib/operations/db"
@@ -169,7 +168,6 @@ export async function CustomerAdminDetailPage({
     dataRequests,
     meteringValues,
     billingUnderlays,
-    partnerExports,
     outboundRequests,
     switchRequests,
     contactsResponse,
@@ -212,12 +210,6 @@ export async function CustomerAdminDetailPage({
       ? listBillingUnderlaysByCustomerId(id, {
           companyId: customerCompanyId,
           limit: activeTab === "billing-metering" ? 100 : 20,
-        })
-      : Promise.resolve([]),
-    needsBillingMeteringData
-      ? listPartnerExportsByCustomerId(id, {
-          companyId: customerCompanyId,
-          limit: activeTab === "billing-metering" ? 50 : 10,
         })
       : Promise.resolve([]),
     ["overview", "billing-metering", "switch-operations", "technical-details"].includes(activeTab)
@@ -555,30 +547,28 @@ export async function CustomerAdminDetailPage({
   const processSourceIds = customerInfoRequests.slice(0, 12).flatMap((request) => request.ediel_message_id ? [request.ediel_message_id] : []);
   if (customerCompanyId && canReadProcess && processSourceIds.length) {
     try {
-      for (const environment of ["test", "production"] as const) {
-        const decisions = await readEdielProcessNextActions({ companyId: customerCompanyId, actorUserId: access.userId, environment, messageIds: processSourceIds,
-          evaluatedAt: new Date().toISOString(), access: { canRead: canReadProcess, canReview: access.permissions.includes("cases.write"), canPrepare: false } });
-        for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision);
-      }
+      // Ask each environment's owners only for the sources stored in that environment
+      // (one tenant-scoped read) instead of every source in both environments.
+      // The projector still requires the exact source in the requested environment.
+      const { data: sourceRows, error: sourceError } = await tenantSelect(customerCompanyId, "ediel_messages", "id,environment")
+        .in("id", processSourceIds);
+      if (sourceError) throw sourceError;
+      const byEnvironment = (["test", "production"] as const).map((environment) => ({
+        environment,
+        messageIds: ((sourceRows ?? []) as Array<{ id?: unknown; environment?: unknown }>)
+          .filter((row) => row.environment === environment && typeof row.id === "string" && processSourceIds.includes(row.id))
+          .map((row) => row.id as string),
+      })).filter((entry) => entry.messageIds.length > 0);
+      const evaluatedAt = new Date().toISOString();
+      const results = await Promise.all(byEnvironment.map(({ environment, messageIds }) => readEdielProcessNextActions({
+        companyId: customerCompanyId, actorUserId: access.userId, environment, messageIds, evaluatedAt,
+        access: { canRead: canReadProcess, canReview: access.permissions.includes("cases.write"), canPrepare: false } })));
+      for (const decisions of results) for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision);
     } catch {
       processDecisions.clear();
     }
   }
 
-  const customerWorkflow = buildCustomerCardWorkflow({
-    customerId: id,
-    snapshot: customerCardSnapshot,
-    sites,
-    meteringPoints,
-    infoRequests: customerInfoRequests,
-    contracts: customerContracts as CustomerContractRow[],
-    switchRequests,
-    powersOfAttorney: poaRows,
-    manualRequests: manualRequestSummaries,
-    isPlatformAdmin,
-    dispatchState: customerDispatchState,
-    processDecisions,
-  });
   const switchCompleted = switchRequests.some((request) => request.status === "completed");
   const switchInProgress = switchRequests.some((request) =>
     ["queued", "validated", "ready_to_send", "submitted", "waiting_response", "accepted"].includes(String(request.status ?? "")),
@@ -589,16 +579,6 @@ export async function CustomerAdminDetailPage({
   const billingInProgress = billingUnderlays.some((row) =>
     ["draft", "collecting", "validated", "ready", "price_preview_ready"].includes(String((row as Record<string, unknown>).status ?? "")),
   );
-  const tenantCustomerView = buildTenantCustomerCardView({
-    snapshot: customerCardSnapshot,
-    workflow: customerWorkflow,
-    dispatchState: customerDispatchState,
-    switchCompleted,
-    switchInProgress,
-    deliveryActive: switchCompleted && (customerContracts as CustomerContractRow[]).some((contract) => contract.status === "active"),
-    billingReady,
-    billingInProgress,
-  });
 
   const hasSwitchData = sites.some((site) => {
     const siteMeteringPoints = meteringPoints.filter(
@@ -1118,7 +1098,6 @@ export async function CustomerAdminDetailPage({
             dataRequests={dataRequests}
             meteringValues={meteringValues}
             billingUnderlays={billingUnderlays}
-            partnerExports={partnerExports}
             outboundRequests={outboundRequests}
             isPlatformAdmin={isPlatformAdmin}
           />

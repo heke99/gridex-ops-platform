@@ -19,6 +19,7 @@ import { meteringResolutionForContract } from "@/lib/metering/contractMeteringRe
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
 import { isUuid } from "@/lib/validation/uuid";
+import { hasContractStartDate, resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import {
   addDays,
   clipMeteringRowToSegment,
@@ -499,13 +500,17 @@ function planPriceWindows(segment: { start: string; end: string }, snapshots: Js
   return cursor === segmentEnd ? windows : null;
 }
 
-function contractCoversSegment(
+export function contractCoversSegment(
   contract: JsonRecord | null,
   segmentStart: string,
   segmentEnd: string,
 ): boolean {
   if (!contract) return false;
-  const startsAt = text(contract.starts_at) ?? text(contract.start_date);
+  // OPS-1811B-13: coverage starts at the actual or confirmed start. Without
+  // one, the confirmed supply period that produced this segment bounds it.
+  // The planned start (starts_at) is preview information only.
+  const confirmedStart = resolveContractStartDate(contract, "confirmed");
+  if (!confirmedStart && hasContractStartDate(contract, "confirmed")) return false;
   const fixedEnd = text(contract.ends_at) ?? text(contract.end_date);
   // A registered notice can store a proposed date in ended_at while the
   // contract is still active. Actual delivery is bounded separately by segmentBounds.
@@ -516,7 +521,7 @@ function contractCoversSegment(
         ? fixedEnd
         : actualEnd
       : (fixedEnd ?? actualEnd);
-  const contractStartDate = startsAt ? stockholmCivilDate(startsAt) : null;
+  const contractStartDate = confirmedStart;
   const contractEndDate = endsAt ? stockholmCivilDate(endsAt) : null;
   if (contractStartDate && contractStartDate > stockholmCivilDate(segmentStart)) return false;
   if (contractEndDate && contractEndDate < lastIncludedBillingDate(segmentEnd)) return false;
