@@ -4,6 +4,7 @@ import {
   getSignedPowerOfAttorneyCoverage,
   type PowerOfAttorneyCoverage,
 } from '@/lib/operations/powerOfAttorneyWorkflow'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 // Shared idempotent authorization chain helpers.
 //
@@ -268,10 +269,14 @@ const COVERAGE_COLUMN: Record<AuthorizationCoverageRequirement, string> = {
   metering_data: 'covers_metering_data',
 }
 
-function isDateBeforeToday(value: unknown): boolean {
-  if (typeof value !== 'string' || !value.trim()) return false
-  const today = new Date().toISOString().slice(0, 10)
-  return value.slice(0, 10) < today
+// authorization_scopes.valid_from/valid_to are Swedish calendar dates; a UTC
+// "today" would keep yesterday's scope alive for 1-2 hours after midnight.
+function isScopeCurrent(row: Record<string, unknown>, today: string): boolean {
+  const from = row.valid_from
+  const to = row.valid_to
+  if (typeof from === 'string' && from.trim() && from.slice(0, 10) > today) return false
+  if (typeof to === 'string' && to.trim() && to.slice(0, 10) < today) return false
+  return true
 }
 
 export type AuthorizationScopeCoverageResult = {
@@ -366,7 +371,7 @@ export async function verifyAuthorizationScopeCoverage(input: {
 
     let query = supabaseService
       .from('authorization_scopes')
-      .select('id,status,revoked_at,valid_to,covers_grid_owner_data,covers_current_supplier_contract,covers_metering_data,authorization_document_id')
+      .select('id,status,revoked_at,valid_from,valid_to,covers_grid_owner_data,covers_current_supplier_contract,covers_metering_data,authorization_document_id')
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
       .eq('status', 'active')
@@ -377,8 +382,9 @@ export async function verifyAuthorizationScopeCoverage(input: {
       if (missingSchema(error)) return { missing: [...input.required], schemaAvailable: false }
       throw error
     }
+    const today = currentStockholmCalendarDate()
     const activeScopes = ((data ?? []) as Record<string, unknown>[]).filter(
-      (row) => !isDateBeforeToday(row.valid_to),
+      (row) => isScopeCurrent(row, today),
     )
     const missing = input.required.filter(
       (requirement) => !activeScopes.some((row) => row[COVERAGE_COLUMN[requirement]] === true),
