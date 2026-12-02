@@ -29,6 +29,12 @@ describe('portal_customer_events_page_v1 keyset branches (API-149)', () => {
     const db = new PGlite()
     try {
       await db.exec(`create role anon; create role authenticated; create role service_role;`)
+      // domain_events.public_event_id defaults to extensions.gen_random_bytes since
+      // 20261202060600_domain_events_public_event_id.sql; PGlite has no pgcrypto, so the
+      // same deterministic-free shim as domain-events-public-event-id-sql.test.ts is used.
+      await db.exec(`create schema extensions;
+        create function extensions.gen_random_bytes(n int) returns bytea language sql volatile as
+          $$ select substring(decode(md5(random()::text) || md5(random()::text), 'hex') from 1 for n) $$;`)
       await db.exec(table('customer_events'))
       await db.exec(table('domain_events'))
       await db.exec(index('customer_events_portal_keyset_idx'))
