@@ -2,7 +2,7 @@ import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { InvoiceApprovalSelectionChangedError, invoiceExportItemHasCompetingDraft, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
 import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
-  readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
+  frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -166,9 +166,13 @@ async function loadApprovalSnapshotSources(companyId: string, context: Awaited<R
   return { site: row(site), meteringPoint: row(meteringPoint), contract: row(contract), distribution: row(distribution) }
 }
 
-function paymentTermsFor(provider: unknown): InvoicePaymentTerms {
-  // A file carries the fixed file term. The API provider's term stays in its
-  // connection settings and is read at send time.
+function paymentTermsFor(provider: unknown, invoice: Row): InvoicePaymentTerms {
+  // Owner decision 2026-12-02: the company's own terms, frozen into the invoice at preparation, apply to
+  // files and API providers alike. Live settings are never read here.
+  const frozenDays = frozenInvoicePaymentDays(invoice.calculation_snapshot)
+  if (frozenDays !== null) return { payment_days: frozenDays, basis: 'company_settings' }
+  // Legacy: an invoice prepared before that freeze keeps the earlier rule. A file carries the fixed
+  // file term; the API provider's term stays in its connection settings and is read at send time.
   return isFileProvider(provider)
     ? { payment_days: INVOICE_FILE_DEFAULT_PAYMENT_DAYS, basis: 'file_default' }
     : { payment_days: null, basis: 'provider_config' }
@@ -195,7 +199,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
     price_area: text(context.invoice.price_area_code) ?? text(context.underlay.price_area),
   })
   const sources = await loadApprovalSnapshotSources(companyId, context)
-  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider) })
+  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider, context.invoice) })
   const invoiceSnapshotSha256 = invoiceApprovalSnapshotSha256(invoiceSnapshot)
   // The database re-reads this context under locks and commits both approval
   // copies and their event together. A stale list or a competing caller cannot

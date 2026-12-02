@@ -699,6 +699,18 @@ describe('approval snapshot freezes every file field read after approval', () =>
         expect(state.calls).toEqual([]);
     });
 
+    it.each([[30, '2026-12-01'], [0, '2026-11-01']])('writes the frozen company term of %i days into the file', async (days, dueDate) => {
+        const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot');
+        const snapshot = await approveWithSnapshot();
+        const frozen = buildInvoiceApprovalSnapshot({ ...snapshot, meteringPoint: snapshot.metering_point, paymentTerms: { payment_days: days, basis: 'company_settings' } });
+        for (const row of [state.tables.invoice_export_items[0], state.tables.customer_invoices[0]]) {
+            const approval = (row.metadata as { approval: FixtureRow }).approval;
+            Object.assign(approval, { invoice_snapshot: structuredClone(frozen), invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(frozen) });
+        }
+        await run();
+        expect(state.calls[0].args.p_rows[0]).toMatchObject({ invoice_date: '2026-11-01', due_date: dueDate });
+    });
+
     it('reads an older approval without a snapshot as before: saved identity and distribution, live remaining fields', async () => {
         Object.assign(state.tables.customers[0], { personal_number: '19900101-1234' });
         await run();

@@ -2,7 +2,7 @@
 
 Ägarbeslut 2026-12-02. Varje elhandelsbolag (tenant) anger själv sina betalvillkor och sin
 fakturaprofil i OPS under **Fakturering → Faktureringsinställningar** (`/admin/billing/settings`).
-Beredningen av samlingsfakturor fryser värdena. Tidigare fanns ingen produktväg som skrev dem;
+Beredningen fryser värdena, både för samlingsfakturor och för enskilda fakturor. Tidigare fanns ingen produktväg som skrev dem;
 de sattes bara i ett separat driftsättningssteg.
 
 ## Vad som sparas och var
@@ -84,9 +84,34 @@ migrationer behålls. Läsare med `billing_underlay.read` ser sidan skrivskyddad
   frysta underlag behåller sina värden. Profil-ID:t i snapshoten visar vilken revision som användes.
 - Begränsning: frysningen sker vid första beredningsförsöket. Om det försöket nekas av ett annat
   skäl, till exempel saknat leveranssätt, behåller underlaget de värden som frystes då.
-- Enskilda fakturor påverkas inte. Filfakturor har den fasta filtermen
-  (`INVOICE_FILE_DEFAULT_PAYMENT_DAYS`), och API-leverantörer läser sin term från anslutningen.
-  Att låta bolagets betalvillkor styra även dem är ett separat beslut.
+
+## Enskilda fakturor, filer och API-leverantörer
+
+Ägarbeslut 2026-12-02: bolagets betalvillkor gäller all fakturering, inte bara samlingsfakturor.
+
+- **Beredning** (`createDraft` i `lib/billing/invoiceReviewPrepare.ts`) läser underlagets frysta
+  `billing_configuration_v1` i exakt detta bolag. Ett ofryst underlag fryses en gång genom samma
+  beredskapsägare som samlingsvägen (en frysning per körning). Ett fryst underlag fryses aldrig om.
+  Dagarna och fakturaprofilen skrivs in i fakturans beräkningssnapshot
+  (`payment_terms: { due_days, source: 'company_billing_settings' }`, `invoice_profile`,
+  `billing_configuration_snapshot_sha256`). Snapshoten är hashad och oföränderlig.
+- **Saknade inställningar** stoppar beredningen innan priset låses och innan något utkast skrivs.
+  Felet länkar till `/admin/billing/settings`. Det finns ingen standardterm.
+- **Godkännande** fryser dagarna från fakturans beräkningssnapshot med `basis: 'company_settings'`.
+  Det läser aldrig levande inställningar. Databasen
+  (`gridex_invoice_approval_payment_terms_valid_v1`, migration `20261203100100`) kräver att dagarna är
+  lika med både fakturans beredda dagar och underlagets frysta konfiguration i samma bolag. Hashen
+  måste också vara bunden till fakturan.
+- **Fil och utskick** läser bara godkännandets frysta dagar. Det gäller filexport/Nordfin
+  (`due_date`) och Capway (`paymentConditionDays`, förfallodatum). 0 dagar är tillåtet och betyder
+  förfall på fakturadagen.
+- **API-leverantörer.** Ingen leverantörsterm används för nya fakturor. Det finns inget dokumenterat
+  leverantörsavtal i repot som kräver en egen term. Capways tidigare konsumentgolv på 20 dagar
+  (`configuredPaymentDays`) gäller därför bara äldre godkännanden. Om avtalet kräver ett golv måste
+  det beslutas separat och spärras vid sparning eller beredning. Termen får aldrig ändras tyst vid utskick.
+- **Äldre fakturor**, som bereddes före ändringen och saknar `payment_terms` i beräkningssnapshoten,
+  behåller den tidigare regeln. Filer får 20 dagar (`INVOICE_FILE_DEFAULT_PAYMENT_DAYS`), och
+  API-leverantörer läser sin anslutningsterm vid utskick. Ingenting skrivs om i efterhand.
 
 ## Beredskap i fakturavyn
 
@@ -104,3 +129,9 @@ inställningar saknas. Är inställningarna kompletta visas det vanliga felmedde
 - `scripts/billing-consolidated-invoice-native.test.ts` (nativ stack): inställningarna sparas genom
   den nya skrivaren. Samlingsfakturan bereds med de frysta 30 dagarna. En senare ändring
   (revision 2) ändrar inte den beredda fakturan.
+- `__tests__/invoice-review-prepare-delivery.test.ts`: en enskild faktura fryser bolagets 30 dagar, en senare
+  ändring påverkar inte den, saknade inställningar nekas med länk, och ett annat bolags konfiguration används aldrig.
+- `__tests__/invoice-approved-purchase-receipt.test.ts` och `__tests__/invoice-file-delivery-snapshot.test.ts`:
+  godkännandet, Capway-utskicket och filen bär de frysta dagarna, även 0 dagar.
+- `__tests__/invoice-approval-company-payment-terms-sql.test.ts` (PGlite, riktig migration `20261203100100`):
+  patchen av godkännandekommandot och databasregeln för betalvillkor.

@@ -40,11 +40,15 @@ const state = vi.hoisted(() => ({
     }>,
     queries: [] as FixtureQueryRead[],
     updates: [] as FixtureUpdate[],
-    resolverInputs: [] as DeliveryArguments[]
+    resolverInputs: [] as DeliveryArguments[],
+    freezes: [] as Array<{ companyId: string; billingMonth: string }>,
+    freezeEffect: null as null | ((companyId: string) => void)
 }));
 const fixtureSchema: Record<string, string[]> = {
+    "companies": ["billing_settings", "id"],
     "billing_underlays": [
         "billing_block_reason",
+        "billing_configuration_snapshot",
         "billing_configuration_snapshot_sha256",
         "billing_period_end",
         "billing_period_start",
@@ -322,6 +326,15 @@ vi.mock('@/lib/supabase/service', () => ({
         }
     }
 }));
+// The canonical readiness owner freezes billing_configuration_v1 on billable unfrozen underlays of the month.
+vi.mock('@/lib/billing/invoiceReadiness', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/billing/invoiceReadiness')>(),
+    evaluateBillingMonthInvoiceReadiness: async (input: { companyId: string; billingMonth: string }) => {
+        state.freezes.push({ companyId: input.companyId, billingMonth: input.billingMonth });
+        state.freezeEffect?.(input.companyId);
+        return { billingMonth: input.billingMonth, status: 'ready', issues: [] };
+    }
+}));
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({
     requireInvoiceSourceCopiesAvailable: vi.fn()
 }));
@@ -373,6 +386,30 @@ const run = (provider: DispatchProvider = 'file_export') => prepareInvoiceDrafts
     customerId: 'customer-A',
     billingUnderlayId: 'underlay-A'
 });
+function companySettings(dueDays: number) {
+    return {
+        payment_terms: { due_days: dueDays },
+        invoice_profile: { id: `ops:company:r${dueDays}`, status: 'active', distribution_method: 'customer_choice',
+            ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' }
+    };
+}
+/** What the readiness owner writes once: the company's resolved terms and profile with their hash. */
+function frozenConfiguration(companyId: string, dueDays: number) {
+    return {
+        billing_configuration_snapshot: {
+            schema: 'billing_configuration_v1', company_id: companyId,
+            payment_terms: { dueDays, defaulted: false },
+            invoice_profile: { profileId: `ops:${companyId}:r${dueDays}`, status: 'active', distributionMethod: 'customer_choice',
+                ocrPolicy: 'invoice_number', paymentReferencePolicy: 'ocr' }
+        },
+        billing_configuration_snapshot_sha256: String(dueDays % 10).repeat(64)
+    };
+}
+function draftCalculation() {
+    const call = state.calls.find(call => call.name === 'gridex_create_invoice_review_draft_v1' || call.name === 'gridex_create_capway_invoice_review_draft_v1');
+    if (!call) throw new Error('Expected an actual draft RPC');
+    return (call.args.p_enrichment as unknown as { calculation_snapshot: FixtureRow }).calculation_snapshot;
+}
 function snapshot(): InvoiceAddress {
     const call = state.calls.find(call => call.name === 'gridex_create_invoice_review_draft_v1');
     if (!call)
@@ -390,8 +427,12 @@ beforeEach(() => {
     state.draftError = null;
     state.queries = [];
     state.resolverInputs = [];
+    state.freezes = [];
+    state.freezeEffect = null;
     state.tables = {
+        companies: [{ id: 'company-A', billing_settings: companySettings(30) }],
         billing_underlays: [{
+            ...frozenConfiguration('company-A', 30),
             id: 'underlay-A',
             company_id: 'company-A',
             customer_id: 'customer-A',
@@ -927,6 +968,61 @@ describe('DELIVERY01.04 exact identity and distribution boundaries', () => {
         const result = await run();
         expect(result.created).toBe(0);
         expect(result.failed).toBe(1);
+        expect(state.calls).toEqual([]);
+    });
+});
+
+// Owner decision 2026-12-02: each company's own payment terms reach every invoice, not only consolidated ones.
+describe('single invoice preparation freezes the company billing terms and profile', () => {
+    function unfreeze() {
+        Object.assign(state.tables.billing_underlays[0], { billing_configuration_snapshot: null, billing_configuration_snapshot_sha256: null });
+    }
+    it('freezes an unfrozen underlay once through the readiness owner and carries the company 30 days', async () => {
+        unfreeze();
+        state.freezeEffect = companyId => {
+            for (const row of state.tables.billing_underlays) {
+                if (row.company_id === companyId && !row.billing_configuration_snapshot_sha256) Object.assign(row, frozenConfiguration(companyId, 30));
+            }
+        };
+        await expect(run()).resolves.toMatchObject({ created: 1, failed: 0 });
+        expect(state.freezes).toEqual([{ companyId: 'company-A', billingMonth: '2026-11' }]);
+        expect(draftCalculation()).toMatchObject({
+            payment_terms: { due_days: 30, source: 'company_billing_settings' },
+            invoice_profile: { profileId: 'ops:company-A:r30', distributionMethod: 'customer_choice' },
+            billing_configuration_snapshot_sha256: '0'.repeat(64)
+        });
+    });
+    it('a settings change after the freeze does not alter the prepared terms and never re-freezes', async () => {
+        state.tables.companies[0].billing_settings = companySettings(45);
+        state.freezeEffect = () => { throw new Error('Unexpected re-freeze'); };
+        await expect(run('capway_aptic')).resolves.toMatchObject({ created: 1, failed: 0 });
+        expect(state.freezes).toEqual([]);
+        expect(draftCalculation()).toMatchObject({ payment_terms: { due_days: 30, source: 'company_billing_settings' } });
+    });
+    it('refuses with a clear link to the settings page and no draft when the company has no settings', async () => {
+        unfreeze();
+        state.tables.companies[0].billing_settings = {};
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('/admin/billing/settings');
+        expect(result.errors[0].error).toContain('Faktureringsinställningar');
+        expect(state.freezes).toHaveLength(1);
+        expect(state.calls).toEqual([]);
+    });
+    it('never uses another company frozen configuration for the same underlay id', async () => {
+        unfreeze();
+        state.tables.billing_underlays.push({ ...state.tables.billing_underlays[0], company_id: 'company-B', ...frozenConfiguration('company-B', 60) });
+        state.tables.companies.push({ id: 'company-B', billing_settings: companySettings(60) });
+        state.tables.companies[0].billing_settings = {};
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('/admin/billing/settings');
+        expect(state.calls).toEqual([]);
+    });
+    it('refuses a frozen configuration that belongs to another company', async () => {
+        Object.assign(state.tables.billing_underlays[0], frozenConfiguration('company-B', 60));
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
         expect(state.calls).toEqual([]);
     });
 });

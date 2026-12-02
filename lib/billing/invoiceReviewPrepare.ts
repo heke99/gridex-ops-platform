@@ -13,6 +13,8 @@ import {
 } from '@/lib/pricing/underlayPricingAdapter'
 import { lockPricingPreview } from '@/lib/pricing/engine'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { FROZEN_PAYMENT_TERMS_SOURCE } from '@/lib/billing/invoiceApprovalSnapshot'
+import { billingSettingsMissingFields } from '@/lib/billing/billingSettingsModel'
 
 type Row = Record<string, unknown>
 
@@ -287,6 +289,61 @@ function buildCalculationSnapshot(input: {
   }
 }
 
+/** Where a case handler sets the company's payment terms and invoice profile. */
+export const BILLING_SETTINGS_PATH = '/admin/billing/settings'
+
+/** A single invoice cannot be prepared without the company's own frozen payment terms and invoice profile. */
+export class InvoiceBillingSettingsNotFrozenError extends Error {
+  readonly settingsPath = BILLING_SETTINGS_PATH
+  constructor(readonly code: 'invoice_billing_settings_missing' | 'invoice_billing_configuration_not_frozen') {
+    super(code === 'invoice_billing_settings_missing'
+      ? `Bolagets betalvillkor eller fakturaprofil saknas, så fakturan kan inte beredas. Ange dem under Fakturering → Faktureringsinställningar (${BILLING_SETTINGS_PATH}) och bered fakturan igen.`
+      : 'Bolagets betalvillkor kunde inte frysas för underlaget. Kontrollera fakturaberedskapen och bered fakturan igen.')
+    this.name = 'InvoiceBillingSettingsNotFrozenError'
+  }
+}
+
+function isRow(value: unknown): value is Row {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * The payment terms and invoice profile frozen on exactly this tenant's underlay by the canonical readiness
+ * owner (billing_configuration_v1, immutable once written). An unfrozen underlay is frozen once through the
+ * shared month freeze; a frozen one is never re-frozen, so a later settings change cannot reach it.
+ * Missing or unusable settings are refused; there is no default term.
+ */
+async function loadFrozenBillingConfiguration(companyId: string, underlayId: string, freezeMonth: () => Promise<unknown>) {
+  const read = async () => {
+    const result = await supabaseService.from('billing_underlays')
+      .select('id,company_id,billing_configuration_snapshot,billing_configuration_snapshot_sha256')
+      .eq('company_id', companyId).eq('id', underlayId).maybeSingle()
+    if (result.error) throw result.error
+    const row = (result.data ?? null) as Row | null
+    return row && row.company_id === companyId && row.id === underlayId ? row : null
+  }
+  let row = await read()
+  if (!text(row?.billing_configuration_snapshot_sha256)) {
+    await freezeMonth()
+    row = await read()
+  }
+  const sha = text(row?.billing_configuration_snapshot_sha256)
+  const configuration = row?.billing_configuration_snapshot
+  const terms = isRow(configuration) && isRow(configuration.payment_terms) ? configuration.payment_terms : null
+  const dueDays = terms?.dueDays
+  if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !isRow(configuration) || configuration.schema !== 'billing_configuration_v1' ||
+      configuration.company_id !== companyId || terms?.defaulted !== false ||
+      typeof dueDays !== 'number' || !Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365 ||
+      !isRow(configuration.invoice_profile)) {
+    const company = await supabaseService.from('companies').select('id,billing_settings').eq('id', companyId).maybeSingle()
+    if (company.error) throw company.error
+    const missing = company.data?.id === companyId ? billingSettingsMissingFields(company.data.billing_settings) : ['payment_terms']
+    throw new InvoiceBillingSettingsNotFrozenError(missing.length
+      ? 'invoice_billing_settings_missing' : 'invoice_billing_configuration_not_frozen')
+  }
+  return { sha, dueDays, invoiceProfile: configuration.invoice_profile as Row }
+}
+
 async function createDraft(input: {
   companyId: string
   billingMonth: string
@@ -295,6 +352,7 @@ async function createDraft(input: {
   actorUserId: string | null
   underlay: Row
   contract: Row
+  freezeMonth: () => Promise<unknown>
 }) {
   const underlayId = text(input.underlay.id)
   const customerId = text(input.underlay.customer_id)
@@ -325,15 +383,21 @@ async function createDraft(input: {
   if (deliveryMethod === 'email' && !delivery.email) {
     throw new Error('Faktura via e-post har valts men en bekräftad faktura-e-post saknas.')
   }
+  // Owner decision 2026-12-02: the company's own terms and profile are frozen before any pricing side effect.
+  const frozenConfiguration = await loadFrozenBillingConfiguration(input.companyId, underlayId, input.freezeMonth)
   const pricing = await ensureLockedPricing({
     companyId: input.companyId,
     billingUnderlayId: underlayId,
     actorUserId: input.actorUserId,
   })
   if (!pricing.pricingRunId) throw new Error('Låst pricing_run saknas.')
+  const frozenUnderlay = { ...input.underlay, billing_configuration_snapshot_sha256: frozenConfiguration.sha }
+  // The terms live in the hashed, immutable calculation snapshot; approval, file and dispatch read only them.
   const calculationSnapshot = {
-    ...buildCalculationSnapshot({ underlay: input.underlay, contract: input.contract, priceSnapshot, pricing, billingMonth: input.billingMonth }),
+    ...buildCalculationSnapshot({ underlay: frozenUnderlay, contract: input.contract, priceSnapshot, pricing, billingMonth: input.billingMonth }),
     ...(deliveryMethod ? { invoice_delivery_method: deliveryMethod } : {}),
+    payment_terms: { due_days: frozenConfiguration.dueDays, source: FROZEN_PAYMENT_TERMS_SOURCE },
+    invoice_profile: frozenConfiguration.invoiceProfile,
   }
   const calculationHash = hash(calculationSnapshot)
   const runId = randomUUID()
@@ -510,9 +574,13 @@ class GroupedDraftError extends Error {
  * canonical readiness owner, then reads back the frozen hashes for exactly these tenant underlays. The owner only
  * writes rows without a snapshot (immutable afterwards), so a retry keeps the first frozen values.
  */
-async function freezeBillingConfigurations(companyId: string, billingMonth: string, underlayIds: string[]) {
+async function freezeMonthBillingConfiguration(companyId: string, billingMonth: string) {
   const { evaluateBillingMonthInvoiceReadiness } = await import('@/lib/billing/invoiceReadiness')
   await evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
+}
+
+async function freezeBillingConfigurations(companyId: string, underlayIds: string[], freezeMonth: () => Promise<unknown>) {
+  await freezeMonth()
   const frozen = new Map<string, string>()
   for (let offset = 0; offset < underlayIds.length; offset += 200) {
     const chunk = underlayIds.slice(offset, offset + 200)
@@ -697,10 +765,12 @@ export async function prepareInvoiceDraftsForReview(input: {
   let failed = 0
   const errors: Array<{ billingUnderlayId: string; error: string }> = []
   const groupErrorCodes = new Set<InvoiceGroupPreparationCode>()
-  // One freeze per run, shared by every selected group of this tenant and month.
+  // One freeze per run, shared by every selected group and single invoice of this tenant and month.
+  let monthFreeze: Promise<void> | null = null
+  const freezeMonth = () => (monthFreeze ??= freezeMonthBillingConfiguration(input.companyId, input.billingMonth))
   let frozenConfigurations: Promise<Map<string, string>> | null = null
   const freezeConfigurations = () => (frozenConfigurations ??=
-    freezeBillingConfigurations(input.companyId, input.billingMonth, [...groupUnderlayIds]))
+    freezeBillingConfigurations(input.companyId, [...groupUnderlayIds], freezeMonth))
   for (const [customerId, group] of groupedByCustomer) {
     // A held member is part of the selected scope. Do not prepare only the other sites.
     if (group.some(underlay => invoiceReviewHolds.has(String(underlay.id)))) continue
@@ -795,6 +865,7 @@ export async function prepareInvoiceDraftsForReview(input: {
         actorUserId: input.actorUserId ?? null,
         underlay,
         contract,
+        freezeMonth,
       })
       if (outcome === 'existing') alreadyPrepared += 1
       else if (outcome === 'price-timeline-review') invoiceReviewHolds.add(underlayId)
