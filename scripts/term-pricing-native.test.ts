@@ -1,7 +1,7 @@
 // Scenario IDs proved here: TERM02.06/TERM02.07 (25-hour autumn day billed without gap), TERM02.04 (month import beyond the read cap), TERM02.07 and TERM02.02 (stored distinct
 // autumn 02:00 hours, negative/zero prices), TERM03.01 (summer move-in first underlay), TERM02.01 (hourly contract, weighted
 // sum(q x p) 4,40 / 1,10 / 5,50), TERM02.02 (full invoice basis with negative/zero prices -1,00 / -0,25 / -1,25),
-// TERM02.05 (historical spring day 2026-03-29: 23 hours, 92 quarters).
+// TERM02.05 (historical spring day 2026-03-29: 23 hours, 92 quarters), OPS-1811C-03 (hourly evidence keeps all 4 quarter sources).
 // Owned offline native stack; real supply activation, UTILTS E66 ingest, spot import through the product importer
 // with a synthetic provider (no egress), generateBillingUnderlaysForMonth and calculatePricingPreviewForUnderlay.
 import { describe, expect, it } from 'vitest'
@@ -108,6 +108,19 @@ describe.sequential('TERM pricing with an hourly contract on the owned native st
     // Weighted (0,4 x 1 + 1 x 4) / 5 = 0,88 SEK/kWh; the simple average of the two prices would be 0,70 (3,50 SEK).
     const lines = sql<Array<{ type: string; q: number; unit: number; ex: number; vat: number; inc: number }>>(`SELECT coalesce(json_agg(json_build_object('type',line_type,'q',quantity,'unit',unit_price_ex_vat,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat) ORDER BY sort_order),'[]') FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(String(priced.pricingRunId))} AND amount_ex_vat<>0`)
     expect(lines.map(line => [line.type, Number(line.q), Number(line.unit), Number(line.ex), Number(line.vat), Number(line.inc)])).toEqual([['base_price', 5, 0.88, 4.4, 1.1, 5.5], ['invoice_fee', 1, 19, 19, 4.75, 23.75]])
+    // OPS-1811C-03: each hourly evidence row keeps all four contributing quarter prices (not one explicit ID), and the
+    // sealed source projection returns the same list.
+    const evidence = sql<Array<{ start: string; ids: string[]; quarters: string[]; sealed: string[] }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'start',to_char(e.metering_interval_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24'),'ids',(SELECT jsonb_agg(x ORDER BY x) FROM unnest(e.price_source_ids) x),
+        'quarters',(SELECT jsonb_agg(p.id ORDER BY p.id) FROM public.spot_price_intervals p WHERE p.price_area='SE3' AND p.time_start>=e.metering_interval_start AND p.time_end<=e.metering_interval_end),
+        'sealed',(SELECT jsonb_agg(x ORDER BY x) FROM jsonb_array_elements_text((SELECT r->'priceSourceIds' FROM jsonb_array_elements(gridex_locked_pricing_evidence.source_rows(e.company_id,e.billing_underlay_id,e.pricing_run_id)) r WHERE r->>'id'=e.id::text)) x)
+      ) ORDER BY e.metering_interval_start),'[]') FROM public.pricing_interval_evidence e WHERE e.pricing_run_id=${literal(String(priced.pricingRunId))} AND e.metering_interval_start IN ('2026-11-01T23:00:00Z','2026-11-02T00:00:00Z')`)
+    expect(evidence.map(row => row.start)).toEqual(['2026-11-01T23', '2026-11-02T00'])
+    for (const row of evidence) {
+      expect(row.ids).toHaveLength(4)
+      expect(row.ids).toEqual(row.quarters)
+      expect(row.sealed).toEqual(row.ids)
+    }
   }, 1_800_000)
 
   it('TERM02.02: negative, zero and positive prices with positive kWh give the full invoice basis -1,00 / -0,25 / -1,25', async () => {
