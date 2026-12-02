@@ -465,6 +465,12 @@ export function handleCustomerPortalRouteError(input: {
       message: 'Utflyttningsdatumet följer inte affärsreglerna.',
     },
     {
+      pattern: /^move_out_already_active$/,
+      status: 409,
+      code: 'move_out_already_active',
+      message: 'Det finns redan en aktiv flyttanmälan för anläggningen. Kontakta kundservice för att ändra den.',
+    },
+    {
       pattern: /customer_move_out_active_submission_conflict/i,
       status: 409,
       code: 'MOVE_OUT_ACTIVE_SUBMISSION_CONFLICT',

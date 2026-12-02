@@ -3604,7 +3604,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. move_out_already_active: another move-out for the same supply point (facility) of this customer is already active (submitted, in review or accepted), whether it was sent through this API or the customer portal. Nothing is stored. An identical retry with the original Idempotency-Key still returns the earlier receipt.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -17383,7 +17383,8 @@
     "PUBLIC_CONTRACT_SCHEMA_OUTDATED",
     "PUBLIC_CONTRACTS_TEMPORARILY_UNAVAILABLE",
     "offer_reference_mismatch",
-    "api_contract_profile_unavailable"
+    "api_contract_profile_unavailable",
+    "move_out_already_active"
   ],
   "x-scope-aliases": {
     "customer_portal.read": {

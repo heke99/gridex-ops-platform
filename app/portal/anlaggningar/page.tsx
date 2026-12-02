@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 
 const MOVE_OUT_BLOCKED_TEXT: Record<string, string> = {
   date: 'Utflyttningsanmälan skickades inte. Välj ett datum från i dag och högst två år framåt.',
-  conflict: 'Det finns redan en utflyttsanmälan för anläggningen med ett annat datum. Kontakta din elhandlare för att ändra den.',
+  conflict: 'Det finns redan en aktiv utflyttsanmälan för anläggningen. Kontakta din elhandlare för att ändra den.',
   invalid: 'Utflyttningsanmälan kunde inte kopplas till ditt kundkonto och din anläggning. Ingen anmälan skickades.',
   failed: 'Utflyttningsanmälan kunde inte skickas just nu. Försök igen.',
 }
