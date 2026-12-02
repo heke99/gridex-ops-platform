@@ -6,7 +6,7 @@
 // with a synthetic provider (no egress), generateBillingUnderlaysForMonth and calculatePricingPreviewForUnderlay.
 import { describe, expect, it } from 'vitest'
 import { activatedSupply, receiveHourlyE66, ingest, must } from '@/scripts/helpers/invoice-chain-native-fixture'
-import { nativeSql as sql, literal } from '@/scripts/helpers/ediel-normal-switch-native-fixture'
+import { nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { syntheticSpotProvider } from '@/scripts/helpers/native-spot-provider'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'

@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { vi } from 'vitest'
 import nodemailer from 'nodemailer'
-import { seedNormalSwitchNativeFixture, nativeSql as sql, literal } from '@/scripts/helpers/ediel-normal-switch-native-fixture'
+import { seedNormalSwitchNativeFixture, nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
 import { seedOriginalMailboxNative } from '@/scripts/helpers/originalMailboxNative'
 import { registerUtiltsIssuer, seedUtiltsIssuerHistoryGround, recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, setUtiltsReceiverRole } from '@/scripts/helpers/utiltsConsumptionParties'
