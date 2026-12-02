@@ -31,6 +31,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const QUOTE_ROUTE = '/api/v1/website/quote'
+// Longer than one normal attempt, so a concurrent identical request still gets in_progress.
+const QUOTE_RESUME_STALE_PROCESSING_AFTER_MS = 60_000
 
 function text(body: Record<string, unknown>, ...keys: string[]): string | null {
   for (const key of keys) {
@@ -251,6 +253,9 @@ async function createQuote(request: NextRequest) {
       idempotencyKey: request.headers.get('idempotency-key'),
       payload: earliestSwitchStart ? { ...quoteInput, start_policy: "earliest-switch-start" } : quoteInput,
       required: true,
+      // A quote is a recalculation without customer commitment: after a lost receipt
+      // (503 idempotency_completion_unavailable) the identical retry may run again.
+      resumeStaleProcessingAfterMs: QUOTE_RESUME_STALE_PROCESSING_AFTER_MS,
     })
 
     if (claim.outcome === 'replay') {
