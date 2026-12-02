@@ -7,23 +7,27 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { listBatch2CDriftQueue } from '@/lib/operations/batch2cAutomation'
 import { runBatch2CPeriodMotorAction } from '../automation/actions'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
+// "This month" is the Swedish calendar month, not the server's UTC month.
 function currentMonth() {
-  return new Date().toISOString().slice(0, 7)
+  return currentStockholmCalendarDate().slice(0, 7)
 }
 
 function monthsBack(count: number) {
-  const now = new Date()
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - count, 1)).toISOString().slice(0, 7)
+  const [year, month] = currentMonth().split('-').map(Number)
+  const index = year * 12 + (month - 1) - count
+  const targetYear = Math.floor(index / 12)
+  return `${targetYear}-${String(index - targetYear * 12 + 1).padStart(2, '0')}`
 }
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
 export default async function OperationsPeriodsPage() {

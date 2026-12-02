@@ -43,6 +43,7 @@ import { archiveLegalTextVersionAction, createLegalTextVersionAction, publishLeg
 import CopyPublicLegalLink from '@/components/admin/legal/CopyPublicLegalLink'
 import { buildPublicLegalUrl } from '@/lib/legal/publicLegalDocuments'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { currentStockholmCalendarDate, stockholmMonthBounds } from '@/lib/time/stockholm'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,7 +51,7 @@ function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('sv-SE')
+  return date.toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })
 }
 
 function firstSearchValue(value: string | string[] | undefined) {
@@ -232,9 +233,10 @@ async function getTenantContractOfferReadiness(companyId: string): Promise<LoadR
   }
 }
 
-function monthStartIso() {
-  const now = new Date()
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
+/** The current Swedish calendar month and the instant it started (not the UTC month). */
+function currentStockholmMonthStart() {
+  const month = currentStockholmCalendarDate().slice(0, 7)
+  return { month, startDate: `${month}-01`, startInstant: stockholmMonthBounds(month).start }
 }
 
 async function safeCompanyCount(
@@ -270,10 +272,10 @@ function countDisplay(
 }
 
 async function getCompanyOperationalStats(companyId: string): Promise<CompanyOperationalStats> {
-  const from = monthStartIso()
+  const { startDate, startInstant } = currentStockholmMonthStart()
   // New/closed customers use the shared supply-period definition (Kundportfölj).
   const [portfolio, openWithdrawals, queuedEmails, failedEmails, sentEmailsThisMonth] = await Promise.all([
-    getPortfolioMonthForCompany(companyId, from)
+    getPortfolioMonthForCompany(companyId, startDate)
       .then((row) => ({ ok: true as const, row }))
       .catch((error: { code?: string }) => ({ ok: false as const, errorCode: error?.code ?? 'portfolio' })),
     safeCompanyCount('customer_operation_tasks', companyId, [
@@ -284,7 +286,7 @@ async function getCompanyOperationalStats(companyId: string): Promise<CompanyOpe
     safeCompanyCount('tenant_email_outbox', companyId, [{ column: 'status', value: 'failed' }]),
     safeCompanyCount('tenant_email_outbox', companyId, [
       { column: 'status', value: 'sent' },
-      { column: 'sent_at', op: 'gte', value: from },
+      { column: 'sent_at', op: 'gte', value: startInstant },
     ]),
   ])
 

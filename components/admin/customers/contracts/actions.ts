@@ -53,6 +53,7 @@ import {
 } from '@/lib/pricing/commercialModel'
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { standardConsumptionVatPercent } from '@/lib/pricing/vat'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 function manualContractVatRate(formData: FormData, contract?: CustomerContractRow): number | null {
   // Bound or frozen commercial terms keep their authoritative historic rate.
@@ -535,7 +536,8 @@ export async function createContractFromOfferAction(formData: FormData) {
         ? annualConsumptionKwh
         : 0,
       siteCount: 1,
-      startDate: startsAt ?? new Date().toISOString().slice(0, 10),
+      // The default start date is the Swedish calendar day, not the UTC date.
+      startDate: startsAt ?? currentStockholmCalendarDate(),
       salesChannel: 'internal',
     })
   }
