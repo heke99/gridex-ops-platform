@@ -1019,9 +1019,9 @@ it('native catalog binds preserved UTILTS OIDs to the only actor-protected calla
     const s01Precision=signature==='gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)'
     const installed = signature === publicEntry ? committedSc046ReturnStateBody(revision, committed)
       : s01Precision ? committedS01AreaPrecisionBody(revision,committed)
-      : patch ? committedPatchedBody(revision, committed, patch[0], patch[1]) : committed
+      : patch ? patch.reduce((base, [patchMigration, block]) => committedPatchedBody(revision, base, patchMigration, block), committed) : committed
     return { signature, migration: signature === publicEntry ? '20261013141048_ediel_sc046_persistence_return_state_cb17b044.sql'
-      : s01Precision ? '20261023201053_ediel_s01_area_aggregate_identity.sql' : patch ? patch[0] : migration, ...installed }
+      : s01Precision ? '20261023201053_ediel_s01_area_aggregate_identity.sql' : patch ? patch[patch.length - 1][0] : migration, ...installed }
   })
   // Cutover moved the complete SC046 body into the private writer. The public
   // wrapper retained its ABI and later gained the SG11 compatibility guard.

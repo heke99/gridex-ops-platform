@@ -73,8 +73,13 @@ export const scannerCases: [string, string, boolean][] = [
 ]
 
 // 20261003150200 (U-04) rewrites persist_series_v2 by guarded needle/replace.
-export const persistenceCatalogBodyPatches: Record<string, [string, string]> = {
-  'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)': ['20261003150200_ediel_utilts_late_version_and_err_ack_dispatcher.sql', 'u04'],
+// Ordered in-place body patches; each one applies to the previous result.
+export const persistenceCatalogBodyPatches: Record<string, [string, string][]> = {
+  'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)': [
+    ['20261003150200_ediel_utilts_late_version_and_err_ack_dispatcher.sql', 'u04'],
+    // T3-017: an equal 532/512 version becomes current only when accepted.
+    ['20261202060700_utilts_series_current_only_when_accepted.sql', 't3017'],
+  ],
 }
 
 export function createUtiltsPersistenceCatalogFixture() {
