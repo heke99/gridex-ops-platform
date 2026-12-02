@@ -1,5 +1,5 @@
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
-import { InvoiceApprovalSelectionChangedError, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
+import { InvoiceApprovalSelectionChangedError, invoiceExportItemHasCompetingDraft, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
 import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
   readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
@@ -736,11 +736,18 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   let approvalCorrectionReview = 0
   let approvalProviderReview = 0
   let dispatchFrozen = 0
+  let approvalCompetingDraft = 0
   const errors: Array<{ invoiceExportItemId: string; error: string }> = []
   for (const entry of selection.entries) {
     const itemId = entry.invoiceExportItemId
     try {
       if (!entry.approved) {
+        // OPS-1811-10: a draft on another invoice path may have appeared after the selection was read.
+        if (await invoiceExportItemHasCompetingDraft({ companyId: input.companyId, provider, environment, invoiceExportItemId: itemId })) {
+          approvalCompetingDraft += 1
+          errors.push({ invoiceExportItemId: itemId, error: 'Ett oskickat utkast på en annan fakturaväg finns för samma underlag. Granska det först.' })
+          continue
+        }
         const outcome = await approveItem(input.companyId, entry, selection.sha256, input.actorUserId)
         if (outcome === 'provider-review') {
           approvalProviderReview += 1
@@ -783,7 +790,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
     }
   }
   return { approved, sent, failed, approvalBusy, approvalPriceReview, approvalCorrectionReview, approvalProviderReview,
-    ...(dispatchFrozen > 0 ? { dispatchFrozen } : {}), errors, approveOnly }
+    ...(dispatchFrozen > 0 ? { dispatchFrozen } : {}), ...(approvalCompetingDraft > 0 ? { approvalCompetingDraft } : {}), errors, approveOnly }
 }
 
 export async function processDueApprovedInvoiceRetries(input: { companyId?: string | null; limit?: number } = {}) {

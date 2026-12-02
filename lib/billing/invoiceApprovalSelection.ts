@@ -101,7 +101,8 @@ async function readUnderlaysWithDraftOnOtherPath(input: {
       const query = supabaseService.from('invoice_export_items').select('id,billing_underlay_id')
         .eq('company_id', input.companyId).in('billing_underlay_id', chunk).eq('status', 'pending')
         .is('export_file_id', null)
-        .or(`provider.neq.${input.provider},environment.neq.${input.environment}`)
+        // A NULL path is unknown, never proof of the same path: it competes (fail closed).
+        .or(`provider.is.null,environment.is.null,provider.neq.${input.provider},environment.neq.${input.environment}`)
         .order('id', { ascending: true }).limit(200)
       return afterId === null ? query : query.gt('id', afterId)
     }, 'invoice_batch_competing_draft_cursor_not_advanced')
@@ -111,6 +112,26 @@ async function readUnderlaysWithDraftOnOtherPath(input: {
     }
   }
   return result
+}
+
+/**
+ * OPS-1811-10 at approval time: a competing unsent draft can appear after the
+ * selection was read. Re-read the item's underlay and check it again right
+ * before the approval command; any doubt keeps the item out of the approval.
+ */
+export async function invoiceExportItemHasCompetingDraft(input: {
+  companyId: string
+  provider: DispatchProvider
+  environment: InvoiceProviderEnvironment
+  invoiceExportItemId: string
+}): Promise<boolean> {
+  const item = await supabaseService.from('invoice_export_items').select('id,billing_underlay_id')
+    .eq('company_id', input.companyId).eq('id', input.invoiceExportItemId).maybeSingle()
+  if (item.error) throw item.error
+  const underlayId = text((item.data as Row | null)?.billing_underlay_id)
+  if (!underlayId) return false
+  const competing = await readUnderlaysWithDraftOnOtherPath({ ...input, items: [{ billing_underlay_id: underlayId }] })
+  return competing.has(underlayId)
 }
 
 /** The exact pending items the monthly batch would approve or send, with their reviewed versions. */

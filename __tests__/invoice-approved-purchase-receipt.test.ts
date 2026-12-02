@@ -220,10 +220,13 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     else if (filter.startsWith('gt.')) rows = rows.filter(row => String(row[field]) > filter.slice(3))
     else if (filter.startsWith('in.(')) rows = rows.filter(row => filter.slice(4, -1).split(',').includes(String(row[field])))
     else if (filter === 'is.null') rows = rows.filter(row => row[field] === null || row[field] === undefined)
-    else if (field === 'or' && /^\(\w+\.neq\.[\w-]+(,\w+\.neq\.[\w-]+)*\)$/.test(filter)) {
-      // OPS-1811-10: competing-draft read across other invoice paths.
-      const terms = filter.slice(1, -1).split(',').map(term => term.split('.neq.'))
-      rows = rows.filter(row => terms.some(([column, value]) => String(row[column]) !== value))
+    else if (field === 'or' && /^\(\w+\.(neq\.[\w-]+|is\.null)(,\w+\.(neq\.[\w-]+|is\.null))*\)$/.test(filter)) {
+      // OPS-1811-10: competing-draft read across other invoice paths, with SQL NULL semantics.
+      const terms = filter.slice(1, -1).split(',').map(term => { const [column, op, ...rest] = term.split('.'); return { column, op, value: rest.join('.') } })
+      rows = rows.filter(row => terms.some(({ column, op, value }) => {
+        const cell = row[column] ?? null
+        return op === 'is' ? cell === null : cell !== null && String(cell) !== value
+      }))
     }
     else throw new Error(`Unexpected test filter ${field}`)
   }
@@ -711,4 +714,27 @@ it('OPS-1811-08 + OPS-1711-71: approves exactly the shown entry and sends its fr
   })
   expect(context.invoice_snapshot_sha256).toBe(invoiceApprovalSnapshotSha256(context.invoice_snapshot))
   expect(tables.invoice_export_items[0].metadata).toMatchObject({ approval: { invoice_snapshot_sha256: context.invoice_snapshot_sha256 } })
+})
+
+it('OPS-1811-10: an unsent draft on another path created after the selection read is not approved', async () => {
+  const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
+  useFileApprovalFixture()
+  const shown = await readInvoiceApprovalSelection({ companyId: ids.company, billingMonth: '2026-11', provider: 'file_export', environment: 'test' })
+  expect(shown.entries.map(entry => entry.invoiceExportItemId)).toEqual([ids.item])
+  // The competing draft (unknown path) lands between the server's selection read and the approval command.
+  let competingReads = 0
+  port.fetch.mockImplementation((request, init) => {
+    const url = new URL(String(request instanceof Request ? request.url : request))
+    if (url.pathname.endsWith('/invoice_export_items') && url.searchParams.has('or') && ++competingReads === 1) {
+      return databasePort(request, init).then(response => {
+        tables.invoice_export_items.push({ ...tables.invoice_export_items[0], id: 'a1000000-0000-4000-8000-0000000000ff',
+          provider: null, environment: 'test', export_file_id: null, metadata: {}, created_at: '2026-11-20T00:00:00Z' })
+        return response
+      })
+    }
+    return databasePort(request, init)
+  })
+  await expect(approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 }))
+    .resolves.toMatchObject({ approved: 0, failed: 0, approvalCompetingDraft: 1, errors: [{ invoiceExportItemId: ids.item }] })
+  expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(0)
 })

@@ -21,7 +21,9 @@ vi.mock('@/lib/supabase/service', () => {
       is: (c: string, v: unknown) => { filters.push(r => (r[c] ?? null) === v); return query },
       or: (expr: string) => {
         const parts = expr.split(',').map(part => part.split('.'))
-        filters.push(r => parts.some(([c, op, v]) => op === 'neq' && r[c] !== v))
+        // SQL semantics: NULL is never "not equal"; only is.null matches it.
+        filters.push(r => parts.some(([c, op, v]) => (op === 'is' && v === 'null' && (r[c] ?? null) === null)
+          || (op === 'neq' && (r[c] ?? null) !== null && r[c] !== v)))
         return query
       },
       order: () => query,
@@ -100,6 +102,16 @@ describe('OPS-1811-10: äkta utkast döljs aldrig av utkast från annan väg', (
     const selection = await readInvoiceApprovalSelection({ companyId: company, billingMonth: '2026-11',
       provider: 'capway_aptic', environment: 'test' })
     expect(selection.entries).toEqual([])
+  })
+
+  it('ett oskickat utkast med okänd väg (NULL leverantör eller miljö) konkurrerar och utesluts', async () => {
+    for (const [provider, environment] of [[null, 'test'], ['capway_aptic', null]] as const) {
+      seed(item('item-active', 'capway_aptic', 'test', '2026-11-01T00:00:00Z', 'run-capway'),
+        { ...item('item-unknown', 'x', 'x', '2026-11-05T00:00:00Z', 'run-file'), provider, environment })
+      const selection = await readInvoiceApprovalSelection({ companyId: company, billingMonth: '2026-11',
+        provider: 'capway_aptic', environment: 'test' })
+      expect(selection.entries).toEqual([])
+    }
   })
 
   it('negativ kontroll: ett ensamt utkast på aktiv väg är klart för granskning och godkänns', async () => {
