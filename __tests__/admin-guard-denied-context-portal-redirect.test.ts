@@ -1,4 +1,4 @@
-// masterplan: K13
+// scenario: K13
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ user: { id: '' } as Record<string, unknown>, context: {} as Record<string, unknown> }))

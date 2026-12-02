@@ -5,10 +5,13 @@ import {
   loadItemContext,
   type ItemContextSharedReads,
 } from '@/lib/billing/invoiceApprovedDispatch'
-import { renderNordfinInvoiceXml } from '@/lib/billing/nordfinInvoiceXml'
+import { INVOICE_FILE_DEFAULT_PAYMENT_DAYS, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoiceApprovalSnapshot } from '@/lib/billing/invoiceApprovalSnapshot'
+import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billing/nordfinInvoiceXml'
+import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
 import { isVariableOrSpotContractType } from '@/lib/customer-contracts/commitment'
+import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -128,7 +131,7 @@ function num(value: unknown) {
 }
 
 function money(value: unknown) {
-  return Math.round((num(value) ?? 0) * 100) / 100
+  return roundInvoiceMoney(num(value) ?? 0)
 }
 
 function stableJson(value: unknown): string {
@@ -152,11 +155,11 @@ function stockholmDate(date: Date) {
 }
 
 /** Same default payment term as the API send (20 days). */
-export const INVOICE_FILE_PAYMENT_DAYS = 20
+export const INVOICE_FILE_PAYMENT_DAYS = INVOICE_FILE_DEFAULT_PAYMENT_DAYS
 
-export function invoiceDates(now: Date) {
+export function invoiceDates(now: Date, paymentDays: number = INVOICE_FILE_PAYMENT_DAYS) {
   const invoiceDate = stockholmDate(now)
-  return { invoiceDate, dueDate: addCalendarDays(invoiceDate, INVOICE_FILE_PAYMENT_DAYS) }
+  return { invoiceDate, dueDate: addCalendarDays(invoiceDate, paymentDays) }
 }
 
 function customerName(customer: Row) {
@@ -206,6 +209,8 @@ export function buildInvoiceFileRow(input: {
   nordfinClientId?: string | null
   provider?: FileProvider
   qualifiedLegacyDeliveryMethod?: InvoiceFileRow['delivery_method']
+  /** Frozen payment term from the approval snapshot; older approvals use the file default. */
+  paymentDays?: number | null
 }): InvoiceFileRow {
   const itemId = text(input.item.id)
   if (!itemId) throw new Error('Fakturaposten saknar ID.')
@@ -215,7 +220,7 @@ export function buildInvoiceFileRow(input: {
   const deliveryMethod = selectedMethod === 'paper' || selectedMethod === 'email' ? selectedMethod : null
   const email = deliveryMethod ? text(address.email) : text(address.email) ?? text(input.legacyItem?.invoice_email)
   const country = text(address.country)
-  const { invoiceDate, dueDate } = invoiceDates(input.now)
+  const { invoiceDate, dueDate } = invoiceDates(input.now, input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS)
   const neutral = input.provider === 'file_export'
   const invoiceReference = text(input.invoice.invoice_reference)
   if (neutral && !invoiceReference) throw staleSelection()
@@ -289,7 +294,8 @@ export function monthsRemaining(from: string, end: string) {
 
 function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileContract | null {
   if (!contract) return null
-  const start = text(contract.actual_start_date) ?? text(contract.confirmed_start_date) ?? text(contract.starts_at)?.slice(0, 10) ?? null
+  // OPS-1811B-19: the shared resolver (actual, then confirmed, then planned) anchors binding in the file.
+  const start = resolveContractStartDate(contract, 'planning')
   const type = text(contract.contract_type)
   const bindingMonths = num(contract.binding_months)
   const explicitEnd = text(contract.ends_at)?.slice(0, 10) ?? null
@@ -384,7 +390,7 @@ async function loadFacility(companyId: string, underlay: Row) {
   const [site, mp, contract] = await Promise.all([
     siteId ? tenantSelect(companyId, 'customer_sites', 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh').eq('id', siteId).maybeSingle() : null,
     mpId ? tenantSelect(companyId, 'metering_points', 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh').eq('id', mpId).maybeSingle() : null,
-    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,confirmed_start_date,starts_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
+    contractId ? tenantSelect(companyId, 'customer_contracts', 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek').eq('id', contractId).maybeSingle() : null,
   ])
   for (const result of [site, mp, contract]) if (result?.error) throw result.error
   return {
@@ -392,6 +398,18 @@ async function loadFacility(companyId: string, underlay: Row) {
     meteringPoint: (mp?.data ?? null) as Row | null,
     contract: (contract?.data ?? null) as Row | null,
   }
+}
+
+/** Older approvals saved no snapshot: read exactly what they saved and the rest as before (no backfill). */
+async function loadOlderApprovalSources(
+  companyId: string,
+  itemId: string,
+  context: Awaited<ReturnType<typeof loadItemContext>>,
+  legacyRowFor: (itemId: string) => Promise<Row | null>,
+) {
+  const legacyItem = await legacyRowFor(itemId)
+  const facility = await loadFacility(companyId, context.underlay)
+  return { ...facility, legacyItem, customer: context.customer }
 }
 
 async function loadSelection(companyId: string) {
@@ -700,21 +718,30 @@ async function prepareInvoiceFileRows(
 
   const now = input.now ?? new Date()
   const rows: InvoiceFileRow[] = []
-  // The export run and company are the same for every item of this command; the frozen
-  // legacy rows are read in bounded groups instead of once per item.
+  // The export run and company are the same for every item of this command (scenario 5).
+  // Items approved before OPS-1711-71 still read their frozen legacy row; those rows are read
+  // once in bounded groups, and only if such an item is present.
   const shared: ItemContextSharedReads = new Map()
-  const legacyById = new Map<string, Row>()
   const candidateIds = candidates.map(candidate => candidate.itemId)
-  for (let offset = 0; offset < candidateIds.length; offset += 200) {
-    const legacyRows = await tenantSelect(input.companyId, 'billing_export_run_items', 'id,invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot')
-      .in('id', candidateIds.slice(offset, offset + 200))
-    if (legacyRows.error) throw legacyRows.error
-    for (const row of (legacyRows.data ?? []) as Row[]) {
-      const id = text(row.id)
-      if (!id) continue
-      if (legacyById.has(id)) throw staleSelection()
-      legacyById.set(id, row)
+  let legacyById: Map<string, Row> | null = null
+  const legacyRowFor = async (itemId: string): Promise<Row | null> => {
+    if (!legacyById) {
+      const loaded = new Map<string, Row>()
+      for (let offset = 0; offset < candidateIds.length; offset += 200) {
+        const legacyRows = await tenantSelect(input.companyId, 'billing_export_run_items', 'id,invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot')
+          .in('id', candidateIds.slice(offset, offset + 200))
+        if (legacyRows.error) throw legacyRows.error
+        for (const row of (legacyRows.data ?? []) as Row[]) {
+          const id = text(row.id)
+          if (!id) continue
+          if (loaded.has(id)) throw staleSelection()
+          loaded.set(id, row)
+        }
+      }
+      legacyById = loaded
     }
+    const row = legacyById.get(itemId)
+    return row ? (({ id: _id, ...frozen }) => frozen)(row) : null
   }
   for (const candidate of candidates) {
     const { itemId } = candidate
@@ -729,23 +756,32 @@ async function prepareInvoiceFileRows(
     }
     // Same checks as an API send: the invoice must still match its underlay and locked pricing.
     await assertItemStillReady(context)
-    const legacyRow = legacyById.get(itemId) ?? null
-    const legacy = { data: legacyRow ? (({ id: _id, ...frozen }) => frozen)(legacyRow) : null }
+    // A new approval froze every field the file reads; never read live rows for it.
+    let snapshot: InvoiceApprovalSnapshot | null
+    try {
+      snapshot = readApprovedInvoiceSnapshot(context.item, context.invoice)
+    } catch {
+      throw staleSelection()
+    }
     const qualifiedLegacyDeliveryMethod = await qualifyLegacyInvoiceFileDelivery(input.companyId, context)
-    const facility = await loadFacility(input.companyId, context.underlay)
+    const frozen = snapshot
+      ? {
+          site: snapshot.site, meteringPoint: snapshot.metering_point, contract: snapshot.contract,
+          legacyItem: snapshot.distribution, customer: snapshot.customer,
+        }
+      : await loadOlderApprovalSources(input.companyId, itemId, context, legacyRowFor)
     const row = buildInvoiceFileRow({
-      ...facility,
+      ...frozen,
       provider: selected.provider,
       qualifiedLegacyDeliveryMethod,
       nordfinClientId,
       item: context.item,
       invoice: context.invoice,
-      customer: context.customer,
       underlay: context.underlay,
       lines: context.lines,
-      legacyItem: (legacy.data ?? null) as Row | null,
       billingMonth: input.billingMonth,
       now,
+      paymentDays: snapshotPaymentDays(snapshot),
     })
     // Use only the chosen transport in the approved draft. Historical drafts may lack that choice.
     const completePostalAddress = row.street && row.postal_code && row.city && row.country
@@ -954,10 +990,11 @@ export function renderInvoiceFile(
   file: { id: string; billing_month: string; rows: InvoiceFileRow[]; rows_sha256: string; created_at: string },
   format: InvoiceFileFormat,
   rendererVersion: InvoiceFileRendererVersion = LEGACY_ARTIFACT_RENDERER_VERSION,
+  options: NordfinRenderOptions = {},
 ) {
   const base = `fakturor-${file.billing_month}-${file.id.slice(0, 8)}`
   if (format === 'nordfin_xml') {
-    return nordfinXmlDownload(file, renderNordfinInvoiceXml(file.rows))
+    return nordfinXmlDownload(file, renderNordfinInvoiceXml(file.rows, options))
   }
   const neutral = rendererVersion === NEUTRAL_ARTIFACT_RENDERER_VERSION
   if (format === 'json') {

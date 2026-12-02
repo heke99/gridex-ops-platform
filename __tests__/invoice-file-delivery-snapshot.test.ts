@@ -1,3 +1,5 @@
+// finding: OPS-1711-83
+// finding: OPS-1811-22
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvoiceFileArtifact, InvoiceFileRow } from '@/lib/billing/invoiceFileExport';
@@ -18,6 +20,7 @@ const state = vi.hoisted(() => ({
     tables: {} as FixtureTables,
     writeError: null as { code: string; message: string } | null,
     storedReceipt: null as FixtureRow | null,
+    commitThenLoseResponse: false,
     calls: [] as Array<{
         name: string;
         args: FileRpcArgs;
@@ -29,7 +32,7 @@ const declaredColumns: Record<string, string> = {
     pricing_preview_lines: 'company_id,pricing_run_id,sort_order',
     customer_sites: 'facility_id,street,postal_code,city,grid_area_code,annual_consumption_kwh',
     metering_points: 'metering_point_id,ediel_metering_point_id,site_facility_id,grid_area_code,grid_owner_name,estimated_annual_consumption_kwh',
-    customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,confirmed_start_date,starts_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
+    customer_contracts: 'contract_name,contract_number,contract_type,actual_start_date,actual_start_at,confirmed_start_date,confirmed_start_at,starts_at,expected_start_at,ends_at,binding_months,notice_months,auto_renew_enabled,fixed_price_ore_per_kwh,spot_markup_ore_per_kwh,markup_ore_per_kwh,monthly_fee_sek',
     billing_export_run_items: 'invoice_recipient,invoice_email,invoice_reference,invoice_address_snapshot'
 };
 function allowedColumns(table: string) {
@@ -166,6 +169,13 @@ vi.mock('@/lib/supabase/service', () => ({
                 name,
                 args: structuredClone(args)
             });
+            if (state.commitThenLoseResponse) {
+                // The archive commits, then the response is lost before the caller sees it.
+                state.storedReceipt = { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256,
+                    replayed: true, provider: 'file_export', environment: args.p_environment, createdAt: args.p_created_at,
+                    artifacts: args.p_artifacts.map(({ bodyBase64: _storedBody, ...manifest }) => manifest) };
+                return { data: null, error: { code: '08006', message: 'connection_lost_after_commit' } };
+            }
             if (state.writeError) return { data: null, error: state.writeError };
             return {
                 data: { fileId: args.p_file_id, rowCount: args.p_rows.length, rowsSha256: args.p_rows_sha256, replayed: false,
@@ -228,6 +238,7 @@ beforeEach(() => {
     state.storedReceipt = null;
     state.calls = [];
     state.writeError = null;
+    state.commitThenLoseResponse = false;
     state.updates = [];
     state.tables = {
         companies: [{
@@ -463,6 +474,22 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         expect(state.calls).toHaveLength(1);
     });
 
+    it('OPS-1711-83: returns the committed file after a lost write response and a retry replays it without a second write', async () => {
+        state.commitThenLoseResponse = true;
+        const first = await run();
+        expect(first).toMatchObject({ fileId: state.calls[0].args.p_file_id, replayed: true });
+        state.commitThenLoseResponse = false;
+        await expect(run()).resolves.toMatchObject({ fileId: first.fileId, replayed: true, sha256: first.sha256 });
+        expect(state.calls).toHaveLength(1);
+    });
+
+    it('OPS-1811-22: a saved file receipt is returned without entering the period lock', async () => {
+        const receipt = await run();
+        expect(receipt).toMatchObject({ fileId: state.calls[0].args.p_file_id, replayed: false });
+        const { lockBillingPeriodForInvoiceExport } = await import('@/lib/billing/invoiceReadiness');
+        expect(lockBillingPeriodForInvoiceExport).not.toHaveBeenCalled();
+    });
+
     it('preserves the named recoverable archive lock for a retry', async () => {
         state.writeError = { code: '55P03', message: 'invoice_file_finance_lock_busy' };
         await expect(run()).rejects.toMatchObject({ code: 'invoice_file_finance_lock_busy' });
@@ -529,6 +556,7 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         });
     }
 
+    // finding: OPS-1811B-05 (namn/kundnummer frysta vid godkännande; identitetsnummer ej i snapshot)
     it.each(['A-27', null])('uses the approved customer identity with number %s after a profile change', async (number) => {
         setApprovedCustomerIdentity(number);
         Object.assign(state.tables.customers[0], { name: 'New customer name', customer_number: 'NEW-27' });
@@ -601,5 +629,79 @@ describe('DELIVERY01.04 public file export frozen delivery boundary', () => {
         legacy().invoice_address_snapshot.email = 'ogiltig adress';
         await expect(run()).rejects.toMatchObject({ code: 'invoice_distribution_email_invalid' });
         expect(state.calls).toEqual([]);
+    });
+});
+
+// finding: OPS-1711-71, OPS-1811B-05, DELIVERY01.05
+describe('approval snapshot freezes every file field read after approval', () => {
+    async function approveWithSnapshot() {
+        const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot');
+        Object.assign(state.tables.customers[0], {
+            name: 'Approved customer', customer_number: 'A-27', personal_number: '19900101-1234', customer_type: 'private'
+        });
+        Object.assign(state.tables.customer_sites[0], { facility_id: 'FAC-APPROVED', street: 'Approved site street', postal_code: '11111', city: 'Approved site city' });
+        Object.assign(state.tables.metering_points[0], { metering_point_id: '735999000000000001', grid_owner_name: 'Approved grid owner' });
+        Object.assign(state.tables.customer_contracts[0], { contract_name: 'Approved contract', contract_number: 'K-1', contract_type: 'fixed', actual_start_date: '2026-01-15', binding_months: 12 });
+        const snapshot = buildInvoiceApprovalSnapshot({
+            customer: state.tables.customers[0],
+            site: state.tables.customer_sites[0],
+            meteringPoint: state.tables.metering_points[0],
+            contract: state.tables.customer_contracts[0],
+            distribution: state.tables.billing_export_run_items[0],
+            paymentTerms: { payment_days: 30, basis: 'file_default' },
+        });
+        const approval = {
+            status: 'approved', approved_by: approverId, approved_at: approvedAt, review_hash: reviewHash,
+            customer_identity: { version: 1, customer_id: 'customer-A', name: 'Approved customer', number: 'A-27' },
+            invoice_snapshot: snapshot, invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(snapshot)
+        };
+        state.tables.invoice_export_items[0].metadata = { approval };
+        Object.assign(state.tables.customer_invoices[0], { customer_id: 'customer-A', metadata: { approval: structuredClone(approval) } });
+        return snapshot;
+    }
+    function changeEveryLiveSource() {
+        Object.assign(state.tables.customers[0], { name: 'Live name', customer_number: 'LIVE-1', personal_number: '20000101-9999', customer_type: 'business', org_number: '556000-0000' });
+        Object.assign(state.tables.customer_sites[0], { facility_id: 'FAC-LIVE', street: 'Live site street', postal_code: '99999', city: 'Live site city' });
+        Object.assign(state.tables.metering_points[0], { metering_point_id: '735999000000000999', grid_owner_name: 'Live grid owner' });
+        Object.assign(state.tables.customer_contracts[0], { contract_name: 'Live contract', contract_number: 'K-LIVE', binding_months: 36 });
+        Object.assign(legacy(), { invoice_recipient: 'Live recipient', invoice_reference: 'Live reference' });
+        legacy().invoice_address_snapshot = { recipient: 'Live recipient', street: 'Live billing street', postal_code: '77777', city: 'Live city', country: 'SE' };
+    }
+
+    it('writes the approved identity number, recipient, addresses, facility, contract and payment term after live changes', async () => {
+        await approveWithSnapshot();
+        changeEveryLiveSource();
+        state.queries = [];
+        await run();
+        const row = state.calls[0].args.p_rows[0];
+        expect(row).toMatchObject({
+            customer_name: 'Approved customer', customer_number: 'A-27', customer_type: 'private', identity_number: '19900101-1234',
+            recipient: 'Frozen recipient', reference: 'Frozen contact reference',
+            street: 'Frozen approved street', postal_code: '12345', city: 'Frozen approved city',
+            invoice_date: '2026-11-01', due_date: '2026-12-01',
+        });
+        expect(row.electricity?.facilities[0]).toMatchObject({
+            facility_id: 'FAC-APPROVED', metering_point_id: '735999000000000001', site_street: 'Approved site street',
+            site_postal_code: '11111', site_city: 'Approved site city', grid_owner: 'Approved grid owner',
+        });
+        expect(row.electricity?.contract).toMatchObject({ name: 'Approved contract', number: 'K-1', start_date: '2026-01-15', binding_months: 12 });
+        expect(state.queries.filter(query => ['customer_sites', 'metering_points', 'customer_contracts', 'billing_export_run_items'].includes(query.table))).toEqual([]);
+    });
+
+    it.each([
+        ['a changed snapshot field', (approval: FixtureRow) => { (approval.invoice_snapshot as { customer: FixtureRow }).customer.personal_number = '20000101-9999'; }],
+        ['a different hash', (approval: FixtureRow) => { approval.invoice_snapshot_sha256 = 'f'.repeat(64); }],
+        ['a missing mirror snapshot', (approval: FixtureRow) => { delete approval.invoice_snapshot; }],
+    ])('refuses %s in an approval copy before writing a file', async (_, tamper) => {
+        await approveWithSnapshot();
+        tamper((state.tables.customer_invoices[0].metadata as { approval: FixtureRow }).approval);
+        await expect(run()).rejects.toMatchObject({ code: 'invoice_file_selection_changed' });
+        expect(state.calls).toEqual([]);
+    });
+
+    it('reads an older approval without a snapshot as before: saved identity and distribution, live remaining fields', async () => {
+        Object.assign(state.tables.customers[0], { personal_number: '19900101-1234' });
+        await run();
+        expect(state.calls[0].args.p_rows[0]).toMatchObject({ identity_number: '19900101-1234', street: 'Frozen approved street', due_date: '2026-11-21' });
     });
 });

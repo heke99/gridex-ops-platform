@@ -1,4 +1,4 @@
-// masterplan: K04, K11, K12
+// scenario: K04, K11, K12
 import { existsSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'

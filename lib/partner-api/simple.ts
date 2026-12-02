@@ -811,36 +811,9 @@ async function createContract(request: NextRequest) {
       }
     }
 
-    const idempotencyPayload = {
-      customer: customerBody,
-      site: siteBody,
-      ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
-    }
-    // Effektivisering 10: when the current offer set cannot be resolved, a completed
-    // identical registration is still returned from its stored receipt (read-only,
-    // after auth and idempotency) instead of failing on today's offer state.
-    let offerReference: string
-    try {
-      offerReference = await defaultOfferReference(context.client, customer.customerType)
-    } catch (offerError) {
-      if (!(offerError instanceof SimplePartnerApiError)) throw offerError
-      const notResolved = new ApiInputError(offerError.message, offerError.code, offerError.status)
-      let stored: Awaited<ReturnType<typeof executeIdempotentPortalWrite<Json>>>
-      try {
-        stored = await executeIdempotentPortalWrite<Json>({
-          request, companyId: context.client.company_id, clientId: context.client.id, customerId: null,
-          operation: '/api/partner/v1/contract', payload: idempotencyPayload, invalidRequest: notResolved,
-          execute: async () => { throw notResolved },
-        })
-      } catch (replayError) {
-        if (replayError === notResolved) throw offerError
-        throw replayError
-      }
-      await successLog({ request, client: context.client, startedAt: context.startedAt, status: stored.statusCode, operation: 'contract.create', id: context.id })
-      return simpleJson(stored.body, stored.statusCode, context.id)
-    }
-
-    const rpcPayload: Json = {
+    // OPS-1811-27: today's default offer is resolved inside the write, after a
+    // completed identical request has been replayed by the idempotency ledger.
+    const contractPayload = (offerReference: string): Json => ({
       offer_reference: offerReference,
       external_customer_id: externalCustomerId,
       customer: {
@@ -868,7 +841,7 @@ async function createContract(request: NextRequest) {
       },
       ...(poaPayload ? { power_of_attorney: poaPayload } : {}),
       metadata: { partner_surface: 'simple_v1' },
-    }
+    })
 
     const write = await executeIdempotentPortalWrite<Json>({
       request,
@@ -876,8 +849,16 @@ async function createContract(request: NextRequest) {
       clientId: context.client.id,
       customerId: null,
       operation: '/api/partner/v1/contract',
-      payload: idempotencyPayload,
+      payload: {
+        customer: customerBody,
+        site: siteBody,
+        ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
+      },
       execute: async () => {
+        // Nothing is written yet: release the key so a corrected publication can retry it.
+        const offerReference = await defaultOfferReference(context.client, customer.customerType)
+          .catch((error: unknown) => { throw new IdempotentWriteNotStartedError(error) })
+        const rpcPayload = contractPayload(offerReference)
         await requirePartnerOfferDirection({
           companyId: context.client.company_id,
           offerReference,

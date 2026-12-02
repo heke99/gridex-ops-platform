@@ -50,12 +50,8 @@ function monthParts(value: string) {
   return { billingMonth: value.trim(), year: Number(match[1]), month: Number(match[2]) }
 }
 
-async function loadUnderlays(
-  companyId: string,
-  billingMonth: string,
-  includeSeriesBasis: boolean,
-  scope: { customerId: string | null; underlayId: string | null } = { customerId: null, underlayId: null },
-) {
+async function loadUnderlays(companyId: string, billingMonth: string, includeSeriesBasis: boolean,
+  scope: { customerId: string | null; underlayId: string | null } = { customerId: null, underlayId: null }) {
   const { year, month } = monthParts(billingMonth)
   const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type'
   return readInvoiceReviewPages(afterId => {
@@ -63,16 +59,17 @@ async function loadUnderlays(
     const select = includeSeriesBasis
       ? source.select(`${columns},price_timeline_basis_sha256:payload->contract_price_timeline->>basisSha256`)
       : source.select(columns)
-    let query = select
+    let scoped = select
       .eq('company_id', companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
-    // The requested customer/underlay scope is applied in the read, not after the whole month.
-    // A customer's consolidated group stays complete because the group is per customer.
-    if (scope.customerId) query = query.eq('customer_id', scope.customerId)
-    if (scope.underlayId) query = query.eq('id', scope.underlayId)
-    const ordered = query.order('id', { ascending: true }).limit(1_000)
-    return afterId === null ? ordered : ordered.gt('id', afterId)
+    // OPS-1811-20: apply the chosen cohort in the database, never after a full-month read.
+    if (scope.customerId) scoped = scoped.eq('customer_id', scope.customerId)
+    if (scope.underlayId) scoped = scoped.eq('id', scope.underlayId)
+    const query = scoped
+      .order('id', { ascending: true })
+      .limit(1_000)
+    return afterId === null ? query : query.gt('id', afterId)
   }, 'invoice_review_prepare_underlay_cursor_not_advanced')
 }
 
