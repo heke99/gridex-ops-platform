@@ -6,6 +6,7 @@ import type {PeriodicReasonAuthority} from './periodicReasonAuthority'
 import type {UtiltsIssuerIdentityAuthority} from './issuerIdentityAuthority'
 import {supportedUtiltsConsumptionIdentity} from './consumptionIdentity'
 import {supabaseService} from '@/lib/supabase/service'
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {isEvidenceUuid} from './durableSourceDiscovery'
 import {parseSourceReceiptInstant} from './receivedSourceInventory'
 import {inspectCombinedCorrectionReadset} from '@/lib/ediel/sources/combinedCorrectionReadset'
@@ -176,7 +177,7 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
     try{
       const {data,error}=await supabaseService.rpc('gridex_correction_combined_snapshot_v1',{
         p_company_id:companyId,p_environment:message.environment,p_message_id:message.id,p_cutoff:cutoffAt,
-      }).abortSignal(AbortSignal.timeout(2000))
+      }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
       const inspected=!error?inspectCombinedCorrectionReadset({companyId,environment:message.environment,cutoffAt},message.id,data):null
       readset=inspected?.source??null
       if(readset?.timeline.status==='inspected'){

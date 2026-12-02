@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan'
@@ -40,7 +41,7 @@ export async function guardReceivedProdatMeterExchangeApply(message:EdielMessage
  const cutoffAt=new Date().toISOString()
  const {data,error}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{
   p_company_id:message.company_id,p_environment:message.environment,p_cutoff:cutoffAt,
- }).abortSignal(AbortSignal.timeout(3000))
+ }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
  if(error)throw error
  const readset=inspectStructuralReadset({companyId:message.company_id,environment:message.environment,cutoffAt},data)
  if(readset.timeline.status!=='inspected'||!readset.timeline.boundedReadComplete||readset.unresolvedSources

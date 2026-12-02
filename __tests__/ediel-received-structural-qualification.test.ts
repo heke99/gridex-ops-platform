@@ -364,3 +364,15 @@ it.each(['E30-energy','E30-readings','S07'] as const)('qualifies the real %s par
  args.runtime=runUtiltsRuntimeForMessage(args.message,{canonicalPolicy:args.canonicalPolicy})
  expect(await qualifyReceivedUtiltsStructure(args)).toMatchObject({hasInternalReview:true,runtime:{transactionDispositions:[{disposition:'internal_review',responseType:'none'}]}})
 })
+it('the combined snapshot capture waits past the server bound and still holds the readings on a server error',async()=>{
+ // gridex_correction_combined_snapshot_v1 inserts the combined snapshot; a lock wait above 2 s is ordinary.
+ let aborted:boolean|null=null
+ io.rpc.mockImplementation(()=>({abortSignal:(signal:AbortSignal)=>new Promise(resolve=>{
+  const timer=setTimeout(()=>{aborted=false;resolve({data:null,error:{code:'55P03',message:'canceling statement due to lock timeout'}})},2500)
+  signal.addEventListener('abort',()=>{clearTimeout(timer);aborted=true;resolve({data:null,error:{message:'AbortError'}})},{once:true})
+ })}))
+ const result=await qualifyReceivedUtiltsStructure(input())
+ expect(aborted).toBe(false)
+ expect(result).toMatchObject({hasInternalReview:true,hasNationalMismatch:false,evidence:{snapshotId:null,readsetHash:null},
+  runtime:{transactionDispositions:[{disposition:'internal_review',responseType:'none'}]}})
+},15000)
