@@ -1172,7 +1172,9 @@ jobs:
           current_guard_donors = {
             '20261124152340_prepare_and_store_mixed_e66_reply.sql':'10d7d2be12b178580b01b843d0b275a18180dee2ee70aa429bf2430abe7f2ee1',
             '20261125100106_complete_durable_e66_e50_utilts_err.sql':'c042bb47260bef152104b8289fbcbfbdaa9d602f4a392619fa25ce4a9c5e6f31',
-            '20261125100127_qualify_planned_move_out_supply_close.sql':'5752f8f6229c623ffd55f29e67c24eb46bf7164bc39c98d643ecf05c433470e8'}
+            '20261125100127_qualify_planned_move_out_supply_close.sql':'5752f8f6229c623ffd55f29e67c24eb46bf7164bc39c98d643ecf05c433470e8',
+            # Reader-scope selection patch only; its edition rows are not installed.
+            '20261201100200_install_prodat_unused_ack_guide_edition.sql':'f7557da6c71a78ec07e461c6fd4258cc9dde2dda40c0fec21114e6ad6a8fcf41'}
           mixed_context_tables={
             'gridex_e66_intake':{'mixed_accepted_transactions','mixed_qualification_receipts','mixed_e73_request_basis',
                 'mixed_e73_draft_preconditions','mixed_e73_ide_completions','mixed_positive_create_context'},
@@ -1220,7 +1222,9 @@ jobs:
               e50_constraint=e50[:e50.index('CREATE FUNCTION gridex_e66_intake.require_e50_original_v1(')]
               e50_resume=e50[e50.index('DO $resume$'):]
               move_out=donor_sources['20261125100127_qualify_planned_move_out_supply_close.sql']
-              statements='\n'.join(['BEGIN;',*mixed_sql,mixed_guard,e50_constraint,e50_resume,move_out,'COMMIT;',''])
+              ack_guide=donor_sources['20261201100200_install_prodat_unused_ack_guide_edition.sql']
+              ack_guide_bind=ack_guide[ack_guide.index('DO $owner$'):ack_guide.index('$owner$;')+len('$owner$;')]
+              statements='\n'.join(['BEGIN;',*mixed_sql,mixed_guard,e50_constraint,e50_resume,move_out,ack_guide_bind,'COMMIT;',''])
               with (private/'current-reader-guard-donors.log').open('ab') as log:
                   code=subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
                       input=statements.encode(),stdout=log,stderr=log).returncode
