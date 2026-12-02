@@ -189,10 +189,27 @@ Varje steg skriver en rad i `audit_logs` (`entity_type = 'customer_erasure_case'
 `.completed`, `.reapplied`, `.ledger_imported`. Metadata innehåller bara id,
 kategorier, antal och referenser – aldrig de raderade värdena.
 
-## Begränsning av behandling (art. 18, migration `20261203020040`/`-050`)
+## Begränsning av behandling (art. 18, migration `20261203020040`/`-050`/`-060`/`-065`/`-070`)
 
 Ägarbeslut 2026-12-02: begränsning är en egen instruktionstyp i samma
-GDPR-flöde (`/admin/gdpr`, behörigheten `customers.erasure.execute`).
+GDPR-flöde (`/admin/gdpr`) med egen behörighet.
+
+### Behörighet (migration `20261203020060`/`-065`)
+
+- `customers.restriction.execute` ("Begränsa behandling av kunduppgifter (GDPR
+  art. 18)") tillämpar, omprövar, dokumenterar undantag för och häver en
+  begränsning i rätt bolag. `customers.erasure.execute` gäller bara radering.
+- Rollerna får behörigheten uttryckligen: `operations_manager`,
+  `operations_agent`, `customer_service_manager` (den registrerades begäran når ofta
+  kundtjänst) och administratörerna `super_admin`, `company_admin`, `admin`.
+  `role_permissions` och `gridex_staff_role_profile_v1` är identiska med
+  `lib/admin/accessModel.ts` och `lib/rbac/catalog.ts`.
+- Varje SQL-kommando kontrollerar behörigheten igen
+  (`gridex_customer_restriction_assert_actor_v1`, 42501
+  `customer_restriction_permission_required`); ansvarig för omprövning måste ha
+  den. Server actions för begränsning kräver den, raderingens actions kräver
+  `customers.erasure.execute`. GDPR-sidan visar varje del bara med rätt
+  behörighet; menyn "GDPR-rättigheter" syns med någon av dem.
 
 - **Innehåll** (`customer_processing_restrictions`): vilka uppgifter
   (samma kategorinycklar som raderingsplanen), vilka behandlingar
@@ -213,8 +230,11 @@ GDPR-flöde (`/admin/gdpr`, behörigheten `customers.erasure.execute`).
 - **Undantag (art. 18.2)**: för en enskild behandling kan samtycke, rättsliga
   anspråk, skydd av annans rättigheter eller viktigt allmänintresse
   dokumenteras (grund, dokumentation, underlagsreferens). Undantag kan återkallas.
-- **Hävning (art. 18.3)**: (1) dokumenterat beslut
-  (`gridex_decide_customer_restriction_lift_v1`), (2) registrerad underrättelse
+- **Hävning (art. 18.3)**: (1) dokumenterat beslut med grund
+  (`gridex_decide_customer_restriction_lift_v1`, `liftGround`:
+  `accuracy_verified`, `processing_lawful`, `legal_claims_concluded`,
+  `objection_rejected`, `subject_withdrew_request`, `controller_instruction`),
+  (2) registrerad underrättelse
   av den registrerade (`gridex_record_customer_restriction_lift_notice_v1`,
   tidpunkt mellan beslut och nu, kanal), (3) hävning
   (`gridex_lift_customer_processing_restriction_v1`). Begränsningen gäller fullt
@@ -222,7 +242,12 @@ GDPR-flöde (`/admin/gdpr`, behörigheten `customers.erasure.execute`).
   underrättelse före hävningstidpunkten.
 - **Revision**: `customer_restriction.applied`, `.reassessed`,
   `.exception_recorded`, `.exception_revoked`, `.lift_decided`,
-  `.subject_notified`, `.lifted` (id, koder, datum; ingen fritext).
+  `.subject_notified`, `.lifted` (id, koder, datum; ingen fritext). Vem och på
+  vilken grund: `.applied` har aktören (`applied_by`), skälskoden och artikeln
+  (`legal_basis`, t.ex. "GDPR art. 18.1 a"); `.lift_decided` har beslutsfattaren
+  och grunden (`lift_ground`); `.lifted` har den som hävde (`lifted_by`),
+  beslutsfattaren, grunden, den som tillämpade, skälskod, artikel,
+  underrättelsetidpunkt och kanal.
 
 ### Kontrollfunktion och var den gäller
 
@@ -239,13 +264,67 @@ behandling ger fel (fail closed). Varianter: batch
 | Köad kund-e-post vid utskick | `communications` | `lib/email/emailOutbox.ts` (`sendTenantEmailOutboxRow`): raden blockeras (`blocked_tenant_state`, `customer_processing_restricted`) före leverantören |
 | E-post till nätägare om kunden (`manual_email_outbox` via `grid_owner_information_requests.customer_id`) | `communications` | trigger vid insert |
 | Partnerexport (`partner_exports`) | `partner_export` | trigger vid insert |
-| Fakturaexport (`invoice_export_items`) | `invoice_export` | trigger vid insert och när posten knyts till en fakturafil |
+| Fakturaexport | `invoice_export` | se "Fakturaexport under begränsning" nedan: fakturan hålls (`restricted_review`), batchen fortsätter |
 | Ediel utkö (`ediel_outbox` via `ediel_messages.customer_id`) | `ediel_outbound` | trigger vid insert |
 | Kundautomationens jobb (`customer_operation_jobs`) | `background_jobs` | trigger vid insert, och `lib/customer-operations/automation.part-3.ts` före varje affärssteg (jobbet går till `needs_review`, ingen följdhändelse) |
 | Analysrapportens CSV-export (`/admin/analytics/export`) | `customer_export` | kundrader för begränsade kunder utelämnas |
 
 En misslyckad kontroll i applikationen kastar: e-posten och jobbet försöks igen
 senare och exporten ger 503, aldrig behandling på okänt svar.
+
+### Fakturaexport under begränsning (ägarbeslut 2026-12-02, migration `20261203020070`)
+
+En begränsning som omfattar `invoice_export` håller tillbaka berörda fakturor;
+resten av batchen fortsätter (tidigare avbröt triggern hela batchen).
+
+- **Status**: `invoice_export_items.status = 'restricted_review'` ("Spärrad –
+  för granskning"). Alla befintliga avsändare, filbyggare och förhandsurval
+  väljer `pending` (eller `failed`/`failed_retryable` vid omförsök), så en
+  spärrad faktura läggs aldrig i en fil, skickas aldrig och markeras aldrig som
+  skickad. Status kan bara lämnas efter släpp (trigger,
+  `invoice_export_restricted_review_held`).
+- **Spärr** (`invoice_export_restriction_holds`): faktura eller odelbar
+  samlingsfaktura, steg (`draft` när fakturan skapas, `build` när exporten
+  byggs, `transfer` omedelbart före överlämning), stoppad fil, släpp med grund
+  (`restriction_lifted` eller `exception_documented`). En samlingsfaktura hålls
+  hel om någon av dess kunder (utkastets ägare, kunddokumentet eller en
+  källanläggnings kund) är begränsad. Redan skickade fakturor eller fakturor med
+  leverantörsidentitet ändras aldrig.
+- **Kontroll när exporten byggs**: `gridex_hold_restricted_invoice_exports_v1`
+  (`lib/billing/invoiceFileExport.ts` `createInvoiceFile`): begränsade fakturor
+  och samlingsfakturor spärras före raderna och filen; filen byggs av resten,
+  kvittot och batchresultatet visar antal spärrade. Nordfinnummer ges bara till
+  exporterade fakturor. En ny faktura för en begränsad kund skapas spärrad
+  (exportcentrets batch fortsätter). Bakstopp: koppling till en fil, en
+  samlingsfaktura i en blandad fil och samlingsfakturans egen fil
+  (`gridex_invoice_groups.neutral_files`) vägras för begränsade uppgifter.
+- **Kontroll omedelbart före överlämning**:
+  - Fakturafil (nedladdningen i `/admin/billing/invoice-files/[id]` är
+    överlämningen): `gridex_begin_invoice_file_transfer_v1` registrerar
+    överlämningen när filen är fri. Innehåller en ej överlämnad fil nu en
+    begränsad faktura stoppas filen (`invoice_export_file_stops`; filraden är
+    oförändrad), de begränsade fakturorna spärras och de tillåtna släpps; en ny
+    fil med ny identitet byggs med bara dem (`lib/billing/invoiceFileRestriction.ts`,
+    en avsikt per stoppad fil, `gridex_record_invoice_file_rebuild_v1`).
+    Användaren leds till den nya filen. En fil som redan lämnats över byggs
+    aldrig om (inget skickas om); den lämnas inte ut igen (409).
+  - Capway (`sendApprovedItem`): kontrollen görs omedelbart före
+    leverantörsanropet; en begränsad faktura blir `restricted_review`, körningen
+    fortsätter och resultatet räknar `restrictedReview` separat.
+  - Samlingsfakturans egen fil: hålls hel vid nedladdning (409).
+  - Exportcentrets fil (byggs och lämnas ut i samma begäran): begränsade rader
+    och hela samlingsfakturor (`consolidated_invoice_group_key`) med sådana
+    rader utelämnas; motsvarande fakturor spärras; svaret anger exporterade och
+    spärrade rader.
+- **Släpp**: när begränsningen hävts eller ett art. 18.2-undantag för
+  `invoice_export` dokumenterats släpper en användare med
+  `billing_underlay.export` fakturan i Fakturering ("Spärrad – för granskning",
+  `gridex_release_restricted_invoice_exports_v1`). Fakturan blir `pending` med
+  sitt godkännande och exporteras separat i en ny fil eller ett nytt utskick.
+- **Fail closed**: kan kontrollen inte göras skapas ingen fil och inget skickas.
+- **Revision**: `invoice_export.restriction_held`, `.restriction_released`,
+  `invoice_export_file.stopped`, `.rebuilt`, `.transfer_refused` (id, antal,
+  koder).
 
 **Inte kopplade (överlämning krävs):**
 
@@ -254,9 +333,10 @@ senare och exporten ger 503, aldrig behandling på okänt svar.
 - Nätägar-e-post köad före begränsningen (`lib/email/manualEmailOutbox.ts`, utskicksloopen).
 - Partnerexport- och webhookutskick av redan köade poster (`lib/integrations/webhooks.ts`,
   aktiv ändring i annan gren) och domänhändelser (`event_outbox`, saknar kund-id).
-- Fakturaexportens CSV/filer i exportcentret (`lib/billing/exportCenter.ts`, aktiv ändring
-  i annan gren) och leverantörsutskick av redan skapade fakturaposter
-  (`lib/billing/invoiceFileExport.ts`, finance-grenen).
+- Exportcentrets partner-API (`sendBillingExportRunToPartnerApi`) går via
+  `partner_exports` och omfattas av `partner_export` (triggern avbryter
+  köningen för hela körningen); det är inte `invoice_export` och berördes inte
+  av ägarbeslutet om fakturaexport.
 - Portföljexporterna (`/admin/analytics/portfolio/export`, `/admin/whitelabel/portfolio/export`)
   är aggregerade per månad utan kundrader och berörs inte.
 - `billing_automation_jobs` är bolagsjobb utan kund; kundraderna stoppas vid
@@ -268,12 +348,14 @@ senare och exporten ger 503, aldrig behandling på okänt svar.
   lagringstid ägs av faktureringen (finance-grenen) och anonymiseras inte här.
 - `customer_cases`/ärendemeddelanden och skickad kommunikation behålls som bevis;
   gallring efter lagringstid behöver eget beslut.
-- Begränsningen använder behörigheten `customers.erasure.execute`; en separat
-  behörighet för art. 18 (och namnbyte till "GDPR-rättigheter") är ett ägarbeslut.
-- En begränsning som omfattar `invoice_export` stoppar hela fakturaexportbatchen
-  där kundens post skapas (triggern avbryter transaktionen). Om bokföringsplikt
-  ska vara undantag måste det dokumenteras per kund (art. 18.2 saknar uttryckligt
+- Bokföringsplikt som skäl att ändå exportera en faktura måste dokumenteras per
+  kund som art. 18.2-undantag för `invoice_export` (art. 18.2 saknar uttryckligt
   undantag för rättslig förpliktelse).
+- Nedladdningen av en fakturafil räknas som överlämning eftersom det inte finns
+  något separat överlämningskvitto. Äldre filer (`legacy_unverified`) räknas
+  som överlämnade och byggs aldrig om.
+- Rollvalet för `customers.restriction.execute` (inklusive
+  `customer_service_manager`) bör bekräftas av ägaren.
 - Kontaktrensning för en partner-API-kund ändrar `email/phone` och kan via den
   befintliga triggern ge en `customer.updated`-domänhändelse utan personuppgifter.
 - Portalanvändarens inloggning i `auth.users` (e-post) tas inte bort; kontot
