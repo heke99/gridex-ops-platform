@@ -428,6 +428,20 @@ export async function saveReviewedCustomerWithdrawalAction(formData: FormData): 
   }
 }
 
+/**
+ * Link-signed contracts are stored with is_distance_agreement=true and their
+ * withdrawal deadline (gridex_finalize_customer_contract_signature_v1/v2),
+ * while their source_type is often 'manual'. A stored distance agreement with a
+ * stored withdrawal deadline therefore counts; rows without stored facts keep
+ * the channel word list. A flag without a deadline (no withdrawal right, e.g.
+ * a business customer) does not create one.
+ */
+function contractIsDistanceAgreement(contract: Record<string, unknown> | null, agreementChannel: string | null): boolean {
+  const deadline = contract?.withdrawal_deadline_at;
+  if (contract?.is_distance_agreement === true && typeof deadline === "string" && deadline.trim()) return true;
+  return Boolean(agreementChannel && /website|web|online|digital|distance/i.test(agreementChannel));
+}
+
 export async function registerCustomerLifecycleDecisionAction(
   formData: FormData,
 ): Promise<void> {
@@ -562,7 +576,7 @@ export async function registerCustomerLifecycleDecisionAction(
     }
     const agreementChannel = stringField(contractContext, "agreement_channel", "source_type");
     const agreementCreatedAt = stringField(contractContext, "signed_at", "created_at");
-    const isDistanceAgreement = Boolean(agreementChannel && /website|web|online|digital|distance/i.test(agreementChannel));
+    const isDistanceAgreement = contractIsDistanceAgreement(contractContext, agreementChannel);
     const assessment = assessWithdrawal({
       caseType: "withdrawal",
       agreementChannel,
@@ -692,9 +706,7 @@ export async function registerCustomerLifecycleDecisionAction(
     description: reason,
     reasonCategory: decisionType,
     agreementChannel,
-    isDistanceAgreement: Boolean(
-      agreementChannel && /website|web|online|digital|distance/i.test(agreementChannel),
-    ),
+    isDistanceAgreement: contractIsDistanceAgreement(contractContext, agreementChannel),
     agreementCreatedAt,
     withdrawalRequestedAt: decisionType === "withdrawal" ? receivedAt : null,
     deliveryStartAt,
