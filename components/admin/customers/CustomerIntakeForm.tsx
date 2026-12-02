@@ -1281,6 +1281,21 @@ export default function CustomerIntakeForm({
               </span>
             </span>
           </label>
+
+          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+            <span className="font-medium text-slate-900">Fakturaleveranssätt</span>
+            <select
+              name="invoiceDeliveryMethod"
+              defaultValue={state.values.invoiceDeliveryMethod ?? ""}
+              className={inputClassName(state, "invoiceDeliveryMethod")}
+            >
+              <option value="">Välj leveranssätt</option>
+              <option value="email">E-post</option>
+              <option value="paper">Papper</option>
+            </select>
+            <span className="text-xs text-slate-600">Krävs för samlingsfaktura. Väljs uttryckligen, härleds aldrig från adress.</span>
+            <FieldError state={state} name="invoiceDeliveryMethod" />
+          </label>
         </Section>
 
         <Section
