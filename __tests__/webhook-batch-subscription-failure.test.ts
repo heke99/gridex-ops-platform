@@ -83,7 +83,10 @@ describe('Webhook missing-secret subscription projection is secondary to deliver
   it('does not claim success or continue after a canonical delivery ledger update fails', async () => {
     m.failCanonicalUpdate = true
     await expect(dispatchDueWebhookDeliveries()).rejects.toMatchObject({ message: 'synthetic canonical ledger failure' })
-    expect(m.deliveries[0].status).toBe('processing')
+    // JOBS-01: neither job reached transport, so both return to the queue
+    // uncounted instead of waiting for stale recovery to call them uncertain.
+    expect(m.deliveries[0]).toMatchObject({ status: 'queued', attempts: 0, locked_by: null })
+    expect(m.deliveries[1]).toMatchObject({ status: 'queued', attempts: 0, locked_by: null })
     expect(m.transport).not.toHaveBeenCalled()
   })
 })

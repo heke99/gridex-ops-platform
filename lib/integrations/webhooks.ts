@@ -679,29 +679,51 @@ async function claimDueDeliveries(limit: number) {
     .select('*')
 
   if (claimed.error) throw claimed.error
+  const claimedRows = (claimed.data ?? []) as WebhookDeliveryRow[]
   const allowed: WebhookDeliveryRow[] = []
   // One decision per company right after the claim (API-125); the transport step
   // still asks again immediately before each network call.
   const decisions = new Map<string, Awaited<ReturnType<typeof getTenantOperationDecision>>>()
-  // query-loop-budget: bounded-claimed-batch max=100 (one decision per distinct company)
-  for (const delivery of (claimed.data ?? []) as WebhookDeliveryRow[]) {
-    const decision = decisions.get(delivery.company_id)
-      ?? await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
-    decisions.set(delivery.company_id, decision)
-    if (!decision.allowed) {
-      await finalizeClaimedDelivery(delivery, {
-        status: 'blocked_tenant_state',
-        blocked_reason: decision.reason_code,
-        blocked_at: new Date().toISOString(),
-        company_status_snapshot: decision.company_status,
-        operation_decision_snapshot: decision,
-        locked_at: null, locked_by: null,
-      })
-      continue
+  try {
+    // query-loop-budget: bounded-claimed-batch max=100 (one decision per distinct company)
+    for (const delivery of claimedRows) {
+      const decision = decisions.get(delivery.company_id)
+        ?? await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
+      decisions.set(delivery.company_id, decision)
+      if (!decision.allowed) {
+        await finalizeClaimedDelivery(delivery, {
+          status: 'blocked_tenant_state',
+          blocked_reason: decision.reason_code,
+          blocked_at: new Date().toISOString(),
+          company_status_snapshot: decision.company_status,
+          operation_decision_snapshot: decision,
+          locked_at: null, locked_by: null,
+        })
+        continue
+      }
+      allowed.push(delivery)
     }
-    allowed.push(delivery)
+  } catch (error) {
+    // Nothing in this batch reached transport (JOBS-01). Rows already moved to
+    // blocked_tenant_state no longer match the batch lock and stay untouched.
+    await releaseAfterBatchFailure(claimedRows, error)
+    throw error
   }
   return allowed
+}
+
+/** JOBS-01: return unstarted rows to their queue state, logging (not masking) a release failure. */
+async function releaseAfterBatchFailure(unstarted: WebhookDeliveryRow[], cause: unknown) {
+  try {
+    await releaseUnstartedDeliveries(unstarted)
+  } catch (releaseError) {
+    console.error('[webhooks] could not release unstarted deliveries after batch failure', {
+      event: 'webhook_dispatch_release_failed',
+      deliveryIds: unstarted.map(delivery => delivery.id),
+      cause: cause instanceof Error ? cause.message : String(cause),
+      error: releaseError,
+    })
+  }
 }
 
 async function loadDispatchContext(deliveries: WebhookDeliveryRow[]) {
@@ -760,243 +782,88 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
   let deliveryUncertain = 0
   let processed = 0
 
-  for (const [index, delivery] of deliveries.entries()) {
-    const subscription = subscriptions.get(delivery.webhook_subscription_id)
-    if (Date.now() - startedAt + (subscription?.timeout_ms ?? 0) > budgetMs) {
-      // A slow receiver must not keep later jobs locked past the worker budget (API-126).
-      const remaining = deliveries.slice(index)
-      await releaseUnstartedDeliveries(remaining)
-      return { processed, sent, failed, deliveryUncertain, released: remaining.length }
-    }
-    processed += 1
-    const attempts = delivery.attempts + 1
-    const targetUrl = delivery.target_url || subscription?.endpoint_url || null
-    // Delivery boundary: a tenant paused or closed after the claim gets no delivery
-    // and no counted attempt. The transport boundary below checks again.
-    const tenantDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
-    if (!tenantDecision.allowed) {
-      await finalizeClaimedDelivery(delivery, {
-        status: 'blocked_tenant_state', blocked_reason: tenantDecision.reason_code,
-        blocked_at: new Date().toISOString(), company_status_snapshot: tenantDecision.company_status,
-        operation_decision_snapshot: tenantDecision,
-        locked_at: null, locked_by: null,
-      })
-      failed += 1
-      continue
-    }
-
-    if (!subscription || subscription.status !== 'active' || !targetUrl) {
-      await finalizeClaimedDelivery(delivery, {
-        status: 'skipped',
-        attempts,
-        last_attempt_at: new Date().toISOString(),
-        failure_reason: !subscription ? 'Webhook subscription was not found.' : 'Webhook subscription is not active or target URL is missing.',
-        locked_at: null,
-        locked_by: null,
-      })
-      failed += 1
-      continue
-    }
-
-    // GDPR art. 18: every (event type, recipient kind) is classified by purpose
-    // and carries an allow-list of wire fields (20261203020087). Without a
-    // classification for this subscription's recipient kind nothing is sent; the
-    // row is held visibly for operators, without a counted attempt.
-    const classification = webhookEventClassification(delivery.event_type, webhookRecipientKind(subscription.metadata))
-    if (!classification) {
-      const reason = webhookUnclassifiedReason(delivery.event_type, webhookRecipientKind(subscription.metadata))
-      console.warn('[webhooks] unclassified event type or recipient held', { deliveryId: delivery.id, eventType: delivery.event_type, reason })
-      await finalizeClaimedDelivery(delivery, {
-        status: 'blocked_tenant_state', blocked_reason: reason,
-        blocked_at: new Date().toISOString(), locked_at: null, locked_by: null,
-      })
-      failed += 1
-      continue
-    }
-
-    const credentialDecision = webhookCredentialDecision(
-      subscription,
-      subscription.api_client_id ? credentialClients.get(subscription.api_client_id) ?? null : null,
-    )
-    if (!credentialDecision.allowed) {
-      await finalizeClaimedDelivery(delivery, {
-        status: 'skipped',
-        attempts,
-        last_attempt_at: new Date().toISOString(),
-        failure_reason: credentialDecision.reason,
-        locked_at: null,
-        locked_by: null,
-      })
-      failed += 1
-      continue
-    }
-
-    const secret = signingSecret(subscription, vaultSecrets)
-    if (!secret || secret === 'unavailable') {
-      const deadLetter = attempts >= delivery.max_attempts
-      await finalizeClaimedDelivery(delivery, {
-        status: deadLetter ? 'dead_letter' : 'failed',
-        attempts,
-        last_attempt_at: new Date().toISOString(),
-        failed_at: new Date().toISOString(),
-        next_attempt_at: deadLetter ? new Date().toISOString() : nextAttempt(attempts),
-        failure_reason: secret === 'unavailable' ? 'webhook_signing_secret_unavailable' : 'webhook_signing_secret_missing',
-        locked_at: null,
-        locked_by: null,
-        target_url: targetUrl,
-      })
-      try {
-        await updateSubscriptionFailure(subscription, deadLetter)
-      } catch (subscriptionError) {
-        console.error('[webhooks] missing-secret failure persisted but subscription projection failed', {
-          deliveryId: delivery.id,
-          subscriptionId: subscription.id,
-          error: subscriptionError,
-        })
+  // JOBS-01: an unexpected failure outside the per-delivery outcome handling
+  // (tenant read, lost lock while finalizing) must not strand the rest of the
+  // claimed batch in processing, where stale recovery would misreport it as
+  // delivery_uncertain. A job whose transport started is never released.
+  let cursor = 0
+  let transportStarted = false
+  try {
+    for (const [index, delivery] of deliveries.entries()) {
+      cursor = index
+      transportStarted = false
+      const subscription = subscriptions.get(delivery.webhook_subscription_id)
+      if (Date.now() - startedAt + (subscription?.timeout_ms ?? 0) > budgetMs) {
+        // A slow receiver must not keep later jobs locked past the worker budget (API-126).
+        const remaining = deliveries.slice(index)
+        await releaseUnstartedDeliveries(remaining)
+        return { processed, sent, failed, deliveryUncertain, released: remaining.length }
       }
-      failed += 1
-      continue
-    }
-
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), subscription.timeout_ms)
-    let providerResponded = false
-    // Existing attempt identity/hashes survive representation or configuration failures.
-    let publicDeliveryId: string | null = delivery.public_delivery_id ?? null
-    let requestBodyHash: string | null = delivery.request_body_hash ?? null
-    let responseStatus: number | null = null
-    let responseBody: string | null = null
-
-    try {
-      const storedPayload = await publicPayloadForDelivery(delivery, isPartnerSubscription(subscription) ? 'partner' : 'website')
-      const organizationReference = String(storedPayload.organization_reference ?? '')
-      if (!organizationReference) throw new Error('webhook_organization_reference_missing')
-      const computedDeliveryId = opaqueReference('delivery', organizationReference, delivery.id)
-      if (publicDeliveryId !== null && publicDeliveryId !== computedDeliveryId) {
-        throw new Error('webhook_delivery_identity_reconciliation_required')
-      }
-      const representationClient = !isPartnerSubscription(subscription) && subscription.api_client_id
-        ? representationClients.get(subscription.api_client_id) ?? null
-        : null
-      if (representationClient && representationClient.company_id !== subscription.company_id) {
-        throw new Error('webhook_api_contract_credential_tenant_mismatch')
-      }
-      const wirePayload = isPartnerSubscription(subscription)
-        ? { ...partnerWebhookPayload(storedPayload), delivery_id: computedDeliveryId }
-        : projectWebsiteWebhookResponse(
-          { ...storedPayload, delivery_id: computedDeliveryId },
-          websiteWebhookResponseRevision(representationClient?.metadata),
-        )
-      // Data minimisation: only the classified fields of this recipient kind leave
-      // the platform, whatever the stored payload carries.
-      const publicPayload = projectWebhookPayloadToAllowedFields(wirePayload, classification.allowedFields)
-      // Projection precedes the exact UTF8 request-body hash and HMAC. A retry
-      // with prior attempt evidence never silently sends a different body.
-      const body = JSON.stringify(publicPayload)
-      const computedRequestBodyHash = createHash('sha256').update(body, 'utf8').digest('hex')
-      if (requestBodyHash !== null && requestBodyHash !== computedRequestBodyHash) {
-        throw new Error('webhook_representation_reconciliation_required')
-      }
-      publicDeliveryId = computedDeliveryId
-      requestBodyHash = computedRequestBodyHash
-
-      // The batch snapshot may predate a pause committed by the operator or by
-      // the failure projection of an earlier delivery in this very batch.
-      const [transportDecision, subscriptionState] = await Promise.all([
-        getTenantOperationDecision(delivery.company_id, 'webhook.deliver'),
-        readSubscriptionState(subscription.id, delivery.company_id),
-      ])
-      if (!transportDecision.allowed) {
+      processed += 1
+      const attempts = delivery.attempts + 1
+      const targetUrl = delivery.target_url || subscription?.endpoint_url || null
+      // Delivery boundary: a tenant paused or closed after the claim gets no delivery
+      // and no counted attempt. The transport boundary below checks again.
+      const tenantDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
+      if (!tenantDecision.allowed) {
         await finalizeClaimedDelivery(delivery, {
-          status: 'blocked_tenant_state',
-          blocked_reason: transportDecision.reason_code,
-          blocked_at: new Date().toISOString(),
-          company_status_snapshot: transportDecision.company_status,
-          operation_decision_snapshot: transportDecision,
-          public_delivery_id: publicDeliveryId,
-          request_body_hash: requestBodyHash,
-          locked_at: null,
-          locked_by: null,
-        })
-        failed += 1
-        continue
-      }
-
-      // GDPR art. 18: a delivery carrying a restricted customer's data is held
-      // right before the network call on every attempt (first try and retries),
-      // without a counted attempt; lifting the restriction re-queues it
-      // (20261203020080). The operation follows the event type's classification
-      // (20261203020085). A failed check throws.
-      if (await isOutboundItemProcessingRestricted({ companyId: delivery.company_id, channel: 'webhook_deliveries', itemId: delivery.id })) {
-        await finalizeClaimedDelivery(delivery, {
-          status: 'blocked_tenant_state',
-          blocked_reason: CUSTOMER_PROCESSING_RESTRICTED,
-          blocked_at: new Date().toISOString(),
-          public_delivery_id: publicDeliveryId,
-          request_body_hash: requestBodyHash,
-          locked_at: null,
-          locked_by: null,
-        })
-        failed += 1
-        continue
-      }
-
-      if (subscriptionState?.status !== 'active') {
-        await finalizeClaimedDelivery(delivery, {
-          status: 'skipped', attempts, last_attempt_at: new Date().toISOString(),
-          failure_reason: 'Webhook subscription is not active at dispatch.',
+          status: 'blocked_tenant_state', blocked_reason: tenantDecision.reason_code,
+          blocked_at: new Date().toISOString(), company_status_snapshot: tenantDecision.company_status,
+          operation_decision_snapshot: tenantDecision,
           locked_at: null, locked_by: null,
         })
         failed += 1
         continue
       }
 
-      const response = await postPublicWebhook({
-        url: targetUrl,
-        headers: signedHeaders(
-          subscription,
-          delivery,
-          publicPayload,
-          publicDeliveryId,
-          body,
-          secret,
-        ),
-        body,
-        signal: controller.signal,
-      })
-      providerResponded = true
-      responseStatus = response.status
-      responseBody = response.body
-      // Kept so an incomplete/oversized response body can be followed up; there is no dedicated column.
-      const bodyReadError = response.bodyReadError ?? null
-
-      if (response.ok) {
+      if (!subscription || subscription.status !== 'active' || !targetUrl) {
         await finalizeClaimedDelivery(delivery, {
-          status: 'sent',
+          status: 'skipped',
           attempts,
           last_attempt_at: new Date().toISOString(),
-          delivered_at: new Date().toISOString(),
-          response_status: responseStatus,
-          response_body: responseBody.slice(0, 4000),
-          public_delivery_id: publicDeliveryId,
-          request_body_hash: requestBodyHash,
-          delivery_uncertain_at: null,
-          failure_reason: bodyReadError,
+          failure_reason: !subscription ? 'Webhook subscription was not found.' : 'Webhook subscription is not active or target URL is missing.',
           locked_at: null,
           locked_by: null,
-          target_url: targetUrl,
         })
-        sent += 1
-        try {
-          await updateSubscriptionSuccess(subscription.id)
-        } catch (subscriptionError) {
-          console.error('[webhooks] delivery sent but subscription success projection failed', {
-            deliveryId: delivery.id,
-            subscriptionId: subscription.id,
-            error: subscriptionError,
-          })
-        }
-      } else {
+        failed += 1
+        continue
+      }
+
+      // GDPR art. 18: every (event type, recipient kind) is classified by purpose
+      // and carries an allow-list of wire fields (20261203020087). Without a
+      // classification for this subscription's recipient kind nothing is sent; the
+      // row is held visibly for operators, without a counted attempt.
+      const classification = webhookEventClassification(delivery.event_type, webhookRecipientKind(subscription.metadata))
+      if (!classification) {
+        const reason = webhookUnclassifiedReason(delivery.event_type, webhookRecipientKind(subscription.metadata))
+        console.warn('[webhooks] unclassified event type or recipient held', { deliveryId: delivery.id, eventType: delivery.event_type, reason })
+        await finalizeClaimedDelivery(delivery, {
+          status: 'blocked_tenant_state', blocked_reason: reason,
+          blocked_at: new Date().toISOString(), locked_at: null, locked_by: null,
+        })
+        failed += 1
+        continue
+      }
+
+      const credentialDecision = webhookCredentialDecision(
+        subscription,
+        subscription.api_client_id ? credentialClients.get(subscription.api_client_id) ?? null : null,
+      )
+      if (!credentialDecision.allowed) {
+        await finalizeClaimedDelivery(delivery, {
+          status: 'skipped',
+          attempts,
+          last_attempt_at: new Date().toISOString(),
+          failure_reason: credentialDecision.reason,
+          locked_at: null,
+          locked_by: null,
+        })
+        failed += 1
+        continue
+      }
+
+      const secret = signingSecret(subscription, vaultSecrets)
+      if (!secret || secret === 'unavailable') {
         const deadLetter = attempts >= delivery.max_attempts
         await finalizeClaimedDelivery(delivery, {
           status: deadLetter ? 'dead_letter' : 'failed',
@@ -1004,74 +871,252 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
           last_attempt_at: new Date().toISOString(),
           failed_at: new Date().toISOString(),
           next_attempt_at: deadLetter ? new Date().toISOString() : nextAttempt(attempts),
-          response_status: responseStatus,
-          response_body: responseBody.slice(0, 4000),
-          public_delivery_id: publicDeliveryId,
-          request_body_hash: requestBodyHash,
-          failure_reason: bodyReadError ? `HTTP ${responseStatus}: ${bodyReadError}` : `HTTP ${responseStatus}`,
+          failure_reason: secret === 'unavailable' ? 'webhook_signing_secret_unavailable' : 'webhook_signing_secret_missing',
           locked_at: null,
           locked_by: null,
           target_url: targetUrl,
         })
-        failed += 1
         try {
           await updateSubscriptionFailure(subscription, deadLetter)
         } catch (subscriptionError) {
-          console.error('[webhooks] rejected delivery persisted but subscription failure projection failed', {
+          console.error('[webhooks] missing-secret failure persisted but subscription projection failed', {
             deliveryId: delivery.id,
             subscriptionId: subscription.id,
             error: subscriptionError,
           })
         }
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error)
-      if (providerResponded && providerAcceptedWebhook(responseStatus)) {
-        await markDeliveryUncertain({
-          delivery,
-          publicDeliveryId,
-          requestBodyHash,
-          responseStatus,
-          responseBody,
-          reason: `delivery_uncertain_after_provider_acceptance: ${errorMessage}`,
-        })
-        deliveryUncertain += 1
-      } else {
-        // A target the public-target guard rejects permanently (non-HTTPS,
-        // localhost/.local/.internal, private or loopback address) cannot succeed
-        // on retry: one counted attempt, straight to dead_letter. DNS lookup
-        // failures stay retryable.
-        const permanentTargetRejection = !providerResponded && isPermanentWebhookTargetRejection(error)
-        const deadLetter = permanentTargetRejection || attempts >= delivery.max_attempts
-        await finalizeClaimedDelivery(delivery, {
-          status: deadLetter ? 'dead_letter' : 'failed',
-          attempts,
-          last_attempt_at: new Date().toISOString(),
-          failed_at: new Date().toISOString(),
-          next_attempt_at: deadLetter ? new Date().toISOString() : nextAttempt(attempts),
-          response_status: responseStatus,
-          response_body: responseBody?.slice(0, 4000) ?? null,
-          public_delivery_id: publicDeliveryId,
-          request_body_hash: requestBodyHash,
-          failure_reason: permanentTargetRejection ? `target_not_public: ${errorMessage}` : errorMessage,
-          locked_at: null,
-          locked_by: null,
-          target_url: targetUrl,
-        })
         failed += 1
-        try {
-          await updateSubscriptionFailure(subscription, deadLetter)
-        } catch (subscriptionError) {
-          console.error('[webhooks] failure persisted but subscription projection failed', {
-            deliveryId: delivery.id,
-            subscriptionId: subscription.id,
-            error: subscriptionError,
-          })
-        }
+        continue
       }
-    } finally {
-      clearTimeout(timeout)
+
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), subscription.timeout_ms)
+      let providerResponded = false
+      // Existing attempt identity/hashes survive representation or configuration failures.
+      let publicDeliveryId: string | null = delivery.public_delivery_id ?? null
+      let requestBodyHash: string | null = delivery.request_body_hash ?? null
+      let responseStatus: number | null = null
+      let responseBody: string | null = null
+
+      try {
+        const storedPayload = await publicPayloadForDelivery(delivery, isPartnerSubscription(subscription) ? 'partner' : 'website')
+        const organizationReference = String(storedPayload.organization_reference ?? '')
+        if (!organizationReference) throw new Error('webhook_organization_reference_missing')
+        const computedDeliveryId = opaqueReference('delivery', organizationReference, delivery.id)
+        if (publicDeliveryId !== null && publicDeliveryId !== computedDeliveryId) {
+          throw new Error('webhook_delivery_identity_reconciliation_required')
+        }
+        const representationClient = !isPartnerSubscription(subscription) && subscription.api_client_id
+          ? representationClients.get(subscription.api_client_id) ?? null
+          : null
+        if (representationClient && representationClient.company_id !== subscription.company_id) {
+          throw new Error('webhook_api_contract_credential_tenant_mismatch')
+        }
+        const wirePayload = isPartnerSubscription(subscription)
+          ? { ...partnerWebhookPayload(storedPayload), delivery_id: computedDeliveryId }
+          : projectWebsiteWebhookResponse(
+            { ...storedPayload, delivery_id: computedDeliveryId },
+            websiteWebhookResponseRevision(representationClient?.metadata),
+          )
+        // Data minimisation: only the classified fields of this recipient kind leave
+        // the platform, whatever the stored payload carries.
+        const publicPayload = projectWebhookPayloadToAllowedFields(wirePayload, classification.allowedFields)
+        // Projection precedes the exact UTF8 request-body hash and HMAC. A retry
+        // with prior attempt evidence never silently sends a different body.
+        const body = JSON.stringify(publicPayload)
+        const computedRequestBodyHash = createHash('sha256').update(body, 'utf8').digest('hex')
+        if (requestBodyHash !== null && requestBodyHash !== computedRequestBodyHash) {
+          throw new Error('webhook_representation_reconciliation_required')
+        }
+        publicDeliveryId = computedDeliveryId
+        requestBodyHash = computedRequestBodyHash
+
+        // The batch snapshot may predate a pause committed by the operator or by
+        // the failure projection of an earlier delivery in this very batch.
+        const [transportDecision, subscriptionState] = await Promise.all([
+          getTenantOperationDecision(delivery.company_id, 'webhook.deliver'),
+          readSubscriptionState(subscription.id, delivery.company_id),
+        ])
+        if (!transportDecision.allowed) {
+          await finalizeClaimedDelivery(delivery, {
+            status: 'blocked_tenant_state',
+            blocked_reason: transportDecision.reason_code,
+            blocked_at: new Date().toISOString(),
+            company_status_snapshot: transportDecision.company_status,
+            operation_decision_snapshot: transportDecision,
+            public_delivery_id: publicDeliveryId,
+            request_body_hash: requestBodyHash,
+            locked_at: null,
+            locked_by: null,
+          })
+          failed += 1
+          continue
+        }
+
+        // GDPR art. 18: a delivery carrying a restricted customer's data is held
+        // right before the network call on every attempt (first try and retries),
+        // without a counted attempt; lifting the restriction re-queues it
+        // (20261203020080). The operation follows the event type's classification
+        // (20261203020085). A failed check throws.
+        if (await isOutboundItemProcessingRestricted({ companyId: delivery.company_id, channel: 'webhook_deliveries', itemId: delivery.id })) {
+          await finalizeClaimedDelivery(delivery, {
+            status: 'blocked_tenant_state',
+            blocked_reason: CUSTOMER_PROCESSING_RESTRICTED,
+            blocked_at: new Date().toISOString(),
+            public_delivery_id: publicDeliveryId,
+            request_body_hash: requestBodyHash,
+            locked_at: null,
+            locked_by: null,
+          })
+          failed += 1
+          continue
+        }
+
+        if (subscriptionState?.status !== 'active') {
+          await finalizeClaimedDelivery(delivery, {
+            status: 'skipped', attempts, last_attempt_at: new Date().toISOString(),
+            failure_reason: 'Webhook subscription is not active at dispatch.',
+            locked_at: null, locked_by: null,
+          })
+          failed += 1
+          continue
+        }
+
+        transportStarted = true
+        const response = await postPublicWebhook({
+          url: targetUrl,
+          headers: signedHeaders(
+            subscription,
+            delivery,
+            publicPayload,
+            publicDeliveryId,
+            body,
+            secret,
+          ),
+          body,
+          signal: controller.signal,
+        })
+        providerResponded = true
+        responseStatus = response.status
+        responseBody = response.body
+        // Kept so an incomplete/oversized response body can be followed up; there is no dedicated column.
+        const bodyReadError = response.bodyReadError ?? null
+
+        if (response.ok) {
+          await finalizeClaimedDelivery(delivery, {
+            status: 'sent',
+            attempts,
+            last_attempt_at: new Date().toISOString(),
+            delivered_at: new Date().toISOString(),
+            response_status: responseStatus,
+            response_body: responseBody.slice(0, 4000),
+            public_delivery_id: publicDeliveryId,
+            request_body_hash: requestBodyHash,
+            delivery_uncertain_at: null,
+            failure_reason: bodyReadError,
+            locked_at: null,
+            locked_by: null,
+            target_url: targetUrl,
+          })
+          sent += 1
+          try {
+            await updateSubscriptionSuccess(subscription.id)
+          } catch (subscriptionError) {
+            console.error('[webhooks] delivery sent but subscription success projection failed', {
+              deliveryId: delivery.id,
+              subscriptionId: subscription.id,
+              error: subscriptionError,
+            })
+          }
+        } else {
+          const deadLetter = attempts >= delivery.max_attempts
+          await finalizeClaimedDelivery(delivery, {
+            status: deadLetter ? 'dead_letter' : 'failed',
+            attempts,
+            last_attempt_at: new Date().toISOString(),
+            failed_at: new Date().toISOString(),
+            next_attempt_at: deadLetter ? new Date().toISOString() : nextAttempt(attempts),
+            response_status: responseStatus,
+            response_body: responseBody.slice(0, 4000),
+            public_delivery_id: publicDeliveryId,
+            request_body_hash: requestBodyHash,
+            failure_reason: bodyReadError ? `HTTP ${responseStatus}: ${bodyReadError}` : `HTTP ${responseStatus}`,
+            locked_at: null,
+            locked_by: null,
+            target_url: targetUrl,
+          })
+          failed += 1
+          try {
+            await updateSubscriptionFailure(subscription, deadLetter)
+          } catch (subscriptionError) {
+            console.error('[webhooks] rejected delivery persisted but subscription failure projection failed', {
+              deliveryId: delivery.id,
+              subscriptionId: subscription.id,
+              error: subscriptionError,
+            })
+          }
+        }
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error)
+        if (providerResponded && providerAcceptedWebhook(responseStatus)) {
+          await markDeliveryUncertain({
+            delivery,
+            publicDeliveryId,
+            requestBodyHash,
+            responseStatus,
+            responseBody,
+            reason: `delivery_uncertain_after_provider_acceptance: ${errorMessage}`,
+          })
+          deliveryUncertain += 1
+        } else {
+          // A target the public-target guard rejects permanently (non-HTTPS,
+          // localhost/.local/.internal, private or loopback address) cannot succeed
+          // on retry: one counted attempt, straight to dead_letter. DNS lookup
+          // failures stay retryable.
+          const permanentTargetRejection = !providerResponded && isPermanentWebhookTargetRejection(error)
+          const deadLetter = permanentTargetRejection || attempts >= delivery.max_attempts
+          await finalizeClaimedDelivery(delivery, {
+            status: deadLetter ? 'dead_letter' : 'failed',
+            attempts,
+            last_attempt_at: new Date().toISOString(),
+            failed_at: new Date().toISOString(),
+            next_attempt_at: deadLetter ? new Date().toISOString() : nextAttempt(attempts),
+            response_status: responseStatus,
+            response_body: responseBody?.slice(0, 4000) ?? null,
+            public_delivery_id: publicDeliveryId,
+            request_body_hash: requestBodyHash,
+            failure_reason: permanentTargetRejection ? `target_not_public: ${errorMessage}` : errorMessage,
+            locked_at: null,
+            locked_by: null,
+            target_url: targetUrl,
+          })
+          failed += 1
+          try {
+            await updateSubscriptionFailure(subscription, deadLetter)
+          } catch (subscriptionError) {
+            console.error('[webhooks] failure persisted but subscription projection failed', {
+              deliveryId: delivery.id,
+              subscriptionId: subscription.id,
+              error: subscriptionError,
+            })
+          }
+        }
+      } finally {
+        clearTimeout(timeout)
+      }
     }
+
+  } catch (error) {
+    const unstarted = deliveries.slice(transportStarted ? cursor + 1 : cursor)
+    console.error('[webhooks] dispatch batch interrupted', {
+      event: 'webhook_dispatch_batch_interrupted',
+      deliveryId: deliveries[cursor]?.id ?? null,
+      transportStarted,
+      released: unstarted.length,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    await releaseAfterBatchFailure(unstarted, error)
+    throw error
   }
 
   return { processed, sent, failed, deliveryUncertain, released: 0 }
