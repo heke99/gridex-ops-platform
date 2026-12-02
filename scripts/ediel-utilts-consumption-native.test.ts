@@ -1287,7 +1287,13 @@ it('native inbound binds IDE qualifier 505 rejection to tenant and source withou
   const prior = snapshot(source.id)
   await processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id })
   expect(snapshot(source.id)).toEqual(prior)
+  // An unpersisted response id is refused by the finalizer's response binding;
+  // a genuine other outbound ACK of the same source is an idempotency conflict.
   await expect(finalizeUtiltsTransactionAck({ companyId: f.ids.company, environment: 'test', sourceMessageId: source.id,     transactionId: 'GRIDEX2607E66001', responseType: 'negative_aperak', responseMessageId: randomUUID() }))
+    .rejects.toThrow('utilts_transaction_ack_finalizer_response_invalid')
+  expect(snapshot(source.id)).toEqual(prior)
+  const otherResponse = persistAckRow({ sourceMessage: source, ackFamily: 'UTILTS_ERR', outcome: 'negative' }).id
+  await expect(finalizeUtiltsTransactionAck({ companyId: f.ids.company, environment: 'test', sourceMessageId: source.id,     transactionId: 'GRIDEX2607E66001', responseType: 'negative_aperak', responseMessageId: otherResponse }))
     .rejects.toThrow('utilts_transaction_ack_finalization_conflict')
   expect(snapshot(source.id)).toEqual(prior)
   expect(consumedCount(f.ids.company)).toEqual({ meter: 0, billing: 0 })

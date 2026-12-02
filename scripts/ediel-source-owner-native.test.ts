@@ -66,6 +66,9 @@ import {resolveCanonicalMessagePolicy} from '@/lib/ediel/core/messagePolicy'
 import {finalizeSupplierSwitchExecution} from '@/lib/operations/db'
 import {seedNormalSwitchNativeFixture} from './helpers/ediel-normal-switch-native-fixture'
 import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from './helpers/originalMailboxNative'
+// The mocked ACK leaves the persisted outbound row createCanonicalAckMessage leaves;
+// the UTILTS finalizer binds its response id to that row (20261201100100).
+import {persistAckRow,type AckCall} from './helpers/utiltsConsumptionNativeSql'
 import {assertEdielSmtpReadiness} from '@/lib/ediel/mailReadiness'
 import {createInboundEdielMessage} from '@/lib/inbound-mail/inboundStatusUpdater'
 import {matchOutboundRequestForInbound,matchMeteringPointForInbound} from '@/lib/inbound-mail/inboundMatcher'
@@ -670,7 +673,7 @@ it('real UTILTS qualification saves and consumes a witnessed C hold without pers
  // committed concern. A helper-only qualification cannot prove side effects.
  const {processInboundUtiltsMessage}=await import('@/lib/ediel/flows/utiltsDataRequest.part-2')
  const inbound=await insertPriorUtilts(f,priorNativeWire(f,point))
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  const actual=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:inbound.id})
  expect(actual).toMatchObject({internalReviewRequired:true,ingestedMeterValueIds:[],billingUnderlayId:null})
@@ -731,7 +734,7 @@ it.each(['E30','S07'] as const)('native witnessed C holds a previously matched %
   SELECT company_id,environment,actor_id,'grid_owner',clock_timestamp()-interval '1 day' FROM public.tenant_actor_roles
   WHERE company_id=${literal(f.ids.company)} AND role_code='electricity_supplier' AND valid_to IS NULL`)
  const inbound=await insertPriorUtilts(f,utilts.raw_payload!,code)
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  const actual=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:inbound.id})
  expect(actual).toMatchObject({internalReviewRequired:true,ingestedMeterValueIds:[],billingUnderlayId:null})
@@ -836,7 +839,7 @@ it.each(['missing','matched','E61','E62'] as const)('native prior %s traverses r
  const {runUtiltsRuntimeForMessage}=await import('@/lib/ediel/utiltsEngine')
  const baseline=runUtiltsRuntimeForMessage(source,{canonicalPolicy:selectedPolicy!})
  expect(baseline.transactionDispositions,baseline.validation.issues.map(issue=>issue.code).join(',')).toMatchObject([{disposition:'accepted'}])
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  const result=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:source.id})
  const rows=sql<{disposition:string;plan:string;final:string|null;series:string|null;issues:string[]}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('disposition',disposition,'plan',planned_response_type,'final',final_response_type,'series',persisted_series_id,'issues',issue_codes)),'[]') FROM public.ediel_ack_transaction_results WHERE source_message_id=${literal(source.id)}`)
@@ -1003,7 +1006,7 @@ it('unrelated process volume does not exhaust a linked UTILTS subject budget',as
   WHERE company_id=${literal(f.ids.company)} AND message_code IN ('Z06','Z10')
    AND scope_point=${literal(unrelatedPoint)}`)).toBe(1001)
  const source=await insertPriorUtilts(f,priorNativeWire(f,point))
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  const result=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:source.id})
  expect(result.ackIds.length).toBeGreaterThan(0)
@@ -1112,7 +1115,7 @@ it('unrelated document volume does not exhaust a linked UTILTS subject budget',a
   WHERE company_id=${literal(f.ids.company)}`)).toBe(1001)
  const point=sql<string>(`SELECT to_jsonb(meter_point_id) FROM public.metering_points WHERE id=${literal(f.ids.point)}`)
  const source=await insertPriorUtilts(f,priorNativeWire(f,point))
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  const result=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:source.id})
  expect(result.ackIds.length).toBeGreaterThan(0)
@@ -1140,7 +1143,7 @@ it('relevant source overflow holds the actual inbound processor without business
  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.sources
   WHERE company_id=${literal(f.ids.company)} AND scope_point=${literal(point)}`)).toBeGreaterThan(1000)
  const inbound=await insertPriorUtilts(f,priorNativeWire(f,point))
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  const result=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:inbound.id})
  expect(result).toMatchObject({internalReviewRequired:true,ingestedMeterValueIds:[],billingUnderlayId:null})
@@ -1163,7 +1166,7 @@ it('a failed combined owner read holds actual UTILTS without a national error or
   if(name==='gridex_correction_combined_snapshot_v1')return {abortSignal:async()=>({data:null,error:{code:'42501',message:'synthetic_combined_owner_unavailable'}})} as unknown as ReturnType<typeof supabaseService.rpc>
   return originalRpc(name,args,options)
  })
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  try{
   const result=await processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:inbound.id})
@@ -1204,7 +1207,7 @@ it.each([false,true])('native prior committed %s retry fails closed after newer 
  const point=sql<string>(`SELECT to_jsonb(meter_point_id) FROM public.metering_points WHERE id=${literal(f.ids.point)}`)
  const source=await insertPriorUtilts(f,priorNativeWire(f,point))
  expect(resolveCanonicalMessagePolicy(source)).toMatchObject({family:'UTILTS',code:'E66',referenceDate:priorE66AdmissionDate})
- utiltsEffects.ack.mockReset().mockImplementation(async({sourceMessage}:{sourceMessage:EdielMessageRow})=>({id:sourceMessage.id}))
+ utiltsEffects.ack.mockReset().mockImplementation(async(call:AckCall)=>persistAckRow(call))
  utiltsEffects.meter.mockReset().mockResolvedValue({status:'stored',meteringValue:{id:randomUUID()}})
  utiltsEffects.interruptParsed=interrupted
  if(interrupted)await expect(processInboundUtiltsMessage({actorUserId:f.ids.reviewer,edielMessageId:source.id})).rejects.toThrow('prior_native_after_persistence_before_ack')

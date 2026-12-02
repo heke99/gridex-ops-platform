@@ -79,6 +79,8 @@ export const persistenceCatalogBodyPatches: Record<string, [string, string][]> =
     ['20261003150200_ediel_utilts_late_version_and_err_ack_dispatcher.sql', 'u04'],
     // T3-017: an equal 532/512 version becomes current only when accepted.
     ['20261202060700_utilts_series_current_only_when_accepted.sql', 't3017'],
+    // Forward restore: the exact inverse pairs return the pre-T3-017 body.
+    ['20261202230000_restore_utilts_series_current_on_equal_version.sql', 't3017r'],
   ],
 }
 

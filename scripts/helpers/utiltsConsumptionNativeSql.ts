@@ -19,13 +19,27 @@ export function sql<T = unknown>(input: string, maxBuffer = 2000000): T {   if (
 // row is inserted through the real contract triggers with the canonical outbound
 // rule-pack evidence, a route and a route profile of the source company; it
 // carries no payload. A technical CONTRL never reaches the finalizer and keeps
-// the plain mock result.
-export type AckCall = { sourceMessage: EdielMessageRow; ackFamily: string; outcome?: string; ackScope?: string }
+// the plain mock result. Like the kernel, the row takes the draft's
+// transaction_reference and ackScope/relatedTransactionReference, so separate
+// transaction-scoped ACKs of one source stay separate rows (ux_ediel_ack_related)
+// and a retry of the same source transaction reuses its own row, as the kernel's
+// relatedTransactionReference replay does.
+type AckDraft = { transactionReference?: string | null; parsedPayload?: Record<string, unknown> | null }
+export type AckCall = { sourceMessage: EdielMessageRow; ackFamily: string; outcome?: string; ackScope?: string; draft?: AckDraft }
 export function persistAckRow(call: AckCall): { id: string } {
   const { sourceMessage, ackFamily } = call
   if (ackFamily === 'CONTRL') return { id: sourceMessage.id }
   const family = ackFamily === 'UTILTS_ERR' ? 'UTILTS' : ackFamily
-  if ((call.ackScope ?? 'message') !== 'transaction') {
+  const parsed = call.draft?.parsedPayload ?? {}
+  const scope = call.ackScope ?? (typeof parsed.ackScope === 'string' ? parsed.ackScope : 'message')
+  const related = typeof parsed.relatedTransactionReference === 'string' ? parsed.relatedTransactionReference : null
+  const transactionReference = call.draft?.transactionReference ?? related
+  if (scope === 'transaction') {
+    const existing = sql<string | null>(`SELECT to_jsonb(id) FROM public.ediel_messages WHERE related_message_id=${lit(sourceMessage.id)} AND direction='outbound'
+      AND message_family=${lit(family)} AND parsed_payload->>'relatedTransactionReference' IS NOT DISTINCT FROM ${lit(related)} AND coalesce(ack_outcome,'')=${lit(call.outcome ?? '')}
+      AND status NOT IN ('cancelled','failed') AND parsed_payload->>'ackScope'='transaction' LIMIT 1;`)
+    if (existing) return { id: existing }
+  } else {
     // The outbound ACK scope index admits one live ACK per source/family/outcome; a retry reuses it as production does.
     const existing = sql<string | null>(`SELECT to_jsonb(id) FROM public.ediel_messages WHERE related_message_id=${lit(sourceMessage.id)} AND direction='outbound'
       AND message_family=${lit(family)} AND coalesce(ack_outcome,'')=${lit(call.outcome ?? '')} AND status NOT IN ('cancelled','failed')
@@ -44,10 +58,10 @@ export function persistAckRow(call: AckCall): { id: string } {
     WITH reg AS (SELECT basis FROM public.resolve_canonical_ediel_rule_pack_with_witness_v1(
         'electricity','UTILTS','E73','','outbound',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date) AS basis),
       ins AS (INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,related_message_id,
-        ack_outcome,parsed_payload,sender_ediel_id,receiver_ediel_id,application_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,
+        ack_outcome,transaction_reference,parsed_payload,sender_ediel_id,receiver_ediel_id,application_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,
         rule_profile_version,rule_pack_checksum,rule_pack_snapshot,communication_route_id,route_profile_id,source_operation_id)
       SELECT ${lit(id)},s.company_id,s.environment,'outbound','edifact',${lit(family)},${lit(ackFamily)},'draft',s.id,
-        ${lit(call.outcome ?? null)},${lit({ ackScope: call.ackScope ?? 'message' })}::jsonb,s.receiver_ediel_id,s.sender_ediel_id,
+        ${lit(call.outcome ?? null)},${lit(transactionReference)},${lit({ ackScope: scope, relatedTransactionReference: related })}::jsonb,s.receiver_ediel_id,s.sender_ediel_id,
         coalesce(s.application_reference,'23-DDQ-E66-T'),(reg.basis->>'rule_pack_id')::uuid,reg.basis->>'profile_key',(reg.basis->>'message_profile_id')::uuid,
         reg.basis->>'original_version',reg.basis->'original_snapshot'->'rulePack'->>'source_hash',reg.basis->'original_snapshot',${lit(route)},${lit(profile)},
         'synthetic-ack-'||${lit(id)}
