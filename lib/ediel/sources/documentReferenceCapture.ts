@@ -1,4 +1,5 @@
 import 'server-only'
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {supabaseService} from '@/lib/supabase/service'
 import {downloadAndVerifyCustomerContractDocumentBounded,type CustomerContractDocumentRow} from '@/lib/customer-contracts/documents'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -11,7 +12,7 @@ export type DocumentReferenceResult={kind:'context_document_reference_v1';covera
 const common={kind:'context_document_reference_v1',coverage:'incomplete',authority:'none'} as const
 const hash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
 const rpc=async(name:string,args:Record<string,unknown>)=>{
- const {data,error}=await supabaseService.rpc(name,args).abortSignal(AbortSignal.timeout(5000))
+ const {data,error}=await supabaseService.rpc(name,args).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
  if(error||!isEvidenceRecord(data))throw Error('document_reference_unavailable')
  return data
 }

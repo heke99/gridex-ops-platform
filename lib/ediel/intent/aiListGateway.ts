@@ -1,3 +1,4 @@
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {getEdielMessageIntentById,evaluateIntentValidation,updateIntentLifecycle} from '@/lib/ediel/intent/intentEngine'
@@ -40,7 +41,7 @@ export async function renderAndQueueAiList(input:{companyId:string;actorUserId:s
    const rendered=await buildAiListIntentDraft({intent,actorUserId:input.actorUserId,routeContext:route})
    draft=rendered.draft
    const proof=rendered.basis.history.evidence
-   const {data:receipt,error}=await supabaseService.rpc('gridex_ai_record_outbound_original_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_intent_id:intent.id,p_snapshot_id:proof.snapshotId,p_readset_hash:proof.readsetHash,p_raw_payload:draft.rawPayload,p_file_name:draft.fileName,p_mime_type:draft.mimeType,p_row_sources:JSON.stringify(proof.rowSources)}).abortSignal(AbortSignal.timeout(2000))
+   const {data:receipt,error}=await supabaseService.rpc('gridex_ai_record_outbound_original_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_intent_id:intent.id,p_snapshot_id:proof.snapshotId,p_readset_hash:proof.readsetHash,p_raw_payload:draft.rawPayload,p_file_name:draft.fileName,p_mime_type:draft.mimeType,p_row_sources:JSON.stringify(proof.rowSources)}).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
    if(error||receipt?.status!=='original')throw new Error('ai_list_original_receipt_unconfirmed')
   }
   message=await finalizeOutboundDraft({actorUserId:input.actorUserId,requestType:'meter_values',routeContext:route,draft,duplicateCheck:{sourceType:'manual',sourceId:intent.id,receiverEdielId:route.receiverEdielId,messageFamily:'AI_LIST',messageCode:'AI',messageVersion:AI_LIST_FORMAT_VERSION}})

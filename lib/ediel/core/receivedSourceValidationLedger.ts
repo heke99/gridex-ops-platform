@@ -1,3 +1,4 @@
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
@@ -15,7 +16,7 @@ const freshOwnerSeeds = new WeakMap<object, OwnerSeed>()
  * roll that transaction back, so a shorter client deadline reports a committed
  * append as unconfirmed. The server's own statement/lock timeout (authenticator
  * 8 s) is the authoritative bound; the client only waits past it. */
-export const RECEIVED_SOURCE_VALIDATION_RPC_DEADLINE_MS = 10_000
+export const RECEIVED_SOURCE_VALIDATION_RPC_DEADLINE_MS = SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS
 
 /** One-use, same-invocation handoff. A persisted or copied receipt has no seed,
  * and cannot turn status JSON into a fresh canonical-owner decision. */
