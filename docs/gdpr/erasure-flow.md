@@ -1,0 +1,164 @@
+# Radering och anonymisering (GDPR art. 17) i OPS
+
+Ägarbeslut 2026-12-02: ett behörighetsstyrt ärendeflöde i OPS som (1) registrerar
+en raderingsbegäran för en kund i rätt bolag, (2) visar vilka uppgifter som
+berörs per datakategori och (3) verkställer ett dokumenterat beslut. Flödet
+skickar inga externa meddelanden och startar inga bakgrundsjobb.
+
+## Roller och personuppgiftsansvar
+
+Varje ärende anger Gridex roll för kunden:
+
+| Roll | Betydelse | Krav före beslut |
+| --- | --- | --- |
+| `controller` (personuppgiftsansvarig) | Gridex beslutar själv om behandlingen. | Handläggarens motivering och rättslig grund. |
+| `processor` (personuppgiftsbiträde) | Elbolaget (tenant) är personuppgiftsansvarigt. Gridex får bara behandla enligt elbolagets instruktion. | En registrerad **instruktion** från elbolaget (referens, mottagen datum, instruerad åtgärd `erase` eller `reject`). Beslutet måste följa instruktionen: `erase` → `execute`, `reject` → `reject`. |
+
+Instruktionen sparas på ärendet och i revisionsloggen. En ny instruktion före
+beslut ersätter den tidigare; revisionsloggen behåller historiken.
+
+## Behörighet
+
+Ny behörighet `customers.erasure.execute` ("Radera/anonymisera kunduppgifter
+(GDPR)"). Den ges endast till handläggarroller (`operations_manager`,
+`operations_agent`) och administratörer (`super_admin`, `company_admin`,
+`admin`), samma rolltak som `customers.move_out.register`.
+`gridex_staff_role_profile_v1` omdefinieras identiskt med
+`lib/admin/accessModel.ts`. Alla sidor och server actions kräver behörigheten,
+och varje SQL-kommando kontrollerar den igen med
+`gridex_actor_has_company_permission(aktör, bolag, 'customers.erasure.execute')`.
+
+## Tenant-isolering
+
+- Alla kommandon tar `p_company_id` och slår upp kund och ärende med
+  `company_id = p_company_id`. Fel bolag ger `customer_not_found_for_tenant`
+  respektive `customer_erasure_case_not_found` (ingen läcka om att raden finns).
+- Nya tabeller har RLS påslaget utan policyer för `anon`/`authenticated` och
+  inga tabellgrants till dem; endast `service_role` via SECURITY DEFINER-kommandon.
+- Server actions löser bolaget från vald bolagskontext (`assertUserCanOperateCompany`)
+  och skickar aldrig ett klientstyrt bolags-id vidare utan den kontrollen.
+
+## Tillstånd
+
+```
+assessed ──(instruktion)──▶ assessed
+assessed ──decide(execute)──▶ decided ──execute──▶ executing ──(lagringskvitton)──▶ completed
+   │                                            └──────(inga lagringsobjekt)──────▶ completed
+   ├──decide(reject)──▶ rejected
+   └──cancel──▶ cancelled
+```
+
+- `assessed`: ärendet är registrerat och har en inventering (ögonblicksbild).
+  Inventeringen kan förnyas tills beslut fattats.
+- Högst ett öppet ärende (`assessed`, `decided`, `executing`) per kund.
+- `execute` räknar om planen och vägrar (`customer_erasure_plan_stale`) om den
+  avviker från den beslutade planen (t.ex. ny legal hold, ny leverans eller
+  ny obetald faktura). Då krävs nytt beslut.
+
+## Datakategorier och regler
+
+Planen räknas fram av databasen (`gridex_customer_erasure_plan_v1`) från
+befintliga lagrings- och gallringskontroller. Handläggaren kan inte välja att
+radera en kategori som regeln behåller.
+
+Grindar (återanvända från `gridex_anonymize_customer_v1`):
+
+- **legal hold** (`customers.legal_hold`) → allt behålls.
+- **pågående relation**: kundstatus utanför `archived/moved/inactive/terminated`,
+  pågående leveransperiod eller obetalda fakturor (`draft/issued/sent/overdue/failed`)
+  → allt behålls.
+- **lagringstid** (`gridex_customer_retention_until_v1`, bokföringslagen 7 kap.
+  2 §: till utgången av sjunde året efter sista affärshändelsen) styr när
+  identitetsuppgifterna får anonymiseras.
+
+| Kategori | Källor | Regel | Åtgärd |
+| --- | --- | --- | --- |
+| `identity_master` | `customers` (namn, person-/orgnr, adress, fri metadata), `customer_addresses` | Behålls under lagringstiden (fakturor måste kunna knytas till köparen). | Efter lagringstiden: `gridex_anonymize_customer_v1`. Annars `retain` med `retain_until`. |
+| `contact_channels` | `customers.email/invoice_email/phone`, `customer_contacts` | Ingen lagringsplikt när relationen är avslutad. | Rensas. |
+| `portal_access` | `customer_portal_accounts`, `customer_portal_identities` | Som ovan. | E-post, identitetsunderlag och metadata rensas, konton/identiteter inaktiveras. |
+| `internal_notes` | `customer_internal_notes` | Som ovan. | Text och metadata ersätts. |
+| `support_attachments` | `customer_case_attachments` + lagringsobjekt i `support-case-attachments` | Som ovan. | Raden tas bort, objektet köas för borttagning. |
+| `supporting_documents` | `customer_documents` utan avtals-/fullmakts-/fakturakoppling | Som ovan. | Raden tas bort, objektet köas för borttagning. |
+| `projections` | `customer_readiness_snapshots` (härledd, återskapbar) | Som ovan. Kundsökningen läser `customers` direkt och har inget separat index. | Raderna tas bort. |
+| `accounting_records` | `customer_invoices`, fakturarader/-dokument, `customer_billing_profile_revisions` | Bokföringslagen: verifikationer 7 år. | `retain`. Belopp, nummer och fakturor ändras aldrig. |
+| `legal_documents` | `customer_contracts`, fullmakter/avtal i `customer_documents` | Avtals- och fullmaktsbevis (Ediel record-retention styr gallring). | `retain`. |
+| `market_and_supply` | `customer_supply_periods`, `customer_sites` | Marknadsprocesser/Ediel-bevis, egen gallring. | `retain`. |
+| `case_history` | `customer_cases` | Ärendebevis (t.ex. ångerrätt). | `retain`. |
+| `audit_trail` | `audit_logs` för kunden | Revisionsspår. | `retain`. |
+
+Planens åtgärder: `anonymize`, `erase`, `retain`, `none` (inget att göra),
+`done` (redan anonymiserad). Ett beslut `execute` kräver minst en `anonymize`
+eller `erase`; annars avslås ärendet med motivering.
+
+## Rättning av `gridex_anonymize_customer_v1`
+
+Funktionen anropades aldrig och lämnade kvar personuppgifter. Framåtmigrationen
+`20261203020000` rättar den så att den också rensar
+
+- `customer_portal_identities.email`, `verified_identifier_hash`, `metadata`
+  och sätter `status = 'disabled'` (ägarens fynd);
+- `customer_internal_notes.note` och `metadata` (tidigare bara `body`);
+- `metadata` på `customer_contacts`, `customer_addresses`, `customer_portal_accounts`;
+- `customers.metadata`, `archive_reason`, `lifecycle_status_reason`.
+
+Grindar, signatur, grants och revisionsrad är oförändrade.
+`customers.metadata` töms i samma UPDATE, så den befintliga partnerhändelsen
+(`private.gridex_partner_customer_event_v2`) inte triggas av anonymiseringen.
+
+## Lagringsobjekt
+
+SQL kan inte ta bort objekt i Supabase Storage på ett säkert sätt (radering i
+`storage.objects` lämnar filen kvar). Därför:
+
+1. `execute` tar bort bilage-/dokumentraden och skriver ett väntande objekt i
+   `customer_erasure_storage_objects` (bucket, sökväg, sha256 av sökvägen).
+2. Server action anropar `storage.from(bucket).remove([path])` direkt i samma
+   begäran (ingen bakgrundskö).
+3. Utfallet kvitteras med `gridex_confirm_customer_erasure_storage_v1`
+   (`removed`/`missing`/`failed`). Vid `removed`/`missing` töms sökvägen; endast
+   hashen sparas. När inga objekt väntar blir ärendet `completed`.
+4. Misslyckade objekt kan försökas igen från ärendesidan.
+
+## Skydd mot återställda säkerhetskopior
+
+`customer_erasure_ledger` är en append-only-logg (endast id, ärendereferens,
+kategorier, tidpunkt, aktör – inga personuppgifter). Den skyddar på tre sätt:
+
+1. **Skrivvägar/importer**: triggers på `customers`, `customer_contacts`,
+   `customer_portal_accounts` och `customer_portal_identities` vägrar
+   (`customer_erasure_reactivation_blocked`) att skriva tillbaka personuppgifter
+   eller återaktivera portalåtkomst för en kund vars kategori finns i loggen.
+   En importerad/återställd kundrad kan därmed inte uppdateras eller användas
+   av kommandon förrän raderingen återapplicerats.
+2. **Läsare**: `gridex_customer_erasure_reactivation_scan_v1` listar kunder i
+   loggen vars nuvarande data bryter mot raderingen (t.ex. efter tabellåterställning
+   där triggers inte körs). GDPR-sidan visar dem som larm, och
+   `gridex_reapply_customer_erasure_v1` återapplicerar de loggade kategorierna.
+3. **Full återställning (PITR)**: loggen följer med databasen. Därför kan loggen
+   exporteras (`gridex_customer_erasure_ledger_export_v1`, JSON utan
+   personuppgifter) och importeras idempotent efter återställning
+   (`gridex_customer_erasure_ledger_import_v1`). Körordning i
+   `docs/backup-restore-checklist.md`: exportera loggen före återställning,
+   importera den efteråt och kör sedan skanningen innan driften öppnas.
+
+## Revisionslogg
+
+Varje steg skriver en rad i `audit_logs` (`entity_type = 'customer_erasure_case'`):
+`customer_erasure.registered`, `.reassessed`, `.instruction_recorded`,
+`.decided`, `.rejected`, `.cancelled`, `.executed`, `.storage_confirmed`,
+`.completed`, `.reapplied`, `.ledger_imported`. Metadata innehåller bara id,
+kategorier, antal och referenser – aldrig de raderade värdena.
+
+## Öppna frågor (ägare/jurist)
+
+- Fakturadokument och `customer_billing_profile_revisions` efter utgången
+  lagringstid ägs av faktureringen (finance-grenen) och anonymiseras inte här.
+- `customer_cases`/ärendemeddelanden och skickad kommunikation behålls som bevis;
+  gallring efter lagringstid behöver eget beslut.
+- Begränsning (art. 18) som egen instruktion är inte modellerad; instruktionen är
+  `erase` eller `reject`.
+- Kontaktrensning för en partner-API-kund ändrar `email/phone` och kan via den
+  befintliga triggern ge en `customer.updated`-domänhändelse utan personuppgifter.
+- audit19-källkontraktet (`gridex_ediel_retention.audit19_source_contract_v1`)
+  pinnar hashen för `gridex_anonymize_customer_v1` och listar inte nya
+  audit_logs-skrivare. Kvalificering ägs av DB-05-producenten.
