@@ -54,7 +54,20 @@ const newCase = "CASE WHEN gridex_ediel_retention.record_permission_v1(p_company
 const publicDeps = ['public.gridex_normalize_platform_role', 'public.gridex_get_user_permissions_in_company', 'public.gridex_actor_has_company_permission',
   'public.ediel_retention_lock_auth_actor_v1', 'gridex_requested_changes.scoped_permission_v1', 'public.ediel_retention_session_actor_v1'].map(extract)
 const retentionDeps = Object.keys(pinned).map(extract)
-const targetDefs = Object.values(targets).map((t) => extract(t.name))
+// supabase/schema.sql (genuine CI capture) already contains the forward
+// 20261202060000_ediel_retention_read_scope_basis_and_source.sql, so each captured
+// body must be the exact pinned post-image. The predecessor is rebuilt by
+// reversing exactly that one CASE swap and must hash to the exact pinned
+// pre-image the forward requires; only then is it installed.
+function predecessor(t: (typeof targets)[keyof typeof targets]) {
+  const captured = extract(t.name)
+  if (sha(captured.body) !== t.after) throw Error('captured body is not the forward post-image: ' + t.name)
+  if (captured.body.split(newCase).length !== 2) throw Error('captured body lacks unique read-scope CASE: ' + t.name)
+  const body = captured.body.split(newCase).join(oldCase)
+  if (sha(body) !== t.before) throw Error('rebuilt predecessor is not the pinned pre-image: ' + t.name)
+  return { name: t.name, body, captured: captured.body, definition: captured.definition.replace(captured.body, () => body) }
+}
+const targetDefs = Object.values(targets).map(predecessor)
 
 const c = '10000000-0000-4000-8000-000000000001'
 const foreign = '10000000-0000-4000-8000-000000000002'
@@ -235,9 +248,12 @@ describe('F-RET-01 read scope for invoice-file source and invoice/finance basis 
 })
 
 describe('F-RET-01 read scope forward installation', () => {
-  it('schema.sql dependency and predecessor bodies are the installed hash-pinned bodies', () => {
+  it('schema.sql dependency, forward post-image and rebuilt predecessor bodies are the hash-pinned bodies', () => {
     for (const x of retentionDeps) expect(sha(x.body), x.name).toBe(pinned[x.name])
-    for (const t of Object.values(targets)) expect(sha(extract(t.name).body), t.name).toBe(t.before)
+    for (const t of Object.values(targets)) {
+      expect(sha(extract(t.name).body), t.name).toBe(t.after)
+      expect(sha(targetDefs.find((x) => x.name === t.name)!.body), t.name).toBe(t.before)
+    }
   })
 
   it('predecessor (without the forward) refuses the archived read-only member on all three', async () => {
