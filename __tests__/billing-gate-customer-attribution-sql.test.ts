@@ -1,4 +1,4 @@
-// masterplan: none (PR #926 port: billing gate must not reassign historical customer)
+// finding: PR #926 port: billing gate must not reassign historical customer
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'

@@ -125,7 +125,7 @@ describe('normal Z05 delivery day and exclusive market cutoff', () => {
   })
 })
 
-// masterplan: SITE01.01, UI01.02 (port of #1208)
+// scenario: SITE01.01, UI01.02 (port of #1208)
 describe('grid-owner confirmed move-in awaiting activation', () => {
   const site2 = { id: 'site-b', company_id: scope.companyId, customer_id: scope.customerId }
   const point2 = { id: 'point-b', company_id: scope.companyId, customer_site_id: site2.id }

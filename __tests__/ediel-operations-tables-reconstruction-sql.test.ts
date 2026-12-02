@@ -1,4 +1,4 @@
-// masterplan: none (PR #1039 port: canonical schema lacks ediel_test_run_locks, ediel_agt_readiness, ediel_unlinked_test_messages)
+// finding: PR #1039 port: canonical schema lacks ediel_test_run_locks, ediel_agt_readiness, ediel_unlinked_test_messages
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
