@@ -10,7 +10,7 @@
 //   role profile stays equal to the TS role model;
 // - the command is executable by service_role only.
 // The permission oracle gridex_actor_has_company_permission is a table stub here (its own native tests own it).
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
 import { getRoleProfilePermissions, ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
@@ -42,8 +42,14 @@ beforeAll(async () => {
     CREATE FUNCTION public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text) RETURNS boolean
       LANGUAGE sql AS $$ SELECT EXISTS(SELECT FROM public.test_grants g JOIN public.permissions p ON p.key=g.permission AND p.is_active
         WHERE g.actor=p_actor_user_id AND g.company=p_company_id AND g.permission=p_permission) $$;`)
-  // The staff role profile as main defines it before this change, then the forward migration.
-  await db.exec(readFileSync('supabase/migrations/20261202190000_staff_role_profile_move_out_admins.sql', 'utf8'))
+  // Every earlier forward definition of the staff role profile in version order (from 20261202190000, which redefines
+  // it completely), then this migration, which adds to whatever profile is applied.
+  const ownMigration = '20261203100000_company_billing_settings_command.sql'
+  for (const file of readdirSync('supabase/migrations', 'utf8').filter((name: string) => /^\d{14}_.*\.sql$/.test(name)).sort()) {
+    if (file < '20261202190000' || file >= ownMigration) continue
+    const sql = readFileSync(`supabase/migrations/${file}`, 'utf8')
+    if (sql.includes('FUNCTION public.gridex_staff_role_profile_v1')) await db.exec(sql)
+  }
   await db.exec(readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8'))
 }, 30_000)
 afterAll(async () => { await db?.close() })
