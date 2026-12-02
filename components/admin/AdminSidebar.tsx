@@ -79,6 +79,19 @@ export default function AdminSidebar({
           <p className="mt-2 text-xs leading-5 text-amber-800">Anslutningen till elmarknaden är ännu inte aktiverad. Ni kan förbereda kunder och avtal.</p>
         ) : null}
 
+        {!isPlatformAdmin && companyOptions.length > 1 ? (
+          <form action={updateAdminNavigationPreference} className="mt-2">
+            <input type="hidden" name="mode" value="company" />
+            <label className="block text-xs font-semibold text-emerald-900">
+              Aktivt bolag
+              <select name="company_id" value={selectedCompanyId ?? ''} onChange={(event) => event.currentTarget.form?.requestSubmit()} className="mt-1 w-full min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-2 text-sm text-slate-900 focus-visible:outline-2 focus-visible:outline-emerald-700">
+                {selectedCompanyId ? null : <option value="">Välj bolag</option>}
+                {companyOptions.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
+              </select>
+            </label>
+          </form>
+        ) : null}
+
         {isPlatformAdmin ? (
           <details className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/60">
             <summary className="cursor-pointer rounded-xl px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-700">

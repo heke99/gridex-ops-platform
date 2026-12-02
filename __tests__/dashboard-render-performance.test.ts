@@ -42,7 +42,7 @@ describe('authenticated shell performance invariants', () => {
     const layout = read('app/admin/layout.tsx')
 
     expect(layout).toMatch(
-      /const \[scope, liveAccess, memberships\] = await Promise\.all\(\[\s*resolveAdminSelectedCompanyReadScope\(admin\),\s*getTenantLiveAccessForAdmin\(admin\),\s*isPlatformAdmin && preferredMode === 'company_view' \? listOperationalCompaniesForUser\(admin\.userId\) : \[\],\s*\]\)/,
+      /const \[scope, liveAccess, memberships\] = await Promise\.all\(\[\s*resolveAdminSelectedCompanyReadScope\(admin\),\s*getTenantLiveAccessForAdmin\(admin\),\s*!isPlatformAdmin \|\| preferredMode === 'company_view' \? listOperationalCompaniesForUser\(admin\.userId\) : \[\],\s*\]\)/,
     )
   })
 
