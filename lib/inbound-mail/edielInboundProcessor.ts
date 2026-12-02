@@ -6,6 +6,7 @@ import { parseInboundEmailContent } from '@/lib/inbound-mail/edielEmailParser'
 import { recoverRetainedSmimeAck } from './retainedSmimeRecovery'
 import type { InboundLeaseReceipt } from './edielMailboxPoller.part-1'
 import { isDeliveryStatusNotification } from './dsnClassifier'
+import { inspectMimeStructure } from './mimeStructure'
 import { INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED, readRetainedInboundEnvironment } from './retainedInboundEnvironment'
 import { extractPhysicalEdifactCandidate, IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MULTIPLE_EDIFACT_ORIGINALS, readRetainedImapMime, splitMimeParts } from './edielMailboxPoller.part-1'
 import { parseDeliveryStatusReport } from './dsnDisposition'
@@ -213,6 +214,19 @@ export async function processInboundEmailMessage(input: {
     // business processing. Preserve mailbox attribution until attempt matching
     // and recipient verification can be performed by a transport handler.
     const companyId = text(row.company_id)
+    // EDIEL02.06: an uninspectable/over-limit MIME structure stays out of business ingestion exactly like a DSN, but it is
+    // not a delivery status notification: it is held as a MIME-structure quarantine of the physical original.
+    if (!inspectMimeStructure(raw).deliveryStatus) {
+      await updateInboundEmailProcessingStatus({
+        inboundEmailMessageId: input.inboundEmailMessageId,
+        companyId,
+        status: 'manual_review',
+        matchStatus: 'mime_structure_quarantine',
+        matchPayload: { classification: 'malformed_mime', sourceField, authorizesBusinessEffect: false },
+        errorMessage: 'Mejlets MIME-struktur kunde inte tolkas. Originalet är i karantän för granskning.',
+      })
+      return { status: 'manual_review', companyId, parseResultId: null }
+    }
     const deliveryStatusReport = parseDeliveryStatusReport(raw)
     const transportCandidates = await projectDsnTransportCandidates(row, deliveryStatusReport)
     let sourceObservation:Awaited<ReturnType<typeof recordDsnSourceObservation>>|null=null

@@ -194,6 +194,35 @@ export async function storeInboundEmail(
   return { id, deduped: false };
 }
 
+/** EDIEL02.01: an exact retake of a stored, still unprocessed original repairs a missing processing job exactly once. */
+export async function repairMissingInboundProcessingJob(input: {
+  mailboxId: string;
+  companyId: string | null;
+  inboundEmailMessageId: string;
+}): Promise<boolean> {
+  const { data: message, error: messageError } = await supabaseService.from("inbound_email_messages")
+    .select("id,processing_status,raw_edifact_payload").eq("id", input.inboundEmailMessageId).maybeSingle();
+  if (messageError) throw messageError;
+  if (!message || message.processing_status !== "received") return false;
+  const { count, error: countError } = await supabaseService.from("inbound_processing_jobs")
+    .select("id", { count: "exact", head: true }).eq("inbound_email_message_id", input.inboundEmailMessageId);
+  if (countError) throw countError;
+  if (count !== 0) return false;
+  const { error } = await supabaseService.from("inbound_processing_jobs").insert({
+    company_id: input.companyId,
+    mailbox_id: input.mailboxId,
+    inbound_email_message_id: input.inboundEmailMessageId,
+    status: "queued",
+    step: "received",
+    payload: { repairedMissingJob: true, hasRawEdifactPayload: Boolean(message.raw_edifact_payload) },
+  });
+  if (error) {
+    if (postgresErrorCode(error) === "23505") return false;
+    throw error;
+  }
+  return true;
+}
+
 export async function storeMailboxFetchMessage(input: {
   mailbox: EdielMailboxRow;
   message: Record<string, unknown>;
@@ -540,6 +569,14 @@ export async function pollEdielMailbox(input: {
         }
 
         if (stored.deduped) {
+          try {
+            await repairMissingInboundProcessingJob({ mailboxId: input.mailbox.id, companyId: input.mailbox.company_id ?? null, inboundEmailMessageId: stored.id });
+          } catch (error) {
+            const failure = error instanceof Error ? error.message : "imap_job_repair_failed";
+            transportHold ??= failure;
+            result.errors.push(failure);
+            return false;
+          }
           result.deduped += 1;
           result.dedupedInboundEmailMessageIds.push(stored.id);
         } else {
@@ -1170,7 +1207,7 @@ export async function processQueuedInboundProcessingJobs(
 const MIME_CUSTODY_FIELDS = 'mailbox_id,imap_account_scope,imap_folder,imap_uid_validity,imap_uid,raw_mailbox_bytes_sha256'
 
 function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
-  if (row.match_status === 'dsn_transport_review' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
+  if (row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
       row.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED || row.match_status === INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED ||
       isDeliveryStatusNotification(stringOrNull(row.raw_email)) ||
       isDeliveryStatusNotification(stringOrNull(row.body_text))) return true

@@ -85,6 +85,11 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async (orig) => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
+    if (table === 'inbound_email_messages') {
+      // exact-retake job repair: a stored original that is already processed needs no repair
+      const stored = { select:()=>stored, eq:()=>stored, maybeSingle:async()=>({data:{id:'x',processing_status:'processed',raw_edifact_payload:null},error:null}) }
+      return stored
+    }
     if (table !== 'ediel_mailboxes') throw new Error('unexpected table: '+table)
     const query = { select:()=>query, eq:()=>query,
       maybeSingle:async()=>({data:{metadata:structuredClone(io.metadata)},error:null}) }
