@@ -505,6 +505,35 @@ class GroupedDraftError extends Error {
   }
 }
 
+/**
+ * Freezes each billable underlay's billing configuration (payment terms, invoice profile, provider) through the
+ * canonical readiness owner, then reads back the frozen hashes for exactly these tenant underlays. The owner only
+ * writes rows without a snapshot (immutable afterwards), so a retry keeps the first frozen values.
+ */
+async function freezeBillingConfigurations(companyId: string, billingMonth: string, underlayIds: string[]) {
+  const { evaluateBillingMonthInvoiceReadiness } = await import('@/lib/billing/invoiceReadiness')
+  await evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
+  const frozen = new Map<string, string>()
+  for (let offset = 0; offset < underlayIds.length; offset += 200) {
+    const chunk = underlayIds.slice(offset, offset + 200)
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService.from('billing_underlays')
+        .select('id,billing_configuration_snapshot_sha256')
+        .eq('company_id', companyId)
+        .in('id', chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_review_prepare_configuration_cursor_not_advanced')
+    for (const row of rows) {
+      const id = text(row.id)
+      const sha = text(row.billing_configuration_snapshot_sha256)
+      if (id && sha) frozen.set(id, sha)
+    }
+  }
+  return frozen
+}
+
 async function createGroupedDraft(input: {
   companyId: string
   customerId: string
@@ -514,6 +543,7 @@ async function createGroupedDraft(input: {
   actorUserId: string | null
   underlays: Row[]
   contracts: Map<string, Row>
+  freezeConfigurations: () => Promise<Map<string, string>>
 }) {
   if (!input.actorUserId) throw new Error('Välj en behörig fakturaberedare för samlingsfakturan.')
   if (input.underlays.length < 2) throw new GroupedDraftError('invoice_group_distinct_sites_required')
@@ -521,7 +551,7 @@ async function createGroupedDraft(input: {
     .select('billing_profile_revision').eq('company_id', input.companyId).eq('id', input.customerId).single()
   if (profile.error || !profile.data) throw new Error('Kundens aktuella fakturauppgifter kunde inte bekräftas.')
 
-  const sources = []
+  const members = []
   for (const underlay of input.underlays) {
     const underlayId = text(underlay.id)
     const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
@@ -543,7 +573,7 @@ async function createGroupedDraft(input: {
       text(underlay.contract_price_snapshot_id) ?? text(underlay.pricing_snapshot_id) ?? text(contract.contract_price_snapshot_id))
     if (!priceSnapshot) throw new Error('En vald anläggning saknar bekräftade pris- och leveransvillkor.')
     const channel = text(priceSnapshot.invoice_delivery_method)
-    sources.push({
+    members.push({ underlay, contract, priceSnapshot, pricing, source: {
       underlayId,
       pricingRunId: pricing.pricingRunId,
       contractUpdatedAt: text(contract.updated_at),
@@ -551,9 +581,20 @@ async function createGroupedDraft(input: {
       siteUpdatedAt: site.data.updated_at,
       delivery: { recipient: delivery.recipient, reference: delivery.reference,
         ...(channel === 'email' ? { email: delivery.email } : { postalAddress: delivery.postalAddress }) },
-      calculation: buildCalculationSnapshot({ underlay, contract, priceSnapshot, pricing, billingMonth: input.billingMonth }),
-    })
+    } })
   }
+
+  // Payment terms and invoice profile are frozen once, before preparation; a frozen member is never re-frozen.
+  // A member the owner could not freeze keeps no hash and the native function refuses it
+  // (invoice_group_issuer_terms_missing) in its own order of checks.
+  const frozen = input.underlays.some(underlay => !text(underlay.billing_configuration_snapshot_sha256))
+    ? await input.freezeConfigurations()
+    : null
+  const sources = members.map(({ underlay, contract, priceSnapshot, pricing, source }) => {
+    const configurationSha = text(underlay.billing_configuration_snapshot_sha256) ?? frozen?.get(source.underlayId) ?? null
+    const frozenUnderlay = { ...underlay, billing_configuration_snapshot_sha256: configurationSha }
+    return { ...source, calculation: buildCalculationSnapshot({ underlay: frozenUnderlay, contract, priceSnapshot, pricing, billingMonth: input.billingMonth }) }
+  })
 
   // A generated ABI follows the native migration. Supabase already supports
   // additive RPC names in this source's handwritten runtime boundary.
@@ -656,6 +697,10 @@ export async function prepareInvoiceDraftsForReview(input: {
   let failed = 0
   const errors: Array<{ billingUnderlayId: string; error: string }> = []
   const groupErrorCodes = new Set<InvoiceGroupPreparationCode>()
+  // One freeze per run, shared by every selected group of this tenant and month.
+  let frozenConfigurations: Promise<Map<string, string>> | null = null
+  const freezeConfigurations = () => (frozenConfigurations ??=
+    freezeBillingConfigurations(input.companyId, input.billingMonth, [...groupUnderlayIds]))
   for (const [customerId, group] of groupedByCustomer) {
     // A held member is part of the selected scope. Do not prepare only the other sites.
     if (group.some(underlay => invoiceReviewHolds.has(String(underlay.id)))) continue
@@ -663,7 +708,7 @@ export async function prepareInvoiceDraftsForReview(input: {
       const existing = await createGroupedDraft({
         companyId: input.companyId, customerId, billingMonth: input.billingMonth,
         provider: input.provider ?? 'capway_aptic', environment: input.environment ?? 'test',
-        actorUserId: input.actorUserId ?? null, underlays: group, contracts,
+        actorUserId: input.actorUserId ?? null, underlays: group, contracts, freezeConfigurations,
       })
       if (existing) alreadyPrepared += group.filter(underlay => !reservedUnderlays.has(String(underlay.id))).length
       else created += 1

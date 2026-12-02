@@ -5,8 +5,10 @@
 // With the intake's explicit delivery method in the first snapshot the choice reaches one approved, issued and numbered
 // invoice and one neutral invoice file with both sites; the intake writer refuses the choice without a method; a snapshot
 // without a method fails closed at preparation (invoice_group_delivery_missing).
-// Flagged bridge in the positive case: no product path freezes an ordinary underlay's billing configuration (payment terms,
-// invoice profile); the test sets owner billing settings and calls the existing, unwired evaluateBillingMonthInvoiceReadiness.
+// Grouped preparation freezes each underlay's billing configuration (payment terms, invoice profile) itself, once: without
+// owner terms or profile it refuses with invoice_group_issuer_terms_missing and freezes nothing; a retry after the owner
+// changes the settings reuses the frozen values and leaves the prepared invoice unchanged. No readiness bridge remains;
+// the owner billing settings are set like the issuer series (owner rollout step, no product writer for them exists).
 // Owned offline native stack: real Z03/Z04 activation per site, UTILTS E66 ingest, product spot import (synthetic provider),
 // generateBillingUnderlaysForMonth -> calculatePricingPreviewForUnderlay(persist) -> lockPricingPreview ->
 // prepareInvoiceDraftsForReview and the consolidated review list the admin page reads.
@@ -20,7 +22,6 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
-import { evaluateBillingMonthInvoiceReadiness } from '@/lib/billing/invoiceReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts/helpers/ediel-customer-record-retention-native-fixture'
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
@@ -117,28 +118,44 @@ describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice
     expect(sql<Array<{ method: string; source: string | null }>>(`SELECT jsonb_agg(jsonb_build_object('method',s.invoice_delivery_method,'source',s.source) ORDER BY c.id) FROM public.customer_contracts c JOIN public.contract_price_snapshots s ON s.id=c.contract_price_snapshot_id AND s.company_id=c.company_id WHERE c.company_id=${literal(first.companyId)} AND c.status IN ('signed','active') AND c.consolidated_invoice`).map(row => row.method)).toEqual(['email', 'email'])
     provisionInternalIssuer(first.companyId, 'GRP', 400001)
     const prepare = () => prepareInvoiceDraftsForReview({ companyId: first.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: first.actorUserId })
-    // The delivery basis now passes; the next owner requirement is each underlay's frozen billing configuration with
-    // explicit payment terms. No product path freezes it for an ordinary underlay (open, see report).
-    const unfrozen = await prepare()
-    expect([unfrozen.created, unfrozen.failed, unfrozen.groupErrorCodes], JSON.stringify(unfrozen)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
+    const frozenTerms = () => sql<Array<number | null>>(`SELECT jsonb_agg((billing_configuration_snapshot#>>'{payment_terms,dueDays}')::int ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`)
+    const frozenHashes = () => sql<Array<string | null>>(`SELECT jsonb_agg(billing_configuration_snapshot_sha256 ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`)
+    const ownerSettings = (settings: string) => sql(`UPDATE public.companies SET billing_settings=${settings} WHERE id=${literal(first.companyId)}; SELECT to_jsonb(true)`)
+    // The delivery basis passes; preparation itself now freezes each underlay's billing configuration. Without owner
+    // payment terms nothing can be frozen: a stable group refusal, nothing frozen and no invoice.
+    for (const missing of [await prepare(), await prepare()]) {
+      expect([missing.created, missing.failed, missing.groupErrorCodes], JSON.stringify(missing)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
+    }
+    expect(frozenTerms()).toEqual([null, null])
+    // Payment terms without an invoice profile (no stable profile id, distribution, OCR or reference policy): still refused.
+    ownerSettings(`jsonb_set(coalesce(billing_settings,'{}'),'{payment_terms}',jsonb_build_object('due_days',30))`)
+    const noProfile = await prepare()
+    expect([noProfile.created, noProfile.failed, noProfile.groupErrorCodes], JSON.stringify(noProfile)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
+    expect(frozenTerms()).toEqual([null, null])
     expect(invoiceRows(first.companyId)).toEqual([])
-    // Bridge (flagged): owner payment terms and the existing, currently unwired month readiness owner that freezes it.
-    sql(`UPDATE public.companies SET billing_settings=jsonb_set(jsonb_set(coalesce(billing_settings,'{}'),'{payment_terms}',jsonb_build_object('due_days',30)),'{invoice_profile}',
-      coalesce(billing_settings->'invoice_profile','{}')||jsonb_build_object('id','synthetic-group-profile','status','active','distribution_method','email','ocr_policy','generated','payment_reference_policy','ocr'))
-      WHERE id=${literal(first.companyId)}; SELECT to_jsonb(true)`)
-    const readiness = await evaluateBillingMonthInvoiceReadiness({ companyId: first.companyId, billingMonth: MONTH })
-    expect(sql<number[]>(`SELECT jsonb_agg((billing_configuration_snapshot#>>'{payment_terms,dueDays}')::int) FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`), JSON.stringify(readiness.issues)).toEqual([30, 30])
+    // Owner rollout step (as provisionInternalIssuer; no product writer exists for these settings): the invoice profile.
+    // No readiness call from the test: preparation freezes the configuration itself.
+    ownerSettings(`jsonb_set(billing_settings,'{invoice_profile}',coalesce(billing_settings->'invoice_profile','{}')||jsonb_build_object('id','synthetic-group-profile','status','active','distribution_method','email','ocr_policy','generated','payment_reference_policy','ocr'))`)
     const prepared = await prepare()
     expect([prepared.created, prepared.failed, prepared.errors], JSON.stringify(prepared)).toEqual([1, 0, []])
+    expect(frozenTerms()).toEqual([30, 30])
+    const hashes = frozenHashes()
+    expect(hashes.every(value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value))).toBe(true)
     // One canonical invoice for the customer whose group sources are exactly both site underlays; no per-site draft.
     expect(exportItems(first.companyId)).toEqual([])
     const [draft, ...others] = invoiceRows(first.companyId)
     expect(others).toEqual([])
     expect(draft).toMatchObject({ status: 'draft', number: null, customer: first.customerId })
     expect(sql<string[]>(`SELECT jsonb_agg(billing_underlay_id ORDER BY billing_underlay_id) FROM gridex_invoice_groups.sources WHERE company_id=${literal(first.companyId)} AND invoice_id=${literal(draft.id)}`)).toEqual([...underlays].sort())
+    const preparedTerms = () => sql<{ due: number; sha: string }>(`SELECT jsonb_build_object('due',(calculation_snapshot->>'paymentTermsDueDays')::int,'sha',calculation_snapshot_sha256) FROM public.customer_invoices WHERE company_id=${literal(first.companyId)} AND id=${literal(draft.id)}`)
+    const draftTerms = preparedTerms()
+    expect(draftTerms.due).toBe(30)
+    // Retry after the owner changes terms and profile: the frozen configuration is reused, the prepared invoice is unchanged.
+    ownerSettings(`jsonb_set(jsonb_set(billing_settings,'{payment_terms}',jsonb_build_object('due_days',10)),'{invoice_profile,id}','"changed-group-profile"')`)
     const replay = await prepare()
-    expect([replay.created, replay.failed]).toEqual([0, 0])
+    expect([replay.created, replay.failed], JSON.stringify(replay)).toEqual([0, 0])
     expect(invoiceRows(first.companyId).map(row => row.id)).toEqual([draft.id])
+    expect([frozenTerms(), frozenHashes(), preparedTerms()]).toEqual([[30, 30], hashes, draftTerms])
 
     const listed = await supabaseService.rpc('gridex_list_consolidated_invoice_reviews_v1', { p_company_id: first.companyId, p_billing_month: MONTH, p_customer_id: null, p_after_invoice_id: null })
     expect(listed.error).toBeNull()
