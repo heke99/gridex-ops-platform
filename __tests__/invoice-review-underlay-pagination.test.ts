@@ -78,7 +78,7 @@ beforeEach(() => {
   fixture.repeatInvoicePage = false
   fixture.itemPages.length = 0
   fixture.repeatItems = false
-  fixture.items = [{ id: 'item-A', billing_underlay_id: underlayId(1001), status: 'pending', created_at: '2026-11-07T00:00:00Z', metadata: { approval: { status: 'approved' } } }]
+  fixture.items = [{ id: 'item-A', billing_underlay_id: underlayId(1001), status: 'pending', provider: 'capway_aptic', environment: 'test', created_at: '2026-11-07T00:00:00Z', metadata: { approval: { status: 'approved' } } }]
   fixture.repeatPage = false
   fixture.pages.length = 0
   fixture.underlays = Array.from({ length: 1004 }, (_, index) => ({

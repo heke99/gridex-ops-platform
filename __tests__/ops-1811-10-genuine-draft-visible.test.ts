@@ -114,6 +114,40 @@ describe('OPS-1811-10: äkta utkast döljs aldrig av utkast från annan väg', (
     }
   })
 
+  it.each([
+    ['leverantör', { provider: null, environment: 'test' }],
+    ['miljö', { provider: 'capway_aptic', environment: null }],
+  ])('ett ensamt utkast med okänd %s (NULL) granskas som reservation och godkänns inte, som vid godkännandet', async (_label, path) => {
+    seed({ ...item('item-unknown', 'x', 'x', '2026-11-01T00:00:00Z', 'run-capway'), ...path })
+    const [row] = await listInvoiceReviewRows({ companyId: company, billingMonth: '2026-11',
+      activePath: { provider: 'capway_aptic', environment: 'test' } })
+    expect(row).toMatchObject({ invoiceExportItemId: 'item-unknown', status: 'blocked', reservationReview: true })
+    const selection = await readInvoiceApprovalSelection({ companyId: company, billingMonth: '2026-11',
+      provider: 'capway_aptic', environment: 'test' })
+    expect(selection.entries).toEqual([])
+  })
+
+  it('ett utkast på aktiv väg i en körning med okänd väg (NULL) granskas som reservation, som vid godkännandet', async () => {
+    db.tables.invoice_export_runs.push({ id: 'run-unknown', company_id: company, billing_month: '2026-11', provider: null,
+      environment: 'test', created_at: '2026-11-02T00:00:00Z' })
+    seed(item('item-active', 'capway_aptic', 'test', '2026-11-01T00:00:00Z', 'run-unknown'))
+    const [row] = await listInvoiceReviewRows({ companyId: company, billingMonth: '2026-11',
+      activePath: { provider: 'capway_aptic', environment: 'test' } })
+    expect(row).toMatchObject({ invoiceExportItemId: 'item-active', status: 'blocked', reservationReview: true })
+    const selection = await readInvoiceApprovalSelection({ companyId: company, billingMonth: '2026-11',
+      provider: 'capway_aptic', environment: 'test' })
+    expect(selection.entries).toEqual([])
+  })
+
+  it('två oskickade utkast med samma okända väg (NULL) visas som konkurrerande', async () => {
+    seed({ ...item('item-unknown-1', 'x', 'x', '2026-11-01T00:00:00Z', 'run-capway'), provider: null },
+      { ...item('item-unknown-2', 'x', 'x', '2026-11-05T00:00:00Z', 'run-capway'), provider: null })
+    const [row] = await listInvoiceReviewRows({ companyId: company, billingMonth: '2026-11',
+      activePath: { provider: 'capway_aptic', environment: 'test' } })
+    expect(row).toMatchObject({ invoiceExportItemId: 'item-unknown-1', status: 'blocked', reservationReview: true,
+      competingDrafts: [{ invoiceExportItemId: 'item-unknown-2', provider: null, environment: 'x' }] })
+  })
+
   it('negativ kontroll: ett ensamt utkast på aktiv väg är klart för granskning och godkänns', async () => {
     seed(item('item-only', 'capway_aptic', 'test', '2026-11-01T00:00:00Z', 'run-capway'))
     const [row] = await listInvoiceReviewRows({ companyId: company, billingMonth: '2026-11',
