@@ -3,8 +3,15 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { requireContractRecordsAvailable, requireCustomerRecordAvailable } from '@/lib/ediel/retention/customerRecordClasses';
+import {
+  isCompanyPrefixedStorageObject,
+  legacyCustomerRootSegment,
+  normalizedStorageObjectName,
+} from "@/lib/tenant/storageObjectScope";
 
 export const CUSTOMER_CONTRACT_DOCUMENT_BUCKET = "customer-contract-documents";
+/** Bucket of admin-imported signed agreements (customer_authorization_documents). */
+const IMPORTED_AGREEMENT_BUCKET = "customer-documents";
 
 export type CustomerContractDocumentRow = {
   id: string;
@@ -175,6 +182,45 @@ export async function getCustomerContractDocumentById(
   return (data as CustomerContractDocumentRow | null) ?? null;
 }
 
+/**
+ * storage_bucket/storage_path may originate from the tenant-writable
+ * customer_authorization_documents row (admin signed-agreement import), so the
+ * locator is steering input for the service-role Storage client. Only the
+ * row company's own objects are downloaded: its archive prefix in the contract
+ * bucket, or its canonical prefix / an own customer's legacy root in the
+ * imported-agreement bucket.
+ */
+async function companyOwnedContractObject(
+  document: Pick<CustomerContractDocumentRow, "company_id" | "storage_bucket">,
+  storagePath: string,
+): Promise<{ bucket: string; objectName: string }> {
+  const bucket = document.storage_bucket ?? CUSTOMER_CONTRACT_DOCUMENT_BUCKET;
+  const objectName = normalizedStorageObjectName(storagePath);
+  const company = String(document.company_id ?? "").toLowerCase();
+  const refuse = () => new Error("customer_contract_document_storage_scope_invalid");
+  if (!objectName || !company) throw refuse();
+  if (bucket === CUSTOMER_CONTRACT_DOCUMENT_BUCKET) {
+    if (objectName.startsWith(`${company}/`) || isCompanyPrefixedStorageObject(objectName, company)) {
+      return { bucket, objectName };
+    }
+    throw refuse();
+  }
+  if (bucket !== IMPORTED_AGREEMENT_BUCKET) throw refuse();
+  if (isCompanyPrefixedStorageObject(objectName, company)) return { bucket, objectName };
+  const legacyCustomerId = legacyCustomerRootSegment(objectName);
+  if (!legacyCustomerId) throw refuse();
+  const owner = await supabaseService
+    .from("customers")
+    .select("id")
+    .eq("id", legacyCustomerId)
+    .eq("company_id", document.company_id)
+    .limit(1)
+    .maybeSingle();
+  if (owner.error) throw owner.error;
+  if (!owner.data) throw refuse();
+  return { bucket, objectName };
+}
+
 export async function downloadAndVerifyCustomerContractDocument(
   document: CustomerContractDocumentRow,
 ): Promise<Buffer> {
@@ -182,10 +228,10 @@ export async function downloadAndVerifyCustomerContractDocument(
   if (!document.storage_path) {
     throw new Error("customer_contract_document_storage_path_missing");
   }
-  const bucket = document.storage_bucket ?? CUSTOMER_CONTRACT_DOCUMENT_BUCKET;
+  const { bucket, objectName } = await companyOwnedContractObject(document, document.storage_path);
   const { data, error } = await supabaseService.storage
     .from(bucket)
-    .download(document.storage_path);
+    .download(objectName);
   if (error || !data) {
     throw error ?? new Error("customer_contract_document_download_failed");
   }
