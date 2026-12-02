@@ -509,6 +509,21 @@ function nordfinNumberRequired() {
   return new InvoiceProviderConfigError('nordfin_invoice_number_required', 'Nordfinfilen kräver ett sparat fakturanummer på varje godkänd faktura.')
 }
 
+/**
+ * FYND 2 / OPS-1811-11: a Nordfin file needs a stored legal number on every invoice. The database assigns it
+ * once from the company's qualified internal issuer series (never a file-local reserve, never a new series);
+ * without that series it refuses with nordfin_invoice_number_required and nothing is written.
+ */
+async function issueNordfinInvoiceNumbers(input: CreateInvoiceFileInput & { exportIntentScope: InvoiceFileIntentScope }, environment: string) {
+  const { error } = await supabaseService.rpc('gridex_issue_nordfin_invoice_numbers_v1', {
+    p_company_id: input.companyId,
+    p_environment: environment,
+    p_export_item_ids: input.exportIntentScope.selection.map(item => item.itemId),
+    p_actor_user_id: input.actorUserId,
+  })
+  if (error) throw intentError(error)
+}
+
 function intentError(error: { code?: string; message: string }) {
   if (error.code === '23514' && error.message === 'nordfin_invoice_number_required') return nordfinNumberRequired()
   if (error.code === '22023' && error.message === 'invoice_file_intent_scope_mismatch') {
@@ -834,6 +849,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       if (error) throw intentError(error)
       return decodeFrozenInvoiceFileReceipt(data, intentScope)
     }
+    if (selected.provider === 'nordfin' && intentScope.selection.length) await issueNordfinInvoiceNumbers({ ...input, exportIntentScope: intentScope }, selected.environment)
     prepared = await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
   } catch (error) {
     // A concurrent copy could have committed while this request qualified its rows.

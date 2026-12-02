@@ -17,7 +17,7 @@ import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts
 import { syntheticSpotProvider } from '@/scripts/helpers/native-spot-provider'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
-import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispatchEnabled } from '@/lib/billing/providers/registry'
+import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispatchEnabled, listInvoiceProviderCatalog } from '@/lib/billing/providers/registry'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
@@ -54,6 +54,8 @@ async function buildPricedChain(): Promise<Chain> {
   const priced = await calculatePricingPreviewForUnderlay({ companyId: f.companyId, billingUnderlayId: underlayId, persist: true })
   must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
   await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
+  // Contract invoice channel: a confirmed invoice e-mail, so the approved draft freezes a deliverable channel (Nordfin file row).
+  sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
   const first = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
   const second = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
   return { f, underlayId, pricingRunId: priced.pricingRunId, approvers: [first.id, second.id] }
@@ -243,4 +245,47 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)} AND export_file_id IS NOT NULL`)).toBe(0)
     expect(invoices(f.companyId).map(invoice => invoice.invoice_number)).toEqual([null])
   })
+
+  it('FYND 2 / OPS-1811-11: with the company\'s qualified internal issuer series the approved single invoice gets one stored number, used by the Nordfin XML; a replay keeps it', async () => {
+    const { f, approvers } = chain
+    // file_export is deliberately not newly selectable (20261010100000: "Välj Nordfin eller Capway"); Nordfin is the file path.
+    const catalog = await listInvoiceProviderCatalog(f.companyId)
+    expect(catalog.find(entry => entry.provider === 'file_export')).toMatchObject({ selectable: false, unavailable_reason: 'Välj Nordfin eller Capway.' })
+    expect(catalog.find(entry => entry.provider === 'nordfin')).toMatchObject({ selectable: true })
+    await expect(selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'file_export', environment: 'test', actorUserId: f.actorUserId })).rejects.toMatchObject({ code: 'invoice_provider_not_available' })
+    expect(sql<string>(`SELECT to_jsonb(invoice_export_target_system) FROM public.companies WHERE id=${literal(f.companyId)}`)).toBe('nordfin')
+    provisionInternalIssuer(f.companyId, 'NFT', 261000761)
+    const selection = await previewInvoiceFileSelection({ companyId: f.companyId, billingMonth: MONTH, provider: 'nordfin', environment: 'test' })
+    expect(selection).toHaveLength(1)
+    const intent = { companyId: f.companyId, billingMonth: MONTH, actorUserId: approvers[0], exportIntentId: randomUUID(), exportIntentScope: { provider: 'nordfin' as const, environment: 'test' as const, selection } }
+    const receipt = await createInvoiceFile(intent)
+    const [invoice] = invoices(f.companyId)
+    expect(invoice.invoice_number).toBe('NFT-261000761')
+    expect(sql<number>(`SELECT to_jsonb(next_number) FROM public.company_number_sequences WHERE company_id=${literal(f.companyId)} AND sequence_key='nordfin_issuer_test'`)).toBe(261000762)
+    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_object('actor',actor_user_id,'number',metadata->>'invoiceNumber')) FROM public.audit_logs WHERE company_id=${literal(f.companyId)} AND action='invoice_number_issued'`))
+      .toEqual([{ actor: approvers[0], number: 'NFT-261000761' }])
+    const xml = nordfinXml(f.companyId, receipt.fileId)
+    expect(xml.match(/<InvoiceNumber>([^<]*)<\/InvoiceNumber>/g)).toEqual(['<InvoiceNumber>NFT-261000761</InvoiceNumber>'])
+    // The XML repeats the stored, rounded amounts of the approved invoice (no recomputation).
+    const tagged = (tag: string) => minor(String(new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml)?.[1]).replace(',', '.'))
+    expect([tagged('AmountExclVat'), tagged('InvoiceVATAmount'), tagged('InvoiceAmount')])
+      .toEqual([minor(String(invoice.amount_ex_vat)), minor(String(invoice.vat_amount)), minor(String(invoice.amount_inc_vat))])
+    // Same intent replays the frozen file; no second number is drawn.
+    const replay = await createInvoiceFile(intent)
+    expect(replay.fileId).toBe(receipt.fileId)
+    expect(invoices(f.companyId).map(row => row.invoice_number)).toEqual(['NFT-261000761'])
+    expect(sql<number>(`SELECT to_jsonb(next_number) FROM public.company_number_sequences WHERE company_id=${literal(f.companyId)} AND sequence_key='nordfin_issuer_test'`)).toBe(261000762)
+  })
 })
+
+/** Owner rollout step (not an app writer): explicit seller, environment, issue authority and an existing series. */
+function provisionInternalIssuer(companyId: string, prefix: string, next: number) {
+  sql(`UPDATE public.companies SET billing_settings=jsonb_set(coalesce(billing_settings,'{}'),'{invoice_profile}',coalesce(billing_settings->'invoice_profile','{}')||jsonb_build_object('consolidation',
+      jsonb_build_object('issuer_company_id',id::text,'environment','test','issuer_series_key','nordfin_issuer_test','issue_authority','internal_issuer'))) WHERE id=${literal(companyId)};
+    INSERT INTO public.company_number_sequences(company_id,sequence_key,prefix,next_number,padding,metadata)
+    VALUES(${literal(companyId)},'nordfin_issuer_test',${literal(prefix)},${next},9,jsonb_build_object('invoice_issuer',jsonb_build_object('company_id',${literal(companyId)},'environment','test')));
+    SELECT to_jsonb(true)`)
+}
+function nordfinXml(companyId: string, fileId: string) {
+  return sql<string>(`SELECT to_jsonb(convert_from(body,'UTF8')) FROM gridex_invoice_file_archive.artifacts WHERE company_id=${literal(companyId)} AND file_id=${literal(fileId)} AND format='nordfin_xml'`)
+}
