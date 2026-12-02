@@ -27,6 +27,8 @@ export type ApiErrorBody = {
   contract_schema_version: typeof WEBSITE_INTEGRATION_CONTRACT_VERSION
 }
 
+const IDEMPOTENCY_COMPLETION_UNCERTAIN = 'idempotency_completion_uncertain'
+
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
@@ -76,7 +78,9 @@ export function canonicalApiError(input: {
     error: {
       code: input.code,
       message: input.message,
-      retryable: input.retryable === true,
+      // The documented recovery for an unconfirmed idempotent write is a retry with the same key
+      // and body, so the machine flag agrees on every surface (API-26, AUD-API-2026-12-02 F2).
+      retryable: input.retryable === true || input.code === IDEMPOTENCY_COMPLETION_UNCERTAIN,
       field,
       blockers,
       ...(input.stage ? { stage: input.stage } : {}),
