@@ -1,7 +1,7 @@
 // finding: OPS-1811B-01
 // Owner decision 2026-12-02 (docs/billing/invoice-delivery-contact-email-fallback.md):
 // the customer's contact email stays the invoice-email fallback in billing readiness
-// (default legacy mode). The document/export path still reads the contract only.
+// (default legacy mode) and on the invoice document.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { evaluateContractBillingAccountReadiness } from '@/lib/billing/billingReadiness'
 import { invoiceDeliveryMode, resolveInvoiceDeliveryFor } from '@/lib/billing/effectiveInvoiceDelivery'
@@ -36,8 +36,10 @@ describe('contact email as invoice-email fallback (OPS-1811B-01)', () => {
     })
   })
 
-  it('never puts the contact email on the invoice document in legacy mode', () => {
-    expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer: contactOnly })).toMatchObject({ email: null, emailSource: null })
+  it('puts the contact email on the invoice document in legacy mode as well', () => {
+    expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer: contactOnly })).toMatchObject({
+      email: 'kontakt@example.test', emailSource: 'customer_billing_profile',
+    })
   })
 
   it('drops the fallback everywhere when the shared resolver is switched on', () => {

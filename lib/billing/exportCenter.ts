@@ -242,7 +242,7 @@ async function loadInvoiceDeliveryCustomers(
     const { data, error } = await tenantSelect(
       companyId,
       "customers",
-      "id,full_name,company_name,invoice_email,billing_street,billing_postal_code,billing_city",
+      "id,full_name,company_name,email,invoice_email,billing_street,billing_postal_code,billing_city",
     ).in("id", ids.slice(index, index + 200));
     if (error) throw error;
     for (const row of (data ?? []) as Array<InvoiceDeliveryCustomer & { id: string }>) {
