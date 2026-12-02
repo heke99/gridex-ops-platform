@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache"
 
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { isPlatformAdminContext, requireAdminActionAccess } from "@/lib/admin/guards"
-import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
+import { CUSTOMER_MOVE_OUT_REGISTER_PERMISSION, MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { supabaseService } from "@/lib/supabase/service"
 import { ContactChangeTransactionError, applyCustomerContactChange } from "@/lib/customer-service/contactChangeTransaction"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
@@ -412,7 +412,16 @@ export async function closeCustomerLifecycleAction(
 export async function closeCustomerLifecycleImpl(
   formData: FormData,
 ): Promise<CustomerActionState> {
-  const access = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE]);
+  // K23 (owner decision): inside OPS only case handlers register a move-out.
+  // Customers report one themselves in the portal or through the customer API.
+  const mode = normalizeLifecycleMode(
+    getNullableString(formData, "lifecycle_mode"),
+  );
+  const access = await requireAdminActionAccess(
+    mode === "move_out"
+      ? { allOf: [MASTERDATA_PERMISSIONS.WRITE, CUSTOMER_MOVE_OUT_REGISTER_PERMISSION] }
+      : [MASTERDATA_PERMISSIONS.WRITE],
+  );
   const actorUserId = access.userId;
   const platformAdmin = isPlatformAdminContext(access);
   const customerId = getString(formData, "customer_id");
@@ -430,9 +439,6 @@ export async function closeCustomerLifecycleImpl(
       "Skriv AVSLUTA för att bekräfta mjukt avslut/flytt av kunden.",
     );
   }
-  const mode = normalizeLifecycleMode(
-    getNullableString(formData, "lifecycle_mode"),
-  );
   const moveOutDate = normalizeIsoDateOrToday(
     getNullableString(formData, "move_out_date"),
   );
