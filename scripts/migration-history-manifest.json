@@ -1013,7 +1013,7 @@
     "20261202160010_ediel_outbox_transport_verified_followup_outcome.sql": "11603a168315b37fcbe986fb25982d397a88d2e4580f1697f790df4bdd41101d",
     "20261202160020_ediel_ack_authority_accepts_canonical_receipt_status.sql": "ca177b8837cbdfcf773a35713604fd97710685e6e728bb88541faf9432d4158b",
     "20261202170010_issue_nordfin_single_invoice_numbers.sql": "2cb028bbe020129ea40740cc9b9575f454675d0ae586392af6933af30acbdfac",
-    "20261202170100_customer_move_out_self_service_and_handler_permission.sql": "5eaac30b9c8d9909b88b774ed655dca6346e46fbac2f9a8c0bf379f73f04d1d5",
+    "20261202170100_customer_move_out_self_service_and_handler_permission.sql": "22897cea228cc0e387afea2552050a69041a0f5292f2f2cfe2c21cf9a4f8f100",
     "20261202170200_staff_role_profile_move_out_register.sql": "e589b2bf19340732c00c51e35d6a95e4e140edf8b63e3c2c0b725db4ea62e517",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",

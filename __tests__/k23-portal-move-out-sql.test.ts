@@ -30,14 +30,25 @@ beforeAll(async () => {
       customer_site_id uuid, site_id uuid, status text not null);
     create table public.customer_cases(id uuid primary key default gen_random_uuid(), company_id uuid not null, customer_id uuid not null,
       site_id uuid, customer_contract_id uuid, case_type text, status text, priority text, title text, description text,
-      reason_category text, next_action text, source text, metadata jsonb not null default '{}');
+      reason_category text, next_action text, source text, metadata jsonb not null default '{}',
+      check (priority in ('low','normal','high','urgent')),
+      check (status in ('open','action_required','awaiting_external_response','billing_blocked','manual_follow_up','resolved','cancelled','closed')),
+      check (case_type in ('withdrawal','rejected_customer','onboarding_aborted','supplier_switch_aborted','sales_misunderstanding',
+        'dual_invoice_concern','binding_period_too_long','incorrect_identity','incorrect_site_data','missing_authorization','credit_risk',
+        'technical_blocker','business_rejection','technical_rejection','metering_values_error','supplier_switch_review','other')));
+    create unique index on public.customer_cases(company_id, (metadata->>'support_public_reference')) where (metadata->>'support_case') = 'true';
     create table public.customer_portal_completions(id uuid primary key default gen_random_uuid(), company_id uuid not null,
       customer_id uuid not null, site_id uuid, completion_type text not null, status text not null, submitted_payload jsonb,
       result_payload jsonb, created_by_user_id uuid, api_client_id uuid, idempotency_key text, request_hash text,
       linked_case_id uuid, completion_reference text not null default 'completion_' || substr(md5(random()::text), 1, 12),
-      created_at timestamptz not null default clock_timestamp(), updated_at timestamptz not null default clock_timestamp());
+      created_at timestamptz not null default clock_timestamp(), updated_at timestamptz not null default clock_timestamp(),
+      check (status in ('submitted','in_review','accepted','rejected','cancelled')));
+    create unique index on public.customer_portal_completions(company_id, completion_reference);
+    create unique index on public.customer_portal_completions(company_id, api_client_id, customer_id, idempotency_key)
+      where completion_type = 'move_out' and idempotency_key is not null;
     create table gridex_portal_intake.portal_attempts(company_id uuid not null, customer_id uuid not null, user_id uuid not null,
-      attempt_id uuid not null, request_hash bytea not null, completion_id uuid not null,
+      attempt_id uuid not null, request_hash bytea not null,
+      completion_id uuid not null unique references public.customer_portal_completions(id) on delete cascade,
       primary key(company_id, customer_id, user_id, attempt_id));
     create table public.domain_events(id uuid primary key default gen_random_uuid(), company_id uuid, event_type text,
       aggregate_type text, aggregate_id text, subject_customer_id uuid, source text, idempotency_key text unique, payload jsonb);
@@ -84,9 +95,9 @@ const day = (offset: number) => {
 
 type Receipt = { receipt: string; caseId: string; replayed: boolean; requestedMoveOutDate: string }
 const submit = (input: Partial<{ companyId: string; customerId: string; siteId: string; contractId: string | null;
-  date: string; attempt: string; reason: string | null }> = {}) => db.query<{ r: Receipt }>(
+  date: string; attempt: string; reason: string | null; userId: string; sessionId: string }> = {}) => db.query<{ r: Receipt }>(
   'select public.gridex_submit_portal_move_out_v1($1,$2,$3,$4,$5,$6,$7,$8::date,$9) as r',
-  [input.companyId ?? company, input.customerId ?? customer, user, session, input.attempt ?? id(100), input.siteId ?? site,
+  [input.companyId ?? company, input.customerId ?? customer, input.userId ?? user, input.sessionId ?? session, input.attempt ?? id(100), input.siteId ?? site,
     input.contractId === undefined ? contract : input.contractId, input.date ?? day(14), input.reason ?? 'Flyttar'],
 ).then(result => result.rows[0]!.r)
 
@@ -123,6 +134,27 @@ describe('K23: kundens egen utflyttsanmälan i portalen', () => {
     const first = await submit()
     await expect(submit({ attempt: id(101) })).resolves.toMatchObject({ receipt: first.receipt, replayed: true })
     await expect(submit({ attempt: id(102), date: day(30) })).rejects.toThrow(/portal_move_out_active_submission_conflict/)
+    // Omladdat formulär: nytt försöks-id ger samma kvitto, utan nytt ärende och utan andra försöksrad.
+    await expect(submit({ attempt: id(103) })).resolves.toMatchObject({ receipt: first.receipt, caseId: first.caseId, replayed: true })
+    await expect(submit({ attempt: id(103) })).resolves.toMatchObject({ receipt: first.receipt, replayed: true })
+    const counts = await db.query<{ c: number; k: number; a: number }>(`select
+      (select count(*)::int from public.customer_portal_completions) c, (select count(*)::int from public.customer_cases) k,
+      (select count(*)::int from gridex_portal_intake.portal_attempts) a`)
+    expect(counts.rows[0]).toEqual({ c: 1, k: 1, a: 1 })
+  })
+
+  it('ett andra ägarkonto får samma kvitto för samma anläggning och datum utan unik-konflikt', async () => {
+    const secondUser = id(200), secondSession = id(201)
+    await db.query('insert into auth.users values ($1, null, null)', [secondUser])
+    await db.query('insert into auth.sessions values ($1, $2, null)', [secondSession, secondUser])
+    await db.query(`insert into public.customer_portal_accounts(user_id, customer_id, company_id, is_active, status, role, activated_at)
+      values ($1, $2, $3, true, 'active', 'owner', now())`, [secondUser, customer, company])
+    const first = await submit()
+    await expect(submit({ userId: secondUser, sessionId: secondSession, attempt: id(100) }))
+      .resolves.toMatchObject({ receipt: first.receipt, caseId: first.caseId, replayed: true })
+    await expect(submit({ userId: secondUser, sessionId: secondSession, attempt: id(100), date: day(30) }))
+      .rejects.toThrow(/portal_move_out_active_submission_conflict/)
+    expect(await counts()).toMatchObject({ completions: 1, cases: 1, events: 1, audits: 1 })
     expect((await counts()).completions).toBe(1)
   })
 

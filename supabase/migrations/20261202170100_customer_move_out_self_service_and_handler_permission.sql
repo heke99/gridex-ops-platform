@@ -123,7 +123,9 @@ BEGIN
     IF v_saved.submitted_payload->'requested_move_out_date' IS DISTINCT FROM to_jsonb(p_requested_move_out_date) THEN
       RAISE EXCEPTION 'portal_move_out_active_submission_conflict' USING ERRCODE = '23505';
     END IF;
-    INSERT INTO gridex_portal_intake.portal_attempts VALUES (p_company_id, p_customer_id, p_user_id, p_attempt_id, v_digest, v_saved.id);
+    -- portal_attempts.completion_id is UNIQUE (one attempt owns a completion), so
+    -- a reuse records no second attempt row. The locked site and this check make
+    -- every later call with the same date return the same receipt.
     RETURN jsonb_build_object('receipt', v_saved.completion_reference, 'caseId', v_saved.linked_case_id,
       'requestedMoveOutDate', p_requested_move_out_date, 'replayed', true);
   END IF;
