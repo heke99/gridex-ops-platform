@@ -12,6 +12,7 @@ import {
 } from '@/lib/gdpr/erasure'
 import { listErasureCases } from '@/lib/gdpr/erasureView'
 import {
+  CUSTOMER_RESTRICTION_PERMISSION,
   RESTRICTION_OPERATIONS,
   RESTRICTION_OPERATION_LABELS,
   RESTRICTION_REASON_LABELS,
@@ -45,7 +46,10 @@ export default async function GdprErasurePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const access = await requireAdminPageAccess({ allOf: [CUSTOMER_ERASURE_PERMISSION] })
+  // Erasure (art. 17) and restriction (art. 18) have separate permissions; each section needs its own.
+  const access = await requireAdminPageAccess({ anyOf: [CUSTOMER_ERASURE_PERMISSION, CUSTOMER_RESTRICTION_PERMISSION] })
+  const canErase = access.isPlatformAdmin || access.permissions.includes(CUSTOMER_ERASURE_PERMISSION)
+  const canRestrict = access.isPlatformAdmin || access.permissions.includes(CUSTOMER_RESTRICTION_PERMISSION)
   const params = await searchParams
   const companyId = access.companyId
   const error = erasureErrorMessage(single(params.error))
@@ -54,20 +58,22 @@ export default async function GdprErasurePage({
   if (!companyId) {
     return (
       <>
-        <AdminHeader title="Radering (GDPR)" subtitle="Välj ett bolag för att hantera raderingsärenden." userEmail={access.email} />
-        <p className="p-6 text-sm text-slate-700">Raderingsärenden hanteras alltid inom ett valt bolag.</p>
+        <AdminHeader title="GDPR-rättigheter" subtitle="Välj ett bolag för att hantera radering och begränsning." userEmail={access.email} />
+        <p className="p-6 text-sm text-slate-700">Radering och begränsning hanteras alltid inom ett valt bolag.</p>
       </>
     )
   }
 
   const [cases, restrictions, handlers, reactivated] = await Promise.all([
-    listErasureCases(companyId),
-    listRestrictions(companyId),
-    listRestrictionHandlers(companyId),
-    callErasureCommand<Reactivated[]>('gridex_customer_erasure_reactivation_scan_v1', {
-      p_company_id: companyId,
-      p_actor_user_id: access.userId,
-    }).catch(() => null),
+    canErase ? listErasureCases(companyId) : Promise.resolve([]),
+    canRestrict ? listRestrictions(companyId) : Promise.resolve([]),
+    canRestrict ? listRestrictionHandlers(companyId) : Promise.resolve([]),
+    canErase
+      ? callErasureCommand<Reactivated[]>('gridex_customer_erasure_reactivation_scan_v1', {
+        p_company_id: companyId,
+        p_actor_user_id: access.userId,
+      }).catch(() => null)
+      : Promise.resolve([] as Reactivated[]),
   ])
   const today = new Date().toISOString().slice(0, 10)
   const defaultReassessment = isoDateInDays(30)
@@ -114,6 +120,7 @@ export default async function GdprErasurePage({
           </section>
         ) : null}
 
+        {canErase ? (
         <section aria-labelledby="register-heading" className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 id="register-heading" className="text-base font-semibold text-slate-950">Registrera raderingsbegäran</h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -152,7 +159,9 @@ export default async function GdprErasurePage({
             </div>
           </form>
         </section>
+        ) : null}
 
+        {canErase ? (
         <section aria-labelledby="cases-heading" className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 id="cases-heading" className="text-base font-semibold text-slate-950">Raderingsärenden</h2>
           {cases.length === 0 ? (
@@ -184,7 +193,9 @@ export default async function GdprErasurePage({
             </table>
           )}
         </section>
+        ) : null}
 
+        {canRestrict ? (
         <section aria-labelledby="restriction-heading" className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 id="restriction-heading" className="text-base font-semibold text-slate-950">Begränsning av behandling (art. 18)</h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -285,7 +296,9 @@ export default async function GdprErasurePage({
             </table>
           ) : <p className="mt-3 text-sm text-slate-600">Inga begränsningar i bolaget.</p>}
         </section>
+        ) : null}
 
+        {canErase ? (
         <section aria-labelledby="ledger-heading" className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 id="ledger-heading" className="text-base font-semibold text-slate-950">Raderingslogg och återställning</h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -308,6 +321,7 @@ export default async function GdprErasurePage({
             </form>
           </div>
         </section>
+        ) : null}
       </div>
     </>
   )

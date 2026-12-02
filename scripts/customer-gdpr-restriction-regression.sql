@@ -14,21 +14,26 @@ DECLARE
   restricted_customer uuid := gen_random_uuid();
   free_customer uuid := gen_random_uuid();
   permission_id uuid;
+  restriction_permission_id uuid;
+  erasure_only uuid := gen_random_uuid();
   res jsonb;
   v_restriction uuid;
   v_task uuid;
 BEGIN
   SELECT id INTO STRICT permission_id FROM public.permissions WHERE key = 'customers.erasure.execute' AND is_active;
+  -- 20261203020060: art. 18 has its own permission; erasure alone does not restrict.
+  SELECT id INTO STRICT restriction_permission_id FROM public.permissions WHERE key = 'customers.restriction.execute' AND is_active;
   INSERT INTO public.companies(id, name, status) VALUES (c, 'GDPR18 A', 'active'), (other_c, 'GDPR18 B', 'active');
   INSERT INTO auth.users(id, email, email_confirmed_at)
-  VALUES (handler, 'h18@example.test', now()), (other_handler, 'o18@example.test', now());
-  INSERT INTO public.user_profiles(id, user_status) VALUES (handler, 'active'), (other_handler, 'active')
+  VALUES (handler, 'h18@example.test', now()), (other_handler, 'o18@example.test', now()), (erasure_only, 'e18@example.test', now());
+  INSERT INTO public.user_profiles(id, user_status) VALUES (handler, 'active'), (other_handler, 'active'), (erasure_only, 'active')
   ON CONFLICT (id) DO UPDATE SET user_status = 'active';
   INSERT INTO public.company_memberships(company_id, user_id, status, is_active)
-  VALUES (c, handler, 'active', true), (other_c, other_handler, 'active', true);
+  VALUES (c, handler, 'active', true), (other_c, other_handler, 'active', true), (c, erasure_only, 'active', true);
   INSERT INTO public.user_permissions(user_id, company_id, permission_id, permission_key, status, is_active, effect)
-  VALUES (handler, c, permission_id, 'customers.erasure.execute', 'active', true, 'allow'),
-         (other_handler, other_c, permission_id, 'customers.erasure.execute', 'active', true, 'allow');
+  VALUES (handler, c, restriction_permission_id, 'customers.restriction.execute', 'active', true, 'allow'),
+         (other_handler, other_c, restriction_permission_id, 'customers.restriction.execute', 'active', true, 'allow'),
+         (erasure_only, c, permission_id, 'customers.erasure.execute', 'active', true, 'allow');
   INSERT INTO public.customers(id, company_id, customer_number, name, full_name, customer_type, email, status)
   VALUES (restricted_customer, c, 'G18-1', 'Eva Ek', 'Eva Ek', 'private', 'eva@example.test', 'active'),
          (free_customer, c, 'G18-2', 'Bo Berg', 'Bo Berg', 'private', 'bo@example.test', 'active');
@@ -44,6 +49,17 @@ BEGIN
       'reassessmentDue', (current_date + 30)::text));
     RAISE EXCEPTION 'restriction applied by another company handler';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+  BEGIN
+    PERFORM public.gridex_apply_customer_processing_restriction_v1(c, restricted_customer, erasure_only, jsonb_build_object(
+      'gridexRole', 'controller', 'requestChannel', 'customer', 'reasonCode', 'accuracy_contested',
+      'reason', 'Kunden bestrider uppgifterna.', 'categories', jsonb_build_array('contact_channels'),
+      'operations', jsonb_build_array('communications'), 'reassessmentResponsible', handler,
+      'reassessmentDue', (current_date + 30)::text));
+    RAISE EXCEPTION 'restriction applied with the erasure permission only';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'customer_restriction_permission_required' THEN RAISE; END IF;
+  END;
 
   res := public.gridex_apply_customer_processing_restriction_v1(c, restricted_customer, handler, jsonb_build_object(
     'gridexRole', 'controller', 'requestChannel', 'customer', 'reasonCode', 'accuracy_contested',
@@ -81,7 +97,7 @@ BEGIN
 
   -- Art. 18.3 order: decision, notification, lift.
   PERFORM public.gridex_decide_customer_restriction_lift_v1(c, v_restriction, handler,
-    '{"rationale":"Uppgifterna är kontrollerade och korrekta."}');
+    '{"rationale":"Uppgifterna är kontrollerade och korrekta.","liftGround":"accuracy_verified"}');
   BEGIN
     PERFORM public.gridex_lift_customer_processing_restriction_v1(c, v_restriction, handler);
     RAISE EXCEPTION 'lifted without notification';
@@ -96,7 +112,10 @@ BEGIN
   IF (SELECT count(*) FROM public.audit_logs WHERE company_id = c AND entity_id = v_restriction::text
         AND action LIKE 'customer_restriction.%') <> 4
      OR EXISTS (SELECT 1 FROM public.audit_logs WHERE company_id = c AND action LIKE 'customer_restriction.%'
-                AND metadata::text ~ 'bestrider|eva@example') THEN
+                AND metadata::text ~ 'bestrider|eva@example')
+     OR NOT EXISTS (SELECT 1 FROM public.audit_logs WHERE company_id = c AND entity_id = v_restriction::text
+                    AND action = 'customer_restriction.lifted' AND actor_user_id = handler
+                    AND metadata ->> 'lift_ground' = 'accuracy_verified' AND metadata ->> 'legal_basis' = 'GDPR art. 18.1 a') THEN
     RAISE EXCEPTION 'restriction audit trail wrong';
   END IF;
 END $$;

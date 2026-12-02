@@ -114,7 +114,8 @@ beforeEach(() => {
 
 describe('GDPR-ERASE-01: behörighet', () => {
   it('utan customers.erasure.execute nås varken kund eller databaskommando', async () => {
-    io.permissions = ['customers.write', 'masterdata.write', 'customers.move_out.register']
+    // GDPR-RESTRICT-03: begränsningsbehörigheten (art. 18) ger ingen rätt att radera.
+    io.permissions = ['customers.write', 'masterdata.write', 'customers.move_out.register', 'customers.restriction.execute']
     const url = await redirectOf(registerErasureCaseAction(form({ customer_ref: 'K-1' })))
     expect(url).toBe('/admin/gdpr?error=customer_erasure_permission_required')
     expect(io.selects).toEqual([])

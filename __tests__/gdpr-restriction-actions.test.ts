@@ -1,6 +1,6 @@
 // finding: GDPR-RESTRICT-04 (ägarbeslut 2026-12-02, docs/gdpr/erasure-flow.md)
 // OPS-åtgärderna för begränsning av behandling (art. 18): behörighet
-// customers.erasure.execute, bolaget från vald bolagskontext, direkt
+// customers.restriction.execute, bolaget från vald bolagskontext, direkt
 // tillämpning av en handläggare och hävning i ordningen beslut,
 // underrättelse, hävning.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,7 +102,7 @@ async function redirectOf(action: Promise<unknown>): Promise<string> {
 }
 
 beforeEach(() => {
-  io.permissions = ['customers.erasure.execute']
+  io.permissions = ['customers.restriction.execute']
   io.companyId = 'company-A'
   io.rpcCalls = []
   io.rpcResults = {}
@@ -129,7 +129,18 @@ describe('GDPR-RESTRICT-04: tillämpning', () => {
   it('utan behörighet nås varken kund eller databaskommando', async () => {
     io.permissions = ['customers.write']
     const url = await redirectOf(applyRestrictionAction(applyForm()))
-    expect(url).toBe('/admin/gdpr?error=customer_erasure_permission_required')
+    expect(url).toBe('/admin/gdpr?error=customer_restriction_permission_required')
+    expect(io.selects).toEqual([])
+    expect(io.rpcCalls).toEqual([])
+  })
+
+  it('GDPR-RESTRICT-03: raderingsbehörighet räcker inte för att tillämpa eller häva', async () => {
+    io.permissions = ['customers.erasure.execute']
+    expect(await redirectOf(applyRestrictionAction(applyForm()))).toBe('/admin/gdpr?error=customer_restriction_permission_required')
+    expect(await redirectOf(decideRestrictionLiftAction(form({ restriction_id: RESTRICTION_ID, rationale: 'Uppgifterna är korrekta.',
+      lift_ground: 'accuracy_verified' })))).toBe(`/admin/gdpr/restrictions/${RESTRICTION_ID}?error=customer_restriction_permission_required`)
+    expect(await redirectOf(liftRestrictionAction(form({ restriction_id: RESTRICTION_ID }))))
+      .toBe(`/admin/gdpr/restrictions/${RESTRICTION_ID}?error=customer_restriction_permission_required`)
     expect(io.selects).toEqual([])
     expect(io.rpcCalls).toEqual([])
   })
@@ -175,8 +186,8 @@ describe('GDPR-RESTRICT-04: undantag och hävning', () => {
   })
 
   it('hävning: beslut, underrättelse och hävning; databasens vägran visas', async () => {
-    expect(await redirectOf(decideRestrictionLiftAction(form({ restriction_id: RESTRICTION_ID, rationale: 'Uppgifterna är korrekta.' }))))
-      .toBe(`/admin/gdpr/restrictions/${RESTRICTION_ID}?ok=lift_decided`)
+    expect(await redirectOf(decideRestrictionLiftAction(form({ restriction_id: RESTRICTION_ID, rationale: 'Uppgifterna är korrekta.',
+      lift_ground: 'accuracy_verified' })))).toBe(`/admin/gdpr/restrictions/${RESTRICTION_ID}?ok=lift_decided`)
     io.rpcResults.gridex_lift_customer_processing_restriction_v1 = { error: { message: 'customer_restriction_subject_notification_required' } }
     expect(await redirectOf(liftRestrictionAction(form({ restriction_id: RESTRICTION_ID }))))
       .toBe(`/admin/gdpr/restrictions/${RESTRICTION_ID}?error=customer_restriction_subject_notification_required`)
@@ -184,7 +195,7 @@ describe('GDPR-RESTRICT-04: undantag och hävning', () => {
       channel: 'letter', notice_reference: 'Brev 1' })))).toBe(`/admin/gdpr/restrictions/${RESTRICTION_ID}?ok=subject_notified`)
     expect(io.rpcCalls.map((call) => call.name)).toEqual(['gridex_decide_customer_restriction_lift_v1',
       'gridex_lift_customer_processing_restriction_v1', 'gridex_record_customer_restriction_lift_notice_v1'])
-    expect(io.rpcCalls[0].args.p_decision).toEqual({ rationale: 'Uppgifterna är korrekta.', instruction: null })
+    expect(io.rpcCalls[0].args.p_decision).toEqual({ rationale: 'Uppgifterna är korrekta.', liftGround: 'accuracy_verified', instruction: null })
     expect(io.rpcCalls[2].args.p_notice).toEqual({ notifiedAt: '2026-12-02T10:00:00.000Z', channel: 'letter', reference: 'Brev 1' })
   })
 

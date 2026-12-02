@@ -44,6 +44,9 @@ export const ERASURE_FOUR_EYES = '20261203020030_customer_erasure_four_eyes.sql'
 export const ERASURE_FORWARDS = [ANONYMIZE_FIX, ERASURE_PERMISSION, ERASURE_CASES, ERASURE_FOUR_EYES]
 export const PROCESSING_RESTRICTIONS = '20261203020040_customer_processing_restrictions.sql'
 export const RESTRICTION_ENFORCEMENT = '20261203020050_customer_processing_restriction_enforcement.sql'
+export const RESTRICTION_PERMISSION = '20261203020060_customer_restriction_permission_profile.sql'
+export const RESTRICTION_COMMANDS_PERMISSION = '20261203020065_customer_restriction_commands_permission.sql'
+export const INVOICE_EXPORT_RESTRICTION_HOLDS = '20261203020070_invoice_export_restriction_holds.sql'
 
 /** Fresh database with the predecessor state of the anonymization function. */
 export async function createGdprDatabase(options: { forwards?: string[]; extraTables?: string[] } = {}): Promise<PGlite> {

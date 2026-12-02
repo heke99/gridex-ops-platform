@@ -3,9 +3,11 @@ import { notFound } from 'next/navigation'
 
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { CUSTOMER_ERASURE_PERMISSION, ERASURE_CATEGORY_LABELS, erasureErrorMessage, type ErasureCategoryKey } from '@/lib/gdpr/erasure'
+import { ERASURE_CATEGORY_LABELS, erasureErrorMessage, type ErasureCategoryKey } from '@/lib/gdpr/erasure'
 import {
+  CUSTOMER_RESTRICTION_PERMISSION,
   RESTRICTION_EXCEPTION_GROUNDS,
+  RESTRICTION_LIFT_GROUNDS,
   RESTRICTION_OPERATION_LABELS,
   RESTRICTION_REASON_LABELS,
   RESTRICTION_STATUS_LABELS,
@@ -65,7 +67,7 @@ export default async function GdprRestrictionPage({
   params: Promise<{ restrictionId: string }>
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  const access = await requireAdminPageAccess({ allOf: [CUSTOMER_ERASURE_PERMISSION] })
+  const access = await requireAdminPageAccess({ allOf: [CUSTOMER_RESTRICTION_PERMISSION] })
   const { restrictionId } = await params
   const query = await searchParams
   if (!access.companyId || !isUuid(restrictionId)) notFound()
@@ -192,7 +194,11 @@ export default async function GdprRestrictionPage({
             Hävningen kräver ett dokumenterat beslut och att den registrerade underrättats innan hävningen får verkan.
           </p>
           {restriction.lift_decided_at ? (
-            <p className="mt-2">Beslut {formatAdminDateTime(restriction.lift_decided_at)}: <span className="whitespace-pre-wrap">{restriction.lift_rationale}</span></p>
+            <p className="mt-2">
+              Beslut {formatAdminDateTime(restriction.lift_decided_at)}
+              {restriction.lift_ground ? ` – grund: ${RESTRICTION_LIFT_GROUNDS[restriction.lift_ground] ?? restriction.lift_ground}` : ''}:{' '}
+              <span className="whitespace-pre-wrap">{restriction.lift_rationale}</span>
+            </p>
           ) : null}
           {restriction.subject_notified_at ? (
             <p className="mt-1">
@@ -205,6 +211,12 @@ export default async function GdprRestrictionPage({
           {restriction.status === 'active' ? (
             <form action={decideRestrictionLiftAction} className="mt-3 grid gap-3 md:grid-cols-2">
               <input type="hidden" name="restriction_id" value={restriction.id} />
+              <label className="md:col-span-2">Grund för hävningen
+                <select name="lift_ground" required defaultValue="" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                  <option value="" disabled>Välj grund</option>
+                  {Object.entries(RESTRICTION_LIFT_GROUNDS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
               <label className="md:col-span-2">Beslut och motivering (10–2000 tecken)
                 <textarea name="rationale" required minLength={10} maxLength={2000} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
               </label>

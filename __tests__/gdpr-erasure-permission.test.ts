@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { getRoleProfilePermissions, ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
 import { getAdminNavigationGroups } from '@/lib/admin/navigation'
 import { getPermissionMeta } from '@/lib/rbac/catalog'
-import { ERASURE_PERMISSION, createGdprDatabase } from './helpers/gdprErasureDatabase'
+import { ERASURE_PERMISSION, RESTRICTION_PERMISSION, createGdprDatabase } from './helpers/gdprErasureDatabase'
 
 const HANDLERS = ['operations_manager', 'operations_agent', 'super_admin', 'company_admin', 'admin']
 
@@ -28,6 +28,8 @@ describe('GDPR-ERASE-01: behörigheten customers.erasure.execute', () => {
     await db.exec(`insert into public.roles(key) select unnest(array['super_admin','company_admin','admin','operations_manager',
       'operations_agent','customer_service_agent','customer_service_manager','finance_readonly'])`)
     await db.exec((await import('node:fs')).readFileSync(`supabase/migrations/${ERASURE_PERMISSION}`, 'utf8'))
+    // GDPR art. 18: den senare framåtprofilen lägger till customers.restriction.execute.
+    await db.exec((await import('node:fs')).readFileSync(`supabase/migrations/${RESTRICTION_PERMISSION}`, 'utf8'))
     const granted = await db.query<{ role_key: string }>(
       `select role_key from public.role_permissions where permission_key = 'customers.erasure.execute' order by role_key`)
     expect(granted.rows.map((row) => row.role_key)).toEqual([...HANDLERS].sort())
@@ -42,7 +44,7 @@ describe('GDPR-ERASE-01: behörigheten customers.erasure.execute', () => {
     await db.close()
   }, 60_000)
 
-  it('menyn visar Radering (GDPR) bara med behörigheten', () => {
+  it('menyn visar GDPR bara med behörigheten', () => {
     const items = (permissions: string[]) => getAdminNavigationGroups({ permissions, isPlatformAdmin: false })
       .flatMap((group) => group.items.map((item) => item.href))
     expect(items(getRoleProfilePermissions('operations_agent'))).toContain('/admin/gdpr')

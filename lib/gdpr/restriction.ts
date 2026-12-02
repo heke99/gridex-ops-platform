@@ -42,6 +42,18 @@ export const RESTRICTION_STATUS_LABELS: Record<string, string> = {
 
 export const CUSTOMER_PROCESSING_RESTRICTED = 'customer_processing_restricted' as const
 
+/** Own permission for art. 18 (owner decision 2026-12-02); customers.erasure.execute covers erasure only. */
+export const CUSTOMER_RESTRICTION_PERMISSION = 'customers.restriction.execute' as const
+
+export const RESTRICTION_LIFT_GROUNDS: Record<string, string> = {
+  accuracy_verified: 'Uppgifternas riktighet är kontrollerad (art. 18.1 a)',
+  processing_lawful: 'Behandlingen är laglig (art. 18.1 b)',
+  legal_claims_concluded: 'Den registrerades rättsliga anspråk är avslutade (art. 18.1 c)',
+  objection_rejected: 'Invändningen är prövad – berättigade skäl väger tyngre (art. 18.1 d)',
+  subject_withdrew_request: 'Den registrerade har återkallat sin begäran',
+  controller_instruction: 'Elbolagets instruktion att häva (personuppgiftsbiträde)',
+}
+
 type RestrictionRpcName =
   | 'gridex_customer_processing_restricted_v1'
   | 'gridex_customers_processing_restricted_v1'

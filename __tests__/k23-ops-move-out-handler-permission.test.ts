@@ -110,6 +110,8 @@ describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
     // GDPR (ägarbeslut 2026-12-02): nästa framåtprofil lägger till customers.erasure.execute.
     await db.exec('alter table public.permissions add column name text, add column description text, add column category text, add column is_active boolean, add unique (key)')
     await db.exec(readFileSync('supabase/migrations/20261203020010_customer_erasure_permission_profile.sql', 'utf8'))
+    // GDPR art. 18: framåtprofilen lägger till customers.restriction.execute.
+    await db.exec(readFileSync('supabase/migrations/20261203020060_customer_restriction_permission_profile.sql', 'utf8'))
     const handlers = ['operations_agent', 'operations_manager', 'company_admin', 'admin', 'super_admin']
     for (const role of [...handlers, 'customer_service_agent', 'customer_service_manager', 'white_label_platform_admin']) {
       const { rows } = await db.query<{ p: string[] }>('select public.gridex_staff_role_profile_v1($1) p', [role])

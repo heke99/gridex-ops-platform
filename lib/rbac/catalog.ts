@@ -445,6 +445,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'customers.restriction.execute',
+    label: 'Begränsa behandling av kunduppgifter (GDPR art. 18)',
+    description: 'Handläggare, kundtjänstchef och administratörer tillämpar, omprövar och häver begränsning av behandling med dokumenterat beslut och underrättelse före hävning.',
+    area: 'Kunder',
+    risk: 'high',
+  },
+  {
     key: 'customers.move_out.register',
     label: 'Registrera utflytt (handläggare)',
     description: 'Handläggare kan registrera en kunds utflytt i OPS. Kunder anmäler själva i kundportalen eller via API.',

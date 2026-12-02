@@ -3,8 +3,7 @@
 import 'server-only'
 
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
-import { CUSTOMER_ERASURE_PERMISSION } from '@/lib/gdpr/erasure'
-import type { RestrictionOperation } from '@/lib/gdpr/restriction'
+import { CUSTOMER_RESTRICTION_PERMISSION, type RestrictionOperation } from '@/lib/gdpr/restriction'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { listCompanyUsersForGovernance } from '@/lib/tenant/governance'
 
@@ -32,6 +31,9 @@ export type RestrictionDetail = RestrictionSummary & {
   applied_by: string
   applied_at: string
   lift_rationale: string | null
+  lift_ground: string | null
+  lift_decided_by: string | null
+  lifted_by: string | null
   lift_decided_at: string | null
   subject_notified_at: string | null
   subject_notification_channel: string | null
@@ -55,8 +57,8 @@ export type RestrictionHandler = { userId: string; label: string }
 
 const SUMMARY_COLUMNS = 'id,reference,customer_id,status,categories,operations,effective_from,reassessment_due,created_at'
 const DETAIL_COLUMNS = `${SUMMARY_COLUMNS},gridex_role,request_channel,instruction,reason_code,reason,reassessment_responsible,`
-  + 'reassessment_task_id,applied_by,applied_at,lift_rationale,lift_decided_at,subject_notified_at,subject_notification_channel,'
-  + 'subject_notification_reference,lifted_at'
+  + 'reassessment_task_id,applied_by,applied_at,lift_rationale,lift_ground,lift_decided_at,lift_decided_by,subject_notified_at,subject_notification_channel,'
+  + 'subject_notification_reference,lifted_at,lifted_by'
 
 async function customerNumbers(companyId: string, ids: string[]): Promise<Map<string, string | null>> {
   if (ids.length === 0) return new Map()
@@ -110,7 +112,7 @@ export async function listRestrictionHandlers(companyId: string): Promise<Restri
     const users = await listCompanyUsersForGovernance(companyId)
     return users
       .filter((user) => user.status === 'active' && user.roleKey
-        && getRoleProfilePermissions(user.roleKey).includes(CUSTOMER_ERASURE_PERMISSION))
+        && getRoleProfilePermissions(user.roleKey).includes(CUSTOMER_RESTRICTION_PERMISSION))
       .map((user) => ({ userId: user.userId, label: user.fullName ?? user.email ?? user.userId }))
   } catch {
     return []
