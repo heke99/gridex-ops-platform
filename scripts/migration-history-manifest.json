@@ -1010,6 +1010,8 @@
     "20261202100001_portal_consumption_site_months.sql": "09014b8918271a809c701880e43e6135c150a62594e345c79faee45d3ccab40d",
     "20261202110010_invoice_approval_reviewed_selection_snapshot.sql": "c744b4ae505bebc03dbcb23086a27dc1f19a75c4076e867deb3c43e293f7164c",
     "20261202110020_billing_gate_confirmed_contract_start.sql": "d60fa53f02291676d0550e4eba629b02356eaef148d3228c6a0fc3203e5148e6",
+    "20261202160010_ediel_outbox_transport_verified_followup_outcome.sql": "11603a168315b37fcbe986fb25982d397a88d2e4580f1697f790df4bdd41101d",
+    "20261202160020_ediel_ack_authority_accepts_canonical_receipt_status.sql": "ca177b8837cbdfcf773a35713604fd97710685e6e728bb88541faf9432d4158b",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
     "batch 4+5+6.sql": "006dffa68ba360e9d3d731a10bb5e6bd5fa24475e2c7f0e12e709f9d5f73663d",
