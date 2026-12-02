@@ -140,6 +140,9 @@ kategorier, tidpunkt, aktör – inga personuppgifter). Den skyddar på tre sät
    (`gridex_customer_erasure_ledger_import_v1`). Körordning i
    `docs/backup-restore-checklist.md`: exportera loggen före återställning,
    importera den efteråt och kör sedan skanningen innan driften öppnas.
+   Återapplicering tar också bort återställda bilage-/dokumentrader och deras
+   lagringsobjekt igen. En återställning av enbart Storage kan inte upptäckas
+   (sökvägen sparas bara som hash) och ska undvikas för de berörda buckets.
 
 ## Revisionslogg
 
@@ -159,6 +162,13 @@ kategorier, antal och referenser – aldrig de raderade värdena.
   `erase` eller `reject`.
 - Kontaktrensning för en partner-API-kund ändrar `email/phone` och kan via den
   befintliga triggern ge en `customer.updated`-domänhändelse utan personuppgifter.
+- Beslut och verkställande kan göras av samma handläggare; fyraögonsprincip
+  är inte krävd i ägarbeslutet.
+- Portalanvändarens inloggning i `auth.users` (e-post) tas inte bort; kontot
+  och identiteten inaktiveras. Borttagning av auth-användaren kräver eget beslut
+  (användaren kan vara kopplad till fler kunder).
+- Återapplicering anropar `gridex_anonymize_customer_v1` med dess grindar; om en
+  återställd rad har aktiv status vägrar den och kräver manuell utredning.
 - audit19-källkontraktet (`gridex_ediel_retention.audit19_source_contract_v1`)
   pinnar hashen för `gridex_anonymize_customer_v1` och listar inte nya
   audit_logs-skrivare. Kvalificering ägs av DB-05-producenten.

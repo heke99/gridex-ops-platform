@@ -259,6 +259,15 @@ describe('GDPR-ERASE-01: raderingsloggen skyddar mot återställda säkerhetskop
     await expect(run(`update public.customers set status = 'archived' where id = $1`, [inactive])).resolves.toBeTruthy()
   })
 
+  it('en anonymiserad identitet kan inte få tillbaka namn eller personnummer', async () => {
+    await erase(old)
+    await expect(run(`update public.customers set full_name = 'Eva Ek' where id = $1`, [old]))
+      .rejects.toMatchObject({ message: 'customer_erasure_reactivation_blocked', detail: 'identity_master' })
+    await expect(run(`update public.customers set personal_number = '19800101-1234' where id = $1`, [old]))
+      .rejects.toMatchObject({ message: 'customer_erasure_reactivation_blocked' })
+    await expect(run(`update public.customers set legal_hold = true where id = $1`, [old])).resolves.toBeTruthy()
+  })
+
   it('läsarens skanning hittar återställda personuppgifter och återapplicering tar bort dem', async () => {
     await erase(inactive)
     // pg_restore/replikering kör utan triggers: simulera en återställd rad.

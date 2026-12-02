@@ -17,6 +17,27 @@
 - Storage objects (POA PDFs, invoice documents, agreement uploads)
 - Environment variables (Vercel project settings — export a copy)
 
+## GDPR erasures after a restore
+
+Restoring a backup must not silently bring back customer data that was erased
+through OPS (see `docs/gdpr/erasure-flow.md`).
+
+1. Before the restore, export the erasure ledger per company in OPS
+   (Radering (GDPR) → Exportera raderingslogg). The file holds ids, case
+   references, categories and timestamps only.
+2. After the restore and before operation reopens, import each ledger file
+   (Importera). Import is idempotent; customers missing from the restored
+   database are counted, not created.
+3. Open Radering (GDPR) for each company. Customers listed under "Raderade
+   uppgifter har kommit tillbaka" are blocked for writes until "Återapplicera
+   radering" has run. Re-apply also deletes restored attachment/document rows
+   and removes their Storage objects again, so a database and Storage restore
+   from the same checkpoint converges.
+4. A Storage-only restore (without the database) can bring back removed files
+   whose rows no longer exist. Avoid Storage-only restores of
+   `support-case-attachments` and `customer-documents`, or remove the restored
+   objects manually; the case keeps only the SHA-256 of each removed path.
+
 ## Isolated database and Storage restore verification
 
 1. Pick the backup checkpoint and record its snapshot ID, capture time, and the

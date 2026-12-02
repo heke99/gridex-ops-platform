@@ -428,6 +428,9 @@ BEGIN
   IF NOT FOUND THEN RETURN v_found; END IF;
 
   IF 'identity_master' = ANY (v_ledger) AND (c.anonymized_at IS NULL OR c.first_name IS NOT NULL OR c.last_name IS NOT NULL
+      OR c.full_name IS DISTINCT FROM 'Anonymiserad kund' AND c.full_name IS DISTINCT FROM 'Pseudonymiserad kund'
+      OR c.name IS DISTINCT FROM 'Anonymiserad kund' AND c.name IS DISTINCT FROM 'Pseudonymiserad kund'
+      OR c.company_name IS NOT NULL AND c.company_name NOT IN ('Anonymiserad kund', 'Pseudonymiserad kund')
       OR c.personal_number IS NOT NULL OR c.identity_number IS NOT NULL OR c.org_number IS NOT NULL
       OR c.organization_number IS NOT NULL OR c.apartment_number IS NOT NULL OR c.billing_street IS NOT NULL
       OR c.billing_postal_code IS NOT NULL OR c.billing_city IS NOT NULL OR c.email IS NOT NULL
@@ -503,6 +506,9 @@ BEGIN
 
   IF TG_TABLE_NAME = 'customers' THEN
     IF 'identity_master' = ANY (v_ledger) AND (NEW.anonymized_at IS NULL OR NEW.first_name IS NOT NULL
+        OR NEW.full_name IS DISTINCT FROM 'Anonymiserad kund' AND NEW.full_name IS DISTINCT FROM 'Pseudonymiserad kund'
+        OR NEW.name IS DISTINCT FROM 'Anonymiserad kund' AND NEW.name IS DISTINCT FROM 'Pseudonymiserad kund'
+        OR NEW.company_name IS NOT NULL AND NEW.company_name NOT IN ('Anonymiserad kund', 'Pseudonymiserad kund')
         OR NEW.last_name IS NOT NULL OR NEW.personal_number IS NOT NULL OR NEW.identity_number IS NOT NULL
         OR NEW.org_number IS NOT NULL OR NEW.organization_number IS NOT NULL OR NEW.apartment_number IS NOT NULL
         OR NEW.billing_street IS NOT NULL OR NEW.billing_postal_code IS NOT NULL OR NEW.billing_city IS NOT NULL
