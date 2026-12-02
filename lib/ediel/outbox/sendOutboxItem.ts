@@ -7,6 +7,7 @@ import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
+import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { repairAcceptedEdielMessageProjection } from '@/lib/ediel/transport/acceptedProjectionRepair'
@@ -118,7 +119,9 @@ export async function sendOutboxItem(params: {
   alreadyClaimed?: boolean
 }): Promise<
   | { status: 'sent'; messageId: string | null; delivery: 'new_acceptance' | 'repaired_projection' }
-  | { status: 'failed' | 'blocked' | 'delivery_uncertain'; messageId: string | null; error?: string | null; persistenceFailed?: boolean }
+  | { status: 'failed' | 'blocked' | 'delivery_uncertain'; messageId: string | null; error?: string | null; persistenceFailed?: boolean;
+      /** OPS-1711-54: the transport accepted the message (verified) and only a local follow-up step failed. */
+      transportVerified?: true }
 > {
   const workerId = clean(params.workerId) ?? `ediel-outbox-direct-${params.actorUserId}`
   let sendAttemptId = clean(params.sendAttemptId)
@@ -188,9 +191,11 @@ export async function sendOutboxItem(params: {
   let missingCanonicalMessage = false
   let providerAccepted = false
   let providerMessageId: string | null = null
+  let reconciliationCustomerId: string | null = null
 
   try {
     const message = await getEdielMessageById(edielMessageId, { companyId })
+    reconciliationCustomerId = clean((message as { customer_id?: unknown } | null)?.customer_id)
     if (!message) {
       missingCanonicalMessage = true
       throw new Error('ediel_message_not_found')
@@ -434,7 +439,18 @@ export async function sendOutboxItem(params: {
           error: `${errorMessage}; delivery_uncertain_persistence_failed: ${uncertainMessage}`,
         }
       }
-      return { status: 'delivery_uncertain', messageId: providerMessageId, error: errorMessage }
+      // OPS-1711-54: verified transport + local follow-up failure is its own, reconciled outcome (never retried).
+      const transportVerified = providerAccepted && !(error instanceof SmtpDeliveryUncertainError)
+      if (transportVerified) {
+        await createInboundMailTask({
+          companyId, customerId: reconciliationCustomerId, taskType: 'ediel_outbox_reconciliation', priority: 'urgent',
+          title: 'Sändningen är verifierad men lokal uppföljning misslyckades: avstämning krävs',
+          description: `Transporten tog emot meddelandet. Skicka inte om. Lokalt följdfel: ${errorMessage}`,
+          metadata: { sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
+          actorUserId: params.actorUserId,
+        }).catch(() => undefined)
+      }
+      return { status: 'delivery_uncertain', messageId: providerMessageId, error: errorMessage, ...(transportVerified ? { transportVerified: true as const } : {}) }
     }
 
     try {
