@@ -1,0 +1,137 @@
+import { createHash } from 'node:crypto'
+
+/**
+ * OPS-1711-71, OPS-1811B-05, DELIVERY01.05: the approval freezes every fact the
+ * invoice file or the provider export later reads about the customer, invoice
+ * recipient, facility, contract and payment terms. The approval command stores
+ * this snapshot and its sha256 on both approval copies after the database has
+ * compared every section with the locked current rows. File creation and API
+ * export read only the snapshot.
+ *
+ * Approvals stored before this snapshot existed carry no `invoice_snapshot`.
+ * They are read as older approvals: exactly what they saved (the v1 customer
+ * identity and the prepared distribution row) is used, and the remaining fields
+ * are read as before. Nothing is backfilled.
+ */
+type Row = Record<string, unknown>
+
+/** Payment term of an invoice file (same default as the API send). Frozen into each file approval. */
+export const INVOICE_FILE_DEFAULT_PAYMENT_DAYS = 20
+
+export const INVOICE_APPROVAL_SNAPSHOT_SCHEMA = 'gridex_invoice_approval_snapshot_v1'
+
+/** Exact column lists. The approval SQL compares the same lists with the locked rows. */
+export const INVOICE_SNAPSHOT_COLUMNS = {
+  customer: ['id', 'customer_number', 'external_customer_id', 'customer_type', 'name', 'full_name', 'company_name',
+    'first_name', 'last_name', 'org_number', 'personal_number', 'vat_number', 'email', 'phone', 'invoice_channel',
+    'street', 'address_line_1', 'full_address', 'postal_code', 'city', 'country'],
+  site: ['id', 'facility_id', 'street', 'postal_code', 'city', 'grid_area_code', 'annual_consumption_kwh'],
+  metering_point: ['id', 'metering_point_id', 'ediel_metering_point_id', 'site_facility_id', 'grid_area_code',
+    'grid_owner_name', 'estimated_annual_consumption_kwh'],
+  contract: ['id', 'contract_name', 'contract_number', 'contract_type', 'actual_start_date', 'actual_start_at',
+    'confirmed_start_date', 'confirmed_start_at', 'starts_at', 'expected_start_at', 'ends_at', 'binding_months',
+    'notice_months', 'auto_renew_enabled', 'fixed_price_ore_per_kwh', 'spot_markup_ore_per_kwh', 'markup_ore_per_kwh',
+    'monthly_fee_sek'],
+  distribution: ['id', 'invoice_recipient', 'invoice_email', 'invoice_reference', 'invoice_address_snapshot'],
+} as const
+
+export type InvoicePaymentTerms = { payment_days: number | null; basis: 'file_default' | 'provider_config' }
+
+export type InvoiceApprovalSnapshot = {
+  schema: typeof INVOICE_APPROVAL_SNAPSHOT_SCHEMA
+  customer: Row
+  site: Row | null
+  metering_point: Row | null
+  contract: Row | null
+  distribution: Row | null
+  payment_terms: InvoicePaymentTerms
+}
+
+export class InvoiceApprovalSnapshotChangedError extends Error {
+  readonly code = 'invoice_file_selection_changed'
+  constructor() {
+    super('Det godkända fakturaunderlaget kan inte verifieras. Granska och godkänn fakturan igen.')
+    this.name = 'InvoiceApprovalSnapshotChangedError'
+  }
+}
+
+function isRow(value: unknown): value is Row {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Same canonical JSON as the approval review hash. */
+export function stableSnapshotJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableSnapshotJson).join(',')}]`
+  if (isRow(value)) {
+    return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stableSnapshotJson(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+export function invoiceApprovalSnapshotSha256(snapshot: InvoiceApprovalSnapshot): string {
+  return createHash('sha256').update(stableSnapshotJson(snapshot)).digest('hex')
+}
+
+/** Copy only listed columns that the row actually has, as the database row would. */
+function pick(row: Row | null | undefined, columns: readonly string[]): Row | null {
+  if (!isRow(row)) return null
+  return Object.fromEntries(columns.filter(column => Object.hasOwn(row, column)).map(column => [column, row[column] ?? null]))
+}
+
+export function buildInvoiceApprovalSnapshot(input: {
+  customer: Row
+  site: Row | null
+  meteringPoint: Row | null
+  contract: Row | null
+  distribution: Row | null
+  paymentTerms: InvoicePaymentTerms
+}): InvoiceApprovalSnapshot {
+  const customer = pick(input.customer, INVOICE_SNAPSHOT_COLUMNS.customer)
+  if (!customer || typeof customer.id !== 'string') throw new Error('Kunduppgifter saknas för fakturans godkännande.')
+  return {
+    schema: INVOICE_APPROVAL_SNAPSHOT_SCHEMA,
+    customer,
+    site: pick(input.site, INVOICE_SNAPSHOT_COLUMNS.site),
+    metering_point: pick(input.meteringPoint, INVOICE_SNAPSHOT_COLUMNS.metering_point),
+    contract: pick(input.contract, INVOICE_SNAPSHOT_COLUMNS.contract),
+    distribution: pick(input.distribution, INVOICE_SNAPSHOT_COLUMNS.distribution),
+    payment_terms: input.paymentTerms,
+  }
+}
+
+function approvalOf(metadata: unknown): Row {
+  return isRow(metadata) && isRow(metadata.approval) ? metadata.approval : {}
+}
+
+/**
+ * The frozen snapshot of an approved invoice, or null for an older approval
+ * that never stored one. Both approval copies must carry the identical snapshot
+ * and its hash must reproduce; otherwise the approval is not trusted.
+ */
+export function readApprovedInvoiceSnapshot(item: Row, invoice: Row): InvoiceApprovalSnapshot | null {
+  const itemApproval = approvalOf(item.metadata)
+  const mirrorApproval = approvalOf(invoice.metadata)
+  const present = [itemApproval, mirrorApproval].map(approval =>
+    Object.hasOwn(approval, 'invoice_snapshot') || Object.hasOwn(approval, 'invoice_snapshot_sha256'))
+  if (!present[0] && !present[1]) return null
+  const snapshot = itemApproval.invoice_snapshot
+  const hash = itemApproval.invoice_snapshot_sha256
+  if (!present[0] || !present[1] || !isRow(snapshot) || typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)
+      || hash !== mirrorApproval.invoice_snapshot_sha256
+      || stableSnapshotJson(snapshot) !== stableSnapshotJson(mirrorApproval.invoice_snapshot)
+      || snapshot.schema !== INVOICE_APPROVAL_SNAPSHOT_SCHEMA || !isRow(snapshot.customer)
+      || snapshot.customer.id !== item.customer_id || snapshot.customer.id !== invoice.customer_id
+      || !isRow(snapshot.payment_terms)
+      || createHash('sha256').update(stableSnapshotJson(snapshot)).digest('hex') !== hash) {
+    throw new InvoiceApprovalSnapshotChangedError()
+  }
+  for (const section of ['site', 'metering_point', 'contract', 'distribution'] as const) {
+    if (snapshot[section] !== null && !isRow(snapshot[section])) throw new InvoiceApprovalSnapshotChangedError()
+  }
+  return snapshot as InvoiceApprovalSnapshot
+}
+
+export function snapshotPaymentDays(snapshot: InvoiceApprovalSnapshot | null): number | null {
+  const days = snapshot?.payment_terms.payment_days
+  return typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365 ? days : null
+}

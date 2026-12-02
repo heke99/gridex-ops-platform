@@ -1,5 +1,9 @@
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
-import { instantMicros } from '@/lib/billing/underlayIntervals'
+import { InvoiceApprovalSelectionChangedError, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
+import {
+  buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
+  readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
+} from '@/lib/billing/invoiceApprovalSnapshot'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -134,9 +138,40 @@ export async function assertItemStillReady(context: Awaited<ReturnType<typeof lo
   if (pairs.some(([a, b]) => a === null || b === null || Math.abs(a - b) > 0.01)) throw new Error('Fakturabeloppet matchar inte den låsta prisberäkningen.')
 }
 
-async function approveItem(companyId: string, itemId: string, actorUserId: string) {
+/** Rows whose fields the file or provider export reads; frozen into the approval. */
+async function loadApprovalSnapshotSources(companyId: string, context: Awaited<ReturnType<typeof loadItemContext>>) {
+  const siteId = text(context.underlay.customer_site_id) ?? text(context.underlay.site_id)
+  const meteringPointId = text(context.underlay.metering_point_id)
+  const contractId = text(context.underlay.customer_contract_id) ?? text(context.underlay.contract_id)
+  const itemId = text(context.item.id)
+  const [site, meteringPoint, contract, distribution] = await Promise.all([
+    siteId ? supabaseService.from('customer_sites').select('*').eq('company_id', companyId).eq('id', siteId).maybeSingle() : null,
+    meteringPointId ? supabaseService.from('metering_points').select('*').eq('company_id', companyId).eq('id', meteringPointId).maybeSingle() : null,
+    contractId ? supabaseService.from('customer_contracts').select('*').eq('company_id', companyId).eq('id', contractId).maybeSingle() : null,
+    itemId ? supabaseService.from('billing_export_run_items').select('*').eq('company_id', companyId).eq('id', itemId).maybeSingle() : null,
+  ])
+  for (const result of [site, meteringPoint, contract, distribution]) if (result?.error) throw result.error
+  const row = (result: typeof site) => (result?.data ?? null) as Row | null
+  return { site: row(site), meteringPoint: row(meteringPoint), contract: row(contract), distribution: row(distribution) }
+}
+
+function paymentTermsFor(provider: unknown): InvoicePaymentTerms {
+  // A file carries the fixed file term. The API provider's term stays in its
+  // connection settings and is read at send time.
+  return isFileProvider(provider)
+    ? { payment_days: INVOICE_FILE_DEFAULT_PAYMENT_DAYS, basis: 'file_default' }
+    : { payment_days: null, basis: 'provider_config' }
+}
+
+async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEntry, selectionSha256: string, actorUserId: string) {
+  const itemId = entry.invoiceExportItemId
   const context = await loadItemContext(companyId, itemId)
   if (context.item.status !== 'pending' || context.invoice.status !== 'draft') throw new Error('Endast oskickade draftfakturor kan godkännas.')
+  // OPS-1811-08: approve only the invoice version the case handler saw.
+  if (text(context.invoice.id) !== entry.customerInvoiceId
+      || text(context.invoice.calculation_snapshot_sha256) !== entry.calculationSnapshotSha256) {
+    throw new InvoiceApprovalSelectionChangedError()
+  }
   await assertItemStillReady(context)
   const calculationHash = text(context.invoice.calculation_snapshot_sha256)
   const reviewHash = sha256({
@@ -148,6 +183,9 @@ async function approveItem(companyId: string, itemId: string, actorUserId: strin
     total_inc_vat: num(context.invoice.amount_inc_vat),
     price_area: text(context.invoice.price_area_code) ?? text(context.underlay.price_area),
   })
+  const sources = await loadApprovalSnapshotSources(companyId, context)
+  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider) })
+  const invoiceSnapshotSha256 = invoiceApprovalSnapshotSha256(invoiceSnapshot)
   // The database re-reads this context under locks and commits both approval
   // copies and their event together. A stale list or a competing caller cannot
   // overwrite the original reviewer or count an existing approval as new.
@@ -160,9 +198,22 @@ async function approveItem(companyId: string, itemId: string, actorUserId: strin
       invoice: context.invoice,
       underlay: context.underlay,
       pricing_run: context.pricingRun,
+      // The database compares every snapshot section with the locked rows and
+      // the reviewed entry with the locked invoice before it stores either.
+      invoice_snapshot: invoiceSnapshot,
+      invoice_snapshot_sha256: invoiceSnapshotSha256,
+      reviewed: {
+        selection_sha256: selectionSha256,
+        invoice_export_item_id: itemId,
+        customer_invoice_id: entry.customerInvoiceId,
+        calculation_snapshot_sha256: entry.calculationSnapshotSha256,
+      },
     },
     p_review_hash: reviewHash,
   })
+  if (result.error?.code === '40001' && result.error.message === 'invoice_approval_selection_changed') {
+    throw new InvoiceApprovalSelectionChangedError()
+  }
   if (result.error?.code === '23514' && result.error.message === 'invoice_approval_provider_scope_changed') {
     return 'provider-review' as const
   }
@@ -196,6 +247,8 @@ async function approveItem(companyId: string, itemId: string, actorUserId: strin
     || !text(storedApproval.approved_by)
     || !Number.isFinite(Date.parse(text(storedApproval.approved_at) ?? ''))
     || (receipt.approved_now && (storedApproval.approved_by !== actorUserId
+      || storedApproval.invoice_snapshot_sha256 !== invoiceSnapshotSha256
+      || storedApproval.selection_sha256 !== selectionSha256
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text(receipt.event_id) ?? '')))) {
     throw new Error('Fakturans godkännandekvitto saknas eller är ogiltigt.')
   }
@@ -378,13 +431,16 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       }
       const config = await resolveCapwayConnectionConfig({ companyId: input.companyId, environment })
       const client = new CapwayApticClient(config)
-      const paymentDays = configuredPaymentDays(config, context.customer)
+      // OPS-1711-71: a new approval froze the customer and payment term the payload reads.
+      const frozen = readApprovedInvoiceSnapshot(context.item, context.invoice)
+      const customer = frozen?.customer ?? context.customer
+      const paymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
       const invoiceDate = new Date().toISOString()
       const dueDate = addDays(invoiceDate, paymentDays)
       const payload = buildCapwayInvoicePayload({
         config,
         company: context.company,
-        customer: context.customer,
+        customer,
         pricingRun: context.pricingRun,
         pricingLines: context.lines,
         underlay: context.underlay,
@@ -642,22 +698,12 @@ export async function sendApprovedInvoiceExportRun(input: {
   return { exportRunId: input.exportRunId, results, sent: results.filter((row) => row.status === 'sent').length, failed: results.filter((row) => row.status !== 'sent').length }
 }
 
-function inCreationOrder(rows: Row[]) {
-  // Pages are collected by primary key. Restore chronological processing
-  // without losing PostgreSQL's sub-millisecond timestamp precision.
-  return rows.map(row => ({ row, createdAt: instantMicros(String(row.created_at)) }))
-    .sort((a, b) => {
-      if (a.createdAt === b.createdAt) return 0
-      if (a.createdAt === null) return 1
-      if (b.createdAt === null) return -1
-      return a.createdAt < b.createdAt ? -1 : 1
-    }).map(({ row }) => row)
-}
-
 export async function approveAndSendReadyInvoicesForMonth(input: {
   companyId: string
   billingMonth: string
   actorUserId: string
+  /** OPS-1811-08: the selection hash rendered with the approval button. */
+  reviewedSelectionSha256: string
   expectedPath?: { provider: DispatchProvider; environment: InvoiceProviderEnvironment }
 }) {
   await requireCompanyOperationalForWrites(input.companyId)
@@ -667,25 +713,9 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   }
   // A file provider receives approved invoices through an invoice file, not per-invoice sends.
   const approveOnly = isFileProvider(provider)
-  const runs = await readInvoiceReviewPages(afterId => {
-    const query = supabaseService.from('invoice_export_runs').select('id,created_at')
-      .eq('company_id', input.companyId).eq('billing_month', input.billingMonth)
-      .eq('provider', provider).eq('environment', environment)
-      .order('id', { ascending: true }).limit(1_000)
-    return afterId === null ? query : query.gt('id', afterId)
-  }, 'invoice_batch_run_cursor_not_advanced')
-  const runIds = inCreationOrder(runs).map((row) => String(row.id))
-  const items: Row[] = []
-  for (let offset = 0; offset < runIds.length; offset += 200) {
-    const chunk = runIds.slice(offset, offset + 200)
-    const pending = await readInvoiceReviewPages(afterId => {
-      const query = supabaseService.from('invoice_export_items').select('id,status,metadata,created_at')
-        .eq('company_id', input.companyId).in('export_run_id', chunk).eq('status', 'pending')
-        .eq('provider', provider).eq('environment', environment)
-        .order('id', { ascending: true }).limit(200)
-      return afterId === null ? query : query.gt('id', afterId)
-    }, 'invoice_batch_item_cursor_not_advanced')
-    items.push(...inCreationOrder(pending))
+  const selection = await readInvoiceApprovalSelection({ companyId: input.companyId, billingMonth: input.billingMonth, provider, environment })
+  if (!/^[0-9a-f]{64}$/.test(input.reviewedSelectionSha256) || selection.sha256 !== input.reviewedSelectionSha256) {
+    throw new InvoiceApprovalSelectionChangedError()
   }
   let approved = 0
   let sent = 0
@@ -696,11 +726,11 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   let approvalProviderReview = 0
   let dispatchFrozen = 0
   const errors: Array<{ invoiceExportItemId: string; error: string }> = []
-  for (const item of items) {
-    const itemId = text(item.id) ?? 'unknown'
+  for (const entry of selection.entries) {
+    const itemId = entry.invoiceExportItemId
     try {
-      if (approval(item.metadata).status !== 'approved') {
-        const outcome = await approveItem(input.companyId, itemId, input.actorUserId)
+      if (!entry.approved) {
+        const outcome = await approveItem(input.companyId, entry, selection.sha256, input.actorUserId)
         if (outcome === 'provider-review') {
           approvalProviderReview += 1
           continue
