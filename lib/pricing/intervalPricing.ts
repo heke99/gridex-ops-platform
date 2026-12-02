@@ -278,6 +278,7 @@ export async function resolveIntervalSpotPricing(input: {
   let exactTotalQuantity = invoiceDecimal(0);
   let exactRawSpotAmount = invoiceDecimal(0);
   let unpricedZeroIntervals = 0;
+  const unpricedZeroWindows: string[] = [];
 
   if (items.length === 0) {
     return {
@@ -355,6 +356,7 @@ export async function resolveIntervalSpotPricing(input: {
       // price, so it needs no market price; it still counts toward the kWh sum.
       if (quantity === 0) {
         unpricedZeroIntervals += 1;
+        unpricedZeroWindows.push(`${start}–${end}`);
         if (exact) exactTotalQuantity = addInvoiceDecimals(exactTotalQuantity, exactQuantityKwh(item, quantity));
         continue;
       }
@@ -398,6 +400,14 @@ export async function resolveIntervalSpotPricing(input: {
         .update(JSON.stringify(evidenceCore))
         .digest("hex"),
     });
+  }
+
+  // The 0 kWh exemption applies only to an underlay without any priced interval.
+  // Once one interval is priced, the persisted evidence must cover every metered
+  // interval, so a missing spot price (for example the next spot month at a
+  // summer-time month boundary) is reported per interval instead.
+  if (evidence.length > 0) {
+    for (const window of unpricedZeroWindows) errors.push(`Spotpris saknas för mätintervallet ${window} (0 kWh).`);
   }
 
   if (input.expectedQuantityKwh !== undefined && (

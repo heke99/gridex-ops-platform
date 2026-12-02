@@ -348,7 +348,10 @@ describe("TERM02.08 ordinary invoice pricing", () => {
 });
 
 describe("OPS-1811C-02 mixed zero and priced intervals", () => {
-  it("prices the consuming interval while an unpriced 0 kWh interval needs no market price", async () => {
+  // The persisted pricing evidence must cover every metered interval once any interval is priced
+  // (gridex_locked_pricing_evidence.capture), so an unpriced 0 kWh interval next to a priced one is a
+  // clear, interval-specific price-missing error instead of a database coverage mismatch.
+  it("reports an unpriced 0 kWh interval next to a priced one as a clear price-missing error", async () => {
     fixture.underlay.pricing_snapshot = { contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly" };
     fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
     fixture.sourceValues = { spotSekPerKwh: null };
@@ -356,8 +359,8 @@ describe("OPS-1811C-02 mixed zero and priced intervals", () => {
     const snapshot = hourlySnapshot([0, 3]);
     fixture.intervalSnapshot = { ...snapshot, prices: snapshot.prices.slice(1), receipt: { ...snapshot.receipt, price_count: 1 } };
     const result = await preview();
-    expect(result.errors).toEqual([]);
-    expect(result.status).toBe("success");
+    expect(result.errors).toContainEqual(expect.stringMatching(/^Spotpris saknas för mätintervallet .* \(0 kWh\)\.$/));
+    expect(result.status).not.toBe("success");
   });
 });
 
