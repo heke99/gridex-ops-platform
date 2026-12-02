@@ -14,7 +14,7 @@ import {
 import { lockPricingPreview } from '@/lib/pricing/engine'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { FROZEN_PAYMENT_TERMS_SOURCE } from '@/lib/billing/invoiceApprovalSnapshot'
-import { billingSettingsMissingFields } from '@/lib/billing/billingSettingsModel'
+import { allowedPaymentTermsDays, billingSettingsMissingFields } from '@/lib/billing/billingSettingsModel'
 
 type Row = Record<string, unknown>
 
@@ -333,7 +333,7 @@ async function loadFrozenBillingConfiguration(companyId: string, underlayId: str
   const dueDays = terms?.dueDays
   if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !isRow(configuration) || configuration.schema !== 'billing_configuration_v1' ||
       configuration.company_id !== companyId || terms?.defaulted !== false ||
-      typeof dueDays !== 'number' || !Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365 ||
+      !allowedPaymentTermsDays(dueDays) ||
       !isRow(configuration.invoice_profile)) {
     const company = await supabaseService.from('companies').select('id,billing_settings').eq('id', companyId).maybeSingle()
     if (company.error) throw company.error

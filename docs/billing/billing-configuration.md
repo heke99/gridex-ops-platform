@@ -12,7 +12,7 @@ beredskapsägaren (`lib/billing/invoiceReadiness.ts`) redan läser:
 
 | Fält i OPS | Nyckel | Tillåtna värden |
 | --- | --- | --- |
-| Betalvillkor (dagar) | `payment_terms.due_days` | heltal 0–90 |
+| Betalvillkor (dagar) | `payment_terms.due_days` | heltal 20–90 |
 | Hur fakturor skickas | `invoice_profile.distribution_method` | `customer_choice`, `email`, `postal` |
 | OCR-referens | `invoice_profile.ocr_policy` | `invoice_number`, `provider` |
 | Betalningsreferens | `invoice_profile.payment_reference_policy` | `ocr`, `invoice_number` |
@@ -103,12 +103,17 @@ migrationer behålls. Läsare med `billing_underlay.read` ser sidan skrivskyddad
   lika med både fakturans beredda dagar och underlagets frysta konfiguration i samma bolag. Hashen
   måste också vara bunden till fakturan.
 - **Fil och utskick** läser bara godkännandets frysta dagar. Det gäller filexport/Nordfin
-  (`due_date`) och Capway (`paymentConditionDays`, förfallodatum). 0 dagar är tillåtet och betyder
-  förfall på fakturadagen.
+  (`due_date`) och Capway (`paymentConditionDays`, förfallodatum).
+- **Minst 20 dagar** (ägarbeslut 2026-12-02) gäller alla fakturor oavsett leverantör (Nordfin, Capway, fil).
+  Golvet spärras vid sparning (`gridex_save_company_billing_settings_v1`, felet `billing_settings_invalid`),
+  vid beredning (`createDraft` nekar ett fryst underlag utanför 20–90) och vid första godkännandet
+  (`gridex_invoice_approval_payment_terms_valid_v1`), migration `20261203100200`. Utskicket ändrar aldrig
+  termen. Redan sparade eller frysta värden under 20 skrivs inte om; sparade inställningar visas som
+  saknade betalvillkor tills bolaget sparar 20–90 dagar.
 - **API-leverantörer.** Ingen leverantörsterm används för nya fakturor. Det finns inget dokumenterat
   leverantörsavtal i repot som kräver en egen term. Capways tidigare konsumentgolv på 20 dagar
-  (`configuredPaymentDays`) gäller därför bara äldre godkännanden. Om avtalet kräver ett golv måste
-  det beslutas separat och spärras vid sparning eller beredning. Termen får aldrig ändras tyst vid utskick.
+  (`configuredPaymentDays`) gäller bara äldre godkännanden; för nya fakturor gäller det gemensamma golvet
+  ovan, spärrat vid sparning, beredning och godkännande. Termen får aldrig ändras tyst vid utskick.
 - **Äldre fakturor**, som bereddes före ändringen och saknar `payment_terms` i beräkningssnapshoten,
   behåller den tidigare regeln. Filer får 20 dagar (`INVOICE_FILE_DEFAULT_PAYMENT_DAYS`), och
   API-leverantörer läser sin anslutningsterm vid utskick. Ingenting skrivs om i efterhand.
@@ -132,6 +137,8 @@ inställningar saknas. Är inställningarna kompletta visas det vanliga felmedde
 - `__tests__/invoice-review-prepare-delivery.test.ts`: en enskild faktura fryser bolagets 30 dagar, en senare
   ändring påverkar inte den, saknade inställningar nekas med länk, och ett annat bolags konfiguration används aldrig.
 - `__tests__/invoice-approved-purchase-receipt.test.ts` och `__tests__/invoice-file-delivery-snapshot.test.ts`:
-  godkännandet, Capway-utskicket och filen bär de frysta dagarna, även 0 dagar.
+  godkännandet, Capway-utskicket och filen bär de frysta dagarna; redan godkända äldre värden läses oförändrade.
+- `__tests__/billing-payment-terms-minimum-sql.test.ts` (PGlite, riktig migration `20261203100200`):
+  19 dagar nekas, 20 och 90 accepteras vid sparning och godkännande, frysta äldre värden lämnas orörda.
 - `__tests__/invoice-approval-company-payment-terms-sql.test.ts` (PGlite, riktig migration `20261203100100`):
   patchen av godkännandekommandot och databasregeln för betalvillkor.

@@ -101,7 +101,7 @@ describe('saveBillingSettingsAction', () => {
     await expect(saveBillingSettingsAction(IDLE_BILLING_SETTINGS_STATE, form({ payment_terms_due_days: '120', distribution_method: 'fax' }))).resolves.toEqual({
       status: 'error',
       message: 'Kontrollera de markerade fälten.',
-      fieldErrors: { paymentTermsDueDays: 'Ange betalvillkor som hela dagar, 0–90.', distributionMethod: 'Välj hur fakturor skickas.' },
+      fieldErrors: { paymentTermsDueDays: 'Ange betalvillkor som hela dagar, minst 20 och högst 90.', distributionMethod: 'Välj hur fakturor skickas.' },
     })
     expect(io.rpcCalls).toEqual([])
   })
@@ -115,7 +115,7 @@ describe('saveBillingSettingsAction', () => {
   })
 
   it('saves through the single native writer with the server company, actor and expected revision', async () => {
-    await expect(saveBillingSettingsAction(IDLE_BILLING_SETTINGS_STATE, form({ payment_terms_due_days: '14', distribution_method: 'email' }))).resolves.toEqual({
+    await expect(saveBillingSettingsAction(IDLE_BILLING_SETTINGS_STATE, form({ payment_terms_due_days: '20', distribution_method: 'email' }))).resolves.toEqual({
       status: 'saved', revision: 1,
       message: 'Faktureringsinställningarna sparades (version 1). De gäller fakturor som bereds från och med nu; redan beredda fakturor behåller sina värden.',
     })
@@ -123,7 +123,7 @@ describe('saveBillingSettingsAction', () => {
       name: 'gridex_save_company_billing_settings_v1',
       args: {
         p_company_id: companyA, p_actor_user_id: actor, p_expected_revision: 0,
-        p_settings: { payment_terms_due_days: 14, distribution_method: 'email', ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' },
+        p_settings: { payment_terms_due_days: 20, distribution_method: 'email', ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' },
       },
     }])
     expect(io.revalidated).toEqual(['/admin/billing/settings', '/admin/billing'])

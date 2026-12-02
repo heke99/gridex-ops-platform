@@ -112,7 +112,7 @@ export default function BillingSettingsForm({ companyId, revision, values, canWr
         <div>
           <label htmlFor={FIELD_IDS.paymentTermsDueDays} className="text-sm font-semibold text-slate-900">Betalvillkor (dagar)</label>
           <p id={`${FIELD_IDS.paymentTermsDueDays}-hint`} className="text-sm text-slate-600">
-            Antal dagar från fakturadatum till förfallodag, hela dagar {PAYMENT_TERMS_MIN_DAYS}–{PAYMENT_TERMS_MAX_DAYS}.
+            Antal dagar från fakturadatum till förfallodag, hela dagar {PAYMENT_TERMS_MIN_DAYS}–{PAYMENT_TERMS_MAX_DAYS}. Minst {PAYMENT_TERMS_MIN_DAYS} dagar gäller alla fakturor, oavsett fakturapartner (Nordfin, Capway eller fil).
           </p>
           <input
             id={FIELD_IDS.paymentTermsDueDays}

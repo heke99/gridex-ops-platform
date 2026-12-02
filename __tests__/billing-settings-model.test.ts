@@ -1,5 +1,5 @@
 // masterplan: none (owner decision 2026-12-02: tenant billing configuration in OPS)
-// Proved: the OPS form for payment terms and invoice profile is validated on the server (range 0–90 whole days,
+// Proved: the OPS form for payment terms and invoice profile is validated on the server (range 20–90 whole days,
 // fixed choices, revision), and the values it saves resolve to exactly the payment terms and invoice profile
 // the canonical readiness owner freezes (same keys, same precedence over older aliases and provider settings).
 import { describe, expect, it } from 'vitest'
@@ -25,8 +25,8 @@ const valid = {
 }
 
 describe('parseBillingSettingsForm', () => {
-  it('accepts whole days 0–90 and the fixed choices', () => {
-    for (const days of ['0', '30', '90', ' 14 ']) {
+  it('accepts whole days 20–90 and the fixed choices', () => {
+    for (const days of ['20', '30', '90', ' 21 ']) {
       expect(parseBillingSettingsForm(form({ ...valid, payment_terms_due_days: days }))).toEqual({
         ok: true,
         expectedRevision: 0,
@@ -35,10 +35,10 @@ describe('parseBillingSettingsForm', () => {
     }
   })
 
-  it('refuses days outside 0–90, decimals, exponents and empty input with a field error', () => {
-    for (const days of ['', '-1', '91', '30.5', '1e1', 'abc', '0x10', '٣٠']) {
+  it('refuses days outside 20–90, decimals, exponents and empty input with a field error', () => {
+    for (const days of ['', '-1', '0', '19', '91', '30.5', '1e1', 'abc', '0x10', '٣٠']) {
       const parsed = parseBillingSettingsForm(form({ ...valid, payment_terms_due_days: days }))
-      expect(parsed, days).toMatchObject({ ok: false, fieldErrors: { paymentTermsDueDays: expect.stringContaining('0–90') } })
+      expect(parsed, days).toMatchObject({ ok: false, fieldErrors: { paymentTermsDueDays: expect.stringContaining('minst 20 och högst 90') } })
     }
   })
 
@@ -93,6 +93,9 @@ describe('saved settings resolve to the configuration the readiness owner freeze
   it('lists what is missing for the readiness owner', () => {
     expect(billingSettingsMissingFields(saved)).toEqual([])
     expect(billingSettingsMissingFields({})).toEqual(['payment_terms', 'invoice_profile_id', 'distribution_method', 'ocr_policy', 'payment_reference_policy'])
+    // A stored term below the 20-day minimum (saved before the owner decision) is not usable and must be saved again.
+    expect(billingSettingsMissingFields({ payment_terms: { due_days: 19 } })).toContain('payment_terms')
+    expect(billingSettingsMissingFields({ payment_terms: { due_days: 20 } })).not.toContain('payment_terms')
     expect(billingSettingsMissingFields({ payment_terms: { due_days: 30 } })).toEqual(['invoice_profile_id', 'distribution_method', 'ocr_policy', 'payment_reference_policy'])
   })
 

@@ -8,7 +8,8 @@
 type JsonRecord = Record<string, unknown>
 
 export const BILLING_SETTINGS_PERMISSION = 'billing.settings.manage'
-export const PAYMENT_TERMS_MIN_DAYS = 0
+/** Owner decision 2026-12-02: at least 20 days for every invoice, regardless of provider. */
+export const PAYMENT_TERMS_MIN_DAYS = 20
 export const PAYMENT_TERMS_MAX_DAYS = 90
 
 export const DISTRIBUTION_METHOD_OPTIONS = {
@@ -143,11 +144,16 @@ export function resolveBillingTermsAndProfile(sources: JsonRecord[], providerSta
   return { paymentTerms, billingProfileBase }
 }
 
+/** Whole days within the allowed payment terms (20–90). */
+export function allowedPaymentTermsDays(days: unknown): days is number {
+  return typeof days === 'number' && Number.isInteger(days) && days >= PAYMENT_TERMS_MIN_DAYS && days <= PAYMENT_TERMS_MAX_DAYS
+}
+
 /** What the company's own billing settings lack before the readiness owner can freeze them. */
 export function billingSettingsMissingFields(billingSettings: unknown): BillingSettingsMissingField[] {
   const { paymentTerms, billingProfileBase } = resolveBillingTermsAndProfile([object(billingSettings)], null)
   const missing: BillingSettingsMissingField[] = []
-  if (paymentTerms.dueDays === null || !/^[0-9]{1,9}$/.test(String(paymentTerms.dueDays))) missing.push('payment_terms')
+  if (!allowedPaymentTermsDays(paymentTerms.dueDays)) missing.push('payment_terms')
   if (!billingProfileBase.profileId) missing.push('invoice_profile_id')
   if (!billingProfileBase.distributionMethod) missing.push('distribution_method')
   if (!billingProfileBase.ocrPolicy) missing.push('ocr_policy')
@@ -174,10 +180,7 @@ export function readCompanyBillingSettings(billingSettings: unknown): CompanyBil
   const revisionNumber = readPath(settings, 'settings_revision.number')
   const savedAt = readPath(settings, 'settings_revision.saved_at')
   const { paymentTerms, billingProfileBase } = resolveBillingTermsAndProfile([settings], null)
-  const dueDays = paymentTerms.dueDays !== null && Number.isInteger(paymentTerms.dueDays) &&
-    paymentTerms.dueDays >= PAYMENT_TERMS_MIN_DAYS && paymentTerms.dueDays <= PAYMENT_TERMS_MAX_DAYS
-    ? paymentTerms.dueDays
-    : null
+  const dueDays = allowedPaymentTermsDays(paymentTerms.dueDays) ? paymentTerms.dueDays : null
   const values = {
     paymentTermsDueDays: dueDays,
     distributionMethod: oneOf(DISTRIBUTION_METHOD_OPTIONS, billingProfileBase.distributionMethod),
@@ -214,7 +217,7 @@ export function parseBillingSettingsForm(formData: FormData):
   const daysText = single(formData, 'payment_terms_due_days')
   const days = daysText !== null && /^[0-9]{1,2}$/.test(daysText) ? Number(daysText) : null
   if (days === null || days < PAYMENT_TERMS_MIN_DAYS || days > PAYMENT_TERMS_MAX_DAYS) {
-    fieldErrors.paymentTermsDueDays = `Ange betalvillkor som hela dagar, ${PAYMENT_TERMS_MIN_DAYS}–${PAYMENT_TERMS_MAX_DAYS}.`
+    fieldErrors.paymentTermsDueDays = `Ange betalvillkor som hela dagar, minst ${PAYMENT_TERMS_MIN_DAYS} och högst ${PAYMENT_TERMS_MAX_DAYS}.`
   }
 
   const distributionMethod = oneOf(DISTRIBUTION_METHOD_OPTIONS, single(formData, 'distribution_method'))
