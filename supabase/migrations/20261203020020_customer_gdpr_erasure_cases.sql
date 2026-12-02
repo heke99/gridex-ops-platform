@@ -1,10 +1,7 @@
 -- GDPR erasure case flow in OPS (owner decision 2026-12-02,
 -- docs/gdpr/erasure-flow.md). No background jobs, no external messages.
 --
--- 1. Permission customers.erasure.execute for case handlers and admins
---    (operations_manager, operations_agent, super_admin, company_admin, admin).
---    gridex_staff_role_profile_v1 is redefined identical to
---    lib/admin/accessModel.ts plus the new permission.
+-- 1. The permission customers.erasure.execute comes from 20261203020010.
 -- 2. customer_erasure_cases: one documented case per request, tenant bound,
 --    with Gridex' role (controller/processor), the controller's instruction
 --    when Gridex is processor, the inventory, the decided plan and its outcome.
@@ -23,32 +20,6 @@
 -- Every command is SECURITY DEFINER, EXECUTE only for service_role, checks the
 -- actor's customers.erasure.execute permission in the company and writes an
 -- audit_logs row without the erased values.
-
--- 1. Permission -------------------------------------------------------------
-
-INSERT INTO public.permissions (key, name, description, category, is_active)
-VALUES ('customers.erasure.execute', 'Radera/anonymisera kunduppgifter (GDPR)',
-  'Handläggare och administratörer registrerar raderingsbegäran, dokumenterar beslut och verkställer radering/anonymisering enligt lagringsreglerna.',
-  'Kund', true)
-ON CONFLICT (key) DO NOTHING;
-
-INSERT INTO public.role_permissions (role_id, role_key, permission_id, permission_key, effect)
-SELECT r.id, r.key, p.id, p.key, 'allow'
-FROM public.roles r
-JOIN public.permissions p ON p.key = 'customers.erasure.execute'
-WHERE r.key IN ('operations_manager', 'operations_agent', 'super_admin', 'company_admin', 'admin')
-  AND NOT EXISTS (
-    SELECT 1 FROM public.role_permissions existing
-    WHERE existing.role_id = r.id AND (existing.permission_id = p.id OR existing.permission_key = p.key)
-  );
-
-CREATE OR REPLACE FUNCTION public.gridex_staff_role_profile_v1(p_role_key text) RETURNS text[]
-LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = pg_catalog AS $profile$
-SELECT coalesce(array_agg(value ORDER BY value), ARRAY[]::text[])
-FROM jsonb_array_elements_text(coalesce(('{"super_admin":["audit.read","billing_underlay.export","billing_underlay.read","cases.read","cases.write","communication.read","communication.send","contracts.read","contracts.write","customers.erasure.execute","customers.move_out.register","customers.read","customers.write","documents.read","documents.write","integrations.read","integrations.write","masterdata.read","masterdata.write","metering.read","metering.write","metering_points.read","metering_points.write","partner_exports.read","partner_exports.write","permissions.manage","poa.read","poa.write","pricing.publish","pricing.read","pricing.write","reports.read","roles.manage","sites.read","sites.write","switching.read","switching.write","tenants.invite","tenants.read","tenants.write","users.read","users.write","whitelabel.read","whitelabel.write"],"white_label_platform_admin":["audit.read","communication.read","communication.send","reports.read","tenants.invite","tenants.read","users.read","users.write","whitelabel.read","whitelabel.write"],"company_admin":["audit.read","billing_underlay.export","billing_underlay.read","cases.read","cases.write","communication.read","communication.send","contracts.read","contracts.write","customers.erasure.execute","customers.move_out.register","customers.read","customers.write","documents.read","documents.write","integrations.read","integrations.write","masterdata.read","masterdata.write","metering.read","metering.write","metering_points.read","metering_points.write","partner_exports.read","partner_exports.write","poa.read","poa.write","pricing.read","pricing.write","reports.read","sites.read","sites.write","switching.read","switching.write","tenants.invite","users.read","users.write"],"admin":["audit.read","billing_underlay.export","billing_underlay.read","cases.read","cases.write","communication.read","communication.send","contracts.read","contracts.write","customers.erasure.execute","customers.move_out.register","customers.read","customers.write","documents.read","documents.write","integrations.read","integrations.write","masterdata.read","masterdata.write","metering.read","metering.write","metering_points.read","metering_points.write","partner_exports.read","partner_exports.write","poa.read","poa.write","pricing.read","pricing.write","reports.read","sites.read","sites.write","switching.read","switching.write","users.read"],"operations_manager":["audit.read","billing_underlay.export","billing_underlay.read","communication.read","communication.send","customers.erasure.execute","customers.move_out.register","customers.read","customers.write","documents.read","documents.write","masterdata.read","masterdata.write","metering.read","metering.write","metering_points.read","metering_points.write","partner_exports.read","partner_exports.write","poa.read","poa.write","reports.read","sites.read","sites.write","switching.read","switching.write"],"operations_agent":["billing_underlay.export","billing_underlay.read","communication.read","customers.erasure.execute","customers.move_out.register","customers.read","customers.write","documents.read","documents.write","masterdata.read","masterdata.write","metering.read","metering.write","metering_points.read","metering_points.write","partner_exports.read","partner_exports.write","poa.read","poa.write","reports.read","sites.read","sites.write","switching.read","switching.write"],"customer_service_manager":["audit.read","billing_underlay.read","cases.read","cases.write","communication.read","communication.send","contracts.read","customers.read","customers.write","documents.read","documents.write","masterdata.read","metering.read","metering_points.read","partner_exports.read","poa.read","reports.read","sites.read","switching.read","users.read"],"customer_service_agent":["billing_underlay.read","cases.read","cases.write","communication.read","contracts.read","customers.read","documents.read","documents.write","masterdata.read","metering.read","metering_points.read","poa.read","reports.read","sites.read","switching.read"],"pricing_manager":["audit.read","contracts.read","contracts.write","customers.read","pricing.read","pricing.write","reports.read"],"pricing_approver":["audit.read","contracts.read","pricing.publish","pricing.read","reports.read"],"compliance_manager":["audit.read","billing_underlay.read","cases.read","communication.read","contracts.read","customers.read","documents.read","masterdata.read","metering.read","metering_points.read","partner_exports.read","poa.read","pricing.read","reports.read","sites.read","switching.read","users.read"],"sales_manager":["cases.read","cases.write","communication.read","communication.send","contracts.read","customers.read","customers.write","documents.read","documents.write","poa.read","reports.read","users.read"],"partner_manager":["audit.read","billing_underlay.read","communication.read","customers.read","documents.read","integrations.read","integrations.write","masterdata.read","metering.read","partner_exports.read","partner_exports.write","reports.read","sites.read","switching.read"],"finance_readonly":["audit.read","billing_underlay.read","contracts.read","customers.read","partner_exports.read","pricing.read","reports.read"],"executive_readonly":["audit.read","billing_underlay.read","communication.read","contracts.read","customers.read","metering.read","partner_exports.read","pricing.read","reports.read","switching.read","users.read"],"partner_api_user":["partner_exports.read"]}'::jsonb)->p_role_key, '[]'::jsonb)) AS value;
-$profile$;
-REVOKE ALL ON FUNCTION public.gridex_staff_role_profile_v1(text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_staff_role_profile_v1(text) TO service_role;
 
 -- 2. Tables -----------------------------------------------------------------
 

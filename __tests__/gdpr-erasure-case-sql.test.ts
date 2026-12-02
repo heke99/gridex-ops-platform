@@ -5,7 +5,7 @@
 // raderingsloggen som stoppar återaktivering från säkerhetskopior.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest'
-import { ANONYMIZE_FIX, ERASURE_CASES, asServiceRole, createGdprDatabase } from './helpers/gdprErasureDatabase'
+import { ANONYMIZE_FIX, ERASURE_CASES, ERASURE_PERMISSION, asServiceRole, createGdprDatabase } from './helpers/gdprErasureDatabase'
 
 const id = (n: number) => `30000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2), actor = id(3), outsider = id(4)
@@ -81,7 +81,7 @@ const auditActions = async (caseId: string) =>
 const category = (plan: Plan, key: string) => plan.categories.find((entry) => entry.key === key)
 
 beforeAll(async () => {
-  db = await createGdprDatabase({ forwards: [ANONYMIZE_FIX, ERASURE_CASES] })
+  db = await createGdprDatabase({ forwards: [ANONYMIZE_FIX, ERASURE_PERMISSION, ERASURE_CASES] })
   await db.query(`insert into public.companies(id, name) values($1, 'A'), ($2, 'B')`, [company, otherCompany])
   await db.query(`insert into public.test_actor_grants values($1, $2, 'customers.erasure.execute'), ($3, $4, 'customers.erasure.execute')`,
     [actor, company, outsider, otherCompany])

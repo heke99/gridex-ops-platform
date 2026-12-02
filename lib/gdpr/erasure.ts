@@ -1,0 +1,194 @@
+// GDPR erasure case flow (docs/gdpr/erasure-flow.md). Server-only helpers for
+// the OPS pages and actions: database commands, storage removal and labels.
+// Every command takes the company resolved by the caller's guard; the database
+// re-checks customers.erasure.execute for the actor in that company.
+import 'server-only'
+
+import { supabaseService } from '@/lib/supabase/service'
+
+export const CUSTOMER_ERASURE_PERMISSION = 'customers.erasure.execute' as const
+
+export const ERASURE_CATEGORY_KEYS = [
+  'identity_master', 'contact_channels', 'portal_access', 'internal_notes', 'support_attachments',
+  'supporting_documents', 'projections', 'accounting_records', 'legal_documents', 'market_and_supply',
+  'case_history', 'audit_trail',
+] as const
+export type ErasureCategoryKey = (typeof ERASURE_CATEGORY_KEYS)[number]
+export type ErasureAction = 'anonymize' | 'erase' | 'retain' | 'none' | 'done'
+export type ErasureCaseStatus = 'assessed' | 'decided' | 'executing' | 'completed' | 'rejected' | 'cancelled'
+
+export type ErasureCategory = {
+  key: ErasureCategoryKey
+  count: number
+  action: ErasureAction
+  reason?: string
+  retainUntil?: string
+}
+
+export type ErasurePlan = {
+  customerId: string
+  customerNumber: string | null
+  customerStatus: string
+  legalHold: boolean
+  anonymizedAt: string | null
+  blockedReason: string | null
+  retentionUntil: string | null
+  retentionEnded: boolean
+  categories: ErasureCategory[]
+  erasable: ErasureCategoryKey[]
+}
+
+export type ErasureStorageObject = { objectId: string; bucket: string; path: string }
+export type ErasureStorageResult = { objectId: string; outcome: 'removed' | 'missing' | 'failed'; errorCode?: string }
+
+export const ERASURE_CATEGORY_LABELS: Record<ErasureCategoryKey, { label: string; description: string }> = {
+  identity_master: { label: 'Identitet och adress', description: 'Namn, person-/organisationsnummer, faktureringsadress, adresser och fri metadata på kunden.' },
+  contact_channels: { label: 'Kontaktuppgifter', description: 'E-post, fakturamejl, telefon och kontaktpersoner.' },
+  portal_access: { label: 'Kundportal', description: 'Portalkonton och portalidentiteter (e-post, verifieringsunderlag).' },
+  internal_notes: { label: 'Interna anteckningar', description: 'Handläggarnas fria anteckningar om kunden.' },
+  support_attachments: { label: 'Bilagor i supportärenden', description: 'Uppladdade filer och deras lagringsobjekt.' },
+  supporting_documents: { label: 'Övriga kunddokument', description: 'Dokument utan koppling till avtal, fullmakt eller faktura, med lagringsobjekt.' },
+  projections: { label: 'Härledda sammanställningar', description: 'Beredskapsögonblicksbilder. Kundsökningen läser kundraden direkt.' },
+  accounting_records: { label: 'Bokföring', description: 'Fakturor, fakturadokument och fakturaadresshistorik.' },
+  legal_documents: { label: 'Avtal och fullmakter', description: 'Avtal, signerade avtal och fullmakter.' },
+  market_and_supply: { label: 'Leverans och marknad', description: 'Anläggningar och leveransperioder (Ediel).' },
+  case_history: { label: 'Ärenden', description: 'Kundärenden, t.ex. ångerrätt och klagomål.' },
+  audit_trail: { label: 'Revisionslogg', description: 'Händelser i revisionsloggen för kunden.' },
+}
+
+export const ERASURE_ACTION_LABELS: Record<ErasureAction, string> = {
+  anonymize: 'Anonymiseras',
+  erase: 'Raderas',
+  retain: 'Behålls',
+  none: 'Inget att göra',
+  done: 'Redan anonymiserad',
+}
+
+export const ERASURE_REASON_LABELS: Record<string, string> = {
+  legal_hold: 'Legal hold (tvist, krav eller myndighetsbegäran)',
+  ongoing_relationship: 'Pågående kundrelation (aktiv kund, leverans eller obetald faktura)',
+  accounting_retention: 'Bokföringslagen: kunden måste kunna knytas till fakturorna under lagringstiden',
+  bookkeeping_act_seven_years: 'Bokföringslagen 7 kap. 2 §: verifikationer sparas i 7 år; belopp och nummer ändras aldrig',
+  contract_and_poa_evidence: 'Avtals- och fullmaktsbevis; gallras i Ediel record-retention',
+  market_process_evidence: 'Marknadsprocess och Ediel-bevis; egen gallring',
+  case_evidence: 'Ärendebevis',
+  audit_trail: 'Revisionsspår',
+}
+
+export const ERASURE_STATUS_LABELS: Record<ErasureCaseStatus, string> = {
+  assessed: 'Bedömd – väntar på beslut',
+  decided: 'Beslutad – redo att verkställa',
+  executing: 'Verkställd – lagringsobjekt återstår',
+  completed: 'Avslutad',
+  rejected: 'Avslagen',
+  cancelled: 'Makulerad',
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  customer_erasure_permission_required: 'Du saknar behörigheten att hantera raderingsärenden i bolaget.',
+  customer_erasure_company_required: 'Välj ett bolag innan du hanterar raderingsärenden.',
+  customer_erasure_confirm_required: 'Skriv RADERA för att bekräfta verkställandet.',
+  customer_erasure_service_role_required: 'Kommandot kan bara köras av servern.',
+  customer_not_found_for_tenant: 'Kunden finns inte i valt bolag.',
+  customer_erasure_case_not_found: 'Ärendet finns inte i valt bolag.',
+  customer_erasure_case_already_open: 'Kunden har redan ett öppet raderingsärende.',
+  customer_erasure_request_invalid: 'Kontrollera begäran: kanal, roll och mottagningsdatum (inte i framtiden).',
+  customer_erasure_instruction_invalid: 'Kontrollera instruktionen: referens, datum och instruerad åtgärd.',
+  customer_erasure_instruction_not_applicable: 'Instruktion registreras bara när Gridex är personuppgiftsbiträde.',
+  customer_erasure_controller_instruction_required: 'Elbolagets instruktion måste registreras före beslut.',
+  customer_erasure_decision_conflicts_with_instruction: 'Beslutet måste följa elbolagets instruktion.',
+  customer_erasure_decision_invalid: 'Ange utfall och en motivering på 10–2000 tecken.',
+  customer_erasure_nothing_erasable: 'Inget får raderas enligt lagringsreglerna. Avslå ärendet med motivering.',
+  customer_erasure_case_state_invalid: 'Ärendet har fel status för åtgärden. Ladda om sidan.',
+  customer_erasure_plan_stale: 'Underlaget har ändrats sedan beslutet. Gör en ny bedömning och ett nytt beslut.',
+  customer_erasure_cancel_reason_invalid: 'Ange en orsak på 5–500 tecken.',
+  customer_erasure_storage_results_invalid: 'Lagringskvittensen var ogiltig.',
+  customer_erasure_storage_object_not_found: 'Lagringsobjektet är redan kvitterat.',
+  customer_erasure_ledger_entry_missing: 'Kunden saknas i raderingsloggen.',
+  customer_erasure_ledger_document_invalid: 'Filen är inte en raderingslogg för valt bolag.',
+  customer_erasure_reactivation_blocked: 'Kunden finns i raderingsloggen; raderade uppgifter kan inte skrivas tillbaka.',
+  customer_anonymize_legal_hold: 'Kunden har legal hold.',
+  customer_anonymize_customer_still_active: 'Kunden är fortfarande aktiv.',
+  customer_anonymize_supply_ongoing: 'Kunden har pågående leverans.',
+  customer_anonymize_unsettled_invoices: 'Kunden har obetalda fakturor.',
+  customer_anonymize_retention_period_active: 'Lagringstiden för bokföringen har inte gått ut.',
+}
+
+export class ErasureCommandError extends Error {
+  readonly code: string
+  constructor(code: string) {
+    super(ERROR_MESSAGES[code] ?? 'Åtgärden kunde inte utföras.')
+    this.name = 'ErasureCommandError'
+    this.code = ERROR_MESSAGES[code] ? code : 'unknown'
+  }
+}
+
+export function erasureErrorMessage(code: string | null | undefined): string | null {
+  if (!code) return null
+  return ERROR_MESSAGES[code] ?? 'Åtgärden kunde inte utföras.'
+}
+
+type ErasureRpcName =
+  | 'gridex_customer_erasure_inventory_v1'
+  | 'gridex_register_customer_erasure_case_v1'
+  | 'gridex_reassess_customer_erasure_case_v1'
+  | 'gridex_record_customer_erasure_instruction_v1'
+  | 'gridex_decide_customer_erasure_v1'
+  | 'gridex_cancel_customer_erasure_case_v1'
+  | 'gridex_execute_customer_erasure_v1'
+  | 'gridex_confirm_customer_erasure_storage_v1'
+  | 'gridex_customer_erasure_reactivation_scan_v1'
+  | 'gridex_reapply_customer_erasure_v1'
+  | 'gridex_customer_erasure_ledger_export_v1'
+  | 'gridex_customer_erasure_ledger_import_v1'
+
+// The functions are added by 20261203020010 and are not yet in the generated
+// Database types; the narrow interface keeps the call sites typed.
+const erasureRpc = supabaseService as unknown as {
+  rpc(name: ErasureRpcName, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }>
+}
+
+export async function callErasureCommand<T>(name: ErasureRpcName, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await erasureRpc.rpc(name, args)
+  if (error) throw new ErasureCommandError(String(error.message ?? 'unknown'))
+  return data as T
+}
+
+/**
+ * Removes queued storage objects directly (no background queue). An empty
+ * removal result means the object was already gone; errors are recorded as
+ * failed and can be retried from the case page.
+ */
+export async function removeErasureStorageObjects(objects: ErasureStorageObject[]): Promise<ErasureStorageResult[]> {
+  const results: ErasureStorageResult[] = []
+  for (const object of objects) {
+    try {
+      const { data, error } = await supabaseService.storage.from(object.bucket).remove([object.path])
+      if (error) results.push({ objectId: object.objectId, outcome: 'failed', errorCode: 'storage_remove_failed' })
+      else results.push({ objectId: object.objectId, outcome: Array.isArray(data) && data.length > 0 ? 'removed' : 'missing' })
+    } catch {
+      results.push({ objectId: object.objectId, outcome: 'failed', errorCode: 'storage_unavailable' })
+    }
+  }
+  return results
+}
+
+/** Removes the objects and records every outcome on the case. */
+export async function removeAndConfirmErasureStorage(input: {
+  companyId: string
+  actorUserId: string
+  objects: ErasureStorageObject[]
+}): Promise<{ removed: number; failed: number; completedCases: string[] }> {
+  if (input.objects.length === 0) return { removed: 0, failed: 0, completedCases: [] }
+  const results = await removeErasureStorageObjects(input.objects)
+  const confirmed = await callErasureCommand<{ completedCases: string[] }>('gridex_confirm_customer_erasure_storage_v1', {
+    p_company_id: input.companyId,
+    p_actor_user_id: input.actorUserId,
+    p_results: results,
+  })
+  return {
+    removed: results.filter((result) => result.outcome !== 'failed').length,
+    failed: results.filter((result) => result.outcome === 'failed').length,
+    completedCases: confirmed?.completedCases ?? [],
+  }
+}

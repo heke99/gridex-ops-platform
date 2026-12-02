@@ -1,0 +1,217 @@
+'use server'
+
+// GDPR erasure case actions (docs/gdpr/erasure-flow.md). Every action checks
+// customers.erasure.execute, resolves the selected company through the guard
+// and lets the database command re-check the actor, tenant and state. No
+// background jobs and no external messages: storage objects are removed in
+// the same request and each outcome is recorded on the case.
+import { redirect } from 'next/navigation'
+
+import { requireAdminActionAccess } from '@/lib/admin/guards'
+import {
+  CUSTOMER_ERASURE_PERMISSION,
+  ErasureCommandError,
+  callErasureCommand,
+  removeAndConfirmErasureStorage,
+  type ErasureStorageObject,
+} from '@/lib/gdpr/erasure'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
+import { isUuid } from '@/lib/validation/uuid'
+
+const LEDGER_MAX_BYTES = 2 * 1024 * 1024
+
+type ErasureScope = { actorUserId: string; companyId: string }
+
+async function resolveErasureScope(): Promise<ErasureScope> {
+  const access = await requireAdminActionAccess({ allOf: [CUSTOMER_ERASURE_PERMISSION] })
+  // The selected company is the only tenant; a form never chooses it.
+  if (!access.companyId) throw new ErasureCommandError('customer_erasure_company_required')
+  const companyId = await assertUserCanOperateCompany(access.userId, access.companyId)
+  return { actorUserId: access.userId, companyId }
+}
+
+function text(formData: FormData, name: string): string {
+  const value = formData.get(name)
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function caseIdFrom(formData: FormData): string {
+  const caseId = text(formData, 'case_id')
+  if (!isUuid(caseId)) throw new ErasureCommandError('customer_erasure_case_not_found')
+  return caseId
+}
+
+function withParams(path: string, params: Record<string, string | number>): string {
+  const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]))
+  return `${path}?${query.toString()}`
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof ErasureCommandError) return error.code
+  if (error instanceof Error && error.message === 'Forbidden') return 'customer_erasure_permission_required'
+  return 'unknown'
+}
+
+/** Runs the step and redirects with its outcome; redirect stays outside the try. */
+async function runStep(failurePath: string, step: () => Promise<string>): Promise<never> {
+  let target: string
+  try {
+    target = await step()
+  } catch (error) {
+    target = withParams(failurePath, { error: errorCode(error) })
+  }
+  redirect(target)
+}
+
+export async function registerErasureCaseAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr', async () => {
+    const scope = await resolveErasureScope()
+    const customerRef = text(formData, 'customer_ref')
+    if (!customerRef || customerRef.length > 100) throw new ErasureCommandError('customer_not_found_for_tenant')
+    const { data: customer, error } = await tenantSelect(scope.companyId, 'customers', 'id')
+      .eq(isUuid(customerRef) ? 'id' : 'customer_number', customerRef)
+      .maybeSingle()
+    if (error) throw error
+    const customerId = (customer as { id?: string } | null)?.id
+    if (!customerId) throw new ErasureCommandError('customer_not_found_for_tenant')
+    const created = await callErasureCommand<{ caseId: string }>('gridex_register_customer_erasure_case_v1', {
+      p_company_id: scope.companyId,
+      p_customer_id: customerId,
+      p_actor_user_id: scope.actorUserId,
+      p_request: {
+        requestChannel: text(formData, 'request_channel'),
+        gridexRole: text(formData, 'gridex_role'),
+        receivedAt: text(formData, 'received_at'),
+        requestReference: text(formData, 'request_reference') || null,
+      },
+    })
+    return withParams(`/admin/gdpr/${created.caseId}`, { ok: 'registered' })
+  })
+}
+
+export async function reassessErasureCaseAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_reassess_customer_erasure_case_v1', {
+      p_company_id: scope.companyId, p_case_id: caseIdFrom(formData), p_actor_user_id: scope.actorUserId,
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'reassessed' })
+  })
+}
+
+export async function recordErasureInstructionAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_record_customer_erasure_instruction_v1', {
+      p_company_id: scope.companyId,
+      p_case_id: caseIdFrom(formData),
+      p_actor_user_id: scope.actorUserId,
+      p_instruction: {
+        reference: text(formData, 'instruction_reference'),
+        receivedAt: text(formData, 'instruction_received_at'),
+        instructedAction: text(formData, 'instructed_action'),
+      },
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'instruction_recorded' })
+  })
+}
+
+export async function decideErasureAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    const outcome = text(formData, 'outcome')
+    await callErasureCommand('gridex_decide_customer_erasure_v1', {
+      p_company_id: scope.companyId,
+      p_case_id: caseIdFrom(formData),
+      p_actor_user_id: scope.actorUserId,
+      p_decision: { outcome, rationale: text(formData, 'rationale') },
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: outcome === 'reject' ? 'rejected' : 'decided' })
+  })
+}
+
+export async function cancelErasureCaseAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_cancel_customer_erasure_case_v1', {
+      p_company_id: scope.companyId, p_case_id: caseIdFrom(formData), p_actor_user_id: scope.actorUserId,
+      p_reason: text(formData, 'cancel_reason'),
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'cancelled' })
+  })
+}
+
+export async function executeErasureAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    if (text(formData, 'confirm') !== 'RADERA') throw new ErasureCommandError('customer_erasure_confirm_required')
+    const executed = await callErasureCommand<{ storageObjects: ErasureStorageObject[] }>('gridex_execute_customer_erasure_v1', {
+      p_company_id: scope.companyId, p_case_id: caseIdFrom(formData), p_actor_user_id: scope.actorUserId,
+    })
+    const storage = await removeAndConfirmErasureStorage({
+      companyId: scope.companyId, actorUserId: scope.actorUserId, objects: executed.storageObjects ?? [],
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'executed', removed: storage.removed, failed: storage.failed })
+  })
+}
+
+export async function retryErasureStorageAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    const { data, error } = await tenantSelect(scope.companyId, 'customer_erasure_storage_objects', 'id,bucket,storage_path')
+      .eq('case_id', caseIdFrom(formData))
+      .in('status', ['pending', 'failed'])
+      .limit(500)
+    if (error) throw error
+    const objects = ((data ?? []) as unknown as Array<{ id: string; bucket: string; storage_path: string | null }>)
+      .filter((row) => row.storage_path)
+      .map((row) => ({ objectId: row.id, bucket: row.bucket, path: row.storage_path as string }))
+    const storage = await removeAndConfirmErasureStorage({ companyId: scope.companyId, actorUserId: scope.actorUserId, objects })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'storage_retried', removed: storage.removed, failed: storage.failed })
+  })
+}
+
+export async function reapplyErasureAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr', async () => {
+    const scope = await resolveErasureScope()
+    const customerId = text(formData, 'customer_id')
+    if (!isUuid(customerId)) throw new ErasureCommandError('customer_not_found_for_tenant')
+    const reapplied = await callErasureCommand<{ storageObjects: ErasureStorageObject[] }>('gridex_reapply_customer_erasure_v1', {
+      p_company_id: scope.companyId, p_customer_id: customerId, p_actor_user_id: scope.actorUserId,
+    })
+    const storage = await removeAndConfirmErasureStorage({
+      companyId: scope.companyId, actorUserId: scope.actorUserId, objects: reapplied.storageObjects ?? [],
+    })
+    return withParams('/admin/gdpr', { ok: 'reapplied', failed: storage.failed })
+  })
+}
+
+export async function importErasureLedgerAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr', async () => {
+    const scope = await resolveErasureScope()
+    const file = formData.get('ledger')
+    if (!(file instanceof File) || file.size === 0 || file.size > LEDGER_MAX_BYTES) {
+      throw new ErasureCommandError('customer_erasure_ledger_document_invalid')
+    }
+    let document: unknown
+    try {
+      document = JSON.parse(await file.text())
+    } catch {
+      throw new ErasureCommandError('customer_erasure_ledger_document_invalid')
+    }
+    const imported = await callErasureCommand<{ inserted: number; alreadyPresent: number; customerMissing: number }>(
+      'gridex_customer_erasure_ledger_import_v1',
+      { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_document: document },
+    )
+    return withParams('/admin/gdpr', {
+      ok: 'ledger_imported', inserted: imported.inserted, present: imported.alreadyPresent, missing: imported.customerMissing,
+    })
+  })
+}

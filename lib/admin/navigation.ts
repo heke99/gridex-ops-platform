@@ -69,6 +69,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'customer_cases', label: 'Supportärenden', href: '/admin/customer-cases', description: 'Kundärenden, svar, interna anteckningar och samtal', pageKey: 'support.cases' },
       { key: 'messages', label: 'Meddelanden', href: '/admin/messages', description: 'Meddelanden till och från nätägare, utskick och historik', pageKey: 'operations.tasks' },
+      { key: 'gdpr_erasure', label: 'Radering (GDPR)', href: '/admin/gdpr', description: 'Raderingsbegäran, beslut och raderingslogg', requiredPermissions: ['customers.erasure.execute'] },
     ],
   },
   {

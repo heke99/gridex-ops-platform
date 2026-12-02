@@ -17,7 +17,8 @@ describe('tenant navigation visibility', () => {
     expect(visible).not.toContain('/admin/ediel/regulated-supply')
     expect(visible).not.toContain('/admin/ediel/customer-source-agreements')
     const cases = getAdminNavigationGroups(tenant).find((group) => group.key === 'cases')
-    expect(cases?.items.map((item) => item.href)).toEqual(['/admin/customer-cases', '/admin/messages'])
+    // GDPR (ägarbeslut 2026-12-02): företagsadministratören har customers.erasure.execute.
+    expect(cases?.items.map((item) => item.href)).toEqual(['/admin/customer-cases', '/admin/messages', '/admin/gdpr'])
   })
 
   it('shows white-label pages only to the white-label owner, not to platform admins in company view', () => {

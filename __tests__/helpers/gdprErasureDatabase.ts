@@ -38,7 +38,8 @@ export const migration = (file: string) => readFileSync(`supabase/migrations/${f
 
 export const ANONYMIZE_ORIGINAL = '20261002214000_customer_legal_anonymization.sql'
 export const ANONYMIZE_FIX = '20261203020000_customer_anonymize_clears_portal_identity.sql'
-export const ERASURE_CASES = '20261203020010_customer_gdpr_erasure_cases.sql'
+export const ERASURE_PERMISSION = '20261203020010_customer_erasure_permission_profile.sql'
+export const ERASURE_CASES = '20261203020020_customer_gdpr_erasure_cases.sql'
 
 /** Fresh database with the predecessor state of the anonymization function. */
 export async function createGdprDatabase(options: { forwards?: string[] } = {}): Promise<PGlite> {
