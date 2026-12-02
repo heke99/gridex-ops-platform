@@ -5,6 +5,8 @@ import { normalizeRoleKey } from '@/lib/rbac/roleKeys'
 import { getRoleProfilePermissions, ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
 
 const migration = readFileSync('supabase/migrations/20261004083640_staff_user_commands.sql', 'utf8')
+// K23: the forward profile migration keeps the native profile equal to the TS model.
+const profileMigration = readFileSync('supabase/migrations/20261202170200_staff_role_profile_move_out_register.sql', 'utf8')
 const company = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const otherCompany = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const actor = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -38,6 +40,7 @@ INSERT INTO company_memberships(company_id,user_id,role_key,membership_role,stat
 INSERT INTO user_roles(company_id,user_id,role,status,is_active) VALUES('${company}','11111111-1111-4111-8111-111111111111','customer_service_agent','active',true),('${company}','22222222-2222-4222-8222-222222222222','customer_service_agent','active',true),('${company}','22222222-2222-4222-8222-222222222222','finance_readonly','active',true),('${company}','33333333-3333-4333-8333-333333333333','customer_service_agent','active',true);
 `)
   await db.exec(migration)
+  await db.exec(profileMigration)
 }, 20_000)
 afterAll(async () => { await db?.close() })
 

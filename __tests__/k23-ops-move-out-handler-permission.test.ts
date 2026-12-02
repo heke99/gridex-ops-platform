@@ -1,8 +1,8 @@
 // finding: K23
 // Ägarbeslut: i OPS får bara handläggare (customers.move_out.register) registrera
 // en utflytt. masterdata.write ensamt räcker inte.
-import { beforeEach, expect, it, vi } from 'vitest'
-import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getRoleProfilePermissions, hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 
 const io = vi.hoisted(() => ({ permissions: [] as string[], requirements: [] as unknown[], dbReads: 0 }))
 
@@ -70,5 +70,37 @@ it('negativ kontroll: avslut utan flytt behåller sin befintliga behörighet', a
 it('K23: behörigheten finns i katalogen så att den kan tilldelas handläggare', () => {
   expect(getPermissionMeta('customers.move_out.register')).toMatchObject({
     label: 'Registrera utflytt (handläggare)', area: 'Kunder', risk: 'high',
+  })
+})
+
+describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
+  it.each([
+    ['operations_agent', true],
+    ['operations_manager', true],
+    ['company_admin', false],
+    ['admin', false],
+    ['customer_service_agent', false],
+  ])('%s via medlemskap: får registrera utflytt = %s', async (role, allowed) => {
+    io.permissions = getRoleProfilePermissions(role)
+    const result = await closeCustomerLifecycleAction(IDLE_CUSTOMER_ACTION_STATE, form('move_out'))
+    if (allowed) expect(io.dbReads).toBe(1)
+    else {
+      expect(result).toMatchObject({ status: 'error', code: 'forbidden' })
+      expect(io.dbReads).toBe(0)
+    }
+  })
+
+  it('den nativa personalprofilen ger samma behörighet som TS-modellen', async () => {
+    const { PGlite } = await import('@electric-sql/pglite')
+    const { readFileSync } = await import('node:fs')
+    const db = new PGlite()
+    await db.exec('create role anon; create role authenticated; create role service_role;')
+    await db.exec(readFileSync('supabase/migrations/20261202170200_staff_role_profile_move_out_register.sql', 'utf8'))
+    for (const role of ['operations_agent', 'operations_manager', 'company_admin', 'admin']) {
+      const { rows } = await db.query<{ p: string[] }>('select public.gridex_staff_role_profile_v1($1) p', [role])
+      expect(rows[0].p).toEqual(getRoleProfilePermissions(role).sort())
+      expect(rows[0].p.includes('customers.move_out.register')).toBe(role.startsWith('operations_'))
+    }
+    await db.close()
   })
 })

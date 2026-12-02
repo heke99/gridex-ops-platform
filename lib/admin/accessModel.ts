@@ -351,6 +351,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'customers.read',
       'customers.write',
+      'customers.move_out.register',
       'documents.read',
       'documents.write',
       'communication.read',
@@ -381,6 +382,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'customers.read',
       'customers.write',
+      'customers.move_out.register',
       'documents.read',
       'documents.write',
       'communication.read',
