@@ -1,6 +1,8 @@
 'use server'
 
-// GDPR erasure case actions (docs/gdpr/erasure-flow.md). Every action checks
+// GDPR erasure case actions (docs/gdpr/erasure-flow.md). Four eyes: one handler
+// proposes, another approves, the proposer executes; the database enforces it.
+// Every action checks
 // customers.erasure.execute, resolves the selected company through the guard
 // and lets the database command re-check the actor, tenant and state. No
 // background jobs and no external messages: storage objects are removed in
@@ -123,14 +125,56 @@ export async function decideErasureAction(formData: FormData): Promise<void> {
   const caseId = text(formData, 'case_id')
   await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
     const scope = await resolveErasureScope()
-    const outcome = text(formData, 'outcome')
+    // Only rejection is a single-handler decision; erasure goes through propose/approve.
     await callErasureCommand('gridex_decide_customer_erasure_v1', {
       p_company_id: scope.companyId,
       p_case_id: caseIdFrom(formData),
       p_actor_user_id: scope.actorUserId,
-      p_decision: { outcome, rationale: text(formData, 'rationale') },
+      p_decision: { outcome: 'reject', rationale: text(formData, 'rationale') },
     })
-    return withParams(`/admin/gdpr/${caseId}`, { ok: outcome === 'reject' ? 'rejected' : 'decided' })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'rejected' })
+  })
+}
+
+/** First handler: proposes the exact scope; the database hashes it. */
+export async function proposeErasureAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_propose_customer_erasure_v1', {
+      p_company_id: scope.companyId,
+      p_case_id: caseIdFrom(formData),
+      p_actor_user_id: scope.actorUserId,
+      p_proposal: { rationale: text(formData, 'rationale') },
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'proposed' })
+  })
+}
+
+/** Second person: approves the exact plan hash shown on the page. Self-approval is refused by the database. */
+export async function approveErasureAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_approve_customer_erasure_v1', {
+      p_company_id: scope.companyId,
+      p_case_id: caseIdFrom(formData),
+      p_actor_user_id: scope.actorUserId,
+      p_approval: { planHash: text(formData, 'plan_hash'), rationale: text(formData, 'approval_rationale') },
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'approved' })
+  })
+}
+
+export async function returnErasureProposalAction(formData: FormData): Promise<void> {
+  const caseId = text(formData, 'case_id')
+  await runStep(`/admin/gdpr/${encodeURIComponent(caseId)}`, async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_return_customer_erasure_proposal_v1', {
+      p_company_id: scope.companyId, p_case_id: caseIdFrom(formData), p_actor_user_id: scope.actorUserId,
+      p_reason: text(formData, 'return_reason'),
+    })
+    return withParams(`/admin/gdpr/${caseId}`, { ok: 'proposal_returned' })
   })
 }
 

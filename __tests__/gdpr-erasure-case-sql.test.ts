@@ -5,10 +5,10 @@
 // raderingsloggen som stoppar återaktivering från säkerhetskopior.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest'
-import { ANONYMIZE_FIX, ERASURE_CASES, ERASURE_PERMISSION, asServiceRole, createGdprDatabase } from './helpers/gdprErasureDatabase'
+import { ERASURE_FORWARDS, asServiceRole, createGdprDatabase } from './helpers/gdprErasureDatabase'
 
 const id = (n: number) => `30000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
-const company = id(1), otherCompany = id(2), actor = id(3), outsider = id(4)
+const company = id(1), otherCompany = id(2), actor = id(3), outsider = id(4), reviewer = id(5)
 const inactive = id(10), old = id(11), active = id(12), foreign = id(13)
 
 type Category = { key: string; count: number; action: string; reason?: string; retainUntil?: string }
@@ -72,6 +72,13 @@ async function register(customer: string, gridexRole: 'controller' | 'processor'
 
 const decide = (caseId: string, outcome: 'execute' | 'reject', companyId = company) =>
   call('gridex_decide_customer_erasure_v1', companyId, caseId, actor, { outcome, rationale: 'Kundens begäran enligt art. 17, prövad mot lagringsreglerna.' })
+// Fyraögonsprincip (20261203020030): handläggaren föreslår, en annan behörig godkänner.
+async function proposeAndApprove(caseId: string) {
+  const proposal = await call<{ planHash: string }>('gridex_propose_customer_erasure_v1', company, caseId, actor,
+    { rationale: 'Kundens begäran enligt art. 17, prövad mot lagringsreglerna.' })
+  return call('gridex_approve_customer_erasure_v1', company, caseId, reviewer,
+    { planHash: proposal.planHash, rationale: 'Granskat omfattning och bevarande.' })
+}
 const execute = (caseId: string) =>
   call<{ status: string; categories: string[]; storageObjects: Array<{ objectId: string; bucket: string; path: string }> }>(
     'gridex_execute_customer_erasure_v1', company, caseId, actor)
@@ -81,10 +88,10 @@ const auditActions = async (caseId: string) =>
 const category = (plan: Plan, key: string) => plan.categories.find((entry) => entry.key === key)
 
 beforeAll(async () => {
-  db = await createGdprDatabase({ forwards: [ANONYMIZE_FIX, ERASURE_PERMISSION, ERASURE_CASES] })
+  db = await createGdprDatabase({ forwards: ERASURE_FORWARDS })
   await db.query(`insert into public.companies(id, name) values($1, 'A'), ($2, 'B')`, [company, otherCompany])
-  await db.query(`insert into public.test_actor_grants values($1, $2, 'customers.erasure.execute'), ($3, $4, 'customers.erasure.execute')`,
-    [actor, company, outsider, otherCompany])
+  await db.query(`insert into public.test_actor_grants values($1, $2, 'customers.erasure.execute'), ($3, $4, 'customers.erasure.execute'),
+    ($5, $2, 'customers.erasure.execute')`, [actor, company, outsider, otherCompany, reviewer])
   await db.exec(asServiceRole)
 }, 60_000)
 afterAll(async () => { await db?.close() })
@@ -111,7 +118,7 @@ describe('GDPR-ERASE-01: behörighet och tenant', () => {
     await expect(register(foreign)).rejects.toMatchObject({ code: 'P0002', message: 'customer_not_found_for_tenant' })
     const created = await register(inactive)
     await expect(call('gridex_decide_customer_erasure_v1', otherCompany, created.caseId, outsider,
-      { outcome: 'execute', rationale: 'Försök från fel bolag att besluta.' }))
+      { outcome: 'reject', rationale: 'Försök från fel bolag att besluta.' }))
       .rejects.toMatchObject({ code: 'P0002', message: 'customer_erasure_case_not_found' })
     const foreignRow = await db.query('select email from public.customers where id = $1', [foreign])
     expect(foreignRow.rows).toEqual([{ email: 'eva@example.test' }])
@@ -140,7 +147,7 @@ describe('GDPR-ERASE-01: registrering och inventering per kategori', () => {
     const created = await register(active)
     expect(created.inventory.blockedReason).toBe('ongoing_relationship')
     expect(created.inventory.erasable).toEqual([])
-    await expect(decide(created.caseId, 'execute')).rejects.toMatchObject({ message: 'customer_erasure_nothing_erasable' })
+    await expect(proposeAndApprove(created.caseId)).rejects.toMatchObject({ message: 'customer_erasure_nothing_erasable' })
     await expect(decide(created.caseId, 'reject')).resolves.toMatchObject({ status: 'rejected' })
     expect(await auditActions(created.caseId)).toEqual(['customer_erasure.registered', 'customer_erasure.rejected'])
   })
@@ -149,17 +156,17 @@ describe('GDPR-ERASE-01: registrering och inventering per kategori', () => {
 describe('GDPR-ERASE-01: personuppgiftsbiträde följer elbolagets instruktion', () => {
   it('kräver instruktion och att beslutet följer den', async () => {
     const created = await register(inactive, 'processor')
-    await expect(decide(created.caseId, 'execute')).rejects.toMatchObject({ message: 'customer_erasure_controller_instruction_required' })
+    await expect(proposeAndApprove(created.caseId)).rejects.toMatchObject({ message: 'customer_erasure_controller_instruction_required' })
     await call('gridex_record_customer_erasure_instruction_v1', company, created.caseId, actor,
       { reference: 'Elbolaget ärende 77', receivedAt: '2026-12-01', instructedAction: 'reject' })
-    await expect(decide(created.caseId, 'execute')).rejects.toMatchObject({ message: 'customer_erasure_decision_conflicts_with_instruction' })
+    await expect(proposeAndApprove(created.caseId)).rejects.toMatchObject({ message: 'customer_erasure_decision_conflicts_with_instruction' })
     await call('gridex_record_customer_erasure_instruction_v1', company, created.caseId, actor,
       { reference: 'Elbolaget ärende 78', receivedAt: '2026-12-01', instructedAction: 'erase' })
-    await expect(decide(created.caseId, 'execute')).resolves.toMatchObject({ status: 'decided' })
+    await expect(proposeAndApprove(created.caseId)).resolves.toMatchObject({ status: 'approved' })
     const row = await db.query('select instruction from public.customer_erasure_cases where id = $1', [created.caseId])
     expect(row.rows).toEqual([{ instruction: { reference: 'Elbolaget ärende 78', receivedAt: '2026-12-01', instructedAction: 'erase' } }])
-    expect(await auditActions(created.caseId)).toEqual(['customer_erasure.decided', 'customer_erasure.instruction_recorded',
-      'customer_erasure.instruction_recorded', 'customer_erasure.registered'].sort())
+    expect((await auditActions(created.caseId)).sort()).toEqual(['customer_erasure.approved', 'customer_erasure.instruction_recorded',
+      'customer_erasure.instruction_recorded', 'customer_erasure.proposed', 'customer_erasure.registered'])
   })
 
   it('instruktion gäller inte när Gridex är personuppgiftsansvarig', async () => {
@@ -173,7 +180,7 @@ describe('GDPR-ERASE-01: personuppgiftsbiträde följer elbolagets instruktion',
 describe('GDPR-ERASE-01: verkställande enligt lagringsreglerna', () => {
   it('raderar det som får raderas, behåller bokföring och avtal och köar lagringsobjekt', async () => {
     const created = await register(inactive)
-    await decide(created.caseId, 'execute')
+    await proposeAndApprove(created.caseId)
     const result = await execute(created.caseId)
     expect(result.status).toBe('executing')
     expect(result.storageObjects.map((object) => [object.bucket, object.path]).sort()).toEqual([
@@ -204,7 +211,7 @@ describe('GDPR-ERASE-01: verkställande enligt lagringsreglerna', () => {
   it('anonymiserar identiteten via gridex_anonymize_customer_v1 när lagringstiden gått ut', async () => {
     const created = await register(old)
     expect(category(created.inventory, 'identity_master')).toMatchObject({ action: 'anonymize' })
-    await decide(created.caseId, 'execute')
+    await proposeAndApprove(created.caseId)
     await execute(created.caseId)
     const customer = await db.query(`select full_name, personal_number, email, anonymized_by from public.customers where id = $1`, [old])
     expect(customer.rows).toEqual([{ full_name: 'Anonymiserad kund', personal_number: null, email: null, anonymized_by: actor }])
@@ -214,7 +221,7 @@ describe('GDPR-ERASE-01: verkställande enligt lagringsreglerna', () => {
 
   it('kvitterar lagringsobjekten och avslutar ärendet först när alla är borta', async () => {
     const created = await register(inactive)
-    await decide(created.caseId, 'execute')
+    await proposeAndApprove(created.caseId)
     const [first, second] = (await execute(created.caseId)).storageObjects
     await expect(call('gridex_confirm_customer_erasure_storage_v1', company, actor, [
       { objectId: first.objectId, outcome: 'removed' }, { objectId: second.objectId, outcome: 'failed', errorCode: 'storage_503' },
@@ -232,9 +239,9 @@ describe('GDPR-ERASE-01: verkställande enligt lagringsreglerna', () => {
 
   it('vägrar verkställa en inaktuell plan (ny legal hold efter beslutet)', async () => {
     const created = await register(inactive)
-    await decide(created.caseId, 'execute')
+    await proposeAndApprove(created.caseId)
     await db.query(`update public.customers set legal_hold = true, legal_hold_reason = 'Tvist' where id = $1`, [inactive])
-    await expect(execute(created.caseId)).rejects.toMatchObject({ message: 'customer_erasure_plan_stale' })
+    await expect(execute(created.caseId)).rejects.toMatchObject({ message: 'customer_erasure_scope_changed' })
     expect((await db.query(`select email from public.customers where id = $1`, [inactive])).rows).toEqual([{ email: 'eva@example.test' }])
     await expect(call('gridex_reassess_customer_erasure_case_v1', company, created.caseId, actor)).resolves.toMatchObject({ status: 'assessed' })
   })
@@ -243,7 +250,7 @@ describe('GDPR-ERASE-01: verkställande enligt lagringsreglerna', () => {
 describe('GDPR-ERASE-01: raderingsloggen skyddar mot återställda säkerhetskopior', () => {
   async function erase(customer: string) {
     const created = await register(customer)
-    await decide(created.caseId, 'execute')
+    await proposeAndApprove(created.caseId)
     await execute(created.caseId)
     return created
   }

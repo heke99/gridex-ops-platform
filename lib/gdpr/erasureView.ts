@@ -3,7 +3,7 @@
 import 'server-only'
 
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import type { ErasureCaseStatus, ErasurePlan } from '@/lib/gdpr/erasure'
+import type { ErasureCaseStatus, ErasurePlan, ErasureScope } from '@/lib/gdpr/erasure'
 
 export type ErasureCaseSummary = {
   id: string
@@ -26,7 +26,17 @@ export type ErasureCaseDetail = ErasureCaseSummary & {
   decision_rationale: string | null
   decision_plan: ErasurePlan | null
   decided_at: string | null
+  proposal_scope: ErasureScope | null
+  proposal_plan_hash: string | null
+  proposal_rationale: string | null
+  proposed_at: string | null
+  proposed_by: string | null
+  approved_plan_hash: string | null
+  approval_rationale: string | null
+  approved_at: string | null
+  approved_by: string | null
   executed_at: string | null
+  executed_by: string | null
   closed_at: string | null
   cancel_reason: string | null
 }
@@ -36,7 +46,9 @@ export type ErasureAuditRow = { action: string; created_at: string; actor_user_i
 
 const SUMMARY_COLUMNS = 'id,case_reference,customer_id,status,gridex_role,received_at,created_at'
 const DETAIL_COLUMNS = `${SUMMARY_COLUMNS},request_channel,request_reference,inventory,assessed_at,instruction,decision_outcome,`
-  + 'decision_rationale,decision_plan,decided_at,executed_at,closed_at,cancel_reason'
+  + 'decision_rationale,decision_plan,decided_at,executed_at,executed_by,closed_at,cancel_reason,'
+  + 'proposal_scope,proposal_plan_hash,proposal_rationale,proposed_at,proposed_by,'
+  + 'approved_plan_hash,approval_rationale,approved_at,approved_by'
 
 async function customerNumbers(companyId: string, ids: string[]): Promise<Map<string, string | null>> {
   if (ids.length === 0) return new Map()

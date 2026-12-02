@@ -15,7 +15,7 @@ export const ERASURE_CATEGORY_KEYS = [
 ] as const
 export type ErasureCategoryKey = (typeof ERASURE_CATEGORY_KEYS)[number]
 export type ErasureAction = 'anonymize' | 'erase' | 'retain' | 'none' | 'done'
-export type ErasureCaseStatus = 'assessed' | 'decided' | 'executing' | 'completed' | 'rejected' | 'cancelled'
+export type ErasureCaseStatus = 'assessed' | 'proposed' | 'approved' | 'executing' | 'completed' | 'rejected' | 'cancelled'
 
 export type ErasureCategory = {
   key: ErasureCategoryKey
@@ -36,6 +36,16 @@ export type ErasurePlan = {
   retentionEnded: boolean
   categories: ErasureCategory[]
   erasable: ErasureCategoryKey[]
+}
+
+/** Exact scope of a proposal: object ids per erasable category, never values. */
+export type ErasureScope = {
+  customerId: string
+  categories: Array<{ key: ErasureCategoryKey; action: ErasureAction; reason?: string; retainUntil?: string }>
+  erasable: ErasureCategoryKey[]
+  preserved: ErasureCategoryKey[]
+  objects: Partial<Record<ErasureCategoryKey, Record<string, string[]>>>
+  instruction: { reference: string; instructedAction: 'erase' | 'reject' } | null
 }
 
 export type ErasureStorageObject = { objectId: string; bucket: string; path: string }
@@ -76,8 +86,9 @@ export const ERASURE_REASON_LABELS: Record<string, string> = {
 }
 
 export const ERASURE_STATUS_LABELS: Record<ErasureCaseStatus, string> = {
-  assessed: 'Bedömd – väntar på beslut',
-  decided: 'Beslutad – redo att verkställa',
+  assessed: 'Bedömd – väntar på förslag eller avslag',
+  proposed: 'Föreslagen – väntar på godkännande av en annan behörig person',
+  approved: 'Godkänd – förslagsställaren verkställer',
   executing: 'Verkställd – lagringsobjekt återstår',
   completed: 'Avslutad',
   rejected: 'Avslagen',
@@ -101,6 +112,12 @@ const ERROR_MESSAGES: Record<string, string> = {
   customer_erasure_nothing_erasable: 'Inget får raderas enligt lagringsreglerna. Avslå ärendet med motivering.',
   customer_erasure_case_state_invalid: 'Ärendet har fel status för åtgärden. Ladda om sidan.',
   customer_erasure_plan_stale: 'Underlaget har ändrats sedan beslutet. Gör en ny bedömning och ett nytt beslut.',
+  customer_erasure_four_eyes_required: 'Radering kräver fyra ögon: föreslå omfattningen och låt en annan behörig person godkänna.',
+  customer_erasure_self_approval_forbidden: 'Du kan inte godkänna ditt eget förslag. En annan behörig person måste godkänna.',
+  customer_erasure_executor_must_be_proposer: 'Endast den som föreslog raderingen verkställer det godkända beslutet.',
+  customer_erasure_scope_changed: 'Omfattningen har ändrats sedan förslaget eller godkännandet. Gör en ny bedömning, ett nytt förslag och ett nytt godkännande.',
+  customer_erasure_approval_invalid: 'Ange en granskningsmotivering på 10–2000 tecken.',
+  customer_erasure_reapply_requires_second_person: 'Du importerade loggposten. En annan behörig person återapplicerar raderingen.',
   customer_erasure_cancel_reason_invalid: 'Ange en orsak på 5–500 tecken.',
   customer_erasure_storage_results_invalid: 'Lagringskvittensen var ogiltig.',
   customer_erasure_storage_object_not_found: 'Lagringsobjektet är redan kvitterat.',
@@ -134,6 +151,9 @@ type ErasureRpcName =
   | 'gridex_reassess_customer_erasure_case_v1'
   | 'gridex_record_customer_erasure_instruction_v1'
   | 'gridex_decide_customer_erasure_v1'
+  | 'gridex_propose_customer_erasure_v1'
+  | 'gridex_approve_customer_erasure_v1'
+  | 'gridex_return_customer_erasure_proposal_v1'
   | 'gridex_cancel_customer_erasure_case_v1'
   | 'gridex_execute_customer_erasure_v1'
   | 'gridex_confirm_customer_erasure_storage_v1'
@@ -142,7 +162,7 @@ type ErasureRpcName =
   | 'gridex_customer_erasure_ledger_export_v1'
   | 'gridex_customer_erasure_ledger_import_v1'
 
-// The functions are added by 20261203020010 and are not yet in the generated
+// The functions are added by 20261203020020/-030 and are not yet in the generated
 // Database types; the narrow interface keeps the call sites typed.
 const erasureRpc = supabaseService as unknown as {
   rpc(name: ErasureRpcName, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }>

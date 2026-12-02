@@ -11,6 +11,8 @@ DECLARE
   other_c uuid := gen_random_uuid();
   handler uuid := gen_random_uuid();
   other_handler uuid := gen_random_uuid();
+  reviewer uuid := gen_random_uuid();
+  plan_hash text;
   member_without_grant uuid := gen_random_uuid();
   moved_customer uuid := gen_random_uuid();
   old_customer uuid := gen_random_uuid();
@@ -26,16 +28,18 @@ BEGIN
 
   INSERT INTO public.companies(id, name, status) VALUES (c, 'GDPR A', 'active'), (other_c, 'GDPR B', 'active');
   INSERT INTO auth.users(id, email, email_confirmed_at)
-  VALUES (handler, 'handler@example.test', now()), (other_handler, 'other@example.test', now()),
+  VALUES (handler, 'handler@example.test', now()), (other_handler, 'other@example.test', now()), (reviewer, 'reviewer@example.test', now()),
          (member_without_grant, 'member@example.test', now());
   INSERT INTO public.user_profiles(id, user_status)
-  VALUES (handler, 'active'), (other_handler, 'active'), (member_without_grant, 'active')
+  VALUES (handler, 'active'), (other_handler, 'active'), (reviewer, 'active'), (member_without_grant, 'active')
   ON CONFLICT (id) DO UPDATE SET user_status = 'active';
   INSERT INTO public.company_memberships(company_id, user_id, status, is_active)
-  VALUES (c, handler, 'active', true), (other_c, other_handler, 'active', true), (c, member_without_grant, 'active', true);
+  VALUES (c, handler, 'active', true), (other_c, other_handler, 'active', true), (c, reviewer, 'active', true),
+         (c, member_without_grant, 'active', true);
   INSERT INTO public.user_permissions(user_id, company_id, permission_id, permission_key, status, is_active, effect)
   VALUES (handler, c, permission_id, 'customers.erasure.execute', 'active', true, 'allow'),
-         (other_handler, other_c, permission_id, 'customers.erasure.execute', 'active', true, 'allow');
+         (other_handler, other_c, permission_id, 'customers.erasure.execute', 'active', true, 'allow'),
+         (reviewer, c, permission_id, 'customers.erasure.execute', 'active', true, 'allow');
 
   INSERT INTO public.customers(id, company_id, customer_number, name, full_name, customer_type, personal_number, email, phone,
     billing_street, billing_postal_code, billing_city, status, archived_at, created_at)
@@ -93,12 +97,32 @@ BEGIN
     RAISE EXCEPTION 'unexpected inventory %', res -> 'inventory';
   END IF;
   BEGIN
-    PERFORM public.gridex_decide_customer_erasure_v1(c, v_case, handler, '{"outcome":"execute","rationale":"Begäran från elbolaget."}');
-    RAISE EXCEPTION 'processor decided without instruction';
+    PERFORM public.gridex_propose_customer_erasure_v1(c, v_case, handler, '{"rationale":"Begäran från elbolaget."}');
+    RAISE EXCEPTION 'processor proposed without instruction';
   EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
   PERFORM public.gridex_record_customer_erasure_instruction_v1(c, v_case, handler,
     '{"reference":"Elbolag instruktion 1","receivedAt":"2026-12-01","instructedAction":"erase"}');
-  PERFORM public.gridex_decide_customer_erasure_v1(c, v_case, handler, '{"outcome":"execute","rationale":"Enligt elbolagets instruktion."}');
+  -- Four eyes: a single handler cannot decide execution, approve own proposal or let the approver execute.
+  BEGIN
+    PERFORM public.gridex_decide_customer_erasure_v1(c, v_case, handler, '{"outcome":"execute","rationale":"Enligt elbolagets instruktion."}');
+    RAISE EXCEPTION 'single-handler execute decision accepted';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+  plan_hash := public.gridex_propose_customer_erasure_v1(c, v_case, handler, '{"rationale":"Enligt elbolagets instruktion."}') ->> 'planHash';
+  BEGIN
+    PERFORM public.gridex_approve_customer_erasure_v1(c, v_case, handler, jsonb_build_object('planHash', plan_hash, 'rationale', 'Eget förslag godkänt.'));
+    RAISE EXCEPTION 'self-approval accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'customer_erasure_self_approval_forbidden' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.gridex_approve_customer_erasure_v1(c, v_case, other_handler, jsonb_build_object('planHash', plan_hash, 'rationale', 'Annat bolags handläggare.'));
+    RAISE EXCEPTION 'approval by another company handler accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  PERFORM public.gridex_approve_customer_erasure_v1(c, v_case, reviewer, jsonb_build_object('planHash', plan_hash, 'rationale', 'Granskat omfattning och bevarande.'));
+  BEGIN
+    PERFORM public.gridex_execute_customer_erasure_v1(c, v_case, reviewer);
+    RAISE EXCEPTION 'approver executed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   res := public.gridex_execute_customer_erasure_v1(c, v_case, handler);
   IF res ->> 'status' <> 'executing' OR jsonb_array_length(res -> 'storageObjects') <> 1 THEN
     RAISE EXCEPTION 'unexpected execution %', res;
@@ -135,7 +159,8 @@ BEGIN
   res := public.gridex_register_customer_erasure_case_v1(c, old_customer, handler,
     '{"requestChannel":"customer","gridexRole":"controller","receivedAt":"2026-11-30"}');
   v_case := (res ->> 'caseId')::uuid;
-  PERFORM public.gridex_decide_customer_erasure_v1(c, v_case, handler, '{"outcome":"execute","rationale":"Lagringstiden har gått ut."}');
+  plan_hash := public.gridex_propose_customer_erasure_v1(c, v_case, handler, '{"rationale":"Lagringstiden har gått ut."}') ->> 'planHash';
+  PERFORM public.gridex_approve_customer_erasure_v1(c, v_case, reviewer, jsonb_build_object('planHash', plan_hash, 'rationale', 'Granskat; lagringstiden har gått ut.'));
   res := public.gridex_execute_customer_erasure_v1(c, v_case, handler);
   IF res ->> 'status' <> 'completed' OR NOT (res -> 'categories') @> '["identity_master"]'::jsonb
      OR NOT EXISTS (SELECT 1 FROM public.customers WHERE id = old_customer AND full_name = 'Anonymiserad kund'
@@ -170,6 +195,13 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM public.customers WHERE id = foreign_customer AND email IS DISTINCT FROM 'fia@example.test') THEN
     RAISE EXCEPTION 'other tenant changed';
+  END IF;
+END $$;
+
+-- Irreversible anonymisation is not directly callable by the API service role.
+DO $$ BEGIN
+  IF has_function_privilege('service_role', 'public.gridex_anonymize_customer_v1(uuid,uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'service_role can call gridex_anonymize_customer_v1 directly';
   END IF;
 END $$;
 

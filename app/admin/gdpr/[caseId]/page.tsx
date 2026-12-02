@@ -10,18 +10,23 @@ import {
   ERASURE_REASON_LABELS,
   ERASURE_STATUS_LABELS,
   erasureErrorMessage,
+  type ErasureCategoryKey,
   type ErasurePlan,
+  type ErasureScope,
 } from '@/lib/gdpr/erasure'
 import { readErasureCase } from '@/lib/gdpr/erasureView'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { isUuid } from '@/lib/validation/uuid'
 import {
+  approveErasureAction,
   cancelErasureCaseAction,
   decideErasureAction,
   executeErasureAction,
+  proposeErasureAction,
   reassessErasureCaseAction,
   recordErasureInstructionAction,
   retryErasureStorageAction,
+  returnErasureProposalAction,
 } from '../actions'
 
 export const dynamic = 'force-dynamic'
@@ -30,7 +35,9 @@ const OK_MESSAGES: Record<string, string> = {
   registered: 'Ärendet registrerades och uppgifterna inventerades.',
   reassessed: 'Inventeringen förnyades. Ett tidigare beslut har dragits tillbaka.',
   instruction_recorded: 'Elbolagets instruktion registrerades.',
-  decided: 'Beslutet att verkställa registrerades.',
+  proposed: 'Förslaget registrerades. En annan behörig person ska granska och godkänna det.',
+  approved: 'Förslaget godkändes. Förslagsställaren kan nu verkställa.',
+  proposal_returned: 'Förslaget lämnades tillbaka för ny bedömning.',
   rejected: 'Ärendet avslogs med motivering.',
   cancelled: 'Ärendet makulerades.',
   executed: 'Raderingen verkställdes.',
@@ -41,7 +48,11 @@ const AUDIT_LABELS: Record<string, string> = {
   'customer_erasure.registered': 'Registrerat och inventerat',
   'customer_erasure.reassessed': 'Ny inventering',
   'customer_erasure.instruction_recorded': 'Instruktion från elbolaget',
-  'customer_erasure.decided': 'Beslut: verkställ',
+  'customer_erasure.decided': 'Beslut: verkställ (en handläggare, före fyraögonsprincipen)',
+  'customer_erasure.decision_withdrawn': 'Beslut återkallat: fyraögonsprincip krävs',
+  'customer_erasure.proposed': 'Förslag med omfattning',
+  'customer_erasure.approved': 'Godkänt av en andra person',
+  'customer_erasure.proposal_returned': 'Förslag tillbakalämnat',
   'customer_erasure.rejected': 'Beslut: avslag',
   'customer_erasure.cancelled': 'Makulerat',
   'customer_erasure.executed': 'Verkställt',
@@ -51,6 +62,29 @@ const AUDIT_LABELS: Record<string, string> = {
 
 function single(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
+}
+
+function ScopeSummary({ scope, planHash }: { scope: ErasureScope; planHash: string }) {
+  return (
+    <div className="mt-3 space-y-2">
+      <p>Raderas/anonymiseras:</p>
+      <ul className="list-disc pl-5">
+        {scope.erasable.map((key) => {
+          const objects = scope.objects[key] ?? {}
+          const count = Object.values(objects).reduce((total, ids) => total + ids.length, 0)
+          return (
+            <li key={key}>
+              {ERASURE_CATEGORY_LABELS[key]?.label ?? key}: {count} objekt
+              ({Object.entries(objects).map(([table, ids]) => `${table} ${ids.length}`).join(', ')})
+            </li>
+          )
+        })}
+      </ul>
+      <p>Bevaras: {scope.preserved.map((key: ErasureCategoryKey) => ERASURE_CATEGORY_LABELS[key]?.label ?? key).join(', ') || '—'}</p>
+      {scope.instruction ? <p>Elbolagets instruktion: referens {scope.instruction.reference}</p> : null}
+      <p className="break-all text-xs text-slate-500">Planhash {planHash}</p>
+    </div>
+  )
 }
 
 function InventoryTable({ plan }: { plan: ErasurePlan }) {
@@ -102,7 +136,8 @@ export default async function GdprErasureCasePage({
   const error = erasureErrorMessage(single(query.error))
   const okCode = single(query.ok)
   const failed = Number(single(query.failed) ?? 0)
-  const open = erasureCase.status === 'assessed' || erasureCase.status === 'decided'
+  const open = erasureCase.status === 'assessed' || erasureCase.status === 'proposed' || erasureCase.status === 'approved'
+  const isProposer = erasureCase.proposed_by === access.userId
   const outstanding = storage.filter((row) => row.status === 'pending' || row.status === 'failed').length
   const today = new Date().toISOString().slice(0, 10)
 
@@ -137,7 +172,7 @@ export default async function GdprErasureCasePage({
         <section aria-labelledby="inventory-heading" className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="inventory-heading" className="text-base font-semibold text-slate-950">
-              {erasureCase.decision_plan ? 'Beslutad plan per datakategori' : 'Berörda uppgifter per datakategori'}
+              {erasureCase.decision_plan ? 'Godkänd plan per datakategori' : 'Berörda uppgifter per datakategori'}
             </h2>
             {open ? (
               <form action={reassessErasureCaseAction}>
@@ -186,44 +221,93 @@ export default async function GdprErasureCasePage({
         ) : null}
 
         {erasureCase.status === 'assessed' ? (
-          <section aria-labelledby="decision-heading" className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            <h2 id="decision-heading" className="text-base font-semibold text-slate-950">Beslut</h2>
-            <form action={decideErasureAction} className="mt-3 grid gap-3">
+          <section aria-labelledby="proposal-heading" className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+            <h2 id="proposal-heading" className="text-base font-semibold text-slate-950">Föreslå radering</h2>
+            <p className="mt-1 text-slate-700">
+              Fyraögonsprincip: du föreslår omfattningen enligt planen ovan, en annan behörig person granskar omfattning och
+              bevarande och godkänner, därefter verkställer du det godkända beslutet.
+            </p>
+            <form action={proposeErasureAction} className="mt-3 grid gap-3">
               <input type="hidden" name="case_id" value={erasureCase.id} />
-              <fieldset className="flex flex-wrap gap-4">
-                <legend className="sr-only">Utfall</legend>
-                <label className="flex items-center gap-2"><input type="radio" name="outcome" value="execute" required /> Verkställ radering enligt planen</label>
-                <label className="flex items-center gap-2"><input type="radio" name="outcome" value="reject" /> Avslå</label>
-              </fieldset>
-              <label>Motivering och rättslig grund (10–2000 tecken, inga personuppgifter)
+              <label>Utredning och rättslig grund (10–2000 tecken, inga personuppgifter)
                 <textarea name="rationale" required minLength={10} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
               </label>
-              <div><button type="submit" className="rounded-lg bg-slate-950 px-4 py-2 font-semibold text-white">Registrera beslut</button></div>
+              <div><button type="submit" className="rounded-lg bg-slate-950 px-4 py-2 font-semibold text-white">Föreslå för godkännande</button></div>
+            </form>
+            <h3 className="mt-5 font-semibold text-slate-950">Avslå begäran</h3>
+            <form action={decideErasureAction} className="mt-2 grid gap-3">
+              <input type="hidden" name="case_id" value={erasureCase.id} />
+              <label>Motivering till avslag (10–2000 tecken, inga personuppgifter)
+                <textarea name="rationale" required minLength={10} maxLength={2000} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+              </label>
+              <div><button type="submit" className="rounded-lg border border-slate-300 px-4 py-2">Avslå</button></div>
             </form>
           </section>
         ) : null}
 
-        {erasureCase.decision_outcome ? (
+        {erasureCase.proposal_scope && erasureCase.proposal_plan_hash ? (
+          <section aria-labelledby="proposed-heading" className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+            <h2 id="proposed-heading" className="text-base font-semibold text-slate-950">Förslag och godkännande</h2>
+            <p className="mt-2">Föreslaget {formatAdminDateTime(erasureCase.proposed_at)}{isProposer ? ' av dig' : ''}.</p>
+            <p className="mt-1 whitespace-pre-wrap text-slate-700">{erasureCase.proposal_rationale}</p>
+            <ScopeSummary scope={erasureCase.proposal_scope} planHash={erasureCase.proposal_plan_hash} />
+            {erasureCase.approved_at ? (
+              <>
+                <p className="mt-3">Godkänt {formatAdminDateTime(erasureCase.approved_at)} av en annan behörig person.</p>
+                <p className="mt-1 whitespace-pre-wrap text-slate-700">{erasureCase.approval_rationale}</p>
+              </>
+            ) : null}
+            {erasureCase.status === 'proposed' && isProposer ? (
+              <p className="mt-3 text-amber-900">Väntar på att en annan behörig person granskar och godkänner förslaget.</p>
+            ) : null}
+            {erasureCase.status === 'proposed' && !isProposer ? (
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                <form action={approveErasureAction} className="grid gap-2">
+                  <input type="hidden" name="case_id" value={erasureCase.id} />
+                  <input type="hidden" name="plan_hash" value={erasureCase.proposal_plan_hash} />
+                  <label>Granskning av omfattning och bevarande (10–2000 tecken)
+                    <textarea name="approval_rationale" required minLength={10} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                  </label>
+                  <div><button type="submit" className="rounded-lg bg-slate-950 px-4 py-2 font-semibold text-white">Godkänn förslaget</button></div>
+                </form>
+                <form action={returnErasureProposalAction} className="grid gap-2">
+                  <input type="hidden" name="case_id" value={erasureCase.id} />
+                  <label>Lämna tillbaka – orsak (5–500 tecken)
+                    <input name="return_reason" required minLength={5} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                  </label>
+                  <div><button type="submit" className="rounded-lg border border-slate-300 px-4 py-2">Lämna tillbaka</button></div>
+                </form>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {erasureCase.decision_outcome === 'reject' ? (
           <section aria-labelledby="decided-heading" className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            <h2 id="decided-heading" className="text-base font-semibold text-slate-950">Dokumenterat beslut</h2>
-            <p className="mt-2">{erasureCase.decision_outcome === 'execute' ? 'Verkställ' : 'Avslag'} – {formatAdminDateTime(erasureCase.decided_at)}</p>
+            <h2 id="decided-heading" className="text-base font-semibold text-slate-950">Dokumenterat avslag</h2>
+            <p className="mt-2">Avslag – {formatAdminDateTime(erasureCase.decided_at)}</p>
             <p className="mt-1 whitespace-pre-wrap text-slate-700">{erasureCase.decision_rationale}</p>
           </section>
         ) : null}
 
-        {erasureCase.status === 'decided' ? (
+        {erasureCase.status === 'approved' ? (
           <section aria-labelledby="execute-heading" className="rounded-xl border border-red-200 bg-white p-4 text-sm">
             <h2 id="execute-heading" className="text-base font-semibold text-red-900">Verkställ radering</h2>
-            <p className="mt-1 text-slate-700">
-              Endast kategorier markerade som Raderas/Anonymiseras ändras. Planen kontrolleras igen innan något ändras.
-            </p>
-            <form action={executeErasureAction} className="mt-3 flex flex-wrap items-end gap-3">
-              <input type="hidden" name="case_id" value={erasureCase.id} />
-              <label>Skriv RADERA för att bekräfta
-                <input name="confirm" required pattern="RADERA" autoComplete="off" className="mt-1 block rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
-              <button type="submit" className="rounded-lg bg-red-700 px-4 py-2 font-semibold text-white">Verkställ</button>
-            </form>
+            {isProposer ? (
+              <>
+                <p className="mt-1 text-slate-700">
+                  Endast den godkända omfattningen ändras. Har omfattningen ändrats sedan godkännandet vägrar databasen och ett nytt
+                  förslag och godkännande krävs.
+                </p>
+                <form action={executeErasureAction} className="mt-3 flex flex-wrap items-end gap-3">
+                  <input type="hidden" name="case_id" value={erasureCase.id} />
+                  <label>Skriv RADERA för att bekräfta
+                    <input name="confirm" required pattern="RADERA" autoComplete="off" className="mt-1 block rounded-lg border border-slate-300 px-3 py-2" />
+                  </label>
+                  <button type="submit" className="rounded-lg bg-red-700 px-4 py-2 font-semibold text-white">Verkställ</button>
+                </form>
+              </>
+            ) : <p className="mt-1 text-slate-700">Förslagsställaren verkställer det godkända beslutet.</p>}
           </section>
         ) : null}
 

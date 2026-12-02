@@ -38,22 +38,59 @@ och varje SQL-kommando kontrollerar den igen med
 - Server actions löser bolaget från vald bolagskontext (`assertUserCanOperateCompany`)
   och skickar aldrig ett klientstyrt bolags-id vidare utan den kontrollen.
 
+## Fyraögonsprincip (ägarbeslut 2026-12-02, migration `20261203020030`)
+
+Radering och oåterkallelig anonymisering kräver två personer. Det är en intern
+kontroll i Gridex OPS; när Gridex är personuppgiftsbiträde gäller dessutom
+elbolagets dokumenterade instruktion som tidigare.
+
+1. **Förslag** (`gridex_propose_customer_erasure_v1`): förste handläggaren
+   utreder och föreslår exakt omfattning. Databasen räknar fram planen och
+   *omfattningen*: per raderbar kategori id:n på de rader som ändras eller tas
+   bort, vilka kategorier som bevaras och (som biträde) instruktionens
+   referens. Omfattningen hashas (sha256 av kanonisk jsonb) till en *planhash*.
+2. **Godkännande** (`gridex_approve_customer_erasure_v1`): en annan person med
+   `customers.erasure.execute` i samma bolag granskar omfattning och bevarande
+   och godkänner exakt den planhash som visades. Självgodkännande stoppas av
+   kommandot (`customer_erasure_self_approval_forbidden`) och av tabellens
+   constraint `customer_erasure_cases_no_self_approval`. Granskaren kan också
+   lämna tillbaka förslaget (`gridex_return_customer_erasure_proposal_v1`).
+3. **Verkställande** (`gridex_execute_customer_erasure_v1`): endast
+   förslagsställaren verkställer (`customer_erasure_executor_must_be_proposer`,
+   constraint `customer_erasure_cases_four_eyes_execution`). Omfattningen räknas
+   om; avviker planhashen från den godkända (t.ex. ny bilaga, ny legal hold)
+   vägrar kommandot med `customer_erasure_scope_changed` och det krävs ny
+   bedömning, nytt förslag och nytt godkännande.
+4. `gridex_decide_customer_erasure_v1` används bara för avslag (inga data
+   ändras). `execute` ger `customer_erasure_four_eyes_required`.
+5. `gridex_anonymize_customer_v1` kan inte längre anropas direkt av
+   `service_role`; anonymisering sker bara via godkänt ärende eller
+   återapplicering av en verkställd radering.
+6. Återapplicering av en *importerad* loggpost görs av en annan person än den
+   som importerade loggen (`customer_erasure_reapply_requires_second_person`),
+   så en egenhändigt skapad loggfil inte kan radera med en person.
+7. Revisionsraderna `customer_erasure.proposed`, `.approved` och `.executed`
+   anger förslagsställare, godkännare, verkställare och planhash, aldrig
+   raderade värden.
+
+Övergång: ärenden som var `decided` (beslut av en handläggare, ej verkställda)
+återgår till `assessed` med revisionsraden `customer_erasure.decision_withdrawn`.
+Redan verkställda ärenden markeras `four_eyes_required = false`; flaggan kan
+inte sättas på nya ärenden eller ändras (trigger).
+
 ## Tillstånd
 
 ```
 assessed ──(instruktion)──▶ assessed
-assessed ──decide(execute)──▶ decided ──execute──▶ executing ──(lagringskvitton)──▶ completed
-   │                                            └──────(inga lagringsobjekt)──────▶ completed
+assessed ──propose──▶ proposed ──approve (annan person)──▶ approved ──execute (förslagsställaren)──▶ executing ──(kvitton)──▶ completed
+   │                     └──return──▶ assessed                                     └──(inga lagringsobjekt)──▶ completed
    ├──decide(reject)──▶ rejected
-   └──cancel──▶ cancelled
+   └──cancel──▶ cancelled          (reassess/cancel möjligt i assessed, proposed, approved)
 ```
 
 - `assessed`: ärendet är registrerat och har en inventering (ögonblicksbild).
-  Inventeringen kan förnyas tills beslut fattats.
-- Högst ett öppet ärende (`assessed`, `decided`, `executing`) per kund.
-- `execute` räknar om planen och vägrar (`customer_erasure_plan_stale`) om den
-  avviker från den beslutade planen (t.ex. ny legal hold, ny leverans eller
-  ny obetald faktura). Då krävs nytt beslut.
+  Ny bedömning drar tillbaka förslag och godkännande.
+- Högst ett öppet ärende (`assessed`, `proposed`, `approved`, `executing`) per kund.
 
 ## Datakategorier och regler
 
@@ -148,7 +185,7 @@ kategorier, tidpunkt, aktör – inga personuppgifter). Den skyddar på tre sät
 
 Varje steg skriver en rad i `audit_logs` (`entity_type = 'customer_erasure_case'`):
 `customer_erasure.registered`, `.reassessed`, `.instruction_recorded`,
-`.decided`, `.rejected`, `.cancelled`, `.executed`, `.storage_confirmed`,
+`.proposed`, `.approved`, `.proposal_returned`, `.decision_withdrawn`, `.rejected`, `.cancelled`, `.executed`, `.storage_confirmed`,
 `.completed`, `.reapplied`, `.ledger_imported`. Metadata innehåller bara id,
 kategorier, antal och referenser – aldrig de raderade värdena.
 
@@ -162,8 +199,6 @@ kategorier, antal och referenser – aldrig de raderade värdena.
   `erase` eller `reject`.
 - Kontaktrensning för en partner-API-kund ändrar `email/phone` och kan via den
   befintliga triggern ge en `customer.updated`-domänhändelse utan personuppgifter.
-- Beslut och verkställande kan göras av samma handläggare; fyraögonsprincip
-  är inte krävd i ägarbeslutet.
 - Portalanvändarens inloggning i `auth.users` (e-post) tas inte bort; kontot
   och identiteten inaktiveras. Borttagning av auth-användaren kräver eget beslut
   (användaren kan vara kopplad till fler kunder).

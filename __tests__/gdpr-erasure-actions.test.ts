@@ -1,4 +1,4 @@
-// finding: GDPR-ERASE-01 (ägarbeslut 2026-12-02, docs/gdpr/erasure-flow.md)
+// finding: GDPR-ERASE-01, GDPR-ERASE-02 (ägarbeslut 2026-12-02, docs/gdpr/erasure-flow.md)
 // OPS-åtgärderna för raderingsärenden: behörighet customers.erasure.execute,
 // bolaget kommer från vald bolagskontext (aldrig från formuläret),
 // lagringsobjekt tas bort i samma begäran och varje utfall kvitteras.
@@ -71,7 +71,10 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 
 import {
+  approveErasureAction,
   decideErasureAction,
+  proposeErasureAction,
+  returnErasureProposalAction,
   executeErasureAction,
   registerErasureCaseAction,
   retryErasureStorageAction,
@@ -130,11 +133,11 @@ describe('GDPR-ERASE-01: behörighet', () => {
     ['sales_manager', false],
   ])('%s via rollprofil: får hantera raderingsärenden = %s', async (role, allowed) => {
     io.permissions = getRoleProfilePermissions(role)
-    io.rpcResults.gridex_decide_customer_erasure_v1 = { data: { status: 'decided' } }
-    const url = await redirectOf(decideErasureAction(form({ case_id: CASE_ID, outcome: 'execute', rationale: 'Kundens begäran prövad.' })))
+    io.rpcResults.gridex_propose_customer_erasure_v1 = { data: { status: 'proposed' } }
+    const url = await redirectOf(proposeErasureAction(form({ case_id: CASE_ID, rationale: 'Kundens begäran prövad.' })))
     if (allowed) {
-      expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=decided`)
-      expect(io.rpcCalls.map((call) => call.name)).toEqual(['gridex_decide_customer_erasure_v1'])
+      expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=proposed`)
+      expect(io.rpcCalls.map((call) => call.name)).toEqual(['gridex_propose_customer_erasure_v1'])
     } else {
       expect(url).toBe(`/admin/gdpr/${CASE_ID}?error=customer_erasure_permission_required`)
       expect(io.rpcCalls).toEqual([])
@@ -221,6 +224,50 @@ describe('GDPR-ERASE-01: verkställande och lagringsobjekt', () => {
     expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=storage_retried&removed=1&failed=0`)
     expect(io.selects).toEqual([{ companyId: 'company-A', table: 'customer_erasure_storage_objects',
       filters: [['eq', 'case_id', CASE_ID], ['in', 'status', ['pending', 'failed']]] }])
+  })
+})
+
+describe('GDPR-ERASE-02: fyra ögon', () => {
+  const HASH = 'a'.repeat(64)
+
+  it('förslaget skickar motiveringen i valt bolag', async () => {
+    io.rpcResults.gridex_propose_customer_erasure_v1 = { data: { status: 'proposed', planHash: HASH } }
+    const url = await redirectOf(proposeErasureAction(form({ case_id: CASE_ID, rationale: 'Omfattning enligt lagringsreglerna.', company_id: 'company-B' })))
+    expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=proposed`)
+    expect(io.rpcCalls).toEqual([{ name: 'gridex_propose_customer_erasure_v1', args: {
+      p_company_id: 'company-A', p_case_id: CASE_ID, p_actor_user_id: 'actor-1',
+      p_proposal: { rationale: 'Omfattning enligt lagringsreglerna.' },
+    } }])
+  })
+
+  it('godkännandet binder den granskade planhashen', async () => {
+    io.rpcResults.gridex_approve_customer_erasure_v1 = { data: { status: 'approved' } }
+    const url = await redirectOf(approveErasureAction(form({ case_id: CASE_ID, plan_hash: HASH, approval_rationale: 'Granskat och godkänt.' })))
+    expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=approved`)
+    expect(io.rpcCalls).toEqual([{ name: 'gridex_approve_customer_erasure_v1', args: {
+      p_company_id: 'company-A', p_case_id: CASE_ID, p_actor_user_id: 'actor-1',
+      p_approval: { planHash: HASH, rationale: 'Granskat och godkänt.' },
+    } }])
+  })
+
+  it('databasens vägran av självgodkännande visas för användaren', async () => {
+    io.rpcResults.gridex_approve_customer_erasure_v1 = { error: { message: 'customer_erasure_self_approval_forbidden' } }
+    const url = await redirectOf(approveErasureAction(form({ case_id: CASE_ID, plan_hash: HASH, approval_rationale: 'Mitt eget förslag.' })))
+    expect(url).toBe(`/admin/gdpr/${CASE_ID}?error=customer_erasure_self_approval_forbidden`)
+  })
+
+  it('ett ensamt beslut kan bara vara avslag, även om formuläret säger verkställ', async () => {
+    io.rpcResults.gridex_decide_customer_erasure_v1 = { data: { status: 'rejected' } }
+    const url = await redirectOf(decideErasureAction(form({ case_id: CASE_ID, outcome: 'execute', rationale: 'Försök att verkställa ensam.' })))
+    expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=rejected`)
+    expect(io.rpcCalls[0].args.p_decision).toEqual({ outcome: 'reject', rationale: 'Försök att verkställa ensam.' })
+  })
+
+  it('granskaren kan lämna tillbaka förslaget', async () => {
+    io.rpcResults.gridex_return_customer_erasure_proposal_v1 = { data: { status: 'assessed' } }
+    const url = await redirectOf(returnErasureProposalAction(form({ case_id: CASE_ID, return_reason: 'Bilagorna behöver utredas.' })))
+    expect(url).toBe(`/admin/gdpr/${CASE_ID}?ok=proposal_returned`)
+    expect(io.rpcCalls[0]).toMatchObject({ name: 'gridex_return_customer_erasure_proposal_v1', args: { p_reason: 'Bilagorna behöver utredas.' } })
   })
 })
 

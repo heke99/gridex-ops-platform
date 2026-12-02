@@ -40,6 +40,8 @@ export const ANONYMIZE_ORIGINAL = '20261002214000_customer_legal_anonymization.s
 export const ANONYMIZE_FIX = '20261203020000_customer_anonymize_clears_portal_identity.sql'
 export const ERASURE_PERMISSION = '20261203020010_customer_erasure_permission_profile.sql'
 export const ERASURE_CASES = '20261203020020_customer_gdpr_erasure_cases.sql'
+export const ERASURE_FOUR_EYES = '20261203020030_customer_erasure_four_eyes.sql'
+export const ERASURE_FORWARDS = [ANONYMIZE_FIX, ERASURE_PERMISSION, ERASURE_CASES, ERASURE_FOUR_EYES]
 
 /** Fresh database with the predecessor state of the anonymization function. */
 export async function createGdprDatabase(options: { forwards?: string[] } = {}): Promise<PGlite> {
