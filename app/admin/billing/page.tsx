@@ -600,6 +600,17 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusStyle[row.status]}`}>{row.statusLabel}</span>
                         {row.hasApprovedCalculation && row.status !== 'approved' ? <p className="mt-1 text-xs text-slate-700">Granskning: Godkänd</p> : null}
                         {row.blocker ? <p className="mt-2 max-w-xs text-xs leading-5 text-amber-900">{row.blocker}</p> : null}
+                        {row.competingDrafts?.length ? (
+                          <ul className="mt-2 space-y-1 text-xs" aria-label="Utkast från annan fakturaväg">
+                            {row.competingDrafts.map(draft => (
+                              <li key={draft.invoiceExportItemId}>
+                                <Link href={`/admin/billing/invoices/${draft.invoiceExportItemId}#reservation`} className="font-medium underline">
+                                  Granska utkast via {draft.provider ?? 'okänd leverantör'} ({draft.environment ?? 'okänd miljö'})
+                                </Link>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                         {row.edielSourceNeedsReview || edielSourceReviews?.has(row.underlayId) ? (
                           <p className="mt-2 max-w-xs text-xs leading-5 text-amber-900">
                             Mätvärdenas Ediel-källa behöver granskas innan underlaget kan faktureras.
