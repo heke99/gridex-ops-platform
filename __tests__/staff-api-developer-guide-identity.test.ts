@@ -48,6 +48,12 @@ async function staffPreviewTransport(input: RequestInfo | URL, init?: RequestIni
       journalRetainUntil: '2028-01-01T00:00:00Z', personalDataAvailable: false,
     }])
   }
+  // API-117/118 (6b8a507d5): the erasure-aware SQL page removes erased address history
+  // before LIMIT. 101 stored addresses with uuid(2000) erased leave 100 visible rows.
+  if (url.pathname === '/rest/v1/rpc/gridex_staff_customer_visible_addresses_v1') {
+    expect(await request.json()).toEqual({ p_company_id: company, p_customer_id: customer, p_limit: 101 })
+    return Response.json(Array.from({ length: 100 }, (_, index) => ({ id: uuid(2001 + index) })))
+  }
   if (url.pathname === '/rest/v1/integration_api_requests') return new Response(null, { status: 201 })
   expect(request.method).toBe('GET')
   expect(url.searchParams.get('company_id')).toBe(`eq.${company}`)
@@ -98,10 +104,12 @@ describe('Staff customer detail preview', () => {
     expect(response.status).toBe(200)
     const { data } = await response.json()
     expect(data.customer.contacts).toHaveLength(100)
-    expect(data.customer.addresses).toHaveLength(99)
+    // Erased history is removed before the limit, so the page is full and complete (API-117/118).
+    expect(data.customer.addresses).toHaveLength(100)
+    expect(data.customer.addresses.map((address: { id: string }) => address.id)).not.toContain(uuid(2000))
     expect(data.customer.sites).toHaveLength(100)
     expect(data.customer.contacts_page).toEqual({ limit: 100, returned: 100, has_more: true })
-    expect(data.customer.addresses_page).toEqual({ limit: 100, returned: 99, has_more: true })
+    expect(data.customer.addresses_page).toEqual({ limit: 100, returned: 100, has_more: false })
     expect(data.customer.sites_page).toEqual({ limit: 100, returned: 100, has_more: false })
   })
 
