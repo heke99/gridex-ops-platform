@@ -191,7 +191,7 @@
   "PUBLIC_CONTRACT_SCHEMA_OUTDATED": {
     "http_status": 503,
     "public_message": "Public contracts-schemat är inte uppdaterat.",
-    "retryable": true,
+    "retryable": false,
     "security_sensitive": false,
     "routes": [
       "public_contracts"
