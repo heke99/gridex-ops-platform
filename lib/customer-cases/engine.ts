@@ -6,6 +6,7 @@ import { deriveEdielAckDefaults } from '@/lib/ediel/core/ackPolicy'
 import { renderProdat26A } from '@/lib/ediel/prodat/engine'
 import type { ProdatEngineProductionContext } from '@/lib/ediel/prodat/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
+import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
 import {
   createLifecycleDecisionFromCase,
   pauseOpenSupplierSwitchesForLifecycleBlock,
@@ -42,6 +43,16 @@ function addDays(date: Date, days: number) {
   const copy = new Date(date)
   copy.setDate(copy.getDate() + days)
   return copy
+}
+
+/**
+ * Ångerfristen löper till och med slutet av den fjortonde svenska kalenderdagen
+ * efter startdagen, samma regel som databasens signeringsfunktioner sparar i
+ * customer_contracts.withdrawal_deadline_at.
+ */
+function stockholmWithdrawalDeadline(start: Date): Date {
+  const [year, month, day] = addCalendarDays(stockholmDateForInstant(start), 15).split('-').map(Number)
+  return new Date(stockholmLocalToUtc({ year, month, day }).getTime() - 1)
 }
 
 function parseDate(value: string | null | undefined): Date | null {
@@ -256,12 +267,16 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   const now = input.now ?? new Date()
   const isWithdrawal = input.caseType === 'withdrawal'
   const agreementDate = parseDate(input.agreementCreatedAt)
-  const infoDate = parseDate(input.withdrawalInformationSentAt) ?? agreementDate
+  const informationSentAt = parseDate(input.withdrawalInformationSentAt)
+  // Information som skickats före avtalet kan inte korta fristen; senare information förlänger den.
+  const infoDate = informationSentAt && agreementDate
+    ? new Date(Math.max(informationSentAt.getTime(), agreementDate.getTime()))
+    : informationSentAt ?? agreementDate
   const requestedAt = parseDate(input.withdrawalRequestedAt) ?? now
   const deliveryStart = parseDate(input.deliveryStartAt)
   const prodatSentAt = parseDate(input.prodatSentAt)
   const distanceAgreement = Boolean(input.isDistanceAgreement) || isDistanceChannel(input.agreementChannel)
-  const deadline = isWithdrawal && distanceAgreement && infoDate ? addDays(infoDate, 14) : null
+  const deadline = isWithdrawal && distanceAgreement && infoDate ? stockholmWithdrawalDeadline(infoDate) : null
   const withdrawalPossible = Boolean(isWithdrawal && distanceAgreement && deadline && requestedAt.getTime() <= deadline.getTime())
   const switchStopDeadline = deliveryStart ? addDays(deliveryStart, -4) : null
   const switchCanBeStopped = Boolean(!deliveryStart || (switchStopDeadline && now.getTime() <= switchStopDeadline.getTime()))
