@@ -1,6 +1,7 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('server-only', () => ({}))
 
 type Row = Record<string, unknown>
 const fixture = vi.hoisted(() => ({
@@ -49,9 +50,16 @@ beforeEach(() => {
     const data = table === 'inbound_email_messages' ? fixture.message : table === 'inbound_email_attachments' ? fixture.attachments :
       table === 'inbound_processing_jobs' ? fixture.jobs : table === 'ediel_messages' ? fixture.diagnostic : []
     const error = table === 'inbound_email_attachments' ? fixture.attachmentError : table === 'ediel_messages' ? fixture.diagnosticError : null
-    const recordDiagnostic = (...step: unknown[]) => { if (table === 'ediel_messages') fixture.diagnosticQuery(...step) }
+    // Only the S/MIME status diagnostic is recorded; the page's separate
+    // reference-review read of ediel_messages is outside this proof.
+    let diagnosticRead = false
+    const recordDiagnostic = (...step: unknown[]) => { if (diagnosticRead) fixture.diagnosticQuery(...step) }
     const query = {
-      select: (projection: string) => { recordDiagnostic('select', projection); return query },
+      select: (projection: string) => {
+        diagnosticRead = table === 'ediel_messages' && projection === 'processing_status'
+        recordDiagnostic('select', projection)
+        return query
+      },
       eq: (column: string, value: string) => {
         if (table !== 'ediel_messages') expect(value).toBe(messageId)
         recordDiagnostic('eq', column, value)
@@ -67,15 +75,6 @@ beforeEach(() => {
   })
 })
 afterEach(() => vi.unstubAllGlobals())
-
-/** Calls of the S/MIME diagnostic read: from its select('processing_status') up to its limit. */
-function diagnosticChain(): unknown[][] {
-  const calls = fixture.diagnosticQuery.mock.calls as unknown[][]
-  const start = calls.findIndex(call => call[0] === 'select' && call[1] === 'processing_status')
-  if (start < 0) return []
-  const end = calls.findIndex((call, index) => index > start && call[0] === 'limit')
-  return calls.slice(start, end < 0 ? undefined : end + 1)
-}
 
 describe('inbound mail S/MIME review', () => {
   it('explains a missing readable private certificate and requires an explicit review choice', async () => {
@@ -121,8 +120,7 @@ describe('inbound mail S/MIME review', () => {
     expect(html).toContain('Kontrollera S/MIME-formatet och det privata certifikatet.')
     expect(html).not.toContain('Inget läsbart privat certifikat')
     expect(statusSelect(html)).toContain('Välj nästa status')
-    // Only the S/MIME diagnostic chain; the page may read ediel_messages for other panels.
-    expect(diagnosticChain()).toEqual([
+    expect(fixture.diagnosticQuery.mock.calls).toEqual([
       ['select', 'processing_status'], ['eq', 'inbound_email_message_id', messageId], ['eq', 'direction', 'inbound'],
       ['eq', 'environment', 'test'], ['eq', 'company_id', companyId], ['order', 'created_at', { ascending: false }], ['limit', 1],
     ])
@@ -194,7 +192,7 @@ describe('inbound mail S/MIME review', () => {
     expect(html).not.toContain('S/MIME kunde inte dekrypteras')
     expect(statusSelect(html)).toMatch(/value="queued" selected=""/)
     expect(html).toContain('Orsak: manual_review')
-    if (recovered !== 'ordinary mail') expect(diagnosticChain()).toEqual([])
+    if (recovered !== 'ordinary mail') expect(fixture.diagnosticQuery).not.toHaveBeenCalled()
   })
 
   it('checks platform access before reading the mail or attachments', async () => {

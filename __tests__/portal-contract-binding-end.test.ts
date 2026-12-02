@@ -1,4 +1,4 @@
-// masterplan: TERM01.02, TERM01.03, K05
+// scenario: TERM01.02, TERM01.03, K05
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import PortalContractsPage from '@/app/portal/avtal/page'

@@ -5,9 +5,11 @@ export type ContractDateFields = {
   confirmed_start_at?: unknown
   starts_at?: unknown
   expected_start_at?: unknown
+  grid_owner_confirmed_start_at?: unknown
+  ediel_confirmed_start_at?: unknown
 }
 
-export type ContractStartDatePolicy = 'delivered' | 'planning' | 'pricing'
+export type ContractStartDatePolicy = 'delivered' | 'planning' | 'pricing' | 'confirmed'
 
 /** A real Swedish calendar day; never normalize an impossible date into another month. */
 export function contractCalendarDate(value: unknown): string | null {
@@ -35,6 +37,20 @@ const fields: Record<ContractStartDatePolicy, ReadonlyArray<keyof ContractDateFi
   // Retain the old signed-start fallback for legacy pricing. This is an anchor,
   // never permission to bill: actual source-bound supply gates remain required.
   pricing: ['actual_start_date', 'actual_start_at', 'starts_at'],
+  // OPS-1811B-13: contract coverage of delivered energy. Only an actual or
+  // confirmed start counts; a planned start is preview information. The
+  // billing gate SQL (gridex_set_metering_billing_gate) uses the same order.
+  confirmed: ['actual_start_date', 'actual_start_at', 'confirmed_start_date', 'confirmed_start_at',
+    'grid_owner_confirmed_start_at', 'ediel_confirmed_start_at'],
+}
+
+/** True when the policy has an authoritative value, valid or not. */
+export function hasContractStartDate(contract: ContractDateFields | null | undefined, policy: ContractStartDatePolicy): boolean {
+  if (!contract) return false
+  return fields[policy].some(field => {
+    const value = contract[field]
+    return !(value == null || (typeof value === 'string' && !value.trim()))
+  })
 }
 
 /** Read canonical operational dates first; never rewrite frozen signed terms. */

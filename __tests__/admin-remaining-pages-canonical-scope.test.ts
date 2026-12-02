@@ -108,7 +108,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => React.createElement('header') }))
 vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('span', null, children) }))
 // Action and client component boundaries are outside these read-only scope cases.
-vi.mock('@/app/admin/billing/actions', () => ({ approveAndSendReadyInvoicesAction: vi.fn() }))
+vi.mock('@/app/admin/billing/actions', () => ({ approveAndSendReadyInvoicesAction: vi.fn(), prepareInvoiceDraftsAction: vi.fn() }))
 vi.mock('@/app/admin/billing/invoice-files/actions', () => ({ createInvoiceFileAction: vi.fn() }))
 vi.mock('@/app/admin/billing/ai-parser/actions', () => ({ createDocumentAiExtractionAction: vi.fn(), reviewDocumentAiExtractionAction: vi.fn() }))
 vi.mock('@/app/admin/billing/import/actions', () => ({ importBillingUnderlayFileAction: vi.fn() }))

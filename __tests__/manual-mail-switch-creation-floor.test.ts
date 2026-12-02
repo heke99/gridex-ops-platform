@@ -123,6 +123,7 @@ describe('supplier-mail floors at actual switch creation', () => {
       filters: { company_id: companyId, customer_id: customerId },
       lifecycleScope: [
         'scope_type.eq.customer',
+        'scope_id.is.null',
         `and(scope_type.eq.site,scope_id.eq.${siteId})`,
         `and(scope_type.eq.metering_point,scope_id.eq.${pointId})`,
       ].join(','),

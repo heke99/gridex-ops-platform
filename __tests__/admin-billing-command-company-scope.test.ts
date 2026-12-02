@@ -5,6 +5,7 @@ const fixture = vi.hoisted(() => ({
   access: vi.fn(), pageAccess: vi.fn(), membershipScope: vi.fn(), lifecycle: vi.fn(),
   companyRead: vi.fn(), prepare: vi.fn(), approve: vi.fn(), path: vi.fn(), unexpectedRead: vi.fn(),
   readIntent: vi.fn(), readFrozen: vi.fn(), createFile: vi.fn(), recover: vi.fn(), revalidate: vi.fn(),
+  readSelection: vi.fn(),
 }))
 
 vi.mock('server-only', () => ({}))
@@ -43,8 +44,13 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('@/app/admin/billing/ConsolidatedInvoiceReview', () => ({ default: () => null }))
 vi.mock('@/lib/billing/readInvoiceEdielReview', () => ({ readInvoiceEdielReviewSources: async () => null }))
+vi.mock('@/lib/billing/invoiceApprovalSelection', async original => ({
+  ...await original<typeof import('@/lib/billing/invoiceApprovalSelection')>(),
+  readInvoiceApprovalSelection: fixture.readSelection,
+}))
 vi.mock('@/lib/billing/invoiceReviewData', () => ({
-  invoiceReviewActivePath: () => null,
+  invoiceReviewActivePath: (selection: { invoice_export_target_system?: string; billing_provider_environment?: string } | null) =>
+    selection ? { provider: selection.invoice_export_target_system, environment: selection.billing_provider_environment } : null,
   listInvoiceReviewRows: async () => [{
     underlayId: 'underlay-a', customerId: 'customer-a', customerName: 'Syntetisk kund',
     status: 'ready_for_review', amountIncVat: 33, totalKwh: 10, statusLabel: 'Klar för granskning',
@@ -67,7 +73,8 @@ vi.mock('@/lib/billing/invoiceFileReplayRecovery', () => ({
   recoverInvoiceFileReceipt: fixture.recover,
 }))
 
-import { approveAndSendReadyInvoicesAction } from '@/app/admin/billing/actions'
+import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction } from '@/app/admin/billing/actions'
+import { InvoiceApprovalSelectionChangedError } from '@/lib/billing/invoiceApprovalSelection'
 import BillingPage from '@/app/admin/billing/page'
 import { submitInvoiceFile } from '@/app/admin/billing/invoice-files/submit'
 
@@ -88,8 +95,10 @@ const approvalRequest = (companyId = 'company-a', actorUserId = 'actor') => {
   data.set('expected_actor_user_id', actorUserId)
   data.set('expected_provider', 'file_export')
   data.set('expected_environment', 'test')
+  data.set('approval_selection_sha256', shownSelection)
   return data
 }
+const shownSelection = 'f'.repeat(64)
 const providerPath = (provider = 'file_export', environment = 'test') => ({
   invoice_export_target_system: provider, billing_provider_environment: environment, invoice_export_enabled: false,
 })
@@ -116,17 +125,20 @@ beforeEach(() => {
   fixture.readIntent.mockReturnValue(fileIntent('company-a'))
   fixture.readFrozen.mockResolvedValue(null)
   fixture.createFile.mockResolvedValue({ fileId: 'file-a' })
+  fixture.readSelection.mockResolvedValue({ entries: [{ invoiceExportItemId: 'item-a', approved: false }], sha256: shownSelection })
 })
 
 it.each([
   ['an entitled tenant in A', 'company-a', false],
   ['an entitled tenant in B', 'company-b', false],
   ['the platform-selected company A', 'company-a', true],
-])('prepares and approves only in %s', async (_, companyId, platform) => {
+])('approves only the shown selection, without a new preparation, in %s', async (_, companyId, platform) => {
   setContext(context(companyId, platform, platform ? [] : [exportPermission]))
   await expect(approveAndSendReadyInvoicesAction(approvalRequest(companyId))).rejects.toThrow('mode=file')
-  expect(fixture.prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId, actorUserId: 'actor', billingMonth: month }))
-  expect(fixture.approve).toHaveBeenCalledExactlyOnceWith({ companyId, actorUserId: 'actor', billingMonth: month, expectedPath: { provider: 'file_export', environment: 'test' } })
+  // OPS-1811-08: preparing again could add rows the case handler never saw.
+  expect(fixture.prepare).not.toHaveBeenCalled()
+  expect(fixture.approve).toHaveBeenCalledExactlyOnceWith({ companyId, actorUserId: 'actor', billingMonth: month,
+    reviewedSelectionSha256: shownSelection, expectedPath: { provider: 'file_export', environment: 'test' } })
   expect(fixture.lifecycle).toHaveBeenCalledWith(companyId)
   expect(fixture.companyRead).toHaveBeenCalledWith('id', companyId)
   expect(fixture.membershipScope).not.toHaveBeenCalled()
@@ -225,12 +237,12 @@ it.each([
   expect(fixture.approve).not.toHaveBeenCalled()
 })
 
-it('checks the chosen path again inside the actual batch delegate after draft preparation', async () => {
+it('checks the chosen path again inside the actual batch delegate', async () => {
   const actual = await vi.importActual<typeof import('@/lib/billing/invoiceApprovedDispatch')>('@/lib/billing/invoiceApprovedDispatch')
-  fixture.prepare.mockImplementation(async () => { fixture.path.mockResolvedValue(providerPath('capway_aptic')) })
+  fixture.lifecycle.mockImplementation(async () => { fixture.path.mockResolvedValue(providerPath('capway_aptic')) })
   fixture.approve.mockImplementation(actual.approveAndSendReadyInvoicesForMonth)
   await expect(approveAndSendReadyInvoicesAction(approvalRequest())).rejects.toThrow(new Error(staleRedirect))
-  expect(fixture.prepare).toHaveBeenCalledOnce()
+  expect(fixture.prepare).not.toHaveBeenCalled()
   expect(fixture.path).toHaveBeenCalledExactlyOnceWith('company-a')
   expect(fixture.unexpectedRead).not.toHaveBeenCalled()
 })
@@ -270,4 +282,41 @@ it('replays the already stored file without entering the writer or lifecycle gat
   expect(fixture.createFile).not.toHaveBeenCalled()
   expect(fixture.lifecycle).not.toHaveBeenCalled()
   expect(fixture.revalidate).not.toHaveBeenCalled()
+})
+
+// finding: OPS-1811-08
+const selectionChangedRedirect = '/admin/billing?month=2026-10&approval_selection_changed=1'
+
+it.each(['missing', 'duplicate', 'malformed'])('refuses a %s shown selection hash before any approval', async variant => {
+  const data = approvalRequest()
+  if (variant === 'missing') data.delete('approval_selection_sha256')
+  if (variant === 'duplicate') data.append('approval_selection_sha256', shownSelection)
+  if (variant === 'malformed') data.set('approval_selection_sha256', 'not-a-hash')
+  await expect(approveAndSendReadyInvoicesAction(data)).rejects.toThrow(new Error(selectionChangedRedirect))
+  expect(fixture.approve).not.toHaveBeenCalled()
+  expect(fixture.prepare).not.toHaveBeenCalled()
+})
+
+it('answers a selection changed since display with an explained 409 redirect', async () => {
+  fixture.approve.mockRejectedValueOnce(new InvoiceApprovalSelectionChangedError())
+  await expect(approveAndSendReadyInvoicesAction(approvalRequest())).rejects.toThrow(new Error(selectionChangedRedirect))
+  const html = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, approval_selection_changed: '1' }) }))
+  expect(html).toContain('Urvalet av fakturor har ändrats sedan sidan visades')
+})
+
+it('renders the exact shown selection hash and count with the approval button', async () => {
+  fixture.readSelection.mockResolvedValue({
+    entries: [{ invoiceExportItemId: 'item-a', approved: false }, { invoiceExportItemId: 'item-b', approved: false }], sha256: 'e'.repeat(64),
+  })
+  const html = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month }) }))
+  expect(html).toContain(`name="approval_selection_sha256" value="${'e'.repeat(64)}"`)
+  expect(html).toContain('Godkänn 2 klara fakturor')
+  expect(fixture.readSelection).toHaveBeenCalledWith({ companyId: 'company-a', billingMonth: month, provider: 'file_export', environment: 'test' })
+})
+
+it('prepares drafts only through the separate preparation command', async () => {
+  fixture.prepare.mockResolvedValue({ groupErrorCodes: [] })
+  await expect(prepareInvoiceDraftsAction(approvalRequest())).rejects.toThrow(new Error('/admin/billing?month=2026-10&prepared=1'))
+  expect(fixture.prepare).toHaveBeenCalledExactlyOnceWith({ companyId: 'company-a', billingMonth: month, environment: 'test', provider: 'file_export', actorUserId: 'actor' })
+  expect(fixture.approve).not.toHaveBeenCalled()
 })

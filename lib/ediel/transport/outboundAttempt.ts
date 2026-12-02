@@ -18,7 +18,7 @@ import type { OutboundDispatchOwner } from '@/lib/ediel/sources/correctionOutbou
 import {transportExceptionBinding,type TransportExceptionAuthorization} from './exception/source'
 
 type ProviderResult = Awaited<ReturnType<typeof sendEdielEmail>> & { dispatchReplay?: boolean; dispatchObservedAt?: string }
-type Receipt = { proceed?: boolean; classification?: string; providerReceipt?: ProviderResult; observedAt?: string; state?: string; localTestWait?: unknown }
+type Receipt = { proceed?: boolean; classification?: string; providerReceipt?: ProviderResult; observedAt?: string; state?: string; localTestWait?: unknown; transientRefusal?: unknown; transientRefusalExhausted?: unknown }
 class AcceptedProjection extends Error { constructor(readonly result: ProviderResult) { super('ediel_transport_projection_only') } }
 
 export class LocalTestTransportWaitError extends Error {
@@ -47,11 +47,25 @@ export class SmtpPermanentRejectionError extends Error {
   }
 }
 
-/** OPS-1811-16 policy: every 5xx, and in production every 4xx except 408/429,
- * is a definitive refusal. 408/429 and other test-environment 4xx keep retry/uncertain handling. */
-export function isDefinitiveSmtpRefusal(code: number, environment: string | null | undefined): boolean {
-  if (code >= 500 && code < 600) return true
-  return environment === 'production' && code >= 400 && code < 500 && code !== 408 && code !== 429
+/**
+ * OPS-1811-16 / RFC 5321: an explicit 5xx is a permanent refusal. An explicit 4xx is a
+ * transient refusal: the server did not take the message, so SQL requeues it with backoff
+ * for a safe new attempt (see SmtpTransientRefusalWaitError). Only an unknown outcome is
+ * delivery-uncertain. HTTP codes such as 408/429 have no SMTP meaning here.
+ */
+export function isPermanentSmtpRefusal(code: number): boolean {
+  return code >= 500 && code < 600
+}
+
+export const SMTP_TRANSIENT_REFUSAL_RETRY_WAIT = 'ediel_smtp_transient_refusal_retry_wait'
+
+/** SQL has durably observed the 4xx and atomically requeued the outbox with a not-before time. */
+export class SmtpTransientRefusalWaitError extends Error {
+  readonly code = SMTP_TRANSIENT_REFUSAL_RETRY_WAIT
+  constructor(readonly smtpCode: number, readonly notBefore: string) {
+    super(`${SMTP_TRANSIENT_REFUSAL_RETRY_WAIT}: ${smtpCode}`)
+    this.name = 'SmtpTransientRefusalWaitError'
+  }
 }
 
 export const CANCELLED_APERAK_TRANSPORT = 'ediel_transport_aperak_cancelled'
@@ -200,11 +214,24 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
         // The same measured local 4xx may have committed without its reply.
         if (localRefusal) throw new LocalTestTransportWaitUnconfirmedError(error)
         // Only a real provider reply plus the durable observation of the same
-        // scoped attempt is terminal. A lost write response is inconclusive.
-        if (value === undefined && receipt?.state === 'observed' && receipt.classification === 'explicit_negative'
+        // scoped attempt decides. A lost write response is inconclusive.
+        const explicit = value === undefined && receipt?.state === 'observed' && receipt.classification === 'explicit_negative'
           && typeof receipt.observedAt === 'string' && Number.isFinite(Date.parse(receipt.observedAt))
-          && error instanceof Error && code !== null && isDefinitiveSmtpRefusal(code, message.environment) && code === result.error.responseCode && replyCode === String(code)) {
-          throw new SmtpPermanentRejectionError(code)
+          && error instanceof Error && code !== null && code === result.error.responseCode && replyCode === String(code)
+        if (explicit && isPermanentSmtpRefusal(code)) throw new SmtpPermanentRejectionError(code)
+        if (explicit && code >= 400 && code < 500) {
+          const scheduled = receipt.transientRefusal && typeof receipt.transientRefusal === 'object'
+            ? receipt.transientRefusal as Record<string, unknown> : null
+          if (scheduled?.version === 1 && scheduled.attemptId === identity.attemptId && scheduled.messageId === identity.messageId
+            && scheduled.smtpCode === code && scheduled.observedAt === receipt.observedAt
+            && typeof scheduled.notBefore === 'string' && Date.parse(scheduled.notBefore) > Date.parse(receipt.observedAt)) {
+            throw new SmtpTransientRefusalWaitError(code, scheduled.notBefore)
+          }
+          const exhausted = receipt.transientRefusalExhausted && typeof receipt.transientRefusalExhausted === 'object'
+            ? receipt.transientRefusalExhausted as Record<string, unknown> : null
+          if (exhausted?.version === 1 && exhausted.attemptId === identity.attemptId && exhausted.smtpCode === code) {
+            throw new SmtpPermanentRejectionError(code)
+          }
         }
       }
       throw error instanceof SmtpDeliveryUncertainError ? error : new SmtpDeliveryUncertainError(error)
