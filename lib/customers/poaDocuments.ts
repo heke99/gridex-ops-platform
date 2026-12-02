@@ -1,3 +1,4 @@
+import { normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -36,7 +37,8 @@ const evidenceFingerprint = poaMailEvidenceFingerprint
 export function assertPoaDocumentPath(path: string, scope: PoaDocumentScope): void {
   const canonical = `companies/${scope.companyId}/customers/${scope.customerId}/`
   const legacy = `${scope.customerId}/`
-  if ((!path.startsWith(canonical) && !path.startsWith(legacy)) || path.split('/').includes('..')) {
+  // normalizedStorageObjectName refuses percent escapes and dot segments that Storage/fetch would resolve later.
+  if (normalizedStorageObjectName(path) === null || (!path.startsWith(canonical) && !path.startsWith(legacy))) {
     throw new Error('Fullmaktsdokumentets lagringsväg tillhör inte kunden och tenantens dokumentutrymme.')
   }
 }
