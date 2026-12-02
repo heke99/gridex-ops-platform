@@ -12,6 +12,8 @@ const fixture = vi.hoisted(() => ({
   currency: 'SEK',
 }))
 
+// 'server-only' is a Next build alias, not an installed package: mock it like the other server-module tests.
+vi.mock('server-only', () => ({}))
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
     React.createElement('a', { href }, children),

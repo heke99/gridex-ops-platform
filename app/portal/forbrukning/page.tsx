@@ -1,4 +1,4 @@
-import { getCustomerPortalContext, listPortalConsumptionPage } from '@/lib/customer-portal/db'
+import { getCustomerPortalContext, listPortalConsumptionPage, listPortalSites } from '@/lib/customer-portal/db'
 import { formatDate, formatKwh, formatPeriod, meteringQualityLabel, meteringReadingTypeLabel, PORTAL_CONSUMPTION_BOUNDARY_NOTICE, PORTAL_CONSUMPTION_REVIEW_NOTICES } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
@@ -29,7 +29,17 @@ function readingInterval(start: string | null, end: string | null) {
 
 export default async function PortalConsumptionPage() {
   const context = await getCustomerPortalContext()
-  const { values, months } = await listPortalConsumptionPage(context)
+  const { values, months, siteMonths = [] } = await listPortalConsumptionPage(context)
+  // Only the customer's own sites get a heading; any other site id is dropped.
+  const ownSites = siteMonths.length > 0 ? await listPortalSites(context, siteMonths.map(entry => entry.siteId)) : []
+  const siteById = new Map(ownSites.filter(site => context.customerIds.includes(site.customer_id)).map(site => [site.id, site]))
+  const perSite = siteMonths.flatMap(entry => {
+    const site = siteById.get(entry.siteId)
+    if (!site) return []
+    const place = [site.postal_code, site.city].filter(Boolean).join(' ')
+    const address = [site.street, place].filter(Boolean).join(', ') || site.site_name || site.facility_id || 'Anläggning'
+    return [{ ...entry, address }]
+  })
 
   return (
     <div className="space-y-6">
@@ -59,6 +69,28 @@ export default async function PortalConsumptionPage() {
           </article>
         ))}
       </section>
+
+      {perSite.length > 0 ? (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-semibold text-slate-950">Förbrukning per anläggning</h2>
+          <div className="mt-4 space-y-4">
+            {perSite.map(entry => (
+              <div key={entry.siteId}>
+                <h3 className="text-sm font-semibold text-slate-900">{entry.address}</h3>
+                <ul className="mt-2 grid gap-2 text-sm text-slate-700 sm:grid-cols-2 xl:grid-cols-4">
+                  {entry.months.slice(0, 4).map(month => (
+                    <li key={month.monthKey} className="rounded-2xl border border-slate-200 px-3 py-2">
+                      <span className="font-medium">{month.label}</span>{' · '}
+                      {month.totalKwh === null ? 'Summa otillgänglig' : formatKwh(month.totalKwh)}
+                      {month.complete === false ? ' · ofullständig månad' : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-6 py-5">

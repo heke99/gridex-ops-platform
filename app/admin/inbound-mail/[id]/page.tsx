@@ -83,6 +83,8 @@ async function currentSmimeFailure(
   }
 
   if (message.processing_status === 'processed') return null
+  // An S/MIME failure leaves the mail without payload; no other state needs this read.
+  if (message.match_status !== 'missing_payload') return null
   const environment = message.environment ?? 'test'
   const companyId = message.company_id ?? null
   if (environment !== 'test' && environment !== 'production') return null

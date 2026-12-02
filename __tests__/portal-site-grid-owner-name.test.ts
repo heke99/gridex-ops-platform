@@ -1,4 +1,4 @@
-// masterplan: SITE01.04, P09
+// scenario: SITE01.04, P09
 import React, { type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'

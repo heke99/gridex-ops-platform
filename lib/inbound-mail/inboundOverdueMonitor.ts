@@ -10,7 +10,7 @@ async function recordOverdueTask(input: {
   monitor: 'ack_overdue' | 'z04_overdue' | 'z14_overdue'
   checkedAt: string
   deadlineMinutes: number
-}): Promise<boolean> {
+}): Promise<'created' | 'existing' | 'failed'> {
   const { data, error } = await supabaseService.rpc('gridex_record_inbound_overdue_task_v1', {
     p_company_id: input.companyId,
     p_request_id: input.sourceId,
@@ -20,17 +20,24 @@ async function recordOverdueTask(input: {
   })
   if (error) {
     console.warn('[inbound-overdue] Kunde inte spara ärende och begäransstatus', error)
-    return false
+    return 'failed'
   }
-  return data === true
+  return data === true ? 'created' : 'existing'
 }
+
+type OverdueMonitor = 'ack_overdue' | 'z04_overdue' | 'z14_overdue'
 
 export async function createInboundOverdueTasks(input: {
   ackDeadlineMinutes?: number
   z04DeadlineMinutes?: number
   z14DeadlineMinutes?: number
   limit?: number
-} = {}): Promise<{ ackOverdue: number; z04Overdue: number; z14Overdue: number }> {
+} = {}): Promise<{
+  ackOverdue: number; z04Overdue: number; z14Overdue: number
+  /** Monitors whose candidate read failed: their zero count means unknown, not "no work". */
+  unavailable: OverdueMonitor[]
+  failedWrites: number
+}> {
   const ackDeadline = input.ackDeadlineMinutes ?? 30
   const z04Deadline = input.z04DeadlineMinutes ?? 24 * 60
   const z14Deadline = input.z14DeadlineMinutes ?? 24 * 60
@@ -43,6 +50,8 @@ export async function createInboundOverdueTasks(input: {
   let ackOverdue = 0
   let z04Overdue = 0
   let z14Overdue = 0
+  const unavailable: OverdueMonitor[] = []
+  let failedWrites = 0
 
   const { data: ackRows, error: ackError } = await supabaseService
     .from('outbound_requests')
@@ -62,10 +71,12 @@ export async function createInboundOverdueTasks(input: {
       const created = await recordOverdueTask({
         companyId, sourceId, monitor: 'ack_overdue', checkedAt: now, deadlineMinutes: ackDeadline,
       })
-      if (created) ackOverdue += 1
+      if (created === 'created') ackOverdue += 1
+      else if (created === 'failed') failedWrites += 1
     }
   } else {
     console.warn('[inbound-overdue] Kunde inte läsa outbound ack overdue', ackError)
+    unavailable.push('ack_overdue')
   }
 
   const { data: z04Rows, error: z04Error } = await supabaseService
@@ -86,10 +97,12 @@ export async function createInboundOverdueTasks(input: {
       const created = await recordOverdueTask({
         companyId, sourceId, monitor: 'z04_overdue', checkedAt: now, deadlineMinutes: z04Deadline,
       })
-      if (created) z04Overdue += 1
+      if (created === 'created') z04Overdue += 1
+      else if (created === 'failed') failedWrites += 1
     }
   } else {
     console.warn('[inbound-overdue] Kunde inte läsa Z04 overdue', z04Error)
+    unavailable.push('z04_overdue')
   }
 
   const { data: z14Rows, error: z14Error } = await supabaseService
@@ -110,11 +123,13 @@ export async function createInboundOverdueTasks(input: {
       const created = await recordOverdueTask({
         companyId, sourceId, monitor: 'z14_overdue', checkedAt: now, deadlineMinutes: z14Deadline,
       })
-      if (created) z14Overdue += 1
+      if (created === 'created') z14Overdue += 1
+      else if (created === 'failed') failedWrites += 1
     }
   } else {
     console.warn('[inbound-overdue] Kunde inte läsa Z14 overdue', z14Error)
+    unavailable.push('z14_overdue')
   }
 
-  return { ackOverdue, z04Overdue, z14Overdue }
+  return { ackOverdue, z04Overdue, z14Overdue, unavailable, failedWrites }
 }

@@ -155,7 +155,9 @@ describe('public event list envelope serialization', () => {
 
   // T5/003: the webhook envelope carries its opaque event reference at the root, so exactly
   // $.event_id with a canonical event_<32 hex> value is accepted; other root values stay rejected above.
-  it('accepts the canonical opaque event reference at the webhook root', () => {
-    expect(() => assertPublicResponsePayload({ event_id: EVENT_REFERENCE })).not.toThrow()
+  // The webhook root event_id is accepted only by the Partner publisher's own check
+  // (partner-webhook-public-event-contract); the generic guard keeps its root restriction.
+  it('keeps rejecting the opaque event reference at the root of a generic public response', () => {
+    expect(() => assertPublicResponsePayload({ event_id: EVENT_REFERENCE })).toThrow()
   })
 })

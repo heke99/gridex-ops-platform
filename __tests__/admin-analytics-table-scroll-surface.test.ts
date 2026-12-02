@@ -1,4 +1,4 @@
-// masterplan: GUI-015 (regression for 1053: analystabeller når alla kolumner på 320-390 px)
+// finding: GUI-015 (regression for 1053: analystabeller når alla kolumner på 320-390 px)
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'

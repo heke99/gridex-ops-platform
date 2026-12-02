@@ -1,4 +1,4 @@
-// masterplan: none (PR #944 port: tenant-composite webhook subscription API client FK)
+// finding: PR #944 port: tenant-composite webhook subscription API client FK
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'

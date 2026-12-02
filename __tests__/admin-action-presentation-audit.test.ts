@@ -144,6 +144,14 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/readInvoiceEdielReview') return load('lib/billing/readInvoiceEdielReview.ts')
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }
+    // OPS-1811-08: the approval button carries the server-side selection of the shown ready rows.
+    if (name === '@/lib/billing/invoiceApprovalSelection') return {
+      readInvoiceApprovalSelection: async () => ({
+        sha256: 'd'.repeat(64),
+        entries: ((records.invoices ?? []) as Row[]).filter(row => row.status === 'ready_for_review')
+          .map(row => ({ invoiceExportItemId: String(row.underlayId), approved: false })),
+      }),
+    }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
     if (name === './invoices/[id]/InvoiceCorrectionPreparationPanel') return load('app/admin/billing/invoices/[id]/InvoiceCorrectionPreparationPanel.tsx')
     if (name === '@/lib/billing/invoiceFileExport') return {

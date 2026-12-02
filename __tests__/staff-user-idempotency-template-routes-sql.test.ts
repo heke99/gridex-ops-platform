@@ -1,4 +1,4 @@
-// masterplan: none (PR #953 port: T5/006 staff-user writes under route templates)
+// finding: PR #953 port: T5/006 staff-user writes under route templates
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
