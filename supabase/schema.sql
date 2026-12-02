@@ -49728,8 +49728,6 @@ declare
   v_series_id uuid;
   v_previous_id uuid;
   v_late_older boolean;
-  v_same_time boolean;
-  v_same_content boolean;
   v_version integer;
   v_inserted boolean;
   v_quantity jsonb;
@@ -49854,8 +49852,6 @@ begin
       v_previous_id := null;
       v_version := 1;
       v_late_older := false;
-      v_same_time := false;
-      v_same_content := false;
       select id,version_no into v_previous_id,v_version
       from public.meter_reading_series
       where company_id=p_company_id and is_current
@@ -49875,18 +49871,9 @@ begin
         -- U-04: a version whose own 532/512 is older than the current one is
         -- retained as history and never displaces newer data on late arrival.
         select coalesce(nullif(v_item->>'latestUpdateDate','')::timestamptz,nullif(v_item->>'registrationDate','')::timestamptz)
-               < coalesce(p.latest_update_date,p.registration_date),
-               coalesce(nullif(v_item->>'latestUpdateDate','')::timestamptz,nullif(v_item->>'registrationDate','')::timestamptz)
-               = coalesce(p.latest_update_date,p.registration_date),
-               ((v_item-'transactionId')#-'{consumptionContract,transactionId}')
-               = ((p.raw_transaction-'transactionId')#-'{consumptionContract,transactionId}')
-          into v_late_older,v_same_time,v_same_content from public.meter_reading_series p where p.id=v_previous_id;
+               < coalesce(p.latest_update_date,p.registration_date)
+          into v_late_older from public.meter_reading_series p where p.id=v_previous_id;
         v_late_older := coalesce(v_late_older,false);
-        -- T3-017: an equal 532/512 is not newer; the consumer refuses it, so it
-        -- never displaces the current head. It is retained as history.
-        v_same_time := coalesce(v_same_time,false);
-        v_same_content := v_same_time and coalesce(v_same_content,false);
-        v_late_older := v_late_older or v_same_time;
       end if;
 
       insert into public.meter_reading_series(
@@ -49911,24 +49898,6 @@ begin
         select id into v_series_id from public.meter_reading_series
         where company_id=p_company_id and dedupe_key=v_dedupe_key;
       else
-        if v_same_time and not v_same_content then
-          -- T3-017: same 532/512, different content: version conflict for review.
-          insert into public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,description,status,payload)
-          values (p_company_id,p_source_message_id,'utilts_series_version_conflict',
-            'UTILTS series version conflict',
-            'Same 532/512 as the current series with different content; stored as non-current history.',
-            'open',jsonb_build_object('environment',p_environment,'conflicts',jsonb_build_array(jsonb_build_object(
-              'transactionId',v_transaction_id,'seriesId',v_series_id,'currentSeriesId',v_previous_id,
-              'versionTime',coalesce(nullif(v_item->>'latestUpdateDate','')::timestamptz,nullif(v_item->>'registrationDate','')::timestamptz),
-              'seriesHash',encode(digest(convert_to(v_item::text,'UTF8'),'sha256'),'hex'),
-              'currentSeriesHash',(select p.immutable_hash from public.meter_reading_series p where p.id=v_previous_id)))))
-          on conflict(ediel_message_id,issue_type) do update
-            set payload=jsonb_set(ediel_manual_review_items.payload,'{conflicts}',
-                  coalesce(ediel_manual_review_items.payload->'conflicts','[]'::jsonb)||(excluded.payload->'conflicts')),
-                updated_at=now()
-            where ediel_manual_review_items.company_id=p_company_id;
-          if not found then raise exception 'utilts_series_version_conflict_unrecorded' using errcode='23514'; end if;
-        end if;
         if v_previous_id is not null and not v_late_older then
           update public.meter_reading_series set is_current=false where id=v_previous_id;
         end if;

@@ -585,7 +585,7 @@ jobs:
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
                   'baseline_observed_rows_sha256':'96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
                   'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a'}
-              if schema in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'):
+              if schema in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'):
                   profile.update(function_count=254,
                       canonical_definitions_sha256='9ed2595034990063895cb4af2126c090ab34276e56d5336633758f03f21b27ea',
                       before_catalog_sha256='94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e')
@@ -653,7 +653,7 @@ jobs:
                     '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                     'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
                     '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-                    '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'),'function_count':profile['function_count'],
+                    '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'),'function_count':profile['function_count'],
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':profile['canonical_definitions_sha256'],
@@ -810,7 +810,7 @@ jobs:
                   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
                   '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-                  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'),
+                  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -867,11 +867,11 @@ jobs:
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
             'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
             '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
           declaration_guard_schema=sha(schema_source) in declaration_guard_capture
           # The genuine CI capture 549c77d5 adds the reviewed UTILTS missing-BGM reader
           # (20261202030001) and envelope precedence fix (20261201100400) to the closure.
-          utilts_missing_bgm_schema=sha(schema_source) in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
+          utilts_missing_bgm_schema=sha(schema_source) in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -1900,7 +1900,7 @@ jobs:
                 '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                 'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
                 '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-                '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
+                '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
@@ -1947,7 +1947,7 @@ jobs:
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
             'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
             '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -1960,7 +1960,7 @@ jobs:
                   raise RuntimeError('JUnit qualification requires the exact declaration-guard forward')
           elif declaration_guard_records:
               raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard forward')
-          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
+          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
           guard_functions,guard_relations,guard_objects=(386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
           guard_readers=236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \

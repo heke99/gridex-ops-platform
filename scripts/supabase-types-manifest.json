@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-02T12:42:34.797659+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 46882125660",
+  "generated_at": "2026-12-02T16:53:09.649942+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 46928955857",
   "sha256": "b61d03d903853ea0e874d0a4e94042aadcb98610da0d748e0ceb1a1b47b7ba4a",
-  "latest_migration": "20261202190000_staff_role_profile_move_out_admins.sql",
-  "latest_migration_schema_effect": "Adds customers.move_out.register to the super_admin, company_admin and admin role profiles (K23); the earlier-timestamped production repair 20261123203050 is a no-op on a clean replay.",
+  "latest_migration": "20261202230000_restore_utilts_series_current_on_equal_version.sql",
+  "latest_migration_schema_effect": "Restores gridex_utilts_binding.persist_series_v2 to its exact pre-T3-017 body (afd313ac); 20261202060700 stays in history, net function effect is the pre-T3-017 body.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "a922c3587af40a933e72cf9e74283ac0c15ebe33",
+    "source_tree": "4c1b43dff856e4e8b03c6eefd1db0d72e9e84734",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 46928955857,
+    "workflow_job_id": 143631760169,
+    "attempt": 1,
+    "artifact_id": 15632747149,
+    "artifact_name": "staff-schema-capture-a922c3587af40a933e72cf9e74283ac0c15ebe33",
+    "artifact_archive_sha256": "810a18dc51b2e654d992dc9cae3ede196ed57376e526c129e0b8564a6c589478",
+    "artifact_archive_bytes": 2235895,
+    "capture_receipt_sha256": "8f21914e4629084abb0efbed3684b7c737bd98c1597adb21776b63995afbd4fc",
+    "raw_output_sha256": {
+      "database.types.ts": "b61d03d903853ea0e874d0a4e94042aadcb98610da0d748e0ceb1a1b47b7ba4a",
+      "schema.sql": "9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3",
+      "schema.fingerprint.json": "e016b60455e50c0994f28d7b7048acb54e050c8303552141de09f56c91bf97f0"
+    },
+    "schema_fingerprint": "6ba9c66b892f905cbfa7f6f46c16dc0d9ba47b566c2c4c947a1256bbeba3d082",
+    "actual_capture_completed_at": "2026-12-02T16:53:09.649942+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1743,
+      "sha256": "6055adb72de7e595cef43443f63e89bf2621d487687832e47c383d486d97e830"
+    }
+  },
+  "pre_20261202_t3017_restore_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e19ee48cebb32a7f21ed2475d62660f93b7dbb97",
     "source_tree": "4f76f5d42bcc97b4957a85b838ba8389d8b358a8",

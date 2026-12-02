@@ -19,6 +19,8 @@ const capturedMixedE66RepliesSchema = '14ee8db3cd2782ffb60ffe509c08f809821bc038e
 const capturedSessionAckSchema = 'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'
 const capturedAc0048c2Schema = '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
 const capturedRoleProfileSchema = '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'
+// 20261202230000 restores only gridex_utilts_binding.persist_series_v2, outside every DB01 closure.
+const capturedT3017RestoreSchema = '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -210,7 +212,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -234,6 +236,7 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedSessionAckSchema, observedSchema: capturedMixedE66RepliesSchema },
     { schema: capturedAc0048c2Schema, observedSchema: capturedSessionAckSchema },
     { schema: capturedRoleProfileSchema, observedSchema: capturedAc0048c2Schema },
+    { schema: capturedT3017RestoreSchema, observedSchema: capturedRoleProfileSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -409,7 +412,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedRoleProfileSchema)
+    expect(schemaSha256).toBe(capturedT3017RestoreSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -616,7 +619,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -916,8 +919,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
         before_catalog_sha256: '94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' } },
     ],
     // 6ce5e818 (20261202190000) changes only the staff role profile, outside the writer closure.
-    roleProfileSchema: capturedRoleProfileSchema,
-    roleProfileChanged: [['public', 'FUNCTION', 'gridex_staff_role_profile_v1(text)']],
+    // The current capture 9bf7c287 adds only the T3-017 restore (persist_series_v2) to the observed catalog; the writer closure is unchanged.
+    roleProfileSchema: capturedT3017RestoreSchema,
+    roleProfileChanged: [['gridex_utilts_binding', 'FUNCTION', 'persist_series_v2(uuid, text, uuid, text, jsonb)'], ['public', 'FUNCTION', 'gridex_staff_role_profile_v1(text)']],
     roleProfileWriterUnchanged: true,
     roleProfileWriterProfile: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
