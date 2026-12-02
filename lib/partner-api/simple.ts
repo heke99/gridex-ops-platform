@@ -19,6 +19,7 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
 import { supabaseService } from '@/lib/supabase/service'
+import { isCompanyPrefixedStorageObject, normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { buildPortalDatabasePage, decodePortalCursor, encodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
@@ -481,7 +482,7 @@ async function readPrivateFile(bucket: string, path: string, maxBytes: number): 
   return Buffer.from(await result.data.arrayBuffer())
 }
 
-async function resolveInvoicePdf(document: { file_path: string | null; metadata: unknown }) {
+async function resolveInvoicePdf(companyId: string, document: { file_path: string | null; metadata: unknown }) {
   const filePath = text(document.file_path)
   if (!filePath) throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
   const metadata = record(document.metadata)
@@ -502,6 +503,14 @@ async function resolveInvoicePdf(document: { file_path: string | null; metadata:
   } else if (candidates.length === 0) {
     for (const bucket of allowedBuckets) candidates.push({ bucket, path: filePath })
   }
+  // file_path and metadata.bucket are tenant-writable; the service-role reader
+  // only follows object names under the API client company's own prefix.
+  const scoped = candidates.filter(candidate => {
+    const name = normalizedStorageObjectName(candidate.path)
+    return name !== null && isCompanyPrefixedStorageObject(name, companyId)
+  })
+  if (scoped.length === 0) throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
+  candidates.splice(0, candidates.length, ...scoped)
 
   let documentError: SimplePartnerApiError | undefined
   let storageUnavailable = false
@@ -1091,7 +1100,7 @@ async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
     if (availability === 'retired') {
       throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
     }
-    const file = await resolveInvoicePdf(document.data)
+    const file = await resolveInvoicePdf(context.client.company_id, document.data)
     if (!inspectPdfStructure(file).ok) {
       throw new SimplePartnerApiError('The stored invoice document is not a readable PDF.', 'invoice_pdf_invalid_document', 502)
     }

@@ -90,7 +90,7 @@ beforeEach(() => {
   io.tables = {
     customer_invoices: [{ id: invoiceId, company_id: companyId, customer_id: customerId, invoice_reference: invoiceReference, status: 'issued' }],
     customer_invoice_documents: [{ id: documentId, company_id: companyId, customer_id: customerId, invoice_id: invoiceId,
-      document_type: 'invoice_pdf', file_path: 'invoice-fixture.pdf', metadata: {}, created_at: '2026-11-05T12:00:00.000Z' }],
+      document_type: 'invoice_pdf', file_path: `companies/${companyId}/invoices/${invoiceId}.pdf`, metadata: {}, created_at: '2026-11-05T12:00:00.000Z' }],
   }
   io.storage = {}
   io.reads = []
@@ -111,7 +111,7 @@ describe('Partner invoice PDF availability', () => {
     expect(response.status).toBe(503)
     const body = await response.json()
     expect(body).toMatchObject({ error: { code: 'invoice_pdf_storage_unavailable' } })
-    expect(JSON.stringify(body)).not.toMatch(/Synthetic private|transport timeout|invoice-fixture\.pdf/)
+    expect(JSON.stringify(body)).not.toMatch(/Synthetic private|transport timeout|companies\//)
     expect(io.access).toHaveBeenCalledExactlyOnceWith(expect.any(NextRequest), ['customer_invoices.read'])
     expect(io.retention).toEqual([{ p_company_id: companyId, p_retention_class: 'customer_invoice_document_pdf_bytes', p_target_id: documentId }])
     expect(io.reads).toHaveLength(4)

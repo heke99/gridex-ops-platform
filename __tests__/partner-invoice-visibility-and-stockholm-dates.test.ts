@@ -107,7 +107,7 @@ describe('Partner invoices never expose draft or failed invoices', () => {
       invoice('inv_draft', 'draft', '2026-10-03T10:00:00Z'),
       invoice('inv_failed', 'failed', '2026-10-04T10:00:00Z'),
     ]
-    m.tables.customer_invoice_documents = m.tables.customer_invoices.map((row) => ({ id: id(), company_id: m.companyId, invoice_id: row.id, document_type: 'invoice_pdf', file_path: 'x.pdf', public_url: 'https://files.example.invalid/x.pdf', metadata: {}, created_at: '2026-10-05T00:00:00Z' }))
+    m.tables.customer_invoice_documents = m.tables.customer_invoices.map((row) => ({ id: id(), company_id: m.companyId, invoice_id: row.id, document_type: 'invoice_pdf', file_path: `companies/${m.companyId}/x.pdf`, public_url: 'https://files.example.invalid/x.pdf', metadata: {}, created_at: '2026-10-05T00:00:00Z' }))
   })
 
   it('simple: list, detail and PDF', async () => {
@@ -146,7 +146,7 @@ describe('Partner invoice PDF retention through the public dispatcher', () => {
       company_id: m.companyId,
       invoice_id: issued.id,
       document_type: 'invoice_pdf',
-      file_path: 'x.pdf',
+      file_path: `companies/${m.companyId}/x.pdf`,
       public_url: downloadUrl,
       metadata: { bucket: 'customer-documents' },
       created_at: '2026-10-05T00:00:00Z',
@@ -218,7 +218,7 @@ describe('Partner invoice PDF retention through the public dispatcher', () => {
       file_base64: minimalPdf().toString('base64'),
       file_extension: 'pdf',
     })
-    expect(m.download).toHaveBeenCalledExactlyOnceWith('x.pdf')
+    expect(m.download).toHaveBeenCalledExactlyOnceWith(`companies/${m.companyId}/x.pdf`)
   })
 
   it('keeps returning the retained legacy link on the plural path', async () => {
