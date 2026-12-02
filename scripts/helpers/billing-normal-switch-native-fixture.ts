@@ -224,6 +224,8 @@ export async function seedAdditionalSiteNormalSwitchNativeFixture(base:{companyI
 async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:NormalSwitchSiteInput,first:boolean){
  const {companyId,actorUserId,customerId,customerName,customerIdentity,marker,offerId,publicationVersionId,organizationNumber,sender,receiver,gridId,routeId,routeProfileId,marketActor,brpEdielId,componentAmount}=company
  const {siteId,pointId,contractId,switchId,external,requestedStartDate,resolvedContractType:contractType}=input
+ // An additional site runs under the same temporary setup authority as the first site (removed again below).
+ if(!first)sql(`INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(actorUserId)},'platform_admin',true);`)
  sql(`INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,facility_id,grid_owner_id,grid_area_code,price_area_code,status,is_test_data,metadata)
   VALUES(${literal(siteId)},${literal(companyId)},${literal(customerId)},${literal(first?'Archive site':'Archive site '+siteId.slice(0,8))},${literal(external)},${literal(gridId)},'TES','SE3','active',true,${literal(marker)}::jsonb);
   INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,meter_point_id,metering_point_id,ediel_metering_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code,price_area_code,status,reading_frequency,measurement_type,product_direction,is_settlement_relevant,is_test_data,metadata)
@@ -318,8 +320,9 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  // today's registered address. Bind a declared SYNTHETIC signed masterdata
  // declaration to this exact signed contract (same agreement bytes, revision
  // and production contract hash). It is a fixture fact, never real approval.
+ // The declaration is per customer with non-overlapping validity: an additional site of the same customer keeps it.
  const declarationSource=Buffer.from('SYNTHETIC signed customer masterdata declaration '+contractId)
- sql(`INSERT INTO gridex_customer_masterdata.signed_declarations(company_id,customer_id,environment,contract_id,contract_revision,contract_hash,agreement_original,agreement_sha256,valid_from,customer_identity,end_user_masterdata,source_reference,source_version,source_original,source_sha256,approved_by,approved_at)
+ if(first)sql(`INSERT INTO gridex_customer_masterdata.signed_declarations(company_id,customer_id,environment,contract_id,contract_revision,contract_hash,agreement_original,agreement_sha256,valid_from,customer_identity,end_user_masterdata,source_reference,source_version,source_original,source_sha256,approved_by,approved_at)
   SELECT c.company_id,c.customer_id,'test',c.id,c.signed_version,gridex_received_sources.production_contract_hash_v1(c),decode(${literal(pdfBuffer.toString('hex'))},'hex'),${literal(documentSha256)},'2026-01-01T00:00:00Z',
   jsonb_build_object('id',${literal(customerIdentity)},'qualifier','SE2','agency','260'),
   jsonb_build_object('nameParts',jsonb_build_array(${literal(customerName)}),'streetParts',jsonb_build_array('Testgatan 1'),'postalCode','123 45','city','Teststad','country','SE'),
@@ -365,6 +368,7 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  SELECT ${literal(actorUserId)},${literal(companyId)},id,key FROM public.permissions
  WHERE key IN('communication.read','communication.write','communication.send','metering.read','metering.write','operations.read','operations.write','contracts.read','contracts.write','customers.read','customers.write');
  DELETE FROM public.admin_users WHERE user_id=${literal(actorUserId)};`)
+ else sql(`DELETE FROM public.admin_users WHERE user_id=${literal(actorUserId)};`)
  for(const permission of ['communication.read','communication.write','communication.send','metering.read','metering.write'])expect(sql(`SELECT to_jsonb(public.gridex_actor_has_company_permission(${literal(actorUserId)},${literal(companyId)},${literal(permission)}))`)).toBe(true)
  const stage:NormalSwitchStageNativeFixture={companyId,actorUserId,customerId,siteId,pointId,contractId,switchId:createdSwitchId,external,sender,receiver,gridId,routeId,routeProfileId,marketActorId:marketActor,customerIdentity:{id:customerIdentity,qualifier:'SE2',agency:'260'},requestedStartDate,brpEdielId,gridAreaCode:'TES',documentSha256,authorizationDocumentId:authorizationDocumentId!,powerOfAttorneyId:poa.id}
  if(input.deferOriginal){if(!first)throw Error('native_additional_site_defer_unsupported');expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE company_id=${literal(companyId)}),'originals',(SELECT count(*) FROM gridex_received_sources.switch_originals WHERE company_id=${literal(companyId)}),'periods',(SELECT count(*) FROM public.customer_supply_periods WHERE company_id=${literal(companyId)}))`)).toEqual({messages:0,originals:0,periods:0});return stage}
