@@ -10,6 +10,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 type Props = { params: Promise<{ applicationId: string }> }
+const APPLICATION_NUMBER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
 export const GET = withApiContractRepresentation('website', getApplication)
 
@@ -23,6 +24,12 @@ async function getApplication(request: NextRequest, { params }: Props) {
   }
 
   const { applicationId: applicationNumber } = await params
+  // Numbers are PREFIX-NNNNNN; anything outside a bounded reference alphabet cannot exist and gets
+  // the documented 404 before any read (AUD-API-2026-12-02 O5).
+  if (!APPLICATION_NUMBER.test(applicationNumber)) {
+    await logIntegrationApiRequest({ client: auth.client, request, statusCode: 404, startedAt, errorCode: 'application_not_found' })
+    return customerPortalJson(canonicalApiError({ code: 'application_not_found', message: 'Kundansökan hittades inte.', requestId }), { status: 404 })
+  }
   try {
     const preference = 'omit-webhook-diagnostics'
     const omitWebhook = request.headers.get('prefer')?.trim().toLowerCase() === preference
