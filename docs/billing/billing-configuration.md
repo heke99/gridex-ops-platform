@@ -103,4 +103,4 @@ inställningar saknas. Är inställningarna kompletta visas det vanliga felmedde
 - `__tests__/billing-settings-pages.test.ts`: notisen i fakturavyn och inställningssidan.
 - `scripts/billing-consolidated-invoice-native.test.ts` (nativ stack): inställningarna sparas genom
   den nya skrivaren. Samlingsfakturan bereds med de frysta 30 dagarna. En senare ändring
-  (revision 3) ändrar inte den beredda fakturan.
+  (revision 2) ändrar inte den beredda fakturan.

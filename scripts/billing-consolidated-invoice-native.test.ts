@@ -6,9 +6,11 @@
 // invoice and one neutral invoice file with both sites; the intake writer refuses the choice without a method; a snapshot
 // without a method fails closed at preparation (invoice_group_delivery_missing).
 // Grouped preparation freezes each underlay's billing configuration (payment terms, invoice profile) itself, once: without
-// owner terms or profile it refuses with invoice_group_issuer_terms_missing and freezes nothing; a retry after the owner
-// changes the settings reuses the frozen values and leaves the prepared invoice unchanged. No readiness bridge remains;
-// the owner billing settings are set like the issuer series (owner rollout step, no product writer for them exists).
+// company terms or profile it refuses with invoice_group_issuer_terms_missing and freezes nothing. The company's payment
+// terms and invoice profile are saved through the OPS writer (saveCompanyBillingSettings -> the native
+// gridex_save_company_billing_settings_v1 with the real permission oracle): a billing reader is refused and nothing is
+// saved; a manager's save is versioned and audited; a later change (revision 2) leaves the prepared invoice and the frozen
+// configuration unchanged. Only the issuer number series stays an owner rollout step.
 // Owned offline native stack: real Z03/Z04 activation per site, UTILTS E66 ingest, product spot import (synthetic provider),
 // generateBillingUnderlaysForMonth -> calculatePricingPreviewForUnderlay(persist) -> lockPricingPreview ->
 // prepareInvoiceDraftsForReview and the consolidated review list the admin page reads.
@@ -27,6 +29,7 @@ import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts
 import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
 import { buildCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
 import { CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE } from '@/lib/customers/consolidatedInvoiceDelivery'
+import { BillingSettingsSaveError, saveCompanyBillingSettings } from '@/lib/billing/billingSettings'
 
 const MONTH = '2026-11', START = '2026-11-01'
 const SITE_KWH = ['1', '2'] as const
@@ -120,22 +123,27 @@ describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice
     const prepare = () => prepareInvoiceDraftsForReview({ companyId: first.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: first.actorUserId })
     const frozenTerms = () => sql<Array<number | null>>(`SELECT jsonb_agg((billing_configuration_snapshot#>>'{payment_terms,dueDays}')::int ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`)
     const frozenHashes = () => sql<Array<string | null>>(`SELECT jsonb_agg(billing_configuration_snapshot_sha256 ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`)
-    const ownerSettings = (settings: string) => sql(`UPDATE public.companies SET billing_settings=${settings} WHERE id=${literal(first.companyId)}; SELECT to_jsonb(true)`)
+    const settings = { paymentTermsDueDays: 30, distributionMethod: 'customer_choice', ocrPolicy: 'invoice_number', paymentReferencePolicy: 'ocr' } as const
+    const audits = () => sql<Array<{ actor: string; old: Record<string, unknown>; new: Record<string, unknown> }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object('actor',actor_user_id,'old',old_values,'new',new_values) ORDER BY created_at),'[]') FROM public.audit_logs WHERE company_id=${literal(first.companyId)} AND action='billing_settings_updated'`)
     // The delivery basis passes; preparation itself now freezes each underlay's billing configuration. Without owner
     // payment terms nothing can be frozen: a stable group refusal, nothing frozen and no invoice.
     for (const missing of [await prepare(), await prepare()]) {
       expect([missing.created, missing.failed, missing.groupErrorCodes], JSON.stringify(missing)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
     }
     expect(frozenTerms()).toEqual([null, null])
-    // Payment terms without an invoice profile (no stable profile id, distribution, OCR or reference policy): still refused.
-    ownerSettings(`jsonb_set(coalesce(billing_settings,'{}'),'{payment_terms}',jsonb_build_object('due_days',30))`)
-    const noProfile = await prepare()
-    expect([noProfile.created, noProfile.failed, noProfile.groupErrorCodes], JSON.stringify(noProfile)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
-    expect(frozenTerms()).toEqual([null, null])
-    expect(invoiceRows(first.companyId)).toEqual([])
-    // Owner rollout step (as provisionInternalIssuer; no product writer exists for these settings): the invoice profile.
+    // A billing reader may not save the company's terms: refused by the native permission oracle, nothing saved.
+    const reader = await nativeUser(first.companyId, ['billing_underlay.read', 'billing_underlay.export'])
+    await expect(saveCompanyBillingSettings({ companyId: first.companyId, actorUserId: reader.id, expectedRevision: 0, values: settings }))
+      .rejects.toEqual(new BillingSettingsSaveError('billing_settings_permission_denied'))
+    const notSaved = await prepare()
+    expect([notSaved.created, notSaved.failed, notSaved.groupErrorCodes], JSON.stringify(notSaved)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
+    expect([frozenTerms(), invoiceRows(first.companyId), audits()]).toEqual([[null, null], [], []])
+    // The company's manager saves payment terms and invoice profile through the OPS writer (revision 1, audited).
     // No readiness call from the test: preparation freezes the configuration itself.
-    ownerSettings(`jsonb_set(billing_settings,'{invoice_profile}',coalesce(billing_settings->'invoice_profile','{}')||jsonb_build_object('id','synthetic-group-profile','status','active','distribution_method','email','ocr_policy','generated','payment_reference_policy','ocr'))`)
+    const manager = await nativeUser(first.companyId, ['billing.settings.manage', 'billing_underlay.read'])
+    expect(await saveCompanyBillingSettings({ companyId: first.companyId, actorUserId: manager.id, expectedRevision: 0, values: settings }))
+      .toEqual({ revision: 1, changed: true, profileId: `ops:${first.companyId}:r1` })
+    expect(audits()).toEqual([{ actor: manager.id, old: expect.objectContaining({ revision: 0, payment_terms_due_days: null }), new: expect.objectContaining({ revision: 1, payment_terms_due_days: 30 }) }])
     const prepared = await prepare()
     expect([prepared.created, prepared.failed, prepared.errors], JSON.stringify(prepared)).toEqual([1, 0, []])
     expect(frozenTerms()).toEqual([30, 30])
@@ -150,8 +158,12 @@ describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice
     const preparedTerms = () => sql<{ due: number; sha: string }>(`SELECT jsonb_build_object('due',(calculation_snapshot->>'paymentTermsDueDays')::int,'sha',calculation_snapshot_sha256) FROM public.customer_invoices WHERE company_id=${literal(first.companyId)} AND id=${literal(draft.id)}`)
     const draftTerms = preparedTerms()
     expect(draftTerms.due).toBe(30)
-    // Retry after the owner changes terms and profile: the frozen configuration is reused, the prepared invoice is unchanged.
-    ownerSettings(`jsonb_set(jsonb_set(billing_settings,'{payment_terms}',jsonb_build_object('due_days',10)),'{invoice_profile,id}','"changed-group-profile"')`)
+    expect(sql<string[]>(`SELECT jsonb_agg(DISTINCT billing_configuration_snapshot#>>'{invoice_profile,profileId}') FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`))
+      .toEqual([`ops:${first.companyId}:r1`])
+    // A later change through the writer (revision 2): the frozen configuration is reused, the prepared invoice is unchanged.
+    expect(await saveCompanyBillingSettings({ companyId: first.companyId, actorUserId: manager.id, expectedRevision: 1, values: { ...settings, paymentTermsDueDays: 10, distributionMethod: 'email' } }))
+      .toEqual({ revision: 2, changed: true, profileId: `ops:${first.companyId}:r2` })
+    expect(audits()).toHaveLength(2)
     const replay = await prepare()
     expect([replay.created, replay.failed], JSON.stringify(replay)).toEqual([0, 0])
     expect(invoiceRows(first.companyId).map(row => row.id)).toEqual([draft.id])
