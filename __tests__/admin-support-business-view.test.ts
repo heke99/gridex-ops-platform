@@ -332,7 +332,7 @@ it('calculates billing summary on the server and keeps raw blocker evidence out 
 })
 
 it('retains platform blocker evidence inside a closed disclosure', () => {
-  const html = renderToStaticMarkup(React.createElement(BillingCard, { customerId: 'customer', isPlatformAdmin: true, sites: [], meteringPoints: [], gridOwners: [], dataRequests: [], meteringValues: [], outboundRequests: [], partnerExports: [], billingUnderlays: [blockedUnderlay, foreignUnderlay] }))
+  const html = renderToStaticMarkup(React.createElement(BillingCard, { customerId: 'customer', isPlatformAdmin: true, sites: [], meteringPoints: [], gridOwners: [], dataRequests: [], meteringValues: [], outboundRequests: [], billingUnderlays: [blockedUnderlay, foreignUnderlay] }))
   expect(html).toContain('RAW_TECHNICAL_BLOCKER')
   expect(html).toContain('2026-10')
   expect(html).not.toContain('2026-11')

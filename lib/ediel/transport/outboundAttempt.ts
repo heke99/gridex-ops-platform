@@ -215,16 +215,20 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
         if (localRefusal) throw new LocalTestTransportWaitUnconfirmedError(error)
         // Only a real provider reply plus the durable observation of the same
         // scoped attempt decides. A lost write response is inconclusive.
-        const explicit = value === undefined && receipt?.state === 'observed' && receipt.classification === 'explicit_negative'
+        // A missing receipt (lost observe response) is a truly unknown outcome: delivery_uncertain below.
+        const durable = value === undefined && receipt !== undefined && receipt.state === 'observed'
+          && receipt.classification === 'explicit_negative'
           && typeof receipt.observedAt === 'string' && Number.isFinite(Date.parse(receipt.observedAt))
           && error instanceof Error && code !== null && code === result.error.responseCode && replyCode === String(code)
-        if (explicit && isPermanentSmtpRefusal(code)) throw new SmtpPermanentRejectionError(code)
-        if (explicit && code >= 400 && code < 500) {
+          ? { receipt, observedAt: receipt.observedAt as string, code: code as number } : null
+        if (durable && isPermanentSmtpRefusal(durable.code)) throw new SmtpPermanentRejectionError(durable.code)
+        if (durable && durable.code >= 400 && durable.code < 500) {
+          const { receipt, observedAt, code } = durable
           const scheduled = receipt.transientRefusal && typeof receipt.transientRefusal === 'object'
             ? receipt.transientRefusal as Record<string, unknown> : null
           if (scheduled?.version === 1 && scheduled.attemptId === identity.attemptId && scheduled.messageId === identity.messageId
-            && scheduled.smtpCode === code && scheduled.observedAt === receipt.observedAt
-            && typeof scheduled.notBefore === 'string' && Date.parse(scheduled.notBefore) > Date.parse(receipt.observedAt)) {
+            && scheduled.smtpCode === code && scheduled.observedAt === observedAt
+            && typeof scheduled.notBefore === 'string' && Date.parse(scheduled.notBefore) > Date.parse(observedAt)) {
             throw new SmtpTransientRefusalWaitError(code, scheduled.notBefore)
           }
           const exhausted = receipt.transientRefusalExhausted && typeof receipt.transientRefusalExhausted === 'object'
