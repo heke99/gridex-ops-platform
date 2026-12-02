@@ -1,4 +1,5 @@
--- Ported from PR #1010 as a new forward version after the #972/#998 ports (helper ef491015 still current).
+-- Ported from PR #1010 as a new forward version after the #972/#998 ports. Predecessor helper is
+-- ef2da2aa (after 20261201160200 replaced the move-out pin); the original #1010 pin ef491015 was stale here.
 -- Qualify only the reviewed channel publisher after PR972 and PR998.
 -- PR972 preserves the audit INSERT's company/actor/action/entity/id bindings
 -- and offer_id/channel/offer_reference, adding publication_version_reused to
@@ -7,7 +8,7 @@
 -- PR998 adds the ordinary publication graph gate before that unchanged audit
 -- INSERT. Invalid reused graphs raise 23514 and roll back the statement.
 -- This is intentional metadata compatibility, NOT a byte-identical audit payload.
--- Exact helper ef491015 (after 20261030131500) and publisher 07d53d27 required.
+-- Exact helper ef2da2aa (after 20261201160200) and publisher 07d53d27 required.
 -- Only one existing value in the full 94-entry map changes; 93 values,
 -- signatures, owned/writer CASE, sourceVersion and all denials remain exact.
 -- Native PG17 non-superuser replay and GEN capture remain separate evidence.
@@ -45,7 +46,7 @@ END $db05_install_capability$;
 DO $audit19_channel_publisher_preflight$
 DECLARE expected record;actual record;BEGIN
  FOR expected IN SELECT * FROM (VALUES
- ('gridex_ediel_retention.audit19_source_contract_v1(text)','ef491015524922d0f679678c1854d0fa398c979607ba5e82cd765c1453c116a2','gridex_ediel_retention_owner',false,ARRAY['action'],ARRAY['search_path=pg_catalog'],false),
+ ('gridex_ediel_retention.audit19_source_contract_v1(text)','ef2da2aaff70315104972a0de846bd0736dfb86618c365eaaa971b82c9191781','gridex_ediel_retention_owner',false,ARRAY['action'],ARRAY['search_path=pg_catalog'],false),
  ('public.gridex_publish_contract_channel(uuid,uuid,text,uuid)','07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049','postgres',true,ARRAY['p_company_id','p_offer_id','p_channel','p_actor_user_id'],ARRAY['search_path=public, extensions, pg_temp'],true)
  ) AS v(signature,body_hash,owner_name,security_definer,argument_names,configuration,service_execute) LOOP
   SELECT p.* INTO actual FROM pg_proc p WHERE p.oid=to_regprocedure(expected.signature);
@@ -85,7 +86,7 @@ DECLARE old_body text;new_body text;
  new_pin constant text:='"public.gridex_publish_contract_channel":"07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049"';
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
- IF encode(sha256(convert_to(old_body,'UTF8')),'hex')<>'ef491015524922d0f679678c1854d0fa398c979607ba5e82cd765c1453c116a2'
+ IF encode(sha256(convert_to(old_body,'UTF8')),'hex')<>'ef2da2aaff70315104972a0de846bd0736dfb86618c365eaaa971b82c9191781'
  OR length(old_body)-length(replace(old_body,old_pin,''))<>length(old_pin)
  OR strpos(old_body,new_pin)<>0
  OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.gridex_publish_contract_channel(uuid,uuid,text,uuid)'::regprocedure)
@@ -94,7 +95,7 @@ BEGIN
  -- Exactly one existing value changes; no new consumer, owned-OID exemption
  -- or eligible retirement writer. All other values/signatures and guards persist.
  new_body:=replace(old_body,old_pin,new_pin);
- IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'de5e1627aa6e99c3c158784fde923a6986bad7631381d17ee572891fca485f75'
+ IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
  THEN RAISE EXCEPTION 'audit19_channel_publisher_unrelated_source_change_forbidden' USING ERRCODE='42501';END IF;
  EXECUTE format('CREATE OR REPLACE FUNCTION gridex_ediel_retention.audit19_source_contract_v1(action text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS %L',new_body);
 END $audit19_channel_publisher_slot$;
@@ -106,7 +107,7 @@ DECLARE after_profiles jsonb;BEGIN
  'public.gridex_publish_contract_channel(uuid,uuid,text,uuid)'::regprocedure::oid]);
  IF after_profiles IS DISTINCT FROM (SELECT profiles FROM pg_temp.gridex_audit19_channel_publisher_function_scope)
  OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
- IS DISTINCT FROM 'de5e1627aa6e99c3c158784fde923a6986bad7631381d17ee572891fca485f75'
+ IS DISTINCT FROM '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
  OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='public.gridex_publish_contract_channel(uuid,uuid,text,uuid)'::regprocedure)
  IS DISTINCT FROM '07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049'
  THEN RAISE EXCEPTION 'audit19_channel_publisher_function_metadata_and_exact_bodies_must_preserve' USING ERRCODE='42501';END IF;
