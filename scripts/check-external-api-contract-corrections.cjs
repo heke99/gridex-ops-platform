@@ -110,7 +110,9 @@ const manifestOperation = website.paths['/api/v1/openapi/release-manifest.json']
 assert.deepEqual(manifestOperation.security, [])
 
 const responseRuntime = read('lib/integrations/openApiResponse.ts')
-assert.match(responseRuntime, /randomUUID/)
+// Server-issued request id: direct randomUUID or the validated helper that falls back to one (O3).
+assert.match(responseRuntime, /randomUUID|clientOrServerRequestId/)
+assert.match(read('lib/api/requestId.ts'), /randomUUID\(\)/)
 assert.match(responseRuntime, /'X-Request-ID': requestId/)
 assert.match(responseRuntime, /ETag: etag/)
 assert.match(responseRuntime, /status: 304/)
