@@ -4,9 +4,11 @@
 // issuer and metering point (prefix t3-017-<run>). Seed and production-order
 // preparation are taken from scripts/ediel-utilts-consumption-native.test.ts
 // (seed/insertSource/prepare) and scripts/helpers/utiltsConsumptionParties.ts.
-// Mode: SERIES_CURRENT_BASELINE=1 asserts the old persist_series_v2 body and
-// the pre-fix outcome; default asserts the fixed outcome and requires
-// 20261202060700 to be applied to the stack (never applied by this test).
+// Mode: default asserts the deployed persist_series_v2 body (pre-T3-017 body,
+// restored by 20261202230000 after 20261202060700) and the canonical consumer
+// contract (SC046: equal version time is refused as correction_not_newer).
+// SERIES_CURRENT_T3017=1 asserts the withdrawn T3-017 body and outcome on a
+// stack where only 20261202060700 is applied (never applied by this test).
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
@@ -24,7 +26,7 @@ import { recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, seedUtiltsCon
 
 const DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 const PREIMAGE = 'afd313aca7c2ba1ef5022c766eb2852669042b6fc37c7fd3e8dffeb9624d712f'
-const BASELINE = process.env.SERIES_CURRENT_BASELINE === '1'
+const BASELINE = process.env.SERIES_CURRENT_T3017 !== '1'
 const lit = (value: unknown) => value === null ? 'NULL' : "'" + String(typeof value === 'object' ? JSON.stringify(value) : value).replaceAll("'", "''") + "'"
 function sql<T = unknown>(input: string): T {
   if (process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw Error('native_local_only')
@@ -122,7 +124,7 @@ const coverage = (company: string, facility: string, product: string) => sql<str
 it('equal-532 v3 with other content: readers keep the 600 head (claude-track3/017)', async () => {
   const body = sql<string>(`SELECT to_jsonb(encode(sha256(convert_to(prosrc,'UTF8')),'hex')) FROM pg_proc WHERE oid='gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)'::regprocedure`)
   if (BASELINE) expect(body).toBe(PREIMAGE)
-  else expect(body, 'migration_20261202060700_not_applied_to_stack').not.toBe(PREIMAGE)
+  else expect(body, 'migration_20261202060700_only_applied_to_stack').not.toBe(PREIMAGE)
   const f = await seed()
   const v1 = await f.version(1, '202607010020', 500)
   const p1 = await persistUtiltsTransactionResults(await f.prepare(v1))
@@ -139,7 +141,7 @@ it('equal-532 v3 with other content: readers keep the 600 head (claude-track3/01
   const reviews = sql<number>(`SELECT count(*) FROM public.ediel_manual_review_items WHERE company_id=${lit(f.ids.company)} AND ediel_message_id=${lit(v3.id)} AND issue_type='utilts_series_version_conflict' AND status='open'`)
   const read = coverage(f.ids.company, s.facility, s.product)
   if (BASELINE) {
-    // Pre-fix defect: the refused equal-532 v3 holds the current flag.
+    // Deployed contract: the equal-532 v3 is stored as head and refused by the consumer (SC046).
     expect(p3[0].versionState).toBe('current')
     expect(s.heads).toEqual([p3[0].seriesId])
     expect(consumeV3.error).toMatch(/utilts_consumption_correction_not_newer/)

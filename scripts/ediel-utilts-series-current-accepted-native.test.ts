@@ -12,6 +12,9 @@ import {describe,expect,it} from 'vitest'
 // If the stack still has the pre-fix body, the forward migration is applied in
 // the same rolled-back transaction. SERIES_CURRENT_BASELINE=1 skips that to
 // show the pre-fix failure.
+// WITHDRAWN: 20261202230000 restores the pre-T3-017 body (canonical consumer
+// contracts R1/SC046 require the equal-version head). This suite specifies the
+// withdrawn behaviour and runs only with SERIES_CURRENT_T3017=1.
 // Fixture: self-seeded synthetic tenant, point and E66 originals (wire shape
 // of the campaign's DDQ-E66 test originals, cf. utiltsTestEnvironmentWire in
 // __tests__/helpers/utiltsNativeSourceFixture.ts). Series are persisted by the
@@ -77,7 +80,7 @@ SELECT jsonb_build_object('before',:'b_before'::jsonb,'after',${cohort(company,m
  return {...out,company,mp,v1,v2,v3,by}
 }
 
-describe('UTILTS series is_current only when strictly newer (claude-track3/017)',()=>{
+describe.skipIf(process.env.SERIES_CURRENT_T3017!=='1')('UTILTS series is_current only when strictly newer (claude-track3/017, withdrawn)',()=>{
  it('(a)+(b) equal 532, other content: stored as history, conflict opened, VH coverage keeps the 600 head',()=>{
   const o=run(700,T2)
   const v2Before=o.by(o.v2.tx,o.before),v2After=o.by(o.v2.tx,o.after),stored=o.by(o.v3.tx,o.after)
