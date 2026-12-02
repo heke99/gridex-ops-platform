@@ -8,7 +8,20 @@ const ports = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
-  auth: { admin: { listUsers: ports.listUsers, get generateLink() { return ports.generate } }, resetPasswordForEmail: ports.reset },
+  // Exact auth lookup (gridex_find_auth_user_id_by_email_v1 + getUserById) over the listUsers fixture.
+  async rpc(name: string, args: { p_email: string }) {
+    if (name !== 'gridex_find_auth_user_id_by_email_v1') throw new Error(`unexpected rpc ${name}`)
+    const { data } = await ports.listUsers({ page: 1, perPage: 1000 })
+    return { data: (data.users as Array<{ id: string; email?: string | null }>).find(user => String(user.email ?? '').toLowerCase() === args.p_email)?.id ?? null, error: null }
+  },
+  auth: { admin: {
+    listUsers: ports.listUsers,
+    async getUserById(id: string) {
+      const { data } = await ports.listUsers({ page: 1, perPage: 1000 })
+      return { data: { user: (data.users as Array<{ id: string }>).find(user => user.id === id) ?? null }, error: null }
+    },
+    get generateLink() { return ports.generate },
+  }, resetPasswordForEmail: ports.reset },
   from(table: string) {
     const query = {
       select: () => query, eq: () => query, neq: () => query, order: () => query, limit: () => query,
