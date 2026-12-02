@@ -34,10 +34,11 @@ export function hasCanonicalIndex(qualified: string, name: string) {
   return tableIndexes(qualified).some((ddl) => ddl.startsWith(`CREATE INDEX ${name} `) || ddl.startsWith(`CREATE UNIQUE INDEX ${name} `))
 }
 
-/** CREATE FUNCTION statement (with any dollar-quote tag) for the qualified name. */
+/** First CREATE [OR REPLACE] FUNCTION statement (any dollar-quote tag) for the qualified name. */
 export function functionDdl(qualified: string, source = canonicalSchema) {
-  const start = source.indexOf(`CREATE FUNCTION ${qualified}(`)
-  if (start < 0) throw new Error(`Canonical function ${qualified} missing`)
+  const match = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${escape(qualified)}\\(`).exec(source)
+  if (!match) throw new Error(`Function ${qualified} missing`)
+  const start = match.index
   const tag = /AS (\$[A-Za-z0-9_]*\$)/.exec(source.slice(start))?.[1]
   if (!tag) throw new Error(`Function ${qualified} has no dollar-quoted body`)
   const bodyStart = source.indexOf(`AS ${tag}`, start) + `AS ${tag}`.length
