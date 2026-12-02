@@ -1,4 +1,5 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
@@ -65,8 +66,7 @@ function bool(value: unknown): boolean | null {
 }
 
 function requestId(request: NextRequest): string {
-  const candidate = request.headers.get('x-request-id')?.trim()
-  return candidate && candidate.length <= 128 ? candidate : randomUUID()
+  return clientOrServerRequestId(request.headers)
 }
 
 function safeError(error: unknown): { status: number; code: string; message: string; field?: string } {

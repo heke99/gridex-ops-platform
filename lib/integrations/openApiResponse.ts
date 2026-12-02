@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
+import { clientOrServerRequestId } from '@/lib/api/requestId'
 import type { NextRequest } from 'next/server'
 import { ifNoneMatchMatches } from '@/lib/http/ifNoneMatch'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
@@ -92,7 +93,7 @@ export function openApiDocumentResponse(
   options: OpenApiDocumentResponseOptions = {},
 ): Response {
   const { body, documentVersion, etag } = getOpenApiArtifact(document, options.preservePublishedBytes ?? false)
-  const requestId = request.headers.get('x-request-id')?.trim() || randomUUID()
+  const requestId = clientOrServerRequestId(request.headers)
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Cache-Control':

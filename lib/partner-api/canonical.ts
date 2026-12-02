@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
 import {
@@ -23,8 +23,7 @@ type RelationshipContext = {
 }
 
 function requestId(request: NextRequest) {
-  const candidate = request.headers.get('x-request-id')?.trim()
-  return candidate && candidate.length <= 128 ? candidate : randomUUID()
+  return clientOrServerRequestId(request.headers)
 }
 
 function canonicalJson(body: JsonObject, status: number, id: string, extraHeaders: Record<string, string> = {}) {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { withLegacyApiKeyDeprecation } from '@/lib/integrations/legacyCompatibilityStatus'
 import { NextRequest, NextResponse } from 'next/server'
 import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/integrations/apiAuth'
@@ -45,7 +45,7 @@ async function preflightWebhookTarget(request: NextRequest, path: string[] | und
     await assertPublicWebhookTarget(endpointUrl)
     return null
   } catch {
-    const id = request.headers.get('x-request-id')?.trim() || randomUUID()
+    const id = clientOrServerRequestId(request.headers)
     await logIntegrationApiRequest({
       client: access.client,
       request,
