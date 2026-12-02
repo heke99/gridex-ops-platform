@@ -1,4 +1,4 @@
-// masterplan: P04, TERM03.03
+// scenario: P04, TERM03.03
 import { describe, expect, it } from 'vitest'
 import { formatDate, formatPeriod } from '@/lib/customer-portal/format'
 

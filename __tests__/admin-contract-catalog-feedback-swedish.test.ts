@@ -1,4 +1,4 @@
-// masterplan: GUI-021 (regression for 1053: administratörens återkoppling på avtalskatalogen är begriplig svenska)
+// finding: GUI-021 (regression for 1053: administratörens återkoppling på avtalskatalogen är begriplig svenska)
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ offer: null as unknown }))
