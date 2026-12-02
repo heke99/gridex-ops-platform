@@ -76,7 +76,8 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
     .replace("DTM+735:?+0200:406'", `DTM+735:?${edifactOffset(offset)}:406'`)
     .replace(/DTM\+137:\d{12}:203/, `DTM+137:${documentStamp}:203`)
     .replace('202607010000202607010015:719', `${startStamp}${endStamp}:719`)
-    .replace('DTM+597:202607010020:203', `DTM+597:${endStamp}:203`)
+    // A late delivery is a newer version: its registration time (DTM+597) is the sending time, not the period end.
+    .replace('DTM+597:202607010020:203', `DTM+597:${lateDelivery ? documentStamp : endStamp}:203`)
     .replace("DTM+354:15:806'", "DTM+354:1:805'")
     .replace('IDE+24+GRIDEX2607E66001', `IDE+24+${txRef}`)
     .replace('735999260731000007', f.external)
@@ -125,13 +126,19 @@ export async function activatedSupply(startDate: string, options: Pick<NonNullab
 type Received = { source: EdielMessageRow; outcomes: UtiltsTransactionPersistenceResult[]; readIn: number }
 /** The UTILTS processor's steps up to the metering sink: reception, final runtime, bound contracts, transaction persistence. */
 /** Optional `quantity(hour)` gives the canonical UTILTS decimal per local hour (default 0.2-0.43 kWh). */
-export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string, options: { lateDelivery?: boolean } = {}): Promise<Received> {
-  const dataRequestId = randomUUID()
-  sql(`INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${[dataRequestId, f.companyId, f.customerId, f.siteId, f.pointId, f.gridId].map(literal).join(',')},'billing_underlay')`)
+const dayRequests = new Map<string, string>()
+/** `correction`: a newer version (late delivery) of an already received day, answering the same data request. */
+export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string, options: { lateDelivery?: boolean; correction?: boolean } = {}): Promise<Received> {
+  const dayKey = `${f.companyId}:${year}-${month}-${day}`
+  const previousRequest = options.correction ? dayRequests.get(dayKey) : undefined
+  if (options.correction && !previousRequest) throw new Error('correction_without_original_day')
+  const dataRequestId = previousRequest ?? randomUUID()
+  if (!dayRequests.has(dayKey)) dayRequests.set(dayKey, dataRequestId)
+  if (!previousRequest) sql(`INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${[dataRequestId, f.companyId, f.customerId, f.siteId, f.pointId, f.gridId].map(literal).join(',')},'billing_underlay')`)
   const dataRequest = { id: dataRequestId, company_id: f.companyId, customer_id: f.customerId, site_id: f.siteId, metering_point_id: f.pointId, grid_owner_id: f.gridId, request_scope: 'billing_underlay', response_payload: {} } as GridOwnerDataRequestRow
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
   setUtiltsReceiverRole(sql, literal, f.companyId, f.actorUserId, 'E66')
-  const wire = hourlyDayWire(f, year, month, day, quantity, options.lateDelivery === true)
+  const wire = hourlyDayWire(f, year, month, day, quantity, options.lateDelivery === true || options.correction === true)
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.sender)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)

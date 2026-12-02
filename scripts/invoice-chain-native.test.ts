@@ -29,13 +29,18 @@ import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDec
 const MONTH = '2026-10'
 const START = '2026-10-28'
 
+/** The fixture's default hourly series (0,20 + 0,01 x hour kWh) with local 28 October 00 h at `first` kWh. */
+const day28 = (first: string) => (hour: number) => hour === 0 ? first : String((200 + hour * 10) / 1000)
+const ORIGINAL_28 = day28('12')
+
 type Chain = { f: Ground; underlayId: string; pricingRunId: string; approvers: [string, string] }
 type Item = { id: string; status: string; amount_ex_vat: string; vat_amount: string; amount_inc_vat: string; metadata: Record<string, unknown> }
 
 async function buildPricedChain(): Promise<Chain> {
   const { f } = await activatedSupply(START)
   for (const day of [28, 29, 30, 31]) {
-    const result = await ingest(f, await receiveHourlyE66(f, 2026, 10, day))
+    // BILLNEG01.04 original: local 28 October 00 h carries 12 kWh (corrected later to 18 kWh).
+    const result = await ingest(f, await receiveHourlyE66(f, 2026, 10, day, day === 28 ? ORIGINAL_28 : undefined))
     must(result.error === null && result.returned === 24, `ingest_${day}:${JSON.stringify(result)}`)
   }
   // Spot months are platform-wide: import and lock once (identical synthetic prices in every native suite).
@@ -217,7 +222,7 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect(items(f.companyId)[0].metadata.approval).toEqual(approval)
   })
 
-  it('BILLNEG01.04 (partial): a different re-sent series after approval does not touch current values or the approved invoice', async () => {
+  it('BILLNEG01.04: a re-sent series with the same document time is older/equal history: no current value, no correction, approved invoice unchanged', async () => {
     const { f } = chain
     const frozen = () => sql<unknown>(`SELECT jsonb_build_object(
       'items',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat,'kwh',total_kwh,'approval',metadata->'approval') ORDER BY id) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}),
@@ -228,9 +233,12 @@ describe.sequential('invoice chain on the owned native stack', () => {
     const kwhBefore = current()
     // The grid owner re-sends 28 October with 1 kWh per hour (a later revision of the same values).
     const corrected = await ingest(f, await receiveHourlyE66(f, 2026, 10, 28, () => '1'))
-    // Observed: the plain re-send (no correction qualifier) is received but stores nothing; the corrected-revision
-    // path (value 12 -> 18 kWh in the original) needs a genuine UTILTS correction wire and is not exercised here.
+    // Same planned document time as the original: classified late_older_history (Ediel version order), retained as
+    // source only. The original scenario's correction is a NEWER revision (see the 12 -> 18 kWh case below).
     expect(corrected).toEqual({ error: null, returned: 0 })
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_billing_source.correction_journal WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+    // Not lost: the re-sent series is stored as a non-current later version of the same period.
+    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_array(version_no,is_current) ORDER BY created_at) FROM public.meter_reading_series WHERE company_id=${literal(f.companyId)} AND period_start='2026-10-27T23:00:00Z'`)).toEqual([[1, true], [2, false]])
     expect(current()).toBe(kwhBefore)
     expect(frozen()).toEqual(before)
   })
@@ -275,6 +283,35 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect(replay.fileId).toBe(receipt.fileId)
     expect(invoices(f.companyId).map(row => row.invoice_number)).toEqual(['NFT-261000761'])
     expect(sql<number>(`SELECT to_jsonb(next_number) FROM public.company_number_sequences WHERE company_id=${literal(f.companyId)} AND sequence_key='nordfin_issuer_test'`)).toBe(261000762)
+  })
+
+  it('BILLNEG01.04 / UTILTS correction 12 -> 18 kWh after approval and first file: new revision current, journaled, original invoice, number and XML unchanged, new file and plain regeneration refused', async () => {
+    const { f } = chain
+    const point = (status: string) => sql<number[]>(`SELECT coalesce(jsonb_agg(quantity_kwh ORDER BY revision_number),'[]') FROM public.normalized_metering_values WHERE company_id=${literal(f.companyId)} AND revision_status=${literal(status)} AND period_start='2026-10-27T23:00:00Z'`)
+    expect(point('current').map(Number)).toEqual([12])
+    const frozen = () => sql<unknown>(`SELECT jsonb_build_object('invoices',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'number',invoice_number,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat,'sha',calculation_snapshot_sha256,'approval',metadata->'approval') ORDER BY id) FROM public.customer_invoices WHERE company_id=${literal(f.companyId)} AND invoice_export_item_id IS NOT NULL),
+      'xml',(SELECT jsonb_agg(sha256 ORDER BY file_id) FROM gridex_invoice_file_archive.artifacts WHERE company_id=${literal(f.companyId)} AND format='nordfin_xml'))`)
+    const before = frozen()
+    // The grid owner sends a newer revision of 28 October today: 00 h 12 -> 18 kWh, every other hour unchanged.
+    const corrected = await ingest(f, await receiveHourlyE66(f, 2026, 10, 28, day28('18'), { correction: true }))
+    expect(corrected.error).toBeNull()
+    expect(point('current').map(Number)).toEqual([18])
+    expect(point('replaced').map(Number)).toEqual([12])
+    // The correction is journaled against the billed underlay (old source basis kept).
+    expect(sql<Array<{ underlay: string }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object('underlay',underlay_id)),'[]') FROM gridex_billing_source.correction_journal WHERE company_id=${literal(f.companyId)}`))
+      .toEqual([{ underlay: chain.underlayId }])
+    // The approved, numbered and filed invoice and its frozen XML bytes are unchanged.
+    expect(frozen()).toEqual(before)
+    // No new file is made from the superseded basis.
+    const selection = await previewInvoiceFileSelection({ companyId: f.companyId, billingMonth: MONTH, provider: 'nordfin', environment: 'test' })
+    expect(selection).toEqual([])
+    // Rebill (rounding-policy.md 3) needs the credit of the finalized invoice first: a plain regeneration of the
+    // billed month is refused and writes nothing. The single-invoice credit flow is not activated in the product
+    // (POST /api/internal/invoices/[id]/credit answers 409), so credit + rebill stays blocked here.
+    const underlaysBefore = sql<unknown>(`SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'kwh',total_kwh) ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(f.companyId)}`)
+    await expect(generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'kwh',total_kwh) ORDER BY id) FROM public.billing_underlays WHERE company_id=${literal(f.companyId)}`)).toEqual(underlaysBefore)
+    expect(frozen()).toEqual(before)
   })
 })
 
