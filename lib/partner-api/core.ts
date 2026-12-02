@@ -83,6 +83,8 @@ function safeError(error: unknown): { status: number; code: string; message: str
   const known: Array<[RegExp, number, string, string]> = [
     [/partner_api_site_offer_direction_mismatch/i, 422, 'site_offer_direction_mismatch', 'The site electricity type does not match the selected published offer.'],
     [/partner_api_offer_direction_unavailable/i, 503, 'offer_direction_unavailable', 'The selected offer energy direction could not be verified.'],
+    // The selected offer renews automatically without a bindable renewal term (API01.01); older stacks raise the contract guard text.
+    [/partner_api_offer_renewal_term_missing|auto_renew_term_months or binding_months must be set when auto_renew_enabled/i, 422, 'offer_renewal_term_missing', 'The selected offer renews automatically but has no renewal term; the offer must be corrected before contracts can be created.'],
     [/partner_api_offer_not_found/i, 404, 'offer_not_found', 'The published offer was not found for this API client.'],
     [/partner_api_offer_reference_required/i, 422, 'offer_reference_required', 'offer_reference is required.'],
     [/partner_api_customer_email_required/i, 422, 'customer_email_required', 'customer.email is required.'],
