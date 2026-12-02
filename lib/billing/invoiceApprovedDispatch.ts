@@ -228,6 +228,10 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   if (result.error?.code === '23514' && result.error.message === 'invoice_approval_provider_scope_changed') {
     return 'provider-review' as const
   }
+  // OPS-1811-10: the database found an unsent draft on another invoice path under the source lock.
+  if (result.error?.code === '23514' && result.error.message === 'invoice_approval_competing_draft') {
+    return 'competing-draft' as const
+  }
   if (result.error?.code === '23514' && result.error.message === 'price_timeline_invoice_review_required') {
     return 'price-timeline-review' as const
   }
@@ -235,7 +239,9 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
     return 'metering-correction-review' as const
   }
   if (result.error?.code === '55P03' &&
-      (result.error.message === 'invoice_price_timeline_lock_busy' || result.error.message === 'invoice_correction_source_busy')) {
+      (result.error.message === 'invoice_price_timeline_lock_busy' || result.error.message === 'invoice_correction_source_busy' ||
+       // A draft insert for the same underlay is in flight and holds the source lock.
+       result.error.message === 'invoice_group_source_busy')) {
     return 'retry-approval' as const
   }
   if (result.error?.code === '23514' && result.error.message === 'invoice_file_contract_case_hold') {
@@ -749,6 +755,11 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
           continue
         }
         const outcome = await approveItem(input.companyId, entry, selection.sha256, input.actorUserId)
+        if (outcome === 'competing-draft') {
+          approvalCompetingDraft += 1
+          errors.push({ invoiceExportItemId: itemId, error: 'Ett oskickat utkast på en annan fakturaväg finns för samma underlag. Granska det först.' })
+          continue
+        }
         if (outcome === 'provider-review') {
           approvalProviderReview += 1
           continue

@@ -738,3 +738,36 @@ it('OPS-1811-10: an unsent draft on another path created after the selection rea
     .resolves.toMatchObject({ approved: 0, failed: 0, approvalCompetingDraft: 1, errors: [{ invoiceExportItemId: ids.item }] })
   expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(0)
 })
+
+it.each(['file_export', 'capway_aptic'])('OPS-1811-10: the database competing-draft guard and its source lock stop the approval without dispatch in %s', async provider => {
+  tables.companies[0].invoice_export_target_system = provider
+  tables.invoice_export_runs[0].provider = provider
+  tables.invoice_export_items[0].provider = provider
+  for (const table of ['invoice_export_items', 'customer_invoices']) {
+    tables[table][0].metadata = { approval: { status: 'pending_review' } }
+  }
+  const scope = { companyId: ids.company, billingMonth: '2026-11', actorUserId: ids.actor }
+  // A draft on another path committed after the app re-check: the database refuses it.
+  approvalResponse = { code: '23514', message: 'invoice_approval_competing_draft' }
+  expect(await approveShown(scope)).toMatchObject({
+    approved: 0, sent: 0, failed: 0, approvalBusy: 0, approvalCompetingDraft: 1, errors: [{ invoiceExportItemId: ids.item }],
+  })
+  // A competing draft insert is still in flight: it holds the source lock, so the approval is retried later.
+  approvalResponse = { code: '55P03', message: 'invoice_group_source_busy' }
+  const busy = await approveShown(scope)
+  expect(busy).toMatchObject({ approved: 0, sent: 0, failed: 0, approvalBusy: 1 })
+  expect(busy).not.toHaveProperty('approvalCompetingDraft')
+  expect(enteredPhases.size).toBe(0)
+  expect(writes).toEqual([])
+})
+
+it.each([
+  ['the item is no longer readable in the tenant', (row: Row) => { row.company_id = 'a1000000-0000-4000-8000-0000000000ee' }],
+  ['the item has no billing underlay', (row: Row) => { row.billing_underlay_id = null }],
+])('OPS-1811-10: the competing-draft re-check fails closed when %s', async (_label, mutate) => {
+  const { invoiceExportItemHasCompetingDraft } = await import('@/lib/billing/invoiceApprovalSelection')
+  useFileApprovalFixture()
+  mutate(tables.invoice_export_items[0])
+  await expect(invoiceExportItemHasCompetingDraft({ companyId: ids.company, provider: 'file_export', environment: 'test',
+    invoiceExportItemId: ids.item })).resolves.toBe(true)
+})
