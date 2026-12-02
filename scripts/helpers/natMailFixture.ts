@@ -98,3 +98,17 @@ export function seedPollMailbox(companyId = randomUUID()): {companyId: string; m
       'env:NATMAIL_IMAP_PASS',true,5,'{"imap_secure":true}'::jsonb,${lit(HOST)},${SMTPS},${lit(MAIL_ADDRESS)});`)
   return {companyId, mailboxId}
 }
+
+/** Move every pending IMAP retry of the mailbox into the past (the product schedules retries by wall clock). */
+export function makeImapRetriesDue(mailboxId: string): void {
+  sql(`UPDATE public.ediel_mailboxes m SET metadata=jsonb_set(m.metadata,'{ediel_imap_scan_v1,retries_v1}',
+    (SELECT jsonb_object_agg(s.k,(SELECT jsonb_object_agg(u.k,jsonb_set(u.v,'{nextAttemptAt}',to_jsonb(to_char((now() AT TIME ZONE 'UTC')-interval '1 minute','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))))
+      FROM jsonb_each(s.v) u(k,v))) FROM jsonb_each(m.metadata#>'{ediel_imap_scan_v1,retries_v1}') s(k,v))) WHERE m.id=${lit(mailboxId)}; SELECT to_jsonb(true)`)
+}
+
+export async function loadMailbox(mailboxId: string) {
+  const {supabaseService} = await import('@/lib/supabase/service')
+  const {data, error} = await supabaseService.from('ediel_mailboxes').select('*').eq('id', mailboxId).single()
+  if (error) throw error
+  return data as never
+}
