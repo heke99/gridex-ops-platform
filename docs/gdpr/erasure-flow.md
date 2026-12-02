@@ -189,14 +189,91 @@ Varje steg skriver en rad i `audit_logs` (`entity_type = 'customer_erasure_case'
 `.completed`, `.reapplied`, `.ledger_imported`. Metadata innehåller bara id,
 kategorier, antal och referenser – aldrig de raderade värdena.
 
+## Begränsning av behandling (art. 18, migration `20261203020040`/`-050`)
+
+Ägarbeslut 2026-12-02: begränsning är en egen instruktionstyp i samma
+GDPR-flöde (`/admin/gdpr`, behörigheten `customers.erasure.execute`).
+
+- **Innehåll** (`customer_processing_restrictions`): vilka uppgifter
+  (samma kategorinycklar som raderingsplanen), vilka behandlingar
+  (`communications`, `customer_export`, `partner_export`, `invoice_export`,
+  `ediel_outbound`, `background_jobs`), skäl enligt art. 18.1 (`accuracy_contested`,
+  `unlawful_processing`, `legal_claims_of_subject`, `objection_pending`) med
+  motivering, gäller från, ansvarig för omprövning och omprövningsdatum.
+  Som personuppgiftsbiträde krävs elbolagets instruktion (`instructedAction`
+  `restrict`, vid hävning `lift_restriction`).
+- **Tillämpning**: en behörig handläggare tillämpar direkt
+  (`gridex_apply_customer_processing_restriction_v1`), utan fyra ögon.
+  Uppgifterna får fortsatt lagras.
+- **Påminnelse**: omprövningsdatumet skapar en öppen uppgift i arbetskön
+  (`customer_operation_tasks`, `task_type = gdpr_restriction_reassessment`,
+  `due_at`, `assigned_to` = ansvarig). Ny omprövning
+  (`gridex_reassess_customer_processing_restriction_v1`) flyttar uppgiften;
+  hävning avslutar den. Inga externa meddelanden.
+- **Undantag (art. 18.2)**: för en enskild behandling kan samtycke, rättsliga
+  anspråk, skydd av annans rättigheter eller viktigt allmänintresse
+  dokumenteras (grund, dokumentation, underlagsreferens). Undantag kan återkallas.
+- **Hävning (art. 18.3)**: (1) dokumenterat beslut
+  (`gridex_decide_customer_restriction_lift_v1`), (2) registrerad underrättelse
+  av den registrerade (`gridex_record_customer_restriction_lift_notice_v1`,
+  tidpunkt mellan beslut och nu, kanal), (3) hävning
+  (`gridex_lift_customer_processing_restriction_v1`). Begränsningen gäller fullt
+  ut till steg 3; constraint `customer_processing_restrictions_state` kräver
+  underrättelse före hävningstidpunkten.
+- **Revision**: `customer_restriction.applied`, `.reassessed`,
+  `.exception_recorded`, `.exception_revoked`, `.lift_decided`,
+  `.subject_notified`, `.lifted` (id, koder, datum; ingen fritext).
+
+### Kontrollfunktion och var den gäller
+
+`gridex_customer_processing_restricted_v1(bolag, kund, behandling[, kategorier])`
+svarar sant när en begränsning i bolaget omfattar behandlingen (och kategorierna),
+har börjat gälla och inget aktivt undantag finns för behandlingen. Okänd
+behandling ger fel (fail closed). Varianter: batch
+`gridex_customers_processing_restricted_v1` och
+`gridex_assert_customer_processing_allowed_v1` (42501 `customer_processing_restricted`).
+
+| Ingång | Behandling | Var |
+| --- | --- | --- |
+| Ny kund-e-post (`tenant_email_outbox`) | `communications` | trigger vid insert |
+| Köad kund-e-post vid utskick | `communications` | `lib/email/emailOutbox.ts` (`sendTenantEmailOutboxRow`): raden blockeras (`blocked_tenant_state`, `customer_processing_restricted`) före leverantören |
+| E-post till nätägare om kunden (`manual_email_outbox` via `grid_owner_information_requests.customer_id`) | `communications` | trigger vid insert |
+| Partnerexport (`partner_exports`) | `partner_export` | trigger vid insert |
+| Fakturaexport (`invoice_export_items`) | `invoice_export` | trigger vid insert och när posten knyts till en fakturafil |
+| Ediel utkö (`ediel_outbox` via `ediel_messages.customer_id`) | `ediel_outbound` | trigger vid insert |
+| Kundautomationens jobb (`customer_operation_jobs`) | `background_jobs` | trigger vid insert, och `lib/customer-operations/automation.part-3.ts` före varje affärssteg (jobbet går till `needs_review`, ingen följdhändelse) |
+| Analysrapportens CSV-export (`/admin/analytics/export`) | `customer_export` | kundrader för begränsade kunder utelämnas |
+
+En misslyckad kontroll i applikationen kastar: e-posten och jobbet försöks igen
+senare och exporten ger 503, aldrig behandling på okänt svar.
+
+**Inte kopplade (överlämning krävs):**
+
+- Ediel-utkö för meddelanden köade *före* begränsningen
+  (`lib/ediel/outbox/claimOutboxItems.ts`/`sendOutboxItem.ts`, Ediel-masterplanens kod).
+- Nätägar-e-post köad före begränsningen (`lib/email/manualEmailOutbox.ts`, utskicksloopen).
+- Partnerexport- och webhookutskick av redan köade poster (`lib/integrations/webhooks.ts`,
+  aktiv ändring i annan gren) och domänhändelser (`event_outbox`, saknar kund-id).
+- Fakturaexportens CSV/filer i exportcentret (`lib/billing/exportCenter.ts`, aktiv ändring
+  i annan gren) och leverantörsutskick av redan skapade fakturaposter
+  (`lib/billing/invoiceFileExport.ts`, finance-grenen).
+- Portföljexporterna (`/admin/analytics/portfolio/export`, `/admin/whitelabel/portfolio/export`)
+  är aggregerade per månad utan kundrader och berörs inte.
+- `billing_automation_jobs` är bolagsjobb utan kund; kundraderna stoppas vid
+  `invoice_export_items`/`partner_exports`.
+
 ## Öppna frågor (ägare/jurist)
 
 - Fakturadokument och `customer_billing_profile_revisions` efter utgången
   lagringstid ägs av faktureringen (finance-grenen) och anonymiseras inte här.
 - `customer_cases`/ärendemeddelanden och skickad kommunikation behålls som bevis;
   gallring efter lagringstid behöver eget beslut.
-- Begränsning (art. 18) som egen instruktion är inte modellerad; instruktionen är
-  `erase` eller `reject`.
+- Begränsningen använder behörigheten `customers.erasure.execute`; en separat
+  behörighet för art. 18 (och namnbyte till "GDPR-rättigheter") är ett ägarbeslut.
+- En begränsning som omfattar `invoice_export` stoppar hela fakturaexportbatchen
+  där kundens post skapas (triggern avbryter transaktionen). Om bokföringsplikt
+  ska vara undantag måste det dokumenteras per kund (art. 18.2 saknar uttryckligt
+  undantag för rättslig förpliktelse).
 - Kontaktrensning för en partner-API-kund ändrar `email/phone` och kan via den
   befintliga triggern ge en `customer.updated`-domänhändelse utan personuppgifter.
 - Portalanvändarens inloggning i `auth.users` (e-post) tas inte bort; kontot

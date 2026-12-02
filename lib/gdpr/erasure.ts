@@ -118,6 +118,16 @@ const ERROR_MESSAGES: Record<string, string> = {
   customer_erasure_scope_changed: 'Omfattningen har ändrats sedan förslaget eller godkännandet. Gör en ny bedömning, ett nytt förslag och ett nytt godkännande.',
   customer_erasure_approval_invalid: 'Ange en granskningsmotivering på 10–2000 tecken.',
   customer_erasure_reapply_requires_second_person: 'Du importerade loggposten. En annan behörig person återapplicerar raderingen.',
+  customer_restriction_invalid: 'Kontrollera begränsningen: kategorier, behandlingar, skäl (10–2000 tecken), omprövningsdatum (idag–2 år).',
+  customer_restriction_responsible_invalid: 'Ansvarig för omprövning måste vara behörig handläggare i bolaget.',
+  customer_restriction_not_found: 'Begränsningen finns inte i valt bolag.',
+  customer_restriction_state_invalid: 'Begränsningen har fel status för åtgärden. Ladda om sidan.',
+  customer_restriction_exception_invalid: 'Undantaget måste avse en begränsad behandling och ha grund, dokumentation och referens.',
+  customer_restriction_exception_not_found: 'Undantaget finns inte eller är redan återkallat.',
+  customer_restriction_lift_decision_required: 'Dokumentera beslutet att häva begränsningen först.',
+  customer_restriction_subject_notification_required: 'Registrera att den registrerade underrättats innan begränsningen hävs (art. 18.3).',
+  customer_restriction_notification_invalid: 'Underrättelsen måste ha kanal och tidpunkt mellan hävningsbeslutet och nu.',
+  customer_processing_restricted: 'Kunden har en begränsning av behandling (GDPR art. 18) som omfattar åtgärden.',
   customer_erasure_cancel_reason_invalid: 'Ange en orsak på 5–500 tecken.',
   customer_erasure_storage_results_invalid: 'Lagringskvittensen var ogiltig.',
   customer_erasure_storage_object_not_found: 'Lagringsobjektet är redan kvitterat.',
@@ -161,6 +171,13 @@ type ErasureRpcName =
   | 'gridex_reapply_customer_erasure_v1'
   | 'gridex_customer_erasure_ledger_export_v1'
   | 'gridex_customer_erasure_ledger_import_v1'
+  | 'gridex_apply_customer_processing_restriction_v1'
+  | 'gridex_reassess_customer_processing_restriction_v1'
+  | 'gridex_record_customer_restriction_exception_v1'
+  | 'gridex_revoke_customer_restriction_exception_v1'
+  | 'gridex_decide_customer_restriction_lift_v1'
+  | 'gridex_record_customer_restriction_lift_notice_v1'
+  | 'gridex_lift_customer_processing_restriction_v1'
 
 // The functions are added by 20261203020020/-030 and are not yet in the generated
 // Database types; the narrow interface keeps the call sites typed.

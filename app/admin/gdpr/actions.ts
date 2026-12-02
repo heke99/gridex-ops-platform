@@ -259,3 +259,150 @@ export async function importErasureLedgerAction(formData: FormData): Promise<voi
     })
   })
 }
+
+// GDPR art. 18 restriction of processing. Applied immediately by one handler
+// (no four eyes); lifting needs a decision and a recorded notification first.
+
+function restrictionIdFrom(formData: FormData): string {
+  const restrictionId = text(formData, 'restriction_id')
+  if (!isUuid(restrictionId)) throw new ErasureCommandError('customer_restriction_not_found')
+  return restrictionId
+}
+
+function restrictionPath(formData: FormData): string {
+  return `/admin/gdpr/restrictions/${encodeURIComponent(text(formData, 'restriction_id'))}`
+}
+
+function listOf(formData: FormData, name: string): string[] {
+  return formData.getAll(name).filter((value): value is string => typeof value === 'string' && value.length > 0)
+}
+
+export async function applyRestrictionAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr', async () => {
+    const scope = await resolveErasureScope()
+    const customerRef = text(formData, 'customer_ref')
+    if (!customerRef || customerRef.length > 100) throw new ErasureCommandError('customer_not_found_for_tenant')
+    const { data: customer, error } = await tenantSelect(scope.companyId, 'customers', 'id')
+      .eq(isUuid(customerRef) ? 'id' : 'customer_number', customerRef)
+      .maybeSingle()
+    if (error) throw error
+    const customerId = (customer as { id?: string } | null)?.id
+    if (!customerId) throw new ErasureCommandError('customer_not_found_for_tenant')
+    const gridexRole = text(formData, 'gridex_role')
+    const effectiveFrom = text(formData, 'effective_from')
+    const responsible = text(formData, 'reassessment_responsible')
+    const applied = await callErasureCommand<{ restrictionId: string }>('gridex_apply_customer_processing_restriction_v1', {
+      p_company_id: scope.companyId,
+      p_customer_id: customerId,
+      p_actor_user_id: scope.actorUserId,
+      p_restriction: {
+        gridexRole,
+        requestChannel: text(formData, 'request_channel'),
+        reasonCode: text(formData, 'reason_code'),
+        reason: text(formData, 'reason'),
+        categories: listOf(formData, 'categories'),
+        operations: listOf(formData, 'operations'),
+        effectiveFrom: effectiveFrom ? new Date(effectiveFrom).toISOString() : null,
+        reassessmentResponsible: responsible === 'self' || !responsible ? scope.actorUserId : responsible,
+        reassessmentDue: text(formData, 'reassessment_due'),
+        instruction: gridexRole === 'processor' ? {
+          reference: text(formData, 'instruction_reference'),
+          receivedAt: text(formData, 'instruction_received_at'),
+          instructedAction: 'restrict',
+        } : null,
+      },
+    })
+    return withParams(`/admin/gdpr/restrictions/${applied.restrictionId}`, { ok: 'restriction_applied' })
+  })
+}
+
+export async function reassessRestrictionAction(formData: FormData): Promise<void> {
+  await runStep(restrictionPath(formData), async () => {
+    const scope = await resolveErasureScope()
+    const responsible = text(formData, 'reassessment_responsible')
+    await callErasureCommand('gridex_reassess_customer_processing_restriction_v1', {
+      p_company_id: scope.companyId, p_restriction_id: restrictionIdFrom(formData), p_actor_user_id: scope.actorUserId,
+      p_reassessment: {
+        reassessmentResponsible: responsible === 'self' || !responsible ? scope.actorUserId : responsible,
+        reassessmentDue: text(formData, 'reassessment_due'),
+        note: text(formData, 'note'),
+      },
+    })
+    return withParams(restrictionPath(formData), { ok: 'restriction_reassessed' })
+  })
+}
+
+export async function recordRestrictionExceptionAction(formData: FormData): Promise<void> {
+  await runStep(restrictionPath(formData), async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_record_customer_restriction_exception_v1', {
+      p_company_id: scope.companyId, p_restriction_id: restrictionIdFrom(formData), p_actor_user_id: scope.actorUserId,
+      p_exception: {
+        operation: text(formData, 'operation'),
+        ground: text(formData, 'ground'),
+        documentation: text(formData, 'documentation'),
+        evidenceReference: text(formData, 'evidence_reference'),
+      },
+    })
+    return withParams(restrictionPath(formData), { ok: 'exception_recorded' })
+  })
+}
+
+export async function revokeRestrictionExceptionAction(formData: FormData): Promise<void> {
+  await runStep(restrictionPath(formData), async () => {
+    const scope = await resolveErasureScope()
+    const exceptionId = text(formData, 'exception_id')
+    if (!isUuid(exceptionId)) throw new ErasureCommandError('customer_restriction_exception_not_found')
+    restrictionIdFrom(formData)
+    await callErasureCommand('gridex_revoke_customer_restriction_exception_v1', {
+      p_company_id: scope.companyId, p_exception_id: exceptionId, p_actor_user_id: scope.actorUserId,
+      p_reason: text(formData, 'revoke_reason'),
+    })
+    return withParams(restrictionPath(formData), { ok: 'exception_revoked' })
+  })
+}
+
+export async function decideRestrictionLiftAction(formData: FormData): Promise<void> {
+  await runStep(restrictionPath(formData), async () => {
+    const scope = await resolveErasureScope()
+    const instructionReference = text(formData, 'instruction_reference')
+    await callErasureCommand('gridex_decide_customer_restriction_lift_v1', {
+      p_company_id: scope.companyId, p_restriction_id: restrictionIdFrom(formData), p_actor_user_id: scope.actorUserId,
+      p_decision: {
+        rationale: text(formData, 'rationale'),
+        instruction: instructionReference ? {
+          reference: instructionReference,
+          receivedAt: text(formData, 'instruction_received_at'),
+          instructedAction: 'lift_restriction',
+        } : null,
+      },
+    })
+    return withParams(restrictionPath(formData), { ok: 'lift_decided' })
+  })
+}
+
+export async function recordRestrictionLiftNoticeAction(formData: FormData): Promise<void> {
+  await runStep(restrictionPath(formData), async () => {
+    const scope = await resolveErasureScope()
+    const notifiedAt = text(formData, 'notified_at')
+    await callErasureCommand('gridex_record_customer_restriction_lift_notice_v1', {
+      p_company_id: scope.companyId, p_restriction_id: restrictionIdFrom(formData), p_actor_user_id: scope.actorUserId,
+      p_notice: {
+        notifiedAt: notifiedAt ? new Date(notifiedAt).toISOString() : null,
+        channel: text(formData, 'channel'),
+        reference: text(formData, 'notice_reference') || null,
+      },
+    })
+    return withParams(restrictionPath(formData), { ok: 'subject_notified' })
+  })
+}
+
+export async function liftRestrictionAction(formData: FormData): Promise<void> {
+  await runStep(restrictionPath(formData), async () => {
+    const scope = await resolveErasureScope()
+    await callErasureCommand('gridex_lift_customer_processing_restriction_v1', {
+      p_company_id: scope.companyId, p_restriction_id: restrictionIdFrom(formData), p_actor_user_id: scope.actorUserId,
+    })
+    return withParams(restrictionPath(formData), { ok: 'restriction_lifted' })
+  })
+}

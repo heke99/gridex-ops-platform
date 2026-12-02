@@ -11,8 +11,15 @@ import {
   type ErasureCategoryKey,
 } from '@/lib/gdpr/erasure'
 import { listErasureCases } from '@/lib/gdpr/erasureView'
+import {
+  RESTRICTION_OPERATIONS,
+  RESTRICTION_OPERATION_LABELS,
+  RESTRICTION_REASON_LABELS,
+  RESTRICTION_STATUS_LABELS,
+} from '@/lib/gdpr/restriction'
+import { listRestrictionHandlers, listRestrictions } from '@/lib/gdpr/restrictionView'
 import { formatAdminDateTime } from '@/lib/ui/format'
-import { importErasureLedgerAction, reapplyErasureAction, registerErasureCaseAction } from './actions'
+import { applyRestrictionAction, importErasureLedgerAction, reapplyErasureAction, registerErasureCaseAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,6 +28,12 @@ type Reactivated = { customerId: string; customerNumber: string | null; violatio
 const OK_MESSAGES: Record<string, string> = {
   reapplied: 'Raderingen återapplicerades.',
   ledger_imported: 'Raderingsloggen importerades.',
+}
+
+function isoDateInDays(days: number): string {
+  const date = new Date()
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
 }
 
 function single(value: string | string[] | undefined): string | undefined {
@@ -47,20 +60,24 @@ export default async function GdprErasurePage({
     )
   }
 
-  const [cases, reactivated] = await Promise.all([
+  const [cases, restrictions, handlers, reactivated] = await Promise.all([
     listErasureCases(companyId),
+    listRestrictions(companyId),
+    listRestrictionHandlers(companyId),
     callErasureCommand<Reactivated[]>('gridex_customer_erasure_reactivation_scan_v1', {
       p_company_id: companyId,
       p_actor_user_id: access.userId,
     }).catch(() => null),
   ])
   const today = new Date().toISOString().slice(0, 10)
+  const defaultReassessment = isoDateInDays(30)
+  const maxReassessment = isoDateInDays(730)
 
   return (
     <>
       <AdminHeader
-        title="Radering (GDPR)"
-        subtitle="Registrera raderingsbegäran, se vilka uppgifter som berörs och verkställ ett dokumenterat beslut."
+        title="Radering och begränsning (GDPR)"
+        subtitle="Raderingsbegäran med fyraögonsprincip och begränsning av behandling (art. 18)."
         userEmail={access.email}
       />
       <div className="space-y-6 p-4 lg:p-6">
@@ -166,6 +183,107 @@ export default async function GdprErasurePage({
               </tbody>
             </table>
           )}
+        </section>
+
+        <section aria-labelledby="restriction-heading" className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 id="restriction-heading" className="text-base font-semibold text-slate-950">Begränsning av behandling (art. 18)</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Uppgifterna sparas men annan behandling inom omfattningen stoppas, även exporter och bakgrundsjobb, om inte ett
+            undantag enligt art. 18.2 dokumenteras för behandlingen. Begränsningen gäller direkt. Omprövningsdatumet blir en
+            uppgift i arbetskön.
+          </p>
+          <form action={applyRestrictionAction} className="mt-3 grid gap-3 text-sm md:grid-cols-2">
+            <label className="text-slate-700">Kundnummer eller kund-id
+              <input name="customer_ref" required maxLength={100} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <label className="text-slate-700">Skäl
+              <select name="reason_code" required className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                {Object.entries(RESTRICTION_REASON_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <fieldset className="text-slate-700">
+              <legend>Uppgifter (kategorier)</legend>
+              {(Object.keys(ERASURE_CATEGORY_LABELS) as ErasureCategoryKey[]).map((key) => (
+                <label key={key} className="mt-1 flex items-center gap-2">
+                  <input type="checkbox" name="categories" value={key} /> {ERASURE_CATEGORY_LABELS[key].label}
+                </label>
+              ))}
+            </fieldset>
+            <fieldset className="text-slate-700">
+              <legend>Behandlingar som stoppas</legend>
+              {RESTRICTION_OPERATIONS.map((key) => (
+                <label key={key} className="mt-1 flex items-start gap-2">
+                  <input type="checkbox" name="operations" value={key} className="mt-1" />
+                  <span>{RESTRICTION_OPERATION_LABELS[key].label}<span className="block text-xs text-slate-500">{RESTRICTION_OPERATION_LABELS[key].description}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            <label className="text-slate-700 md:col-span-2">Motivering (10–2000 tecken)
+              <textarea name="reason" required minLength={10} maxLength={2000} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <label className="text-slate-700">Gäller från (tomt = nu)
+              <input name="effective_from" type="datetime-local" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <label className="text-slate-700">Omprövas senast
+              <input name="reassessment_due" type="date" required min={today} max={maxReassessment} defaultValue={defaultReassessment} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <label className="text-slate-700">Ansvarig för omprövning
+              <select name="reassessment_responsible" defaultValue="self" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                <option value="self">Jag</option>
+                {handlers.filter((handler) => handler.userId !== access.userId).map((handler) => (
+                  <option key={handler.userId} value={handler.userId}>{handler.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-slate-700">Begäran kom från
+              <select name="request_channel" required defaultValue="customer" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                <option value="customer">Kunden</option>
+                <option value="controller">Elbolaget (personuppgiftsansvarig)</option>
+                <option value="other">Annan</option>
+              </select>
+            </label>
+            <label className="text-slate-700">Gridex roll för kunden
+              <select name="gridex_role" required defaultValue="processor" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                <option value="processor">Personuppgiftsbiträde – elbolaget instruerar</option>
+                <option value="controller">Personuppgiftsansvarig – Gridex beslutar</option>
+              </select>
+            </label>
+            <label className="text-slate-700">Elbolagets instruktion – referens (biträde)
+              <input name="instruction_reference" maxLength={120} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <label className="text-slate-700">Instruktionen mottagen (biträde)
+              <input name="instruction_received_at" type="date" max={today} defaultValue={today} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <div className="md:col-span-2">
+              <button type="submit" className="rounded-lg bg-slate-950 px-4 py-2 font-semibold text-white">Begränsa behandlingen nu</button>
+            </div>
+          </form>
+          {restrictions.length > 0 ? (
+            <table className="mt-4 w-full text-left text-sm">
+              <thead className="text-xs uppercase text-slate-500">
+                <tr>
+                  <th scope="col" className="py-2">Begränsning</th>
+                  <th scope="col">Kund</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Behandlingar</th>
+                  <th scope="col">Omprövas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {restrictions.map((item) => (
+                  <tr key={item.id} className="border-t border-slate-100">
+                    <td className="py-2">
+                      <Link href={`/admin/gdpr/restrictions/${item.id}`} className="font-semibold text-emerald-800 underline">{item.reference}</Link>
+                    </td>
+                    <td>{item.customer_number ?? '—'}</td>
+                    <td>{RESTRICTION_STATUS_LABELS[item.status] ?? item.status}</td>
+                    <td>{item.operations.map((key) => RESTRICTION_OPERATION_LABELS[key]?.label ?? key).join(', ')}</td>
+                    <td>{item.status === 'lifted' ? '—' : item.reassessment_due}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="mt-3 text-sm text-slate-600">Inga begränsningar i bolaget.</p>}
         </section>
 
         <section aria-labelledby="ledger-heading" className="rounded-xl border border-slate-200 bg-white p-4">
