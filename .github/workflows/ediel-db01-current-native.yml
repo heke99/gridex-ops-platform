@@ -1232,7 +1232,10 @@ jobs:
             '20261125100106_complete_durable_e66_e50_utilts_err.sql':'c042bb47260bef152104b8289fbcbfbdaa9d602f4a392619fa25ce4a9c5e6f31',
             '20261125100127_qualify_planned_move_out_supply_close.sql':'5752f8f6229c623ffd55f29e67c24eb46bf7164bc39c98d643ecf05c433470e8',
             # Reader-scope selection patch only; its edition rows are not installed.
-            '20261201100200_install_prodat_unused_ack_guide_edition.sql':'f7557da6c71a78ec07e461c6fd4258cc9dde2dda40c0fec21114e6ad6a8fcf41'}
+            '20261201100200_install_prodat_unused_ack_guide_edition.sql':'f7557da6c71a78ec07e461c6fd4258cc9dde2dda40c0fec21114e6ad6a8fcf41',
+            # Delivered reader closure forwards (envelope precedence; EDIEL02.06 UTILTS missing-BGM birth).
+            '20261201100400_fix_ediel_envelope_header_length_precedence.sql':'7164af7a8e6fc50a6fd32ce7557c8b2b2e145bbea191f26b1747ed11b237a392',
+            '20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql':'d017721c6feee5191e9d6916a403da8f617a0241323183d52ef0d2ee75fd6a07'}
           mixed_context_tables={
             'gridex_e66_intake':{'mixed_accepted_transactions','mixed_qualification_receipts','mixed_e73_request_basis',
                 'mixed_e73_draft_preconditions','mixed_e73_ide_completions','mixed_positive_create_context'},
@@ -1282,7 +1285,12 @@ jobs:
               move_out=donor_sources['20261125100127_qualify_planned_move_out_supply_close.sql']
               ack_guide=donor_sources['20261201100200_install_prodat_unused_ack_guide_edition.sql']
               ack_guide_bind=ack_guide[ack_guide.index('DO $owner$'):ack_guide.index('$owner$;')+len('$owner$;')]
-              statements='\n'.join(['BEGIN;',*mixed_sql,mixed_guard,e50_constraint,e50_resume,move_out,ack_guide_bind,'COMMIT;',''])
+              def strip_tx(src):
+                  # Run inside the single donor transaction: drop only the file's own top-level BEGIN;/COMMIT; lines.
+                  return '\n'.join(line for line in src.split('\n') if line.strip() not in ('BEGIN;','COMMIT;'))
+              envelope_fix=strip_tx(donor_sources['20261201100400_fix_ediel_envelope_header_length_precedence.sql'])
+              utilts_missing_bgm=strip_tx(donor_sources['20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql'])
+              statements='\n'.join(['BEGIN;',*mixed_sql,mixed_guard,e50_constraint,e50_resume,move_out,ack_guide_bind,envelope_fix,utilts_missing_bgm,'COMMIT;',''])
               with (private/'current-reader-guard-donors.log').open('ab') as log:
                   code=subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
                       input=statements.encode(),stdout=log,stderr=log).returncode
