@@ -1,4 +1,5 @@
-import type { PriceComponent, PricingPreviewLine } from "@/lib/pricing/types";
+import type { PriceComponent, UnfinalizedPricingLine } from "@/lib/pricing/types";
+import { negateInvoiceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 
 export function isConsumptionCorrectionVariableComponent(
   component: Pick<PriceComponent, "calculationType" | "unit">,
@@ -13,10 +14,12 @@ export function isConsumptionCorrectionVariableComponent(
 }
 
 export function buildConsumptionCorrectionLines(
-  lines: PricingPreviewLine[],
-): PricingPreviewLine[] {
-  return lines.map((line) => ({
+  lines: UnfinalizedPricingLine[],
+): UnfinalizedPricingLine[] {
+  return lines.map(({ unroundedAmountExVat, ...line }) => ({
     ...line,
+    // The exact row amount is what finalization rounds; it must be credited too.
+    ...(unroundedAmountExVat ? { unroundedAmountExVat: negateInvoiceDecimal(unroundedAmountExVat) } : {}),
     description: `Korrigering – ${line.description}`,
     unitPriceExVat: line.unitPriceExVat === null ? null : -line.unitPriceExVat,
     amountExVat: -line.amountExVat,
