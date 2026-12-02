@@ -60,16 +60,6 @@ async function repairExistingEventFanout(existingEvent: DomainEventRow | null): 
   return existingEvent
 }
 
-async function reuseExistingDomainEvent(idempotencyKey: string): Promise<DomainEventRow | null> {
-  const { data, error } = await supabaseService
-    .from('domain_events')
-    .select('*')
-    .eq('idempotency_key', idempotencyKey)
-    .maybeSingle()
-  if (error) throw error
-  return repairExistingEventFanout(data as DomainEventRow | null)
-}
-
 /** Recover the fan-out of an existing, evidence-bound event without inserting an event. */
 export async function replayScopedDomainEvent(input: {
   companyId: string
@@ -114,34 +104,21 @@ export async function emitDomainEvent(input: DomainEventInput): Promise<DomainEv
     idempotency_key: input.idempotencyKey ?? null,
   }
 
-  // Normal durable replays are expected to reuse the same event. Resolve the
-  // existing row first so a healthy retry does not intentionally generate a
-  // PostgreSQL 23505 error. The insert still handles 23505 below for the rare
-  // concurrent race between this lookup and the write.
-  if (input.idempotencyKey) {
-    const existingEvent = await reuseExistingDomainEvent(input.idempotencyKey)
-    if (existingEvent) return existingEvent
-  }
-
-  const { data, error } = await supabaseService
-    .from('domain_events')
-    .insert(payload)
-    .select('*')
-    .single()
-
+  // OPS-1811-29: the event and its webhook fan-out job are written in one
+  // transaction. A failure can no longer leave an event without a durable job.
+  // With an idempotency key the function reuses the event of the same company
+  // (adding a missing job) and refuses a key held by another tenant.
+  const { data, error } = await supabaseService.rpc('gridex_publish_domain_event_v1', { p_event: payload })
   if (error) {
-    if (input.idempotencyKey && error.code === '23505') {
-      return reuseExistingDomainEvent(input.idempotencyKey)
-    }
-
-    if (isMissingReadinessSchema(error)) {
+    if (isMissingReadinessSchema(error) || ['PGRST202', '42883'].includes(String(error.code ?? ''))) {
       throw new Error('domain_event_schema_not_ready')
     }
     throw error
   }
-
-  const event = data as DomainEventRow
-  await ensureWebhookFanoutJob(event)
+  const event = (data as { event?: DomainEventRow | null } | null)?.event
+  if (!event || typeof event.id !== 'string' || event.company_id !== input.companyId) {
+    throw new Error('domain_event_publish_receipt_invalid')
+  }
   // Fast-path the fan-out for low latency. The durable event_outbox row remains
   // queued/failed until the cron confirms that webhook_deliveries were created.
   await attemptWebhookFanoutFastPath(event.id)
