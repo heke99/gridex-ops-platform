@@ -4,7 +4,7 @@
 label=$1; cfg=$2; shift 2
 tree=$NATIVE_TREE
 cfgarg=""; [ "$cfg" != "-" ] && cfgarg="--config $cfg"
-cmd="cd /work/native && env -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin TZ=UTC GRIDEX_NATIVE_STATUS=/harness/native-status.json NODE_EXTRA_CA_CERTS=/harness/pki/ca.pem GRIDEX_MAIL_HOST=127.0.0.1 node node_modules/vitest/vitest.mjs run --no-cache --pool=forks --maxWorkers=1 $cfgarg $*"
+cmd="cd /work/native && env -i ${NATIVE_EXTRA_ENV:-} HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin TZ=UTC GRIDEX_NATIVE_STATUS=/harness/native-status.json NODE_EXTRA_CA_CERTS=/harness/pki/ca.pem GRIDEX_MAIL_HOST=127.0.0.1 node node_modules/vitest/vitest.mjs run --no-cache --pool=forks --maxWorkers=1 $cfgarg $*"
 echo "$cmd" > $N/evidence/$label.cmd
 docker run --rm --network container:$P-db -v $tree:/work/native -v $NATIVE_NODE_MODULES:/work/native/node_modules:ro -v $N:/harness:ro $NATIVE_RUNNER_IMAGE sh -c "$cmd" > $N/evidence/$label.log 2>&1
 echo "exit $?" >> $N/evidence/$label.log

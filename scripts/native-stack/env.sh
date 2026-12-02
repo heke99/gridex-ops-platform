@@ -7,6 +7,7 @@
 #   NATIVE_BIN       directory with the postgrest binary (default $NATIVE_SCRATCH/e66-run/bin)
 #   NATIVE_NODE_MODULES  node_modules mounted read-only into the runner (default $NATIVE_SCRATCH/wt-spot/node_modules)
 #   NATIVE_RUNNER_IMAGE  runner image, Node 22 + psql (default e66c-runner:local)
+#   NATIVE_EXTRA_ENV  extra NAME=value pairs passed to the runner (default none)
 #   NATIVE_PG_CONFIG_ARGS extra postgres args before -c (default "-D /etc/postgresql")
 S=${NATIVE_SCRATCH:-/tmp/claude-0/-home-user-gridex-ops-platform/e83e2cad-fc09-5338-b1a6-c24ca003ab97/scratchpad}
 P=${NATIVE_PREFIX:-np}

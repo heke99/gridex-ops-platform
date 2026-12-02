@@ -37,11 +37,13 @@ async function buildPricedChain(): Promise<Chain> {
     const result = await ingest(f, await receiveHourlyE66(f, 2026, 10, day))
     must(result.error === null && result.returned === 24, `ingest_${day}:${JSON.stringify(result)}`)
   }
-  const spot = await importSpotPricesForMonth({ billingMonth: MONTH, priceAreas: ['SE3'], fetchImpl: syntheticSpotProvider })
-  must(spot.result.SE3?.status !== 'incomplete', `spot_month_incomplete:${JSON.stringify(spot)}`)
-  // Billing reads only an explicitly locked settlement month (separate product step).
+  // Spot months are platform-wide: import and lock once (identical synthetic prices in every native suite).
   const locked = sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.spot_price_monthly_summaries WHERE price_area='SE3' AND billing_month='${MONTH}' AND status='locked'))`)
-  if (!locked) await lockSpotSettlementMonth({ priceArea: 'SE3', billingMonth: MONTH, actorUserId: f.actorUserId, reason: 'synthetic native settlement' })
+  if (!locked) {
+    const spot = await importSpotPricesForMonth({ billingMonth: MONTH, priceAreas: ['SE3'], fetchImpl: syntheticSpotProvider })
+    must(spot.result.SE3?.status !== 'incomplete', `spot_month_incomplete:${JSON.stringify(spot)}`)
+    await lockSpotSettlementMonth({ priceArea: 'SE3', billingMonth: MONTH, actorUserId: f.actorUserId, reason: 'synthetic native settlement' })
+  }
   await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
   await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
   await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
@@ -201,6 +203,24 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect([again.approved, again.failed]).toEqual([0, 0])
     expect(approvalEvents(f.companyId)).toHaveLength(1)
     expect(items(f.companyId)[0].metadata.approval).toEqual(approval)
+  })
+
+  it('BILLNEG01.04 (partial): a different re-sent series after approval does not touch current values or the approved invoice', async () => {
+    const { f } = chain
+    const frozen = () => sql<unknown>(`SELECT jsonb_build_object(
+      'items',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat,'kwh',total_kwh,'approval',metadata->'approval') ORDER BY id) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}),
+      'invoices',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'number',invoice_number,'inc',amount_inc_vat,'sha',calculation_snapshot_sha256,'approval',metadata->'approval') ORDER BY id) FROM public.customer_invoices WHERE company_id=${literal(f.companyId)} AND invoice_export_item_id IS NOT NULL),
+      'runs',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'inc',total_inc_vat) ORDER BY id) FROM public.pricing_runs WHERE company_id=${literal(f.companyId)}))`)
+    const before = frozen()
+    const current = () => sql<number>(`SELECT to_jsonb(coalesce(sum(quantity_kwh),0)) FROM public.normalized_metering_values WHERE company_id=${literal(f.companyId)} AND revision_status='current' AND period_start>='2026-10-27T23:00:00Z' AND period_start<'2026-10-28T23:00:00Z'`)
+    const kwhBefore = current()
+    // The grid owner re-sends 28 October with 1 kWh per hour (a later revision of the same values).
+    const corrected = await ingest(f, await receiveHourlyE66(f, 2026, 10, 28, () => '1'))
+    // Observed: the plain re-send (no correction qualifier) is received but stores nothing; the corrected-revision
+    // path (value 12 -> 18 kWh in the original) needs a genuine UTILTS correction wire and is not exercised here.
+    expect(corrected).toEqual({ error: null, returned: 0 })
+    expect(current()).toBe(kwhBefore)
+    expect(frozen()).toEqual(before)
   })
 
   it('OPS-1811-11: a Nordfin file is refused with an explicit code when the approved invoice has no stored number (no fabricated number, no file)', async () => {

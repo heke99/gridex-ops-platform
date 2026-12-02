@@ -27,7 +27,6 @@ import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 export function must(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
 export type Ground = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>>
 
-const HOURS = 24
 const SMTP_ENV: Record<string, string> = {
   EDIEL_SHARED_MAILBOX_ADDRESS: 'synthetic@example.invalid', EDIEL_APP_DKIM_ENABLED: 'false', EMAIL_PROVIDER: 'resend', EDIEL_EMAIL_PROVIDER: 'strato',
   EDIEL_SMTP_FROM: 'synthetic@example.invalid', EDIEL_SMTP_USER: 'synthetic@example.invalid', EDIEL_SMTP_PASS: 'synthetic-only',
@@ -40,10 +39,11 @@ function stockholmOffsetMinutes(utcMs: number): number {
   return Math.round((Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - Math.floor(utcMs / 1000) * 1000) / 60000)
 }
 const pad2 = (value: number) => String(value).padStart(2, '0')
-/** Local `YYYYMMDDHHmm` for a local day and minute of day (1440 = next day 00:00). */
-function localStamp(year: number, month: number, day: number, minuteOfDay: number): string {
-  const date = new Date(Date.UTC(year, month - 1, day, 0, minuteOfDay))
-  return `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}${pad2(date.getUTCHours())}${pad2(date.getUTCMinutes())}`
+/** UTC instant of local (Stockholm) 00:00 on the given civil date (day may overflow into the next month). */
+function localMidnightUtc(year: number, month: number, day: number): number {
+  const naive = Date.UTC(year, month - 1, day)
+  const guess = naive - stockholmOffsetMinutes(naive) * 60000
+  return naive - stockholmOffsetMinutes(guess) * 60000
 }
 function offsetAtLocalNoon(year: number, month: number, day: number): number {
   const naive = Date.UTC(year, month - 1, day, 12)
@@ -53,14 +53,19 @@ function offsetAtLocalNoon(year: number, month: number, day: number): number {
 const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
-/** One synthetic UTILTS E66 with 24 hourly values (DTM+354:1:805) for one local day, issued by the fixture's grid owner. */
-function hourlyDayWire(f: Ground, year: number, month: number, day: number, quantity: (hour: number) => string = hourQuantity) {
+/** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
+function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string) {
+  const quantity = custom ?? hourQuantity
   const offset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
   const lines = base.raw_payload!.split('\n')
   const at = lines.findIndex(entry => entry.startsWith('SEQ+'))
-  const startStamp = localStamp(year, month, day, 0), endStamp = localStamp(year, month, day, 24 * 60)
-  const txRef = `H${createHash('sha256').update(`${f.companyId}:${f.external}:${year}-${month}-${day}`).digest('hex').slice(0, 15).toUpperCase()}`
+  // The local civil day in UTC (23, 24 or 25 hours), written in the single fixed offset of local noon.
+  const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + 1)
+  const hours = Math.round((civilEnd - civilStart) / 3600_000)
+  const stampAt = (utcMs: number) => { const d = new Date(utcMs + offset * 60000); return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}` }
+  const startStamp = stampAt(civilStart), endStamp = stampAt(civilEnd)
+  const txRef = `H${createHash('sha256').update(`${f.companyId}:${f.external}:${year}-${month}-${day}${custom ? `:${Array.from({ length: 25 }, (_, hour) => custom(hour)).join(',')}` : ''}`).digest('hex').slice(0, 15).toUpperCase()}`
   const sourceId = randomUUID()
   const nextDay = endStamp.slice(0, 8)
   const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - offset * 60000
@@ -79,7 +84,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, quan
     .replaceAll('+91100:ZZ+', `+${f.receiver}:ZZ+`).replaceAll('NAD+MS+91100:', `NAD+MS+${f.receiver}:`)
     .replaceAll('+21660:ZZ+', `+${f.sender}:ZZ+`).replaceAll('NAD+MR+21660:', `NAD+MR+${f.sender}:`))
   const observations: string[] = []
-  for (let hour = 0; hour < HOURS; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${localStamp(year, month, day, hour * 60)}:203'`, "STS+7++21::260'")
+  for (let hour = 0; hour < hours; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${stampAt(civilStart + hour * 3600_000)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
   const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
   return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(Math.min(receivedMs, Date.now() - 60000)).toISOString() }
