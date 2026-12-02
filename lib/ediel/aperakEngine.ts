@@ -315,7 +315,9 @@ export function renderAperakEdiel(params: {
       ]
     : [
         `BGM+++${bgmFunction}`,
-        `DTM+137:${swedishDateTime()}:203`,
+        // P p43 (ENV-08): the PRODAT profile and its APERAK use Swedish
+        // standard time UTC+1 all year, on the same clock as A901/DTM+178.
+        `DTM+137:${standardTimeMinute()}:203`,
       ]
 
   const receivedDateTime = hasProdatWire
