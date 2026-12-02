@@ -21,8 +21,10 @@ const HELPER_FUNCTIONS = [
   'gridex_normalize_phone', 'gridex_new_public_resource_reference', 'gridex_normalize_facility_id',
 ]
 
+/** Table DDL from the GEN export; a bare name is in public, otherwise schema-qualified. */
 export function schemaTable(name: string): string {
-  const start = schema.indexOf(`CREATE TABLE public.${name} (\n`)
+  const qualified = name.includes('.') ? name : `public.${name}`
+  const start = schema.indexOf(`CREATE TABLE ${qualified} (\n`)
   if (start < 0) throw new Error(`Missing table DDL: ${name}`)
   const end = schema.indexOf('\n);\n', start)
   return schema.slice(start, end + 4)
@@ -49,7 +51,9 @@ export const RESTRICTION_COMMANDS_PERMISSION = '20261203020065_customer_restrict
 export const INVOICE_EXPORT_RESTRICTION_HOLDS = '20261203020070_invoice_export_restriction_holds.sql'
 
 /** Fresh database with the predecessor state of the anonymization function. */
-export async function createGdprDatabase(options: { forwards?: string[]; extraTables?: string[] } = {}): Promise<PGlite> {
+export async function createGdprDatabase(
+  options: { forwards?: string[]; extraTables?: string[]; beforeTables?: string; afterTables?: string } = {},
+): Promise<PGlite> {
   const db = new PGlite()
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
@@ -69,6 +73,7 @@ export async function createGdprDatabase(options: { forwards?: string[]; extraTa
     $$;
   `)
   for (const name of HELPER_FUNCTIONS) await db.exec(schemaFunction(name))
+  if (options.beforeTables) await db.exec(options.beforeTables)
   for (const name of [...GDPR_TABLES, ...(options.extraTables ?? [])]) await db.exec(schemaTable(name))
   await db.exec(schemaFunction('gridex_normalize_audit_context_v1'))
   await db.exec(`create trigger audit_logs_normalize_context_v1 before insert or update on public.audit_logs
@@ -77,6 +82,7 @@ export async function createGdprDatabase(options: { forwards?: string[]; extraTa
     alter table public.customers add constraint customers_pkey primary key (id);
     alter table public.customers add constraint customers_id_company_uk unique (id, company_id);
   `)
+  if (options.afterTables) await db.exec(options.afterTables)
   await db.exec(migration(ANONYMIZE_ORIGINAL))
   for (const file of options.forwards ?? []) await db.exec(migration(file))
   return db
