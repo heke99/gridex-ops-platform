@@ -57,7 +57,10 @@ export function futureNativeSupplyDate(days=14){
 }
 export type NormalSwitchStageNativeFixture={companyId:string;actorUserId:string;customerId:string;siteId:string;pointId:string;contractId:string;switchId:string;external:string;sender:string;receiver:string;gridId:string;routeId:string;routeProfileId:string;marketActorId:string;customerIdentity:{id:string;qualifier:'SE2';agency:'260'};requestedStartDate:string;brpEdielId:string;gridAreaCode:string;documentSha256:string;authorizationDocumentId:string;powerOfAttorneyId:string}
 export type NormalSwitchNativeRequestInput=Omit<NormalSwitchStageNativeFixture,'switchId'>&{invoiceeSnapshot:Record<string,unknown>}
-type NormalSwitchFixtureInput={requestedStartDate?:string;external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
+/** Optional, backward compatible: `contractType` is the signed customer contract's type (default: the column default
+ * variable_monthly, as before); `invoiceFeeSek` is the offer's invoice fee (default 19); `priceComponents` replaces the plan's markup/fee components (default 4 öre/kWh + 49 SEK/month). */
+export type NormalSwitchPriceComponent={component_code:string;component_type:string;name:string;calculation_type:string;amount:number;unit:string;website_card_visible:boolean}
+type NormalSwitchFixtureInput={invoiceFeeSek?:number;contractType?:'variable_monthly'|'variable_hourly'|'variable_quarterly';priceComponents?:NormalSwitchPriceComponent[];requestedStartDate?:string;external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
 export function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal:true}):Promise<NormalSwitchStageNativeFixture>
 export function seedNormalSwitchNativeFixture(input?:NormalSwitchFixtureInput&{deferOriginal?:false}):Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
 export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal?:boolean}={}){
@@ -95,11 +98,13 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  INSERT INTO public.platform_actor_certificates(actor_id,environment,purpose,status,fingerprint_sha256,ediel_id,valid_to,raw_certificate_pem) VALUES(${literal(marketActor)},'production','encryption','valid','synthetic',${literal(receiver)},'2099-01-01','synthetic-readiness-only');`)
  const pricing={schema:'gridex_contract_pricing_v5',pricing_model:'spot',energy_direction:'consumption',interval_resolution:'hourly',vat_rate:0.25,
   price_areas:['SE3'],base_components:[{source_type:'spot',label:'Spotpris',weight_percent:100,price_area:'SE3'}],
-  price_components:[{component_code:'spot_markup',component_type:'markup',name:'Påslag',calculation_type:'per_kwh',amount:4,unit:'ore_per_kwh',website_card_visible:true},
+  price_components:input.priceComponents??[{component_code:'spot_markup',component_type:'markup',name:'Påslag',calculation_type:'per_kwh',amount:4,unit:'ore_per_kwh',website_card_visible:true},
    {component_code:'monthly_fee',component_type:'fee',name:'Månadsavgift',calculation_type:'fixed_monthly',amount:49,unit:'sek_month',website_card_visible:true}]}
+ const contractType=input.contractType??'variable_monthly'
+ const componentAmount=(code:string,fallback:number)=>pricing.price_components.find(component=>component.component_code===code)?.amount??fallback
  const offer={name:`Synthetic archive ${contractId}`,slug:`synthetic-archive-${contractId}`,
   lifecycle_status:'draft',contract_type:'variable_hourly',customer_type:'both',pricing_model:'spot',energy_direction:'consumption',
-  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:19,default_binding_months:0,
+  terms_version:'test-v1',spot_markup_ore_per_kwh:4,monthly_fee_sek:49,invoice_fee_sek:input.invoiceFeeSek??19,default_binding_months:0,
   default_notice_months:1,automatic_renewal:true,automatic_renewal_term_months:12,
   power_of_attorney_required:true,valid_from:'2026-09-24'}
  const organizationNumber=sql<string>(nativeFixtureCompanyIdentitySql(companyId,
@@ -187,11 +192,11 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
   INSERT INTO public.metering_points(id,company_id,customer_id,site_id,customer_site_id,meter_point_id,metering_point_id,ediel_metering_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code,price_area_code,status,reading_frequency,measurement_type,product_direction,is_settlement_relevant,is_test_data,metadata)
   VALUES(${literal(pointId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},${literal(siteId)},${literal(external)},${literal(external)},${literal(external)},${literal(gridId)},${literal(receiver)},'TES','SE3','active','hourly','consumption','consumption',true,true,${literal(marker)}::jsonb);
   INSERT INTO public.customer_contracts(id,company_id,customer_id,site_id,metering_point_id,
-   contract_offer_id,status,contract_version,requested_start_date,starts_at,metadata,created_by,contract_publication_version_id,
+   contract_offer_id,contract_type,status,contract_version,requested_start_date,starts_at,metadata,created_by,contract_publication_version_id,
    contract_product_id,contract_product_version_id,price_plan_id,price_plan_version_id,
    price_book_id,legal_bundle_version_id,offer_reference,commercial_snapshot,legal_snapshot)
   SELECT ${literal(contractId)},${literal(companyId)},${literal(customerId)},${literal(siteId)},
-   ${literal(pointId)},${literal(offerId)},'draft','v1',${literal(requestedStartDate)}::date,${literal(requestedStartDate)}::date,${literal(marker)}::jsonb,
+   ${literal(pointId)},${literal(offerId)},${literal(contractType)},'draft','v1',${literal(requestedStartDate)}::date,${literal(requestedStartDate)}::date,${literal(marker)}::jsonb,
    ${literal(actorUserId)},v.id,p.contract_product_id,v.contract_product_version_id,
    v.price_plan_id,v.price_plan_version_id,v.price_book_id,v.legal_bundle_version_id,
    v.offer_reference,p.commercial_snapshot,l.rendered_snapshot
@@ -217,7 +222,7 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  // owner; a ready flag never substitutes for storage/readback evidence.
  const signed=sql<Record<string,unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(contractId)}`)
  const legalVersions=sql<{type:string;title:string;version:string;id:string;body:string}[]>(`SELECT jsonb_agg(jsonb_build_object('type',module_key,'title',title,'version',coalesce(template_version,left(content_sha256,12)),'id',id,'body',rendered_body)) FROM public.legal_bundle_version_documents WHERE legal_bundle_version_id=${literal(signed.legal_bundle_version_id)}`)
- const attachment=buildAgreementPdfAttachment({companyName:'Synthetic Archive AB',organizationNumber,customerName,customerEmail:`synthetic-${customerId}@example.invalid`,customerNumber:customerId,contractNumber:String(signed.contract_number??contractId),contractName:'Synthetic native hourly',contractType:'variable_hourly',signedAt:String(signed.signed_at),startsAt:requestedStartDate,offerReference:String(signed.offer_reference),contractPublicationVersionId:String(signed.contract_publication_version_id),pricePlanVersionId:String(signed.price_plan_version_id),legalBundleVersionId:String(signed.legal_bundle_version_id),signatureSnapshotSha256:String(signed.signature_snapshot_sha256),legalVersions,monthlyFeeSek:49,spotMarkupOrePerKwh:4})
+ const attachment=buildAgreementPdfAttachment({companyName:'Synthetic Archive AB',organizationNumber,customerName,customerEmail:`synthetic-${customerId}@example.invalid`,customerNumber:customerId,contractNumber:String(signed.contract_number??contractId),contractName:'Synthetic native hourly',contractType:input.contractType??'variable_hourly',signedAt:String(signed.signed_at),startsAt:requestedStartDate,offerReference:String(signed.offer_reference),contractPublicationVersionId:String(signed.contract_publication_version_id),pricePlanVersionId:String(signed.price_plan_version_id),legalBundleVersionId:String(signed.legal_bundle_version_id),signatureSnapshotSha256:String(signed.signature_snapshot_sha256),legalVersions,monthlyFeeSek:componentAmount('monthly_fee',49),spotMarkupOrePerKwh:componentAmount('spot_markup',4)})
  const pdfBuffer=Buffer.from(attachment.content,'base64'),documentSha256=createHash('sha256').update(pdfBuffer).digest('hex')
  await archiveSignedCustomerContractPdf({companyId,customerContractId:contractId,pdfBuffer,documentSha256,generationSnapshot:{schema:'gridex_signed_contract_document_v1',contract_id:contractId,signature_snapshot_sha256:signed.signature_snapshot_sha256,synthetic:true}})
  const bound=await supabaseService.from('customer_contracts').update({document_sha256:documentSha256}).eq('id',contractId).eq('company_id',companyId).is('document_sha256',null);expect(bound.error).toBeNull()

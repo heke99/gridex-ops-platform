@@ -6,8 +6,15 @@ OPS under **Fakturering → Integrationer** and applies to that organization onl
 | Provider | How invoices are delivered | Status |
 |---|---|---|
 | Capway | Each approved invoice is sent through Capway's API. | Available (test environment in use) |
-| Fil till fakturaleverantör | Approved invoices are collected into a file that the organization imports at its invoice provider. | Available |
-| Nordfin | — | Listed, not selectable until the integration is built |
+| Nordfin | Approved invoices are collected into an immutable Nordfin XML file (with CSV/Excel/JSON copies). | Available |
+| Fil till fakturaleverantör (`file_export`) | Neutral file for organizations already on it. | Not newly selectable since `20261010100000` ("Välj Nordfin eller Capway."); existing selections keep working |
+
+**Invoice numbers in Nordfin files.** Every invoice in a Nordfin file carries a stored legal invoice number. When the
+file is created, approved invoices without a number receive one from the organization's qualified internal issuer
+series (explicit seller, environment, `issue_authority=internal_issuer` and an existing series; a series is never
+created automatically). The number is stored on the invoice, written to the audit log and reused by every later
+file, download and customer view. Without a qualified series the file is refused with
+`nordfin_invoice_number_required` and nothing is written (`20261202170010`).
 
 ## Setup
 

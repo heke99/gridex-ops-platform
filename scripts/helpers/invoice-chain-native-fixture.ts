@@ -54,7 +54,7 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
-function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string) {
+function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false) {
   const quantity = custom ?? hourQuantity
   const offset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
@@ -69,13 +69,15 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   const sourceId = randomUUID()
   const nextDay = endStamp.slice(0, 8)
   const plannedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 0) - offset * 60000
-  const documentLocal = new Date(Math.min(plannedMs, Date.now() - 120000) + offset * 60000)
+  // A late delivery (historical period sent today) carries today's document time instead of the planned next morning.
+  const documentLocal = new Date((lateDelivery ? Date.now() - 120000 : Math.min(plannedMs, Date.now() - 120000)) + offset * 60000)
   const documentStamp = `${documentLocal.getUTCFullYear()}${pad2(documentLocal.getUTCMonth() + 1)}${pad2(documentLocal.getUTCDate())}${pad2(documentLocal.getUTCHours())}${pad2(documentLocal.getUTCMinutes())}`
   const head = lines.slice(0, at).map(entry => entry
     .replace("DTM+735:?+0200:406'", `DTM+735:?${edifactOffset(offset)}:406'`)
     .replace(/DTM\+137:\d{12}:203/, `DTM+137:${documentStamp}:203`)
     .replace('202607010000202607010015:719', `${startStamp}${endStamp}:719`)
-    .replace('DTM+597:202607010020:203', `DTM+597:${endStamp}:203`)
+    // A late delivery is a newer version: its registration time (DTM+597) is the sending time, not the period end.
+    .replace('DTM+597:202607010020:203', `DTM+597:${lateDelivery ? documentStamp : endStamp}:203`)
     .replace("DTM+354:15:806'", "DTM+354:1:805'")
     .replace('IDE+24+GRIDEX2607E66001', `IDE+24+${txRef}`)
     .replace('735999260731000007', f.external)
@@ -87,13 +89,13 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   for (let hour = 0; hour < hours; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${stampAt(civilStart + hour * 3600_000)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
   const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
-  return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(Math.min(receivedMs, Date.now() - 60000)).toISOString() }
+  return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(lateDelivery ? Date.now() - 60000 : Math.min(receivedMs, Date.now() - 60000)).toISOString() }
 }
 
 // ---- Supply: real Z03 (fixture) + synthetic grid-owner Z04 L + real activation ----
-export async function activatedSupply(startDate: string): Promise<{ f: Ground; periodId: string }> {
+export async function activatedSupply(startDate: string, options: Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'invoiceFeeSek' | 'external'> = {}): Promise<{ f: Ground; periodId: string }> {
   for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
-  const f = await seedNormalSwitchNativeFixture({ requestedStartDate: startDate, provider: email => {
+  const f = await seedNormalSwitchNativeFixture({ ...options, requestedStartDate: startDate, provider: email => {
     vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
   } })
   const smtp = assertEdielSmtpReadiness()
@@ -124,13 +126,19 @@ export async function activatedSupply(startDate: string): Promise<{ f: Ground; p
 type Received = { source: EdielMessageRow; outcomes: UtiltsTransactionPersistenceResult[]; readIn: number }
 /** The UTILTS processor's steps up to the metering sink: reception, final runtime, bound contracts, transaction persistence. */
 /** Optional `quantity(hour)` gives the canonical UTILTS decimal per local hour (default 0.2-0.43 kWh). */
-export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string): Promise<Received> {
-  const dataRequestId = randomUUID()
-  sql(`INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${[dataRequestId, f.companyId, f.customerId, f.siteId, f.pointId, f.gridId].map(literal).join(',')},'billing_underlay')`)
+const dayRequests = new Map<string, string>()
+/** `correction`: a newer version (late delivery) of an already received day, answering the same data request. */
+export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string, options: { lateDelivery?: boolean; correction?: boolean } = {}): Promise<Received> {
+  const dayKey = `${f.companyId}:${year}-${month}-${day}`
+  const previousRequest = options.correction ? dayRequests.get(dayKey) : undefined
+  if (options.correction && !previousRequest) throw new Error('correction_without_original_day')
+  const dataRequestId = previousRequest ?? randomUUID()
+  if (!dayRequests.has(dayKey)) dayRequests.set(dayKey, dataRequestId)
+  if (!previousRequest) sql(`INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${[dataRequestId, f.companyId, f.customerId, f.siteId, f.pointId, f.gridId].map(literal).join(',')},'billing_underlay')`)
   const dataRequest = { id: dataRequestId, company_id: f.companyId, customer_id: f.customerId, site_id: f.siteId, metering_point_id: f.pointId, grid_owner_id: f.gridId, request_scope: 'billing_underlay', response_payload: {} } as GridOwnerDataRequestRow
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
   setUtiltsReceiverRole(sql, literal, f.companyId, f.actorUserId, 'E66')
-  const wire = hourlyDayWire(f, year, month, day, quantity)
+  const wire = hourlyDayWire(f, year, month, day, quantity, options.lateDelivery === true || options.correction === true)
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.sender)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
