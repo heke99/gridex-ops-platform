@@ -13,7 +13,7 @@ describe('customer registry shell performance invariants', () => {
     const page = read('app/admin/customers/page.part-2.tsx')
 
     expect(page).toMatch(
-      /const \[resolvedSearchParams, companyScope, tenantScope\] = await Promise\.all\(\[\s*searchParams,\s*getOperationalCompanyScope\(context\.userId\),\s*resolveAdminTenantReadScope\(context\),\s*\]\)/,
+      /const \[resolvedSearchParams, companyScope, tenantScope\] = await Promise\.all\(\[\s*searchParams,\s*getOperationalCompanyScope\(context\.userId\),\s*(?:\/\/[^\n]*\n\s*)?resolveAdminWorkspaceReadScope\(context\),\s*\]\)/,
     )
   })
 
