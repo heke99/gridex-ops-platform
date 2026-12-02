@@ -98,7 +98,7 @@ for (const width of [1280, 375]) {
     }
 
     const regions = page.getByRole('region')
-    await expect(regions).toHaveCount(11)
+    await expect(regions).toHaveCount(12) // API-03: authentication example split into two runnable first-call blocks
     const scrollTargets = page.locator('[role="region"], [role="group"][tabindex="0"]')
     let horizontallyScrolled = 0
     for (let index = 0; index < await scrollTargets.count(); index += 1) {
