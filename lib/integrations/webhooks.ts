@@ -766,6 +766,19 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
     processed += 1
     const attempts = delivery.attempts + 1
     const targetUrl = delivery.target_url || subscription?.endpoint_url || null
+    // Delivery boundary: a tenant paused or closed after the claim gets no delivery
+    // and no counted attempt. The transport boundary below checks again.
+    const tenantDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
+    if (!tenantDecision.allowed) {
+      await finalizeClaimedDelivery(delivery, {
+        status: 'blocked_tenant_state', blocked_reason: tenantDecision.reason_code,
+        blocked_at: new Date().toISOString(), company_status_snapshot: tenantDecision.company_status,
+        operation_decision_snapshot: tenantDecision,
+        locked_at: null, locked_by: null,
+      })
+      failed += 1
+      continue
+    }
 
     if (!subscription || subscription.status !== 'active' || !targetUrl) {
       await finalizeClaimedDelivery(delivery, {

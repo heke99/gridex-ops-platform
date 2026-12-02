@@ -77,7 +77,7 @@ function delivery(kind: string, extra: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  m.transport.mockClear(); m.decision.mockClear()
+  m.transport.mockClear(); m.decision.mockReset().mockResolvedValue({ allowed: true, company_status: 'active' })
   m.failSubscriptionRead = false; m.vaultReads = []; m.failVaultFor = null
   m.subscriptions = ['a', 'b', 'idle'].map(kind => subscription(kind))
   m.deliveries = [delivery('a'), delivery('b', { status: 'failed', attempts: 1 })]
@@ -117,10 +117,33 @@ describe('webhook dispatch claim lifecycle', () => {
     expect(signatures).toHaveLength(2)
   })
 
-  it('asks for the tenant decision once per company at claim and once per transport (API-125)', async () => {
+  it('asks for the tenant decision once per company at claim and at each delivery and transport boundary (API-125)', async () => {
     m.deliveries = [delivery('a'), delivery('b')]
     await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 2 })
-    expect(m.decision).toHaveBeenCalledTimes(3)
+    // claim (1 per company) + delivery boundary (2) + transport boundary (2); was 6 before API-125
+    expect(m.decision).toHaveBeenCalledTimes(5)
+  })
+
+  it('rechecks the tenant at the delivery boundary when it is paused after the claim', async () => {
+    m.deliveries = [delivery('a')]
+    m.decision
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' })
+      .mockResolvedValue({ allowed: false, company_status: 'paused', reason_code: 'tenant_paused' } as never)
+    m.failVaultFor = 'subscription_a' // a pre-transport failure must not be recorded as a delivery attempt
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 0 })
+    expect(m.transport).not.toHaveBeenCalled()
+    expect(m.deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'tenant_paused', attempts: 0, locked_by: null })
+  })
+
+  it('rechecks the tenant at the transport boundary when it is paused during delivery preparation', async () => {
+    m.deliveries = [delivery('a')]
+    m.decision
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' })
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' })
+      .mockResolvedValue({ allowed: false, company_status: 'closed', reason_code: 'tenant_closed' } as never)
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 0 })
+    expect(m.transport).not.toHaveBeenCalled()
+    expect(m.deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'tenant_closed' })
   })
 
   it('releases unstarted jobs instead of holding them past the worker budget (API-126)', async () => {
