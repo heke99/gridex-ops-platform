@@ -38,7 +38,7 @@ function utilts(bgm?:string){
 const call=(raw:string)=>({companyId:company,actorUserId:actor,environment:'test',inboundEmailMessageId:mail,parseResultId:parse,parsed:parseEdifactPayload(raw)})
 const born=(raw:string)=>({version:1,disposition:'utilts_syntax_negative',sourceMessageId:source,companyId:company,environment:'test',
  sourcePayloadHash:evidenceHash(raw),inboundEmailMessageId:mail,parseResultId:parse,sourceReceivedAt:received,missingSegment:'BGM',authorizesBusinessEffect:false,permanentNegative:true})
-let warn:ReturnType<typeof vi.spyOn>
+let warn:import('vitest').MockInstance<typeof console.warn>
 beforeEach(()=>{
  io.rpc.mockReset();io.actor.mockReset();io.actor.mockResolvedValue(undefined);io.reception.mockReset();io.inserts.length=0
  io.tables={ediel_messages:{data:[],error:null},inbound_email_messages:{data:{id:mail,company_id:company,environment:'test',received_at:received},error:null}}
