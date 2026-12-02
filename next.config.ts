@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { frameProtectionHeaderRules } from "./lib/security/frameProtectionHeaders";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
@@ -55,6 +56,11 @@ const nextConfig: NextConfig = {
     parallelServerBuildTraces: false,
     webpackBuildWorker: true,
     webpackMemoryOptimizations: true,
+  },
+  // Clickjacking/MIME-sniffing protection for OPS, portal and login/auth pages.
+  // /api routes keep their own headers; see lib/security/frameProtectionHeaders.ts.
+  async headers() {
+    return frameProtectionHeaderRules()
   },
   async redirects() {
     return [
