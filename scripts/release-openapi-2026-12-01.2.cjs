@@ -11,7 +11,8 @@
 // (API-113) the Staff list has_more field with the opt-in include_total=false
 // light page. P8 adds Staff file headers on the download only (API-29), the
 // rate-limit unit (API-137) and string-only notification references. Idempotent:
-// running it again on the prepared documents changes nothing. Run
+// running it again on the prepared documents changes nothing. AUD-API-2026-12-02 adds the
+// website quote retry outcomes (503 completion vs store outage, 500 releases the key). Run
 // `npm run api:materialize` afterwards.
 const fs = require('node:fs')
 const { releaseManifestSchemas, documentVersionedOpenApiHeaders } = require('./lib/openapi-release-schemas.cjs')
@@ -269,8 +270,24 @@ function documentNotificationReadElements(spec) {
   items.type = 'string'
 }
 
+// ------------------------------------------------------- AUD-API-2026-12-02 O1/O2
+// The quote 503 is either an idempotency store outage (nothing ran) or a stored quote whose
+// receipt could not be bound to the key; website_quote_failed releases the key.
+const QUOTE_STORE_OUTAGE = 'organization-scoped idempotency store unavailable. No new quote execution was started.'
+function documentQuoteRetryOutcomes(spec) {
+  const quote = spec.paths['/api/v1/website/quote'].post
+  const unavailable = quote.responses['503']
+  const failed = quote.responses['500']
+  if (!unavailable || unavailable.$ref || !failed || failed.$ref) throw new Error('website quote 500/503 responses missing')
+  if (unavailable.description === QUOTE_STORE_OUTAGE) {
+    unavailable.description = 'idempotency_store_unavailable: the organization-scoped idempotency store is unavailable; no new quote execution was started.'
+  }
+  appendSentence(unavailable, 'description', 'idempotency_completion_unavailable: the quote was calculated and stored, but its receipt could not be bound to the Idempotency-Key (also when a business rejection could not be stored as the receipt). Retry with the same key and payload (retryable=true): an identical retry within 60 seconds answers 409 idempotency_in_progress; afterwards it runs again.')
+  appendSentence(failed, 'description', 'website_quote_failed (retryable=true): the attempt stopped and its Idempotency-Key was released, so the identical request may be retried with the same Idempotency-Key.')
+}
+
 const documenters = {
-  'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit],
+  'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit, documentQuoteRetryOutcomes],
   'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentCustomerWriteRefusals, documentAdvancingVersionHeaders, documentRateLimitUnit, documentNotificationReadElements],
   'staff-v1': [documentLegacyApiKeySunset, documentStaffCustomerLightPage, documentAdvancingVersionHeaders, documentRateLimitUnit, documentStaffFileHeaders],
 }
