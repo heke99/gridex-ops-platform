@@ -282,9 +282,10 @@ const isDeclarationGuardCapture = [
   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
   '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8',
 ].includes(currentSchemaSha)
 // The genuine CI capture adds the reviewed UTILTS missing-BGM reader (20261202030001).
-const isUtiltsMissingBgmCapture = currentSchemaSha === '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+const isUtiltsMissingBgmCapture = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'].includes(currentSchemaSha)
 const expectedGuardCounts = isUtiltsMissingBgmCapture
   ? {functions: 386, relations: 22, objects: 875, readers: 236}
   : isDeclarationGuardCapture

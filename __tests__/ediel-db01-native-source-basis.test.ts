@@ -59,14 +59,16 @@ const declarationGuardSchemas = [
   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
   '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8',
 ]
 const declarationGuardCatalog = 'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8'
 const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
 const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')
 const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
-const utiltsMissingBgmSchema = '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+// 6ce5e818 only changes gridex_staff_role_profile_v1 (20261202190000), outside every DB01 closure.
+const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8']
 const utiltsMissingBgmCatalog = 'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50'
-const utiltsMissingBgmProfile = currentFixtureSchemaSha === utiltsMissingBgmSchema
+const utiltsMissingBgmProfile = utiltsMissingBgmSchemas.includes(currentFixtureSchemaSha)
 const fixtureGuardCounts = utiltsMissingBgmProfile
   ? {functions: 386, relations: 22, objects: 875, readers: 236}
   : declarationGuardProfile

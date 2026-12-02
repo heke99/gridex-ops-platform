@@ -18,6 +18,7 @@ const capturedMatchedE66Schema = '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd
 const capturedMixedE66RepliesSchema = '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a'
 const capturedSessionAckSchema = 'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'
 const capturedAc0048c2Schema = '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+const capturedRoleProfileSchema = '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -111,7 +112,7 @@ lines=(actual_root/'.github/workflows/ediel-db01-current-native.yml').read_text(
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
-names={'current_write_api_install_spec','build_current_write_api_sql','install_current_write_api_projection'}
+names={'current_write_api_schema_profile','current_write_api_install_spec','build_current_write_api_sql','install_current_write_api_projection'}
 definitions=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in names]
 if {node.name for node in definitions}!=names:raise RuntimeError('closed_write_api_projection_missing')
 sha=lambda s:hashlib.sha256(s.encode()).hexdigest()
@@ -180,7 +181,7 @@ with tempfile.TemporaryDirectory(prefix='gridex-closed-write-api-unit-') as fold
    sql,donors=namespace['build_current_write_api_sql'](original_spec);result={'error':None,'sql':sql,'donors':donors,'spec':original_spec}
   except Exception as error:result={'error':str(error)}
  else:
-  namespace['current_write_api_install_spec']=lambda:spec
+  namespace['current_write_api_install_spec']=lambda schema=None:spec
   error=None
   try:namespace['install_current_write_api_projection']()
   except Exception as e:error=str(e)
@@ -209,7 +210,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -232,6 +233,7 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedMixedE66RepliesSchema, observedSchema: capturedMatchedE66Schema },
     { schema: capturedSessionAckSchema, observedSchema: capturedMixedE66RepliesSchema },
     { schema: capturedAc0048c2Schema, observedSchema: capturedSessionAckSchema },
+    { schema: capturedRoleProfileSchema, observedSchema: capturedAc0048c2Schema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -407,7 +409,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedAc0048c2Schema)
+    expect(schemaSha256).toBe(capturedRoleProfileSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -503,7 +505,7 @@ repo=pathlib.Path.cwd();lines=(repo/'.github/workflows/ediel-db01-current-native
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
-names={'blocks','functions','observe_current_write_api','current_write_api_install_spec'}
+names={'blocks','functions','observe_current_write_api','current_write_api_schema_profile','current_write_api_install_spec'}
 nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
 sha=lambda value:hashlib.sha256(value.encode()).hexdigest()
 def fail(message):raise RuntimeError(message)
@@ -521,10 +523,11 @@ findings=subprocess.check_output(['git','show','3aade06a6c589d6cf9f70d782c06036f
 matched_e66=subprocess.check_output(['git','show','36744215a452a970aa6a464bec9ec6ee77765f90:supabase/schema.sql'],text=True)
 mixed_e66=subprocess.check_output(['git','show','d5849a3581087ca24b87caca0aedf516bef3df45:supabase/schema.sql'],text=True)
 session_ack=subprocess.check_output(['git','show','7f48e6b900e6a4858702f3a71453196478c4ff54:supabase/schema.sql'],text=True)
+ac0048c2=subprocess.check_output(['git','show','0e973f5df25a5fd3f74d012a5f5c560a5945821e:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -532,8 +535,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, successor=results
- del results[-6:]
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile=results
+ successor=ac0048c2_result
+ del results[-7:]
  def changed_objects(before,after):
   return [list(key) for key in sorted(set(before['catalog'])|set(after['catalog']))
           if before['catalog'].get(key)!=after['catalog'].get(key)]
@@ -598,13 +602,21 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    'currentRemovedNames':sorted(frozen_result['names']-current_result['names']),
    'currentChangedDefinitions':changed_definitions,'currentAddedAcls':added_acls,
    'currentInheritedAclsUnchanged':inherited_acls_unchanged,
+   'writerProfiles':[{'schema':x['schema'],'count':len(x['names'])==namespace['current_write_api_schema_profile'](x['schema'])['function_count'],
+     'canonical':sha(json.dumps(x['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](x['schema'])['canonical_definitions_sha256'],
+     'installSpec':{k:namespace['current_write_api_install_spec'](x['schema'])[k] for k in ('function_count','canonical_definitions_sha256','before_catalog_sha256')}}
+     for x in (session_ack_result,successor)],
+   'roleProfileSchema':role_profile['schema'],'roleProfileChanged':changed_objects(successor,role_profile),
+   'roleProfileWriterUnchanged':role_profile['definitions']==successor['definitions'] and role_profile['acl']==successor['acl'] and role_profile['names']==successor['names'],
+   'roleProfileWriterProfile':namespace['current_write_api_schema_profile'](role_profile['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
+   'baselineRowsPins':sorted({namespace['current_write_api_schema_profile'](x)['baseline_observed_rows_sha256'] for x in spec['reviewed_schema_hashes']}),
    '949InWriter':any('gridex_ack_authority.read_outbound_originals_v1' in x['names'] for x in results),'beforeCatalogPin':spec['before_catalog_sha256']}))
 `
   const result = JSON.parse(execFileSync('python3', ['-c', python], {
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -893,5 +905,21 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     currentInheritedAclsUnchanged: true,
     '949InWriter': false,
     beforeCatalogPin: '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a',
+    // The successor adds only classify_utilts_missing_bgm_v1 (absent from BASE), so the
+    // same-replay BASE rows keep 96e5dbbc while the post-forward writer preimage moves.
+    writerProfiles: [
+      { schema: capturedSessionAckSchema, count: true, canonical: true, installSpec: { function_count: 253,
+        canonical_definitions_sha256: 'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
+        before_catalog_sha256: '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a' } },
+      { schema: capturedAc0048c2Schema, count: true, canonical: true, installSpec: { function_count: 254,
+        canonical_definitions_sha256: '9ed2595034990063895cb4af2126c090ab34276e56d5336633758f03f21b27ea',
+        before_catalog_sha256: '94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' } },
+    ],
+    // 6ce5e818 (20261202190000) changes only the staff role profile, outside the writer closure.
+    roleProfileSchema: capturedRoleProfileSchema,
+    roleProfileChanged: [['public', 'FUNCTION', 'gridex_staff_role_profile_v1(text)']],
+    roleProfileWriterUnchanged: true,
+    roleProfileWriterProfile: true,
+    baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
 })

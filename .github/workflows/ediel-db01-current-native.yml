@@ -573,6 +573,24 @@ jobs:
                   receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
               return result
 
+          def current_write_api_schema_profile(schema):
+              # Closed writer closure per reviewed schema capture. Captures through f38815 share
+              # the 253-function closure. 549c77d5 and 6ce5e818 (only gridex_staff_role_profile_v1
+              # changes, 20261202190000, outside every DB01 closure) share one profile. 549c77d5 (PR #1283): 20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql:9
+              # adds classify_utilts_missing_bgm_v1 (called by is_bound_v1, patched at :95-101) and
+              # 20261201100400_fix_ediel_envelope_header_length_precedence.sql:10 replaces envelope(text).
+              # The new function is absent from BASE, so the same-replay baseline rows stay 96e5dbbc;
+              # the qualified reader forwards install all three exact ROOT definitions before the writer.
+              profile={'function_count':253,
+                  'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
+                  'baseline_observed_rows_sha256':'96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+                  'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a'}
+              if schema in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'):
+                  profile.update(function_count=254,
+                      canonical_definitions_sha256='9ed2595034990063895cb4af2126c090ab34276e56d5336633758f03f21b27ea',
+                      before_catalog_sha256='94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e')
+              return profile
+
           def write_writer_preimage_fingerprint(stage):
               evidence=receipt_path.parent
               reader_stage='before' if stage=='baseline' else 'after'
@@ -600,7 +618,7 @@ jobs:
               current=observe_current_write_api(publish=False)
               canonical_sha=digest(current['canonical_function_definitions'])
               # The captured ROOT closure includes the planned move-out supply basis.
-              if canonical_sha!='b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f':
+              if canonical_sha!=current_write_api_schema_profile(current['source_schema_sha256'])['canonical_definitions_sha256']:
                   fail('db01_writer_fingerprint_unqualified_source_scope')
               result={'status':'OBSERVED_ONLY','native_or_approval_credit':False,'stage':stage,
                   'checkout_sha':receipt['checkout_sha'],'checkout_tree':receipt['checkout_tree'],
@@ -619,8 +637,9 @@ jobs:
               write_writer_preimage_fingerprint('baseline' if sys.argv[1]=='writer-baseline-fingerprint' else 'post_forwards')
               sys.exit(0)
 
-          def current_write_api_install_spec():
-              return {'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a',
+          def current_write_api_install_spec(schema=None):
+              profile=current_write_api_schema_profile(schema)
+              return {'before_catalog_sha256':profile['before_catalog_sha256'],
                   'preimage_artifact_id':15261795613,'preimage_source':'17e6b984cebc1534df68ba5f8478e07ce35327e4',
                   # The reviewed invoice and customer sync captures change objects outside this exact closure.
                   'reviewed_schema_hashes':('0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
@@ -633,10 +652,11 @@ jobs:
                     '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
                     '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                     'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
-                    '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'),'function_count':253,
+                    '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+                    '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'),'function_count':profile['function_count'],
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
-                  'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
+                  'canonical_definitions_sha256':profile['canonical_definitions_sha256'],
                   'projection_old_body':'01a18718d1d55c93238f2f9a8cfcb44da7cd5b35dbee96af964066a1848b7379',
                   'projection_new_body':'66d86e98130ca6f5e64ae966d710f35bce86204452febe714684025943a81f17',
                   'actor_old_body':'48696b52c449df7b7d76b7d6ed5c71ecf0544621f9f2c3de82f51ba200ff0b60',
@@ -699,8 +719,8 @@ jobs:
               return sql_text,spec['donors']
 
           def install_current_write_api_projection():
-              spec=current_write_api_install_spec();before=receipt.get('current_write_api_observation',{})
               schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
+              spec=current_write_api_install_spec(schema);before=receipt.get('current_write_api_observation',{})
               entry='public.gridex_enqueue_normal_supplier_switch_v1'
               rows=before.get('observed_functions',[]);names=before.get('planned_function_names',[])
               if before.get('schema')!='db01_current_write_api_observation_v1' or before.get('status')!='OBSERVED_ONLY' or before.get('native_or_approval_credit') is not False \
@@ -789,7 +809,8 @@ jobs:
                   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
                   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
-                  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'),
+                  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+                  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -845,11 +866,12 @@ jobs:
             '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
             'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
-            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f')
+            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
           declaration_guard_schema=sha(schema_source) in declaration_guard_capture
           # The genuine CI capture 549c77d5 adds the reviewed UTILTS missing-BGM reader
           # (20261202030001) and envelope precedence fix (20261201100400) to the closure.
-          utilts_missing_bgm_schema=sha(schema_source)=='549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+          utilts_missing_bgm_schema=sha(schema_source) in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -1461,7 +1483,7 @@ jobs:
                   or writer_baseline['source_schema_sha256']!=sha(schema_source)
                   or writer_baseline['stage']!='baseline' or writer_baseline['status']!='OBSERVED_ONLY'
                   or writer_baseline['native_or_approval_credit'] is not False
-                  or writer_baseline['observed_rows_sha256']!='96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'
+                  or writer_baseline['observed_rows_sha256']!=current_write_api_schema_profile(sha(schema_source))['baseline_observed_rows_sha256']
                   or writer_baseline['database_sha256']!=sha(json.dumps(reader_db,sort_keys=True,separators=(',',':')))
                   or reader_baseline['container']!={'id':db['container_id'],'image_id':db['image_id']}
                   or reader_baseline['database']['system_identifier']!=db['system_identifier']
@@ -1869,7 +1891,8 @@ jobs:
                 '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
                 '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                 'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
-                '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f')
+                '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+                '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
@@ -1915,7 +1938,8 @@ jobs:
             '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
             'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
-            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f')
+            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -1928,7 +1952,7 @@ jobs:
                   raise RuntimeError('JUnit qualification requires the exact declaration-guard forward')
           elif declaration_guard_records:
               raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard forward')
-          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=='549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8')
           guard_functions,guard_relations,guard_objects=(386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
           guard_readers=236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \
@@ -1964,8 +1988,8 @@ jobs:
           writer=receipt.get('current_write_api_projection',{});writer_api=receipt.get('current_write_api_schema_result',{})
           if writer.get('status')!='PASS' or writer.get('native_or_approval_credit') is not False or writer.get('source_sha')!=receipt['checkout_sha'] \
             or writer.get('source_schema_sha256')!=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] \
-            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!='5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a' \
-            or writer.get('function_count')!=253 or writer.get('mismatches')!=[] \
+            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!=('94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' if utilts_missing_bgm_schema else '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a') \
+            or writer.get('function_count')!=(254 if utilts_missing_bgm_schema else 253) or writer.get('mismatches')!=[] \
             or writer_api.get('status')!='PASS' or writer_api.get('source_sha')!=receipt['checkout_sha'] or writer_api.get('native_or_approval_credit') is not False \
             or writer_api.get('rpc_paths')!=['/rpc/gridex_enqueue_normal_supplier_switch_v1'] or writer_api.get('method')!='post':
               raise RuntimeError('JUnit qualification requires actual closed current writer source/catalog/API phases')
