@@ -103,6 +103,28 @@ function errorBody(input: {
   })
 }
 
+/** The stored and returned body of a business rejection (also the key's replay receipt). */
+function rejectionBody(
+  error: PublicWebsiteQuoteProjectionError | OfferQuoteError | WebsiteQuoteValidationError,
+  requestId: string,
+) {
+  if (error instanceof PublicWebsiteQuoteProjectionError) {
+    return errorBody({
+      code: error.code,
+      message: 'Prisquote skapades men kunde inte projiceras till det publika API-kontraktet.',
+      requestId,
+      retryable: false,
+    })
+  }
+  return errorBody({
+    code: error.code,
+    message: error.message,
+    requestId,
+    field: error.field ?? null,
+    details: error.details,
+  })
+}
+
 export const POST = withApiContractRepresentation('website', createQuote)
 
 async function createQuote(request: NextRequest) {
@@ -358,7 +380,29 @@ async function createQuote(request: NextRequest) {
         ...preferenceHeaders,
       },
     })
-  } catch (error) {
+  } catch (caught) {
+    let error: unknown = caught
+    let rejection: ReturnType<typeof rejectionBody> | null = null
+    if (
+      error instanceof PublicWebsiteQuoteProjectionError ||
+      error instanceof OfferQuoteError ||
+      error instanceof WebsiteQuoteValidationError
+    ) {
+      rejection = rejectionBody(error, requestId)
+      // A stored rejection is the key's receipt. When that write fails, answer the documented
+      // retryable idempotency error instead of letting it escape as a framework 500 (F5).
+      try {
+        await completeIntegrationWriteIdempotency({
+          recordId: idempotencyRecordId,
+          companyId: auth.context.companyId,
+          statusCode: error.status,
+          responseBody: rejection,
+        })
+      } catch (completionError) {
+        if (!(completionError instanceof IntegrationWriteIdempotencyError)) throw completionError
+        error = completionError
+      }
+    }
     if (error instanceof IntegrationWriteIdempotencyError) {
       await logIntegrationApiRequest({
         client: auth.client,
@@ -384,18 +428,7 @@ async function createQuote(request: NextRequest) {
     }
 
     if (error instanceof PublicWebsiteQuoteProjectionError) {
-      const responseBody = errorBody({
-        code: error.code,
-        message: 'Prisquote skapades men kunde inte projiceras till det publika API-kontraktet.',
-        requestId,
-        retryable: false,
-      })
-      await completeIntegrationWriteIdempotency({
-        recordId: idempotencyRecordId,
-        companyId: auth.context.companyId,
-        statusCode: error.status,
-        responseBody,
-      })
+      const responseBody = rejection ?? rejectionBody(error, requestId)
       await logIntegrationApiRequest({
         client: auth.client,
         request,
@@ -417,19 +450,7 @@ async function createQuote(request: NextRequest) {
       error instanceof OfferQuoteError ||
       error instanceof WebsiteQuoteValidationError
     ) {
-      const responseBody = errorBody({
-        code: error.code,
-        message: error.message,
-        requestId,
-        field: error.field ?? null,
-        details: error.details,
-      })
-      await completeIntegrationWriteIdempotency({
-        recordId: idempotencyRecordId,
-        companyId: auth.context.companyId,
-        statusCode: error.status,
-        responseBody,
-      })
+      const responseBody = rejection ?? rejectionBody(error, requestId)
       await logIntegrationApiRequest({
         client: auth.client,
         request,
