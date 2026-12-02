@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { NextRequest } from 'next/server'
-import { ApiInputError, executeIdempotentPortalWrite, readJsonObject, requireIdempotencyKey } from '@/lib/api/strictRequest'
+import { ApiInputError, executeIdempotentPortalWrite, IdempotentWriteNotStartedError, readJsonObject, requireIdempotencyKey } from '@/lib/api/strictRequest'
 import { withStaffApi, staffApiJson } from '@/lib/staff-api/http'
 import { applyStaffQueryPolicy } from '@/lib/staff-api/queryPolicy'
 import type { StaffApiContext } from '@/lib/staff-api/context'
@@ -8,7 +8,7 @@ import { findStaffCustomer } from '@/lib/staff-api/customers'
 import { STAFF_CASE_PRIORITIES, STAFF_CASE_STATUSES, assignStaffCase, createStaffCase, findStaffCase, listStaffCaseEvents, listStaffCases, staffAttachmentDto, staffCaseDto, staffCaseEventDto } from '@/lib/staff-api/cases'
 import { updateCustomerCaseStatus } from '@/lib/customer-cases/db'
 import { PHONE_VERIFICATION_METHODS, addInternalNote, recordPhoneInteraction, replyToCustomer, type PhoneVerificationMethod } from '@/lib/customer-service/supportConversation'
-import { SUPPORT_ATTACHMENT_API_MAX_BYTES, SUPPORT_ATTACHMENT_MIME_TYPES, addSupportAttachment, downloadSupportAttachment, listSupportAttachmentsPage } from '@/lib/customer-service/supportAttachments'
+import { SUPPORT_ATTACHMENT_API_MAX_BYTES, SUPPORT_ATTACHMENT_MIME_TYPES, SupportAttachmentQuotaExceededError, SupportAttachmentUploadAbortedError, addSupportAttachment, downloadSupportAttachment, listSupportAttachmentsPage } from '@/lib/customer-service/supportAttachments'
 import { toSupportApiError } from '@/lib/customer-service/supportApi'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 import { PortalCursorError } from '@/lib/customer-portal/keysetPagination'
@@ -223,6 +223,11 @@ export function postStaffCaseAttachment(request: NextRequest, params: CaseParams
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     return write(request, context, supportCase.customer_id, '/api/v1/staff/cases/[reference]/attachments', { reference, sha256, content_type: contentType, file_name: fileName, visibility }, async () => {
       const row = await addSupportAttachment({ ...scope(context, supportCase), bytes, fileName, declaredMime: contentType, visibility, uploadedBy: { kind: 'staff', userId: context.actorUserId, apiClientId: context.apiClientId } })
+        .catch((error: unknown) => {
+          // API-70/71 (as the customer route): nothing was stored, so the key is released for a retry.
+          if (error instanceof SupportAttachmentUploadAbortedError || error instanceof SupportAttachmentQuotaExceededError) throw new IdempotentWriteNotStartedError(error)
+          throw error
+        })
       if (row.scan_status !== 'released') throw new ApiInputError('Filen godkändes inte i innehållskontrollen.', 'attachment_rejected', 422)
       return { statusCode: 201, body: { data: staffAttachmentDto(row) } }
     })
