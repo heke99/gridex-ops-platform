@@ -78,7 +78,6 @@ function envText(...names: string[]) {
 
 export const DEFAULT_FROM_EMAIL = envText('PLATFORM_FALLBACK_FROM_EMAIL', 'DEFAULT_FROM_EMAIL', 'RESEND_FROM_EMAIL').toLowerCase()
 export const DEFAULT_FROM_NAME = envText('PLATFORM_FALLBACK_FROM_NAME', 'DEFAULT_FROM_NAME') || 'Plattformen'
-export const DEFAULT_REPLY_TO = envText('PLATFORM_FALLBACK_REPLY_TO', 'DEFAULT_REPLY_TO').toLowerCase()
 
 function clean(value: string | null | undefined) {
   const trimmed = String(value ?? '').trim()
@@ -247,12 +246,14 @@ export async function getEffectiveSender(companyId: string, options: CompanyEmai
 
   const fallbackEmail = DEFAULT_FROM_EMAIL || 'missing-platform-fallback@example.invalid'
   const fallbackName = `${company.name} via ${DEFAULT_FROM_NAME}`
+  // E01/K15: the reply-to is always the tenant's own contact. A platform
+  // contact address is never offered to the customer; without one, none is set.
   const replyTo =
     settings?.support_email ??
     settings?.reply_to_email ??
     company.support_email ??
     company.primary_contact_email ??
-    (DEFAULT_REPLY_TO || null)
+    null
 
   return {
     from: formatAddress(fallbackName, fallbackEmail),
