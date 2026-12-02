@@ -107,6 +107,9 @@ describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
     await db.exec(readFileSync('supabase/migrations/20261202190000_staff_role_profile_move_out_admins.sql', 'utf8'))
     const granted = await db.query<{ role_key: string }>('select role_key from public.role_permissions order by role_key')
     expect(granted.rows.map((row) => row.role_key)).toEqual(['admin', 'company_admin', 'super_admin'])
+    // Faktureringsinställningar (ägarbeslut 2026-12-02): nästa framåtprofil lägger till billing.settings.manage för administratörerna.
+    await db.exec('alter table public.permissions add column if not exists name text, add column if not exists description text, add column if not exists category text, add column if not exists is_active boolean, add constraint billing_settings_permission_key unique (key)')
+    await db.exec(readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8'))
     const handlers = ['operations_agent', 'operations_manager', 'company_admin', 'admin', 'super_admin']
     for (const role of [...handlers, 'customer_service_agent', 'customer_service_manager', 'white_label_platform_admin']) {
       const { rows } = await db.query<{ p: string[] }>('select public.gridex_staff_role_profile_v1($1) p', [role])

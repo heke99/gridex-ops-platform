@@ -480,6 +480,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'billing.settings.manage',
+    label: 'Hantera faktureringsinställningar',
+    description: 'Kan ändra bolagets betalvillkor och fakturaprofil. Ändringen gäller fakturor som bereds efteråt.',
+    area: 'Billing',
+    risk: 'high',
+  },
+  {
     key: 'partner_exports.read',
     label: 'Läsa partnerexporter',
     description: 'Kan läsa partnerexporter.',

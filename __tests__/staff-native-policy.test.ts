@@ -9,6 +9,8 @@ const migration = readFileSync('supabase/migrations/20261004083640_staff_user_co
 const profileMigration = readFileSync('supabase/migrations/20261202170200_staff_role_profile_move_out_register.sql', 'utf8')
 // K23 (ägarbeslut): administratörerna får också registrera utflytt, så att rolltaket låter dem tilldela handläggarroller.
 const adminProfileMigration = readFileSync('supabase/migrations/20261202190000_staff_role_profile_move_out_admins.sql', 'utf8')
+// Faktureringsinställningar (ägarbeslut 2026-12-02): administratörerna får billing.settings.manage.
+const billingSettingsMigration = readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8')
 const company = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const otherCompany = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const actor = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -44,6 +46,8 @@ INSERT INTO user_roles(company_id,user_id,role,status,is_active) VALUES('${compa
   await db.exec(migration)
   await db.exec(profileMigration)
   await db.exec(adminProfileMigration)
+  await db.exec('ALTER TABLE permissions ADD COLUMN IF NOT EXISTS description text, ADD COLUMN IF NOT EXISTS category text, ADD CONSTRAINT billing_settings_permission_key UNIQUE (key)')
+  await db.exec(billingSettingsMigration)
 }, 20_000)
 afterAll(async () => { await db?.close() })
 
