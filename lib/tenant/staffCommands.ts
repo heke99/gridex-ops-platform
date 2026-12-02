@@ -204,8 +204,18 @@ export async function listStaff(context: StaffCommandContext, input: { page?: nu
   let query = tenantSelect(context.companyId, 'company_memberships',
     'user_id,role_key,membership_role,status,invited_email,invited_at,accepted_at,disabled_at', { count: 'exact' })
   if (input.status) query = query.eq('status', input.status)
-  const { data, error, count } = await query.order('created_at', { ascending: false }).order('id').range((page - 1) * pageSize, page * pageSize - 1)
-  if (error) throw error
+  const result = await query.order('created_at', { ascending: false }).order('id').range((page - 1) * pageSize, page * pageSize - 1)
+  let { data, count } = result
+  if (result.error) {
+    // PostgREST answers an offset past the last row with 416 PGRST103; that is an empty page.
+    if ((result.error as { code?: string }).code !== 'PGRST103' || page === 1) throw result.error
+    let total = tenantSelect(context.companyId, 'company_memberships', 'user_id', { count: 'exact', head: true })
+    if (input.status) total = total.eq('status', input.status)
+    const counted = await total
+    if (counted.error) throw counted.error
+    data = []
+    count = counted.count
+  }
   const memberships = (data ?? []) as unknown as Array<{
     user_id: string; role_key: string | null; membership_role: string | null; status: string;
     invited_email: string | null; invited_at: string | null; accepted_at: string | null; disabled_at: string | null
