@@ -3,11 +3,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { vi } from 'vitest'
 import nodemailer from 'nodemailer'
-import { seedNormalSwitchNativeFixture, nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
+import { seedNormalSwitchNativeFixture, seedAdditionalSiteNormalSwitchNativeFixture, nativeSql as sql, literal } from '@/scripts/helpers/billing-normal-switch-native-fixture'
 import { buildCancellationProspectiveZ04 } from '@/scripts/helpers/ediel-cancellation-prospective-source-2ea'
 import { seedOriginalMailboxNative } from '@/scripts/helpers/originalMailboxNative'
 import { registerUtiltsIssuer, seedUtiltsIssuerHistoryGround, recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, setUtiltsReceiverRole } from '@/scripts/helpers/utiltsConsumptionParties'
 import { energyHandoffMessage } from '@/__tests__/helpers/utiltsObservationHandoff'
+import { guideOrderedFixtureRaw } from '@/__tests__/helpers/prodatGuideOrderedFixture'
+import { line, characteristic, type Parts } from '@/__tests__/fixtures/prodat-register'
+import { head } from '@/__tests__/fixtures/prodat-identity'
 import { utiltsNativeSourceFixture, utiltsRecountUnt, utiltsTestEnvironmentWire } from '@/__tests__/helpers/utiltsNativeSourceFixture'
 import { assertEdielSmtpReadiness } from '@/lib/ediel/mailReadiness'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -93,15 +96,30 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
 }
 
 // ---- Supply: real Z03 (fixture) + synthetic grid-owner Z04 L + real activation ----
-export async function activatedSupply(startDate: string, options: Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'invoiceFeeSek' | 'external'> = {}): Promise<{ f: Ground; periodId: string }> {
+type SupplyOptions = Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'invoiceFeeSek' | 'external' | 'gridOwner' | 'consolidatedInvoice'>
+const syntheticSmtpProvider = (email: string) => {
+  vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
+}
+export async function activatedSupply(startDate: string, options: SupplyOptions = {}): Promise<{ f: Ground; periodId: string }> {
   for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
-  const f = await seedNormalSwitchNativeFixture({ ...options, requestedStartDate: startDate, provider: email => {
-    vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
-  } })
+  const f = await seedNormalSwitchNativeFixture({ ...options, requestedStartDate: startDate, provider: syntheticSmtpProvider })
+  return { f, periodId: await activateSeededSupply(f, startDate) }
+}
+
+/** A second activated site (own point, contract and supply) for the same customer in the same company as `base`. */
+export async function activatedAdditionalSite(base: Ground, startDate: string, options: Omit<SupplyOptions, 'gridOwner'> = {}): Promise<{ f: Ground; periodId: string }> {
+  for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
+  const f = await seedAdditionalSiteNormalSwitchNativeFixture(base, { ...options, requestedStartDate: startDate, provider: syntheticSmtpProvider })
+  return { f, periodId: await activateSeededSupply(f, startDate) }
+}
+
+/** The grid owner's Z04 (L) for the fixture's sent Z03, received through the mailbox and the product inbound chain, then activated. */
+async function activateSeededSupply(f: Ground, startDate: string): Promise<string> {
   const smtp = assertEdielSmtpReadiness()
   const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()
-  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
+  // One ACK route per company and grid owner (an additional site reuses it).
+  if (!sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.communication_routes WHERE company_id=${literal(f.companyId)} AND grid_owner_id=${literal(f.gridId)} AND route_scope='ediel_ack'))`)) sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
     VALUES(${literal(ackRoute)},${literal(f.companyId)},'Synthetic switch ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
     VALUES(${literal(ackProfile)},${literal(f.companyId)},${literal(ackRoute)},'Synthetic switch ACK profile','test','edifact','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted',${literal(smtp.from)},${literal(smtp.host)},${smtp.port},'recipient@example.invalid','recipient@example.invalid');`)
@@ -114,13 +132,42 @@ export async function activatedSupply(startDate: string, options: Pick<NonNullab
   const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message, { actorUserId: f.actorUserId })
   must([decision.syntaxDecision, decision.applicationDecision, decision.functionalDecision].every(value => value === 'accepted'), `z04_not_accepted:${JSON.stringify(decision.issues)}`)
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: sourceId })
-  const periods = await supabaseService.from('customer_supply_periods').select('id,status,start_date,contract_id').eq('company_id', f.companyId)
+  const periods = await supabaseService.from('customer_supply_periods').select('id,status,start_date,contract_id').eq('company_id', f.companyId).eq('metering_point_id', f.pointId)
   must(!periods.error && periods.data?.length === 1, `supply_period_count:${periods.error?.message ?? periods.data?.length}`)
   const period = periods.data[0] as { id: string; status: string; start_date: string; contract_id: string }
   must(period.status === 'confirmed_by_grid_owner' && period.start_date === startDate && period.contract_id === f.contractId, `supply_period_state:${JSON.stringify(period)}`)
   await advanceSupplyMarketDeadlines({ actorUserId: f.actorUserId, companyId: f.companyId, limit: 10 })
   must(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.normal_supply_activations WHERE company_id=${literal(f.companyId)} AND period_id=${literal(period.id)}`) === 1, 'supply_not_activated')
-  return { f, periodId: period.id }
+  return period.id
+}
+
+/** Another supplier takes over the fixture's point: the grid owner's unsolicited Z05 (L, reason Z22) to this company, with the
+ * supply end at local 00:00 of `endDate` (the new supplier's first day), received through the mailbox and the product inbound chain
+ * (canonical runtime decision, processInboundEdielMessage). The supply-end follow-up is projected by the ordinary deadline sweep. */
+export async function endSupplyBySwitchZ05(f: Ground, endDate: string): Promise<{ sourceId: string }> {
+  for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
+  const smtp = assertEdielSmtpReadiness()
+  const endWire = `${endDate.replaceAll('-', '')}0000`, li = `GO${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`
+  const own: Parts[] = [...head().map(part => part[0] === 'NAD' && part[1] === 'FR' ? ['NAD', 'FR', [f.receiver, '160', 'SVK'], '', '', '', '', '', '', 'SE'] as Parts
+      : part[0] === 'NAD' && part[1] === 'DO' ? ['NAD', 'DO', [f.sender, '160', 'SVK'], '', '', '', '', '', '', 'SE'] as Parts : part),
+    line('1', f.external, undefined, '9'), ['DTM', ['93', endWire, '203']], ...characteristic('Z13', 'Z22'), ['RFF', ['LI', li]], ['RFF', ['Z05', f.gridAreaCode]],
+    ['NAD', 'UD', [f.customerIdentity.id, f.customerIdentity.qualifier, f.customerIdentity.agency], '', 'Synthetic', 'Street', 'City', '', '12345', 'SE'],
+    ['NAD', 'IT', [f.external, '', '9'], '', '', 'Street', 'Town', '', '12345', 'SE'], ['NAD', 'Z02', [f.brpEdielId, '160', 'SVK']]]
+  const interchange = `I${randomUUID().replaceAll('-', '').slice(0, 12)}`
+  const wire = guideOrderedFixtureRaw(own, 'Z05').replace('+S+R+', `+${f.receiver}:14+${f.sender}:14+`).replace("++23-DDQ-PRODAT'", "++23-DDQ-PRODAT++1++1'")
+    .replace(/\+I(\+\+23-DDQ-PRODAT\+\+1\+\+1')([\s\S]*UNZ\+1\+)I'/, (_, unb: string, mid: string) => `+${interchange}${unb}${mid}${interchange}'`)
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed, inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
+  const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: mail.parsed })
+  const sourceId = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test', inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId, parsed: mail.parsed, outboundMatch, meteringPointMatch })
+  must(sourceId, `z05_public_birth_refused:${JSON.stringify({ outboundMatch, meteringPointMatch })}`)
+  const message = await getEdielMessageById(sourceId)
+  must(message && message.company_id === f.companyId && message.message_code === 'Z05', 'z05_source_unexpected')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message, { actorUserId: f.actorUserId })
+  must([decision.syntaxDecision, decision.applicationDecision, decision.functionalDecision].every(value => value === 'accepted'), `z05_not_accepted:${JSON.stringify(decision.issues)}`)
+  await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: sourceId })
+  await advanceSupplyMarketDeadlines({ actorUserId: f.actorUserId, companyId: f.companyId, limit: 10 })
+  return { sourceId }
 }
 
 type Received = { source: EdielMessageRow; outcomes: UtiltsTransactionPersistenceResult[]; readIn: number }
@@ -129,7 +176,7 @@ type Received = { source: EdielMessageRow; outcomes: UtiltsTransactionPersistenc
 const dayRequests = new Map<string, string>()
 /** `correction`: a newer version (late delivery) of an already received day, answering the same data request. */
 export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string, options: { lateDelivery?: boolean; correction?: boolean } = {}): Promise<Received> {
-  const dayKey = `${f.companyId}:${year}-${month}-${day}`
+  const dayKey = `${f.companyId}:${f.pointId}:${year}-${month}-${day}`
   const previousRequest = options.correction ? dayRequests.get(dayKey) : undefined
   if (options.correction && !previousRequest) throw new Error('correction_without_original_day')
   const dataRequestId = previousRequest ?? randomUUID()
