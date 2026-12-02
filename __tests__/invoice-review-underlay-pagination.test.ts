@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   repeatInvoicePage: false,
   itemPages: [] as Array<{ after: string | null; status: string | null }>,
   repeatItems: false,
-  items: [] as Array<{ id: string; billing_underlay_id: string; status: string; created_at: string; metadata?: { approval: { status: string } } }>,
+  items: [] as Array<{ id: string; billing_underlay_id: string; status: string; provider?: string; environment?: string; created_at: string; metadata?: { approval: { status: string } } }>,
   repeatPage: false,
   pages: [] as Array<{ order: string | null; after: string | null }>,
   underlays: [] as Array<{ id: string; company_id: string; customer_id: string; underlay_year: number; underlay_month: number; status: string; readiness_status: string }>,
