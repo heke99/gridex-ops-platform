@@ -366,3 +366,6 @@ resten av batchen fortsätter (tidigare avbröt triggern hela batchen).
 - audit19-källkontraktet (`gridex_ediel_retention.audit19_source_contract_v1`)
   pinnar hashen för `gridex_anonymize_customer_v1` och listar inte nya
   audit_logs-skrivare. Kvalificering ägs av DB-05-producenten.
+
+## Ägarbeslut 2026-12-02
+- customer_service_manager behåller customers.restriction.execute (ägaren: "ja").
