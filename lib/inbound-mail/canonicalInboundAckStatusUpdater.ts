@@ -317,6 +317,15 @@ async function updateOutboundAck(input: {
   const correlatedSendId = input.outboundMatch.correlatedOutboundMessageId ?? null
   if (input.outboundMatch.entityType === 'outbound_request') {
     outboundRequestId = input.outboundMatch.entityId
+    if (!negative) {
+      // A negative technical/application outcome recorded on the request's outbound originals is final for ACK processing even when
+      // the request row itself was not moved: a later positive receipt is an outcome conflict, never a flip to positive.
+      const rejected = await supabaseService.from('ediel_messages').select('id')
+        .eq('company_id', input.companyId).eq('direction', 'outbound').eq('outbound_request_id', outboundRequestId)
+        .eq('ack_outcome', 'negative').limit(1).maybeSingle()
+      if (rejected.error) throw new Error('canonical_inbound_ack_outbound_state_required', { cause: rejected.error })
+      if (rejected.data) return 'outcome_conflict'
+    }
     if (negative && correlatedSendId) {
       // Atomic: the request row is locked and rejected only while the correlated send is
       // still its latest original (and, for replays, still before this outcome).
@@ -665,7 +674,8 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
           : 'BGM 313. Korrigera applikationsfelet innan eventuell omsändning.',
       priority: 'urgent',
       taskType: classification.family === 'CONTRL' ? 'ediel_negative_contrl' : 'ediel_negative_aperak',
-      metadata: { inboundEmailMessageId: input.inboundEmailMessageId, parseResultId: input.parseResultId ?? null, canonicalAck: classification },
+      customerId: candidate(input.outboundMatch).customer_id as string | undefined,
+      metadata: { sourceId: `ediel-ack:${inboundEdielMessageId}`, inboundEdielMessageId, inboundEmailMessageId: input.inboundEmailMessageId, parseResultId: input.parseResultId ?? null, canonicalAck: classification },
       actorUserId: input.actorUserId ?? null,
     })
     return { status: 'manual_review', matchStatus: classification.family === 'CONTRL' ? 'negative_contrl' : 'negative_aperak', inboundEdielMessageId }

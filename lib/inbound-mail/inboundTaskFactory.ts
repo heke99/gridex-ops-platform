@@ -98,6 +98,36 @@ async function createHeldResponseManualReview(companyId: string, input: InboundM
   if (auditError) throw heldReviewFailure('held_response_review_audit_failed', companyId, auditError)
 }
 
+// ACK conflicts, negative receipts and transport reconciliation must reach an operator even when no canonical customer is
+// resolved: they become company-level manual review items (idempotent per message and issue type, references only).
+const COMPANY_LEVEL_REVIEW_TASK_TYPES = new Set([
+  'ediel_negative_contrl', 'ediel_negative_aperak', 'ediel_inbound_ack_conflict', 'ediel_unmatched_ack', 'ediel_invalid_ack',
+  'ediel_outbox_reconciliation',
+])
+
+async function createCompanyLevelReviewItem(companyId: string, input: InboundMailTaskInput): Promise<void> {
+  const issueType = input.taskType as string
+  const candidate = input.metadata?.edielMessageId ?? input.metadata?.inboundEdielMessageId
+  const edielMessageId = typeof candidate === 'string' && UUID_RE.test(candidate) ? candidate : null
+  const row = {
+    company_id: companyId,
+    ediel_message_id: edielMessageId,
+    issue_type: issueType,
+    title: input.title,
+    description: input.description ?? input.title,
+    status: 'open',
+    payload: {
+      sourceId: typeof input.metadata?.sourceId === 'string' ? input.metadata.sourceId : null,
+      inboundEmailMessageId: typeof input.metadata?.inboundEmailMessageId === 'string' ? input.metadata.inboundEmailMessageId : null,
+      priority: input.priority ?? 'high',
+    },
+  }
+  const { error } = edielMessageId
+    ? await supabaseService.from('ediel_manual_review_items').upsert(row, { onConflict: 'ediel_message_id,issue_type', ignoreDuplicates: true })
+    : await supabaseService.from('ediel_manual_review_items').insert(row)
+  if (error) throw new Error('company_level_review_item_failed', { cause: error })
+}
+
 export async function createInboundMailTask(input: {
   companyId?: string | null
   customerId?: string | null
@@ -119,6 +149,10 @@ export async function createInboundMailTask(input: {
   const customerId = cleanId(input.customerId)
   if (!customerId && input.taskType === 'ediel_duplicate_response_held') {
     await createHeldResponseManualReview(companyId, input)
+    return
+  }
+  if (!customerId && input.taskType && COMPANY_LEVEL_REVIEW_TASK_TYPES.has(input.taskType)) {
+    await createCompanyLevelReviewItem(companyId, input)
     return
   }
   if (!customerId) {
