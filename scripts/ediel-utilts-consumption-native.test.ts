@@ -52,59 +52,7 @@ vi.mock('@/lib/ediel/db', async original => {   const actual = await original<ty
 // Exact seven-argument prospective RPC until genuine regenerated metadata is
 // imported. This leaves every poisoned raw/contract payload unchanged.
 const nativePersistenceRpc = supabaseService.rpc.bind(supabaseService) as unknown as (  name: 'gridex_persist_utilts_consumption_v1', args: { p_company_id: string; p_environment: string; p_source_message_id: string;  p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id?: string | null }, ) => PromiseLike<{ data: unknown; error: { message: string; code: string } | null }>
-const DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
-const lit = (value: unknown) => value === null ? 'NULL' : "'" + String(typeof value === 'object' ? JSON.stringify(value) : value).replaceAll("'", "''") + "'"
-function sql<T = unknown>(input: string, maxBuffer = 2000000): T {   if (process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw Error('native_local_only')
-  const result = execFileSync('psql', [DB, '-XAtq', '-v', 'ON_ERROR_STOP=1'], { input, encoding: 'utf8', timeout: 10000, maxBuffer }).trim()
-  // Unwrapped PostgreSQL booleans use t/f in unaligned text output. JSONB
-  // booleans already use true/false; keep every other result strict JSON.
-  if (result === 't' || result === 'f') return (result === 't') as T
-  return result ? JSON.parse(result) as T : undefined as T
-}
-// The mocked ACK creation must leave what createCanonicalAckMessage leaves: a
-// persisted outbound ediel_messages row in the source's company/environment,
-// related to the source (the finalizer binds its response id to that row). The
-// row is inserted through the real contract triggers with the canonical outbound
-// rule-pack evidence, a route and a route profile of the source company; it
-// carries no payload. A technical CONTRL never reaches the finalizer and keeps
-// the plain mock result.
-type AckCall = { sourceMessage: EdielMessageRow; ackFamily: string; outcome?: string; ackScope?: string }
-function persistAckRow(call: AckCall): { id: string } {
-  const { sourceMessage, ackFamily } = call
-  if (ackFamily === 'CONTRL') return { id: sourceMessage.id }
-  const family = ackFamily === 'UTILTS_ERR' ? 'UTILTS' : ackFamily
-  if ((call.ackScope ?? 'message') !== 'transaction') {
-    // The outbound ACK scope index admits one live ACK per source/family/outcome; a retry reuses it as production does.
-    const existing = sql<string | null>(`SELECT to_jsonb(id) FROM public.ediel_messages WHERE related_message_id=${lit(sourceMessage.id)} AND direction='outbound'
-      AND message_family=${lit(family)} AND coalesce(ack_outcome,'')=${lit(call.outcome ?? '')} AND status NOT IN ('cancelled','failed')
-      AND coalesce(parsed_payload->>'ackScope','message')<>'transaction' LIMIT 1;`)
-    if (existing) return { id: existing }
-  }
-  const id = randomUUID(), route = randomUUID(), profile = randomUUID()
-  const inserted = sql<number>(`BEGIN;
-    INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,route_type,target_system)
-    SELECT ${lit(route)},company_id,'Synthetic ACK route '||${lit(route)},'meter_values','bilateral_test',true,'ediel_partner','ediel'
-      FROM public.ediel_messages WHERE id=${lit(sourceMessage.id)};
-    INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,sender_ediel_id,receiver_ediel_id,
-      application_reference,is_enabled,is_active,payload_format,transport_security_mode)
-    SELECT ${lit(profile)},company_id,${lit(route)},'Synthetic ACK profile','test','edifact',receiver_ediel_id,sender_ediel_id,
-      coalesce(application_reference,'23-DDQ-E66-T'),true,true,'edifact','unencrypted' FROM public.ediel_messages WHERE id=${lit(sourceMessage.id)};
-    WITH reg AS (SELECT basis FROM public.resolve_canonical_ediel_rule_pack_with_witness_v1(
-        'electricity','UTILTS','E73','','outbound',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date) AS basis),
-      ins AS (INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,related_message_id,
-        ack_outcome,parsed_payload,sender_ediel_id,receiver_ediel_id,application_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,
-        rule_profile_version,rule_pack_checksum,rule_pack_snapshot,communication_route_id,route_profile_id,source_operation_id)
-      SELECT ${lit(id)},s.company_id,s.environment,'outbound','edifact',${lit(family)},${lit(ackFamily)},'draft',s.id,
-        ${lit(call.outcome ?? null)},${lit({ ackScope: call.ackScope ?? 'message' })}::jsonb,s.receiver_ediel_id,s.sender_ediel_id,
-        coalesce(s.application_reference,'23-DDQ-E66-T'),(reg.basis->>'rule_pack_id')::uuid,reg.basis->>'profile_key',(reg.basis->>'message_profile_id')::uuid,
-        reg.basis->>'original_version',reg.basis->'original_snapshot'->'rulePack'->>'source_hash',reg.basis->'original_snapshot',${lit(route)},${lit(profile)},
-        'synthetic-ack-'||${lit(id)}
-      FROM public.ediel_messages s CROSS JOIN reg WHERE s.id=${lit(sourceMessage.id)} RETURNING 1)
-    SELECT count(*) FROM ins;
-    COMMIT;`)
-  if (inserted !== 1) throw Error('native_ack_fixture_outbound_row_not_persisted')
-  return { id }
-}
+import { DB, lit, sql, persistAckRow, type AckCall } from './helpers/utiltsConsumptionNativeSql'
 async function seed({ matchSentRequest = false, withImapReceipt = false, withDataRequest = true } = {}) {   const ids = { source: randomUUID(), company: randomUUID(), customer: randomUUID(), point: randomUUID(), site: randomUUID(), grid: randomUUID(), request: randomUUID(), actor: randomUUID(), ediel: '', issuer: '' }
   const { ediel, issuer } = seedUtiltsConsumptionParties(sql, lit, ids.actor)
   const message = energyHandoffMessage('2026-10-01', ids.company)

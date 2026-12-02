@@ -1,0 +1,83 @@
+// Contract coverage and fixed-price binding rules for billing underlays (split from underlayEngine.ts).
+import { hasContractStartDate, resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
+import { addMonthsIso } from "@/lib/customer-contracts/commitment";
+import { addDays, instantMicros, localDateBoundary, object, text, type JsonRecord } from "./underlayIntervals";
+
+export function lastIncludedBillingDate(exclusiveEnd: string): string {
+  const date = stockholmCivilDate(exclusiveEnd);
+  return instantMicros(exclusiveEnd) === instantMicros(localDateBoundary(date)) ? addDays(date, -1) : date;
+}
+
+export function stockholmCivilDate(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) {
+    throw new Error(`Ogiltig tidpunkt för svensk kalenderdag: ${value}`);
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Stockholm",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function contractCoversSegment(
+  contract: JsonRecord | null,
+  segmentStart: string,
+  segmentEnd: string,
+): boolean {
+  if (!contract) return false;
+  // OPS-1811B-13: coverage starts at the actual or confirmed start. Without
+  // one, the confirmed supply period that produced this segment bounds it.
+  // The planned start (starts_at) is preview information only.
+  const confirmedStart = resolveContractStartDate(contract, "confirmed");
+  if (!confirmedStart && hasContractStartDate(contract, "confirmed")) return false;
+  const fixedEnd = text(contract.ends_at) ?? text(contract.end_date);
+  // A registered notice can store a proposed date in ended_at while the
+  // contract is still active. Actual delivery is bounded separately by segmentBounds.
+  const actualEnd = contract.status === "terminated" ? text(contract.ended_at) : null;
+  const endsAt =
+    fixedEnd && actualEnd
+      ? stockholmCivilDate(fixedEnd) <= stockholmCivilDate(actualEnd)
+        ? fixedEnd
+        : actualEnd
+      : (fixedEnd ?? actualEnd);
+  const contractStartDate = confirmedStart;
+  const contractEndDate = endsAt ? stockholmCivilDate(endsAt) : null;
+  if (contractStartDate && contractStartDate > stockholmCivilDate(segmentStart)) return false;
+  if (contractEndDate && contractEndDate < lastIncludedBillingDate(segmentEnd)) return false;
+  return true;
+}
+
+/**
+ * OPS-1811B-17 (owner decision): a fixed price applies unchanged during the
+ * binding period only. A price version that took effect before the binding end
+ * must never price a day on or after it. Renewal pricing comes from a later price
+ * version (the current offer for the price area); without one the segment is held
+ * for a case handler. A fixed-term contract with ends_at is bounded by coverage.
+ */
+export function fixedPriceBindingEndedReview(
+  contract: JsonRecord | null,
+  snapshot: JsonRecord | null,
+  segmentEnd: string,
+): string | null {
+  if (!contract) return null;
+  const pricingModel = text(snapshot?.pricing_model) ?? text(object(snapshot?.snapshot_json).pricing_model);
+  const contractType = text(contract.contract_type);
+  if (pricingModel !== "fixed" && !(pricingModel === null && contractType === "fixed")) return null;
+  if (text(contract.ends_at) ?? text(contract.end_date)) return null;
+  const bindingMonths = Number(contract.binding_months ?? 0);
+  if (!Number.isInteger(bindingMonths) || bindingMonths <= 0) return null;
+  const start = resolveContractStartDate(contract, "confirmed") ?? resolveContractStartDate(contract, "planning");
+  if (!start) return null;
+  const bindingEnd = addMonthsIso(start, bindingMonths);
+  const priceFrom = text(snapshot?.valid_from);
+  if (priceFrom && priceFrom >= bindingEnd) return null;
+  if (lastIncludedBillingDate(segmentEnd) < bindingEnd) return null;
+  return `fixed_price_binding_ended: Bindningstiden för det fasta priset löpte ut ${bindingEnd}. ` +
+    "Det gamla fasta priset används inte efter bindningen; erbjud kunden det aktuella avtalet för prisområdet eller låt en handläggare granska avtalet.";
+}
