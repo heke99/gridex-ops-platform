@@ -61,7 +61,10 @@ describe('invoice file export', () => {
     { type: 'variable', months: 0, expectedEnd: null, expectedRemaining: null },
     { type: 'spot_hourly', months: null, expectedEnd: null, expectedRemaining: null },
     { type: 'variable', months: 6, expectedEnd: '2027-01-31', expectedRemaining: 3 },
-    { type: 'fixed', months: null, expectedEnd: '2027-02-28', expectedRemaining: 4 },
+    // OPS-1811B-17: the contract end (ends_at) is the delivery end, never the binding end.
+    { type: 'fixed', months: null, expectedEnd: null, expectedRemaining: null },
+    { type: 'fixed', months: 0, expectedEnd: null, expectedRemaining: null },
+    { type: 'fixed', months: 12, expectedEnd: '2027-07-31', expectedRemaining: 9 },
   ])('keeps delivery end separate from binding for $type with $months binding months', ({
     type, months, expectedEnd, expectedRemaining,
   }) => {
@@ -86,6 +89,17 @@ describe('invoice file export', () => {
       type, binding_months: months, binding_end_date: expectedEnd,
       binding_months_remaining: expectedRemaining, notice_months: 1,
     })
+  })
+
+  // finding: OPS-1811B-17
+  it('leaves the binding end unknown when the start is unknown, even with a contract end', () => {
+    const exported = buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 },
+      invoice: {}, customer: {}, underlay: {}, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+      contract: { contract_type: 'fixed', binding_months: 12, ends_at: '2027-02-28' },
+    })
+    expect(exported.electricity?.contract).toMatchObject({ start_date: null, binding_months: 12,
+      binding_end_date: null, binding_months_remaining: null })
   })
 
   // finding: OPS-1811B-19
