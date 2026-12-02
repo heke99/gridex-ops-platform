@@ -604,7 +604,8 @@ jobs:
                     '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
                     '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
                     '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
-                    'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'),'function_count':253,
+                    'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+                    '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'),'function_count':253,
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
@@ -759,7 +760,8 @@ jobs:
                   '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
                   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
                   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
-                  'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'),
+                  'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+                  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -814,8 +816,12 @@ jobs:
             '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
             '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
-            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2')
+            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f')
           declaration_guard_schema=sha(schema_source) in declaration_guard_capture
+          # The genuine CI capture 549c77d5 adds the reviewed UTILTS missing-BGM reader
+          # (20261202030001) and envelope precedence fix (20261201100400) to the closure.
+          utilts_missing_bgm_schema=sha(schema_source)=='549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -837,7 +843,8 @@ jobs:
                   # The real reader calls the actor-bearing three-argument overload.
                   if name=='public.ediel_read_bilateral_prodat_outbound_original_v1' and signature.count(',')==1:continue
                   pending.extend(re.findall(r'\b((?:public|gridex_[a-z0-9_]+|auth)\.[a-z0-9_]+)\s*\(',body))
-          if sha('\n'.join(sorted(reader_names)))!='2eedd18c05fa336433f439e51224942b0e0b2e8fae659a33b83e8043415bc076':
+          if sha('\n'.join(sorted(reader_names)))!=('7053adef723cd26162be6dd99874b5268785cae92f34e136ed33bcf552293c13' if utilts_missing_bgm_schema else
+              '2eedd18c05fa336433f439e51224942b0e0b2e8fae659a33b83e8043415bc076'):
               fail('current reader call-closure identity changed')
           relation_keys=[('gridex_customer_masterdata', 'CONSTRAINT', 'preparations customer_masterdata_preparation_actor_operation_key'), ('gridex_customer_masterdata', 'FK CONSTRAINT', 'preparations preparations_cancellation_origin_id_fkey'), ('gridex_customer_masterdata', 'TABLE', 'preparations'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'guide_extensions guide_extensions_pkey'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_inbound_email_message_id_key'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_parse_result_id_key'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_pkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_inbound_email_message_id_fkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_parse_result_id_fkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_source_message_id_fkey'), ('gridex_ediel_header_negative_birth', 'ROW SECURITY', 'guide_extensions'), ('gridex_ediel_header_negative_birth', 'ROW SECURITY', 'receipts'), ('gridex_ediel_header_negative_birth', 'TABLE', 'guide_extensions'), ('gridex_ediel_header_negative_birth', 'TABLE', 'receipts'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'guide_extensions immutable_guide'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'receipts complete_birth'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'receipts immutable_receipt'), ('public', 'TRIGGER', 'ediel_messages assigned_prodat_negative_original_immutable')]
           declaration_guard_relations=[
@@ -901,6 +908,7 @@ jobs:
           canonical_selection=[{'identity':list(key),'definition_sha256':sha(expected[key]) if key in expected else None}
             for key in sorted(selected)]
           guard_catalog_sha256=(
+              'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50' if utilts_missing_bgm_schema else
               'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8' if declaration_guard_schema else
               '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430')
           if sha(json.dumps(canonical_selection,sort_keys=True,separators=(',',':')))!=guard_catalog_sha256:
@@ -1832,7 +1840,8 @@ jobs:
                 '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
                 '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
                 '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
-                'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2')
+                'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+                '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
@@ -1877,7 +1886,8 @@ jobs:
             '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
             '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
-            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2')
+            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -1890,7 +1900,9 @@ jobs:
                   raise RuntimeError('JUnit qualification requires the exact declaration-guard forward')
           elif declaration_guard_records:
               raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard forward')
-          guard_functions,guard_relations,guard_objects=(384,22,871) if declaration_guard_schema else (383,18,864)
+          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=='549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+          guard_functions,guard_relations,guard_objects=(386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
+          guard_readers=236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \
               database.get('schema_path')!='supabase/schema.sql' or len(database.get('forwards',[]))!=16 or \
               executions!=[{**item,'exit_code':0,'status':'PASS'} for item in database['forwards']] or \
@@ -1901,7 +1913,7 @@ jobs:
                 'e2b209c12edc9c57c3d6f13f3b0da24524c9acbe9bb920571b674feb46eb827c',0,'PASS')] or \
               guard.get('forward_prerequisite_mismatches')!=[] or len(guard.get('forward_prerequisite_objects',[]))!=2 or \
               guard.get('status')!='PASS' or guard.get('source_sha')!=receipt['checkout_sha'] or \
-              guard.get('reader_function_names')!=235 or guard.get('helper_function_names')!=guard_functions or \
+              guard.get('reader_function_names')!=guard_readers or guard.get('helper_function_names')!=guard_functions or \
               guard.get('function_definitions')!=guard_functions or guard.get('delivered_relation_objects')!=guard_relations or guard.get('selected_logical_objects')!=guard_objects or \
               guard.get('source_qualified_dependency_extensions')!=[
                 {'name': 'gridex_utilts_binding.esco_local_time_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'esco_local_time_v1(text, text)'], 'body_sha256': '45b07776f975f4285e0691642071da7c722862577f9dd2872f13e8bc80350ed1'},

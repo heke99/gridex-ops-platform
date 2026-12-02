@@ -58,14 +58,20 @@ const declarationGuardSchemas = [
   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
 ]
 const declarationGuardCatalog = 'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8'
 const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
 const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')
 const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
-const fixtureGuardCounts = declarationGuardProfile
-  ? {functions: 384, relations: 22, objects: 871}
-  : {functions: 383, relations: 18, objects: 864}
+const utiltsMissingBgmSchema = '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+const utiltsMissingBgmCatalog = 'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50'
+const utiltsMissingBgmProfile = currentFixtureSchemaSha === utiltsMissingBgmSchema
+const fixtureGuardCounts = utiltsMissingBgmProfile
+  ? {functions: 386, relations: 22, objects: 875, readers: 236}
+  : declarationGuardProfile
+  ? {functions: 384, relations: 22, objects: 871, readers: 235}
+  : {functions: 383, relations: 18, objects: 864, readers: 235}
 const adoptedFacadeRevision = 'ca892c14643181656e842bf4d8ffa8b6d829dec2'
 const expectedBaseFacade: Input = {mode: '100644', git_blob_oid: 'a170889bc7a9463e757302989cb596e30f527c6f',
   sha256: 'd395ebef617da8181879605aaf486cae889950316af7e1967d83525ece6a2d8f'}
@@ -128,7 +134,7 @@ print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['cur
     current_database_basis: {kind: 'BASE56_repair_two_forwards_plus_delivered_reader_guard_closure', forwards: declared.reader, schema_path: 'supabase/schema.sql'},
     current_s01_source_install: {"donor_path": "supabase/migrations/20261023201053_ediel_s01_area_aggregate_identity.sql", "donor_sha256": "ae647d1d240a2e3cfa202906766eed3b13f6d5d15a0afd14885fe36b63da4a5d", source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex'), "predecessor_definition_sha256": "11de04c3af4dd571693cfe8b249d3a30fc163848a78d1e7aee287ab3c093a7b6", "sql_sha256": "deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b", "status": "PASS", "exit_code": 0},
     ...(declarationGuardProfile ? {current_dependency_executions: [{path: declarationGuardPath, ...rootInputs[declarationGuardPath], status: 'PASS', exit_code: 0}]} : {}),
-    current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: 235,
+    current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: fixtureGuardCounts.readers,
       helper_function_names: fixtureGuardCounts.functions, function_definitions: fixtureGuardCounts.functions,
       source_qualified_dependency_extensions: s01DependencyExtensions.map(item => ({...item, identity: [...item.identity]})),
       delivered_relation_objects: fixtureGuardCounts.relations, selected_logical_objects: fixtureGuardCounts.objects, mismatches: [], supplemental_donor_mismatches: [],
@@ -390,10 +396,12 @@ s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
 s=s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]
 e={}
 exec(textwrap.dedent(s).split('mode=sys.argv[1]',1)[0],e)
-guard_profile=sys.argv[1]=='1'
-functions,relations,objects=(384,22,871) if guard_profile else (383,18,864)
+guard_profile=sys.argv[1] in ('1','2')
+bgm_profile=sys.argv[1]=='2'
+assert e['utilts_missing_bgm_schema'] is bgm_profile
+functions,relations,objects,readers=(386,22,875,236) if bgm_profile else (384,22,871,235) if guard_profile else (383,18,864,235)
 assert e['declaration_guard_schema'] is guard_profile
-assert len(e['reader_names'])==235 and len(e['relation_keys'])==relations and len(e['names'])==functions and len(e['function_keys'])==functions
+assert len(e['reader_names'])==readers and len(e['relation_keys'])==relations and len(e['names'])==functions and len(e['function_keys'])==functions
 assert len(e['canonical_selection'])==objects
 assert e['sha'](e['json'].dumps(e['canonical_selection'],sort_keys=True,separators=(',',':'))) == sys.argv[2]
 assert 'gridex_ediel_transport.accepted_source_projection_current_v1' in e['reader_names']
@@ -466,8 +474,9 @@ for key in e['e66_dependency_keys']:
 # Framing normalization never erases an actual function/constraint/ACL body.
 assert e['blocks']('\n--\n-- Name: t; Type: TABLE; Schema: s; Owner: -\n--\nCREATE TABLE s.t(id uuid);\n--\n-- PostgreSQL database dump complete\n--\n\\unrestrict random\n')=={('s','TABLE','t'):'CREATE TABLE s.t(id uuid);'}
 `
-  const expectedDigest = isDeclarationGuardProfile ? declarationGuardCatalog : '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
-  expect(() => execFileSync('python3', ['-c', python, isDeclarationGuardProfile ? '1' : '0', expectedDigest, predecessor], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
+  const isUtiltsMissingBgmProfile = profile === 'current' && utiltsMissingBgmProfile
+  const expectedDigest = isUtiltsMissingBgmProfile ? utiltsMissingBgmCatalog : isDeclarationGuardProfile ? declarationGuardCatalog : '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
+  expect(() => execFileSync('python3', ['-c', python, isUtiltsMissingBgmProfile ? '2' : isDeclarationGuardProfile ? '1' : '0', expectedDigest, predecessor], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
     GRIDEX_DB01_NATIVE_RECEIPT: receiptPath}, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
 })
 

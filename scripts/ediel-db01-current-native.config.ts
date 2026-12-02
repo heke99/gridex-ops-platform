@@ -281,10 +281,15 @@ const isDeclarationGuardCapture = [
   '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
 ].includes(currentSchemaSha)
-const expectedGuardCounts = isDeclarationGuardCapture
-  ? {functions: 384, relations: 22, objects: 871}
-  : {functions: 383, relations: 18, objects: 864}
+// The genuine CI capture adds the reviewed UTILTS missing-BGM reader (20261202030001).
+const isUtiltsMissingBgmCapture = currentSchemaSha === '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
+const expectedGuardCounts = isUtiltsMissingBgmCapture
+  ? {functions: 386, relations: 22, objects: 875, readers: 236}
+  : isDeclarationGuardCapture
+  ? {functions: 384, relations: 22, objects: 871, readers: 235}
+  : {functions: 383, relations: 18, objects: 864, readers: 235}
 const declarationGuardPath = 'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql'
 const declarationGuardInput: GitInput = {
   mode: '100644',
@@ -310,7 +315,7 @@ if (phase === 'current' && (['current_guard_preparation', 'current_read_forwards
     receipt.current_s01_source_install.sql_sha256 !== 'deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b' ||
     receipt.current_s01_source_install.source_schema_sha256 !== currentSchemaSha ||
     receipt.current_guard_result?.status !== 'PASS' || receipt.current_guard_result.source_sha !== head ||
-    receipt.current_guard_result.reader_function_names !== 235 ||
+    receipt.current_guard_result.reader_function_names !== expectedGuardCounts.readers ||
     receipt.current_guard_result.helper_function_names !== expectedGuardCounts.functions ||
     receipt.current_guard_result.function_definitions !== expectedGuardCounts.functions ||
     receipt.current_guard_result.delivered_relation_objects !== expectedGuardCounts.relations ||

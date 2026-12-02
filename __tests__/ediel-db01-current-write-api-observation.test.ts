@@ -17,6 +17,7 @@ const capturedFindingsSchema = '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7
 const capturedMatchedE66Schema = '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae'
 const capturedMixedE66RepliesSchema = '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a'
 const capturedSessionAckSchema = 'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2'
+const capturedAc0048c2Schema = '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -208,7 +209,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -230,6 +231,7 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedArchiveReadSchema, observedSchema: capturedCustomerSyncSchema },
     { schema: capturedMixedE66RepliesSchema, observedSchema: capturedMatchedE66Schema },
     { schema: capturedSessionAckSchema, observedSchema: capturedMixedE66RepliesSchema },
+    { schema: capturedAc0048c2Schema, observedSchema: capturedSessionAckSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -405,7 +407,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedSessionAckSchema)
+    expect(schemaSha256).toBe(capturedAc0048c2Schema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -518,10 +520,11 @@ classification_read=subprocess.check_output(['git','show','a8a7f8821de4d6af53e66
 findings=subprocess.check_output(['git','show','3aade06a6c589d6cf9f70d782c06036f72fbc230:supabase/schema.sql'],text=True)
 matched_e66=subprocess.check_output(['git','show','36744215a452a970aa6a464bec9ec6ee77765f90:supabase/schema.sql'],text=True)
 mixed_e66=subprocess.check_output(['git','show','d5849a3581087ca24b87caca0aedf516bef3df45:supabase/schema.sql'],text=True)
+session_ack=subprocess.check_output(['git','show','7f48e6b900e6a4858702f3a71453196478c4ff54:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -529,8 +532,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, successor=results
- del results[-5:]
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, successor=results
+ del results[-6:]
  def changed_objects(before,after):
   return [list(key) for key in sorted(set(before['catalog'])|set(after['catalog']))
           if before['catalog'].get(key)!=after['catalog'].get(key)]
@@ -576,9 +579,15 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    'mixedE66RepliesChanged':changed_objects(matched_e66_result,mixed_e66_result),
    'mixedE66RepliesWriterUnchanged':mixed_e66_result['definitions']==matched_e66_result['definitions'] and mixed_e66_result['acl']==matched_e66_result['acl'],
    'mixedE66RepliesContrlUnchanged':all(mixed_e66_result['catalog'][key]==matched_e66_result['catalog'][key] for key in (contrl,contrl_acl)),
-   'sessionAckChanged':changed_objects(mixed_e66_result,successor),
-   'sessionAckWriterUnchanged':successor['definitions']==mixed_e66_result['definitions'] and successor['acl']==mixed_e66_result['acl'],
-   'sessionAckContrlUnchanged':all(successor['catalog'][key]==mixed_e66_result['catalog'][key] for key in (contrl,contrl_acl)),
+   'sessionAckChanged':changed_objects(mixed_e66_result,session_ack_result),
+   'sessionAckWriterUnchanged':session_ack_result['definitions']==mixed_e66_result['definitions'] and session_ack_result['acl']==mixed_e66_result['acl'],
+   'sessionAckContrlUnchanged':all(session_ack_result['catalog'][key]==mixed_e66_result['catalog'][key] for key in (contrl,contrl_acl)),
+   'ac0048c2Changed':changed_objects(session_ack_result,successor),
+   'ac0048c2WriterUnchanged':successor['definitions']==session_ack_result['definitions'] and successor['acl']==session_ack_result['acl'],
+   'ac0048c2WriterChanges':{'names':sorted(successor['names']^session_ack_result['names']),
+    'definitions':sorted(x['identity'] for x in successor['definitions'] if x not in session_ack_result['definitions'])+sorted(x['identity'] for x in session_ack_result['definitions'] if x not in successor['definitions']),
+    'acl':sorted(list(k) for k in set(successor['acl'])|set(session_ack_result['acl']) if successor['acl'].get(k)!=session_ack_result['acl'].get(k))},
+   'ac0048c2ContrlUnchanged':all(successor['catalog'][key]==session_ack_result['catalog'][key] for key in (contrl,contrl_acl)),
    'successorRemovedNames':sorted(current_result['names']-successor['names']),
    'changedObjects':changed,'writerCounts':[len(x['names']) for x in results],
    'writerDefinitionDigests':[sha(json.dumps(x['definitions'],sort_keys=True,separators=(',',':'))) for x in results],
@@ -595,7 +604,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -603,7 +612,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     previousWriterSchema,
     billnegSchema,
     invoiceSchema: capturedInvoiceSchema,
-    successorSchema: capturedSessionAckSchema,
+    successorSchema: capturedAc0048c2Schema,
     archiveReadChanged: [
       ['gridex_ediel_retention', 'POLICY', 'classification_copy_revocations classification_revocations_owner_read'],
       ['gridex_ediel_retention', 'POLICY', 'finance_class_catalog finance_owner_read'],
@@ -652,6 +661,185 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     ],
     sessionAckWriterUnchanged: true,
     sessionAckContrlUnchanged: true,
+    // Genuine CI capture 549c77d5 for ac0048c2 versus the lagging local f38815 schema:
+    // every object maps to a reviewed migration in 441366e5..1eff27fd2 (PR #1283).
+    ac0048c2Changed: [
+      ['-', 'SCHEMA', 'gridex_switch_activation_sweep'],
+      ['gridex_ack_authority', 'FUNCTION', 'apply_before_committed_replay_v1(uuid, text, uuid, uuid, uuid)'],
+      ['gridex_billing_source', 'FUNCTION', 'gridex_set_metering_billing_gate_before_source_v2(uuid, uuid, uuid, jsonb)'],
+      ['gridex_ediel_common_header', 'FUNCTION', 'capture_source()'],
+      ['gridex_ediel_header_negative_birth', 'ACL', 'FUNCTION classify_utilts_missing_bgm_v1(raw text)'],
+      ['gridex_ediel_header_negative_birth', 'ACL', 'FUNCTION create_utilts_missing_bgm_v1(c uuid, env text, actor uuid, mail_id uuid, parse_id uuid, expected_raw text, expected_hash text)'],
+      ['gridex_ediel_header_negative_birth', 'FUNCTION', 'classify_utilts_missing_bgm_v1(text)'],
+      ['gridex_ediel_header_negative_birth', 'FUNCTION', 'create_utilts_missing_bgm_v1(uuid, text, uuid, uuid, uuid, text, text)'],
+      ['gridex_ediel_header_negative_birth', 'FUNCTION', 'is_bound_v1(public.ediel_messages, boolean)'],
+      ['gridex_ediel_retention', 'FUNCTION', 'audit19_source_contract_v1(text)'],
+      ['gridex_ediel_retention', 'INDEX', 'record_tombstones_company_customer_created_idx'],
+      ['gridex_ediel_technical_ack', 'FUNCTION', 'envelope(text)'],
+      ['gridex_ediel_transport', 'ACL', 'FUNCTION release_transient_refusal_v1(p_input jsonb)'],
+      ['gridex_ediel_transport', 'ACL', 'FUNCTION schedule_transient_refusal_v1(p_attempt_id uuid, p_message_id uuid)'],
+      ['gridex_ediel_transport', 'ACL', 'FUNCTION transient_refusal_due_v1(p_observed timestamp with time zone, p_retry integer)'],
+      ['gridex_ediel_transport', 'ACL', 'FUNCTION transient_refusal_immutable_v1()'],
+      ['gridex_ediel_transport', 'ACL', 'FUNCTION transient_refusal_mutate_v1(p_input jsonb)'],
+      ['gridex_ediel_transport', 'ACL', 'FUNCTION transient_refusal_outbox_fence_v1()'],
+      ['gridex_ediel_transport', 'CONSTRAINT', 'transient_refusals_v1 transient_refusals_v1_message_id_retry_number_key'],
+      ['gridex_ediel_transport', 'CONSTRAINT', 'transient_refusals_v1 transient_refusals_v1_pkey'],
+      ['gridex_ediel_transport', 'FK CONSTRAINT', 'transient_refusals_v1 transient_refusals_v1_attempt_id_fkey'],
+      ['gridex_ediel_transport', 'FK CONSTRAINT', 'transient_refusals_v1 transient_refusals_v1_company_id_fkey'],
+      ['gridex_ediel_transport', 'FK CONSTRAINT', 'transient_refusals_v1 transient_refusals_v1_message_id_fkey'],
+      ['gridex_ediel_transport', 'FK CONSTRAINT', 'transient_refusals_v1 transient_refusals_v1_outbox_id_fkey'],
+      ['gridex_ediel_transport', 'FUNCTION', 'mutate_v1(jsonb)'],
+      ['gridex_ediel_transport', 'FUNCTION', 'release_transient_refusal_v1(jsonb)'],
+      ['gridex_ediel_transport', 'FUNCTION', 'schedule_transient_refusal_v1(uuid, uuid)'],
+      ['gridex_ediel_transport', 'FUNCTION', 'transient_refusal_due_v1(timestamp with time zone, integer)'],
+      ['gridex_ediel_transport', 'FUNCTION', 'transient_refusal_immutable_v1()'],
+      ['gridex_ediel_transport', 'FUNCTION', 'transient_refusal_mutate_v1(jsonb)'],
+      ['gridex_ediel_transport', 'FUNCTION', 'transient_refusal_outbox_fence_v1()'],
+      ['gridex_ediel_transport', 'INDEX', 'transient_refusals_v1_outbox_open_idx'],
+      ['gridex_ediel_transport', 'ROW SECURITY', 'transient_refusals_v1'],
+      ['gridex_ediel_transport', 'TABLE', 'transient_refusals_v1'],
+      ['gridex_ediel_transport', 'TRIGGER', 'transient_refusals_v1 transient_refusal_immutable'],
+      ['gridex_private', 'ACL', 'FUNCTION portal_site_monthly_consumption_v1(p_company_id uuid, p_customer_ids uuid[], p_from_month date, p_to_month date)'],
+      ['gridex_private', 'FUNCTION', 'portal_site_monthly_consumption_v1(uuid, uuid[], date, date)'],
+      ['gridex_switch_activation_sweep', 'ACL', 'FUNCTION hold_v1(p_request_id uuid, p_company_id uuid, p_kind text, p_reason text, p_fingerprint text, p_until timestamp with time zone)'],
+      ['gridex_switch_activation_sweep', 'CONSTRAINT', 'holds holds_pkey'],
+      ['gridex_switch_activation_sweep', 'FK CONSTRAINT', 'holds holds_request_id_fkey'],
+      ['gridex_switch_activation_sweep', 'FUNCTION', 'hold_v1(uuid, uuid, text, text, text, timestamp with time zone)'],
+      ['gridex_switch_activation_sweep', 'INDEX', 'holds_company_idx'],
+      ['gridex_switch_activation_sweep', 'TABLE', 'holds'],
+      ['gridex_utilts_binding', 'FUNCTION', 'persist_series_v2(uuid, text, uuid, text, jsonb)'],
+      ['public', 'ACL', 'COLUMN customer_addresses.city'],
+      ['public', 'ACL', 'COLUMN customer_addresses.company_id'],
+      ['public', 'ACL', 'COLUMN customer_addresses.country'],
+      ['public', 'ACL', 'COLUMN customer_addresses.created_at'],
+      ['public', 'ACL', 'COLUMN customer_addresses.customer_id'],
+      ['public', 'ACL', 'COLUMN customer_addresses.id'],
+      ['public', 'ACL', 'COLUMN customer_addresses.is_active'],
+      ['public', 'ACL', 'COLUMN customer_addresses.postal_code'],
+      ['public', 'ACL', 'COLUMN customer_addresses.street_1'],
+      ['public', 'ACL', 'COLUMN customer_addresses.street_2'],
+      ['public', 'ACL', 'COLUMN customer_addresses.type'],
+      ['public', 'ACL', 'FUNCTION ediel_create_utilts_syntax_negative_v1(p_company_id uuid, p_environment text, p_actor_user_id uuid, p_inbound_email_message_id uuid, p_parse_result_id uuid, p_expected_raw_payload text, p_expected_payload_hash text)'],
+      ['public', 'ACL', 'FUNCTION gridex_apply_negative_ack_to_latest_send_v1(p_company_id uuid, p_outbound_request_id uuid, p_outbound_message_id uuid, p_status text, p_allowed_statuses text[], p_response_payload jsonb, p_failure_reason text, p_failed_at timestamp with time zone)'],
+      ['public', 'ACL', 'FUNCTION gridex_apply_positive_ack_to_latest_send_v1(p_company_id uuid, p_outbound_request_id uuid, p_outbound_message_id uuid, p_status text, p_response_payload jsonb, p_acknowledged_at timestamp with time zone)'],
+      ['public', 'ACL', 'FUNCTION gridex_claim_invoice_provider_events_for_operator_v1(p_company_id uuid, p_limit integer, p_processing_token uuid, p_max_age_days integer)'],
+      ['public', 'ACL', 'FUNCTION gridex_get_fresh_partner_address_resolution_v1(p_company_id uuid, p_client_id uuid, p_ttl_hours numeric, p_address_evidence jsonb, p_input_snapshot jsonb, p_resolver_version text)'],
+      ['public', 'ACL', 'FUNCTION gridex_get_user_roles(p_user_id uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_issue_nordfin_invoice_numbers_v1(p_company_id uuid, p_environment text, p_export_item_ids uuid[], p_actor_user_id uuid)'],
+      ['public', 'ACL', 'FUNCTION gridex_mark_customer_notifications_read_v1(p_company_id uuid, p_customer_id uuid, p_api_client_id uuid, p_idempotency_record_id uuid, p_notification_ids uuid[], p_references text[])'],
+      ['public', 'ACL', 'FUNCTION gridex_mirror_invoice_provider_portal_status(p_company_id uuid, p_export_item_id uuid, p_provider_event_id text, p_row jsonb)'],
+      ['public', 'ACL', 'FUNCTION gridex_purge_expired_energy_lookup_cache_v1(p_limit integer)'],
+      ['public', 'ACL', 'FUNCTION gridex_record_profile_update_receipt_v1(p_company_id uuid, p_api_client_id uuid, p_customer_id uuid, p_idempotency_key text, p_site_id uuid, p_payload jsonb, p_result jsonb, p_needs_review boolean)'],
+      ['public', 'ACL', 'FUNCTION gridex_record_website_customer_event_v1(p_command jsonb)'],
+      ['public', 'ACL', 'FUNCTION gridex_reserve_customer_support_attachment_v1(p_company_id uuid, p_customer_id uuid, p_case_id uuid, p_api_client_id uuid, p_public_reference text, p_file_name text, p_declared_mime_type text, p_byte_size integer, p_sha256 text, p_storage_path text)'],
+      ['public', 'ACL', 'FUNCTION gridex_spot_price_intervals_at_v1(p_sources text[], p_price_area text, p_at timestamp with time zone)'],
+      ['public', 'ACL', 'FUNCTION gridex_staff_customer_search_light_v1(p_company_id uuid, p_query text, p_page integer, p_page_size integer, p_status text, p_customer_type text)'],
+      ['public', 'ACL', 'FUNCTION gridex_staff_customer_visible_addresses_v1(p_company_id uuid, p_customer_id uuid, p_limit integer)'],
+      ['public', 'ACL', 'FUNCTION gridex_submit_portal_move_out_v1(p_company_id uuid, p_customer_id uuid, p_user_id uuid, p_session_id uuid, p_attempt_id uuid, p_site_id uuid, p_contract_id uuid, p_requested_move_out_date date, p_reason text)'],
+      ['public', 'ACL', 'FUNCTION gridex_terminalize_exhausted_customer_operation_jobs(p_limit integer)'],
+      ['public', 'ACL', 'TABLE ediel_agt_readiness'],
+      ['public', 'ACL', 'TABLE ediel_test_run_locks'],
+      ['public', 'ACL', 'TABLE ediel_unlinked_test_messages'],
+      ['public', 'COMMENT', 'FUNCTION gridex_get_user_roles(p_user_id uuid)'],
+      ['public', 'COMMENT', 'FUNCTION gridex_reserve_customer_support_attachment_v1(p_company_id uuid, p_customer_id uuid, p_case_id uuid, p_api_client_id uuid, p_public_reference text, p_file_name text, p_declared_mime_type text, p_byte_size integer, p_sha256 text, p_storage_path text)'],
+      ['public', 'COMMENT', 'TABLE integration_api_rate_limit_buckets'],
+      ['public', 'CONSTRAINT', 'ediel_agt_readiness ediel_agt_readiness_company_id_actor_role_message_family_key'],
+      ['public', 'CONSTRAINT', 'ediel_agt_readiness ediel_agt_readiness_pkey'],
+      ['public', 'CONSTRAINT', 'ediel_test_run_locks ediel_test_run_locks_pkey'],
+      ['public', 'CONSTRAINT', 'ediel_unlinked_test_messages ediel_unlinked_test_messages_pkey'],
+      ['public', 'FK CONSTRAINT', 'ediel_agt_readiness ediel_agt_readiness_company_fkey'],
+      ['public', 'FK CONSTRAINT', 'ediel_test_run_locks ediel_test_run_locks_company_fkey'],
+      ['public', 'FK CONSTRAINT', 'webhook_subscriptions webhook_subscriptions_api_client_id_fkey'],
+      ['public', 'FK CONSTRAINT', 'webhook_subscriptions webhook_subscriptions_company_api_client_fkey'],
+      ['public', 'FUNCTION', 'ediel_create_utilts_syntax_negative_v1(uuid, text, uuid, uuid, uuid, text, text)'],
+      ['public', 'FUNCTION', 'ediel_finance_copy_retention_basis_v1(uuid, uuid, text, text)'],
+      ['public', 'FUNCTION', 'ediel_invoice_file_retention_basis_v1(uuid, uuid, text, uuid)'],
+      ['public', 'FUNCTION', 'ediel_read_invoice_file_source_v1(uuid, uuid, text, uuid)'],
+      ['public', 'FUNCTION', 'gridex_apply_negative_ack_to_latest_send_v1(uuid, uuid, uuid, text, text[], jsonb, text, timestamp with time zone)'],
+      ['public', 'FUNCTION', 'gridex_apply_positive_ack_to_latest_send_v1(uuid, uuid, uuid, text, jsonb, timestamp with time zone)'],
+      ['public', 'FUNCTION', 'gridex_approve_invoice_export_item_v1(uuid, uuid, uuid, jsonb, text)'],
+      ['public', 'FUNCTION', 'gridex_claim_customer_operation_jobs(text, integer)'],
+      ['public', 'FUNCTION', 'gridex_claim_invoice_provider_events(uuid, text[], integer, uuid, integer)'],
+      ['public', 'FUNCTION', 'gridex_claim_invoice_provider_events_for_operator_v1(uuid, integer, uuid, integer)'],
+      ['public', 'FUNCTION', 'gridex_create_partner_contract_v1(uuid, uuid, jsonb)'],
+      ['public', 'FUNCTION', 'gridex_ensure_internal_contract_publication(uuid, uuid, uuid)'],
+      ['public', 'FUNCTION', 'gridex_get_fresh_partner_address_resolution_v1(uuid, uuid, numeric, jsonb, jsonb, text)'],
+      ['public', 'FUNCTION', 'gridex_get_user_roles(uuid)'],
+      ['public', 'FUNCTION', 'gridex_issue_nordfin_invoice_numbers_v1(uuid, text, uuid[], uuid)'],
+      ['public', 'FUNCTION', 'gridex_mark_customer_notifications_read_v1(uuid, uuid, uuid, uuid, uuid[], text[])'],
+      ['public', 'FUNCTION', 'gridex_mirror_invoice_provider_portal_status(uuid, uuid, text, jsonb)'],
+      ['public', 'FUNCTION', 'gridex_note_ediel_outbox_batch_v1(jsonb)'],
+      ['public', 'FUNCTION', 'gridex_portal_consumption_page_v1(uuid, uuid[], date, date)'],
+      ['public', 'FUNCTION', 'gridex_process_ready_supplier_switch_activations(uuid, integer)'],
+      ['public', 'FUNCTION', 'gridex_publish_contract_channel(uuid, uuid, text, uuid)'],
+      ['public', 'FUNCTION', 'gridex_purge_expired_energy_lookup_cache_v1(integer)'],
+      ['public', 'FUNCTION', 'gridex_record_profile_update_receipt_v1(uuid, uuid, uuid, text, uuid, jsonb, jsonb, boolean)'],
+      ['public', 'FUNCTION', 'gridex_record_website_customer_event_v1(jsonb)'],
+      ['public', 'FUNCTION', 'gridex_reserve_customer_support_attachment_v1(uuid, uuid, uuid, uuid, text, text, text, integer, text, text)'],
+      ['public', 'FUNCTION', 'gridex_run_launch_retention_cleanup(boolean)'],
+      ['public', 'FUNCTION', 'gridex_set_metering_billing_gate(uuid, uuid, uuid, jsonb)'],
+      ['public', 'FUNCTION', 'gridex_spot_price_intervals_at_v1(text[], text, timestamp with time zone)'],
+      ['public', 'FUNCTION', 'gridex_staff_customer_search_light_v1(uuid, text, integer, integer, text, text)'],
+      ['public', 'FUNCTION', 'gridex_staff_customer_visible_addresses_v1(uuid, uuid, integer)'],
+      ['public', 'FUNCTION', 'gridex_staff_role_profile_v1(text)'],
+      ['public', 'FUNCTION', 'gridex_submit_customer_move_out_v1(jsonb)'],
+      ['public', 'FUNCTION', 'gridex_submit_portal_move_out_v1(uuid, uuid, uuid, uuid, uuid, uuid, uuid, date, text)'],
+      ['public', 'FUNCTION', 'gridex_terminalize_exhausted_customer_operation_jobs(integer)'],
+      ['public', 'FUNCTION', 'integration_api_rate_limit_check(uuid, text, integer, integer)'],
+      ['public', 'FUNCTION', 'portal_customer_events_page_v1(uuid, uuid, timestamp with time zone, integer, uuid, integer)'],
+      ['public', 'INDEX', 'communication_logs_application_id_expr_idx'],
+      ['public', 'INDEX', 'customer_case_events_support_message_quota_idx'],
+      ['public', 'INDEX', 'customer_cases_support_page_idx'],
+      ['public', 'INDEX', 'customer_legal_acceptances_exact_evidence_nn_uidx'],
+      ['public', 'INDEX', 'customer_operation_jobs_application_continuation_payload_idx'],
+      ['public', 'INDEX', 'customer_operation_jobs_priority_claim_idx'],
+      ['public', 'INDEX', 'customer_portal_completions_profile_update_idempotency_uidx'],
+      ['public', 'INDEX', 'domain_events_public_event_id_uidx'],
+      ['public', 'INDEX', 'ediel_certificate_directory_cache_miss_scope_idx'],
+      ['public', 'INDEX', 'ediel_test_run_locks_one_active_agt_uidx'],
+      ['public', 'INDEX', 'ediel_unlinked_test_messages_open_idx'],
+      ['public', 'INDEX', 'event_outbox_webhook_fanout_processing_locked_idx'],
+      ['public', 'INDEX', 'idx_fk_ediel_test_run_locks_a4a5ed47195f49b5'],
+      ['public', 'INDEX', 'integration_api_requests_created_idx'],
+      ['public', 'INDEX', 'metering_values_portal_consumption_idx'],
+      ['public', 'INDEX', 'normalized_metering_values_portal_facility_keyset_idx'],
+      ['public', 'INDEX', 'platform_energy_lookup_cache_expires_idx'],
+      ['public', 'INDEX', 'spot_price_intervals_active_range_idx'],
+      ['public', 'INDEX', 'ux_inbound_email_messages_company_sender_interchange'],
+      ['public', 'INDEX', 'ux_inbound_email_messages_company_sender_tx_external'],
+      ['public', 'INDEX', 'webhook_deliveries_processing_locked_idx'],
+      ['public', 'POLICY', 'ediel_agt_readiness ediel_agt_readiness_service_role_all'],
+      ['public', 'POLICY', 'ediel_test_run_locks ediel_test_run_locks_service_role_all'],
+      ['public', 'POLICY', 'ediel_unlinked_test_messages ediel_unlinked_test_messages_service_role_all'],
+      ['public', 'ROW SECURITY', 'ediel_agt_readiness'],
+      ['public', 'ROW SECURITY', 'ediel_test_run_locks'],
+      ['public', 'ROW SECURITY', 'ediel_unlinked_test_messages'],
+      ['public', 'TABLE', 'customer_portal_write_idempotency'],
+      ['public', 'TABLE', 'domain_events'],
+      ['public', 'TABLE', 'ediel_agt_readiness'],
+      ['public', 'TABLE', 'ediel_certificate_directory_cache'],
+      ['public', 'TABLE', 'ediel_test_run_locks'],
+      ['public', 'TABLE', 'ediel_unlinked_test_messages'],
+      ['public', 'TRIGGER', 'ediel_agt_readiness gridex_history_truncate_guard'],
+      ['public', 'TRIGGER', 'ediel_outbox ediel_transient_refusal_outbox_fence'],
+      ['public', 'TRIGGER', 'ediel_test_run_locks gridex_history_truncate_guard'],
+      ['public', 'VIEW', 'gridex_portal_current_metering_values_v1'],
+      ['public', 'VIEW', 'gridex_work_queue_v'],
+    ],
+    ac0048c2WriterUnchanged: false,
+    ac0048c2WriterChanges: {
+      // 20261202030001 adds the reader and patches is_bound_v1; 20261201100400 fixes envelope precedence.
+      names: ['gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1'],
+      definitions: [
+        ['gridex_ediel_header_negative_birth', 'FUNCTION', 'classify_utilts_missing_bgm_v1(text)'],
+        ['gridex_ediel_header_negative_birth', 'FUNCTION', 'is_bound_v1(public.ediel_messages, boolean)'],
+        ['gridex_ediel_technical_ack', 'FUNCTION', 'envelope(text)'],
+        ['gridex_ediel_header_negative_birth', 'FUNCTION', 'is_bound_v1(public.ediel_messages, boolean)'],
+        ['gridex_ediel_technical_ack', 'FUNCTION', 'envelope(text)'],
+      ],
+      acl: [['gridex_ediel_header_negative_birth', 'ACL', 'FUNCTION classify_utilts_missing_bgm_v1(raw text)']],
+    },
+    ac0048c2ContrlUnchanged: true,
     customerSyncChanged: [
       ['public', 'ACL', 'FUNCTION gridex_create_customer_sync_document_v1(p_company_id uuid, p_customer_id uuid, p_api_client_id uuid, p_document_id uuid, p_document jsonb, p_customer_number text, p_external_customer_id text)'],
       ['public', 'FUNCTION', 'gridex_create_customer_sync_document_v1(uuid, uuid, uuid, uuid, jsonb, text, text)'],
@@ -676,7 +864,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     billnegOnlyAddsObjects: true,
     billnegWriterDefinitionsUnchanged: true,
     billnegWriterAclsUnchanged: true,
-    successorAddedNames: ['gridex_received_sources.planned_move_out_supply_window_v1'],
+    successorAddedNames: ['gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1',
+      'gridex_received_sources.planned_move_out_supply_window_v1'],
     successorRemovedNames: [],
     changedObjects: [['gridex_ack_authority', 'FUNCTION', 'read_outbound_originals_v1(uuid, text)']],
     writerCounts: [251, 251, 251, 252, 253, 253, 253, 253],
