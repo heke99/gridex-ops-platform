@@ -330,6 +330,12 @@ beforeEach(async () => {
   // These fixtures create no assigned negative birth or header authority.
   await db.exec('create schema gridex_ediel_header_negative_birth')
   await db.exec(definition('TABLE', 'gridex_ediel_header_negative_birth.receipts ('))
+  // 20261202030001 (EDIEL02.06): is_bound_v1 calls the genuine UTILTS missing-BGM
+  // classifier; install it and its committed ACL exactly from schema.sql.
+  const classifyAcl = 'REVOKE ALL ON FUNCTION gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1(raw text) FROM PUBLIC;'
+  if (!schema.includes(classifyAcl)) throw Error('Missing actual UTILTS missing-BGM classifier ACL')
+  await db.exec(definition('FUNCTION', 'gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1('))
+  await db.exec(classifyAcl)
   for (const name of ['gridex_ediel_header_negative_birth.is_bound_v1(', 'gridex_ediel_header_negative_birth.evidence_v1(']) await db.exec(definition('FUNCTION', name))
   // Real rowtypes required by the current configured-route owner, followed by
   // the real ordinary-reception owner used only for known-company fixtures.
