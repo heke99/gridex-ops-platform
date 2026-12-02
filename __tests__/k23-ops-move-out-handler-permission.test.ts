@@ -1,6 +1,6 @@
 // finding: K23
-// Ägarbeslut: i OPS får bara handläggare (customers.move_out.register) registrera
-// en utflytt. masterdata.write ensamt räcker inte.
+// Ägarbeslut: i OPS registrerar handläggare och företagsadministratörer
+// (customers.move_out.register) en utflytt. masterdata.write ensamt räcker inte.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getRoleProfilePermissions, hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
 
@@ -77,9 +77,13 @@ describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
   it.each([
     ['operations_agent', true],
     ['operations_manager', true],
-    ['company_admin', false],
-    ['admin', false],
+    ['company_admin', true],
+    ['admin', true],
+    ['super_admin', true],
     ['customer_service_agent', false],
+    ['customer_service_manager', false],
+    ['sales_manager', false],
+    ['finance_readonly', false],
   ])('%s via medlemskap: får registrera utflytt = %s', async (role, allowed) => {
     io.permissions = getRoleProfilePermissions(role)
     const result = await closeCustomerLifecycleAction(IDLE_CUSTOMER_ACTION_STATE, form('move_out'))
@@ -95,11 +99,19 @@ describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
     const { readFileSync } = await import('node:fs')
     const db = new PGlite()
     await db.exec('create role anon; create role authenticated; create role service_role;')
+    await db.exec(`create table public.roles(id uuid, key text); create table public.permissions(id uuid, key text);
+      create table public.role_permissions(role_id uuid, role_key text, permission_id uuid, permission_key text, effect text);
+      insert into public.permissions values (gen_random_uuid(), 'customers.move_out.register');
+      insert into public.roles select gen_random_uuid(), k from unnest(array['super_admin','company_admin','admin','operations_agent','customer_service_agent']) k;`)
     await db.exec(readFileSync('supabase/migrations/20261202170200_staff_role_profile_move_out_register.sql', 'utf8'))
-    for (const role of ['operations_agent', 'operations_manager', 'company_admin', 'admin']) {
+    await db.exec(readFileSync('supabase/migrations/20261202190000_staff_role_profile_move_out_admins.sql', 'utf8'))
+    const granted = await db.query<{ role_key: string }>('select role_key from public.role_permissions order by role_key')
+    expect(granted.rows.map((row) => row.role_key)).toEqual(['admin', 'company_admin', 'super_admin'])
+    const handlers = ['operations_agent', 'operations_manager', 'company_admin', 'admin', 'super_admin']
+    for (const role of [...handlers, 'customer_service_agent', 'customer_service_manager', 'white_label_platform_admin']) {
       const { rows } = await db.query<{ p: string[] }>('select public.gridex_staff_role_profile_v1($1) p', [role])
       expect(rows[0].p).toEqual(getRoleProfilePermissions(role).sort())
-      expect(rows[0].p.includes('customers.move_out.register')).toBe(role.startsWith('operations_'))
+      expect(rows[0].p.includes('customers.move_out.register')).toBe(handlers.includes(role))
     }
     await db.close()
   })

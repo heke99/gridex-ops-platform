@@ -214,6 +214,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'whitelabel.write',
       'roles.manage',
       'permissions.manage',
+      'customers.move_out.register',
       'customers.read',
       'customers.write',
       'contracts.read',
@@ -271,6 +272,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'users.read',
       'users.write',
+      'customers.move_out.register',
       'customers.read',
       'customers.write',
       'contracts.read',
@@ -311,6 +313,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     description: 'Bred daglig adminåtkomst men utan individuell permission-governance för andra användare.',
     permissions: [
       'users.read',
+      'customers.move_out.register',
       'customers.read',
       'customers.write',
       'contracts.read',
