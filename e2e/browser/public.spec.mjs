@@ -181,7 +181,7 @@ test('Developer entry uses clear Swedish and keeps the guide reachable', async (
 test('Code examples copy the complete original text', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/developers/customer-portal-api')
-  const code = page.getByRole('region', { name: 'Authentication example', exact: true })
+  const code = page.getByRole('region', { name: 'First call: integration context', exact: true })
   const value = await code.innerText()
   await code.locator('..').getByRole('button', { name: 'Copy code example' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(value)
