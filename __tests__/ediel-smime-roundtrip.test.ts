@@ -12,8 +12,8 @@ const { loadInboundPrivateCertificates } = vi.hoisted(() => ({
 vi.mock('@/lib/ediel/security/privateCertificateStore', () => ({ loadInboundPrivateCertificates }))
 
 /**
- * Ediel S/MIME round trip with the installed node-forge (see the documented audit exception
- * GHSA-86w9-cpqp-85rv in scripts/dependency-audit-exceptions.json). Proves encryption and
+ * Ediel S/MIME round trip with the installed node-forge (1.4.4 fixes GHSA-86w9-cpqp-85rv; the
+ * former audit exception is removed). Proves encryption and
  * decryption of enveloped data still work exactly as lib/ediel/transport uses them, including
  * interop with a counterparty that encrypts with OpenSSL. Synthetic key material only.
  */
