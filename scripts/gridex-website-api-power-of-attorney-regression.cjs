@@ -194,7 +194,8 @@ const poaCoreSource = read('lib/customer-operations/requestMissingFacilityInform
 const manualPoaImport = (poaCoreSource.match(/import\s*\{([^}]*)\}\s*from\s*['"]@\/lib\/customer-operations\/manualGridOwnerSendGuards['"]/)?.[1] ?? '').split(',').map((value) => value.trim())
 const validPoaFunction = poaCoreSource.match(/async function findValidPowerOfAttorney\([\s\S]*?\n\}(?=\n|$)/)?.[0] ?? ''
 ok(manualPoaImport.includes('MANUAL_POA_SELECT'), 'canonical POA finder imports the shared select')
-ok(/\.from\(\s*(['"])powers_of_attorney\1\s*\)\s*\.select\(\s*MANUAL_POA_SELECT\s*\)/.test(validPoaFunction), 'canonical POA finder uses the shared select for its POA query')
+// OPS-1811-26: the finder pages by created_at, so it may append exactly that cursor column.
+ok(/\.from\(\s*(['"])powers_of_attorney\1\s*\)\s*\.select\(\s*(?:MANUAL_POA_SELECT|`\$\{MANUAL_POA_SELECT\},created_at`)\s*\)/.test(validPoaFunction), 'canonical POA finder uses the shared select for its POA query')
 ok(['signer_identity_number', 'legal_text_version_id', 'accepted_at', 'method'].every((field) => manualPoaFields.includes(field)), 'findValidPowerOfAttorney selects signer/method/legal/accepted fields')
 
 // 11) Docs document the new identity aliases, weak POA + nextAction codes.
