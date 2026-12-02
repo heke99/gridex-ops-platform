@@ -88,7 +88,7 @@ export function edifactMail(input: {messageId: string; edifact: string; from?: s
 }
 
 /** Company + active mailbox row pointing at the local IMAPS endpoint. The password is passed by env reference only. */
-export function seedPollMailbox(companyId = randomUUID()): {companyId: string; mailboxId: string} {
+export function seedPollMailbox(companyId: string = randomUUID()): {companyId: string; mailboxId: string} {
   process.env.NATMAIL_IMAP_PASS = MAIL_PASS
   const mailboxId = randomUUID()
   sql(`INSERT INTO public.companies(id,name,status) VALUES(${lit(companyId)},'Synthetic native mail company','active') ON CONFLICT DO NOTHING;
