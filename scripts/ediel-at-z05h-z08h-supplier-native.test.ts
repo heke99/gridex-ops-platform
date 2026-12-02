@@ -124,7 +124,7 @@ async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.company
   if(id===null&&observedOmission&&retainedBefore){
    const expected='canonical_inbound_rule_profile_resolution_failed:PRODAT:Z05:'+retainedBefore.utcDate+':4'
    const [label,error]=warning.mock.calls.length===1?warning.mock.calls[0]:[]
-   if(label==='[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message'&&error&&typeof error==='object'&&'code'in error&&error.code==='23514'&&'message'in error&&error.message===expected){
+   if(label==='[inbound-mail] ediel_message_birth_check_refused'&&error&&typeof error==='object'&&'code'in error&&error.code==='23514'&&'reason'in error&&error.reason===expected){
     expect(retainedInput()).toEqual(retainedBefore)
     expect(retainedBefore.mail.raw_edifact_payload).toBe(raw)
     expect(retainedBefore.parse.inbound_email_message_id).toBe(mail.inboundEmailMessageId)

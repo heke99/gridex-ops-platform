@@ -373,7 +373,7 @@ async function intake(f: Fixture, raw: string, environment: 'test' | 'production
   try {
     const id = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment,
       inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId, parsed, outboundMatch, meteringPointMatch, tenantResolution: tenant })
-    const birthErrors=warnings.mock.calls.filter(c=>c[0]==='[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message').map(c=>record(c[1]))
+    const birthErrors=warnings.mock.calls.filter(c=>c[0]==='[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message'||c[0]==='[inbound-mail] ediel_message_birth_check_refused').map(c=>{const e=record(c[1]);return c[0]==='[inbound-mail] ediel_message_birth_check_refused'?{...e,message:e.reason}:e})
     return { id, mailbox, tenant, outboundMatch, meteringPointMatch, birthErrors }
   } finally { warnings.mockRestore() }
 }

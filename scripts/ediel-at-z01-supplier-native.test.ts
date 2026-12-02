@@ -689,8 +689,8 @@ async function assertCorrelationReceiverRefusal(f: Fixture, original: Original, 
   let intake: CorrelationIntake, birthErrors: Array<{code: unknown; message: unknown}>
   try {
     intake = await attemptZ01SupplierMailIntake(f, raw)
-    birthErrors = warnings.mock.calls.filter(call => call[0] === '[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message')
-      .map(call => {const error = causalRecord(call[1]); return {code: error.code, message: error.message}})
+    birthErrors = warnings.mock.calls.filter(call => call[0] === '[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message' || call[0] === '[inbound-mail] ediel_message_birth_check_refused')
+      .map(call => {const error = causalRecord(call[1]); return {code: error.code, message: error.message ?? error.reason}})
   } finally {warnings.mockRestore()}
   assertRetainedCorrelationMail(f, intake, raw)
   expect(intake.match).toMatchObject({status: 'matched', entityId: original.request.outbound_request_id})
@@ -934,10 +934,10 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(receiver.identity.roleCodes).toContain('electricity_supplier')
     expect(receiver.identity.roleCodes).not.toContain('grid_owner')
     expect(canonicalProdatProfileForMessage('Z01')?.receiverRole).toBe('grid_owner')
-    const refusal = warnings.mock.calls.filter(([label]) => label === '[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message')
+    const refusal = warnings.mock.calls.filter(([label]) => label === '[inbound-mail] ediel_message_birth_check_refused')
     expect(refusal, 'The real intake must expose this exact direction-specific catalog refusal').toHaveLength(1)
     expect(refusal[0][1]).toMatchObject({code: '23514',
-      message: `canonical_inbound_rule_profile_resolution_failed:PRODAT:Z01:${retained.effectiveDate}:0`})
+      reason: `canonical_inbound_rule_profile_resolution_failed:PRODAT:Z01:${retained.effectiveDate}:0`})
     warnings.mockRestore()
     const catalog = sql<{inbound: number; outbound: number}>(`SELECT jsonb_build_object(
       'inbound',count(*) FILTER(WHERE mp.direction IN('inbound','both')),
