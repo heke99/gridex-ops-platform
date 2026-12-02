@@ -1,4 +1,5 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
+import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 
 type JsonRecord = Record<string, unknown>
 
@@ -322,7 +323,8 @@ export function publicPortalPowerOfAttorney(
     ),
     scope: text(row.scope),
     ...(scopes.length ? { scopes } : {}),
-    status: text(row.status),
+    // API01.03: expired from the validity boundary, not from when the sweep runs.
+    status: effectivePowerOfAttorneyStatus(row, new Date()),
     signed_at: text(row.signed_at),
     accepted_at: text(row.accepted_at),
     valid_from: text(row.valid_from),

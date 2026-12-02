@@ -648,7 +648,7 @@ export async function readPortalDocumentReferenceAlias(
   throw new PlatformSchemaNotReadyError('Document reference resolution returned an invalid projection.')
 }
 
-const POA_SELECT = 'id,contract_id,customer_site_id,site_id,metering_point_id,scope,status,signed_at,accepted_at,valid_from,valid_to,valid_until,legal_text_version_id,scope_summary,created_at'
+const POA_SELECT = 'id,contract_id,customer_site_id,site_id,metering_point_id,scope,status,signed_at,accepted_at,valid_from,valid_to,valid_until,expires_at,revoked_at,legal_text_version_id,scope_summary,created_at'
 const POA_SIGNED_SELECT = `${POA_SELECT},signed_scope_snapshot`
 const POA_CURRENT_SELECT = 'id,contract_id,customer_site_id,scope,status,accepted_at,valid_until,legal_text_version_id,scope_summary,created_at'
 const POA_MINIMAL_SELECT = 'id,contract_id,customer_site_id,scope,status,created_at'

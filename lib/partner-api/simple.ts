@@ -2,6 +2,7 @@ import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { z } from 'zod'
 import {
   ApiInputError,
@@ -958,7 +959,7 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
     const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
     const result = await supabaseService
       .from('powers_of_attorney')
-      .select('power_of_attorney_reference,status,valid_from,valid_to,revoked_at,method,document_path,evidence_payload,created_at')
+      .select('power_of_attorney_reference,status,valid_from,valid_to,valid_until,expires_at,revoked_at,method,document_path,evidence_payload,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', customer.id)
       .eq('customer_site_id', site.id)
@@ -977,7 +978,8 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
       transaction_type: String(evidence.transaction_type ?? 'SWITCH').toUpperCase(),
       file_base64: file ? file.toString('base64') : null,
       file_extension: file ? 'pdf' : null,
-      status: result.data.status,
+      // API01.03: expired from the validity boundary, not from when the sweep runs.
+      status: effectivePowerOfAttorneyStatus(result.data, new Date()),
       valid_from: result.data.valid_from,
       valid_to: result.data.valid_to,
       revoked_at: result.data.revoked_at,
