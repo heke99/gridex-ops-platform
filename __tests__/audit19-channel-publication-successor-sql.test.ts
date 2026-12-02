@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { rebuildPublishPrePr972 } from './helpers/channelPublishPredecessor'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // COMPONENT: real audit19 and publisher source on finite tables, not native replay.
-// The exact current-main helper after 20261030131500 is reconstructed by its
-// one reviewed onboarding pin and independently checked by full prosrc hash.
+// The exact predecessor helper (ef2da2aa) is reconstructed from the captured
+// post-image by reversing its one reviewed publisher pin and checked by full prosrc hash.
 // Publisher is transformed by the unchanged actual PR972 and PR998 migrations.
 // Ownership install/restore envelope is compared verbatim, not executed in
 // PGlite's superuser session. Full non-superuser PG17 replay remains required.
@@ -70,8 +71,21 @@ function stripMaps(source: string) {
   return source.replace(/\$contracts\$[\s\S]*?\$contracts\$/, '<HASH_MAP>')
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
-const mainHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1').replace('1610d0a87a9eeae06e593b9465cc675a63abb403092241ce76dc5c2dc2db637f', 'edacde4cbe5c0dfdd7cd89a14cc40ad5f84ef4737e7a5e93a3a13b01147e7f27').replace(moveOutOldPin, moveOutPin)
-const mainCore = definition(schema, coreName)
+// schema.sql is the genuine CI capture, which already contains the onboarding
+// and move-out pins (20261030131500, 20261201160200) and this forward
+// 20261202061100 (helper 92049c39, publisher 07d53d27 via 20261202060900/061000).
+// The predecessor is rebuilt by reversing exactly the forward's one publisher pin
+// and the PR972/PR998 publisher patches; beforeAll then checks both exact hashes.
+const publisherOldPin = '"public.gridex_publish_contract_channel":"' + oldCoreHash + '"'
+const publisherPin = '"public.gridex_publish_contract_channel":"' + coreHash + '"'
+function helperPredecessor(captured: string) {
+  if (hash(body(captured)) !== helperAfterHash) throw new Error('captured audit19 helper is not the 20261202061100 post-image')
+  if (captured.split(publisherPin).length !== 2 || captured.includes(publisherOldPin)) throw new Error('captured audit19 publisher pin not unique')
+  if (!captured.includes(moveOutPin) || captured.includes(moveOutOldPin)) throw new Error('captured audit19 move-out pin missing')
+  return captured.replace(publisherPin, () => publisherOldPin)
+}
+const mainHelper = helperPredecessor(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))
+const mainCore = rebuildPublishPrePr972(definition(schema, coreName))
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
 }

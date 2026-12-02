@@ -2,13 +2,14 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
+import { rebuildPublishPrePr972 } from './helpers/channelPublishPredecessor'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 // Runs the real installed bodies of both writers on a finite table fixture:
 // - gridex_ensure_internal_contract_publication: canonical 20260716183000 body
 //   (prosrc fcb963b3...) upgraded by the forward migration 20261202060800;
 // - gridex_publish_contract_channel: current main body taken verbatim from
-//   supabase/schema.sql (prosrc sha256 e06f4b77..., = 20260731152000 +
+//   supabase/schema.sql reversed past 20261202060900/061000 (prosrc sha256 e06f4b77..., = 20260731152000 +
 //   20261013112427, pinned by 20261019180400), then 20261202060900.
 // Permission/readiness/graph helpers are stubs that allow the call. The
 // finalize helper is a stub that publishes and REWRITES the snapshot/hash, so
@@ -32,7 +33,9 @@ function publishMainSql(): string {
   const start = schema.indexOf('CREATE FUNCTION public.gridex_publish_contract_channel(p_company_id uuid, p_offer_id uuid, p_channel text, p_actor_user_id uuid) RETURNS jsonb')
   const end = schema.indexOf('\nend $_$;', start)
   if (start < 0 || end < 0) throw new Error('main publish body not found')
-  return schema.slice(start, end + '\nend $_$;'.length)
+  // schema.sql (genuine CI capture) already holds 20261202060900 + 20261202061000;
+  // the exact pre-PR972 main body is rebuilt and hash-checked by reversing them.
+  return rebuildPublishPrePr972(schema.slice(start, end + '\nend $_$;'.length))
 }
 
 const A = '00000000-0000-4000-8000-00000000000a'
