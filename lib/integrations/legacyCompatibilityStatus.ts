@@ -8,8 +8,24 @@ export function publicContractDiagnosticsDeprecationHeaders(): Record<string, st
   return { Deprecation: 'true', ...(sunset_at ? { Sunset: new Date(sunset_at).toUTCString() } : {}) }
 }
 
-/** Single source for the x-api-key sunset (owner decision 2026-12-01). */
+/**
+ * Single source for the x-api-key cutoff (owner decision 2026-12-02): the header is
+ * accepted strictly before 2027-04-01 00:00 Europe/Stockholm (2027-03-31T22:00:00Z)
+ * and rejected from that instant on. Runtime, release manifest, OpenAPI and the
+ * Sunset response header all read this value.
+ */
 export const LEGACY_API_KEY_SUNSET_AT: string = LEGACY_COMPATIBILITY.legacyApiKeyHeader.sunset_at
+const LEGACY_API_KEY_CUTOFF_MS = Date.parse(LEGACY_API_KEY_SUNSET_AT)
+if (!Number.isFinite(LEGACY_API_KEY_CUTOFF_MS)) throw new Error('legacyApiKeyHeader.sunset_at must be an ISO instant')
+
+export const LEGACY_API_KEY_RETIRED_ERROR_CODE = 'api_key_header_retired' as const
+export const LEGACY_API_KEY_RETIRED_MESSAGE =
+  'The x-api-key header is no longer accepted. Send the API key as Authorization: Bearer <GRIDEX_API_KEY>.'
+
+/** True from the cutoff instant on (inclusive). */
+export function legacyApiKeyHeaderRetired(nowMs: number = Date.now()): boolean {
+  return nowMs >= LEGACY_API_KEY_CUTOFF_MS
+}
 
 export function legacyApiKeyDeprecationHeaders(): Record<string, string> {
   return { Deprecation: 'true', Sunset: new Date(LEGACY_API_KEY_SUNSET_AT).toUTCString() }

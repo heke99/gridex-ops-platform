@@ -10,7 +10,9 @@ const fs = require('node:fs')
 const { releaseManifestSchemas, documentVersionedOpenApiHeaders } = require('./lib/openapi-release-schemas.cjs')
 
 const VERSION = '2026-12-01.1'
-const LEGACY_API_KEY_SUNSET_AT = require('../lib/integrations/legacyApiCompatibility.json').legacyApiKeyHeader.sunset_at
+// Historical value published in the immutable 2026-12-01.1 documents. The current
+// cutoff lives in lib/integrations/legacyApiCompatibility.json (2026-12-01.2 on).
+const LEGACY_API_KEY_SUNSET_AT = '2027-03-31T23:59:59.000Z'
 const MINIMUM = '2026-10-02.3'
 const RUNTIME = '2026-10-09.1'
 // The POA archive is an independent document with its own previous revision.
