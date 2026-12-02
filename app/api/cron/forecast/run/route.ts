@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
+import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { runCompanyForecast } from '@/lib/forecasting/forecastRuns'
 import { readAnalyticsMonth } from '@/lib/analytics/utils'
 import { hasCustomerAnalyticsData } from '@/lib/analytics/monthlyMetricsBuilder'
@@ -16,16 +17,17 @@ export async function POST(request: NextRequest) {
   if (month === null) {
     return NextResponse.json({ ok: false, error: 'Månaden måste anges som ÅÅÅÅ-MM.' }, { status: 400 })
   }
-  const companies = await listAnalyticsCompanyIds()
-  const results = []
-  for (const companyId of companies) {
-    if (!(await hasCustomerAnalyticsData(companyId))) {
-      results.push({ companyId, items: 0, missing: 0, skipped: 'no_customer_data' })
-      continue
-    }
-    results.push({ companyId, ...(await runCompanyForecast({ companyId, periodStart: month })) })
+  let companies: string[]
+  try {
+    companies = await listAnalyticsCompanyIds()
+  } catch (error) {
+    return analyticsCronFailure('forecast/run', error)
   }
-  return NextResponse.json({ ok: true, month, results })
+  const { results, failed } = await runAnalyticsCompanyBatch('forecast/run', companies, async (companyId) => {
+    if (!(await hasCustomerAnalyticsData(companyId))) return { items: 0, missing: 0, skipped: 'no_customer_data' }
+    return { ...(await runCompanyForecast({ companyId, periodStart: month })) }
+  })
+  return analyticsCronResponse({ month, results, failed })
 }
 
 export async function GET(request: NextRequest) {
