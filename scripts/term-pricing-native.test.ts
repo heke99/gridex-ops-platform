@@ -1,0 +1,53 @@
+// Scenario IDs proved here: TERM02.04 (month import beyond the read cap), TERM02.07 and TERM02.02 (stored distinct
+// autumn 02:00 hours, negative/zero prices), TERM03.01 (summer move-in first underlay).
+// Owned offline native stack; real supply activation, UTILTS E66 ingest, spot import through the product importer
+// with a synthetic provider (no egress), generateBillingUnderlaysForMonth and calculatePricingPreviewForUnderlay.
+import { describe, expect, it } from 'vitest'
+import { activatedSupply, receiveHourlyE66, ingest, must } from '@/scripts/helpers/invoice-chain-native-fixture'
+import { nativeSql as sql, literal } from '@/scripts/helpers/ediel-normal-switch-native-fixture'
+import { syntheticSpotProvider } from '@/scripts/helpers/native-spot-provider'
+import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
+import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
+import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
+
+
+async function settledSpotMonth(month: string, actorUserId: string | null) {
+  const settled = sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.spot_price_monthly_summaries WHERE price_area='SE3' AND billing_month=${literal(month)} AND status='locked'))`)
+  if (settled) return
+  const imported = await importSpotPricesForMonth({ billingMonth: month, priceAreas: ['SE3'], fetchImpl: syntheticSpotProvider })
+  must(imported.result.SE3?.status !== 'incomplete', `spot_month_incomplete:${JSON.stringify(imported)}`)
+  const locked = sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.spot_price_monthly_summaries WHERE price_area='SE3' AND billing_month=${literal(month)} AND status='locked'))`)
+  if (!locked) await lockSpotSettlementMonth({ priceArea: 'SE3', billingMonth: month, actorUserId, reason: 'synthetic native settlement' })
+}
+
+describe.sequential('TERM pricing on the owned native stack', () => {
+  it('TERM02.04 + TERM02.07 (+ TERM02.02 price store): month imports keep every quarter beyond the 1 000-row read cap, both autumn 02:00 hours and negative/zero prices', async () => {
+    await settledSpotMonth('2026-10', null)
+    await settledSpotMonth('2026-11', null)
+    const stored = sql<Array<{ start: string; price: string }>>(`SELECT coalesce(json_agg(json_build_object('start',to_char(time_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24'),'price',sek_per_kwh::text) ORDER BY time_start),'[]') FROM public.spot_price_intervals WHERE price_area='SE3' AND time_start>='2026-11-02T23:00:00Z' AND time_start<'2026-11-03T02:00:00Z' AND extract(minute FROM time_start)=0`)
+    expect(stored.map(row => [row.start, Number(row.price)])).toEqual([['2026-11-02T23', -0.5], ['2026-11-03T00', 0], ['2026-11-03T01', 1.2]])
+    const months = sql<Array<{ month: string; count: number; status: string }>>(`SELECT coalesce(json_agg(json_build_object('month',billing_month,'count',interval_count,'status',status) ORDER BY billing_month),'[]') FROM public.spot_price_monthly_summaries WHERE price_area='SE3' AND billing_month IN ('2026-10','2026-11')`)
+    expect(months).toEqual([{ month: '2026-10', count: 31 * 96 + 4, status: 'locked' }, { month: '2026-11', count: 30 * 96, status: 'locked' }])
+    const autumn = sql<Array<{ start: string; price: string }>>(`SELECT coalesce(json_agg(json_build_object('start',to_char(time_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI'),'price',sek_per_kwh::text) ORDER BY time_start),'[]') FROM public.spot_price_intervals WHERE price_area='SE3' AND time_start IN ('2026-10-25T00:00:00Z','2026-10-25T01:00:00Z')`)
+    expect(autumn.map(row => [row.start, Number(row.price)])).toEqual([['2026-10-25T00:00', 0.75], ['2026-10-25T01:00', 1.2]])
+    const wall = autumn.map(row => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', timeZoneName: 'longOffset' }).format(new Date(`${row.start}:00Z`)))
+    expect(wall[0]).toContain('02:00'); expect(wall[1]).toContain('02:00'); expect(wall[0]).not.toBe(wall[1])
+  })
+
+  it('TERM03.01: a summer move-in bills from the market start without a false gap', async () => {
+    const { f, periodId } = await activatedSupply('2026-09-30')
+    const marketStart = sql<string>(`SELECT to_json(to_char(market_start_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) FROM public.customer_supply_periods WHERE id=${literal(periodId)}`)
+    expect(marketStart).toBe('2026-09-29T23:00:00Z')
+    // The September billing month runs in fixed normal time (UTC+1) to 2026-09-30T23:00Z, so the first
+    // local hour of 1 October belongs to it; both local days are received as ordinary E66.
+    for (const [month, day] of [[9, 30], [10, 1]]) expect((await ingest(f, await receiveHourlyE66(f, 2026, month, day))).error).toBeNull()
+    const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: '2026-09', createdBy: f.actorUserId })
+    const underlay = sql<{ status: string; readiness: string; missing: number; values: number; block: string | null; first: string; last: string }>(`SELECT json_build_object('status',u.status,'readiness',u.readiness_status,'missing',u.missing_values_count,'values',u.source_meter_value_count,'block',u.billing_block_reason,
+      'first',(SELECT to_char(min(i.period_start) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id),
+      'last',(SELECT to_char(max(i.period_end) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM public.billing_underlay_items i WHERE i.billing_underlay_id=u.id))
+      FROM public.billing_underlays u WHERE u.company_id=${literal(f.companyId)} AND u.underlay_month=9`)
+    // The hour before the market start (22:00Z) is not billed and is not a gap; the first invoice basis is complete.
+    expect({ generated: [generated.underlays, generated.readyForPricing], underlay }).toEqual({ generated: [1, 1],
+      underlay: { status: 'validated', readiness: 'ready', missing: 0, values: 24, block: null, first: marketStart, last: '2026-09-30T23:00:00Z' } })
+  }, 600_000)
+})

@@ -54,7 +54,7 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with 24 hourly values (DTM+354:1:805) for one local day, issued by the fixture's grid owner. */
-function hourlyDayWire(f: Ground, year: number, month: number, day: number) {
+function hourlyDayWire(f: Ground, year: number, month: number, day: number, quantity: (hour: number) => string = hourQuantity) {
   const offset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
   const lines = base.raw_payload!.split('\n')
@@ -79,7 +79,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number) {
     .replaceAll('+91100:ZZ+', `+${f.receiver}:ZZ+`).replaceAll('NAD+MS+91100:', `NAD+MS+${f.receiver}:`)
     .replaceAll('+21660:ZZ+', `+${f.sender}:ZZ+`).replaceAll('NAD+MR+21660:', `NAD+MR+${f.sender}:`))
   const observations: string[] = []
-  for (let hour = 0; hour < HOURS; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${hourQuantity(hour)}'`, `DTM+597:${localStamp(year, month, day, hour * 60)}:203'`, "STS+7++21::260'")
+  for (let hour = 0; hour < HOURS; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${localStamp(year, month, day, hour * 60)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
   const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
   return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(Math.min(receivedMs, Date.now() - 60000)).toISOString() }
@@ -118,13 +118,14 @@ export async function activatedSupply(startDate: string): Promise<{ f: Ground; p
 
 type Received = { source: EdielMessageRow; outcomes: UtiltsTransactionPersistenceResult[]; readIn: number }
 /** The UTILTS processor's steps up to the metering sink: reception, final runtime, bound contracts, transaction persistence. */
-export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number): Promise<Received> {
+/** Optional `quantity(hour)` gives the canonical UTILTS decimal per local hour (default 0.2-0.43 kWh). */
+export async function receiveHourlyE66(f: Ground, year: number, month: number, day: number, quantity?: (hour: number) => string): Promise<Received> {
   const dataRequestId = randomUUID()
   sql(`INSERT INTO public.grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope) VALUES(${[dataRequestId, f.companyId, f.customerId, f.siteId, f.pointId, f.gridId].map(literal).join(',')},'billing_underlay')`)
   const dataRequest = { id: dataRequestId, company_id: f.companyId, customer_id: f.customerId, site_id: f.siteId, metering_point_id: f.pointId, grid_owner_id: f.gridId, request_scope: 'billing_underlay', response_payload: {} } as GridOwnerDataRequestRow
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
   setUtiltsReceiverRole(sql, literal, f.companyId, f.actorUserId, 'E66')
-  const wire = hourlyDayWire(f, year, month, day)
+  const wire = hourlyDayWire(f, year, month, day, quantity)
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.sender)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)

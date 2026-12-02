@@ -1,6 +1,6 @@
 // masterplan: none (billing chain native proofs)
 // Scenario/finding IDs proved here: OPS-1811C-08 / TERM02.08 (rounding decision through SQL + export),
-// BILLNEG01.01 (concurrent prepare), BILLNEG01.02 / OPS-1811-21 (concurrent approve, two sessions),
+// BILLNEG01.01 / OPS-1811C-09 (concurrent prepare), OPS-1711-82 (approval atomic over item+mirror), OPS-1811-29 (approval event+outbox), BILLNEG01.02 / OPS-1811-21 (concurrent approve, two sessions),
 // BILLNEG01.03 (file replay keeps frozen rows/bytes).
 //
 // Everything runs against the owned offline native stack (scripts/native-stack): real Z03/Z04 supply
@@ -14,6 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { activatedSupply, receiveHourlyE66, ingest, must, type Ground } from '@/scripts/helpers/invoice-chain-native-fixture'
 import { nativeSql as sql, literal } from '@/scripts/helpers/ediel-normal-switch-native-fixture'
 import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts/helpers/ediel-customer-record-retention-native-fixture'
+import { syntheticSpotProvider } from '@/scripts/helpers/native-spot-provider'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
 import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispatchEnabled } from '@/lib/billing/providers/registry'
@@ -26,33 +27,6 @@ import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDec
 
 const MONTH = '2026-10'
 const START = '2026-10-28'
-
-// ---- synthetic elprisetjustnu day (quarter rows, Stockholm offsets incl. the 2026-10-25 25-hour day) ----
-function offsetMinutes(ms: number) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Stockholm', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms))
-  const get = (type: string) => Number(parts.find(part => part.type === type)!.value)
-  return Math.round((Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute')) - ms) / 60000)
-}
-function localIso(ms: number) {
-  const offset = offsetMinutes(ms)
-  return `${new Date(ms + offset * 60000).toISOString().slice(0, 19)}+${String(offset / 60).padStart(2, '0')}:00`
-}
-function localMidnight(date: string) {
-  return Date.parse(`${date}T00:00:00Z`) - offsetMinutes(Date.parse(`${date}T12:00:00Z`) - 12 * 3600_000) * 60000
-}
-function spotDay(date: string, sekPerKwh = 0.5) {
-  const next = new Date(Date.parse(`${date}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10)
-  const rows = []
-  for (let t = localMidnight(date); t < localMidnight(next); t += 900_000) {
-    rows.push({ SEK_per_kWh: sekPerKwh, EUR_per_kWh: 0.045, EXR: 11.1, time_start: localIso(t), time_end: localIso(t + 900_000) })
-  }
-  return rows
-}
-const syntheticSpotProvider = (async (url: string) => {
-  const match = /prices\/(\d{4})\/(\d{2})-(\d{2})_SE3\.json/.exec(String(url))
-  if (!match) return new Response('[]', { status: 404 })
-  return new Response(JSON.stringify(spotDay(`${match[1]}-${match[2]}-${match[3]}`)), { status: 200, headers: { 'content-type': 'application/json' } })
-}) as unknown as typeof fetch
 
 type Chain = { f: Ground; underlayId: string; pricingRunId: string; approvers: [string, string] }
 type Item = { id: string; status: string; amount_ex_vat: string; vat_amount: string; amount_inc_vat: string; metadata: Record<string, unknown> }
@@ -173,6 +147,25 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect(items(f.companyId)).toHaveLength(1)
   })
 
+  it('OPS-1711-82: a failing mirror write rolls back the export-item approval and its event; the retry then approves both', async () => {
+    const { f, approvers } = chain
+    const [invoice] = invoices(f.companyId)
+    const marker = `ops171182_${randomUUID().replaceAll('-', '')}`
+    sql(`CREATE SCHEMA ${marker}; CREATE FUNCTION ${marker}.reject() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$BEGIN RAISE EXCEPTION 'ops171182_mirror_probe' USING ERRCODE='P0T82'; END$$;
+      CREATE TRIGGER ${marker} AFTER UPDATE OF metadata ON public.customer_invoices FOR EACH ROW WHEN (OLD.id=${literal(invoice.id)}::uuid) EXECUTE FUNCTION ${marker}.reject();
+      SELECT to_jsonb(true)`)
+    try {
+      const failed = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: approvers[0] })
+      expect([failed.approved, failed.failed]).toEqual([0, 1])
+    } finally {
+      sql(`DROP TRIGGER ${marker} ON public.customer_invoices; DROP FUNCTION ${marker}.reject(); DROP SCHEMA ${marker}; SELECT to_jsonb(true)`)
+    }
+    // Item and mirror are still both pending: no half-approved state that a month retry would skip.
+    expect((items(f.companyId)[0].metadata.approval as Record<string, unknown>).status).toBe('pending_review')
+    expect((invoices(f.companyId)[0].approval as Record<string, unknown>).status).toBe('pending_review')
+    expect(approvalEvents(f.companyId)).toEqual([])
+  })
+
   it('BILLNEG01.02 / OPS-1811-21: two concurrent approvals by different actors store one approver everywhere and emit one event', async () => {
     const { f, approvers } = chain
     // An actor without billing_underlay.export in this company is refused and writes nothing.
@@ -201,6 +194,8 @@ describe.sequential('invoice chain on the owned native stack', () => {
     const winner = first.approved === 1 ? approvers[0] : approvers[1]
     expect(approval.approved_by).toBe(winner)
     expect(approvalEvents(f.companyId)).toEqual([{ actor: winner, aggregate: item.id }])
+    // OPS-1811-29 (approval path): the event and its outbox job are committed together.
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.event_outbox o JOIN public.domain_events e ON e.id=o.domain_event_id WHERE e.company_id=${literal(f.companyId)} AND e.event_type='invoice.approved' AND o.status='queued'`)).toBe(1)
     // Sequential retry by the other approver: nothing new.
     const again = await approveAndSendReadyInvoicesForMonth({ companyId: f.companyId, billingMonth: MONTH, actorUserId: approvers.find(actor => actor !== winner)! })
     expect([again.approved, again.failed]).toEqual([0, 0])
