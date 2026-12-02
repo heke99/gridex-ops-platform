@@ -28,7 +28,14 @@ function mapCustomerError(error: unknown): never {
     const status = { version_conflict: 409, not_found: 404, not_authorized: 403, customer_archived: 409, invalid_request: 422 }[error.code]
     throw new ApiInputError(error.message, error.code, status)
   }
-  if (error instanceof IdentityChangeError) throw new ApiInputError(error.message, error.code, error.status)
+  if (error instanceof IdentityChangeError) {
+    // The e-mail failure message embeds the underlying outbox/provider text (internal to OPS).
+    if (error.code === 'identity_change_email_failed') {
+      console.error('[staff-api] identity_change_email_failed')
+      throw new ApiInputError('Godkännandemejlet kunde inte skickas. Begäran är avbruten.', error.code, error.status)
+    }
+    throw new ApiInputError(error.message, error.code, error.status)
+  }
   throw error
 }
 
