@@ -2,8 +2,11 @@
 // Scenario/finding IDs exercised here: OPS-1811B-16 / SITE01.05 (one customer, two activated sites in the same company).
 // Proved: with the saved consolidated_invoice=true choice the two site underlays are never prepared as one invoice per site
 // (the original OPS-1811B-16 effect) and never as a partial group; without the choice each site gets its own draft.
-// Not reachable through product writers (open, see report): a saved choice whose signed price snapshot has no
-// invoice_delivery_method is refused as invoice_group_delivery_missing, so the choice cannot reach approval, issue or file.
+// With the intake's explicit delivery method in the first snapshot the choice reaches one approved, issued and numbered
+// invoice and one neutral invoice file with both sites; the intake writer refuses the choice without a method; a snapshot
+// without a method fails closed at preparation (invoice_group_delivery_missing).
+// Flagged bridge in the positive case: no product path freezes an ordinary underlay's billing configuration (payment terms,
+// invoice profile); the test sets owner billing settings and calls the existing, unwired evaluateBillingMonthInvoiceReadiness.
 // Owned offline native stack: real Z03/Z04 activation per site, UTILTS E66 ingest, product spot import (synthetic provider),
 // generateBillingUnderlaysForMonth -> calculatePricingPreviewForUnderlay(persist) -> lockPricingPreview ->
 // prepareInvoiceDraftsForReview and the consolidated review list the admin page reads.
@@ -17,7 +20,12 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { evaluateBillingMonthInvoiceReadiness } from '@/lib/billing/invoiceReadiness'
 import { supabaseService } from '@/lib/supabase/service'
+import { createCustomerRecordRetentionNativeUser as nativeUser } from '@/scripts/helpers/ediel-customer-record-retention-native-fixture'
+import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
+import { buildCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
+import { CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE } from '@/lib/customers/consolidatedInvoiceDelivery'
 
 const MONTH = '2026-11', START = '2026-11-01'
 const SITE_KWH = ['1', '2'] as const
@@ -45,9 +53,9 @@ async function step<T>(name: string, run: () => Promise<T>): Promise<T> {
 }
 
 /** One customer with two activated sites in one company, both months received and priced/locked; grouping choice as given. */
-async function twoSiteCustomer(consolidatedInvoice: boolean) {
-  const { f: first } = await step('first_site', () => activatedSupply(START, { consolidatedInvoice }))
-  const { f: second } = await step('second_site', () => activatedAdditionalSite(first, START, { consolidatedInvoice }))
+async function twoSiteCustomer(consolidatedInvoice: boolean, intakeInvoiceDeliveryMethod?: string) {
+  const { f: first } = await step('first_site', () => activatedSupply(START, { consolidatedInvoice, intakeInvoiceDeliveryMethod }))
+  const { f: second } = await step('second_site', () => activatedAdditionalSite(first, START, { consolidatedInvoice, intakeInvoiceDeliveryMethod }))
   const sites = [first, second]
   for (const [index, f] of sites.entries()) {
     for (let day = 1; day <= 30; day++) must((await step(`receive_${index}_${day}`, async () => ingest(f, await receiveHourlyE66(f, 2026, 11, day, () => SITE_KWH[index])))).error === null, `ingest_${index}_${day}`)
@@ -72,6 +80,7 @@ async function twoSiteCustomer(consolidatedInvoice: boolean) {
 }
 
 const invoiceRows = (companyId: string) => sql<Array<{ id: string; status: string; number: string | null; customer: string; exportItem: string | null; inc: number }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'status',status,'number',invoice_number,'customer',customer_id,'exportItem',invoice_export_item_id,'inc',amount_inc_vat) ORDER BY id),'[]') FROM public.customer_invoices WHERE company_id=${literal(companyId)}`)
+const facility = (f: Ground) => sql<string>(`SELECT to_jsonb(facility_reference) FROM public.customer_sites WHERE company_id=${literal(f.companyId)} AND id=${literal(f.siteId)}`)
 const exportItems = (companyId: string) => sql<Array<{ underlay: string; contract: string }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object('underlay',billing_underlay_id,'contract',customer_contract_id) ORDER BY billing_underlay_id),'[]') FROM public.invoice_export_items WHERE company_id=${literal(companyId)}`)
 
 describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice for one customer with two sites', () => {
@@ -100,6 +109,77 @@ describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice
     expect([listed.error, listed.data]).toEqual([null, []])
     expect(sql<number>(`SELECT to_jsonb(next_number) FROM public.company_number_sequences WHERE company_id=${literal(first.companyId)} AND sequence_key='nordfin_issuer_test'`)).toBe(400001)
   }, 2_400_000)
+
+  it('consolidated_invoice=true with the intake\'s explicit e-mail delivery: one draft, one approval, one number and one invoice file with both sites', async () => {
+    const { sites: [first, second], underlays } = await twoSiteCustomer(true, 'email')
+    expect([second.companyId, second.customerId]).toEqual([first.companyId, first.customerId])
+    // Both contracts keep the intake's first immutable snapshot through signing, with the explicit method.
+    expect(sql<Array<{ method: string; source: string | null }>>(`SELECT jsonb_agg(jsonb_build_object('method',s.invoice_delivery_method,'source',s.source) ORDER BY c.id) FROM public.customer_contracts c JOIN public.contract_price_snapshots s ON s.id=c.contract_price_snapshot_id AND s.company_id=c.company_id WHERE c.company_id=${literal(first.companyId)} AND c.status IN ('signed','active') AND c.consolidated_invoice`).map(row => row.method)).toEqual(['email', 'email'])
+    provisionInternalIssuer(first.companyId, 'GRP', 400001)
+    const prepare = () => prepareInvoiceDraftsForReview({ companyId: first.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: first.actorUserId })
+    // The delivery basis now passes; the next owner requirement is each underlay's frozen billing configuration with
+    // explicit payment terms. No product path freezes it for an ordinary underlay (open, see report).
+    const unfrozen = await prepare()
+    expect([unfrozen.created, unfrozen.failed, unfrozen.groupErrorCodes], JSON.stringify(unfrozen)).toEqual([0, 1, ['invoice_group_issuer_terms_missing']])
+    expect(invoiceRows(first.companyId)).toEqual([])
+    // Bridge (flagged): owner payment terms and the existing, currently unwired month readiness owner that freezes it.
+    sql(`UPDATE public.companies SET billing_settings=jsonb_set(jsonb_set(coalesce(billing_settings,'{}'),'{payment_terms}',jsonb_build_object('due_days',30)),'{invoice_profile}',
+      coalesce(billing_settings->'invoice_profile','{}')||jsonb_build_object('id','synthetic-group-profile','status','active','distribution_method','email','ocr_policy','generated','payment_reference_policy','ocr'))
+      WHERE id=${literal(first.companyId)}; SELECT to_jsonb(true)`)
+    const readiness = await evaluateBillingMonthInvoiceReadiness({ companyId: first.companyId, billingMonth: MONTH })
+    expect(sql<number[]>(`SELECT jsonb_agg((billing_configuration_snapshot#>>'{payment_terms,dueDays}')::int) FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`), JSON.stringify(readiness.issues)).toEqual([30, 30])
+    const prepared = await prepare()
+    expect([prepared.created, prepared.failed, prepared.errors], JSON.stringify(prepared)).toEqual([1, 0, []])
+    // One canonical invoice for the customer whose group sources are exactly both site underlays; no per-site draft.
+    expect(exportItems(first.companyId)).toEqual([])
+    const [draft, ...others] = invoiceRows(first.companyId)
+    expect(others).toEqual([])
+    expect(draft).toMatchObject({ status: 'draft', number: null, customer: first.customerId })
+    expect(sql<string[]>(`SELECT jsonb_agg(billing_underlay_id ORDER BY billing_underlay_id) FROM gridex_invoice_groups.sources WHERE company_id=${literal(first.companyId)} AND invoice_id=${literal(draft.id)}`)).toEqual([...underlays].sort())
+    const replay = await prepare()
+    expect([replay.created, replay.failed]).toEqual([0, 0])
+    expect(invoiceRows(first.companyId).map(row => row.id)).toEqual([draft.id])
+
+    const listed = await supabaseService.rpc('gridex_list_consolidated_invoice_reviews_v1', { p_company_id: first.companyId, p_billing_month: MONTH, p_customer_id: null, p_after_invoice_id: null })
+    expect(listed.error).toBeNull()
+    const reviews = listed.data as Array<{ invoiceId: string; reviewHash: string; status: string; invoiceNumber: string | null; sources: Array<{ siteId: string; facilityReference: string | null; quantityKwh: number }> }>
+    expect(reviews).toHaveLength(1)
+    const [review] = reviews
+    expect(review).toMatchObject({ invoiceId: draft.id, status: 'pending_review', invoiceNumber: null })
+    expect(review.sources.map(source => [source.siteId, source.facilityReference, Number(source.quantityKwh)]).sort())
+      .toEqual([[first.siteId, facility(first), 720], [second.siteId, facility(second), 1440]].sort())
+
+    const approver = await nativeUser(first.companyId, ['billing_underlay.export', 'billing_underlay.read'])
+    const approved = await supabaseService.rpc('gridex_approve_consolidated_invoice_draft_v1', { p_company_id: first.companyId, p_invoice_id: draft.id, p_actor_user_id: approver.id, p_review_hash: review.reviewHash })
+    expect(approved.error, JSON.stringify(approved.error)).toBeNull()
+    const issued = await supabaseService.rpc('gridex_finish_consolidated_invoice_v1', { p_company_id: first.companyId, p_invoice_id: draft.id, p_actor_user_id: approver.id, p_review_hash: review.reviewHash, p_outcome: 'issued' })
+    expect(issued.error, JSON.stringify(issued.error)).toBeNull()
+    expect(issued.data).toMatchObject({ invoiceId: draft.id, outcome: 'issued', invoiceNumber: 'GRP-000400001' })
+    expect(invoiceRows(first.companyId).map(row => [row.id, row.number])).toEqual([[draft.id, 'GRP-000400001']])
+
+    const created = await supabaseService.rpc('gridex_create_consolidated_invoice_neutral_file_v1', { p_company_id: first.companyId, p_invoice_id: draft.id, p_actor_user_id: approver.id, p_review_hash: review.reviewHash })
+    expect(created.error, JSON.stringify(created.error)).toBeNull()
+    const file = created.data as { fileId: string; invoiceId: string; sha256: string }
+    expect(file.invoiceId).toBe(draft.id)
+    const read = await supabaseService.rpc('gridex_read_consolidated_invoice_neutral_file_v1', { p_company_id: first.companyId, p_file_id: file.fileId, p_actor_user_id: approver.id })
+    expect(read.error, JSON.stringify(read.error)).toBeNull()
+    const body = Buffer.from((read.data as { bodyBase64: string }).bodyBase64, 'base64').toString('utf8')
+    expect([...new Set(body.match(/GRP-\d+/g))]).toEqual(['GRP-000400001'])
+    for (const f of [first, second]) expect(body).toContain(facility(f))
+    const again = await supabaseService.rpc('gridex_create_consolidated_invoice_neutral_file_v1', { p_company_id: first.companyId, p_invoice_id: draft.id, p_actor_user_id: approver.id, p_review_hash: review.reviewHash })
+    expect(again.data).toMatchObject({ fileId: file.fileId, sha256: file.sha256, existing: true })
+    expect(sql<number>(`SELECT to_jsonb(next_number) FROM public.company_number_sequences WHERE company_id=${literal(first.companyId)} AND sequence_key='nordfin_issuer_test'`)).toBe(400002)
+  }, 2_400_000)
+
+  it('the real intake writer refuses consolidated invoicing without an explicit delivery method before writing anything', async () => {
+    const { f } = await activatedSupply(START)
+    const before = sql<number>(`SELECT to_jsonb(count(*)) FROM public.customers WHERE company_id=${literal(f.companyId)}`)
+    const form = new FormData()
+    for (const [key, value] of Object.entries({ customerType: 'private', firstName: 'Anna', lastName: 'Samling', email: 'anna-samling@example.invalid', consolidatedInvoice: 'on' })) form.set(key, value)
+    await expect(createCustomerGraph(buildCreateCustomerParams(form, f.actorUserId, f.companyId)))
+      .rejects.toMatchObject({ message: CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE, fieldErrors: { invoiceDeliveryMethod: CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE } })
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customers WHERE company_id=${literal(f.companyId)}`)).toBe(before)
+  }, 600_000)
 
   it('control: the same two-site customer without the saved choice gets one draft per site and no group invoice', async () => {
     const { sites: [first, second], underlays } = await twoSiteCustomer(false)

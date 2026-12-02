@@ -24,6 +24,7 @@ import {getEdielMessageById} from '@/lib/ediel/db'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {syntheticSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
 import {nativeFixtureCompanyIdentitySql} from './native-fixture-company-identity'
+import {buildIntakePriceSnapshot} from '@/lib/customers/intakePriceSnapshot'
 import type {createBilateralSourceOperator as createBilateralSourceOperatorType} from './ediel-bilateral-customer-native-fixture'
 // Legacy random Luhn candidate; it does not reserve database uniqueness.
 // Normal-switch fixtures use the atomic company allocation below instead.
@@ -70,7 +71,9 @@ export type NormalSwitchPriceComponent={component_code:string;component_type:str
  * a second supplier company on the same metering point. `consolidatedInvoice` is the contract's saved grouping choice
  * (customer_contracts.consolidated_invoice, as stored by the product contract writer). */
 export type NormalSwitchGridOwner={receiver:string;marketActorId:string}
-type NormalSwitchFixtureInput={gridOwner?:NormalSwitchGridOwner;consolidatedInvoice?:boolean;invoiceFeeSek?:number;contractType?:'variable_monthly'|'variable_hourly'|'variable_quarterly';priceComponents?:NormalSwitchPriceComponent[];requestedStartDate?:string;external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
+/** `intakeInvoiceDeliveryMethod`: the contract's first price snapshot is the admin intake's (buildIntakePriceSnapshot with this
+ * explicit delivery choice), written through the same native row writer the intake core uses, before signing keeps it. */
+type NormalSwitchFixtureInput={gridOwner?:NormalSwitchGridOwner;consolidatedInvoice?:boolean;intakeInvoiceDeliveryMethod?:string;invoiceFeeSek?:number;contractType?:'variable_monthly'|'variable_hourly'|'variable_quarterly';priceComponents?:NormalSwitchPriceComponent[];requestedStartDate?:string;external?:string;provider?:(email:string)=>void;initialSubtype?:'L'|'H';customerName?:string;createSwitchRequest?:(input:NormalSwitchNativeRequestInput)=>Promise<string>}
 export function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal:true}):Promise<NormalSwitchStageNativeFixture>
 export function seedNormalSwitchNativeFixture(input?:NormalSwitchFixtureInput&{deferOriginal?:false}):Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
 export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInput&{deferOriginal?:boolean}={}){
@@ -246,6 +249,16 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  expect(sql(`SELECT to_jsonb(contract_publication_version_id IS NOT NULL AND contract_product_version_id IS NOT NULL
   AND price_plan_version_id IS NOT NULL AND legal_bundle_version_id IS NOT NULL)
   FROM public.customer_contracts WHERE id=${literal(contractId)}`)).toBe(true)
+ if(input.intakeInvoiceDeliveryMethod!==undefined){
+  // Same snapshot content and the same two native row writers as gridex_onboard_customer_graph_core for an intake contract.
+  const offer=sql<Record<string,unknown>>(`SELECT to_jsonb(o) FROM public.contract_offers o WHERE o.id=${literal(offerId)} AND o.company_id=${literal(companyId)}`)
+  const numbers=sql<{contract:string;customer:string}>(`SELECT jsonb_build_object('contract',c.contract_number,'customer',k.customer_number) FROM public.customer_contracts c JOIN public.customers k ON k.id=c.customer_id WHERE c.id=${literal(contractId)}`)
+  const intake=buildIntakePriceSnapshot({consolidatedInvoice:input.consolidatedInvoice===true,invoiceDeliveryMethod:input.intakeInvoiceDeliveryMethod,optionalFeeLines:[],contractStartDate:requestedStartDate},offer as never,contractType)
+  const payload={...intake,customer_number:numbers.customer,contract_number:numbers.contract,snapshot_json:{...intake.snapshot_json,customer_number:numbers.customer,contract_number:numbers.contract}}
+  sql(`WITH row AS (SELECT public.gridex_insert_jsonb_row('public.contract_price_snapshots'::regclass,${literal(payload)}::jsonb||jsonb_build_object('company_id',${literal(companyId)},'contract_id',${literal(contractId)},'customer_id',${literal(customerId)})) r)
+   SELECT to_jsonb(public.gridex_update_jsonb_row('public.customer_contracts'::regclass,${literal(contractId)}::uuid,${literal(companyId)}::uuid,
+    jsonb_build_object('contract_price_snapshot_id',(r->>'id')::uuid,'pricing_snapshot_id',(r->>'id')::uuid,'price_snapshot',${literal(payload.snapshot_json)}::jsonb)) IS NOT NULL) FROM row`)
+ }
  {
   const signed=await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
   expect(signed).toMatchObject({status:'signed',signature_snapshot_sha256:expect.stringMatching(/^[a-f0-9]{64}$/)})

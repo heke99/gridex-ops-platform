@@ -25,7 +25,7 @@ describe('admin customer intake', () => {
     expect(validateCreateCustomerParams(params).invoiceDeliveryMethod).toBeUndefined()
     expect(getFormValues(form).invoiceDeliveryMethod).toBe('email')
     expect(buildIntakePriceSnapshot(params, offer, 'variable_monthly')).toMatchObject({ pricing_model: 'variable_monthly', invoice_delivery_method: 'email',
-      snapshot_json: { offerId: offer.id, spotMarkupOrePerKwh: 4, monthlyFeeSek: 49, invoiceFeeSek: 19 } })
+      snapshot_json: { invoice_delivery_method: 'email', offerId: offer.id, spotMarkupOrePerKwh: 4, monthlyFeeSek: 49, invoiceFeeSek: 19 } })
   })
 
   it.each<Record<string, string>>([{}, { invoiceDeliveryMethod: '' }, { invoiceDeliveryMethod: 'e_invoice' }, { invoiceEmail: 'faktura@example.invalid', billingAddressSameAsSite: 'on' }])(
@@ -39,6 +39,7 @@ describe('admin customer intake', () => {
     const params = buildCreateCustomerParams(intakeForm({}), actor, company)
     expect(validateCreateCustomerParams(params).invoiceDeliveryMethod).toBeUndefined()
     expect(buildIntakePriceSnapshot(params, offer, 'variable_monthly')).not.toHaveProperty('invoice_delivery_method')
+    expect(buildIntakePriceSnapshot(params, offer, 'variable_monthly').snapshot_json).not.toHaveProperty('invoice_delivery_method')
   })
 })
 

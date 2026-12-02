@@ -24,11 +24,15 @@ export type IntakePriceSnapshotOffer = {
 const optional = (value: string | null | undefined) => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 export function buildIntakePriceSnapshot(params: IntakePriceSnapshotParams, offer: IntakePriceSnapshotOffer, contractType: string) {
+  // OPS-1811B-16: the explicit delivery choice, stored once in the immutable snapshot (never a default). It is also kept in
+  // snapshot_json, which a deferred manual-PDF contract carries as price_snapshot until the signed-document import
+  // (gridex_finalize_admin_imported_signed_agreement_v1) reads invoice_delivery_method from it for the first receipt.
+  const delivery = consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod })
   return {
     pricing_model: contractType,
-    // OPS-1811B-16: the explicit delivery choice, stored once in the immutable snapshot (never a default).
-    ...consolidatedIntakePriceSnapshotFields({ consolidatedInvoice: params.consolidatedInvoice, invoiceDeliveryMethod: params.invoiceDeliveryMethod }),
+    ...delivery,
     snapshot_json: {
+      ...delivery,
       offerId: offer?.id ?? null,
       priceVersion: offer?.price_version ?? 'v1',
       termsVersion: offer?.terms_version ?? 'v1',

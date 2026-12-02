@@ -96,7 +96,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
 }
 
 // ---- Supply: real Z03 (fixture) + synthetic grid-owner Z04 L + real activation ----
-type SupplyOptions = Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'invoiceFeeSek' | 'external' | 'gridOwner' | 'consolidatedInvoice'>
+type SupplyOptions = Pick<NonNullable<Parameters<typeof seedNormalSwitchNativeFixture>[0]>, 'contractType' | 'priceComponents' | 'invoiceFeeSek' | 'external' | 'gridOwner' | 'consolidatedInvoice' | 'intakeInvoiceDeliveryMethod'>
 const syntheticSmtpProvider = (email: string) => {
   vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
 }
