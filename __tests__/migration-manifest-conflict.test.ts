@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -37,7 +38,10 @@ function writeMigration(name: string, source: string) {
 }
 
 function verify() {
-  return spawnSync(process.execPath, ['scripts/check-migration-versions.cjs'], { cwd: root, encoding: 'utf8' })
+  // The child runs in a temporary root; resolve any inherited relative --require (CI network boundary)
+  // against the original working directory so the same preload still applies.
+  const nodeOptions = (process.env.NODE_OPTIONS ?? '').replace(/--require=(\.{1,2}\/[^\s]+)/g, (_, path: string) => `--require=${resolve(process.cwd(), path)}`)
+  return spawnSync(process.execPath, ['scripts/check-migration-versions.cjs'], { cwd: root, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: nodeOptions } })
 }
 
 it.each([[general, ediel], [general, runtime], [ediel, runtime]])(
