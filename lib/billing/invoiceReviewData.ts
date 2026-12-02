@@ -34,6 +34,15 @@ export type InvoiceReviewRow = {
   blocker: string | null
   edielSourceNeedsReview?: boolean
   reservationReview?: boolean
+  /** OPS-1811-10: other unsent drafts for the same underlay on another invoice path. */
+  competingDrafts?: InvoiceReviewCompetingDraft[]
+}
+
+export type InvoiceReviewCompetingDraft = {
+  invoiceExportItemId: string
+  provider: string | null
+  environment: string | null
+  createdAt: string | null
 }
 
 export type InvoiceReviewLifecycleStage =
@@ -121,6 +130,7 @@ function deriveStatus(input: {
   run: Row | null
   activePath: InvoicePath | null
   blockReason: string | null
+  competingDrafts: number
 }): {
   status: InvoiceReviewStatus
   label: string
@@ -146,6 +156,14 @@ function deriveStatus(input: {
   }
   if (input.invoice && (itemStatus === 'sent' || invoiceStatus === 'sent')) {
     return { status: 'sent', label: 'Skickad', blocker: null }
+  }
+  if (input.competingDrafts > 0) {
+    return {
+      status: 'blocked',
+      label: 'Konkurrerande utkast',
+      blocker: 'Ett oskickat utkast från en annan fakturaväg finns för samma underlag. Det äkta utkastet visas; granska det andra innan något godkänns.',
+      reservationReview: true,
+    }
   }
   const { blockReason } = input
   if ((num(input.underlay.missing_values_count) ?? 0) > 0 || blockReason === 'missing_meter_values') {
@@ -218,9 +236,39 @@ async function loadByIds(input: {
   return rows
 }
 
-function activeInvoiceItemByUnderlay(items: Row[]): Map<string, Row> {
+function invoicePathKey(row: Row) {
+  return `${text(row.provider) ?? ''}|${text(row.environment) ?? ''}`
+}
+
+/** An unsent draft that has not been written to an invoice file. */
+export function isOpenUnsentInvoiceDraft(row: Row) {
+  return row.status === 'pending' && !text(row.export_file_id)
+}
+
+/**
+ * The visible item per underlay is the latest active one, past historical attempts.
+ * OPS-1811-10: when unsent drafts on different invoice paths exist for the same
+ * underlay, the genuine (first created) draft stays visible and the others are
+ * surfaced for review; a draft from another path never hides or replaces it.
+ */
+function activeInvoiceItemByUnderlay(items: Row[]): Map<string, { item: Row; competing: Row[] }> {
   const active = items.sort((a, b) => (text(a.created_at) ?? '').localeCompare(text(b.created_at) ?? ''))
-  return new Map(active.map((row) => [text(row.billing_underlay_id) ?? '', row]))
+  const byUnderlay = new Map<string, Row[]>()
+  for (const row of active) {
+    const key = text(row.billing_underlay_id) ?? ''
+    byUnderlay.set(key, [...(byUnderlay.get(key) ?? []), row])
+  }
+  const result = new Map<string, { item: Row; competing: Row[] }>()
+  for (const [key, rows] of byUnderlay) {
+    const open = rows.filter(isOpenUnsentInvoiceDraft)
+    if (new Set(open.map(invoicePathKey)).size > 1) {
+      const genuine = open[0]
+      result.set(key, { item: genuine, competing: open.filter(row => invoicePathKey(row) !== invoicePathKey(genuine)) })
+    } else {
+      result.set(key, { item: rows[rows.length - 1], competing: [] })
+    }
+  }
+  return result
 }
 
 export async function listInvoiceReviewRows(input: {
@@ -240,7 +288,8 @@ export async function listInvoiceReviewRows(input: {
     ids: underlayIds,
     excludeCancelled: true,
   })
-  const itemByUnderlay = activeInvoiceItemByUnderlay(items)
+  const selectedByUnderlay = activeInvoiceItemByUnderlay(items)
+  const itemByUnderlay = new Map([...selectedByUnderlay].map(([key, value]) => [key, value.item]))
   const activeItems = Array.from(itemByUnderlay.values())
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const invoices = await loadByIds({
@@ -268,6 +317,7 @@ export async function listInvoiceReviewRows(input: {
   return underlays.map((underlay) => {
     const underlayId = text(underlay.id) ?? ''
     const item = itemByUnderlay.get(underlayId) ?? null
+    const competing = selectedByUnderlay.get(underlayId)?.competing ?? []
     const invoice = item ? invoiceByItem.get(text(item.id) ?? '') ?? null : null
     const customerId = text(underlay.customer_id) ?? ''
     const customer = customerById.get(customerId) ?? null
@@ -282,6 +332,7 @@ export async function listInvoiceReviewRows(input: {
       underlay, item, invoice, blockReason,
       run: runById.get(text(item?.export_run_id)) ?? null,
       activePath: input.activePath ?? null,
+      competingDrafts: competing.length,
     })
     return {
       underlayId,
@@ -305,6 +356,14 @@ export async function listInvoiceReviewRows(input: {
       ...(hasSourceIssue && ['blocked', 'missing_meter_values', 'failed'].includes(state.status)
         ? { edielSourceNeedsReview: true } : {}),
       ...(state.reservationReview ? { reservationReview: true } : {}),
+      ...(competing.length ? {
+        competingDrafts: competing.map(row => ({
+          invoiceExportItemId: String(row.id),
+          provider: text(row.provider),
+          environment: text(row.environment),
+          createdAt: text(row.created_at),
+        })),
+      } : {}),
     }
   }).sort((a, b) => a.customerName.localeCompare(b.customerName, 'sv'))
 }

@@ -438,6 +438,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'low',
   },
   {
+    key: 'customers.move_out.register',
+    label: 'Registrera utflytt (handläggare)',
+    description: 'Handläggare kan registrera en kunds utflytt i OPS. Kunder anmäler själva i kundportalen eller via API.',
+    area: 'Kunder',
+    risk: 'high',
+  },
+  {
     key: 'masterdata.write',
     label: 'Ändra masterdata',
     description: 'Kan ändra masterdata.',

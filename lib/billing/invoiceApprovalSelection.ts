@@ -86,6 +86,33 @@ function approvalStatus(metadata: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Row).status : null
 }
 
+/** Underlays among the items that also carry an unsent, unfiled draft on another invoice path. */
+async function readUnderlaysWithDraftOnOtherPath(input: {
+  companyId: string
+  provider: DispatchProvider
+  environment: InvoiceProviderEnvironment
+  items: Row[]
+}): Promise<Set<string>> {
+  const underlayIds = [...new Set(input.items.map(item => text(item.billing_underlay_id)).filter((id): id is string => id !== null))]
+  const result = new Set<string>()
+  for (let offset = 0; offset < underlayIds.length; offset += 200) {
+    const chunk = underlayIds.slice(offset, offset + 200)
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService.from('invoice_export_items').select('id,billing_underlay_id')
+        .eq('company_id', input.companyId).in('billing_underlay_id', chunk).eq('status', 'pending')
+        .is('export_file_id', null)
+        .or(`provider.neq.${input.provider},environment.neq.${input.environment}`)
+        .order('id', { ascending: true }).limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_batch_competing_draft_cursor_not_advanced')
+    for (const row of rows) {
+      const id = text(row.billing_underlay_id)
+      if (id) result.add(id)
+    }
+  }
+  return result
+}
+
 /** The exact pending items the monthly batch would approve or send, with their reviewed versions. */
 export async function readInvoiceApprovalSelection(input: {
   companyId: string
@@ -105,7 +132,7 @@ export async function readInvoiceApprovalSelection(input: {
   for (let offset = 0; offset < runIds.length; offset += 200) {
     const chunk = runIds.slice(offset, offset + 200)
     const pending = await readInvoiceReviewPages(afterId => {
-      const query = supabaseService.from('invoice_export_items').select('id,status,metadata,created_at,total_kwh')
+      const query = supabaseService.from('invoice_export_items').select('id,status,metadata,created_at,total_kwh,billing_underlay_id')
         .eq('company_id', input.companyId).in('export_run_id', chunk).eq('status', 'pending')
         .eq('provider', input.provider).eq('environment', input.environment)
         .order('id', { ascending: true }).limit(200)
@@ -113,6 +140,7 @@ export async function readInvoiceApprovalSelection(input: {
     }, 'invoice_batch_item_cursor_not_advanced')
     items.push(...inCreationOrder(pending))
   }
+  const competing = await readUnderlaysWithDraftOnOtherPath({ ...input, items })
   const invoiceByItem = new Map<string, Row>()
   const itemIds = items.map(item => String(item.id))
   for (let offset = 0; offset < itemIds.length; offset += 200) {
@@ -135,6 +163,8 @@ export async function readInvoiceApprovalSelection(input: {
     const invoiceId = text(invoice?.id)
     // Without a mirror the item cannot be approved; it stays outside the command.
     if (!invoice || !invoiceId) return []
+    // OPS-1811-10: an unsent draft on another invoice path is reviewed first; neither replaces the other.
+    if (competing.has(text(item.billing_underlay_id) ?? '')) return []
     return [{
       invoiceExportItemId: itemId,
       customerInvoiceId: invoiceId,

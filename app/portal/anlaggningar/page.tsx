@@ -1,4 +1,7 @@
 import Link from 'next/link'
+import { randomUUID } from 'node:crypto'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { submitPortalMoveOutAction } from './actions'
 import { portalSiteStatusLabel } from '@/lib/customer-portal/labels'
 import { getCustomerPortalContext, getPortalSelectedSite } from '@/lib/customer-portal/db'
 import { listPortalGridOwnerNames, listPortalSiteOverviewMeteringPoints, listPortalSiteOverviewPage } from '@/lib/customer-portal/siteOverview'
@@ -6,10 +9,17 @@ import { readResult } from '@/lib/read-models/readResult'
 
 export const dynamic = 'force-dynamic'
 
+const MOVE_OUT_BLOCKED_TEXT: Record<string, string> = {
+  date: 'Utflyttningsanmälan skickades inte. Välj ett datum från i dag och högst två år framåt.',
+  conflict: 'Det finns redan en utflyttsanmälan för anläggningen med ett annat datum. Kontakta din elhandlare för att ändra den.',
+  invalid: 'Utflyttningsanmälan kunde inte kopplas till ditt kundkonto och din anläggning. Ingen anmälan skickades.',
+  failed: 'Utflyttningsanmälan kunde inte skickas just nu. Försök igen.',
+}
+
 export default async function PortalSitesPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[] }>
+  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[]; move_out?: string | string[]; reason?: string | string[] }>
 } = {}) {
   const context = await getCustomerPortalContext()
   const params = await searchParams
@@ -26,6 +36,11 @@ export default async function PortalSitesPage({
   const meteringPoints = meterRead.kind === 'ready' ? meterRead.data : []
   const gridOwnerNames = await listPortalGridOwnerNames(context, sites).catch(() => new Map<string, string>())
   const pointsBySite = new Map<string, typeof meteringPoints>()
+  // K23: the customer reports a move-out here; the command re-verifies everything server-side.
+  const today = currentStockholmCalendarDate()
+  const moveOutBlocked = params?.move_out === 'blocked'
+    ? MOVE_OUT_BLOCKED_TEXT[typeof params.reason === 'string' && Object.hasOwn(MOVE_OUT_BLOCKED_TEXT, params.reason) ? params.reason : 'failed']
+    : null
 
   for (const point of meteringPoints) {
     if (!point.site_id) continue
@@ -49,6 +64,7 @@ export default async function PortalSitesPage({
       </section>
 
       <section className="space-y-4">
+        {moveOutBlocked ? <p role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">{moveOutBlocked}</p> : null}
         {sitePage?.kind === 'unavailable' ? <p role="alert">Anläggningarna kunde inte läsas.</p> : null}
         {meterRead.kind === 'unavailable' ? <p role="alert">Mätpunkterna kunde inte läsas. Försök igen.</p> : null}
         {sites.map((site) => {
@@ -78,6 +94,28 @@ export default async function PortalSitesPage({
               <Link href={`/portal/avtal?site_id=${encodeURIComponent(site.id)}`} prefetch={false} className="mt-4 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">
                 Visa anläggningens avtal
               </Link>
+
+              {context.companyId && site.status !== 'moved_out' ? (
+                <details className="mt-4 rounded-2xl border border-slate-200 p-4">
+                  <summary className="cursor-pointer text-sm font-semibold text-slate-900">Anmäl utflytt</summary>
+                  <form action={submitPortalMoveOutAction} className="mt-3 grid gap-3 text-sm md:grid-cols-2">
+                    <input type="hidden" name="expected_company_id" value={context.companyId} />
+                    <input type="hidden" name="customer_id" value={site.customer_id} />
+                    <input type="hidden" name="site_id" value={site.id} />
+                    <input type="hidden" name="intent_id" value={randomUUID()} />
+                    <label className="grid gap-1">
+                      <span className="font-medium text-slate-700">Utflyttningsdatum</span>
+                      <input type="date" name="requested_move_out_date" required min={today} className="rounded-xl border border-slate-300 px-3 py-2" />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="font-medium text-slate-700">Meddelande (valfritt)</span>
+                      <input type="text" name="reason" maxLength={500} className="rounded-xl border border-slate-300 px-3 py-2" />
+                    </label>
+                    <p className="text-xs text-slate-500 md:col-span-2">Anmälan går till en handläggare hos din elhandlare. Du får ett ärende med kvitto.</p>
+                    <button type="submit" className="justify-self-start rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white">Skicka utflyttsanmälan</button>
+                  </form>
+                </details>
+              ) : null}
 
               <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
                 <div className="text-sm font-semibold text-slate-950">Mätpunkter</div>

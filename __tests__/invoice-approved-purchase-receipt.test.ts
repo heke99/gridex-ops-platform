@@ -219,6 +219,12 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     })
     else if (filter.startsWith('gt.')) rows = rows.filter(row => String(row[field]) > filter.slice(3))
     else if (filter.startsWith('in.(')) rows = rows.filter(row => filter.slice(4, -1).split(',').includes(String(row[field])))
+    else if (filter === 'is.null') rows = rows.filter(row => row[field] === null || row[field] === undefined)
+    else if (field === 'or' && /^\(\w+\.neq\.[\w-]+(,\w+\.neq\.[\w-]+)*\)$/.test(filter)) {
+      // OPS-1811-10: competing-draft read across other invoice paths.
+      const terms = filter.slice(1, -1).split(',').map(term => term.split('.neq.'))
+      rows = rows.filter(row => terms.some(([column, value]) => String(row[column]) !== value))
+    }
     else throw new Error(`Unexpected test filter ${field}`)
   }
   if (init?.method === 'PATCH' && body) {
