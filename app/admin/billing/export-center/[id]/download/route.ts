@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
+import { holdRestrictedInvoiceExports, partitionRestrictedInvoiceRows } from '@/lib/gdpr/invoiceExportRestriction'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import {
   BillingExportIncompleteError,
   BillingExportNotFoundError,
@@ -42,8 +44,35 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
     console.error('[billing-export-download] Failed to build export', error)
     return new NextResponse('Kunde inte skapa exportfil.', { status: 500 })
   }
-  const { run, items } = runWithItems
+  const { run, items: runItems } = runWithItems
   if (run.company_id !== companyId) return new NextResponse('Exportkörningen hittades inte.', { status: 404 })
+  // GDPR art. 18 (owner decision 2026-12-02): the file is built and handed off in this request.
+  // Rows of a customer restricted for invoice export, and whole consolidated invoices with such
+  // rows, are left out and their invoices held as restricted_review; the rest is delivered.
+  let items = runItems
+  let held = 0
+  try {
+    const partition = await partitionRestrictedInvoiceRows(companyId, runItems)
+    items = partition.allowed
+    held = partition.held.length
+    if (held > 0) {
+      const heldIds = partition.held.map((row) => row.id)
+      const { data, error } = await tenantSelect(companyId, 'invoice_export_items', 'id')
+        .in('id', heldIds).in('status', ['pending', 'failed', 'failed_retryable'])
+      if (error) throw error
+      const canonical = ((data ?? []) as unknown as Array<{ id: string }>).map((row) => row.id)
+      await holdRestrictedInvoiceExports({ companyId, actorUserId: admin.userId, stage: 'transfer', itemIds: canonical })
+    }
+  } catch {
+    return new NextResponse('Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Ingen fil skapades.', {
+      status: 503, headers: { 'cache-control': 'no-store' },
+    })
+  }
+  if (items.length === 0 && held > 0) {
+    return new NextResponse(`Alla ${held} rader är spärrade för granskning (GDPR art. 18). Ingen fil skapades.`, {
+      status: 409, headers: { 'cache-control': 'no-store' },
+    })
+  }
   let file: ReturnType<typeof buildBillingExportFile>
   try {
     file = buildBillingExportFile({ run, items, format })
@@ -62,6 +91,8 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
       'content-type': file.contentType,
       'content-disposition': `attachment; filename="${file.fileName}"`,
       'cache-control': 'no-store',
+      'x-gridex-exported-rows': String(items.length),
+      'x-gridex-restricted-review-rows': String(held),
     },
   })
 }

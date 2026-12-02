@@ -3,6 +3,8 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvoiceFileArtifact, InvoiceFileRow } from '@/lib/billing/invoiceFileExport';
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 const itemId = '33000000-0000-4000-8000-000000000001';
 const approverId = '33000000-0000-4000-8000-000000000002';
 const reviewHash = 'c'.repeat(64);

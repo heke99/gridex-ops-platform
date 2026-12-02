@@ -469,6 +469,8 @@ async function readReservationReview(companyId: string, item: Row, invoice: Row 
 /** Transfer is a separate axis from the human approval recorded in metadata. */
 export function invoiceExportStatus(status: unknown): { label: string; needsAction: boolean } {
   if (status === 'sent') return { label: 'Överförd till fakturapartner', needsAction: false }
+  // GDPR art. 18: held from invoice export until the restriction no longer covers it.
+  if (status === 'restricted_review') return { label: 'Spärrad – för granskning', needsAction: true }
   if (['failed', 'rejected', 'configuration_error', 'needs_review', 'failed_retryable'].includes(String(status))) return { label: 'Överföringen kräver åtgärd', needsAction: true }
   if (['pending', 'queued', 'ready', 'approved', 'draft', 'prepared', 'exporting', 'processing'].includes(String(status))) return { label: 'Väntar på överföring', needsAction: false }
   return { label: 'Överföringsstatus behöver kontrolleras', needsAction: false }

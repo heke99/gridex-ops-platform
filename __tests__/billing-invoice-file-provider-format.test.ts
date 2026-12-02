@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 vi.mock('server-only', () => ({}))
 // Legacy archives without a frozen provider artifact use the row renderer;
 // that is the path the Nordfin ClientId gate protects.

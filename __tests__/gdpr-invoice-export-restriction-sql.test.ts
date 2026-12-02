@@ -103,7 +103,7 @@ beforeAll(async () => {
     extraTables: ['customer_operation_tasks', 'tenant_email_outbox', 'manual_email_outbox', 'grid_owner_information_requests',
       'ediel_messages', 'ediel_outbox', 'partner_exports', 'invoice_export_items', 'customer_operation_jobs', 'invoice_export_files',
       'invoice_export_runs', 'billing_underlays', 'gridex_invoice_groups.drafts', 'gridex_invoice_groups.sources',
-      'gridex_invoice_groups.customer_documents', 'gridex_invoice_file_archive.mixed_members'],
+      'gridex_invoice_groups.customer_documents', 'gridex_invoice_groups.neutral_files', 'gridex_invoice_file_archive.mixed_members'],
     afterTables: `alter table public.invoice_export_files add constraint invoice_export_files_company_id_key unique (company_id, id);
       alter table gridex_invoice_file_archive.mixed_members add unique (company_id, group_invoice_id), add unique (company_id, item_id);`,
   })
@@ -209,6 +209,18 @@ describe('GDPR-RESTRICT-05: samlingsfaktura hålls hel', () => {
       [company, fileId, group])).rejects.toMatchObject({ code: '42501', message: 'customer_processing_restricted' })
     await expect(step(`insert into gridex_invoice_file_archive.mixed_members(company_id, file_id, position, group_invoice_id) values($1, $2, 2, $3)`,
       [company, fileId, free])).resolves.toBeTruthy()
+  })
+
+  it('den utfärdade samlingsfakturans egen fil skapas inte för en spärrad samlingsfaktura', async () => {
+    const group = await groupWith(id(503), [bo])
+    const free = await groupWith(id(504), [cia], cia)
+    await restrict(bo)
+    const neutral = (invoiceId: string) => step(`insert into gridex_invoice_groups.neutral_files(company_id, invoice_id, issue_hash,
+      body_sha256, created_by) values($1, $2, repeat('c', 64), repeat('d', 64), $3)`, [company, invoiceId, billing])
+    await expect(neutral(group)).rejects.toMatchObject({ code: '42501', message: 'customer_processing_restricted' })
+    await expect(neutral(free)).resolves.toBeTruthy()
+    // Överlämning av en redan skapad fil: samlingsfakturan spärras hel vid kontrollen.
+    expect(await hold([], [group], billing, company, 'transfer')).toMatchObject({ heldGroupInvoiceIds: [group] })
   })
 })
 

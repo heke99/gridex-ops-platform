@@ -5,6 +5,8 @@ import { POST as resetInvoiceRun } from '@/app/api/internal/invoice-exports/[id]
 import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purchase/route'
 import { approveAndSendReadyInvoicesForMonth, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const ids = vi.hoisted(() => ({
   company: 'a1000000-0000-4000-8000-000000000001',

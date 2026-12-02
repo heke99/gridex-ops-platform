@@ -24,7 +24,8 @@
 --    be exported separately. Sent invoices are never touched.
 -- 6. Triggers: a new invoice of a restricted customer is created held (the
 --    batch continues); attaching a restricted invoice or consolidated document
---    to a file still fails (backstop); leaving 'restricted_review' needs a
+--    to a file, or creating the neutral file of a restricted consolidated
+--    invoice, still fails (backstop); leaving 'restricted_review' needs a
 --    released hold.
 -- All commands are SECURITY DEFINER, EXECUTE only for service_role, tenant
 -- bound (p_company_id), re-check billing_underlay.export for the actor and
@@ -234,7 +235,9 @@ BEGIN
   END IF;
 
   FOR v_group IN SELECT DISTINCT g FROM unnest(coalesce(p_group_invoice_ids, ARRAY[]::uuid[])) g ORDER BY g LOOP
-    IF NOT EXISTS (SELECT 1 FROM gridex_invoice_groups.drafts d WHERE d.company_id = p_company_id AND d.invoice_id = v_group) THEN
+    IF NOT EXISTS (SELECT 1 FROM gridex_invoice_groups.drafts d WHERE d.company_id = p_company_id AND d.invoice_id = v_group)
+       AND NOT EXISTS (SELECT 1 FROM gridex_invoice_groups.customer_documents doc
+                       WHERE doc.company_id = p_company_id AND doc.invoice_id = v_group) THEN
       RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'invoice_export_hold_item_not_found';
     END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended('invoice-export-hold-group:' || p_company_id::text || ':' || v_group::text, 0));
@@ -584,15 +587,17 @@ REVOKE ALL ON FUNCTION public.gridex_invoice_export_restriction_guard_v1() FROM 
 CREATE TRIGGER zzz_gdpr_invoice_export_restriction_guard BEFORE INSERT OR UPDATE OF export_file_id, status ON public.invoice_export_items
   FOR EACH ROW EXECUTE FUNCTION public.gridex_invoice_export_restriction_guard_v1();
 
--- Backstop at build for consolidated documents in a mixed file.
+-- Backstop at build for consolidated documents in a mixed file and for their neutral files.
 CREATE FUNCTION public.gridex_invoice_group_file_restriction_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE v_group uuid := CASE TG_TABLE_NAME WHEN 'neutral_files' THEN (to_jsonb(NEW) ->> 'invoice_id')::uuid
+                                          ELSE (to_jsonb(NEW) ->> 'group_invoice_id')::uuid END;
 BEGIN
-  IF NEW.group_invoice_id IS NOT NULL AND (
+  IF v_group IS NOT NULL AND (
       EXISTS (SELECT 1 FROM public.invoice_export_restriction_holds h
-              WHERE h.company_id = NEW.company_id AND h.group_invoice_id = NEW.group_invoice_id AND h.released_at IS NULL)
+              WHERE h.company_id = NEW.company_id AND h.group_invoice_id = v_group AND h.released_at IS NULL)
       OR cardinality(public.gridex_invoice_export_restricted_customers_v1(NEW.company_id,
-           public.gridex_invoice_group_customers_v1(NEW.company_id, NEW.group_invoice_id))) > 0) THEN
+           public.gridex_invoice_group_customers_v1(NEW.company_id, v_group))) > 0) THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_processing_restricted', DETAIL = 'invoice_export';
   END IF;
   RETURN NEW;
@@ -600,6 +605,9 @@ END $$;
 REVOKE ALL ON FUNCTION public.gridex_invoice_group_file_restriction_guard_v1() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TRIGGER zzz_gdpr_invoice_group_restriction_guard BEFORE INSERT ON gridex_invoice_file_archive.mixed_members
+  FOR EACH ROW EXECUTE FUNCTION public.gridex_invoice_group_file_restriction_guard_v1();
+-- The same backstop for the neutral file of one issued consolidated invoice.
+CREATE TRIGGER zzz_gdpr_invoice_group_restriction_guard BEFORE INSERT ON gridex_invoice_groups.neutral_files
   FOR EACH ROW EXECUTE FUNCTION public.gridex_invoice_group_file_restriction_guard_v1();
 
 -- 8. Grants -------------------------------------------------------------------

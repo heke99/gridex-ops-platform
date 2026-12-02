@@ -12,6 +12,7 @@ import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requir
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
 import { isVariableOrSpotContractType } from '@/lib/customer-contracts/commitment'
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
+import { holdRestrictedInvoiceExports, readActiveInvoiceExportHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -486,6 +487,29 @@ type InvoiceFileArtifactManifest = Omit<InvoiceFileArtifact, 'bodyBase64'>
 type FrozenInvoiceFileReceipt = InvoiceFileIntentReceipt & {
   createdAt: string
   artifacts: InvoiceFileArtifactManifest[]
+  /** GDPR art. 18: invoices/consolidated documents of the request held as restricted_review, not in the file. */
+  heldForReview?: number
+}
+
+type HeldInvoiceExports = { heldItemIds: string[]; heldGroupInvoiceIds: string[] }
+
+/** GDPR art. 18: the request without held invoices and consolidated documents. */
+function withoutHeldInvoiceExports(scope: InvoiceFileIntentScope, held: HeldInvoiceExports): InvoiceFileIntentScope {
+  const items = new Set(held.heldItemIds.map(id => id.toLowerCase()))
+  const groups = new Set(held.heldGroupInvoiceIds.map(id => id.toLowerCase()))
+  return {
+    ...scope,
+    selection: scope.selection.filter(item => !items.has(item.itemId.toLowerCase())),
+    ...(scope.groups ? { groups: scope.groups.filter(group => !groups.has(group.invoiceId.toLowerCase())) } : {}),
+  }
+}
+
+function heldCount(scope: InvoiceFileIntentScope, effective: InvoiceFileIntentScope) {
+  return scope.selection.length - effective.selection.length + (scope.groups?.length ?? 0) - (effective.groups?.length ?? 0)
+}
+
+function restrictionCheckFailed() {
+  return new InvoiceProviderConfigError('invoice_file_restriction_check_failed', 'Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Ingen fil skapades. Försök igen.')
 }
 
 export function isInvoiceFileSelectionItem(value: unknown): value is InvoiceFileSelectionItem {
@@ -634,14 +658,28 @@ function decodeFrozenInvoiceFileReceipt(value: unknown, scope: InvoiceFileIntent
 }
 
 export async function readFrozenInvoiceFileIntent(input: CreateInvoiceFileInput) {
-  const scope = input.exportIntentScope
-  if (!scope || !input.exportIntentId) return null
+  const requested = input.exportIntentScope
+  if (!requested || !input.exportIntentId) return null
+  // GDPR art. 18: a file was frozen without the invoices held when it was built.
+  let held: HeldInvoiceExports
+  try {
+    held = await readActiveInvoiceExportHolds({
+      companyId: input.companyId,
+      itemIds: requested.selection.map(item => item.itemId),
+      groupInvoiceIds: requested.groups?.map(group => group.invoiceId),
+    })
+  } catch {
+    throw restrictionCheckFailed()
+  }
+  const scope = withoutHeldInvoiceExports(requested, held)
+  if (scope.selection.length + (scope.groups?.length ?? 0) === 0) return null
   const { data, error } = await supabaseService.rpc('gridex_read_invoice_file_intent_v2', frozenInvoiceFileArgs(input, scope))
   if (error) throw intentError(error)
   if (data === null) return null
   const receipt = decodeFrozenInvoiceFileReceipt(data, scope)
   if (!receipt.replayed) throw new Error('invoice_file_invalid_intent_receipt')
-  return receipt
+  const heldForReview = heldCount(requested, scope)
+  return heldForReview > 0 ? { ...receipt, heldForReview } : receipt
 }
 
 export async function previewInvoiceFileSelection(input: {
@@ -819,10 +857,14 @@ async function prepareInvoiceFileRows(
   return rows
 }
 
+function withHeld(receipt: FrozenInvoiceFileReceipt, heldForReview: number): FrozenInvoiceFileReceipt {
+  return heldForReview > 0 ? { ...receipt, heldForReview } : receipt
+}
+
 export async function createInvoiceFile(input: CreateInvoiceFileInput) {
-  const intentScope = input.exportIntentScope
-  if (!intentScope || !input.exportIntentId || intentScope.selection.some(item => !isInvoiceFileSelectionItem(item)) ||
-      new Set(intentScope.selection.map(item => item.itemId.toLowerCase())).size !== intentScope.selection.length) {
+  const requestedScope = input.exportIntentScope
+  if (!requestedScope || !input.exportIntentId || requestedScope.selection.some(item => !isInvoiceFileSelectionItem(item)) ||
+      new Set(requestedScope.selection.map(item => item.itemId.toLowerCase())).size !== requestedScope.selection.length) {
     throw new InvoiceProviderConfigError('invoice_file_intent_invalid', 'Begäran att skapa fakturafil är ogiltig.')
   }
   const previous = await readFrozenInvoiceFileIntent(input)
@@ -833,12 +875,32 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
   const now = input.now ?? new Date()
   let selected: Awaited<ReturnType<typeof loadSelection>>
   let prepared: Awaited<ReturnType<typeof prepareInvoiceFileRows>>
+  let intentScope = requestedScope
+  let heldForReview = 0
   try {
     await assertOutboundAllowed({ companyId: input.companyId, channel: 'invoice_export' })
     selected = await loadSelection(input.companyId)
-    if (selected.provider !== intentScope.provider || selected.environment !== intentScope.environment) {
+    if (selected.provider !== requestedScope.provider || selected.environment !== requestedScope.environment) {
       throw differentIntentScope()
     }
+    // GDPR art. 18 (owner decision 2026-12-02): restricted invoices and whole consolidated
+    // documents with restricted data are held as restricted_review; the rest of the batch continues.
+    let held: HeldInvoiceExports
+    try {
+      held = await holdRestrictedInvoiceExports({
+        companyId: input.companyId, actorUserId: input.actorUserId, stage: 'build',
+        itemIds: requestedScope.selection.map(item => item.itemId),
+        groupInvoiceIds: requestedScope.groups?.map(group => group.invoiceId),
+      })
+    } catch {
+      throw restrictionCheckFailed()
+    }
+    intentScope = withoutHeldInvoiceExports(requestedScope, held)
+    heldForReview = heldCount(requestedScope, intentScope)
+    if (intentScope.selection.length + (intentScope.groups?.length ?? 0) === 0) {
+      throw new InvoiceProviderConfigError('invoice_file_all_restricted', 'Alla valda fakturor är spärrade för granskning (GDPR art. 18). Ingen fil skapades.')
+    }
+    input = { ...input, exportIntentScope: intentScope }
     if (intentScope.groups?.length) {
       if (intentScope.provider !== 'file_export') throw differentIntentScope()
       if (intentScope.selection.length) await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
@@ -847,7 +909,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       if (error?.code === '23514' && error.message === 'invoice_file_contract_case_hold') throw intentError(error)
       if (error?.code === '40001' || error?.code === '23514') throw staleSelection()
       if (error) throw intentError(error)
-      return decodeFrozenInvoiceFileReceipt(data, intentScope)
+      return withHeld(decodeFrozenInvoiceFileReceipt(data, intentScope), heldForReview)
     }
     if (selected.provider === 'nordfin' && intentScope.selection.length) await issueNordfinInvoiceNumbers({ ...input, exportIntentScope: intentScope }, selected.environment)
     prepared = await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
@@ -877,7 +939,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
     if (committed) return committed
     throw intentError(error)
   }
-  const receipt = decodeFrozenInvoiceFileReceipt(data, intentScope)
+  const receipt = withHeld(decodeFrozenInvoiceFileReceipt(data, intentScope), heldForReview)
   if (receipt.replayed) return receipt
   if (receipt.fileId !== proposedFileId || receipt.createdAt !== createdAt || receipt.sha256 !== sha ||
       artifacts.some(expected => !receipt.artifacts.some(actual =>

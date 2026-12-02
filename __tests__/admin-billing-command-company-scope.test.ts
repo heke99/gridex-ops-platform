@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const fixture = vi.hoisted(() => ({
   access: vi.fn(), pageAccess: vi.fn(), membershipScope: vi.fn(), lifecycle: vi.fn(),
@@ -206,6 +208,15 @@ it.each([
   expect(fixture.companyRead).not.toHaveBeenCalled()
   expect(fixture.prepare).not.toHaveBeenCalled()
   expect(fixture.approve).not.toHaveBeenCalled()
+})
+
+it('GDPR-RESTRICT-06: the batch result shows sent and held invoices, and a stopped file', async () => {
+  const batch = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, sent: '2', failed: '0', approved: '0', restricted_review: '1' }) }))
+  expect(batch).toContain('2 skickade')
+  expect(batch).toContain('Spärrade för granskning (GDPR art. 18): 1. De skickades inte; övriga fakturor i batchen fortsatte.')
+  const stopped = renderToStaticMarkup(await BillingPage({ searchParams: Promise.resolve({ month, file_stopped: '37000000-0000-4000-8000-000000000003', held: '1' }) }))
+  expect(stopped).toContain('Fakturafil 37000000-0000-4000-8000-000000000003 stoppades före överlämning: 1 faktura omfattas')
+  expect(stopped).toContain('Filen lämnas inte ut.')
 })
 
 it('shows feedback when a batch approval has an invalid month', async () => {

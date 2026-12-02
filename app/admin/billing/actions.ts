@@ -118,6 +118,7 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
   if (result.approvalCorrectionReview > 0) query.set('approval_correction_review', String(result.approvalCorrectionReview))
   if (result.approvalProviderReview > 0) query.set('approval_provider_review', String(result.approvalProviderReview))
   if (result.dispatchFrozen) query.set('dispatch_frozen', String(result.dispatchFrozen))
+  if (result.restrictedReview) query.set('restricted_review', String(result.restrictedReview))
   redirect(`/admin/billing?${query.toString()}`)
 }
 
