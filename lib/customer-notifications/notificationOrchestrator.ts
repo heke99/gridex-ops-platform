@@ -1,6 +1,7 @@
 import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { gridexOwnReviewBlockers, readOwnCustomerFacts, switchNoticeDecision } from '@/lib/customer-operations/manualSupplierReadiness'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 
 /** The step 1.5 notice is withheld for good: the switch has ended or is not a normal switch. */
 export const SWITCH_NO_LONGER_ACTIVE = 'switch_no_longer_active'
@@ -24,6 +25,19 @@ export type CustomerLifecycleNotificationEvent =
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A stored instant (withdrawal_deadline_at) is shown as its Swedish calendar day. */
+function swedishCalendarDay(value: string | null): string {
+  if (!value) return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  try {
+    return stockholmDateForInstant(value)
+  } catch {
+    return ''
+  }
 }
 
 function record(value: unknown): JsonRecord {
@@ -191,7 +205,21 @@ export async function notifyCustomerForLifecycleEvent(input: {
   const email = clean(customer?.email)
   if (!customer?.id || !email) return { queued: false, eventKey, skippedReason: 'customer_email_missing' }
 
-  const [companyResult, siteResult, pointResult, contractResult, periodResult] = await Promise.all([
+  const contractColumns = 'id,contract_name,contract_number,starts_at,withdrawal_deadline_at,metering_point_id'
+  const siteId = clean(input.siteId)
+  const meteringPointId = clean(input.meteringPointId)
+  // Without an explicit agreement the e-mail describes the event's own
+  // metering point or site, never the customer's newest agreement elsewhere.
+  const contractQuery = () => {
+    const base = supabaseService.from('customer_contracts').select(contractColumns).eq('company_id', input.companyId)
+    if (input.contractId) return base.eq('id', input.contractId).maybeSingle()
+    const own = base.eq('customer_id', input.customerId)
+    const scoped = meteringPointId
+      ? own.eq('metering_point_id', meteringPointId)
+      : siteId && UUID.test(siteId) ? own.or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`) : own
+    return scoped.order('created_at', { ascending: false }).limit(1).maybeSingle()
+  }
+  const [companyResult, siteResult, pointResult, contractResult] = await Promise.all([
     supabaseService.from('companies').select('id,name,support_email,primary_contact_email,customer_portal_url,branding').eq('id', input.companyId).maybeSingle(),
     input.siteId
       ? supabaseService.from('customer_sites').select('id,facility_id,street,postal_code,city').eq('company_id', input.companyId).eq('id', input.siteId).maybeSingle()
@@ -199,11 +227,12 @@ export async function notifyCustomerForLifecycleEvent(input: {
     input.meteringPointId
       ? supabaseService.from('metering_points').select('id,metering_point_id,ediel_metering_point_id,meter_point_id').eq('company_id', input.companyId).eq('id', input.meteringPointId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    input.contractId
-      ? supabaseService.from('customer_contracts').select('id,contract_name,contract_number,starts_at,withdrawal_deadline_at').eq('company_id', input.companyId).eq('id', input.contractId).maybeSingle()
-      : supabaseService.from('customer_contracts').select('id,contract_name,contract_number,starts_at,withdrawal_deadline_at').eq('company_id', input.companyId).eq('customer_id', input.customerId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    supabaseService.from('customer_supply_periods').select('id,start_date,status').eq('company_id', input.companyId).eq('customer_id', input.customerId).order('start_date', { ascending: false }).limit(1).maybeSingle(),
+    contractQuery(),
   ])
+  const periodMeteringPointId = meteringPointId ?? clean(record(contractResult.data).metering_point_id)
+  const periodBase = supabaseService.from('customer_supply_periods').select('id,start_date,status').eq('company_id', input.companyId).eq('customer_id', input.customerId)
+  const periodResult = await (periodMeteringPointId ? periodBase.eq('metering_point_id', periodMeteringPointId) : periodBase)
+    .order('start_date', { ascending: false }).limit(1).maybeSingle()
   for (const result of [companyResult, siteResult, pointResult, contractResult, periodResult]) {
     if (result.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? '')) throw result.error
   }
@@ -226,12 +255,11 @@ export async function notifyCustomerForLifecycleEvent(input: {
   })
   const startDate = clean(payload.start_date) ?? clean(payload.startDate) ?? clean(period.start_date) ?? clean(contract.starts_at) ?? ''
   const portalUrl = strictHttpsUrl(company.customer_portal_url) ?? strictHttpsUrl(branding.customer_portal_url) ?? ''
-  const cancellationDeadline = (
+  const cancellationDeadline = swedishCalendarDay(
     clean(payload.cancellation_deadline)
     ?? clean(payload.withdrawal_deadline_at)
-    ?? clean(contract.withdrawal_deadline_at)
-    ?? ''
-  ).slice(0, 10)
+    ?? clean(contract.withdrawal_deadline_at),
+  )
   const caseMessage = lifecycleCaseMessage(input.eventType, payload)
 
   const result = await triggerEmailEvent({

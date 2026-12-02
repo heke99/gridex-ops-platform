@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+
+const state = vi.hoisted(() => ({
+  tables: {} as Record<string, Row[]>,
+  sent: [] as Array<Record<string, unknown>>,
+}))
+
+vi.mock('@/lib/email/emailEvents', () => ({
+  triggerEmailEvent: vi.fn(async (input: Record<string, unknown>) => {
+    state.sent.push(input)
+    return [{ ok: true }]
+  }),
+}))
+
+// In-memory PostgREST subset: eq/or(eq) filters, order desc, limit, maybeSingle.
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    from(table: string) {
+      const filters: Array<(row: Row) => boolean> = []
+      let orderKey: string | null = null
+      const builder: Record<string, unknown> = {
+        select: () => builder,
+        eq: (column: string, value: unknown) => { filters.push(row => row[column] === value); return builder },
+        or: (expression: string) => {
+          const alternatives = expression.split(',').map(part => {
+            const [column, op, ...rest] = part.split('.')
+            if (op !== 'eq') throw new Error(`unsupported ${part}`)
+            return (row: Row) => row[column] === rest.join('.')
+          })
+          filters.push(row => alternatives.some(test => test(row)))
+          return builder
+        },
+        order: (column: string) => { orderKey = column; return builder },
+        limit: () => builder,
+        maybeSingle: async () => {
+          let rows = (state.tables[table] ?? []).filter(row => filters.every(test => test(row)))
+          if (orderKey) rows = [...rows].sort((a, b) => String(b[orderKey!]).localeCompare(String(a[orderKey!])))
+          return { data: rows[0] ?? null, error: null }
+        },
+      }
+      return builder
+    },
+  },
+}))
+
+import { notifyCustomerForLifecycleEvent } from '@/lib/customer-notifications/notificationOrchestrator'
+
+const company = 'company-1'
+const customer = 'customer-1'
+
+beforeEach(() => {
+  state.sent = []
+  state.tables = {
+    customers: [{ id: customer, company_id: company, email: 'kund@example.test', full_name: 'Anna Andersson', customer_number: 'K1' }],
+    companies: [{ id: company, name: 'Elbolaget' }],
+    customer_sites: [
+      { id: '00000000-0000-4000-8000-00000000000a', company_id: company, facility_id: 'A' },
+      { id: '00000000-0000-4000-8000-00000000000b', company_id: company, facility_id: 'B' },
+    ],
+    metering_points: [
+      { id: 'mp-a', company_id: company, metering_point_id: 'MPA' },
+      { id: 'mp-b', company_id: company, metering_point_id: 'MPB' },
+    ],
+    customer_contracts: [
+      { id: 'contract-b', company_id: company, customer_id: customer, site_id: '00000000-0000-4000-8000-00000000000b', metering_point_id: 'mp-b',
+        contract_name: 'Avtal B', starts_at: '2027-01-01', created_at: '2026-11-01T10:00:00Z' },
+      { id: 'contract-a', company_id: company, customer_id: customer, site_id: '00000000-0000-4000-8000-00000000000a', metering_point_id: 'mp-a',
+        contract_name: 'Avtal A', starts_at: '2027-03-01', created_at: '2026-11-20T10:00:00Z' },
+    ],
+    customer_supply_periods: [
+      { id: 'period-b', company_id: company, customer_id: customer, metering_point_id: 'mp-b', start_date: '2027-01-01' },
+      { id: 'period-a', company_id: company, customer_id: customer, metering_point_id: 'mp-a', start_date: '2027-03-01' },
+    ],
+  }
+})
+
+describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och startuppgifter', () => {
+  it('använder avtal och leveransstart för anläggningen i Ediel-svaret, inte kundens senaste', async () => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:msg-b:supplier_switch_accepted', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
+      contractId: null, payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.facility_id).toBe('B')
+    expect(variables.contract_name).toBe('Avtal B')
+    expect(variables.start_date).toBe('2027-01-01')
+    expect((state.sent[0]?.metadata as Row).contract_id).toBe('contract-b')
+  })
+
+  it('väljer anläggningens avtal även när bara anläggningen är känd', async () => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:msg-b2:supplier_switch_accepted', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: null,
+      contractId: null, payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.contract_name).toBe('Avtal B')
+    expect(variables.start_date).toBe('2027-01-01')
+  })
+
+  it('behåller kundens senaste avtal när händelsen saknar anläggning', async () => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:msg-c:supplier_switch_accepted', siteId: null, meteringPointId: null,
+      contractId: null, payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.contract_name).toBe('Avtal A')
+  })
+
+  it('anger ångerfristens sista dag i svensk kalender', async () => {
+    state.tables.customer_contracts[0].withdrawal_deadline_at = '2026-10-17T22:30:00+00:00' // 00:30 svensk tid 18 okt
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+      sourceEventId: 'ediel:msg-d:requested', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
+      contractId: 'contract-b', payload: {},
+    })
+    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-10-18')
+  })
+})
