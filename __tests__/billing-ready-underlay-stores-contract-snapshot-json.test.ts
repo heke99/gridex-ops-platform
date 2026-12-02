@@ -1,5 +1,6 @@
 // simulation: T6/004
 // reality-defects: F8-B1
+// finding: OPS-1811B-17
 // T6/004: every ready billing underlay was refused by public.gridex_store_billing_underlay with
 // billing_underlay_supply_contract_price_basis_required, because the store binds a ready underlay's pricing_snapshot to
 // the contract price snapshot's snapshot_json by jsonb equality, while the engine sent its enriched pricing payload
@@ -384,6 +385,34 @@ it.each([
   expect(commands).toHaveLength(1)
   expect(commands[0].underlay.readiness_status).toBe(expectedReadiness)
   expect(result.results[0].warnings.some(warning => warning.includes('Avtalets giltighet täcker inte hela fakturasegmentet'))).toBe(expectedReadiness === 'blocked')
+})
+
+// OPS-1811B-17 (owner decision): the fixed price applies unchanged during the binding
+// period. After it, the old fixed price is never used silently; a later price version
+// (the current offer for the price area) prices the renewal, otherwise a handler reviews.
+it.each([
+  ['binding ended before the month', '2025-09-01', 12, '2026-09-01', true],
+  ['binding ends inside the month', '2025-09-15', 12, '2026-09-01', true],
+  ['binding still running through the month', '2025-09-01', 24, '2026-09-01', false],
+  ['a renewal price version starts at the binding end', '2025-09-01', 12, 'renewal', false],
+] as const)('OPS-1811B-17: fixed price after binding (%s)', async (_label, startsAt, bindingMonths, priceFrom, held) => {
+  seedEngine(true)
+  tables.customer_contracts = tables.customer_contracts.map(contract => ({
+    ...contract, contract_type: 'fixed', starts_at: startsAt, confirmed_start_date: startsAt, binding_months: bindingMonths,
+  }))
+  tables.contract_price_snapshots = tables.contract_price_snapshots.map(snapshot => ({
+    ...snapshot, pricing_model: 'fixed', valid_from: priceFrom === 'renewal' ? '2026-09-01' : startsAt,
+  }))
+  tables.customer_supply_periods = tables.customer_supply_periods.map(period => ({ ...period, start_date: startsAt }))
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+  const warnings = result.results.flatMap(entry => entry.warnings)
+  expect(warnings.some(warning => warning.startsWith('fixed_price_binding_ended:'))).toBe(held)
+  const store = rpcCalls.find(c => c.fn === 'gridex_store_billing_underlay_batch')
+  const commands = (store?.args.p_commands ?? []) as Array<{ underlay: { readiness_status: string } }>
+  expect(commands).toHaveLength(1)
+  // Held for a case handler; otherwise the same fixed contract is billed as usual.
+  expect(commands[0].underlay.readiness_status).toBe(held ? 'blocked' : 'ready')
 })
 
 function priceConflict(details: string | null) {
