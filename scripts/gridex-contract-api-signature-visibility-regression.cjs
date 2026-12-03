@@ -16,7 +16,10 @@ function check(condition, label) {
 }
 function has(file, pattern, label) { check(pattern.test(read(file)), label) }
 
-const customerPage = read('app/admin/customers/[id]/page.tsx')
+// The customer page is a stable facade over characterized page.part-N modules.
+const customerPage = ['page.tsx', 'page.part-1.tsx', 'page.part-2.tsx', 'page.part-3.tsx', 'page.part-4.tsx']
+  .map((name) => read(`app/admin/customers/[id]/${name}`)).join('\n')
+check(/export \{ CustomerAdminDetailPage as default \} from '\.\/page\.part-4'/.test(read('app/admin/customers/[id]/page.tsx')), 'Kundkortets fasad delegerar till karaktäriserad modul')
 check(/canReadContracts\s*=\s*isPlatformAdmin\s*\|\|\s*access\.permissions\.includes\(['"]contracts\.read/.test(customerPage), 'Tenant med contracts.read får se avtalsfliken')
 check(/canWriteContracts\s*=\s*isPlatformAdmin\s*\|\|\s*access\.permissions\.includes\(['"]contracts\.write/.test(customerPage), 'Skrivbehörighet är separat från läsbehörighet')
 check(/canReadContracts\s*&&\s*activeTab\s*===\s*['"]contracts/.test(customerPage), 'Kundens tecknade avtal renderas för behörig tenant')
@@ -90,7 +93,8 @@ check(/public_contract_offer_id/.test(portalData) && /offer_reference/.test(port
 const docsPage = read('app/developers/customer-portal-api/page.tsx')
 const websiteDocs = read('docs/openapi/website-integration-v1.json')
 const portalDocs = read('docs/openapi/customer-portal-v1.json')
-check(/WEBSITE_INTEGRATION_CONTRACT_VERSION/.test(docsPage) && /signature_snapshot_sha256/.test(docsPage), 'Publika dokumentationssidan använder canonical kontraktsversion och visar signeringshash')
+const checkoutFixture = read('docs/fixtures/website-checkout-application-response.json')
+check(/WEBSITE_INTEGRATION_CONTRACT_VERSION/.test(docsPage) && /import websiteCheckoutApplicationResponse from '@\/docs\/fixtures\/website-checkout-application-response\.json'/.test(docsPage) && /JSON\.stringify\(withContractVersion\(websiteCheckoutApplicationResponse\)/.test(docsPage) && /"signature_snapshot_sha256": "[0-9a-f]{64}"/.test(checkoutFixture), 'Publika dokumentationssidan använder canonical kontraktsversion och visar signeringshash')
 for (const term of ['/api/v1/website/public-contracts/diagnostics', 'website_contracts.diagnostics', 'can_send_agreement_confirmation', 'offer_reference_mismatch', currentDocumentationVersion]) {
   check(websiteDocs.includes(term), `Website OpenAPI dokumenterar ${term}`)
 }

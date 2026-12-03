@@ -2,7 +2,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+// Stable facades re-export characterized sibling modules (name.part-N.ext);
+// read the facade together with its parts so source controls follow the code.
+const readFile = (file) => fs.readFileSync(path.join(root, file), "utf8")
+const read = (file) => {
+  const source = readFile(file)
+  if (!/^\/\/ Stable (public )?facade/.test(source)) return source
+  const ext = path.extname(file)
+  const base = path.basename(file, ext)
+  const dir = path.dirname(file)
+  const parts = fs.readdirSync(path.join(root, dir))
+    .filter((name) => name.startsWith(`${base}.part-`) && name.endsWith(ext))
+    .sort()
+  return [source, ...parts.map((name) => readFile(path.join(dir, name)))].join("\n")
+}
 const migration = [
   read(
     "supabase/migrations/20260714130000_canonical_contract_legal_publication_model.sql",

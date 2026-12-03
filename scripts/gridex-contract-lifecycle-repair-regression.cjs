@@ -183,9 +183,8 @@ includesAll(page, [
   "updateTenantContractChannelAction",
   'channel: "internal"',
   'channel: "website"',
-  '<option value="active">Aktiv</option>',
-  '<option value="paused">Pausad</option>',
-  '<option value="ended">Avslutad</option>',
+  '([["active", "Aktiv"], ["paused", "Pausad"], ["ended", "Avslutad"]] as const).map(([value, label]) => (',
+  '<option key={value} value={value} disabled={!allowedChannelStatuses(entry.channel).has(value)}>{label}</option>',
   "website_publication_allowed",
   "removable_system_dependencies",
 ], "admin UI supports canonical tenant assignment channel lifecycle");
