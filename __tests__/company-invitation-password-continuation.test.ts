@@ -33,7 +33,10 @@ function sdk(table:string,authenticated=false){
   insert:(v:Record<string,unknown>)=>{op='insert';values=v;return q},update:(v:Record<string,unknown>)=>{op='update';values=v;return q},delete:()=>{op='delete';return q},upsert:(v:Record<string,unknown>)=>{op='upsert';values=v;return q},
   maybeSingle:async()=>{one=true;return run()},single:async()=>{one=true;return run()},then:(resolve:(v:unknown)=>unknown)=>Promise.resolve(run()).then(resolve)};return q
 }
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>sdk(table),auth:{admin:{listUsers:async()=>({data:{users:io.users},error:null}),inviteUserByEmail:io.invite,updateUserById:io.adminUpdate},signInWithOtp:io.otp}}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>sdk(table),
+  // Exact auth lookup (gridex_find_auth_user_id_by_email_v1 + getUserById) over the same synthetic users.
+  rpc:async(name:string,args:{p_email:string})=>{if(name!=='gridex_find_auth_user_id_by_email_v1')throw Error(`unexpected rpc ${name}`);return {data:(io.users as Array<{id:string;email?:string|null}>).find(user=>String(user.email??'').toLowerCase()===args.p_email)?.id??null,error:null}},
+  auth:{admin:{getUserById:async(id:string)=>({data:{user:(io.users as Array<{id:string}>).find(user=>user.id===id)??null},error:null}),listUsers:async()=>({data:{users:io.users},error:null}),inviteUserByEmail:io.invite,updateUserById:io.adminUpdate},signInWithOtp:io.otp}}}))
 vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>({auth:{getUser:async()=>({data:{user:io.current},error:null}),updateUser:io.updatePassword},from:(table:string)=>sdk(table,true)})}))
 import {deliverCompanyInvitationIntent} from '@/lib/auth/companyInvitationFlow'
 import {acceptCompanyInvitationAction} from '@/app/auth/company-invite/actions'
