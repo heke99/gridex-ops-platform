@@ -419,3 +419,26 @@ export async function liftRestrictionAction(formData: FormData): Promise<void> {
     return withParams(restrictionPath(formData), { ok: 'restriction_lifted' })
   })
 }
+
+// Art. 18.2 exception for one held Ediel message (20261203020090). The database
+// re-checks the permission, the tenant, the message facts and the market gate
+// (verified contract for switch/move-in, obligation for actor and type otherwise).
+export async function approveRestrictionEdielExceptionAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr/restrictions/ediel-queue', async () => {
+    const scope = await resolveRestrictionScope()
+    const caseId = text(formData, 'case_id')
+    if (!isUuid(caseId)) throw new ErasureCommandError('restriction_ediel_case_not_found')
+    await callErasureCommand('gridex_approve_ediel_restriction_exception_v1', {
+      p_company_id: scope.companyId, p_case_id: caseId, p_actor_user_id: scope.actorUserId,
+      p_exception: {
+        messageType: text(formData, 'message_type'),
+        recipientActor: text(formData, 'recipient_actor'),
+        marketRule: text(formData, 'market_rule'),
+        reason: text(formData, 'reason'),
+        ground: text(formData, 'ground'),
+        evidenceReference: text(formData, 'evidence_reference'),
+      },
+    })
+    return withParams('/admin/gdpr/restrictions/ediel-queue', { ok: 'ediel_exception_approved' })
+  })
+}

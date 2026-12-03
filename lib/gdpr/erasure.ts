@@ -131,6 +131,15 @@ const ERROR_MESSAGES: Record<string, string> = {
   customer_restriction_service_role_required: 'Begränsningen kunde inte utföras. Försök igen.',
   customer_restriction_lift_ground_invalid: 'Välj grund för hävningen.',
   customer_processing_restricted: 'Kunden har en begränsning av behandling (GDPR art. 18) som omfattar åtgärden.',
+  customer_restriction_ediel_exception_per_message: 'Undantag för Ediel registreras per meddelande i Ediel-kön, inte för hela behandlingen.',
+  restriction_ediel_case_not_found: 'Ediel-ärendet finns inte i valt bolag.',
+  restriction_ediel_case_state_invalid: 'Ediel-ärendet är redan prövat. Ladda om sidan.',
+  restriction_ediel_case_item_not_held: 'Meddelandet hålls inte längre. Ladda om sidan.',
+  restriction_ediel_case_not_restricted: 'Ingen gällande begränsning omfattar meddelandet längre.',
+  restriction_ediel_exception_fields_required: 'Ange meddelandetyp, mottagare, marknadsregel (3–300 tecken), skäl (10–2000 tecken), grund och referens.',
+  restriction_ediel_exception_message_mismatch: 'Meddelandetyp och mottagare måste vara exakt de som det hållna meddelandet har.',
+  restriction_ediel_exception_contract_unverified: 'Leverantörsbytet saknar verifierat avtal (switch-ready). Undantaget kan inte godkännas.',
+  restriction_ediel_exception_obligation_not_applicable: 'Skyldigheten att skicka gäller inte för mottagaren och meddelandetypen. Undantaget kan inte godkännas.',
   customer_erasure_cancel_reason_invalid: 'Ange en orsak på 5–500 tecken.',
   customer_erasure_storage_results_invalid: 'Lagringskvittensen var ogiltig.',
   customer_erasure_storage_object_not_found: 'Lagringsobjektet är redan kvitterat.',
@@ -181,6 +190,7 @@ type ErasureRpcName =
   | 'gridex_decide_customer_restriction_lift_v1'
   | 'gridex_record_customer_restriction_lift_notice_v1'
   | 'gridex_lift_customer_processing_restriction_v1'
+  | 'gridex_approve_ediel_restriction_exception_v1'
 
 // The functions are added by 20261203020020/-030 and are not yet in the generated
 // Database types; the narrow interface keeps the call sites typed.
