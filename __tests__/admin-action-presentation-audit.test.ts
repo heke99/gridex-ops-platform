@@ -153,6 +153,12 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       }),
     }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
+    // GDPR art. 18: held invoices ("Spärrad – för granskning") and their release form.
+    if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
+    if (name === '@/lib/gdpr/invoiceExportRestriction') return {
+      INVOICE_RESTRICTED_REVIEW_LABEL: 'Spärrad – för granskning',
+      listInvoiceExportRestrictionHolds: async () => records.restrictedHolds ?? [],
+    }
     if (name === './invoices/[id]/InvoiceCorrectionPreparationPanel') return load('app/admin/billing/invoices/[id]/InvoiceCorrectionPreparationPanel.tsx')
     if (name === '@/lib/billing/invoiceFileExport') return {
       previewInvoiceFileSelection: async () => records.candidates ?? [],
@@ -253,6 +259,20 @@ it('uses the current scoped operator grant to offer the grouped preparation read
   const paused = await render('billing', { month })
   expect(paused).toMatch(/Fakturanummer (?:<!-- -->)?SYNTH-G41/)
   expect(paused).not.toContain(label)
+})
+
+it('GDPR-RESTRICT-09: offers release of a held invoice only to an exporter in an operational company', async () => {
+  records.restrictedHolds = [{ holdId: 'hold-a', invoiceExportItemId: '46010526-0000-4000-8000-000000000099', groupInvoiceId: null,
+    customerId: 'customer-a', customerNumber: 'K-1', stage: 'transfer', stoppedFileId: null, heldAt: '2026-12-01T10:00:00Z',
+    billingMonth: '2026-11', amountIncVat: 125, releasable: true }]
+  permissions = ['billing_underlay.read']
+  expect(await render('billing')).not.toContain('Spärrad – för granskning')
+  permissions = ['billing_underlay.read', 'billing_underlay.export']
+  const exporter = await render('billing')
+  expect(exporter).toContain('Spärrad – för granskning')
+  expect(exporter).toContain('Släpp för export')
+  selectedCompanyStatus = 'paused'
+  expect(await render('billing')).not.toContain('Släpp för export')
 })
 it('hides website log link when its destination permissions are absent', async () => {
   permissions = ['customers.read']

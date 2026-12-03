@@ -30,6 +30,8 @@ function query(table: string) {
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => query(table), rpc: async (name: string, args: Row) => {
+  // GDPR art. 18 check before transport (lib/gdpr/restriction.ts): not restricted here.
+  if (name === 'gridex_customer_processing_restricted_v1') return { data: false, error: null }
   if (name === 'gridex_check_customer_email_resend_transport_v1') {
     io.resendChecks.push(args)
     if (io.resendTransport === 'recipient_not_current') io.tables.tenant_email_outbox[0].status = 'cancelled'

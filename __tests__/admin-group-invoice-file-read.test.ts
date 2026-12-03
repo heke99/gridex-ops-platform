@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { GET } from '@/app/admin/billing/group-invoice-files/[id]/route'
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const companyId = '847e0105-0000-4000-8000-000000000001'
 const actorId = '847e0105-0000-4000-8000-000000000002'
@@ -103,6 +105,8 @@ it.each([
   const bytes = Buffer.from(JSON.stringify({ format, environment: 'test', invoiceNumber: 'TESTSITE-500001' }))
   backend.fetch.mockResolvedValueOnce(Response.json({
     fileId,
+    // The read returns the consolidated invoice id; the GDPR art. 18 check holds by it.
+    invoiceId: '847e0105-0000-4000-8000-000000000009',
     sha256: createHash('sha256').update(bytes).digest('hex'),
     bodyBase64: bytes.toString('base64'),
   }))

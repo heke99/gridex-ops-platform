@@ -19,6 +19,7 @@ import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase
 import { shouldRequestPurchaseAfterCreate } from '@/lib/integrations/billing/capway/statusMapper'
 import { classifyInvoiceExportError, computeNextRetryAt, INVOICE_EXPORT_MAX_ATTEMPTS } from '@/lib/integrations/billing/exportErrorClassification'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { holdRestrictedInvoiceExports, INVOICE_RESTRICTED_REVIEW } from '@/lib/gdpr/invoiceExportRestriction'
 import type { CapwayEnvironment, CapwayFinancingMode } from '@/lib/integrations/billing/capway/types'
 
 type Row = Record<string, unknown>
@@ -523,6 +524,21 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         if (error || data !== entryId) throw new CapwayEntryUnavailable('capway_dispatch_ack_unconfirmed')
       }
 
+      // GDPR art. 18 (owner decision 2026-12-02): checked immediately before the provider is contacted.
+      // A restricted invoice is held as restricted_review and never sent; the rest of the run continues.
+      const restriction = await holdRestrictedInvoiceExports({
+        companyId: input.companyId, actorUserId: input.actorUserId, stage: 'transfer', itemIds: [input.itemId],
+      })
+      if (restriction.heldItemIds.includes(input.itemId) || restriction.restrictedTransferredItemIds.includes(input.itemId)) {
+        return {
+          itemId: input.itemId,
+          runId,
+          status: INVOICE_RESTRICTED_REVIEW,
+          errorCode: 'customer_processing_restricted',
+          error: 'Fakturan är spärrad för granskning: kunden har en begränsning av behandling (GDPR art. 18).',
+        }
+      }
+
       let invoiceGuid: string
       let createEntry: string | undefined
       let purchaseEntry: string | undefined
@@ -712,7 +728,9 @@ export async function sendApprovedInvoiceExportRun(input: {
       results.push({ itemId, runId: input.exportRunId, status: 'configuration_error' as const, error: error.message, errorCode: error.code })
     }
   }
-  return { exportRunId: input.exportRunId, results, sent: results.filter((row) => row.status === 'sent').length, failed: results.filter((row) => row.status !== 'sent').length }
+  const restrictedReview = results.filter((row) => row.status === INVOICE_RESTRICTED_REVIEW).length
+  return { exportRunId: input.exportRunId, results, sent: results.filter((row) => row.status === 'sent').length,
+    failed: results.filter((row) => row.status !== 'sent' && row.status !== INVOICE_RESTRICTED_REVIEW).length, restrictedReview }
 }
 
 export async function approveAndSendReadyInvoicesForMonth(input: {
@@ -743,6 +761,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   let approvalProviderReview = 0
   let dispatchFrozen = 0
   let approvalCompetingDraft = 0
+  let restrictedReview = 0
   const errors: Array<{ invoiceExportItemId: string; error: string }> = []
   for (const entry of selection.entries) {
     const itemId = entry.invoiceExportItemId
@@ -781,6 +800,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
       if (approveOnly) continue
       const result = await sendApprovedItem({ companyId: input.companyId, itemId, actorUserId: input.actorUserId })
       if (result.status === 'sent') sent += 1
+      else if (result.status === INVOICE_RESTRICTED_REVIEW) restrictedReview += 1
       else {
         failed += 1
         const frozen = 'errorCode' in result && result.errorCode === OUTBOUND_FREEZE_ERROR
@@ -801,7 +821,8 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
     }
   }
   return { approved, sent, failed, approvalBusy, approvalPriceReview, approvalCorrectionReview, approvalProviderReview,
-    ...(dispatchFrozen > 0 ? { dispatchFrozen } : {}), ...(approvalCompetingDraft > 0 ? { approvalCompetingDraft } : {}), errors, approveOnly }
+    ...(dispatchFrozen > 0 ? { dispatchFrozen } : {}), ...(approvalCompetingDraft > 0 ? { approvalCompetingDraft } : {}),
+    ...(restrictedReview > 0 ? { restrictedReview } : {}), errors, approveOnly }
 }
 
 export async function processDueApprovedInvoiceRetries(input: { companyId?: string | null; limit?: number } = {}) {
@@ -827,6 +848,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   if (result.error) throw result.error
   let sent = 0
   let failed = 0
+  let restrictedReview = 0
   for (const item of (result.data ?? []) as Row[]) {
     const companyId = text(item.company_id)
     const itemId = text(item.id)
@@ -837,6 +859,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
     try {
       const outcome = await sendApprovedItem({ companyId, itemId, actorUserId: actor })
       if (outcome.status === 'sent') sent += 1
+      else if (outcome.status === INVOICE_RESTRICTED_REVIEW) restrictedReview += 1
       else {
         failed += 1
         frozen = outcome.status === 'outbound_frozen'
@@ -875,5 +898,5 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   } catch {
     console.warn('[invoice-approved-retries] approval diagnostics unavailable')
   }
-  return { processed: sent + failed, sent, failed, needsApproval }
+  return { processed: sent + failed + restrictedReview, sent, failed, needsApproval, ...(restrictedReview > 0 ? { restrictedReview } : {}) }
 }

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { requireAdminActionAccess, requireAdminPageKeyAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+import { holdRestrictedInvoiceExports } from '@/lib/gdpr/invoiceExportRestriction'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 
@@ -23,6 +24,9 @@ export async function createConsolidatedInvoiceNeutralFileForAdmin(invoiceId: un
   const { data, error } = await supabaseService.rpc('gridex_create_consolidated_invoice_neutral_file_v1', {
     p_company_id: scope.companyId, p_invoice_id: invoiceId, p_actor_user_id: checkedActor.userId, p_review_hash: reviewHash,
   })
+  if (error?.code === '42501' && error.message === 'customer_processing_restricted') {
+    throw new Error('Samlingsfakturan är spärrad för granskning: en kund i den har en begränsning av behandling (GDPR art. 18).')
+  }
   if (error) throw new Error('Samlingsfakturans utfärdade underlag kunde inte bekräftas. Läs om fakturan före export.')
   if (data?.invoiceId !== invoiceId || typeof data.fileId !== 'string' || !UUID_PATTERN.test(data.fileId)
     || typeof data.sha256 !== 'string' || !fileHash.test(data.sha256)) {
@@ -33,7 +37,7 @@ export async function createConsolidatedInvoiceNeutralFileForAdmin(invoiceId: un
 
 type ArchivedFileRead =
   | { kind: 'ready'; bodyBase64: string; sha256: string }
-  | { kind: 'denied' | 'company_required' | 'missing' | 'tombstoned' | 'unavailable' | 'invalid' }
+  | { kind: 'denied' | 'company_required' | 'missing' | 'tombstoned' | 'unavailable' | 'invalid' | 'restricted' }
 
 export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Promise<ArchivedFileRead> {
   const actor = await requireAdminPageKeyAccess('billing.workspace')
@@ -55,5 +59,15 @@ export async function readConsolidatedInvoiceNeutralFileForAdmin(id: string): Pr
   if (error) return { kind: 'unavailable' }
   if (data === null) return { kind: 'missing' }
   if (data?.fileId !== id || typeof data.bodyBase64 !== 'string' || typeof data.sha256 !== 'string') return { kind: 'invalid' }
+  // GDPR art. 18: checked immediately before the handoff; the consolidated document is held whole.
+  if (typeof data.invoiceId !== 'string' || !UUID_PATTERN.test(data.invoiceId)) return { kind: 'invalid' }
+  try {
+    const held = await holdRestrictedInvoiceExports({
+      companyId: scope.companyId, actorUserId: actor.userId, stage: 'transfer', itemIds: [], groupInvoiceIds: [data.invoiceId],
+    })
+    if (held.heldGroupInvoiceIds.length > 0) return { kind: 'restricted' }
+  } catch {
+    return { kind: 'unavailable' }
+  }
   return { kind: 'ready', bodyBase64: data.bodyBase64, sha256: data.sha256 }
 }

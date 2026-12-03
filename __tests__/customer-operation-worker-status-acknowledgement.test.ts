@@ -40,6 +40,8 @@ vi.mock('@/lib/supabase/service', () => {
   return {
     supabaseService: {
       rpc: async (name: string, args: Row) => {
+        // GDPR art. 18 check before each job (lib/gdpr/restriction.ts): not restricted here.
+        if (name === 'gridex_customer_processing_restricted_v1') return { data: false, error: null }
         if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') {
           return state.terminalizeError ? { data: null, error: state.terminalizeError } : { data: state.terminalized, error: null }
         }

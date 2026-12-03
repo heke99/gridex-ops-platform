@@ -17,9 +17,11 @@ function scopeMismatch() {
 
 function fileReceiptTarget(
   scope: { companyId: string; actorUserId: string; billingMonth: string },
-  result: { fileId: string; monthReconciliation?: string },
+  result: { fileId: string; monthReconciliation?: string; heldForReview?: number },
 ) {
   const query = new URLSearchParams({ month: scope.billingMonth, file: result.fileId })
+  // GDPR art. 18: invoices held as restricted_review and left out of the file.
+  if (result.heldForReview) query.set('held', String(result.heldForReview))
   if (result.monthReconciliation === 'failed') {
     query.set('file_month_lock_notice', signInvoiceFileMonthLockNotice({ ...scope, fileId: result.fileId }))
   }

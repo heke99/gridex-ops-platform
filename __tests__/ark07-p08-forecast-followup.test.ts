@@ -109,6 +109,10 @@ beforeEach(() => {
   fixture.dataReads = []
   fixture.fetch.mockReset().mockImplementation(async (target, init) => {
     const url = new URL(String(target))
+    // GDPR art. 18 export filter (lib/gdpr/restriction.ts): no restricted customers here.
+    if (url.pathname.endsWith('/rpc/gridex_customers_processing_restricted_v1')) {
+      return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
     expect(url.origin).toBe('http://127.0.0.1:1')
     expect(init?.method).toBe('GET')
     expect(url.searchParams.get('company_id')).toBe(`eq.${fixture.companyId}`)

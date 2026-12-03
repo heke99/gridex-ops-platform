@@ -9,6 +9,7 @@ import { EmailProviderBeforeRequestError, getEmailProvider } from "./providers";
 import type { EmailAttachment } from "./providers/types";
 import { emitCommunicationSentDomainEvents } from "./emailDomainEvents";
 import { getTenantOperationDecision } from "@/lib/tenant/operationPolicy";
+import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from "@/lib/gdpr/restriction";
 
 type TenantEmailOutboxRow = {
   id: string;
@@ -573,6 +574,12 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
   if (!decision.allowed) {
     await markOutboxBlockedByTenantState(row, decision.reason_code, decision.company_status);
     throw new Error(`blocked_tenant_state:${decision.reason_code}`);
+  }
+  // GDPR art. 18: rows queued before a restriction are stopped here, before the
+  // provider. A failed check throws and the row is retried, never sent unchecked.
+  if (await isCustomerProcessingRestricted({ companyId: row.company_id, customerId: row.customer_id, operation: 'communications' })) {
+    await markOutboxBlockedByTenantState(row, CUSTOMER_PROCESSING_RESTRICTED, null);
+    throw new Error(`blocked_tenant_state:${CUSTOMER_PROCESSING_RESTRICTED}`);
   }
   if (!clean(row.from_email))
     throw new Error("Avsändare saknas för e-postutskicket.");

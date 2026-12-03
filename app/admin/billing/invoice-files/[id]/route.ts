@@ -3,6 +3,7 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import { loadInvoiceFile, parseInvoiceFileFormat, renderInvoiceFile, rowsSha256 } from '@/lib/billing/invoiceFileExport'
 import { InvalidInvoiceFileArtifactError, loadInvoiceFileArtifact } from '@/lib/billing/invoiceFileArtifactRead'
+import { checkInvoiceFileBeforeHandoff, type InvoiceFileHandoff } from '@/lib/billing/invoiceFileRestriction'
 import { normalizeNordfinClientId } from '@/lib/billing/providers/registry'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 
@@ -69,6 +70,33 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
       })
     }
   }
+  // GDPR art. 18: checked immediately before the handoff. A file with restricted data is
+  // never handed off; a file not yet handed off is stopped and rebuilt without it.
+  let handoff: InvoiceFileHandoff
+  try {
+    handoff = await checkInvoiceFileBeforeHandoff({ companyId: scope.companyId, fileId: file.id, actorUserId: admin.userId })
+  } catch {
+    return new NextResponse('Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Filen lämnas inte ut.', {
+      status: 503, headers: { 'cache-control': 'no-store' },
+    })
+  }
+  if (handoff.kind === 'restricted_after_handoff') {
+    return new NextResponse(
+      'Filen innehåller fakturor som nu omfattas av en begränsning av behandling (GDPR art. 18) och lämnas inte ut igen. ' +
+      'Den har redan lämnats över; inga fakturor skickas om.',
+      { status: 409, headers: { 'cache-control': 'no-store' } },
+    )
+  }
+  if (handoff.kind === 'stopped') {
+    const target = new URL('/admin/billing', request.nextUrl.origin)
+    target.searchParams.set('month', handoff.billingMonth)
+    target.searchParams.set('file_stopped', file.id)
+    target.searchParams.set('held', String(handoff.heldForReview))
+    if (handoff.rebuiltFileId) target.searchParams.set('file', handoff.rebuiltFileId)
+    if (handoff.rebuildError) target.searchParams.set('file_error', handoff.rebuildError)
+    return NextResponse.redirect(target, { status: 303, headers: { 'cache-control': 'no-store' } })
+  }
+
   // Without a stored artifact this re-renders an already exported legacy file:
   // keep its historical bytes (OPS-1811C-08); new exports render strictly.
   const rendered = artifact ?? renderInvoiceFile(file, format, undefined, { legacyReplay: true })

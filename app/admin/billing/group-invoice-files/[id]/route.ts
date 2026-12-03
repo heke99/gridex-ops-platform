@@ -30,6 +30,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (file.kind === 'tombstoned') return withheld(410, 'Fakturafilen får inte längre lämnas ut.')
   if (file.kind === 'unavailable') return withheld(503, 'Fakturafilen kan inte hämtas just nu.')
   if (file.kind === 'missing') return withheld(404, 'Fakturafilen hittades inte.')
+  if (file.kind === 'restricted') {
+    return withheld(409, 'Samlingsfakturan är spärrad för granskning: en kund i den har en begränsning av behandling (GDPR art. 18).')
+  }
   if (file.kind !== 'ready' || !GROUP_FILE_HASH.test(file.sha256)) {
     return withheld(409, 'Fakturafilens kontrollsumma kunde inte verifieras.')
   }
