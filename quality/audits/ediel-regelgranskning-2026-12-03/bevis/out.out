@@ -1,0 +1,111 @@
+### Z03L supplier bolag A (test)
+app=23-DDQ-PRODAT
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1013+92C94BBCAEFCF5++23-DDQ-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z03+Z036B4D2C2D3CAA4FE1A965742E8A5B9D9B+9+AB'
+DTM+137:202612031013:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612310000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+Z05:SYL'
+RFF+LI:03082812480004'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+UNT+17+1'
+UNZ+1+92C94BBCAEFCF5'
+validation={"ok":true,"syntaxOk":true,"issues":[]}
+
+### Z03L production
+app=23-DDQ-PRODAT
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1013+82D1F384F807FD++23-DDQ-PRODAT++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z03+Z038F9774A2E6CC4ADAA8833DBAC559E94A+9+AB'
+DTM+137:202612031013:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612310000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+Z05:SYL'
+RFF+LI:03082812480004'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+UNT+17+1'
+UNZ+1+82D1F384F807FD'
+validation={"ok":true,"syntaxOk":true,"issues":[]}
+
+### Z03L role=energy_service_company (nekat fall)
+app=23-DDQ-PRODAT
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1013+B4751B62A5ED55++23-DDQ-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z03+Z031A418EAAB72943B68C4FAF184805E7D2+9+AB'
+DTM+137:202612031013:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612310000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+Z05:SYL'
+RFF+LI:03082812480004'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+UNT+17+1'
+UNZ+1+B4751B62A5ED55'
+validation={"ok":true,"syntaxOk":true,"issues":[]}
+
+### Z03L namn med specialtecken
+app=23-DDQ-PRODAT
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1013+0227C66B884016++23-DDQ-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z03+Z030A291B1A4B2D46ACA1A63F4E441BCF77+9+AB'
+DTM+137:202612031013:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612310000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+Z05:SYL'
+RFF+LI:03082812480004'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++O?'
+Brien ?+ Söner?: Vad??+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+UNT+17+1'
+UNZ+1+0227C66B884016'
+validation={"ok":true,"syntaxOk":true,"issues":[]}
+
+### Z03L långt företagsnamn 50 tecken
+THROW prodat_party_field_invalid
+
+### Z03L tecken utanför ISO 8859-1
+THROW edifact_character_not_iso8859_1:36:U+0107
+
+### Z13V esco bolag B
+THROW PRODAT Z13 kunde inte valideras: Z13:321, P26.A s.17/21/43/49/74: objetet saknar entydigt oberoende request/LI/UD/ANJ-underlag | Z13:323, P26.A s.17/21/43/49/74: kundklassificering och bedömt syfte saknas
+
+### Z13V role=supplier (nekat fall)
+THROW PRODAT Z13 kunde inte valideras: Z13:321, P26.A s.17/21/43/49/74: objetet saknar entydigt oberoende request/LI/UD/ANJ-underlag | Z13:323, P26.A s.17/21/43/49/74: kundklassificering och bedömt syfte saknas
+
+### Z13V appref 23-DDQ-PRODAT (nekat fall)
+THROW PRODAT Z13 kunde inte valideras: Z13:321, P26.A s.17/21/43/49/74: objetet saknar entydigt oberoende request/LI/UD/ANJ-underlag | Z13:323, P26.A s.17/21/43/49/74: kundklassificering och bedömt syfte saknas
