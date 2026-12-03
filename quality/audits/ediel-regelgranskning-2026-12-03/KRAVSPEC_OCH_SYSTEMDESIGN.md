@@ -521,7 +521,7 @@ DTM+137:202612030900:203'
 DTM+ZZZ:1:805'
 NAD+FR+11111:160:SVK+++++++SE'
 NAD+DO+22222:160:SVK+++++++SE'
-LIN+1++735999000000000011:::9'
+LIN+1++735999000000000013:::9'
 DTM+92:202612310000:203'
 CCI++Z13'
 CAV+Z22'
@@ -536,11 +536,11 @@ UNT+18+1'
 UNZ+1+A0000000000001'
 ```
 
-Förväntat: CONTRL `1` med `UCI+A0000000000001+11111:ZZ+22222:ZZ+1` (ACK-02); positivt APERAK med `RFF+ACW:A-Z03-000001`, `ERC+100::260`, `FTX+AAO+++OK`, `RFF+Z07:735999000000000011`, `RFF+LI:A-CASE-0001` (ACK-08); därefter Z04 med `RFF+LI:A-CASE-0001` senast tredje dagen (EL-08).
+Förväntat: CONTRL `1` med `UCI+A0000000000001+11111:ZZ+22222:ZZ+1` (ACK-02); positivt APERAK med `RFF+ACW:A-Z03-000001`, `ERC+100::260`, `FTX+AAO+++OK`, `RFF+Z07:735999000000000013`, `RFF+LI:A-CASE-0001` (ACK-08); därefter Z04 med `RFF+LI:A-CASE-0001` senast tredje dagen (EL-08).
 
 ### Exempel B — två anläggningar, en felaktig
 
-Mottaget Z04 till bolag A med `LIN+1` (anläggning …0011, komplett) och `LIN+2` (anläggning …0028, nätområde saknas). Systemet svarar:
+Mottaget Z04 till bolag A med `LIN+1` (anläggning …0013, komplett) och `LIN+2` (anläggning …0020, nätområde saknas). Systemet svarar:
 
 ```
 UNH+1+APERAK:D:96A:UN:E2SE6A'
@@ -551,11 +551,11 @@ NAD+FR+11111:160:SVK+++++++SE'
 NAD+DO+22222:160:SVK+++++++SE'
 ERC+100::260'
 FTX+AAO+++OK'
-RFF+Z07:735999000000000011'
+RFF+Z07:735999000000000013'
 RFF+LI:A-CASE-0001'
 ERC+41::260'
 FTX+AAO++260::260+Nätområdesid saknas'
-RFF+Z07:735999000000000028'
+RFF+Z07:735999000000000020'
 RFF+LI:A-CASE-0002'
 UNT+14+1'
 ```
@@ -626,7 +626,7 @@ NAD+MS+22222:SVK:260'
 NAD+MR+44444:SVK:260'
 NAD+DGI'
 IDE+24+N-TX-0001'
-LOC+172+735999000000000035::9'
+LOC+172+735999000000000037::9'
 LOC+239+TES:SVK:260'
 LIN+++8716867000030:::9'
 DTM+324:202612020000202612030000:719'
@@ -645,17 +645,17 @@ UNT+<n>+1'
 UNZ+1+N0000000000101'
 ```
 
-Förväntat om bolag B har aktivt tillstånd för …0035 som täcker 2026-12-02: CONTRL `1`; 96 värden lagras med start 2026-12-01T23:00Z; positivt APERAK `BGM+312`, `DOC+E66::260+N-E66-9001`, `ERC+100::260`, `RFF+ACW:N-TX-0001` (ACK-16, ACK-17).
+Förväntat om bolag B har aktivt tillstånd för …0037 som täcker 2026-12-02: CONTRL `1`; 96 värden lagras med start 2026-12-01T23:00Z; positivt APERAK `BGM+312`, `DOC+E66::260+N-E66-9001`, `ERC+100::260`, `RFF+ACW:N-TX-0001` (ACK-16, ACK-17).
 
 ### Exempel F — två transaktioner, en utan rätt
 
-Samma meddelande med en andra transaktion `N-TX-0002` för anläggning …0042, där bolag B saknar tillstånd men anläggningen finns i registret från en tidigare begäran. Svar: positivt APERAK för `N-TX-0001`, och ett UTILTS-ERR:
+Samma meddelande med en andra transaktion `N-TX-0002` för anläggning …0044, där bolag B saknar tillstånd men anläggningen finns i registret från en tidigare begäran. Svar: positivt APERAK för `N-TX-0001`, och ett UTILTS-ERR:
 
 ```
 BGM+ERR::260+B-ERR-0001+9+AB'
 …
 IDE+24+B-ERRTX-0001'
-LOC+172+735999000000000042::9'
+LOC+172+735999000000000044::9'
 LOC+239+TES:SVK:260'
 DTM+324:202612020000202612030000:719'
 STS+7++E23::260'
