@@ -1,0 +1,140 @@
+// finding: GDPR-RESTRICT-07 (ägarbeslut 2026-12-03, docs/gdpr/erasure-flow.md)
+// OPS-kön för hållna Ediel-meddelanden: godkännandet kräver
+// customers.restriction.execute, bolaget kommer från vald bolagskontext och
+// alla undantagsfält skickas till databaskommandot; kön läses per bolag med
+// tidigaste sista dag först.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
+
+const io = vi.hoisted(() => ({
+  permissions: [] as string[],
+  companyId: 'company-A' as string | null,
+  rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  rpcError: null as { message: string } | null,
+  selects: [] as Array<{ companyId: string; table: string; calls: Array<[string, ...unknown[]]> }>,
+  rows: {} as Record<string, unknown[]>,
+}))
+
+vi.mock('server-only', () => ({}))
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => { throw Object.assign(new Error('NEXT_REDIRECT'), { url }) },
+  notFound: () => { throw new Error('NEXT_NOT_FOUND') },
+}))
+vi.mock('@/lib/admin/guards', () => ({
+  isPlatformAdminContext: () => false,
+  requireAdminActionAccess: vi.fn(async (requirement: string[] | PermissionRequirement) => {
+    const normalized = Array.isArray(requirement) ? { allOf: requirement } : requirement
+    if (!hasPermissionRequirement(io.permissions, normalized)) throw new Error('Forbidden')
+    return { userId: 'actor-1', email: null, companyId: io.companyId, permissions: io.permissions, roles: [], isAdmin: true, isPlatformAdmin: false }
+  }),
+}))
+vi.mock('@/lib/tenant/scope', () => ({
+  assertUserCanOperateCompany: vi.fn(async (_userId: string, companyId: string | null | undefined) => {
+    if (companyId !== 'company-A') throw new Error('Forbidden company')
+    return companyId
+  }),
+}))
+vi.mock('@/lib/supabase/tenantQuery', () => ({
+  tenantSelect: (companyId: string, table: string) => {
+    const entry = { companyId, table, calls: [] as Array<[string, ...unknown[]]> }
+    io.selects.push(entry)
+    const result = () => Promise.resolve({ data: io.rows[table] ?? [], error: null })
+    const chain: Record<string, unknown> = {}
+    for (const method of ['eq', 'order']) chain[method] = (...args: unknown[]) => { entry.calls.push([method, ...args]); return chain }
+    chain.in = (...args: unknown[]) => { entry.calls.push(['in', ...args]); return result() }
+    chain.limit = (...args: unknown[]) => { entry.calls.push(['limit', ...args]); return result() }
+    return chain
+  },
+}))
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      io.rpcCalls.push({ name, args })
+      return Promise.resolve({ data: io.rpcError ? null : { released: true }, error: io.rpcError })
+    },
+  },
+}))
+
+import { approveRestrictionEdielExceptionAction } from '@/app/admin/gdpr/actions'
+import { daysUntilDeadline, listRestrictionEdielCases } from '@/lib/gdpr/restrictionEdielQueue'
+
+const CASE_ID = '38000000-0000-4000-8000-000000000101'
+
+function form(values: Record<string, string>): FormData {
+  const data = new FormData()
+  for (const [key, value] of Object.entries(values)) data.set(key, value)
+  return data
+}
+
+const filled = {
+  case_id: CASE_ID, message_type: 'PRODAT:Z03:L', recipient_actor: '7359991000001', market_rule: 'Elmarknadshandboken 26A 10.2.1',
+  reason: 'Kundens begärda leverantörsbyte måste anmälas till nätägaren.', ground: 'legal_claims', evidence_reference: 'F-91',
+}
+
+async function redirected(run: () => Promise<void>): Promise<string> {
+  try {
+    await run()
+  } catch (error) {
+    return (error as { url?: string }).url ?? ''
+  }
+  throw new Error('expected redirect')
+}
+
+beforeEach(() => {
+  io.permissions = ['customers.restriction.execute']
+  io.companyId = 'company-A'
+  io.rpcCalls = []
+  io.rpcError = null
+  io.selects = []
+  io.rows = {}
+})
+
+describe('GDPR-RESTRICT-07: godkännande av undantag per Ediel-meddelande', () => {
+  it('skickar alla undantagsfält med bolaget från bolagskontexten och handläggaren', async () => {
+    const url = await redirected(() => approveRestrictionEdielExceptionAction(form({ ...filled, company_id: 'company-B' })))
+    expect(url).toBe('/admin/gdpr/restrictions/ediel-queue?ok=ediel_exception_approved')
+    expect(io.rpcCalls).toEqual([{ name: 'gridex_approve_ediel_restriction_exception_v1', args: {
+      p_company_id: 'company-A', p_case_id: CASE_ID, p_actor_user_id: 'actor-1',
+      p_exception: { messageType: 'PRODAT:Z03:L', recipientActor: '7359991000001', marketRule: 'Elmarknadshandboken 26A 10.2.1',
+        reason: filled.reason, ground: 'legal_claims', evidenceReference: 'F-91' },
+    } }])
+  })
+
+  it('utan behörighet eller med ogiltigt ärende-id anropas inget kommando', async () => {
+    io.permissions = ['customers.erasure.execute']
+    expect(await redirected(() => approveRestrictionEdielExceptionAction(form(filled))))
+      .toBe('/admin/gdpr/restrictions/ediel-queue?error=customer_restriction_permission_required')
+    io.permissions = ['customers.restriction.execute']
+    expect(await redirected(() => approveRestrictionEdielExceptionAction(form({ ...filled, case_id: 'x' }))))
+      .toBe('/admin/gdpr/restrictions/ediel-queue?error=restriction_ediel_case_not_found')
+    expect(io.rpcCalls).toHaveLength(0)
+  })
+
+  it('databasens avslag (avtal ej verifierat) visas som felkod', async () => {
+    io.rpcError = { message: 'restriction_ediel_exception_contract_unverified' }
+    expect(await redirected(() => approveRestrictionEdielExceptionAction(form(filled))))
+      .toBe('/admin/gdpr/restrictions/ediel-queue?error=restriction_ediel_exception_contract_unverified')
+  })
+})
+
+describe('GDPR-RESTRICT-07: prioriterad kö', () => {
+  it('läser bara valt bolags väntande ärenden, tidigaste eller okänd sista dag först', async () => {
+    io.rows.customer_restriction_ediel_cases = [{ id: 'c1', customer_id: 'k1', notification_deadline: null }]
+    io.rows.customers = [{ id: 'k1', customer_number: 'F-1' }]
+    const cases = await listRestrictionEdielCases('company-A')
+    expect(cases).toEqual([{ id: 'c1', customer_id: 'k1', notification_deadline: null, customer_number: 'F-1' }])
+    expect(io.selects.map((entry) => entry.companyId)).toEqual(['company-A', 'company-A'])
+    expect(io.selects[0].calls).toEqual([
+      ['eq', 'status', 'pending'],
+      ['order', 'notification_deadline', { ascending: true, nullsFirst: true }],
+      ['order', 'queued_at', { ascending: true }],
+      ['limit', 100],
+    ])
+  })
+
+  it('räknar dagar kvar till sista dag', () => {
+    expect(daysUntilDeadline('2026-12-17', '2026-12-03')).toBe(14)
+    expect(daysUntilDeadline('2026-12-01', '2026-12-03')).toBe(-2)
+    expect(daysUntilDeadline(null, '2026-12-03')).toBeNull()
+  })
+})

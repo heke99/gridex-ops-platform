@@ -203,6 +203,11 @@ export default async function GdprErasurePage({
             undantag enligt art. 18.2 dokumenteras för behandlingen. Begränsningen gäller direkt. Omprövningsdatumet blir en
             uppgift i arbetskön.
           </p>
+          <p className="mt-1 text-sm">
+            <Link href="/admin/gdpr/restrictions/ediel-queue" className="font-semibold text-emerald-800 underline">
+              Hållna Ediel-meddelanden – prövning per meddelande (art. 18.2)
+            </Link>
+          </p>
           <form action={applyRestrictionAction} className="mt-3 grid gap-3 text-sm md:grid-cols-2">
             <label className="text-slate-700">Kundnummer eller kund-id
               <input name="customer_ref" required maxLength={100} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
