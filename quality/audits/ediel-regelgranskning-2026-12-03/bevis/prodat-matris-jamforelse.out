@@ -1,0 +1,9 @@
+DUP field in excel -
+DUP field in excel -
+excel fields 75 ts fields 74
+only excel: [('-', ('Invoicee', 'Fakturamottagare'))]
+only ts: []
+cells compared 962 diffs 0
+register type <class 'list'> ['field', 'name_en', 'name_sv', 'usage', 'notes', 'source_pages', 'locator', 'scope', 'parent_group', 'value_contract', 'locator_source', 'implementation_status', 'syntax_definition', 'segment_table_evidence']
+{"field": "209", "name_en": "Object Id", "name_sv": "Anläggnings-id", "usage": {"Z01": "R", "Z02": "R", "Z03": "R", "Z04": "R", "Z05": "R", "Z06": "R", "Z08": "R", "Z09": "R", "Z10": "R", "Z13": "-", "Z14": "D", "Z15": "R", "Z18": "R"}, "notes": "Nätägarens identifikation av anläggningen. Skickas i Z14, utom i Z14N.", "source_pages": [16], "locator": "SG8/LIN/C212/7140", "scope": "object", "parent_group": null, "value_contract": "Nationellt högst 25 tecken; identitetskodlista/ansvarig 9 eller 89 enligt källprofil", "locator_source": "P §2.6 s.47; §2.2 s.16", "implementation_status": "Ej verifi
+register rows 74 diffs 0 missing in register ['-']

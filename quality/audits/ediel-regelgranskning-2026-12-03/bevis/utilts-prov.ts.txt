@@ -1,0 +1,78 @@
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { e66, msg, vals, type Tx } from './gen'
+function run(name: string, o: { txs: Tx[]; matched?: string[]; gen?: any; recv?: string; row?: any }) {
+  const recv = o.recv ?? '2026-11-30T08:05:00+01:00'
+  const raw = e66({ txs: o.txs, ...(o.gen ?? {}) })
+  const m = msg(raw, { txs: o.txs, matched: o.matched ?? o.txs.map(t => t.id), message_received_at: recv, created_at: recv, ...(o.row ?? {}) } as any)
+  let out: any
+  try {
+    const r = runUtiltsRuntimeForMessage(m, { referenceDate: recv })
+    out = { cls: r.validation.classification, issues: r.validation.issues.map((i: any) => `${i.severity}/${i.kind}/${i.code}${i.utiltsErrCode ? '/' + i.utiltsErrCode : ''}${i.aperakErrorCode ? '/A' + i.aperakErrorCode : ''}${i.fieldReference ? '/f' + i.fieldReference : ''}@${i.referenceNumber ?? '-'}`), disp: r.transactionDispositions.map((d: any) => `${d.transactionId}:${d.disposition}:${d.responseType}`), ack: { aperak: r.ackPlan.shouldSendAperak ? r.ackPlan.aperakOutcome : 'none', err: r.ackPlan.shouldSendUtiltsErr ? r.ackPlan.utiltsErrCodes : 'none', contrl: r.ackPlan.contrlOutcome }, qty: r.facts.transactions.map((t: any) => t.quantities.length + ':' + JSON.stringify(t.quantities.slice(0, 2).map((q: any) => q.value))) }
+  } catch (e: any) { out = { THROW: e.message } }
+  console.log('### ' + name + '\n' + JSON.stringify(out))
+  return m
+}
+const day = (s: string, e: string, n: number, extra: Partial<Tx> = {}): Tx => ({ id: 'TX1', start: s, end: e, values: vals(n), ...extra })
+// A. DST
+run('A1 2026-03-29 normaltid 96 kvart, recv 2026-03-30 (25-A-3)', { txs: [day('202603290000', '202603300000', 96)], gen: { msgDate: '202603300800' }, recv: '2026-03-30T09:00:00+02:00' })
+run('A2 2026-03-29 92 kvart (lokal sommartid-tänk), +0100', { txs: [day('202603290000', '202603300000', 92)], gen: { msgDate: '202603300800' }, recv: '2026-03-30T09:00:00+02:00' })
+run('A3 2026-10-25 96 kvart +0100, recv 10-26', { txs: [day('202610250000', '202610260000', 96)], gen: { msgDate: '202610260800' }, recv: '2026-10-26T09:00:00+01:00' })
+run('A4 2026-10-25 100 kvart +0100', { txs: [day('202610250000', '202610260000', 100)], gen: { msgDate: '202610260800' }, recv: '2026-10-26T09:00:00+01:00' })
+run('A5 2026-10-25 period 0000-0000 med tz +0200 96 kvart', { txs: [day('202610250000', '202610260000', 96)], gen: { msgDate: '202610260800', tz: '+0200' }, recv: '2026-10-26T09:00:00+01:00' })
+run('A6 2026-10-25 lokal tid uttryckt i normaltid 2300-2300 (dygn 24.10 23:00-25.10 23:00 +0100) 100 kvart', { txs: [day('202610242300', '202610252300', 100)], gen: { msgDate: '202610260800' }, recv: '2026-10-26T09:00:00+01:00' })
+run('A7 2026-10-24 2300 - 10-25 2300 +0100, 96 kvart', { txs: [day('202610242300', '202610252300', 96)], gen: { msgDate: '202610260800' }, recv: '2026-10-26T09:00:00+01:00' })
+// B. resolution
+run('B1 tim 60:806 24 värden', { txs: [day('202611290000', '202611300000', 24, { res: '60' })] })
+run('B2 kvart 95', { txs: [day('202611290000', '202611300000', 95)] })
+run('B3 kvart 97', { txs: [day('202611290000', '202611300000', 97)] })
+run('B4 två dygn i en transaktion 192 kvart', { txs: [day('202611280000', '202611300000', 192)] })
+run('B5 överlapp: två transaktioner samma mp+period', { txs: [day('202611290000', '202611300000', 96), { ...day('202611290000', '202611300000', 96), id: 'TX2', values: vals(96, '2.000') }] })
+run('B6 dygn 1:804 1 värde', { txs: [day('202611290000', '202611300000', 1, { res: '1', resFmt: '804' })] })
+run('B7 månad kvartsvärden (nov, 30 dygn = 2880) E66-T', { txs: [day('202611010000', '202612010000', 2880)], gen: { msgDate: '202612010800' }, recv: '2026-12-01T09:00:00+01:00' })
+run('B8 period slut före start', { txs: [day('202611300000', '202611290000', 96)] })
+run('B9 framtida period', { txs: [day('202612290000', '202612300000', 96)] })
+run('B10 reg-tid före periodslut', { txs: [day('202611290000', '202611300000', 96, { reg: '202611291200' })] })
+// C. decimals
+const one = (v: any, extra: Partial<Tx> = {}) => { const a: any[] = vals(96); a[5] = v; return [day('202611290000', '202611300000', 96, { ...extra, values: a })] }
+run('C1 0.001', { txs: one('0.001') })
+run('C2 1.2345 (4 dec)', { txs: one('1.2345') })
+run('C3 decimalkomma 1,234', { txs: one('1,234') })
+run('C4 negativt -1.5', { txs: one('-1.5') })
+run('C5 NULL + STS+8+46', { txs: one({ v: 'NULL', sts: "46" }) })
+run('C6 NULL utan status', { txs: one('NULL') })
+run('C7 tomt värde', { txs: one('') })
+run('C8 status 56', { txs: one({ v: '1.000', sts: '56' }) })
+run('C9 status 21', { txs: one({ v: '1.000', sts: '21' }) })
+run('C10 status 99 ogiltig', { txs: one({ v: '1.000', sts: '99' }) })
+run('C11 status 125 i E66', { txs: one({ v: '1.000', sts: '125' }) })
+run('C12 0 (noll)', { txs: one('0') })
+run('C13 enhet MWH', { txs: one('1.000', { unit: 'MWH' }) })
+run('C14 enhet XXX', { txs: one('1.000', { unit: 'XXX' }) })
+run('C15 1E3', { txs: one('1E3') })
+run('C16 +1.5', { txs: one('?+1.5') })
+run('C17 .5', { txs: one('.5') })
+run('C18 00001.50', { txs: one('00001.50') })
+run('C19 månad S med decimal 100.5', { txs: [{ id: 'TX1', start: '202611010000', end: '202612010000', res: '1', resFmt: '802', values: ['100.5'] }], gen: { msgDate: '202612010800', appRef: '23-DDQ-E66-S' }, recv: '2026-12-01T09:00:00+01:00' })
+// D. two transactions
+const two: Tx[] = [day('202611290000', '202611300000', 96), { ...day('202611290000', '202611300000', 96), id: 'TX2', mp: '735999260731000014' }]
+run('D1 två tx, TX2 okänd mp', { txs: two, matched: ['TX1'] })
+run('D2 två tx, TX2 guidefel (ogiltig status)', { txs: [two[0], { ...two[1], values: [{ v: '1', sts: '99' }, ...vals(95)] }] })
+run('D3 två tx, TX2 fel antal', { txs: [two[0], { ...two[1], values: vals(95) }] })
+// E. versions
+for (const [d, recv] of [['202609300800', '2026-09-30T09:00:00+02:00'], ['202610010800', '2026-10-01T09:00:00+02:00'], ['202610140800', '2026-10-14T09:00:00+02:00'], ['202610150800', '2026-10-15T09:00:00+02:00'], ['202612030800', '2026-12-03T09:00:00+01:00']] as const) {
+  const txs = [day(d.slice(0, 6) + '010000'.slice(0, 0) + (d.slice(6, 8) === '01' ? '' : ''), '', 0)]
+  const dd = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)))
+  const p = new Date(dd.getTime() - 86400000)
+  const f = (x: Date) => x.toISOString().slice(0, 10).replace(/-/g, '') + '0000'
+  const t = [day(f(p), f(dd), 96)]
+  const m = run('E ' + recv, { txs: t, gen: { msgDate: d }, recv })
+  try { const pol: any = resolveCanonicalMessagePolicy(m, undefined, { admissionAt: recv } as any); console.log('   policy guide=', pol?.guide?.guideRevision, 'proc=', pol?.utiltsProcessability?.guideRevision, 'ref=', pol?.referenceDate, 'profile=', pol?.profileKey) } catch (e: any) { console.log('   policy THROW', e.message) }
+}
+run('E6 version E5SE4A', { txs: [day('202611290000', '202611300000', 96)], gen: { version: 'E5SE4A' } })
+run('E7 version E5SE1B', { txs: [day('202611290000', '202611300000', 96)], gen: { version: 'E5SE1B' } })
+// F. roles
+run('F1 DGI appref 23-DGI-E66-T reason E23', { txs: [day('202611290000', '202611300000', 96)], gen: { role: 'DGI', appRef: '23-DGI-E66-T' } })
+run('F2 DGI med E88', { txs: [day('202611290000', '202611300000', 96, { reason: 'E88' })], gen: { role: 'DGI', appRef: '23-DGI-E66-T' } })
+run('F3 NAD+DGI men appref DDQ', { txs: [day('202611290000', '202611300000', 96)], gen: { role: 'DGI', appRef: '23-DDQ-E66-T' } })
+run('F4 ingen tenant-match alls (matches=[]), company satt', { txs: [day('202611290000', '202611300000', 96)], matched: [] })
