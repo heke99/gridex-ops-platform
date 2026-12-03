@@ -122,15 +122,25 @@ function persistedEndedSupplyBasis(
 ): boolean {
   const gate = value.billing_gate_snapshot as RecordLike;
   const basis = gate?.supply_source_basis as RecordLike;
-  return gate?.status === 'eligible' && gate.contract_id === contract.id
+  if (!(gate?.status === 'eligible' && gate.contract_id === contract.id
     && gate.normalized_metering_value_id === value.id && gate.source_message_id === value.source_message_id
     && basis?.qualified === true && basis.activated === true
     && basis.companyId === supply.company_id && basis.customerId === supply.customer_id
     && basis.meteringPointId === supply.metering_point_id && basis.periodId === supply.id
-    && basis.currentSourceMessageId === supply.source_end_message_id
+    && typeof supply.market_state_version === 'number' && Number.isSafeInteger(supply.market_state_version))) return false;
+  // Proof written after the qualified end: bound to that end source and state.
+  if (basis.currentSourceMessageId === supply.source_end_message_id
     && String(basis.marketStateVersion) === String(supply.market_state_version)
-    && typeof supply.market_state_version === 'number' && Number.isSafeInteger(supply.market_state_version)
-    && exactInstant(basis.marketEndAt) === exactInstant(supply.market_end_at);
+    && exactInstant(basis.marketEndAt) === exactInstant(supply.market_end_at)) return true;
+  // OPS-1811B-15: proof written while this same period was still open-ended (start source, same market
+  // start, no end, an earlier state). The later end only narrows the window; coverage against the
+  // qualified market end is checked separately and the native store re-verifies the ended supply.
+  const version = basis.marketStateVersion;
+  return basis.currentSourceMessageId === supply.source_message_id && Boolean(text(supply.source_message_id))
+    && basis.marketEndAt === null && exactInstant(basis.marketStartAt) !== null
+    && exactInstant(basis.marketStartAt) === exactInstant(supply.market_start_at)
+    && typeof version === 'number' && Number.isSafeInteger(version) && version >= 1
+    && version < supply.market_state_version;
 }
 
 type AdministrativeMoveOut = {

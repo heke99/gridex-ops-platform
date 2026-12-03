@@ -13,6 +13,8 @@ const adminProfileMigration = readFileSync('supabase/migrations/20261202190000_s
 const erasureProfileMigration = readFileSync('supabase/migrations/20261203020010_customer_erasure_permission_profile.sql', 'utf8')
 // GDPR art. 18 (ägarbeslut 2026-12-02): egen behörighet customers.restriction.execute.
 const restrictionProfileMigration = readFileSync('supabase/migrations/20261203020060_customer_restriction_permission_profile.sql', 'utf8')
+// Faktureringsinställningar (ägarbeslut 2026-12-02): administratörerna får billing.settings.manage.
+const billingSettingsMigration = readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8')
 const company = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const otherCompany = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const actor = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -51,6 +53,7 @@ INSERT INTO user_roles(company_id,user_id,role,status,is_active) VALUES('${compa
   await db.exec('ALTER TABLE permissions ADD COLUMN IF NOT EXISTS description text, ADD COLUMN IF NOT EXISTS category text, ADD UNIQUE (key)')
   await db.exec(erasureProfileMigration)
   await db.exec(restrictionProfileMigration)
+  await db.exec(billingSettingsMigration)
 }, 20_000)
 afterAll(async () => { await db?.close() })
 

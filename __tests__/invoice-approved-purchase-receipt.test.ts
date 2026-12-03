@@ -20,7 +20,7 @@ const ids = vi.hoisted(() => ({
   pricingRun: 'a1000000-0000-4000-8000-000000000009',
   partner: 'a1000000-0000-4000-8000-000000000010',
 }))
-const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn() }))
+const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), payloads: [] as Array<{ paymentConditionDays: number; dueDate: string; invoiceDate: string }> }))
 
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
@@ -40,7 +40,10 @@ vi.mock('@/lib/integrations/billing/capway/auth', () => ({
     rawSettings: {}, baseUrl: 'https://synthetic-partner.example.invalid', authMode: 'apikey', apiKey: 'fake-key', apiKeyHeader: 'X-Example-Key',
   }),
 }))
-vi.mock('@/lib/integrations/billing/capway/payloadBuilder', () => ({ buildCapwayInvoicePayload: () => ({ externalReferenceCode: 'invoice-dispatch-proof' }) }))
+vi.mock('@/lib/integrations/billing/capway/payloadBuilder', () => ({ buildCapwayInvoicePayload: (input: { paymentConditionDays: number; dueDate: string; invoiceDate: string }) => {
+  port.payloads.push({ paymentConditionDays: input.paymentConditionDays, dueDate: input.dueDate, invoiceDate: input.invoiceDate })
+  return { externalReferenceCode: 'invoice-dispatch-proof' }
+} }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => undefined }))
 
 const checkpointField = 'automatic_purchase_reconciliation'
@@ -291,6 +294,7 @@ beforeEach(() => {
   finalWriteFails = false
   changesCheckpointBeforeFinalize = false
   writes.length = 0
+  port.payloads.length = 0
   port.fetch.mockReset().mockImplementation(databasePort)
   port.requireAccess.mockReset().mockResolvedValue({ guard: { userId: ids.actor } })
   partnerAcceptedCreate = false
@@ -772,4 +776,49 @@ it.each([
   mutate(tables.invoice_export_items[0])
   await expect(invoiceExportItemHasCompetingDraft({ companyId: ids.company, provider: 'file_export', environment: 'test',
     invoiceExportItemId: ids.item })).resolves.toBe(true)
+})
+
+// Owner decision 2026-12-02: the company's own terms, frozen into the invoice at preparation, reach every invoice.
+const frozenCalculation = (dueDays: number) => ({
+  billing_configuration_snapshot_sha256: 'd'.repeat(64),
+  payment_terms: { due_days: dueDays, source: 'company_billing_settings' },
+})
+
+it('approval freezes the prepared company terms of the invoice, never the live settings', async () => {
+  const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
+  useFileApprovalFixture()
+  tables.customer_invoices[0].calculation_snapshot = frozenCalculation(30)
+  // A later change of the company's settings never reaches an already prepared invoice.
+  tables.companies[0].billing_settings = { payment_terms: { due_days: 45 } }
+  const shown = await readInvoiceApprovalSelection({ companyId: ids.company, billingMonth: '2026-11', provider: 'file_export', environment: 'test' })
+  await expect(approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 }))
+    .resolves.toMatchObject({ approved: 1, failed: 0 })
+  const [[, init]] = port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))
+  expect(JSON.parse(String(init?.body)).p_expected_context.invoice_snapshot.payment_terms)
+    .toEqual({ payment_days: 30, basis: 'company_settings' })
+})
+
+it('refuses an approval when the prepared terms section is malformed', async () => {
+  const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
+  useFileApprovalFixture()
+  tables.customer_invoices[0].calculation_snapshot = { payment_terms: { due_days: '30', source: 'company_billing_settings' } }
+  const shown = await readInvoiceApprovalSelection({ companyId: ids.company, billingMonth: '2026-11', provider: 'file_export', environment: 'test' })
+  await expect(approveAndSendReadyInvoicesForMonth({ ...monthScope, reviewedSelectionSha256: shown.sha256 }))
+    .resolves.toMatchObject({ approved: 0, failed: 1 })
+  expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(0)
+})
+
+it.each([30, 0])('an API provider sends the frozen company term of %i days, not its own connection term', async (days) => {
+  const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot')
+  tables.invoice_export_runs[0].financing_mode = 'invoice_service'
+  const snapshot = buildInvoiceApprovalSnapshot({ customer: tables.customers[0], site: null, meteringPoint: null, contract: null,
+    distribution: null, paymentTerms: { payment_days: days, basis: 'company_settings' } })
+  const approval = { status: 'approved', approved_by: ids.actor, invoice_snapshot: snapshot, invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(snapshot) }
+  tables.invoice_export_items[0].metadata = { approval }
+  Object.assign(tables.customer_invoices[0], { customer_id: ids.customer, metadata: { approval: structuredClone(approval) } })
+  await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
+  expect(port.payloads).toHaveLength(1)
+  const [payload] = port.payloads
+  expect(payload.paymentConditionDays).toBe(days)
+  expect(Date.parse(payload.dueDate) - Date.parse(payload.invoiceDate)).toBe(days * 86_400_000)
 })

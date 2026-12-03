@@ -15,7 +15,10 @@ import { createHash } from 'node:crypto'
  */
 type Row = Record<string, unknown>
 
-/** Payment term of an invoice file (same default as the API send). Frozen into each file approval. */
+/**
+ * Legacy payment term of an invoice file. Used only for invoices prepared before the company's own
+ * terms were frozen at preparation (their calculation snapshot carries no `payment_terms`).
+ */
 export const INVOICE_FILE_DEFAULT_PAYMENT_DAYS = 20
 
 export const INVOICE_APPROVAL_SNAPSHOT_SCHEMA = 'gridex_invoice_approval_snapshot_v1'
@@ -35,7 +38,34 @@ export const INVOICE_SNAPSHOT_COLUMNS = {
   distribution: ['id', 'invoice_recipient', 'invoice_email', 'invoice_reference', 'invoice_address_snapshot'],
 } as const
 
-export type InvoicePaymentTerms = { payment_days: number | null; basis: 'file_default' | 'provider_config' }
+/**
+ * `company_settings`: the company's own payment terms, frozen into the invoice's calculation snapshot at
+ * preparation. `file_default`/`provider_config` remain only for invoices prepared before that freeze.
+ */
+export type InvoicePaymentTerms = { payment_days: number | null; basis: 'company_settings' | 'file_default' | 'provider_config' }
+
+/** Marker written by preparation next to the frozen days in the calculation snapshot. */
+export const FROZEN_PAYMENT_TERMS_SOURCE = 'company_billing_settings'
+
+/** Highest accepted frozen term (the settings writer allows 0–90; the approval accepts at most 365). */
+const MAX_PAYMENT_DAYS = 365
+
+function validDays(value: unknown, min: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= MAX_PAYMENT_DAYS
+}
+
+/**
+ * The payment terms frozen into an invoice's calculation snapshot at preparation, `null` for an invoice
+ * prepared before the freeze existed (legacy), or an error when a frozen section is present but malformed.
+ */
+export function frozenInvoicePaymentDays(calculationSnapshot: unknown): number | null {
+  if (!isRow(calculationSnapshot) || !Object.hasOwn(calculationSnapshot, 'payment_terms')) return null
+  const terms = calculationSnapshot.payment_terms
+  if (!isRow(terms) || terms.source !== FROZEN_PAYMENT_TERMS_SOURCE || !validDays(terms.due_days, 0)) {
+    throw new InvoiceApprovalSnapshotChangedError()
+  }
+  return terms.due_days
+}
 
 export type InvoiceApprovalSnapshot = {
   schema: typeof INVOICE_APPROVAL_SNAPSHOT_SCHEMA
@@ -133,5 +163,6 @@ export function readApprovedInvoiceSnapshot(item: Row, invoice: Row): InvoiceApp
 
 export function snapshotPaymentDays(snapshot: InvoiceApprovalSnapshot | null): number | null {
   const days = snapshot?.payment_terms.payment_days
-  return typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365 ? days : null
+  // The company's own frozen terms may be 0 days (due on the invoice date); the legacy file term is at least 1.
+  return validDays(days, snapshot?.payment_terms.basis === 'company_settings' ? 0 : 1) ? days : null
 }

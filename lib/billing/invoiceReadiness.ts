@@ -13,6 +13,7 @@ import {
   type BillingReadinessContract,
   type BillingReadinessCustomer,
 } from '@/lib/billing/billingReadiness'
+import { resolveBillingTermsAndProfile } from '@/lib/billing/billingSettingsModel'
 
 export type InvoiceReadinessStatus = 'ready' | 'blocked'
 export type BillingPeriodLockStatus = 'open' | 'locked' | 'exported' | 'closed' | 'reopened'
@@ -52,21 +53,6 @@ function firstText(sources: JsonRecord[], paths: string[]): string | null {
     for (const path of paths) {
       const value = readPath(source, path)
       if (typeof value === 'string' && value.trim()) return value.trim()
-    }
-  }
-  return null
-}
-
-function firstNumber(sources: JsonRecord[], paths: string[]): number | null {
-  for (const source of sources) {
-    for (const path of paths) {
-      const raw = readPath(source, path)
-      const value = typeof raw === 'number'
-        ? raw
-        : typeof raw === 'string' && raw.trim()
-          ? Number(raw)
-          : Number.NaN
-      if (Number.isFinite(value)) return value
     }
   }
   return null
@@ -496,45 +482,11 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   const activeProviderRows = matchingProviderRows.filter((row) => row.status === 'active')
   const paymentProvider = activeProviderRows[0] ?? matchingProviderRows[0] ?? null
   const providerSettings = object(paymentProvider?.settings)
-  const billingSources = [billingSettings, providerSettings]
-  const paymentTerms = {
-    dueDays: firstNumber(billingSources, [
-      'payment_terms.due_days',
-      'invoice_profile.payment_terms.due_days',
-      'payment_terms_due_days',
-      'due_days',
-    ]),
-    defaulted: false,
-  }
-  const billingProfileBase = {
-    profileId: firstText(billingSources, [
-      'invoice_profile.id',
-      'invoice_profile.profile_id',
-      'invoice_profile_id',
-      'billing_profile_id',
-    ]),
-    status: firstText(billingSources, [
-      'invoice_profile.status',
-      'invoice_profile_status',
-    ]) ?? (typeof paymentProvider?.status === 'string' ? paymentProvider.status : null),
-    distributionMethod: firstText(billingSources, [
-      'invoice_profile.distribution_method',
-      'distribution_method',
-      'invoice_distribution_method',
-      'default_preferred_channel',
-    ]),
-    ocrPolicy: firstText(billingSources, [
-      'invoice_profile.ocr_policy',
-      'ocr_policy',
-      'default_ocr_policy',
-    ]),
-    paymentReferencePolicy: firstText(billingSources, [
-      'invoice_profile.payment_reference_policy',
-      'payment_reference_policy',
-      'reference_policy',
-      'default_payment_code',
-    ]),
-  }
+  // Read once per run from this company's row; the same resolution backs the OPS settings page.
+  const { paymentTerms, billingProfileBase } = resolveBillingTermsAndProfile(
+    [billingSettings, providerSettings],
+    typeof paymentProvider?.status === 'string' ? paymentProvider.status : null,
+  )
   const providerBlockers = matchingProviderRows.length > 1
     ? [{
         code: 'billing_provider_ambiguous',

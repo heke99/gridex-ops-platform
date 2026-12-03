@@ -34,7 +34,8 @@ describe('GDPR-RESTRICT-03: behörighetsmodellen', () => {
     const db = await createGdprDatabase()
     await db.exec(`insert into public.roles(key) select unnest(array['super_admin','company_admin','admin','operations_manager',
       'operations_agent','customer_service_agent','customer_service_manager','finance_readonly'])`)
-    for (const file of [ERASURE_PERMISSION, RESTRICTION_PERMISSION]) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+    // Den senare faktureringsprofilen (20261203100000) bygger på den applicerade profilen och behåller GDPR-behörigheterna.
+    for (const file of [ERASURE_PERMISSION, RESTRICTION_PERMISSION, '20261203100000_company_billing_settings_command.sql']) await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
     const granted = await db.query<{ role_key: string }>(
       `select role_key from public.role_permissions where permission_key = 'customers.restriction.execute' order by role_key`)
     expect(granted.rows.map((row) => row.role_key)).toEqual(RESTRICTION_HOLDERS)

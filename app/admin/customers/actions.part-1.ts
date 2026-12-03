@@ -1,6 +1,7 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
 import { createHash } from "node:crypto"
+import { CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE, normalizeInvoiceDeliveryMethod } from "@/lib/customers/consolidatedInvoiceDelivery"
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 import { supabaseService } from "@/lib/supabase/service"
@@ -141,6 +142,8 @@ export type CreateCustomerGraphParams = {
   billingAddressSameAsSite: boolean;
   billingLevel: BillingLevel;
   consolidatedInvoice: boolean;
+  /** OPS-1811B-16: explicit invoice delivery choice; required with consolidatedInvoice, never derived. */
+  invoiceDeliveryMethod?: string | null;
   intakeCreateMode: IntakeCreateMode;
   signedAgreementFile: File | null;
   signedPowerOfAttorneyFile: File | null;
@@ -246,6 +249,7 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "billingAddressSameAsSite",
   "billingLevel",
   "consolidatedInvoice",
+  "invoiceDeliveryMethod",
   "postCreateAction",
   "postCreateRequestTarget",
 ];
@@ -859,6 +863,10 @@ export function validateCreateCustomerParams(
     }
   }
 
+  if (params.consolidatedInvoice && !normalizeInvoiceDeliveryMethod(params.invoiceDeliveryMethod)) {
+    errors.invoiceDeliveryMethod = CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE;
+  }
+
   Object.assign(errors, validateContractSigningChoice(params));
   return errors;
 }
@@ -1002,6 +1010,7 @@ export function buildCreateCustomerParams(
       getNullableString(formData, "billingLevel"),
     ),
     consolidatedInvoice: formDataFlag(formData, "consolidatedInvoice"),
+    invoiceDeliveryMethod: getNullableString(formData, "invoiceDeliveryMethod"),
     intakeCreateMode: normalizeIntakeCreateMode(
       getNullableString(formData, "intakeCreateMode"),
     ),

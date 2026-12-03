@@ -108,15 +108,21 @@ describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
     const granted = await db.query<{ role_key: string }>('select role_key from public.role_permissions order by role_key')
     expect(granted.rows.map((row) => row.role_key)).toEqual(['admin', 'company_admin', 'super_admin'])
     // GDPR (ägarbeslut 2026-12-02): nästa framåtprofil lägger till customers.erasure.execute.
-    await db.exec('alter table public.permissions add column name text, add column description text, add column category text, add column is_active boolean, add unique (key)')
+    await db.exec('alter table public.permissions add column if not exists name text, add column if not exists description text, add column if not exists category text, add column if not exists is_active boolean, add unique (key)')
     await db.exec(readFileSync('supabase/migrations/20261203020010_customer_erasure_permission_profile.sql', 'utf8'))
     // GDPR art. 18: framåtprofilen lägger till customers.restriction.execute.
     await db.exec(readFileSync('supabase/migrations/20261203020060_customer_restriction_permission_profile.sql', 'utf8'))
+    // Faktureringsinställningar (ägarbeslut 2026-12-02): nästa framåtprofil lägger till billing.settings.manage för administratörerna.
+    await db.exec(readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8'))
     const handlers = ['operations_agent', 'operations_manager', 'company_admin', 'admin', 'super_admin']
     for (const role of [...handlers, 'customer_service_agent', 'customer_service_manager', 'white_label_platform_admin']) {
       const { rows } = await db.query<{ p: string[] }>('select public.gridex_staff_role_profile_v1($1) p', [role])
       expect(rows[0].p).toEqual(getRoleProfilePermissions(role).sort())
       expect(rows[0].p.includes('customers.move_out.register')).toBe(handlers.includes(role))
+      // Den senare faktureringsprofilen behåller GDPR-behörigheterna från 020010/020060.
+      expect(rows[0].p.includes('customers.erasure.execute')).toBe(handlers.includes(role))
+      expect(rows[0].p.includes('customers.restriction.execute')).toBe([...handlers, 'customer_service_manager'].includes(role))
+      expect(rows[0].p.includes('billing.settings.manage')).toBe(['company_admin', 'admin', 'super_admin'].includes(role))
     }
     await db.close()
   })

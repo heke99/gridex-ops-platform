@@ -138,6 +138,8 @@ beforeEach(() => {
       pricing_snapshot: { snapshot: site.contract_price_snapshot_id },
       status: 'validated', readiness_status: 'ready', total_kwh: 100,
       settlement_type: 'invoice', energy_direction: 'consumption', currency: 'SEK',
+      // Payment terms and invoice profile already frozen (the native preparation requires it).
+      billing_configuration_snapshot_sha256: 'c'.repeat(64),
     })),
     billing_period_locks: [],
     price_period_locks: [],

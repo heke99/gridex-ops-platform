@@ -20,6 +20,8 @@ import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSe
 import { loadInvoiceFileEffects } from '@/lib/billing/invoiceFileReconciliation'
 import { readInvoiceFileMonthLockNotice, signInvoiceFileIntent } from '@/lib/billing/invoiceFileIntentToken'
 import AdminActionsMenu from '@/components/admin/ui/AdminActionsMenu'
+import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
+import { BILLING_SETTINGS_MISSING_LABELS } from '@/lib/billing/billingSettingsModel'
 
 export const dynamic = 'force-dynamic'
 
@@ -193,6 +195,15 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         .catch(() => ({ receipt: null, unavailable: true })),
     ])
     : [null, null]
+  const billingSettingsMissing = companyId
+    ? await loadCompanyBillingSettings(companyId).then(settings => settings.missing, () => null)
+    : null
+  // Missing company payment terms/profile get an actionable notice linking to the settings page; with
+  // complete settings the native refusal keeps its generic message (e.g. an older frozen configuration).
+  const groupTermsMissing = receivedGroupErrors.has('invoice_group_issuer_terms_missing') && billingSettingsMissing?.length !== 0
+  const otherGroupErrors = groupTermsMissing
+    ? groupErrors.filter(message => message !== invoiceGroupPreparationMessages.invoice_group_issuer_terms_missing)
+    : groupErrors
   const activePath = invoiceReviewActivePath(providerSelection)
   // GDPR art. 18: invoices held as restricted_review (null when the list cannot be read).
   const restrictedHolds = companyId && user && canDownloadFiles
@@ -291,11 +302,27 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
 
-        {companyId && canExport && groupErrors.length > 0 ? (
+        {companyId && (groupTermsMissing || (billingSettingsMissing?.length ?? 0) > 0) ? (
+          <section role={groupTermsMissing ? 'alert' : undefined} aria-labelledby="billing-settings-missing-heading"
+            className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            <h2 id="billing-settings-missing-heading" className="font-semibold">Betalvillkor eller fakturaprofil saknas för bolaget</h2>
+            <p className="mt-1">
+              {groupTermsMissing
+                ? 'Samlingsfakturan kunde inte beredas eftersom bolagets betalvillkor och fakturaprofil inte är sparade.'
+                : 'Samlingsfakturor kan inte beredas förrän bolagets betalvillkor och fakturaprofil är sparade.'}
+              {billingSettingsMissing?.length ? ` Saknas: ${billingSettingsMissing.map(field => BILLING_SETTINGS_MISSING_LABELS[field].toLowerCase()).join(', ')}.` : ''}
+            </p>
+            <p className="mt-2">
+              <Link href="/admin/billing/settings" className="font-semibold underline">Ange faktureringsinställningar</Link>
+            </p>
+          </section>
+        ) : null}
+
+        {companyId && canExport && otherGroupErrors.length > 0 ? (
           <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
             <h2 className="font-semibold">Samlingsfakturor som behöver åtgärdas</h2>
             <ul className="mt-1 list-disc pl-5">
-              {groupErrors.map(message => <li key={message}>{message}</li>)}
+              {otherGroupErrors.map(message => <li key={message}>{message}</li>)}
             </ul>
           </section>
         ) : null}
