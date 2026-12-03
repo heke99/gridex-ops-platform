@@ -6,7 +6,7 @@ import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { erasureErrorMessage } from '@/lib/gdpr/erasure'
 import { CUSTOMER_RESTRICTION_PERMISSION, RESTRICTION_EXCEPTION_GROUNDS } from '@/lib/gdpr/restriction'
 import { EDIEL_CASE_PROCESS_LABELS, daysUntilDeadline, listRestrictionEdielCases } from '@/lib/gdpr/restrictionEdielQueue'
-import { stockholmDateOnly } from '@/lib/ediel/rulebook/deadlinePolicy'
+import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { approveRestrictionEdielExceptionAction, recordRestrictionConsentAction, withdrawRestrictionConsentAction } from '../../actions'
 
@@ -41,7 +41,7 @@ export default async function GdprRestrictionEdielQueuePage({
     : okCode === 'consent_recorded'
       ? `Samtycket registrerades${recordedConsent ? ` (id ${recordedConsent})` : ''}. Ange id:t vid godkännande med grunden samtycke.`
       : okCode === 'consent_withdrawn' ? 'Samtycket återkallades. Meddelanden som bygger på det hålls igen före sändning.' : null
-  const today = stockholmDateOnly()
+  const today = stockholmBusinessDate()
 
   return (
     <>
