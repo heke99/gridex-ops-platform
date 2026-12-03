@@ -90,7 +90,8 @@ check(/public_contract_offer_id/.test(portalData) && /offer_reference/.test(port
 const docsPage = read('app/developers/customer-portal-api/page.tsx')
 const websiteDocs = read('docs/openapi/website-integration-v1.json')
 const portalDocs = read('docs/openapi/customer-portal-v1.json')
-check(/WEBSITE_INTEGRATION_CONTRACT_VERSION/.test(docsPage) && /signature_snapshot_sha256/.test(docsPage), 'Publika dokumentationssidan använder canonical kontraktsversion och visar signeringshash')
+const checkoutFixture = read('docs/fixtures/website-checkout-application-response.json')
+check(/WEBSITE_INTEGRATION_CONTRACT_VERSION/.test(docsPage) && /import websiteCheckoutApplicationResponse from '@\/docs\/fixtures\/website-checkout-application-response\.json'/.test(docsPage) && /JSON\.stringify\(withContractVersion\(websiteCheckoutApplicationResponse\)/.test(docsPage) && /"signature_snapshot_sha256": "[0-9a-f]{64}"/.test(checkoutFixture), 'Publika dokumentationssidan använder canonical kontraktsversion och visar signeringshash')
 for (const term of ['/api/v1/website/public-contracts/diagnostics', 'website_contracts.diagnostics', 'can_send_agreement_confirmation', 'offer_reference_mismatch', currentDocumentationVersion]) {
   check(websiteDocs.includes(term), `Website OpenAPI dokumenterar ${term}`)
 }
