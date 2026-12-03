@@ -22,6 +22,7 @@ const ids = vi.hoisted(() => ({
 }))
 const port = vi.hoisted(() => ({ fetch: vi.fn<typeof fetch>(), requireAccess: vi.fn(), releaseLock: vi.fn(), assertOutboundAllowed: vi.fn() }))
 
+vi.mock('@/lib/billing/invoiceDueDateRecord', async () => (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation())
 vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('https://invoice-db.example.invalid', 'synthetic-test-key', {
