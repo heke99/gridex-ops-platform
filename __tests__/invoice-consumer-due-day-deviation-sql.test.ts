@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-03: documented deviation from the consumer 28th main rule; 20 days always)
+// No Ediel masterplan ID: owner decision 2026-12-03: documented deviation from the consumer 28th main rule; 20 days always
 // Proved on embedded PostgreSQL with the applied grouped approval and issue commands (supabase/schema.sql), the forward
 // migration 20261203100400 and the forward migration 20261203100600:
 // - default: a consumer due date before the 28th moves to the 28th (1 March -> 28 March, also when 20 days passed);

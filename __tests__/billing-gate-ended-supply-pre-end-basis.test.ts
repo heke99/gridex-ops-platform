@@ -1,4 +1,4 @@
-// masterplan: none (billing scenario regression)
+// No Ediel masterplan ID: billing scenario regression
 // Finding/scenario IDs: OPS-1811B-15 / TERM03.05 — a value the native owner qualified while the supply period was still
 // open-ended keeps its stored proof after the grid owner's Z05 ends that same period; the final debit is not stopped as
 // contract_not_active. Stale, foreign or changed-start proofs stay refused.

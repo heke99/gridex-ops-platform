@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-03, option A: admin update of an unsent short-term grouped draft)
+// No Ediel masterplan ID: owner decision 2026-12-03, option A: admin update of an unsent short-term grouped draft
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 

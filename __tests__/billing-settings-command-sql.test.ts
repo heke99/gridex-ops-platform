@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: tenant billing configuration in OPS)
+// No Ediel masterplan ID: owner decision 2026-12-02: tenant billing configuration in OPS
 // Proved on embedded PostgreSQL with the real forward migration 20261203100000:
 // - only an actor with billing.settings.manage in exactly this company may save (no grant, a grant in another
 //   company, a paused company: refused, nothing written, no audit row);

@@ -1,4 +1,4 @@
-// masterplan: none (billing scenario regression)
+// No Ediel masterplan ID: billing scenario regression
 // Finding/scenario IDs: OPS-1811B-16 / SITE01.05 — customer intake and import require an explicit invoice delivery method
 // with a consolidated-invoice choice, and the intake's first immutable price snapshot stores it (never a default).
 import { describe, expect, it, vi } from 'vitest'

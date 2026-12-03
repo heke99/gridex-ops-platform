@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: tenant billing configuration in OPS)
+// No Ediel masterplan ID: owner decision 2026-12-02: tenant billing configuration in OPS
 // Proved through the real server action saveBillingSettingsAction and lib/billing/billingSettings:
 // - an actor without billing.settings.manage gets a refusal and nothing is written (no RPC);
 // - the company always comes from the server context: a form rendered for another company is refused, and a

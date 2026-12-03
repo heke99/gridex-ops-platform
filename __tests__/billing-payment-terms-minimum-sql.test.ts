@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: minimum payment term 20 days for every invoice, regardless of provider)
+// No Ediel masterplan ID: owner decision 2026-12-02: minimum payment term 20 days for every invoice, regardless of provider
 // Proved on embedded PostgreSQL with the real forward migration 20261203100200:
 // - the settings writer refuses 19 and 91 days with the stable billing_settings_invalid error and writes nothing,
 //   and accepts 20 and 90;

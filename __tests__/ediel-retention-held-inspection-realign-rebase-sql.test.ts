@@ -1,4 +1,4 @@
-// masterplan: none (F-RET-01 re-base and HELD 20261125100139 retirement, owner decision 2026-12-02)
+// No Ediel masterplan ID: F-RET-01 re-base and HELD 20261125100139 retirement, owner decision 2026-12-02
 // Owner decision 2026-12-02: 20261125100139 and 20261202060000 stay HELD (staging only).
 // The actual forward 20261203050000 (staging realignment) and 20261203050100 (F-RET-01
 // re-based) run in isolated PGlite on three catalog shapes:

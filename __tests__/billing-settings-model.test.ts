@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: tenant billing configuration in OPS)
+// No Ediel masterplan ID: owner decision 2026-12-02: tenant billing configuration in OPS
 // Proved: the OPS form for payment terms and invoice profile is validated on the server (range 20–90 whole days,
 // fixed choices, revision), and the values it saves resolve to exactly the payment terms and invoice profile
 // the canonical readiness owner freezes (same keys, same precedence over older aliases and provider settings).

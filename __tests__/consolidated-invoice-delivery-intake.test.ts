@@ -1,4 +1,4 @@
-// masterplan: none (billing scenario regression)
+// No Ediel masterplan ID: billing scenario regression
 // Finding/scenario IDs: OPS-1811B-16 / SITE01.05 — a saved consolidated-invoice choice requires an explicit invoice delivery
 // method (email/paper, the values the consolidated invoice owner accepts), stored in the intake price snapshot; it is never
 // derived from an e-mail address or postal address. Import parses the explicit column/label.

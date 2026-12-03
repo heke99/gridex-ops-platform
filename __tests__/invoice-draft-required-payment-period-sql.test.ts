@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-03, option A: update an unsent short-term grouped draft in place)
+// No Ediel masterplan ID: owner decision 2026-12-03, option A: update an unsent short-term grouped draft in place
 // Proved on embedded PostgreSQL with the applied approval, issue and draft-guard bodies (supabase/schema.sql), the
 // forward migrations 20261203100300/100400 and 20261203100500:
 // - a short draft is refused at approval with requiredDueDate; the update sets the required period, recomputes the

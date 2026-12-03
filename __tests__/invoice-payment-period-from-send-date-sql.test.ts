@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-03: payment period counted from the actual send date; consumer due date no earlier than the 28th)
+// No Ediel masterplan ID: owner decision 2026-12-03: payment period counted from the actual send date; consumer due date no earlier than the 28th
 // Proved on embedded PostgreSQL with the applied grouped approval and issue commands (supabase/schema.sql) and the
 // forward migration 20261203100400:
 // - the migration patches exactly those bodies (pre-image hash, anchor, post-image hash); a repeated run is a no-op;

@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: the company's own payment terms reach every invoice)
+// No Ediel masterplan ID: owner decision 2026-12-02: the company's own payment terms reach every invoice
 // Proved on embedded PostgreSQL with the real forward migration 20261203100100:
 // - the migration patches exactly the applied approval command (pre-image hash, anchor, post-image hash) and a
 //   repeated run is a no-op;

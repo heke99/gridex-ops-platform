@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: tenant billing configuration in OPS)
+// No Ediel masterplan ID: owner decision 2026-12-02: tenant billing configuration in OPS
 // Proved by rendering the real server pages:
 // - the billing page replaces the generic invoice_group_issuer_terms_missing message with an actionable notice that
 //   links to /admin/billing/settings when the company's terms/profile are missing, and keeps the generic message

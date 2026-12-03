@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-02: minimum payment term 20 days also for grouped/consolidated invoices)
+// No Ediel masterplan ID: owner decision 2026-12-02: minimum payment term 20 days also for grouped/consolidated invoices
 // Proved on embedded PostgreSQL with the real grouped preparation body (20261129215200), the shared rule
 // (20261203100200) and the forward migration 20261203100300:
 // - a group whose frozen company terms are 15 days is refused with invoice_group_issuer_terms_missing, for Nordfin

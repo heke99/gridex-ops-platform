@@ -1,4 +1,4 @@
-// masterplan: none (owner decision 2026-12-03: documented deviation from the consumer 28th rule, admin billing settings)
+// No Ediel masterplan ID: owner decision 2026-12-03: documented deviation from the consumer 28th rule, admin billing settings
 // Proved through the real server actions documentDueDayDeviationAction/revokeDueDayDeviationAction and
 // lib/billing/invoiceDueDayDeviations:
 // - billing.settings.manage is required; nothing is written without it;

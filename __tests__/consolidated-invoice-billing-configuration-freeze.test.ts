@@ -1,4 +1,4 @@
-// masterplan: none (billing follow-up OPS-1811B-16: freeze payment terms and invoice profile before grouped preparation)
+// No Ediel masterplan ID: billing follow-up OPS-1811B-16: freeze payment terms and invoice profile before grouped preparation
 // Proved through the real prepareInvoiceDraftsForReview against a PostgREST-shaped fixture:
 // - a selected group with unfrozen billing configuration is frozen by the canonical readiness owner exactly once,
 //   and the prepared sources carry the frozen configuration hash the native function compares;
