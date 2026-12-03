@@ -64,9 +64,11 @@ type RestrictionRpcName =
   | 'gridex_decide_customer_restriction_lift_v1'
   | 'gridex_record_customer_restriction_lift_notice_v1'
   | 'gridex_lift_customer_processing_restriction_v1'
+  | 'gridex_outbound_item_processing_restricted_v1'
 
-// Added by 20261203020040; not yet in the generated Database types.
-const restrictionRpc = supabaseService as unknown as {
+// Added by 20261203020040/020080; not yet in the generated Database types.
+// Resolved per call so importing this module never touches the client.
+const restrictionRpc = () => supabaseService as unknown as {
   rpc(name: RestrictionRpcName, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message?: string } | null }>
 }
 
@@ -78,7 +80,7 @@ export class RestrictionCheckError extends Error {
 }
 
 export async function callRestrictionRpc<T>(name: RestrictionRpcName, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await restrictionRpc.rpc(name, args)
+  const { data, error } = await restrictionRpc().rpc(name, args)
   if (error) throw new RestrictionCheckError(String(error.message ?? 'customer_restriction_check_failed'))
   return data as T
 }
@@ -92,6 +94,25 @@ export async function isCustomerProcessingRestricted(input: {
   if (!input.customerId) return false
   const data = await callRestrictionRpc<boolean>('gridex_customer_processing_restricted_v1', {
     p_company_id: input.companyId, p_customer_id: input.customerId, p_operation: input.operation,
+  })
+  if (typeof data !== 'boolean') throw new RestrictionCheckError('customer_restriction_check_failed')
+  return data
+}
+
+export type RestrictedOutboundChannel = 'ediel_outbox' | 'manual_email_outbox' | 'webhook_deliveries'
+
+/**
+ * Send-time check for one queued outbound row (20261203020080). The database
+ * resolves the customer and operation of the row within the company; an
+ * unknown row or a failed check throws (fail closed).
+ */
+export async function isOutboundItemProcessingRestricted(input: {
+  companyId: string
+  channel: RestrictedOutboundChannel
+  itemId: string
+}): Promise<boolean> {
+  const data = await callRestrictionRpc<boolean>('gridex_outbound_item_processing_restricted_v1', {
+    p_company_id: input.companyId, p_channel: input.channel, p_item_id: input.itemId,
   })
   if (typeof data !== 'boolean') throw new RestrictionCheckError('customer_restriction_check_failed')
   return data

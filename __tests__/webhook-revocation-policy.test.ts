@@ -16,6 +16,10 @@ const m = vi.hoisted(() => ({
   transport: vi.fn(async () => ({ ok: true, status: 200, body: 'ok' })),
 }))
 
+// GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
+}))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from(table: string) {

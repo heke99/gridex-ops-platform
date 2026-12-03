@@ -11,6 +11,10 @@ const m = vi.hoisted(() => ({
   transport: vi.fn(async (input: { url: string; headers: Headers; body: string; signal: AbortSignal }) => ({ status: 200, ok: true, body: `accepted ${input.url}` })),
   decision: vi.fn(async () => ({ allowed: true, company_status: 'active' })),
 }))
+// GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
+}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   async rpc(name: string, args: { p_subscription_id: string }) {
     if (name !== 'gridex_read_webhook_signing_secret_v1') throw new Error(`unexpected rpc ${name}`)
