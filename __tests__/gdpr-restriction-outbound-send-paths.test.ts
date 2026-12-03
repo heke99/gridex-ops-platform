@@ -149,6 +149,31 @@ describe('Utgående webhooks: hålls omedelbart före nätverksanropet', () => {
       { p_company_id: CO, p_channel: 'webhook_deliveries', p_item_id: 'delivery-eva' }])
   })
 
+  it('en oklassad händelsetyp blockeras med orsak, utan nätverksanrop och utan räknat försök', async () => {
+    deliveries[0].event_type = 'customer.secret_internal'
+    ;(deliveries[0].payload as Record<string, unknown>).event_type = 'customer.secret_internal'
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1, failed: 1 })
+    expect(port.transport).toHaveBeenCalledTimes(1)
+    expect(deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'webhook_event_type_unclassified', attempts: 0, locked_by: null })
+    expect(port.rpcCalls.map(([, args]) => args.p_item_id)).not.toContain('delivery-eva')
+  })
+
+  it('kontrollen körs även vid omförsök; en hävd begränsning låter leveransen gå', async () => {
+    deliveries.splice(1, 1)
+    Object.assign(deliveries[0], { status: 'failed', attempts: 1 })
+    port.restricted.add('delivery-eva')
+    await dispatchDueWebhookDeliveries()
+    expect(port.transport).not.toHaveBeenCalled()
+    expect(deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'customer_processing_restricted', attempts: 1 })
+
+    port.restricted.clear()
+    Object.assign(deliveries[0], { status: 'queued', blocked_reason: null, blocked_at: null })
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1 })
+    expect(port.transport).toHaveBeenCalledTimes(1)
+    expect(deliveries[0]).toMatchObject({ status: 'sent', attempts: 2 })
+    expect(port.rpcCalls.filter(([name]) => name === 'gridex_outbound_item_processing_restricted_v1')).toHaveLength(2)
+  })
+
   it('en misslyckad kontroll skickar inget', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     port.restrictionError = true

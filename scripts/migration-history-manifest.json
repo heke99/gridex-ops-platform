@@ -1033,6 +1033,7 @@
     "20261203020065_customer_restriction_commands_permission.sql": "b909793e23d9ad45e2b34c42f5f452779b9da2734ec2dbf067e6877c6ed7035b",
     "20261203020070_invoice_export_restriction_holds.sql": "bc0be6ab6465dbf169147bdbbd1105df7b465f3d56a26208599653a6c24050de",
     "20261203020080_customer_restriction_outbound_holds.sql": "7a78fce085a91196cc9ffd0b596df229887e5437a4236fe2eb93552d8ef282e1",
+    "20261203020085_webhook_event_processing_classification.sql": "2a1276f7a28ab9601301e21ffe3815203d41af892a1f22c2e2caec528f04feed",
     "20261203030000_credit_invoice_original_link.sql": "8b38808005f8a327aaae202b9277a29ecc0768390b63cf8aa66af164fb7c0dda",
     "20261203050000_retire_held_price_series_inspection_reader.sql": "7a4487434fd48efb062ca290209580ca3715895f5c0a1e89982727ccfcb8e3e6",
     "20261203050100_ediel_retention_read_scope_rebased.sql": "564f4d7fae02a5192b630eeadb9c7e11ca988f144061a5f6e3b124b7fcec7d36",

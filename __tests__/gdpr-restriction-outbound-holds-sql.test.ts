@@ -6,12 +6,15 @@
 // art. 18.2-undantag dokumenteras. Uppslaget är bundet till company_id.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { WEBHOOK_EVENT_PROCESSING_OPERATION } from '@/lib/integrations/webhookEventClassification'
+import { WEBHOOK_EVENT_REGISTRY } from '@/lib/integrations/webhooks'
 import {
   ERASURE_FORWARDS, PROCESSING_RESTRICTIONS, RESTRICTION_COMMANDS_PERMISSION, RESTRICTION_ENFORCEMENT,
   RESTRICTION_PERMISSION, asServiceRole, createGdprDatabase, migration, schemaFunction,
 } from './helpers/gdprErasureDatabase'
 
 const OUTBOUND_HOLDS = '20261203020080_customer_restriction_outbound_holds.sql'
+const WEBHOOK_CLASSIFICATION = '20261203020085_webhook_event_processing_classification.sql'
 const id = (n: number) => `37000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2)
 const gdprHandler = id(3)
@@ -85,14 +88,14 @@ async function manualRow(customerId: string, companyId = company) {
     values($1, $2, $3, 'natagare@example.test', 'Fråga', $4)`, [outboxId, companyId, requestId, `idem-${outboxId}`])
   return outboxId
 }
-async function webhookRow(customerId: string, source: 'partner_api' | 'website', companyId = company) {
+async function webhookRow(customerId: string, source: 'partner_api' | 'website', companyId = company, eventType = 'customer.updated') {
   const subscriptionId = id(seq++), eventId = id(seq++), deliveryId = id(seq++)
   await db.query(`insert into public.webhook_subscriptions(id, company_id, name, endpoint_url, metadata)
     values($1, $2, 'Mottagare', 'https://mottagare.example.test/hook', $3)`, [subscriptionId, companyId, JSON.stringify({ source })])
   await db.query(`insert into public.domain_events(id, company_id, event_type, aggregate_type, aggregate_id, subject_customer_id)
-    values($1, $2, 'customer.updated', 'customer', $3, $4)`, [eventId, companyId, customerId, customerId])
+    values($1, $2, $5, 'customer', $3, $4)`, [eventId, companyId, customerId, customerId, eventType])
   await db.query(`insert into public.webhook_deliveries(id, company_id, webhook_subscription_id, domain_event_id, event_type, idempotency_key)
-    values($1, $2, $3, $4, 'customer.updated', $5)`, [deliveryId, companyId, subscriptionId, eventId, `idem-${deliveryId}`])
+    values($1, $2, $3, $4, $6, $5)`, [deliveryId, companyId, subscriptionId, eventId, `idem-${deliveryId}`, eventType])
   return deliveryId
 }
 
@@ -109,6 +112,7 @@ beforeAll(async () => {
   })
   await db.exec(schemaFunction('gridex_refresh_billing_export_run'))
   await db.exec(migration(OUTBOUND_HOLDS))
+  await db.exec(migration(WEBHOOK_CLASSIFICATION))
   await db.query(`insert into public.companies(id, name) values($1, 'A'), ($2, 'B')`, [company, otherCompany])
   await db.query(`insert into public.permissions(key, is_active) values ('customers.restriction.execute', true) on conflict (key) do nothing`)
   await db.query(`insert into public.test_actor_grants values ($1, $2, 'customers.restriction.execute'), ($1, $3, 'customers.restriction.execute')`,
@@ -197,15 +201,36 @@ describe('GDPR-RESTRICT-06: Ediel-utkorg, e-post till nätägare och webhooks', 
     expect(await statusOf('manual_email_outbox', evaRow)).toEqual({ status: 'queued', blocked_reason: null })
   })
 
-  it('webhooks: partner-API följer partner_export, övriga prenumerationer följer communications', async () => {
-    const partner = await webhookRow(eva, 'partner_api'), website = await webhookRow(eva, 'website')
-    await restrict(eva, ['partner_export'])
-    expect(await restricted('webhook_deliveries', partner)).toBe(true)
-    expect(await restricted('webhook_deliveries', website)).toBe(false)
+  it('webhooks: behandlingstypen följer händelsetypen, inte prenumerationen', async () => {
+    const partnerData = await webhookRow(eva, 'partner_api'), websiteData = await webhookRow(eva, 'website')
+    const quote = await webhookRow(eva, 'partner_api', company, 'quote.created')
+    const partnerRestriction = await restrict(eva, ['partner_export'])
+    expect(await restricted('webhook_deliveries', partnerData)).toBe(true)
+    expect(await restricted('webhook_deliveries', websiteData)).toBe(true)
+    expect(await restricted('webhook_deliveries', quote)).toBe(false)
+    await liftRestriction(partnerRestriction)
+    await restrict(eva, ['communications'])
+    expect(await restricted('webhook_deliveries', partnerData)).toBe(false)
+    expect(await restricted('webhook_deliveries', quote)).toBe(true)
+  })
+
+  it('webhooks: en oklassad händelsetyp ger fel (fail closed), även utan begränsning', async () => {
+    const unknown = await webhookRow(bo, 'website', company, 'customer.secret_internal')
+    await expect(restricted('webhook_deliveries', unknown)).rejects.toThrow('webhook_event_type_unclassified')
+    await expect(restricted('webhook_deliveries', unknown, otherCompany)).rejects.toThrow('outbound_restriction_item_not_found')
+  })
+
+  it('webhooks: databasens klassificering är identisk med applikationens och täcker varje utsänd typ', async () => {
+    const { rows } = await db.query<{ event_type: string; operation: string }>(
+      'select event_type, operation from public.webhook_event_processing_classifications order by event_type')
+    expect(Object.fromEntries(rows.map((row) => [row.event_type, row.operation]))).toEqual({ ...WEBHOOK_EVENT_PROCESSING_OPERATION })
+    for (const eventType of [...Object.keys(WEBHOOK_EVENT_REGISTRY), 'supply.started']) {
+      expect(WEBHOOK_EVENT_PROCESSING_OPERATION[eventType], eventType).toBeDefined()
+    }
   })
 
   it('en webhook som hålls släpps först när begränsningen inte längre gäller', async () => {
-    const delivery = await webhookRow(eva, 'website')
+    const delivery = await webhookRow(eva, 'website', company, 'customer_application.status_changed')
     const restrictionId = await restrict(eva, ['communications'])
     expect(await holdIfRestricted('webhook_deliveries', delivery)).toBe(true)
     expect(await call('gridex_release_customer_restriction_outbound_holds_v1', company, eva)).toEqual({ released: 0, kept: 1 })
