@@ -10335,9 +10335,9 @@
         "type": "apiKey",
         "in": "header",
         "name": "x-api-key",
-        "description": "Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Still accepted until the sunset 2027-03-31T23:59:59.000Z; responses to x-api-key requests carry Deprecation and Sunset headers.",
+        "description": "Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Accepted only before 2027-03-31T22:00:00.000Z (2027-04-01 00:00 Europe/Stockholm); responses to x-api-key requests carry Deprecation and Sunset headers. From that instant a request authenticated only with x-api-key is rejected with 401 api_key_header_retired; send the same key as Authorization: Bearer <GRIDEX_API_KEY>.",
         "x-deprecated": true,
-        "x-sunset": "2027-03-31T23:59:59.000Z"
+        "x-sunset": "2027-03-31T22:00:00.000Z"
       }
     },
     "schemas": {
@@ -17329,6 +17329,7 @@
   "x-gridex-release-version": "2026-12-01.2",
   "x-error-codes": [
     "missing_api_token",
+    "api_key_header_retired",
     "invalid_api_token",
     "api_token_expired",
     "api_client_inactive",

@@ -26,7 +26,7 @@ The API credential determines the organization and permissions. Integrations sen
 
 Base URL: `https://app.gridex.se`
 
-Use `Authorization: Bearer <GRIDEX_API_KEY>` for authenticated calls. Keep the credential server-side and never expose it in browser JavaScript, logs, analytics, URLs, screenshots or client-side error messages.
+Use `Authorization: Bearer <GRIDEX_API_KEY>` for authenticated calls. The legacy `x-api-key` header is accepted only before **2027-04-01 00:00 Europe/Stockholm** (`2027-03-31T22:00:00Z`); responses to such requests carry `Deprecation` and `Sunset` headers. From that instant a request that authenticates only with `x-api-key` is rejected with `401` and error code `api_key_header_retired`. Send the same key as `Authorization: Bearer <GRIDEX_API_KEY>` before then. Immutable release `2026-12-01.1` still shows the earlier announced `2027-03-31T23:59:59Z`; the cutoff above applies. Keep the credential server-side and never expose it in browser JavaScript, logs, analytics, URLs, screenshots or client-side error messages.
 
 ## Recommended checkout flow
 

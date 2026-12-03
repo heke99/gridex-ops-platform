@@ -24,6 +24,8 @@ const PREVIOUS = {
   'website-integration-v1': '2026-12-01.1',
   'customer-portal-v1': '2026-12-01.1',
   'staff-v1': '2026-12-01.1',
+  // API-08 cutoff: the independent POA archive documents the same x-api-key cutoff.
+  'poa-archive-v1': '2026-12-01.1',
 }
 
 function replaceVersion(value, previous) {
@@ -219,12 +221,22 @@ function documentAdvancingVersionHeaders(spec) {
   }
 }
 
-// API-08: the legacy header stays accepted until the single catalogue sunset.
+// API-08: the legacy header is accepted strictly before the single catalogue
+// cutoff (2027-04-01 00:00 Europe/Stockholm) and rejected from it with
+// 401 api_key_header_retired (owner decision 2026-12-02).
+const LEGACY_API_KEY_RETIRED_ERROR_CODE = 'api_key_header_retired'
+
 function documentLegacyApiKeySunset(spec) {
   const legacy = spec.components?.securitySchemes?.legacyApiKeyAuth
   if (!legacy) return
-  legacy.description = `Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Still accepted until the sunset ${LEGACY_API_KEY_SUNSET_AT}; responses to x-api-key requests carry Deprecation and Sunset headers.`
-  legacy['x-sunset'] = LEGACY_API_KEY_SUNSET_AT
+  {
+    legacy.description = `Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Accepted only before ${LEGACY_API_KEY_SUNSET_AT} (2027-04-01 00:00 Europe/Stockholm); responses to x-api-key requests carry Deprecation and Sunset headers. From that instant a request authenticated only with x-api-key is rejected with 401 ${LEGACY_API_KEY_RETIRED_ERROR_CODE}; send the same key as Authorization: Bearer <GRIDEX_API_KEY>.`
+    legacy['x-sunset'] = LEGACY_API_KEY_SUNSET_AT
+  }
+  if (Array.isArray(spec['x-error-codes']) && !spec['x-error-codes'].includes(LEGACY_API_KEY_RETIRED_ERROR_CODE)) {
+    const codes = spec['x-error-codes']
+    codes.splice(codes.indexOf('missing_api_token') + 1, 0, LEGACY_API_KEY_RETIRED_ERROR_CODE)
+  }
 }
 
 
@@ -273,13 +285,16 @@ const documenters = {
   'website-integration-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders, documentRateLimitUnit],
   'customer-portal-v1': [documentLegacyApiKeySunset, documentMeteringDirection, documentCustomerWriteRefusals, documentAdvancingVersionHeaders, documentRateLimitUnit, documentNotificationReadElements],
   'staff-v1': [documentLegacyApiKeySunset, documentStaffCustomerLightPage, documentAdvancingVersionHeaders, documentRateLimitUnit, documentStaffFileHeaders],
+  'poa-archive-v1': [documentLegacyApiKeySunset, documentAdvancingVersionHeaders],
 }
 
 for (const [name, steps] of Object.entries(documenters)) {
   const file = `docs/openapi/${name}.json`
   const spec = bumpRelease(JSON.parse(fs.readFileSync(file, 'utf8')), PREVIOUS[name])
   for (const step of steps) step(spec)
-  Object.assign(spec.components.schemas, releaseManifestSchemas(VERSION, MINIMUM, { includeStaff: true, runtimeVersion: RUNTIME }))
+  if (name !== 'poa-archive-v1') {
+    Object.assign(spec.components.schemas, releaseManifestSchemas(VERSION, MINIMUM, { includeStaff: true, runtimeVersion: RUNTIME }))
+  }
   documentVersionedOpenApiHeaders(spec)
   fs.writeFileSync(file, `${JSON.stringify(spec, null, 2)}\n`)
 }

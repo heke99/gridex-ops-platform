@@ -8,6 +8,15 @@
       "tenant_authenticated"
     ]
   },
+  "api_key_header_retired": {
+    "http_status": 401,
+    "public_message": "x-api-key tas inte längre emot. Skicka API-nyckeln som Authorization: Bearer <GRIDEX_API_KEY>.",
+    "retryable": false,
+    "security_sensitive": false,
+    "routes": [
+      "tenant_authenticated"
+    ]
+  },
   "invalid_api_token": {
     "http_status": 401,
     "public_message": "API-token är ogiltig.",
