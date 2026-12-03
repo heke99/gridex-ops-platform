@@ -1,4 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 /**
  * Owner decision 2026-12-03 (Elhandel 2025 K point 4.1): documented deviations from the consumer 28th main rule.
@@ -47,16 +50,16 @@ type Row = Record<string, unknown>
 const str = (value: unknown) => (typeof value === 'string' ? value : null)
 
 export async function listDueDayDeviations(companyId: string): Promise<DueDayDeviationView[]> {
-  const { data, error } = await supabaseService.from('invoice_due_day_deviations')
-    .select('id,customer_id,basis,document_reference,documented_by,documented_at,valid_from,valid_to,revoked_at,revoke_reason')
-    .eq('company_id', companyId).order('valid_from', { ascending: false }).limit(200)
+  const { data, error } = await (tenantDb(companyId).from('invoice_due_day_deviations')
+    .select('id,customer_id,basis,document_reference,documented_by,documented_at,valid_from,valid_to,revoked_at,revoke_reason') as ScopedSelect)
+    .order('valid_from', { ascending: false }).limit(200)
   if (error) throw error
   const rows = (data ?? []) as Row[]
   const customerIds = [...new Set(rows.map(row => str(row.customer_id)).filter((id): id is string => Boolean(id)))]
   const names = new Map<string, string>()
   if (customerIds.length) {
-    const customers = await supabaseService.from('customers').select('id,full_name,company_name')
-      .eq('company_id', companyId).in('id', customerIds)
+    const customers = await (tenantDb(companyId).from('customers').select('id,full_name,company_name') as ScopedSelect)
+      .in('id', customerIds)
     if (customers.error) throw customers.error
     for (const customer of (customers.data ?? []) as Row[]) {
       const name = str(customer.company_name) ?? str(customer.full_name)

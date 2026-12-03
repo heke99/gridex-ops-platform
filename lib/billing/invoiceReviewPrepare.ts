@@ -5,6 +5,7 @@ import { isFileProvider, type DispatchProvider } from '@/lib/billing/providers/r
 import { invoiceDeliveryMode, resolveInvoiceDeliveryFor, type InvoiceDeliveryContract, type InvoiceDeliveryCustomer } from '@/lib/billing/effectiveInvoiceDelivery'
 import { createHash, randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import {
   calculateUnderlayPricingWithCore,
@@ -313,11 +314,12 @@ function isRow(value: unknown): value is Row {
  * shared month freeze; a frozen one is never re-frozen, so a later settings change cannot reach it.
  * Missing or unusable settings are refused; there is no default term.
  */
+type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 async function loadFrozenBillingConfiguration(companyId: string, underlayId: string, freezeMonth: () => Promise<unknown>) {
   const read = async () => {
-    const result = await supabaseService.from('billing_underlays')
-      .select('id,company_id,billing_configuration_snapshot,billing_configuration_snapshot_sha256')
-      .eq('company_id', companyId).eq('id', underlayId).maybeSingle()
+    const result = await (tenantDb(companyId).from('billing_underlays')
+      .select('id,company_id,billing_configuration_snapshot,billing_configuration_snapshot_sha256') as TenantSelect)
+      .eq('id', underlayId).maybeSingle()
     if (result.error) throw result.error
     const row = (result.data ?? null) as Row | null
     return row && row.company_id === companyId && row.id === underlayId ? row : null
@@ -585,9 +587,8 @@ async function freezeBillingConfigurations(companyId: string, underlayIds: strin
   for (let offset = 0; offset < underlayIds.length; offset += 200) {
     const chunk = underlayIds.slice(offset, offset + 200)
     const rows = await readInvoiceReviewPages(afterId => {
-      const query = supabaseService.from('billing_underlays')
-        .select('id,billing_configuration_snapshot_sha256')
-        .eq('company_id', companyId)
+      const query = (tenantDb(companyId).from('billing_underlays')
+        .select('id,billing_configuration_snapshot_sha256') as TenantSelect)
         .in('id', chunk)
         .order('id', { ascending: true })
         .limit(200)
