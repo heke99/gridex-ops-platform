@@ -17,6 +17,7 @@ import {
   type IntegrationScopeRequirement,
 } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
+import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
 import { partnerMeasurementAfterFilter, readCompletePartnerMeasurements } from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
@@ -71,6 +72,7 @@ function requestId(request: NextRequest): string {
 
 function safeError(error: unknown): { status: number; code: string; message: string; field?: string } {
   if (error instanceof PartnerApiError) return error
+  if (error instanceof PortalCursorError) return { status: 400, code: error.code, message: error.message, field: error.field }
   if (error instanceof ApiInputError) {
     return {
       status: error.status,
@@ -914,27 +916,59 @@ async function getPoa(request: NextRequest, reference: string) {
   }
 }
 
+// API-49: the compatibility list keeps its 100-row page and continues with the same
+// opaque X-Gridex-Next-Cursor/cursor convention as the documented site invoice list.
+const COMPAT_INVOICE_PAGE_SIZE = 100
+const COMPAT_NULL_ISSUED_AT_CURSOR = 'issued_at:null'
+const COMPAT_ISSUED_AT_CURSOR = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/
+
+function compatInvoiceAfterFilter(cursor: PortalCursorTuple): string {
+  if (cursor.orderValue === COMPAT_NULL_ISSUED_AT_CURSOR) return `and(issued_at.is.null,id.lt.${cursor.id})`
+  if (!COMPAT_ISSUED_AT_CURSOR.test(cursor.orderValue)) throw new PortalCursorError()
+  const at = `"${cursor.orderValue}"`
+  // issued_at DESC NULLS LAST, id DESC: strictly after the last returned row.
+  return `issued_at.lt.${at},and(issued_at.eq.${at},id.lt.${cursor.id}),issued_at.is.null`
+}
+
 async function invoicesForCustomer(request: NextRequest, customerReference: string) {
   const context = await auth(request, ['customer_invoices.read'])
   if (!context.ok) return context.response
   try {
     const customer = await resolveCustomer(context.client.company_id, customerReference)
-    const from = request.nextUrl.searchParams.get('from_date')
-    const to = request.nextUrl.searchParams.get('to_date')
+    const fromDate = request.nextUrl.searchParams.get('from_date')
+    const toDate = request.nextUrl.searchParams.get('to_date')
+    const from = fromDate ? requireIsoDate(fromDate, 'from_date') : null
+    const to = toDate ? requireIsoDate(toDate, 'to_date') : null
+    if (from && to && from > to) {
+      throw new PartnerApiError('from_date must be on or before to_date.', 'invoice_date_range_invalid', 422, 'from_date')
+    }
+    // The cursor is encrypted and bound to tenant, customer and the date filter.
+    const cursorScope = {
+      companyId: context.client.company_id,
+      customerId: customer.id,
+      resource: `partner_customer_invoices:${from ?? ''}:${to ?? ''}`,
+    }
+    const cursor = decodePortalCursor({ ...cursorScope, cursor: request.nextUrl.searchParams.get('cursor') })
     let query = supabaseService
       .from('customer_invoices')
-      .select('invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,currency,due_date,issued_at,paid_at,status')
+      .select('id,invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,currency,due_date,issued_at,paid_at,status')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', customer.id)
       .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
-      .order('issued_at', { ascending: false, nullsFirst: false })
-      .limit(100)
     // Calendar dates are Europe/Stockholm days; the upper bound is half-open.
-    if (from) query = query.gte('issued_at', stockholmDayStartUtc(requireIsoDate(from, 'from_date')).toISOString())
-    if (to) query = query.lt('issued_at', stockholmNextDayStartUtc(requireIsoDate(to, 'to_date')).toISOString())
+    if (from) query = query.gte('issued_at', stockholmDayStartUtc(from).toISOString())
+    if (to) query = query.lt('issued_at', stockholmNextDayStartUtc(to).toISOString())
+    if (cursor) query = query.or(compatInvoiceAfterFilter(cursor))
     const result = await query
+      .order('issued_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+      .limit(COMPAT_INVOICE_PAGE_SIZE + 1)
     if (result.error) throw result.error
-    const invoices = (result.data ?? []).map((row) => ({
+    const page = buildPortalDatabasePage((result.data ?? []).map((row) => ({
+      ...row,
+      cursor_order_value: row.issued_at ?? COMPAT_NULL_ISSUED_AT_CURSOR,
+    })), { ...cursorScope, limit: COMPAT_INVOICE_PAGE_SIZE, orderColumn: 'cursor_order_value' })
+    const invoices = page.items.map((row) => ({
       invoice_reference: row.invoice_reference,
       invoice_number: row.invoice_number,
       period_start: row.period_start,
@@ -947,7 +981,12 @@ async function invoicesForCustomer(request: NextRequest, customerReference: stri
       status: row.status,
     }))
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'invoice.list', id: context.id })
-    return partnerJson({ data: { invoices } }, 200, context.id)
+    return partnerJson(
+      { data: { invoices } },
+      200,
+      context.id,
+      page.page.next_cursor ? { 'X-Gridex-Next-Cursor': page.page.next_cursor } : {},
+    )
   } catch (error) {
     return failureResponse({ request, client: context.client, startedAt: context.startedAt, id: context.id, error })
   }

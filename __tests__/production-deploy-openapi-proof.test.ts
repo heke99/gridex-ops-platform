@@ -1,0 +1,83 @@
+// API-185 (finding IDs, not masterplan register IDs)
+// Executes the actual workflow step script with a recording `node` stub: no deployment or provider request.
+import { afterEach, describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const require = createRequire(import.meta.url)
+const { load } = require('js-yaml') as { load: (text: string) => unknown }
+
+type Step = { name?: string; if?: string; run?: string; uses?: string; env?: Record<string, string>; shell?: string }
+const workflow = load(readFileSync(new URL('../.github/workflows/vercel-production-deploy.yml', import.meta.url), 'utf8')) as {
+  jobs: { deploy: { steps: Step[]; env?: Record<string, string> } }
+}
+const steps = workflow.jobs.deploy.steps
+const PROOF = 'Prove deployed OpenAPI release for the dispatched commit'
+const READY = 'Wait for production deployment'
+const CREATE = 'Create production deployment from current main commit'
+const sha = 'a'.repeat(40)
+
+const homes: string[] = []
+afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }) })
+
+function runProof(deploymentUrl: string, nodeExit = 0) {
+  const step = steps.find((candidate) => candidate.name === PROOF)
+  expect(step?.run).toBeTypeOf('string')
+  const home = mkdtempSync(join(tmpdir(), 'deploy-proof-')); homes.push(home)
+  const bin = join(home, 'bin'); mkdirSync(bin)
+  const record = join(home, 'node-call.json')
+  writeFileSync(join(bin, 'node'), `#!/bin/bash
+printf '{"argv":"%s","base":"%s"}' "$*" "$GRIDEX_API_BASE_URL" > "$FIXTURE_RECORD"
+exit ${nodeExit}
+`, { mode: 0o700 })
+  const result = spawnSync('/bin/bash', ['-c', step!.run!], {
+    encoding: 'utf8', timeout: 5000,
+    env: { PATH: bin, GITHUB_SHA: sha, DEPLOYMENT_URL: deploymentUrl, FIXTURE_RECORD: record, NODE_ENV: 'test' },
+  })
+  expect(result.error).toBeUndefined()
+  return {
+    status: result.status,
+    output: result.stdout + result.stderr,
+    call: existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) as { argv: string; base: string } : null,
+  }
+}
+
+describe('API-185 production deploy proves the served OpenAPI release for the dispatched commit', () => {
+  it('runs the proof after READY, only on the credentialed path and without provider credentials', () => {
+    const proof = steps.findIndex((step) => step.name === PROOF)
+    const ready = steps.findIndex((step) => step.name === READY)
+    expect(ready).toBeGreaterThan(0)
+    expect(proof).toBe(ready + 1)
+    expect(steps[proof].if).toBe("steps.credential.outputs.available == 'true'")
+    expect(steps[proof].env?.DEPLOYMENT_URL).toBe('${{ steps.create.outputs.deployment_url }}')
+    expect(Object.values(steps[proof].env ?? {}).join(' ')).not.toContain('VERCEL_TOKEN')
+    expect(steps.some((step) => step.name === CREATE)).toBe(true)
+  })
+
+  it('verifies the deployment origin with --deploy-proof and the exact dispatched commit', () => {
+    const result = runProof('gridex-ops-platform-abc123-team.vercel.app')
+    expect(result.status).toBe(0)
+    expect(result.call).toEqual({
+      argv: `scripts/verify-openapi-release.cjs --deploy-proof ${sha}`,
+      base: 'https://gridex-ops-platform-abc123-team.vercel.app',
+    })
+  })
+
+  it('fails the job when the release proof fails', () => {
+    const result = runProof('gridex-ops-platform-abc123-team.vercel.app', 1)
+    expect(result.status).not.toBe(0)
+    expect(result.call).not.toBeNull()
+  })
+
+  it.each([
+    '', 'https://gridex.vercel.app', 'gridex.vercel.app/path', 'gridex.vercel.app?x=1', 'user@gridex.vercel.app',
+    'gridex.vercel.app:8443', 'localhost', '-gridex.vercel.app',
+  ])('rejects a non-host deployment URL %j before running the proof', (url) => {
+    const result = runProof(url)
+    expect(result.status).not.toBe(0)
+    expect(result.call).toBeNull()
+  })
+})

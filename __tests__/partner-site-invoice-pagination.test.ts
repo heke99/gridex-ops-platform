@@ -283,17 +283,35 @@ it.each([
   expect(m.rpcCalls[0].args).toMatchObject({ p_after_issued_at: expectedAt, p_after_id: pivotId })
 })
 
-it('preserves Stockholm midnight arguments and reversed-range empty behavior', async () => {
+it('preserves Stockholm midnight arguments for a same-day range', async () => {
   const response = (await list('?from_date=2026-10-25&to_date=2026-10-25'))!
   expect(response.status).toBe(200)
   expect(m.rpcCalls[0].args).toMatchObject({
     p_from_issued_at: '2026-10-24T22:00:00.000Z', p_until_issued_at: '2026-10-25T23:00:00.000Z',
   })
+})
+
+// API-54 (finding IDs, not masterplan register IDs)
+it('rejects a reversed date range with 422 in the standard envelope before the invoice RPC', async () => {
   m.invoices = [invoice('within_original_window', '2026-10-25T12:00:00Z', { customer: TARGET_CONTRACT })]
   const reversed = (await list('?from_date=2026-10-26&to_date=2026-10-24'))!
-  expect(reversed.status).toBe(200)
-  expect(await reversed.json()).toEqual({ invoices: [] })
+  expect(reversed.status).toBe(422)
+  const body = await reversed.json()
+  expect(body).toMatchObject({
+    error: { code: 'invoice_date_range_invalid', field: 'from_date', message: 'from_date must be on or before to_date.' },
+  })
+  expect(typeof body.request_id).toBe('string')
+  expect(reversed.headers.get('x-request-id')).toBe(body.request_id)
   expect(reversed.headers.get('x-gridex-next-cursor')).toBeNull()
+  expect(m.rpcCalls).toEqual([])
+  expect(logIntegrationApiRequest).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 422, errorCode: 'invoice_date_range_invalid' }))
+})
+
+it('documents the reversed-range error in the served Partner OpenAPI', async () => {
+  const path = ['openapi.json']
+  const response = await GET(new NextRequest('https://example.invalid/api/partner/v1/openapi.json'), { params: Promise.resolve({ path }) })
+  const operation = (await response.json()).paths['/customer/{customer_id}/site/{site_id}/invoice'].get
+  expect(operation.responses['422'].description).toContain('invoice_date_range_invalid')
 })
 
 it.each([401, 403] as const)('keeps %i authorization before resolving customer, site or invoice', async (status) => {
