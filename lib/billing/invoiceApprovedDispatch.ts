@@ -22,7 +22,8 @@ import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { holdRestrictedInvoiceExports, INVOICE_RESTRICTED_REVIEW } from '@/lib/gdpr/invoiceExportRestriction'
 import type { CapwayEnvironment, CapwayFinancingMode } from '@/lib/integrations/billing/capway/types'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
-import { isConsumerInvoiceCustomer, paymentPeriodDays, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
+import { isConsumerInvoiceCustomer, paymentPeriodDays } from '@/lib/billing/invoicePaymentPeriod'
+import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 
 type Row = Record<string, unknown>
 const PURCHASE_RECONCILIATION_KEY = 'automatic_purchase_reconciliation'
@@ -462,7 +463,11 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       const invoiceDate = new Date().toISOString()
       // Owner decision 2026-12-03: counted from the actual send date; consumer due dates no earlier than the 28th.
       const sendDate = stockholmDateForInstant(invoiceDate)
-      const dueDay = requiredInvoiceDueDate({ sendDate, paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
+      // A documented deviation for the customer may skip only the move to the 28th; it is recorded at send.
+      const invoiceId = text(context.invoice.id)
+      if (!invoiceId) throw new Error('Fakturan saknar ID.')
+      const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
+        paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
       const paymentDays = paymentPeriodDays(sendDate, dueDay)
       const dueDate = addDays(invoiceDate, paymentDays)
       const payload = buildCapwayInvoicePayload({

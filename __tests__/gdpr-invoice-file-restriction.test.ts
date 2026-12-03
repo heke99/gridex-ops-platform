@@ -168,6 +168,7 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         return this.execute().then(onfulfilled, onrejected);
     }
 }
+vi.mock('@/lib/billing/invoiceDueDateRecord', async () => (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation())
 vi.mock('@/lib/supabase/service', () => ({
     supabaseService: {
         from: (table: string) => new ProjectionQuery(table),

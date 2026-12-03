@@ -6,6 +6,8 @@ import { addCalendarDays } from '@/lib/time/stockholm'
  * 28th of the due month: when send date + term lands before the 28th, the due date moves to the 28th of that month.
  * A longer agreed term always wins because the later date is kept. The database twin is
  * public.gridex_invoice_required_due_date_v1 (20261203100400) and both must agree.
+ * A documented deviation for the customer (public.invoice_due_day_deviations, 20261203100600) skips only the move to
+ * the 28th; the 20-day minimum from the send date always holds (twin: gridex_invoice_required_due_date_v2).
  */
 export const INVOICE_MINIMUM_PAYMENT_DAYS = 20
 export const CONSUMER_EARLIEST_DUE_DAY_OF_MONTH = 28
@@ -15,13 +17,41 @@ export function isConsumerInvoiceCustomer(customer: { customer_type?: unknown } 
   return customer?.customer_type !== 'business'
 }
 
-export function requiredInvoiceDueDate(input: { sendDate: string; paymentDays: number; consumer: boolean }): string {
+export function requiredInvoiceDueDate(input: {
+  sendDate: string
+  paymentDays: number
+  consumer: boolean
+  /** An active documented deviation from the 28th main rule applies to this customer on the send date. */
+  documentedDeviation?: boolean
+}): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.sendDate) || !Number.isInteger(input.paymentDays) || input.paymentDays < 0) {
     throw new Error('Förfallodagen kan inte beräknas utan giltigt utskicksdatum och betalvillkor.')
   }
   const due = addCalendarDays(input.sendDate, Math.max(input.paymentDays, INVOICE_MINIMUM_PAYMENT_DAYS))
-  if (!input.consumer || Number(due.slice(8, 10)) >= CONSUMER_EARLIEST_DUE_DAY_OF_MONTH) return due
+  if (!input.consumer || input.documentedDeviation === true || Number(due.slice(8, 10)) >= CONSUMER_EARLIEST_DUE_DAY_OF_MONTH) return due
   return `${due.slice(0, 8)}${CONSUMER_EARLIEST_DUE_DAY_OF_MONTH}`
+}
+
+export type InvoiceDueDateRule = 'business_term' | 'consumer_earliest_28th' | 'consumer_documented_deviation'
+
+/**
+ * Checks a due date recorded by the database at send against the same rule here. A recorded deviation may only
+ * remove the move to the 28th; any other difference (or a date under 20 days) is refused.
+ */
+export function verifiedRecordedDueDate(input: {
+  sendDate: string
+  paymentDays: number
+  consumer: boolean
+  recorded: { dueDate?: unknown; rule?: unknown; sendDate?: unknown } | null | undefined
+}): string {
+  const rule = input.recorded?.rule
+  const documentedDeviation = rule === 'consumer_documented_deviation'
+  const expectedRule: InvoiceDueDateRule = !input.consumer ? 'business_term' : documentedDeviation ? rule : 'consumer_earliest_28th'
+  const expected = requiredInvoiceDueDate({ ...input, documentedDeviation })
+  if (input.recorded?.sendDate !== input.sendDate || rule !== expectedRule || input.recorded?.dueDate !== expected) {
+    throw new Error('Förfallodagen som registrerades vid utskicket stämmer inte med betalningsvillkoren.')
+  }
+  return expected
 }
 
 /** Whole calendar days from send date to due date, for providers that take a payment condition in days. */

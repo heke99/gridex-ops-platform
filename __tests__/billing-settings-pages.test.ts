@@ -4,7 +4,9 @@
 //   links to /admin/billing/settings when the company's terms/profile are missing, and keeps the generic message
 //   when the settings are complete;
 // - the settings page reads exactly the selected company, shows what is missing, and offers the save button only to
-//   an actor who may manage billing settings (read-only otherwise).
+//   an actor who may manage billing settings (read-only otherwise);
+// - owner decision 2026-12-03: the page lists the selected company's documented deviations from the consumer 28th
+//   rule and offers document/revoke forms, disabled without billing.settings.manage.
 import { renderToReadableStream } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +17,15 @@ const ports = vi.hoisted(() => ({
   settingsReads: [] as string[],
   canManage: true,
   companyId: 'company-a' as string | null,
+  deviationReads: [] as string[],
+}))
+vi.mock('@/lib/billing/invoiceDueDayDeviations', () => ({
+  listDueDayDeviations: vi.fn(async (companyId: string) => {
+    ports.deviationReads.push(companyId)
+    return [{ id: '00000000-0000-4000-8000-0000000000d1', customerId: 'cust-1', customerName: 'Anna Kund',
+      basis: 'Avtalad förfallodag den 1:a', documentReference: 'AVTAL-117', documentedBy: 'u', documentedAt: '2026-11-30T12:00:00Z',
+      validFrom: '2026-12-01', validTo: '2027-11-30', revokedAt: null, revokeReason: null }]
+  }),
 }))
 vi.mock('next/navigation', () => ({ redirect: vi.fn((target: string): never => { throw new Error(`REDIRECT:${target}`) }), unstable_rethrow: vi.fn() }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -77,6 +88,7 @@ const GENERIC = 'Bekräftade betalvillkor saknas för samlingsfakturan.'
 beforeEach(() => {
   ports.missing = ['payment_terms', 'invoice_profile_id']
   ports.settingsReads = []
+  ports.deviationReads = []
   ports.canManage = true
   ports.companyId = 'company-a'
 })
@@ -115,6 +127,12 @@ describe('billing settings page', () => {
     expect(page).toContain('Spara faktureringsinställningar')
     expect(page).toContain('Elbolaget AB')
     expect(page).toContain('href="/admin/company-settings#company-details"')
+    expect(ports.deviationReads).toEqual(['company-a'])
+    expect(page).toContain('Avvikelse från förfallodag den 28:e')
+    expect(page).toContain('Anna Kund')
+    expect(page).toContain('AVTAL-117')
+    expect(page).toMatch(/<button type="submit"[^>]*>Dokumentera avvikelse/)
+    expect(page).not.toMatch(/<button type="submit" disabled=""[^>]*>Dokumentera avvikelse/)
   })
 
   it('is read-only without billing.settings.manage', async () => {
@@ -124,6 +142,8 @@ describe('billing settings page', () => {
     expect(page).toContain('Inställningarna är kompletta')
     expect(page).toContain('Du kan se inställningarna men inte ändra dem.')
     expect(page).not.toContain('Spara faktureringsinställningar')
+    expect(page).toMatch(/<button type="submit" disabled=""[^>]*>Dokumentera avvikelse/)
+    expect(page).toMatch(/<button type="submit" disabled=""[^>]*>Återkalla/)
   })
 
   it('reads nothing without a selected company', async () => {
@@ -131,5 +151,6 @@ describe('billing settings page', () => {
     const page = await html(BillingSettingsPage())
     expect(page).toContain('Välj ett bolag för att se och ändra faktureringsinställningar.')
     expect(ports.settingsReads).toEqual([])
+    expect(ports.deviationReads).toEqual([])
   })
 })

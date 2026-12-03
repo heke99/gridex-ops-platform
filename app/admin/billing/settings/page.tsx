@@ -6,7 +6,9 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { getCompanyById } from '@/lib/tenant/governance'
 import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
 import { BILLING_SETTINGS_MISSING_LABELS, BILLING_SETTINGS_PERMISSION } from '@/lib/billing/billingSettingsModel'
+import { listDueDayDeviations } from '@/lib/billing/invoiceDueDayDeviations'
 import BillingSettingsForm from './BillingSettingsForm'
+import DueDayDeviationForms from './DueDayDeviationForms'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,13 +19,14 @@ function text(value: unknown) {
 export default async function BillingSettingsPage() {
   const admin = await requireAnyPermissionServer(['billing_underlay.read', BILLING_SETTINGS_PERMISSION])
   const { companyId } = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
-  const [company, settings, canWrite] = companyId
+  const [company, settings, canWrite, deviations] = companyId
     ? await Promise.all([
         getCompanyById(companyId),
         loadCompanyBillingSettings(companyId),
         canPresentOperationalAction([BILLING_SETTINGS_PERMISSION], companyId),
+        listDueDayDeviations(companyId),
       ])
-    : [null, null, false]
+    : [null, null, false, []]
 
   const issuer = company ? [
     ['Juridiskt namn', text(company.legal_name) ?? text(company.name)],
@@ -74,6 +77,17 @@ export default async function BillingSettingsPage() {
               </p>
               <div className="mt-4">
                 <BillingSettingsForm companyId={companyId} revision={settings.revision} values={settings.values} canWrite={canWrite} />
+              </div>
+            </section>
+
+            <section aria-labelledby="billing-due-day-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 id="billing-due-day-heading" className="text-base font-semibold text-slate-950">Avvikelse från förfallodag den 28:e</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Konsumentfakturor förfaller tidigast den 28:e i förfallomånaden (Elhandel 2025 K punkt 4.1). En dokumenterad avvikelse för en kund
+                tar bort flytten till den 28:e, men förfallodagen är alltid minst 20 dagar efter faktiskt utskick. Avvikelsen som använts sparas på fakturan.
+              </p>
+              <div className="mt-4">
+                <DueDayDeviationForms companyId={companyId} deviations={deviations} canWrite={canWrite} />
               </div>
             </section>
 

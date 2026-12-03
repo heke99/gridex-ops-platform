@@ -19,6 +19,7 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
 import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
+import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 
 /**
  * Invoice file export: for tenants whose invoice provider reads a file instead of an API.
@@ -212,6 +213,8 @@ export function buildInvoiceFileRow(input: {
   qualifiedLegacyDeliveryMethod?: InvoiceFileRow['delivery_method']
   /** Frozen payment term from the approval snapshot; older approvals use the file default. */
   paymentDays?: number | null
+  /** Due date recorded at send (gridex_freeze_invoice_due_date_v1); it may skip the 28th only for a documented deviation. */
+  recordedDueDate?: string | null
 }): InvoiceFileRow {
   const itemId = text(input.item.id)
   if (!itemId) throw new Error('Fakturaposten saknar ID.')
@@ -223,8 +226,14 @@ export function buildInvoiceFileRow(input: {
   const country = text(address.country)
   // Owner decision 2026-12-03: counted from the day the file is produced for sending; consumers no earlier than the 28th.
   const { invoiceDate } = invoiceDates(input.now)
-  const dueDate = requiredInvoiceDueDate({ sendDate: invoiceDate, paymentDays: input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS,
+  const computedDueDate = requiredInvoiceDueDate({ sendDate: invoiceDate, paymentDays: input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS,
     consumer: isConsumerInvoiceCustomer(input.customer) })
+  const minimumDueDate = requiredInvoiceDueDate({ sendDate: invoiceDate, paymentDays: input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS,
+    consumer: isConsumerInvoiceCustomer(input.customer), documentedDeviation: true })
+  if (input.recordedDueDate != null && input.recordedDueDate !== computedDueDate && input.recordedDueDate !== minimumDueDate) {
+    throw new Error('Förfallodagen som registrerades vid utskicket stämmer inte med betalningsvillkoren.')
+  }
+  const dueDate = input.recordedDueDate ?? computedDueDate
   const neutral = input.provider === 'file_export'
   const invoiceReference = text(input.invoice.invoice_reference)
   if (neutral && !invoiceReference) throw staleSelection()
@@ -823,8 +832,16 @@ async function prepareInvoiceFileRows(
           legacyItem: snapshot.distribution, customer: snapshot.customer,
         }
       : await loadOlderApprovalSources(input.companyId, itemId, context, legacyRowFor)
+    // Owner decision 2026-12-03: the rule applied (incl. a documented deviation from the 28th) is recorded at send.
+    const invoiceId = text(context.invoice.id)
+    if (!invoiceId) throw staleSelection()
+    const recordedDueDate = await recordInvoiceDueDateAtSend({
+      companyId: input.companyId, invoiceId, sendDate: invoiceDates(now).invoiceDate,
+      paymentDays: snapshotPaymentDays(snapshot) ?? INVOICE_FILE_PAYMENT_DAYS, consumer: isConsumerInvoiceCustomer(frozen.customer),
+    })
     const row = buildInvoiceFileRow({
       ...frozen,
+      recordedDueDate,
       provider: selected.provider,
       qualifiedLegacyDeliveryMethod,
       nordfinClientId,
