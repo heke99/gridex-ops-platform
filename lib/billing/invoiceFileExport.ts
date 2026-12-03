@@ -10,7 +10,6 @@ import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billin
 import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
-import { isVariableOrSpotContractType } from '@/lib/customer-contracts/commitment'
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
@@ -298,13 +297,10 @@ function buildContract(contract: Row | null, invoiceDate: string): InvoiceFileCo
   const start = resolveContractStartDate(contract, 'planning')
   const type = text(contract.contract_type)
   const bindingMonths = num(contract.binding_months)
-  const explicitEnd = text(contract.ends_at)?.slice(0, 10) ?? null
-  let bindingEnd = explicitEnd
-  if (bindingMonths && bindingMonths > 0 && start) {
-    bindingEnd = addMonths(start, bindingMonths)
-  } else if (isVariableOrSpotContractType(type) && (bindingMonths ?? 0) <= 0) {
-    bindingEnd = null
-  }
+  // OPS-1811B-17: binding end = start + binding_months. The contract end (ends_at)
+  // is the delivery end and never stands in for the binding end; without both a
+  // start and positive binding months the binding end is unknown.
+  const bindingEnd = bindingMonths && bindingMonths > 0 && start ? addMonths(start, bindingMonths) : null
   return {
     name: text(contract.contract_name),
     number: text(contract.contract_number),

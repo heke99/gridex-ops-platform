@@ -118,6 +118,8 @@ async function readUnderlaysWithDraftOnOtherPath(input: {
  * OPS-1811-10 at approval time: a competing unsent draft can appear after the
  * selection was read. Re-read the item's underlay and check it again right
  * before the approval command; any doubt keeps the item out of the approval.
+ * The database repeats the check under the per-underlay source lock that every
+ * draft insert takes (migration 20261202211000), which closes the remaining window.
  */
 export async function invoiceExportItemHasCompetingDraft(input: {
   companyId: string
@@ -129,7 +131,8 @@ export async function invoiceExportItemHasCompetingDraft(input: {
     .eq('company_id', input.companyId).eq('id', input.invoiceExportItemId).maybeSingle()
   if (item.error) throw item.error
   const underlayId = text((item.data as Row | null)?.billing_underlay_id)
-  if (!underlayId) return false
+  // A missing item or underlay cannot prove the absence of a competing draft (fail closed).
+  if (!underlayId) return true
   const competing = await readUnderlaysWithDraftOnOtherPath({ ...input, items: [{ billing_underlay_id: underlayId }] })
   return competing.has(underlayId)
 }

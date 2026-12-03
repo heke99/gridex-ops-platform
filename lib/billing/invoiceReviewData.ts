@@ -104,12 +104,11 @@ function isOpenInvoiceReservation(item: Row | null, invoice: Row | null) {
 
 function isEarlierInvoiceReservation(item: Row | null, run: Row | null, activePath: InvoicePath | null) {
   if (!activePath) return false
-  return [item, run].some(row => {
-    const provider = text(row?.provider)
-    const environment = text(row?.environment)
-    return (provider !== null && provider !== activePath.provider) ||
-      (environment !== null && environment !== activePath.environment)
-  })
+  // OPS-1811-10: a NULL path is unknown, never proof of the active path. The monthly
+  // approval only selects items and runs on exactly the active path, so the list
+  // must not offer an unknown-path reservation as ready for review either.
+  return [item, run].some(row => text(row?.provider) !== activePath.provider ||
+    text(row?.environment) !== activePath.environment)
 }
 
 function readFileExportStatus(item: Row | null, invoice: Row | null) {
@@ -240,6 +239,11 @@ function invoicePathKey(row: Row) {
   return `${text(row.provider) ?? ''}|${text(row.environment) ?? ''}`
 }
 
+/** Same rule as the approval: two drafts share a path only when both paths are known and equal. */
+function isSameKnownInvoicePath(a: Row, b: Row) {
+  return text(a.provider) !== null && text(a.environment) !== null && invoicePathKey(a) === invoicePathKey(b)
+}
+
 /** An unsent draft that has not been written to an invoice file. */
 export function isOpenUnsentInvoiceDraft(row: Row) {
   return row.status === 'pending' && !text(row.export_file_id)
@@ -261,9 +265,11 @@ function activeInvoiceItemByUnderlay(items: Row[]): Map<string, { item: Row; com
   const result = new Map<string, { item: Row; competing: Row[] }>()
   for (const [key, rows] of byUnderlay) {
     const open = rows.filter(isOpenUnsentInvoiceDraft)
-    if (new Set(open.map(invoicePathKey)).size > 1) {
-      const genuine = open[0]
-      result.set(key, { item: genuine, competing: open.filter(row => invoicePathKey(row) !== invoicePathKey(genuine)) })
+    const genuine = open[0]
+    // A NULL provider or environment competes with every other open draft (fail closed).
+    const competing = genuine ? open.filter(row => row !== genuine && !isSameKnownInvoicePath(row, genuine)) : []
+    if (competing.length > 0) {
+      result.set(key, { item: genuine, competing })
     } else {
       result.set(key, { item: rows[rows.length - 1], competing: [] })
     }

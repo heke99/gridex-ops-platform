@@ -1,4 +1,5 @@
 import {supabaseService} from '@/lib/supabase/service'
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {readAiListPartyBasis} from '@/lib/ediel/aiListPartyBasis'
 import {projectAiListHistory,type AiListSupplyPeriod} from '@/lib/ediel/aiListHistory'
@@ -34,7 +35,7 @@ export async function loadAiListOriginBasis(input:AiListOriginRequest,route:Awai
  if(input.meteringPointId)query=query.eq('metering_point_id',input.meteringPointId)
  const {data:periods,error:periodError,count}=await query.limit(1001).abortSignal(AbortSignal.timeout(2000))
  if(periodError||count===null||count>1000||periods?.length!==count)throw new Error('ai_list_supply_history_read_incomplete')
- const {data:snapshot,error:snapshotError}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{p_company_id:input.companyId,p_environment:input.environment,p_cutoff:cutoffAt}).abortSignal(AbortSignal.timeout(2000))
+ const {data:snapshot,error:snapshotError}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{p_company_id:input.companyId,p_environment:input.environment,p_cutoff:cutoffAt}).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
  if(snapshotError)throw new Error('ai_list_source_history_read_unconfirmed')
  const scope={...input,legalSupplier:parties.legalSupplier,legalNetwork:parties.legalNetwork,cutoffAt},readset=inspectStructuralReadset({companyId:input.companyId,environment:input.environment,cutoffAt},snapshot)
  const customers=await readConfirmedCustomerHistory({scope,actorUserId:input.actorUserId,readset})
