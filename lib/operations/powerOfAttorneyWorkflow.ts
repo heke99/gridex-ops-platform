@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
+import { powerOfAttorneyValidityHasEnded } from '@/lib/customers/poaReadiness'
 
 function isMissingRelationError(error: unknown): boolean {
   const maybe = error as { code?: string; message?: string } | null
@@ -39,7 +40,7 @@ export async function getSignedPowerOfAttorneyCoverage(params: {
 }): Promise<{ coverage: PowerOfAttorneyCoverage; signedScopes: string[] } | null> {
   const { data, error } = await supabaseService
     .from('powers_of_attorney')
-    .select('id,status,scope_summary,signed_scope_snapshot')
+    .select('id,company_id,customer_id,status,revoked_at,valid_from,valid_to,valid_until,expires_at,scope_summary,signed_scope_snapshot')
     .eq('company_id', params.companyId)
     .eq('customer_id', params.customerId)
     .eq('id', params.powerOfAttorneyId)
@@ -48,7 +49,12 @@ export async function getSignedPowerOfAttorneyCoverage(params: {
     if (isMissingRelationError(error)) return null
     throw error
   }
-  if (!data || !['signed', 'accepted', 'active'].includes(String(data.status ?? '').toLowerCase())) return null
+  if (!data || data.company_id !== params.companyId || data.customer_id !== params.customerId) return null
+  if (!['signed', 'accepted', 'active'].includes(String(data.status ?? '').toLowerCase())) return null
+  // Coverage is never derived from a revoked POA or one whose validity has
+  // ended (same boundary as reads). A future valid_from is carried by the
+  // scope's own valid_from and checked when the scope is used.
+  if (data.revoked_at || powerOfAttorneyValidityHasEnded(data as Record<string, unknown>, new Date())) return null
 
   const immutable = Array.isArray(data.signed_scope_snapshot)
     ? data.signed_scope_snapshot.map(String).filter(Boolean)

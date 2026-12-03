@@ -2,6 +2,7 @@ import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import {
   ApiInputError,
@@ -889,7 +890,7 @@ async function getPoa(request: NextRequest, reference: string) {
   try {
     const result = await supabaseService
       .from('powers_of_attorney')
-      .select('power_of_attorney_reference,status,scope,signed_at,valid_from,valid_to,method,revoked_at,document_path,evidence_payload')
+      .select('power_of_attorney_reference,status,scope,signed_at,valid_from,valid_to,valid_until,expires_at,method,revoked_at,document_path,evidence_payload')
       .eq('company_id', context.client.company_id)
       .eq('power_of_attorney_reference', reference)
       .maybeSingle()
@@ -898,7 +899,8 @@ async function getPoa(request: NextRequest, reference: string) {
     const row = result.data
     const data = {
       power_of_attorney_reference: row.power_of_attorney_reference,
-      status: row.status,
+      // API01.03: expired from the validity boundary, not from when the sweep runs.
+      status: effectivePowerOfAttorneyStatus(row, new Date()),
       scope: row.scope,
       signed_at: row.signed_at,
       valid_from: row.valid_from,
