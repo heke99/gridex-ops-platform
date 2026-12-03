@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
-import { WEBHOOK_EVENT_TYPE_UNCLASSIFIED, webhookEventProcessingOperation } from '@/lib/integrations/webhookEventClassification'
+import {
+  projectWebhookPayloadToAllowedFields, webhookEventClassification, webhookRecipientKind, webhookUnclassifiedReason,
+} from '@/lib/integrations/webhookEventClassification'
 import type { DomainEventRow } from '@/lib/events/domainEvents'
 import { loadExternalTenantReference } from '@/lib/integrations/tenantContext'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
@@ -405,7 +407,7 @@ async function publicPayloadForDelivery(
 }
 
 function isPartnerSubscription(subscription: WebhookSubscriptionRow): boolean {
-  return String(subscription.metadata?.source ?? '').toLowerCase() === 'partner_api'
+  return webhookRecipientKind(subscription.metadata) === 'partner'
 }
 
 function partnerWebhookPayload(publicPayload: Record<string, unknown>): Record<string, unknown> {
@@ -782,19 +784,6 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
       continue
     }
 
-    // GDPR art. 18: every event type is classified by purpose (partner_export or
-    // communications, 20261203020085). An unclassified type is never sent; it is
-    // held visibly for operators, without a counted attempt.
-    if (webhookEventProcessingOperation(delivery.event_type) === null) {
-      console.warn('[webhooks] unclassified event type held', { deliveryId: delivery.id, eventType: delivery.event_type })
-      await finalizeClaimedDelivery(delivery, {
-        status: 'blocked_tenant_state', blocked_reason: WEBHOOK_EVENT_TYPE_UNCLASSIFIED,
-        blocked_at: new Date().toISOString(), locked_at: null, locked_by: null,
-      })
-      failed += 1
-      continue
-    }
-
     if (!subscription || subscription.status !== 'active' || !targetUrl) {
       await finalizeClaimedDelivery(delivery, {
         status: 'skipped',
@@ -803,6 +792,22 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         failure_reason: !subscription ? 'Webhook subscription was not found.' : 'Webhook subscription is not active or target URL is missing.',
         locked_at: null,
         locked_by: null,
+      })
+      failed += 1
+      continue
+    }
+
+    // GDPR art. 18: every (event type, recipient kind) is classified by purpose
+    // and carries an allow-list of wire fields (20261203020087). Without a
+    // classification for this subscription's recipient kind nothing is sent; the
+    // row is held visibly for operators, without a counted attempt.
+    const classification = webhookEventClassification(delivery.event_type, webhookRecipientKind(subscription.metadata))
+    if (!classification) {
+      const reason = webhookUnclassifiedReason(delivery.event_type, webhookRecipientKind(subscription.metadata))
+      console.warn('[webhooks] unclassified event type or recipient held', { deliveryId: delivery.id, eventType: delivery.event_type, reason })
+      await finalizeClaimedDelivery(delivery, {
+        status: 'blocked_tenant_state', blocked_reason: reason,
+        blocked_at: new Date().toISOString(), locked_at: null, locked_by: null,
       })
       failed += 1
       continue
@@ -875,12 +880,15 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
       if (representationClient && representationClient.company_id !== subscription.company_id) {
         throw new Error('webhook_api_contract_credential_tenant_mismatch')
       }
-      const publicPayload = isPartnerSubscription(subscription)
+      const wirePayload = isPartnerSubscription(subscription)
         ? { ...partnerWebhookPayload(storedPayload), delivery_id: computedDeliveryId }
         : projectWebsiteWebhookResponse(
           { ...storedPayload, delivery_id: computedDeliveryId },
           websiteWebhookResponseRevision(representationClient?.metadata),
         )
+      // Data minimisation: only the classified fields of this recipient kind leave
+      // the platform, whatever the stored payload carries.
+      const publicPayload = projectWebhookPayloadToAllowedFields(wirePayload, classification.allowedFields)
       // Projection precedes the exact UTF8 request-body hash and HMAC. A retry
       // with prior attempt evidence never silently sends a different body.
       const body = JSON.stringify(publicPayload)

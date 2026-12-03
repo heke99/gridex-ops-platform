@@ -13,7 +13,9 @@ const port = vi.hoisted(() => ({
   restrictionError: false,
   rpcCalls: [] as Array<[string, Record<string, unknown>]>,
   sends: [] as Array<Record<string, unknown>>,
-  transport: vi.fn(async () => ({ status: 200, ok: true, body: 'ok' })),
+  transport: vi.fn<(input: { body: string }) => Promise<{ status: number; ok: boolean; body: string }>>(async () => ({ status: 200, ok: true, body: 'ok' })),
+  // (event type, recipient kind) pairs treated as unclassified by the classification port.
+  unclassified: new Set<string>(),
 }))
 
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return port.client } }))
@@ -30,6 +32,17 @@ vi.mock('@/lib/email/providers', () => ({
   }),
 }))
 vi.mock('@/lib/integrations/publicWebhookTransport', () => ({ postPublicWebhook: port.transport }))
+vi.mock('@/lib/integrations/webhookEventClassification', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/integrations/webhookEventClassification')>()
+  const dropped = (eventType: string, kind: string) => port.unclassified.has(`${eventType}|${kind}`)
+  return {
+    ...actual,
+    webhookEventClassification: (eventType: string, kind: 'website' | 'partner') =>
+      dropped(eventType, kind) ? null : actual.webhookEventClassification(eventType, kind),
+    webhookUnclassifiedReason: (eventType: string, kind: 'website' | 'partner') =>
+      dropped(eventType, kind) ? actual.WEBHOOK_EVENT_RECIPIENT_UNCLASSIFIED : actual.webhookUnclassifiedReason(eventType, kind),
+  }
+})
 
 import { claimEdielOutboxItemsWithProgress } from '@/lib/ediel/outbox/claimOutboxItems'
 import { dispatchDueWebhookDeliveries } from '@/lib/integrations/webhooks'
@@ -51,6 +64,7 @@ beforeEach(() => {
   port.rpcCalls = []
   port.sends = []
   port.transport.mockClear()
+  port.unclassified = new Set()
 })
 
 describe('Ediel-utkorg: hålls vid claim, batchen fortsätter', () => {
@@ -171,6 +185,73 @@ describe('Utgående webhooks: hålls omedelbart före nätverksanropet', () => {
     await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1 })
     expect(port.transport).toHaveBeenCalledTimes(1)
     expect(deliveries[0]).toMatchObject({ status: 'sent', attempts: 2 })
+    expect(port.rpcCalls.filter(([name]) => name === 'gridex_outbound_item_processing_restricted_v1')).toHaveLength(2)
+  })
+
+  it('skickar bara mottagarslagets tillåtna fält; personuppgifter utanför listan tas bort, obligatoriska fält finns kvar', async () => {
+    deliveries.splice(1, 1)
+    Object.assign(deliveries[0].payload as Record<string, unknown>, {
+      subject_customer_id: 'eva-internal-uuid',
+      customer: { customer_reference: 'customer_syntheticpublicreference123456', customer_number: 'K-1001', full_name: 'Eva Exempel' },
+      data: { status: 'active', customer_number: 'K-1001', internal_note: 'Eva ringde om sin flytt', address_line: 'Storgatan 1' },
+    })
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1 })
+    const body = JSON.parse(port.transport.mock.calls[0][0].body) as Record<string, any>
+    expect(body).toEqual({
+      event_id: 'event_eva', event_type: 'customer.updated', created_at: '2026-01-01T00:00:00Z',
+      organization_reference: 'organization_syntheticpublicreference123456', contract_schema_version: expect.any(String),
+      aggregate: { type: 'customer', reference: 'customer_syntheticpublicreference123456' },
+      customer: { customer_reference: 'customer_syntheticpublicreference123456', customer_number: 'K-1001' },
+      data: { status: 'active', customer_number: 'K-1001' },
+      delivery_id: expect.stringMatching(/^delivery_[a-f0-9]{32}$/),
+    })
+  })
+
+  it('partnermottagare får partnerlistan: personuppgifter i data tas bort, kuvertet enligt WebhookNotification finns kvar', async () => {
+    deliveries.splice(1, 1)
+    subscriptions[0].metadata = { source: 'partner_api' }
+    Object.assign(deliveries[0], { event_type: 'quote.created' })
+    Object.assign(deliveries[0].payload as Record<string, unknown>, {
+      event_id: 'event_0123456789abcdef0123456789abcdef', event_type: 'quote.created',
+      aggregate: { type: 'quote', reference: 'quote_syntheticpublicreference123456' },
+      data: { quote_reference: 'quote_syntheticpublicreference123456', price_area: 'SE3', applicant_name: 'Eva Exempel', street: 'Storgatan 1' },
+    })
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1 })
+    const body = JSON.parse(port.transport.mock.calls[0][0].body) as Record<string, any>
+    expect(body).toEqual({
+      event_id: 'event_0123456789abcdef0123456789abcdef', event_type: 'quote.created', created_at: '2026-01-01T00:00:00Z',
+      resource: { type: 'quote', reference: 'quote_syntheticpublicreference123456' },
+      data: { quote_reference: 'quote_syntheticpublicreference123456', price_area: 'SE3' },
+      api_version: expect.any(String), delivery_id: expect.stringMatching(/^delivery_[a-f0-9]{32}$/),
+    })
+  })
+
+  it('en händelsetyp utan klassificering för prenumerationens mottagarslag blockeras utan nätverksanrop', async () => {
+    port.unclassified.add('customer.updated|partner')
+    subscriptions[0].metadata = { source: 'partner_api' }
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 0, failed: 2 })
+    expect(port.transport).not.toHaveBeenCalled()
+    expect(deliveries.map((row) => [row.status, row.blocked_reason, row.attempts])).toEqual([
+      ['blocked_tenant_state', 'webhook_event_recipient_unclassified', 0], ['blocked_tenant_state', 'webhook_event_recipient_unclassified', 0]])
+    expect(port.rpcCalls).toEqual([])
+
+    // The website kind of the same type is still classified and is sent.
+    subscriptions[0].metadata = {}
+    deliveries.forEach((row) => Object.assign(row, { status: 'queued', blocked_reason: null, blocked_at: null }))
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 2 })
+  })
+
+  it('en begränsning blockerar partnerleveransen både vid första försöket och vid omförsök', async () => {
+    deliveries.splice(1, 1)
+    subscriptions[0].metadata = { source: 'partner_api' }
+    ;(deliveries[0].payload as Record<string, unknown>).event_id = 'event_0123456789abcdef0123456789abcdef'
+    port.restricted.add('delivery-eva')
+    await dispatchDueWebhookDeliveries()
+    expect(deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'customer_processing_restricted', attempts: 0 })
+    Object.assign(deliveries[0], { status: 'failed', attempts: 1, blocked_reason: null })
+    await dispatchDueWebhookDeliveries()
+    expect(port.transport).not.toHaveBeenCalled()
+    expect(deliveries[0]).toMatchObject({ status: 'blocked_tenant_state', blocked_reason: 'customer_processing_restricted', attempts: 1 })
     expect(port.rpcCalls.filter(([name]) => name === 'gridex_outbound_item_processing_restricted_v1')).toHaveLength(2)
   })
 

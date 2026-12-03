@@ -6,7 +6,7 @@
 // art. 18.2-undantag dokumenteras. Uppslaget är bundet till company_id.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { WEBHOOK_EVENT_PROCESSING_OPERATION } from '@/lib/integrations/webhookEventClassification'
+import { WEBHOOK_EVENT_CLASSIFICATIONS } from '@/lib/integrations/webhookEventClassification'
 import { WEBHOOK_EVENT_REGISTRY } from '@/lib/integrations/webhooks'
 import {
   ERASURE_FORWARDS, PROCESSING_RESTRICTIONS, RESTRICTION_COMMANDS_PERMISSION, RESTRICTION_ENFORCEMENT,
@@ -15,6 +15,7 @@ import {
 
 const OUTBOUND_HOLDS = '20261203020080_customer_restriction_outbound_holds.sql'
 const WEBHOOK_CLASSIFICATION = '20261203020085_webhook_event_processing_classification.sql'
+const WEBHOOK_RECIPIENT_CLASSIFICATION = '20261203020087_webhook_event_recipient_field_allowlist.sql'
 const id = (n: number) => `37000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2)
 const gdprHandler = id(3)
@@ -113,6 +114,7 @@ beforeAll(async () => {
   await db.exec(schemaFunction('gridex_refresh_billing_export_run'))
   await db.exec(migration(OUTBOUND_HOLDS))
   await db.exec(migration(WEBHOOK_CLASSIFICATION))
+  await db.exec(migration(WEBHOOK_RECIPIENT_CLASSIFICATION))
   await db.query(`insert into public.companies(id, name) values($1, 'A'), ($2, 'B')`, [company, otherCompany])
   await db.query(`insert into public.permissions(key, is_active) values ('customers.restriction.execute', true) on conflict (key) do nothing`)
   await db.query(`insert into public.test_actor_grants values ($1, $2, 'customers.restriction.execute'), ($1, $3, 'customers.restriction.execute')`,
@@ -201,17 +203,26 @@ describe('GDPR-RESTRICT-06: Ediel-utkorg, e-post till nätägare och webhooks', 
     expect(await statusOf('manual_email_outbox', evaRow)).toEqual({ status: 'queued', blocked_reason: null })
   })
 
-  it('webhooks: behandlingstypen följer händelsetypen, inte prenumerationen', async () => {
+  it('webhooks: behandlingstypen följer händelsetypen och mottagarslaget', async () => {
     const partnerData = await webhookRow(eva, 'partner_api'), websiteData = await webhookRow(eva, 'website')
-    const quote = await webhookRow(eva, 'partner_api', company, 'quote.created')
+    const partnerQuote = await webhookRow(eva, 'partner_api', company, 'quote.created')
+    const websiteQuote = await webhookRow(eva, 'website', company, 'quote.created')
+    const partnerApplication = await webhookRow(eva, 'partner_api', company, 'customer_application.status_changed')
+    const websiteApplication = await webhookRow(eva, 'website', company, 'customer_application.status_changed')
     const partnerRestriction = await restrict(eva, ['partner_export'])
     expect(await restricted('webhook_deliveries', partnerData)).toBe(true)
     expect(await restricted('webhook_deliveries', websiteData)).toBe(true)
-    expect(await restricted('webhook_deliveries', quote)).toBe(false)
+    expect(await restricted('webhook_deliveries', partnerQuote)).toBe(true)
+    expect(await restricted('webhook_deliveries', partnerApplication)).toBe(true)
+    expect(await restricted('webhook_deliveries', websiteQuote)).toBe(false)
+    expect(await restricted('webhook_deliveries', websiteApplication)).toBe(false)
     await liftRestriction(partnerRestriction)
     await restrict(eva, ['communications'])
     expect(await restricted('webhook_deliveries', partnerData)).toBe(false)
-    expect(await restricted('webhook_deliveries', quote)).toBe(true)
+    expect(await restricted('webhook_deliveries', partnerQuote)).toBe(false)
+    expect(await restricted('webhook_deliveries', partnerApplication)).toBe(false)
+    expect(await restricted('webhook_deliveries', websiteQuote)).toBe(true)
+    expect(await restricted('webhook_deliveries', websiteApplication)).toBe(true)
   })
 
   it('webhooks: en oklassad händelsetyp ger fel (fail closed), även utan begränsning', async () => {
@@ -220,13 +231,44 @@ describe('GDPR-RESTRICT-06: Ediel-utkorg, e-post till nätägare och webhooks', 
     await expect(restricted('webhook_deliveries', unknown, otherCompany)).rejects.toThrow('outbound_restriction_item_not_found')
   })
 
-  it('webhooks: databasens klassificering är identisk med applikationens och täcker varje utsänd typ', async () => {
-    const { rows } = await db.query<{ event_type: string; operation: string }>(
-      'select event_type, operation from public.webhook_event_processing_classifications order by event_type')
-    expect(Object.fromEntries(rows.map((row) => [row.event_type, row.operation]))).toEqual({ ...WEBHOOK_EVENT_PROCESSING_OPERATION })
+  it('webhooks: en händelsetyp utan rad för mottagarslaget ger fel (fail closed)', async () => {
+    const partnerQuote = await webhookRow(bo, 'partner_api', company, 'quote.created')
+    const websiteQuote = await webhookRow(bo, 'website', company, 'quote.created')
+    await db.query(`delete from public.webhook_event_processing_classifications where event_type = 'quote.created' and recipient_kind = 'partner'`)
+    await expect(restricted('webhook_deliveries', partnerQuote)).rejects.toThrow('webhook_event_recipient_unclassified')
+    expect(await restricted('webhook_deliveries', websiteQuote)).toBe(false)
+    await expect(restricted('webhook_deliveries', partnerQuote, otherCompany)).rejects.toThrow('outbound_restriction_item_not_found')
+  })
+
+  it('webhooks: en prenumeration i ett annat bolag avgör inte mottagarslaget', async () => {
+    // A delivery pointing at a foreign subscription is not treated as partner.
+    const delivery = await webhookRow(eva, 'website', company, 'quote.created')
+    const foreignSubscription = id(seq++)
+    await db.query(`insert into public.webhook_subscriptions(id, company_id, name, endpoint_url, metadata)
+      values($1, $2, 'Främmande', 'https://annan.example.test/hook', '{"source":"partner_api"}')`, [foreignSubscription, otherCompany])
+    await db.query('update public.webhook_deliveries set webhook_subscription_id = $1 where id = $2', [foreignSubscription, delivery])
+    await restrict(eva, ['partner_export'])
+    expect(await restricted('webhook_deliveries', delivery)).toBe(false)
+  })
+
+  it('webhooks: databasens klassificering och fältlistor är identiska med applikationens och täcker varje utsänd typ', async () => {
+    const { rows } = await db.query<{ event_type: string; recipient_kind: string; operation: string; purpose: string; allowed_fields: string[] }>(
+      'select event_type, recipient_kind, operation, purpose, allowed_fields from public.webhook_event_processing_classifications order by event_type, recipient_kind')
+    const expected = Object.fromEntries(Object.entries(WEBHOOK_EVENT_CLASSIFICATIONS).flatMap(([eventType, byKind]) =>
+      Object.entries(byKind).map(([kind, c]) => [`${eventType}|${kind}`,
+        { operation: c!.operation, purpose: c!.purpose, allowed_fields: [...c!.allowedFields] }])))
+    expect(Object.fromEntries(rows.map(({ event_type, recipient_kind, ...rest }) => [`${event_type}|${recipient_kind}`, rest]))).toEqual(expected)
     for (const eventType of [...Object.keys(WEBHOOK_EVENT_REGISTRY), 'supply.started']) {
-      expect(WEBHOOK_EVENT_PROCESSING_OPERATION[eventType], eventType).toBeDefined()
+      expect(WEBHOOK_EVENT_CLASSIFICATIONS[eventType], eventType).toBeDefined()
     }
+    for (const eventType of ['customer_application.accepted', 'customer_application.needs_information', 'customer_application.status_changed', 'quote.created', 'quote.validated']) {
+      expect(WEBHOOK_EVENT_CLASSIFICATIONS[eventType].website?.operation, eventType).toBe('communications')
+      expect(WEBHOOK_EVENT_CLASSIFICATIONS[eventType].partner?.operation, eventType).toBe('partner_export')
+    }
+    await expect(step(`insert into public.webhook_event_processing_classifications values ('quote.created', 'partner_export', 'x', 'email', array['event_id','event_type'])`))
+      .rejects.toThrow()
+    await expect(step(`insert into public.webhook_event_processing_classifications values ('quote.other', 'partner_export', 'x', 'partner', array['data'])`))
+      .rejects.toThrow()
   })
 
   it('en webhook som hålls släpps först när begränsningen inte längre gäller', async () => {
