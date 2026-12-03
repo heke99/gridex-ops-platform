@@ -76,6 +76,7 @@ vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => {
   return { userId: 'operator', email: 'operator@example.test', companyId: port.company, permissions: [], roles: [], isPlatformAdmin: port.platform }
 } }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: port.company, isPlatformAdmin: port.platform }) }))
+vi.mock('@/lib/tenant/adminWorkspaceScope', () => ({ resolveAdminWorkspaceReadScope: async () => ({ companyId: port.company, isPlatformAdmin: port.platform }) }))
 vi.mock('@/lib/tenant/scope', () => ({
   getOperationalCompanyScope: async () => ({ companyId: 'legacy-other', companyName: 'Valt bolag', isPlatformAdmin: port.platform }),
   isMissingRelationError: (error: { code?: string } | null) => ['42P01', 'PGRST205'].includes(error?.code ?? ''),
