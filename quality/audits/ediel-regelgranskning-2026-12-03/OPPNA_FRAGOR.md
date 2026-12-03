@@ -2,7 +2,7 @@
 
 **Läge 2026-12-03.** Hör till [KRAVSPEC_OCH_SYSTEMDESIGN.md](KRAVSPEC_OCH_SYSTEMDESIGN.md). Allt bifogat material är läst, författningarna är hämtade och lästa, och kravspecifikationen är kontrolläst mot källorna. Det som står här är det som källorna inte svarar på, eller där de säger emot varandra.
 
-Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q1–Q29) är desamma som i kravspecifikationen; besvarade frågor står sist.
+Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q1–Q30) är desamma som i kravspecifikationen; besvarade frågor står sist.
 
 **Förkortningar:** P = Ediel-anvisning PRODAT 26.A rev 4. T = Generella tekniska regler 24.A rev 6. U = Ediel-anvisning UTILTS 25-A-5. H = Svensk Elmarknadshandbok 26B. EIFS = EIFS 2025:1. TGT = testhandledning systemtest 6.0.6. ESCO = energitjänsteföretag (berättigad part).
 
@@ -10,7 +10,7 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 
 | Till vem | Frågor | Avgörs senast |
 |---|---|---|
-| Svenska kraftnät (Ediel kundtjänst) | Q3, Q22, Q23, Q24, Q25, Q10, Q26, Q29, Q20, Q19, Q18 | före bygget av kvittenser och transport |
+| Svenska kraftnät (Ediel kundtjänst) | Q3, Q22, Q23, Q24, Q25, Q10, Q30, Q26, Q29, Q20, Q19, Q18 | före bygget av kvittenser och transport |
 | Svenska kraftnät, inför 2027 | Q17, Q16, Q28 | före 2027-01-01 respektive 2027-04-01 |
 | Energimarknadsinspektionen | Q14, Q28 (delad), Q11 | före bygget av Z13 |
 | Bolagets jurist och dataskyddsombud | Q5, Q8 | före produktionsstart för ESCO-rollen |
@@ -64,6 +64,13 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 - **Källorna:** U Bilaga 1 har två skilda kontroller, fält 311 (UNB 0026, s. 121) och fält 509 (rollkod, s. 122), men ingen korskontroll. T §5.2.3 s. 27 säger att de ska vara lika. För PRODAT finns ingen ERC-kod alls; där bär APERAK-svarets UNB "den kod det borde ha varit" (P Bilaga 4 s. 122).
 - **Tills svar finns:** UTILTS: negativt APERAK för hela meddelandet, ERC 42, fält 509.
 - **Brådska:** före bygget av UTILTS-mottagningen.
+
+### Q30. Får ett PRODAT avvisas för att kvittensbegäran saknas?
+
+- **Varför:** styr om mottagningen avvisar eller behandlar ett meddelande där avsändaren glömt begära APERAK.
+- **Källorna:** T §2.2 s. 18: "En utelämnad begäran om APERAK ska inte behandlas som ett fel." P Bilaga 4 s. 122, fält 313: "Meddelandet får endast avvisas om fältet saknas eller inte är AB eller NA." I Z01 är fältet frivilligt (P §2.2 s. 17).
+- **Tills svar finns:** meddelandet avvisas inte, och APERAK sänds ändå.
+- **Brådska:** låg; "får" i anvisningen är en rätt, ingen skyldighet.
 
 ### Q26. Vad gäller när spärrkontrollen av en motparts certifikat inte kan göras?
 
