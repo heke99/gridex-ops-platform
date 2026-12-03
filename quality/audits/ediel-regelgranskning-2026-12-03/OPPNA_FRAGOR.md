@@ -4,14 +4,14 @@
 
 Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q1–Q30) är desamma som i kravspecifikationen; besvarade frågor står sist.
 
-**Förkortningar:** P = Ediel-anvisning PRODAT 26.A rev 4. T = Generella tekniska regler 24.A rev 6. U = Ediel-anvisning UTILTS 25-A-5. H = Svensk Elmarknadshandbok 26B. EIFS = EIFS 2025:1. TGT = testhandledning systemtest 6.0.6. ESCO = energitjänsteföretag (berättigad part).
+**Förkortningar:** P = Ediel-anvisning PRODAT 26.A rev 4. T = Generella tekniska regler 24.A rev 7 (publicerad 2026-12-03; sidnummer avser rev 6). U = Ediel-anvisning UTILTS 25-A-5. H = Svensk Elmarknadshandbok 26B. EIFS = EIFS 2025:1. TGT = testhandledning systemtest 6.0.6. ESCO = energitjänsteföretag (berättigad part).
 
 ## Översikt
 
 | Till vem | Frågor | Avgörs senast |
 |---|---|---|
-| Svenska kraftnät (Ediel kundtjänst) | Q3, Q22, Q23, Q24, Q25, Q10, Q30, Q26, Q29, Q20, Q19, Q18 | före bygget av kvittenser och transport |
-| Svenska kraftnät, inför 2027 | Q17, Q16, Q28 | före 2027-01-01 respektive 2027-04-01 |
+| Svenska kraftnät (Ediel kundtjänst) | Q3, Q22, Q24, Q25, Q10, Q30, Q26, Q29, Q20, Q19, Q18 | före bygget av kvittenser och transport |
+| Svenska kraftnät, inför 2027 | Q16, Q28 | före 2027-01-01 respektive 2027-04-01 |
 | Energimarknadsinspektionen | Q14, Q28 (delad), Q11 | före bygget av Z13 |
 | Bolagets jurist och dataskyddsombud | Q5, Q8 | före produktionsstart för ESCO-rollen |
 | Edielportalen (egen kontroll) | Q27 | före systemtest |
@@ -36,13 +36,6 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 - **Tills svar finns:** PRODAT: negativt APERAK med ERC 42 och fält 208 (mottagare), från den identitet filen var adresserad till, plus handläggning. UTILTS: hålls för handläggning utan affärskvittens.
 - **Delfråga:** är ERC 40 med kod 110 ("okänd eller ogiltig avsändare") eller 107 avsedd för något av fallen?
 - **Brådska:** före bygget av bindning och kvittensmotor.
-
-### Q23. Ska positivt CONTRL sändas även när avsändaren inte begärt det?
-
-- **Varför:** fel val ger antingen obegärda kvittenser eller uteblivna.
-- **Källorna:** T §2.1 s. 12: "mottagaren alltid ska svara med CONTRL efter mottaget meddelande". H §10.3.1 s. 197: negativt CONTRL sänds "oavsett om CONTRL begärts eller inte" — vilket förutsätter att positivt bara sänds på begäran. TGT testfall 1.5.1 s. 47: efter ett meddelande utan CONTRL-begäran väntas bara APERAK.
-- **Tills svar finns:** negativt CONTRL alltid; positivt bara på begäran (som testfallet). Egen sändning begär alltid CONTRL.
-- **Brådska:** före systemtest.
 
 ### Q24. Kräver Z04A (anvisad leverans) bilateral överenskommelse?
 
@@ -112,12 +105,6 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 
 ## B. Till Svenska kraftnät, inför 2027
 
-### Q17. Tas PRODAT med `E2SE6A` emot under två veckor efter 2027-04-01?
-
-- **Källorna:** T §1.4 s. 4: föregående version ska kunna hanteras "två veckor från och med att en ny anvisning börjar gälla". T §2.2 s. 19 skrev om förra bytet att `E2SE5A` "upphör att gälla 2026-04-01".
-- **Tills svar finns:** egen sändning byter på dagen; mottagningen godtar båda till och med 2027-04-14.
-- **Brådska:** före 2027-04-01.
-
 ### Q16. Hur avslutas ett tillstånd för energidelning som skapats med `S17` före 2027-04-01?
 
 - **Källorna:** P §2.3 s. 36: energidelning får användas från 2027-01-01 med `S17`. PRODAT 27.A §2.3: från 2027-04-01 används `S19`, och "S17 och S18 används ej". Ingen övergångsregel för Z15 och Z18 på redan skapade tillstånd.
@@ -150,7 +137,7 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 ### Q11. Räknas frister angivna i "dagar" som kalenderdagar?
 
 - **Varför:** styr alla bevakningar (tredje dagen för Z04, tolfte dagen för slutliga värden, 14 dagar för Z03L, 21 dagar för tillstånd).
-- **Källorna:** EIFS definierar "vardag" (1 kap. 2 §) och skriver "kalenderdagar" på flera ställen, men har också obestämt "tredje dagen" (11 kap. 6 §) och "tolfte dagen" (7 kap. 5 §). Ellagen skiljer på ett ställe uttryckligen på "tio vardagar, dock högst femton kalenderdagar" (8 kap. 33 §). Handbokens räkneexempel (s. 68) räknar kalenderdagar och räknar inte mottagningsdagen. Lagen (1930:99) om beräkning av lagstadgad tid kunde inte hämtas.
+- **Källorna:** EIFS definierar "vardag" (1 kap. 2 §) och skriver "kalenderdagar" på flera ställen, men har också obestämt "tredje dagen" (11 kap. 6 §) och "tolfte dagen" (7 kap. 5 §). Ellagen skiljer på ett ställe uttryckligen på "tio vardagar, dock högst femton kalenderdagar" (8 kap. 33 §). Handbokens räkneexempel (s. 68) räknar kalenderdagar och räknar inte mottagningsdagen. Lagen (1930:173) om beräkning av lagstadgad tid är inte läst än (den söktes först under fel nummer).
 - **Tills svar finns:** obestämd "dag" räknas som kalenderdag; den dag meddelandet kom in räknas inte.
 - **Brådska:** låg; läsningen är väl underbyggd.
 
@@ -248,6 +235,8 @@ Tre testförutsättningar som också kräver beslut (krav TEST-48): grunddata f�
 | Q13 | Application Reference för ESCO i systemtestet? | `23-DGI-PRODAT` | Testdata PRODAT el 4-0-5, fält 311 |
 | Q15 | Orsakskod vid avslut på ESCO:s begäran? | B80 i Z18 och i det Z15 som svarar. B79 när kunden själv återkallat. Anvisningens exempel (B79 i båda) är fel | Testdata 9.1.1, 9.1.2; H §11.4.1; P §2.6 s. 77 |
 | Q21 | Från när räknas 40 kalenderdagar för byte av mätmetod? | Från mottagen fullständig anmälan | EIFS 11 kap. 11 § |
+| Q17 | Tas `E2SE6A` emot i två veckor efter 2027-04-01? | Ja. Tvåveckorsregeln gäller, och den fotnot som sa emot är borttagen i rev 7 av de tekniska reglerna | T 24.A rev 7 (2026-12-03) §1.4, §2.2 |
+| Q23 | Ska positivt CONTRL sändas även utan begäran? | Ja. "Mottagaren alltid ska svara med CONTRL efter mottaget meddelande." Handboken och testfall 1.5.1 är svagare källor | T 24.A rev 7 §2.1 |
 
 ---
 
