@@ -16,7 +16,10 @@ function check(condition, label) {
 }
 function has(file, pattern, label) { check(pattern.test(read(file)), label) }
 
-const customerPage = read('app/admin/customers/[id]/page.tsx')
+// The customer page is a stable facade over characterized page.part-N modules.
+const customerPage = ['page.tsx', 'page.part-1.tsx', 'page.part-2.tsx', 'page.part-3.tsx', 'page.part-4.tsx']
+  .map((name) => read(`app/admin/customers/[id]/${name}`)).join('\n')
+check(/export \{ CustomerAdminDetailPage as default \} from '\.\/page\.part-4'/.test(read('app/admin/customers/[id]/page.tsx')), 'Kundkortets fasad delegerar till karaktäriserad modul')
 check(/canReadContracts\s*=\s*isPlatformAdmin\s*\|\|\s*access\.permissions\.includes\(['"]contracts\.read/.test(customerPage), 'Tenant med contracts.read får se avtalsfliken')
 check(/canWriteContracts\s*=\s*isPlatformAdmin\s*\|\|\s*access\.permissions\.includes\(['"]contracts\.write/.test(customerPage), 'Skrivbehörighet är separat från läsbehörighet')
 check(/canReadContracts\s*&&\s*activeTab\s*===\s*['"]contracts/.test(customerPage), 'Kundens tecknade avtal renderas för behörig tenant')

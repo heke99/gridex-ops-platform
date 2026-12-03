@@ -20,7 +20,8 @@ const pgcryptoRuntimeHotfix = read(
 const page = read("app/admin/contracts/page.tsx");
 const actions = read("app/admin/contracts/actions.ts");
 const canonical = read("lib/contracts/canonical.ts");
-const publicContracts = read("lib/website/publicContracts.ts");
+// Stable facade over characterized publicContracts.part-N modules.
+const publicContracts = ["", ".part-1", ".part-2", ".part-3"].map((suffix) => read(`lib/website/publicContracts${suffix}.ts`)).join("\n");
 const applicationCommunication = read("lib/website/customerApplicationCommunication.ts");
 const contractDocuments = read("lib/customer-contracts/documents.ts");
 const contractDocumentRoute = read("app/api/admin/customer-contract-documents/[documentId]/route.ts");
@@ -121,7 +122,7 @@ const required = [
       !page.includes("saveTenantLegalProfileAction") &&
       !actions.includes("tenant_legal_profiles"),
   ],
-  ["signed contracts separated", page.includes("Tecknade kundavtal")],
+  ["signed contracts separated", page.includes('<section id="customer-contracts"') && page.includes("Signerade avtal är låsta och visas separat från avtalsutbudet.")],
   [
     "atomic evidence capture",
     migration.includes("gridex_capture_signed_contract_evidence") &&
