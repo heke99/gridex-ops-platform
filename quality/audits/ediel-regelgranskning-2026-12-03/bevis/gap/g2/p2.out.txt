@@ -1,0 +1,213 @@
+### A1 Z04L giltigt -> positivt APERAK (framtvingat bygge som efter kvitto)
+  beslut: syntax=accepted app=accepted plan=CONTRL:positive,APERAK:positive
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+31EFB756C504F0++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+100::260'
+    FTX+AAO+++OK'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+31EFB756C504F0'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A2 två anläggningar, andra saknar 210
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+APERAK-BYGGE THROW APERAK_PRODAT_OBJECT_OUTCOME_MISSING
+
+### A3 löpnr börjar på 2
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+7C61120BE2EEE8++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++27'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+42::260'
+    FTX+AAO++314::260+Felaktigt Sekvensnummer 2'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+7C61120BE2EEE8'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A4 löpnr lucka 1,3
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+EE568A2D4B9BD2++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++27'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+42::260'
+    FTX+AAO++314::260+Felaktigt Sekvensnummer 3'
+    RFF+Z07:735999888000000116'
+    RFF+LI:1380198'
+    UNT+12+1'
+    UNZ+1+EE568A2D4B9BD2'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A5 utan ärendereferens
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+48F713BC4EC1C6++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+41::260'
+    FTX+AAO++226::260+Ärendereferens saknas, kundid=195705172590'
+    RFF+Z07:735999888777777778'
+    UNT+11+1'
+    UNZ+1+48F713BC4EC1C6'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A6 två fel på samma anläggning (210 och 224 saknas)
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+18FE4C09D77471++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+41::260'
+    FTX+AAO++210::260+Avtal, startdatum saknas'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    ERC+41::260'
+    FTX+AAO++224::260+Mätarnummer saknas'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+16+1'
+    UNZ+1+18FE4C09D77471'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A7 kvittensbegäran saknas
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+8A98E9E5FC1D53++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++27'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+41::260'
+    FTX+AAO++313::260+Kvittensbegäran saknas'
+    UNT+10+1'
+    UNZ+1+8A98E9E5FC1D53'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A8 oanvänt fält i Z04: DTM+93 (211 = "-")
+  beslut: syntax=accepted app=accepted plan=CONTRL:positive,APERAK:positive
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+027EEC5E1F4F94++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+100::260'
+    FTX+AAO+++OK'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+027EEC5E1F4F94'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A9 oanvänt fält i Z04: RFF+Z02 gammalt mätarnr (225 "-")
+  beslut: syntax=accepted app=accepted plan=CONTRL:positive,APERAK:positive
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+5B517E83C46911++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+100::260'
+    FTX+AAO+++OK'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+5B517E83C46911'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A10 Z04L med fakturamottagare-id fel kodlista (grå rad 250)
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+1475AF73CA56BE++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+42::260'
+    FTX+AAO++250::260+Felaktigt Fakturamottagare ID XX?:ZZ9?:999'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+1475AF73CA56BE'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A11 fel kodlisteansvarig i NAD+UD (3055=999)
+  beslut: syntax=accepted app=rejected plan=CONTRL:positive,APERAK:negative
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+33333:ZZ+261203:2043+346B89E0AF7E0B++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+42::260'
+    FTX+AAO++227::260+Felaktigt Kund-id 999'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+346B89E0AF7E0B'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]
+
+### A12 subadress i UNB, positiv
+  beslut: syntax=accepted app=accepted plan=CONTRL:positive,APERAK:positive
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ:PRODAT+33333:ZZ:NAT+261203:2043+3CE40B86DCF370++23-DDQ-PRODAT++1'
+    UNH+1+APERAK:D:96A:UN:E2SE6A'
+    BGM+++34'
+    DTM+137:202612032043:203'
+    DTM+178:202612010905:203'
+    RFF+ACW:205436160319'
+    NAD+FR+44444:160:SVK+++++++SE'
+    NAD+DO+33333:160:SVK+++++++SE'
+    ERC+100::260'
+    FTX+AAO+++OK'
+    RFF+Z07:735999888777777778'
+    RFF+LI:1380197'
+    UNT+12+1'
+    UNZ+1+3CE40B86DCF370'
+    [appRef=23-DDQ-PRODAT testFlag=0 requiresContrl=true]

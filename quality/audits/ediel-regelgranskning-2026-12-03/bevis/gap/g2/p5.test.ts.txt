@@ -1,0 +1,40 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import {readPhysicalAckSourceCorrelation} from '@/lib/ediel/ack/sourceCorrelation'
+import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {row} from './lib'
+const out:string[]=[]
+const A='735999888777777778',B='735999888000000116'
+const obj=(n:string,id:string,li:string)=>[`LIN+${n}++${id}:::9`,'DTM+92:202612310000:203','CCI++Z13','CAV+Z22','CCI++Z04','CAV+Z03',`RFF+LI:${li}`,'RFF+Z05:SUV','RFF+ANJ:AVT1','NAD+UD+195705172590:SE2:260++HENRIK HENRIKSSON+VANGATAN 10+SUNDSVALL++85733+SE','NAD+Z02+88888:160:SVK']
+const z03m=['UNH+1+PRODAT:D:97A:UN:E2SE6A','BGM+Z03+OURBGM1+9+AB','DTM+137:202612010800:203','DTM+ZZZ:1:805','NAD+FR+44444:160:SVK+++++++SE','NAD+DO+33333:160:SVK+++++++SE',...obj('1',A,'LI-A'),...obj('2',B,'LI-B')]
+const z03="UNA:+.? '"+['UNB+UNOC:3+44444:ZZ+33333:ZZ+261201:0900+OURREF1++23-DDQ-PRODAT++1',...z03m,`UNT+${z03m.length+1}+1`,'UNZ+1+OURREF1'].join("'")+"'"
+const aperak=(body:string[],o:{fn?:string,acw?:string|null,ver?:string}={})=>{const m=[`UNH+1+APERAK:D:96A:UN:${o.ver??'E2SE6A'}`,`BGM+++${o.fn??'34'}`,'DTM+137:202612010910:203',...(o.acw===null?[]:[`RFF+ACW:${o.acw??'OURBGM1'}`]),'NAD+FR+33333:160:SVK+++++++SE','NAD+DO+44444:160:SVK+++++++SE',...body];return "UNA:+.? '"+['UNB+UNOC:3+33333:ZZ+44444:ZZ+261201:0910+THEIRREF1++23-DDQ-PRODAT++1',...m,`UNT+${m.length+1}+1`,'UNZ+1+THEIRREF1'].join("'")+"'"}
+const pos=(id:string,li:string)=>['ERC+100::260','FTX+AAO+++OK',`RFF+Z07:${id}`,`RFF+LI:${li}`]
+const neg=(erc:string,code:string,text:string,id:string|null,li:string|null)=>[`ERC+${erc}::260`,`FTX+AAO++${code}::260+${text}`,...(id?[`RFF+Z07:${id}`]:[]),...(li?[`RFF+LI:${li}`]:[])]
+const src={id:'s',company_id:'c',environment:'production',direction:'outbound',message_family:'PRODAT',raw_payload:z03} as any
+const run=(name:string,raw:string)=>{
+  let corr:string
+  try{const c=readPhysicalAckSourceCorrelation({id:'a',company_id:'c',environment:'production',direction:'inbound',message_family:'APERAK',raw_payload:raw} as any,src) as any
+    corr=`utfall=${c.classification.outcome} scope=${c.scope} hela=${c.wholeSourceOutcome??'-'} objekt=${JSON.stringify((c.prodatObjectOutcomes??[]).map((o:any)=>`${o.lineItemReference??o.objectId}:${o.outcome}`))} scoped=${JSON.stringify(c.scopedOutcomes??null).slice(0,200)}`}
+  catch(e){corr='TOLKNING THROW '+(e as Error).message.slice(0,200)}
+  let dec:string
+  try{const d=resolveCanonicalRuntimeDecision(row(raw,'APERAK',{message_family:'APERAK',sender_ediel_id:'33333',receiver_ediel_id:'44444'} as any),{observedAt:new Date('2026-12-01T08:15:00Z')} as never) as any
+    dec=`syntax=${d.syntaxDecision} app=${d.applicationDecision} plan=${(d.responsePlan??[]).map((p:any)=>p.family+':'+p.outcome).join(',')||'(tom)'} fel=${JSON.stringify((d.issues??[]).filter((i:any)=>i.severity==='error').map((i:any)=>i.code+':'+String(i.description).slice(0,80))).slice(0,300)}`}
+  catch(e){dec='BESLUT THROW '+(e as Error).message.slice(0,200)}
+  out.push(`### ${name}\n  korrelation: ${corr}\n  mottagningsbeslut för APERAK-filen: ${dec}`)}
+it('p5',()=>{
+  run('R1 positivt för båda anläggningar',aperak([...pos(A,'LI-A'),...pos(B,'LI-B')]))
+  run('R2 delkvittens: bara anläggning A positiv (B väntas i annan fil)',aperak(pos(A,'LI-A')))
+  run('R3 blandat: A godkänd, B avvisad 41/210',aperak([...pos(A,'LI-A'),...neg('41','210','Avtal, startdatum saknas',B,'LI-B')]))
+  run('R4 två fel på samma anläggning B',aperak([...neg('41','210','Avtal, startdatum saknas',B,'LI-B'),...neg('42','260','Felaktigt nätområdes-id SUV',B,'LI-B')]))
+  run('R5 ERC 40 / 105',aperak(neg('40','105','Anläggningen kan inte identifieras',B,'LI-B')))
+  run('R6 ERC 40 / 101 (finns inte)',aperak(neg('40','101','Okänd',B,'LI-B')))
+  run('R7 BGM-funktion 27, ERC 40/102 utan objekt',aperak(['ERC+40::260','FTX+AAO++102::260+Meddelandehuvudet kunde inte läsas'],{fn:'27'}))
+  run('R8 BGM-funktion 9 (annan än 27/34)',aperak(pos(A,'LI-A'),{fn:'9'}))
+  run('R9 avvisad utan RFF+LI (bara Z07)',aperak(neg('41','226','Ärendereferens saknas, kundid=195705172590',B,null)))
+  run('R10 okänt ACW (annat BGM-id)',aperak(pos(A,'LI-A'),{acw:'ANNAT1'}))
+  run('R11 okänd LI',aperak(pos(A,'LI-X')))
+  run('R12 version E2SE5A i APERAK',aperak(pos(A,'LI-A'),{ver:'E2SE5A'}))
+  fs.writeFileSync(new URL('./p5.out',import.meta.url),out.join('\n\n'))
+})

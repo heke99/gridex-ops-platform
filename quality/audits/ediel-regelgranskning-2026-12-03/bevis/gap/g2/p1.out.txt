@@ -1,0 +1,121 @@
+### Z04L giltigt (exempel Bil.5)
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L två anläggningar, andra saknar startdatum 210
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Avtal, startdatum saknas","li":"1380198","all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/FIELD_MATRIX_REQUIRED_FIELD_MISSING/DTM+92 krävs för PRODAT Z04.","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 2, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 2, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 2, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L löpnr börjar på 2
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Felaktigt Sekvensnummer 2","li":"1380197","all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/PRODAT_REGISTER_STRUCTURE_INVALID/Fält 314, LIN 1: global_sequence_must_increment_from_one (P26.A s.47,114–116).","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/error/PRODAT_INVOICEE_SCOPE_INVALID/Z04:314, P26.A s.23/82/109: ogiltig registerstruktur"]
+
+### Z04L löpnr lucka 1,3
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Felaktigt Sekvensnummer 3","li":"1380198","all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/PRODAT_REGISTER_STRUCTURE_INVALID/Fält 314, LIN 2: global_sequence_must_increment_from_one (P26.A s.47,114–116).","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 2, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 2, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 2, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/error/PRODAT_INVOICEE_SCOPE_INVALID/Z04:314, P26.A s.23/82/109: ogiltig registerstruktur"]
+
+### Z04L utan ärendereferens 226
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Ärendereferens saknas, kundid=195705172590","li":null,"all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/FIELD_MATRIX_REQUIRED_FIELD_MISSING/RFF+LI krävs för PRODAT Z04.","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L kvittensbegäran NA
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L kvittensbegäran saknas
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Kvittensbegäran saknas","li":null,"all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/FIELD_MATRIX_REQUIRED_FIELD_MISSING/BGM/4343 krävs för PRODAT Z04.","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L kvittensbegäran XX
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Felaktigt Kvittensbegäran XX","li":null,"all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/FIELD_MATRIX_CODE_LIST_INVALID/BGM/4343 måste vara ett av AB, NA.","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L med oanvänt fält (DTM+93 X i Z04)
+syntax=rejected app=not_applicable func=not_applicable disp=undefined
+  plan=CONTRL:negative reason=PRODAT:D:97A:UN: fysisk segmentordning, obligatoriska segment/grupper eller kardinalitet avviker från full directory.
+  issues=["syntax/error/UNSM_MESSAGE_STRUCTURE_INVALID/PRODAT:D:97A:UN: fysisk segmentordning, obligatoriska segment/grupper eller kardinalitet a"]
+
+### Z04L med 319 RFF+Z07 (D, villkor ej uppfyllt)
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L fel version E2SE5A
+syntax=accepted app=manual_review func=not_applicable disp={"kind":"internal_review","reasons":[{"code":"EDIEL_INTERNAL_EXECUTION_FAILURE","sourceRule":"OPS-05","reason":"ediel_guide_resolution_missing:PRODAT:2026-12-01:E2SE5A"}]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+  issues=["application/error/CANONICAL_POLICY_RESOLUTION_FAILED/ediel_guide_resolution_missing:PRODAT:2026-12-01:E2SE5A"]
+
+### Z04L version E2SE7A
+syntax=accepted app=manual_review func=not_applicable disp={"kind":"internal_review","reasons":[{"code":"EDIEL_INTERNAL_EXECUTION_FAILURE","sourceRule":"OPS-05","reason":"ediel_guide_resolution_missing:PRODAT:2026-12-01:E2SE7A"}]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+  issues=["application/error/CANONICAL_POLICY_RESOLUTION_FAILED/ediel_guide_resolution_missing:PRODAT:2026-12-01:E2SE7A"]
+
+### Z04L meddelandedatum framtid
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L fel kvalificerare kund (SE9)
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Felaktigt Kund-id SE9","li":"1380197","all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/FIELD_MATRIX_FIELD_FORMAT_INVALID/NAD+UD/C082/3039: kontrollera komponent, kodlista, längd och part enligt PRODAT 26.A s.45–","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L personnr fel checksiffra
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L NAD+IT id != LIN
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L produktkod okänd L999
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L produktkod L654Q
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04L mätmetod Z02 + L917
+syntax=accepted app=accepted func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:positive reason=PRODAT är accepterad enligt canonical policy och positiv APERAK krävs.
+  issues=["application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04D utan 319
+syntax=accepted app=rejected func=accepted disp={"kind":"continue","reasons":[]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+       APERAK:negative errs=[{"t":"Referens till anläggning saknas","li":"1380197","all":"ercCode,fieldCode,text,prodatAperakText,prodatOccurrence,referenceQualifier,referenceNumber,lineItemReference,prodatFieldDiagnostic"}] reason=PRODAT innehåller ett blockerande canonical policy-/fältfel.
+  issues=["application/error/FIELD_MATRIX_REQUIRED_FIELD_MISSING/Objekt 735999888777777778 / 9; Z04:319, P26.A §2.2 s.21: RFF+Z07 krävs för PRODAT Z04.","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 214: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 218: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / ","application/warning/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/LIN 1, fält 259: Villkoret kan inte avgöras från objektets källstyrda fakta (P26.A §2.2 / "]
+
+### Z04 application reference 23-DGI-PRODAT
+syntax=accepted app=manual_review func=not_applicable disp={"kind":"internal_review","reasons":[{"code":"EDIEL_INTERNAL_EXECUTION_FAILURE","sourceRule":"OPS-05","reason":"canonical_ediel_application_reference_not_allowed:Z04:23-DGI-PRODAT"}]}
+  plan=CONTRL:positive reason=Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority.
+  issues=["application/error/CANONICAL_POLICY_RESOLUTION_FAILED/canonical_ediel_application_reference_not_allowed:Z04:23-DGI-PRODAT"]

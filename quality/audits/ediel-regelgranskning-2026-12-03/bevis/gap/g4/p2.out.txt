@@ -1,0 +1,24 @@
+### 70 S02 tolv månader (UTL-N57)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 71 S02 elva månader
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_S02_OBSERVATION_COUNT_MISMATCH/E87@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E87"],"contrl":"positive","hdr":false}}
+### 72 S02 negativt värde (MV-H11)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 72b S02 med DTM+597 i stället för 368
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_FIELD_532_MISSING/ERC41/f532/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 72c S02 anledning E88 i stället för Z01 (UTL-U15)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 72d S02 med decimaler
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_QUANTITY_PRECISION_INVALID/E51@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E51"],"contrl":"positive","hdr":false}}
+### 73 S03 L915 negativt andelstal (UTL-U17/N58: korrekt tecken)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 74 S03 L915 positivt andelstal (fel tecken enligt N60)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 74b S03 med decimaler (U18: hela kWh)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_QUANTITY_PRECISION_INVALID/E51@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E51"],"contrl":"positive","hdr":false}}
+### 75 E31 L917 negativt slutligt andelstal (UTL-N59/N60: korrekt tecken)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_E31_NEGATIVE_FINAL_PROFILE_SHARE/ERC41/f511a/\"INCORRECT DATA -123456\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 76 E31 L917 positivt (fel tecken enligt N60)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 77 E31 okänt nätområde (E49)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_E31_NEGATIVE_FINAL_PROFILE_SHARE/ERC41/f511a/\"INCORRECT DATA -123456\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}

@@ -1,0 +1,29 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import {parseAiBiTechnicalFile} from '@/lib/ediel/aiListFormat'
+import {buildAiListCsv} from '@/lib/ediel/aiList'
+import {discrepancyReasonsForAiBiRow,parseAiBiListCsv} from '@/lib/ediel/aiBiImportParser'
+const out:string[]=[]
+const t=(name:string,f:()=>unknown)=>{try{out.push(`### ${name}\n  ${JSON.stringify(f()).slice(0,700)}`)}catch(e){out.push(`### ${name}\n  THROW ${(e as Error).message}`)}}
+const H='AI;99999;Elverket;88888;Elhandlaren;201406010832;;20140501;20140601;Ver20140401'
+const r1='TES;735999888000000086;9;;;;;Korvvägen 18;11820;Stockholm;91109;M10150;Z31;11820;M;Z01;L917;195211231864;Pia Bengtsson;;20140526;'
+const r2='TES;735999888000000086;9;;;;;Korvvägen 18;11820;Stockholm;91109;XX-10150;Z31;11820;M;Z01;L917;195211231864;Pia Bengtsson;20140526;;'
+it('p6',()=>{
+  t('AI0 anvisningens exempel ORDAGRANT (huvud med avslutande semikolon)',()=>parseAiBiTechnicalFile([H+';',r1,r2].join('\n')).rows.length)
+  t('AI1 anvisningens exempel (två rader samma anläggning)',()=>{const p=parseAiBiTechnicalFile([H,r1,r2].join('\n'));return {header:p.header,rader:p.rows.length,rad1:[p.rows[0].rawColumns.meter_number,p.rows[0].rawColumns.valid_from,p.rows[0].rawColumns.valid_to]}})
+  t('AI2 CRLF och avslutande radbrytning',()=>parseAiBiTechnicalFile([H,r1,r2].join('\r\n')+'\r\n').rows.length)
+  t('AI3 detaljrad utan avslutande semikolon',()=>parseAiBiTechnicalFile([H,r1.slice(0,-1)].join('\n')).rows.length)
+  t('AI4 fel version Ver20100101',()=>parseAiBiTechnicalFile([H.replace('Ver20140401','Ver20100101'),r1].join('\n')).rows.length)
+  t('AI5 TillDatum = FrånDatum i huvudet',()=>parseAiBiTechnicalFile([H.replace('20140601','20140501'),r1].join('\n')).rows.length)
+  t('AI6 detaljdatum utanför huvudets period',()=>parseAiBiTechnicalFile([H,r1.replace('20140526','20140701')].join('\n')).rows.length)
+  t('AI7 detaljdatum = huvudets TillDatum',()=>parseAiBiTechnicalFile([H,r1.replace('20140526','20140601')].join('\n')).rows.length)
+  t('AI8 BI-exemplet',()=>{const p=parseAiBiTechnicalFile(['BI;99999;Elverket;88888;Elhandlaren;201406121319;20140801;;;Ver20140401','TET;735999888000000086;9;TES;;;;;;;;;;;;;;;;;;'].join('\n'));return {header:p.header,rad:p.rows[0].rawColumns}})
+  t('AI9 GLN-format nätföretag (13 siffror) i huvudet',()=>parseAiBiTechnicalFile([H.replace('AI;99999','AI;7350000000001'),r1].join('\n')).rows.length)
+  t('AI10 ISO 8859-1-fil läst som latin1 (å ä ö)',()=>parseAiBiTechnicalFile(Buffer.from([H,r1].join('\n'),'latin1').toString('latin1')).rows[0].rawColumns.address)
+  t('AI11 bygge av egen AI-lista (elhandel)',()=>buildAiListCsv({listType:'AI',senderEdielId:'88888',receiverEdielId:'99999',senderName:'Elhandlaren',receiverName:'Elverket',fromDate:'2026-11-01',toDate:'2026-12-01',createdAt:'2026-12-01T08:32:00Z',details:[{natavrakningsomrade:'TES',anlaggningsId:'735999888000000086',kodlista:'9',anlaggningsAdress:'Korvvägen 18',postnummer:'11820',ort:'Stockholm',balansansvarsId:'91109',elanvandarId:'195211231864',elanvandarNamn:'Pia Bengtsson',matarnummer:'M1',avrakningsmetod:'Z31',arsforbrukning:'100',produktkod:'L917'} as never]}))
+  t('AI12 bygge av BI-lista (ska nekas för elhandel)',()=>buildAiListCsv({listType:'BI',senderEdielId:'88888',receiverEdielId:'99999',fromDate:'2026-11-01',toDate:'2026-12-01',details:[]}))
+  t('AI13 avvikelseskäl: okänd anläggning',()=>discrepancyReasonsForAiBiRow({row:parseAiBiListCsv({raw:[H,r1].join('\n'),listType:'AI'}).rows[0],matchedMeteringPoint:null}))
+  t('AI14 avvikelseskäl: känd anläggning, annan balansansvarig/kund (jämförs de?)',()=>discrepancyReasonsForAiBiRow({row:parseAiBiListCsv({raw:[H,r1].join('\n'),listType:'AI'}).rows[0],matchedMeteringPoint:{grid_area_code:'TES',grid_owner_ediel_id:'99999',balance_responsible_ediel_id:'11111',customer_identity:'000000000000'}}))
+  fs.writeFileSync(new URL('./p6.out',import.meta.url),out.join('\n\n'))
+})

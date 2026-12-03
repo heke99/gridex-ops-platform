@@ -1,0 +1,54 @@
+import fs from 'node:fs'
+import { vi } from 'vitest'
+vi.mock('@/lib/ediel/core/versionRegistry', async (orig) => ({ ...(await orig() as object), resolveCanonicalOutboundVersion: async () => 'E2SE6A' }))
+import { buildServicePermissionDraft } from '@/lib/ediel/intent/renderers/servicePermission'
+import { assertCapturedServiceRequestTiming } from '@/lib/ediel/services/requestTiming'
+const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const out: string[] = []
+const route: any = { companyId: U(1), environment: 'test', actor: { tenantIdentity: { legalActorId: U(2) }, legalActorEdielId: '11111', marketRoles: ['energy_service_company'] },
+  senderEdielId: '11111', receiverEdielId: '91100', senderSubAddress: 'PRODAT', receiverSubAddress: 'PRODAT', receiverMessageSubAddress: 'PRODAT', applicationReference: '23-DGI-PRODAT', mailbox: 'test@example.invalid', receiverEmail: '91100@example.invalid', senderName: 'Bolag B', receiverName: 'Test', route: { id: U(3) }, defaultMessageVersion: 'E2SE6A' }
+const basis = (o: any = {}) => ({ status: 'authorized', companyId: U(1), assignmentId: U(4), assignmentVersion: 1, scopeBasisVersion: 1, permissionId: U(5), permissionStateVersion: 1, code: 'Z13', environment: 'test',
+  providerActorId: U(2), dsoActorId: U(6), legalSenderId: '11111', legalReceiverId: '91100', customerId: U(7),
+  customer: { full_name: 'Olsson Ulla', personal_number: '196805029268', country: 'SE', street: 'Storgatan 1', postal_code: '11122', city: 'Stockholm' }, mode: 'V',
+  agreementReference: '38923', requestedMethod: 'Z03', purposeCode: 'B72', frequency: 'D', terminationReason: null, evidenceId: U(8), evidenceSha256: 'a'.repeat(64), evidenceVersion: '1', li: null,
+  reportingTerm: 'indefinite', customerClassification: 'private', objects: [{ point: null, permissionId: null, product: '8716867000030', reportStart: '2026-12-09T23:00:00Z', reportEnd: null }], ...o })
+const intent = (code: string, o: any = {}) => ({ id: U(9), payload: { externalReference: '02382812480004', authorizationReference: '38923' }, routeProfileId: U(10), transactionReference: '02382812480014', interchangeReference: 'ICH0001', messageReference: '1', applicationReference: '23-DGI-PRODAT', ...o })
+const show = async (name: string, b: any, i: any = intent(b.code), r: any = route) => {
+  try { const d = await buildServicePermissionDraft({ actorUserId: U(11), basis: b, intent: i, routeContext: r, outboundRequestId: U(12) })
+    out.push(`### ${name}\n${String(d.rawPayload).replace(/'/g, "'\n")}testFlag=${d.testFlag} recvSub=${d.receiverSubAddress}`) }
+  catch (e) { out.push(`### ${name}\nTHROW ${(e as Error).message.slice(0, 600)}`) }
+}
+it('z13', async () => {
+  await show('Z13V privat, tills vidare', basis())
+  await show('Z13VH privat, historisk period', basis({ mode: 'VH', reportingTerm: 'bounded', objects: [{ point: null, permissionId: null, product: '8716867000030', reportStart: '2025-12-31T23:00:00Z', reportEnd: '2026-11-30T23:00:00Z' }] }))
+  await show('Z13V företag utan syfte (ES-02)', basis({ customer: { company_name: 'Testbolaget AB', org_number: '5560600348', country: 'SE' }, customerClassification: 'nonprivate', purposeCode: null }))
+  await show('Z13V företag med syfte', basis({ customer: { company_name: 'Testbolaget AB', org_number: '5560600348', country: 'SE' }, customerClassification: 'nonprivate' }))
+  await show('Z13V privat utan syfte', basis({ purposeCode: null }))
+  await show('Z13V kund-id födelsedatum (ES-03)', basis({ customer: { full_name: 'Olsson Ulla', personal_number: '19680502', country: 'SE' } }))
+  await show('Z13V kund-id födelsedatum 8 tecken via birth_date', basis({ customer: { full_name: 'Olsson Ulla', birth_date: '1968-05-02', country: 'SE' } }))
+  await show('Z13V utan avtalsreferens', basis({ agreementReference: null }))
+  await show('Z13V frekvens månad, mätmetod Z04', basis({ frequency: 'M', requestedMethod: 'Z04' }))
+  await show('Z13V produktion', basis({ environment: 'production' }), intent('Z13'), { ...route, environment: 'production' })
+  await show('Z13V två objekt', basis({ objects: [{ point: null, permissionId: null, product: '8716867000030', reportStart: '2026-12-09T23:00:00Z', reportEnd: null }, { point: null, permissionId: null, product: '8716867000030', reportStart: '2026-12-09T23:00:00Z', reportEnd: null }] }))
+  await show('Z18', basis({ code: 'Z18', li: '02382812480099', terminationReason: 'B80', objects: [{ point: '735999888999999996', permissionId: 'P015673', product: '8716867000030', gridArea: 'SYL', permissionEnd: '2026-12-14T23:00:00Z' }] }))
+  await show('Z18 orsak B79', basis({ code: 'Z18', li: '02382812480099', terminationReason: 'B79', objects: [{ point: '735999888999999996', permissionId: 'P015673', product: '8716867000030', gridArea: 'SYL', permissionEnd: '2026-12-14T23:00:00Z' }] }))
+  await show('Z18 mode VH', basis({ code: 'Z18', mode: 'VH', li: '02382812480099', terminationReason: 'B80', objects: [{ point: '735999888999999996', permissionId: 'P015673', product: '8716867000030', gridArea: 'SYL', permissionEnd: '2026-12-14T23:00:00Z' }] }))
+  await show('Z18 utan tillstånds-id', basis({ code: 'Z18', li: '02382812480099', terminationReason: 'B80', objects: [{ point: '735999888999999996', permissionId: null, product: '8716867000030', gridArea: 'SYL', permissionEnd: '2026-12-14T23:00:00Z' }] }))
+  // tidsregler (ES-04/H02/21): requestTiming-assertion, requestDay 2026-12-03
+  const t = (name: string, mode: 'V'|'VH', start: string, end: string | null, ns = '2020-01-01', ne: string | null = null) => { try { assertCapturedServiceRequestTiming({ code: 'Z13', mode, scopeBasisVersion: 1, requestTiming: { version: 1, evidenceId: U(8), sourceHash: 'a'.repeat(64), sourceReference: 'x', sourceVersion: '1', networkStart: ns, networkEnd: ne, reviewId: U(13), reviewerUserId: U(14), reviewSequence: 1, scopeBasisVersion: 1, requestDay: '2026-12-03' }, objects: [{ reportStart: start, reportEnd: end }] }); out.push(`T ${name}: OK`) } catch (e) { out.push(`T ${name}: NEKAS ${(e as Error).message.slice(0,120)}`) } }
+  t('V start idag', 'V', '2026-12-02T23:00:00Z', null)
+  t('V start imorgon', 'V', '2026-12-03T23:00:00Z', null)
+  t('V start 3 år bakåt exakt', 'V', '2023-12-02T23:00:00Z', null)
+  t('V start 3 år + 1 dag bakåt', 'V', '2023-12-01T23:00:00Z', null)
+  t('V start före nätavtalets start', 'V', '2026-01-01T23:00:00Z', null, '2026-06-01')
+  t('V med framtida slut', 'V', '2026-12-02T23:00:00Z', '2027-06-30T23:00:00Z')
+  t('V med historiskt slut', 'V', '2026-11-01T23:00:00Z', '2026-11-30T23:00:00Z')
+  t('V med slut idag', 'V', '2026-11-01T23:00:00Z', '2026-12-02T23:00:00Z')
+  t('VH start igår slut idag', 'VH', '2026-12-01T23:00:00Z', '2026-12-02T23:00:00Z')
+  t('VH start idag', 'VH', '2026-12-02T23:00:00Z', '2026-12-03T23:00:00Z')
+  t('VH utan slut', 'VH', '2026-01-01T23:00:00Z', null)
+  t('VH framtida slut', 'VH', '2026-01-01T23:00:00Z', '2026-12-30T23:00:00Z')
+  t('VH historisk', 'VH', '2025-12-31T23:00:00Z', '2026-11-30T23:00:00Z')
+  t('VH start >3 år', 'VH', '2023-11-01T23:00:00Z', '2026-11-30T23:00:00Z')
+  fs.writeFileSync(new URL('./z13.out', import.meta.url), out.join('\n\n'))
+})

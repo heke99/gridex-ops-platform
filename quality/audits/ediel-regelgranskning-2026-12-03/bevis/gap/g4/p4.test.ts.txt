@@ -1,0 +1,41 @@
+import fs from 'node:fs'
+import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
+import { buildUtiltsTransactionPersistencePayload } from '@/lib/ediel/utilts/transactionPersistence'
+import { wire, msg, vals, day, type Tx, type Opt } from './g'
+const out: string[] = []
+async function run(name: string, o: Opt) {
+  try {
+    const row = msg(wire(o), { txs: o.txs, code: o.code, business_match_status: 'matched' })
+    const pol: any = resolveCanonicalMessagePolicy(row, undefined, { admissionAt: row.message_received_at } as any)
+    const r = runUtiltsRuntimeForMessage(row, { canonicalPolicy: pol })
+    const matches = o.txs.map(t => ({ transactionReference: t.id, externalMeteringPointId: t.mp ?? '735999260731000007', externalGridAreaId: 'TES', meteringPointId: '33333333-3333-4333-8333-333333333333', customerId: '44444444-4444-4444-8444-444444444444', siteId: '55555555-5555-4555-8555-555555555555', gridOwnerId: '66666666-6666-4666-8666-666666666666', matchStatus: 'matched' })) as any
+    let c: any, perr = ''
+    try { c = await prepareUtiltsConsumptionContracts({ message: row, runtime: r, policy: pol, matches, dataRequest: null, fallback: { customerId: null, siteId: null, meteringPointId: null, gridOwnerId: null }, allowConsumption: true }) } catch (e: any) { perr = 'PREPARE_THROW ' + e.message }
+    let pp: any = null
+    try { pp = buildUtiltsTransactionPersistencePayload({ messageCode: r.facts.messageCode!, transactions: r.facts.transactions, rawSegments: utiltsRuntimeSegments(r.facts), dispositions: r.transactionDispositions, matches } as any) } catch (e: any) { pp = 'PERSIST_PAYLOAD_THROW ' + e.message }
+    out.push('### ' + name + '\n' + JSON.stringify({ cls: r.validation.classification, perr,
+      contracts: (c ?? []).map((x: any) => ({ tx: x.transactionId, cap: x.metering.capability, n: x.observations.length, first: x.observations.slice(0, 2).map((ob: any) => ({ q: ob.quantity, s: ob.periodStart, e: ob.periodEnd, quality: ob.quality, rt: ob.readingType, dir: ob.direction, reg: ob.registerCode, prod: ob.productCode, res: ob.resolution })), last: x.observations.slice(-1).map((ob: any) => ({ q: ob.quantity, s: ob.periodStart, e: ob.periodEnd })), interp: x.interpretation })),
+      series: typeof pp === 'string' ? pp : pp.map((p: any) => ({ tx: p.transactionId, kind: p.seriesKind, ps: p.periodStart, pe: p.periodEnd, reg: p.registrationDate, lu: p.latestUpdateDate, res: p.resolution, unit: p.unit, product: p.productId, nq: p.quantities.length, q: p.quantities.slice(0, 3) })) }))
+  } catch (e: any) { out.push('### ' + name + '\nTHROW ' + e.message) }
+}
+const R = (v: string, t: string, reg = 'AES:901', mg?: string): any => ({ v, q: '220', pre: [`RFF+${reg}'`, ...(mg ? [`RFF+MG:${mg}'`] : [])], post: [`DTM+597:${t}:203'`, `CCI+++E22::260'`, `CAV+E27::260'`] })
+const mon = (extra: Partial<Tx> = {}): Tx => ({ id: 'TX1', start: '202611010000', end: '202612010000', res: '1', resFmt: '802', values: ['412'], reg: '202612010000', ...extra })
+it('p4', async () => {
+  await run('1 dygn kvart +0100', { txs: [day({ values: ['0.412', ...vals(95)] })] })
+  await run('2 dygn kvart tz +0200', { txs: [day()], tz: '+0200' })
+  await run('3 produktion CAV E18', { txs: [day({ cav: 'E18' })] })
+  await run('4 kvalitet 21, 56, NULL/46 i de tre första kvartarna', { txs: [day({ values: [{ v: '1.0', sts: '21' }, { v: '2.0', sts: '56' }, { v: 'NULL', sts: '46' }, ...vals(93)] })] })
+  await run('5 reaktiv energi K3', { txs: [day({ lin: '8716867000047', unit: 'K3' })] })
+  await run('6 negativt värde', { txs: [day({ values: ['-1.5', ...vals(95)] })] })
+  await run('7 månad energi + ställningar två register', { txs: [mon({ values: ['412', R('1000', '202611010000', 'AES:201', 'M123'), R('1300', '202612010000', 'AES:201'), R('500', '202611010000', 'AES:202', 'M123'), R('612', '202612010000', 'AES:202')] })] })
+  await run('8 delmånad', { txs: [mon({ start: '202611100000', end: '202612010000' })] })
+  await run('9 sommartidsdygn 2026-03-29 96 kvart', { txs: [day({ start: '202603290000', end: '202603300000' })] })
+  await run('10 saknat månadsvärde NULL', { txs: [mon({ values: [{ v: 'NULL', sts: '46' }, R('1000', '202611010000', 'AES:201', 'M123'), R('NULL', '202612010000', 'AES:201')] })] })
+  await run('11 slut före start', { txs: [day({ start: '202612030000', end: '202612020000', reg: '202612030000' })] })
+  await run('12 två dygn i en transaktion', { txs: [day({ start: '202612010000', end: '202612030000' }, 192)] })
+  await run('13 timvärden', { txs: [day({ res: '60' }, 24)] })
+  await run('14 status 99', { txs: [day({ values: [{ v: '1.0', sts: '99' }, ...vals(95)] })] })
+  fs.writeFileSync(new URL('./p4.out', import.meta.url), out.join('\n') + '\n')
+}, 120000)

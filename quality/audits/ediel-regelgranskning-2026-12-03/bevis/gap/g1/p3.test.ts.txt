@@ -1,0 +1,32 @@
+import fs from 'node:fs'
+import { canonicalBusinessSemanticsProjection, canonicalProdatProfileForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { extractEdielSubjectFromPayload, buildInnerEdifactMimeForSmime, buildOuterSmimeMime, buildSinglePartEdielBase64Mime } from '@/lib/ediel/transport/index.part-1'
+import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
+import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
+import { buildAckTimerPlan } from '@/lib/ediel/sla/createAckTimers'
+import { EDIEL_ACK_DEADLINE_MINUTES } from '@/lib/ediel/specRegistry'
+const out: string[] = []
+const log = (k: string, v: unknown) => out.push(k + ' => ' + (typeof v === 'string' ? v : JSON.stringify(v)))
+it('p3', () => {
+  for (const c of ['E66', 'S02', 'E31']) log('UTILTS ' + c + ' receiverRoles', canonicalBusinessSemanticsProjection({ family: 'UTILTS', code: c })?.receiverRoles)
+  for (const c of ['Z04', 'Z14', 'Z15', 'Z05', 'Z06', 'Z10']) log('PRODAT ' + c + ' receiverRole', canonicalProdatProfileForMessage(c)?.receiverRole)
+  for (const f of ['APERAK', 'CONTRL', 'UTILTS_ERR']) log(f + ' receiverRoles', canonicalBusinessSemanticsProjection({ family: f, code: f === 'UTILTS_ERR' ? 'ERR' : f })?.receiverRoles)
+  const raw = `UNA:+.? 'UNB+UNOC:3+22222:ZZ+11111:ZZ:PRODAT+261203:1000+REF1++23-DDQ-PRODAT++1'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC1+9+AB'UNT+3+1'UNZ+1+REF1'`
+  log('TR-06 ämnesrad', extractEdielSubjectFromPayload(raw, 'FALLBACK'))
+  log('TR-06 ämnesrad CONTRL', extractEdielSubjectFromPayload(`UNA:+.? 'UNB+UNOC:3+22222:ZZ+11111:ZZ+261203:1000+REF2++23-DDQ-PRODAT'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+X+11111:ZZ+22222:ZZ+1'UNT+3+1'UNZ+1+REF2'`, 'FALLBACK'))
+  const single = buildSinglePartEdielBase64Mime({ from: 'a@example.test', to: 'b@example.test', subject: 'S', filename: 'f.edi', contentType: 'application/EDIFACT', decodedPayload: raw.replace('DOC1', 'DÖC1'), encoding: 'latin1' }).toString('latin1')
+  log('TR-01 singelpart huvuden', single.split('\r\n\r\n')[0].split('\r\n').filter(l => !/^(Date|Message-ID)/.test(l)))
+  log('TR-01 kropp avkodad latin1 innehåller Ö som en byte 0xD6', Buffer.from(single.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').includes(Buffer.from([0x44, 0xd6, 0x43, 0x31])))
+  log('TR-14 inre MIME huvuden', buildInnerEdifactMimeForSmime({ filename: 'f.edi', decodedPayload: raw, encoding: 'latin1' }).toString('latin1').split('\r\n\r\n')[0].split('\r\n'))
+  log('TR-14 yttre MIME huvuden', buildOuterSmimeMime({ from: 'a@example.test', to: 'b@example.test', subject: 'S', encryptedDer: Buffer.from('x') }).toString('latin1').split('\r\n\r\n')[0].split('\r\n').filter(l => !/^(Date|Message-ID)/.test(l)))
+  try { buildSinglePartEdielBase64Mime({ from: 'a@example.test', to: 'b@example.test', subject: 'S', filename: 'f.edi', contentType: 'application/EDIFACT', decodedPayload: raw.replace('DOC1', 'DłC1'), encoding: 'latin1' }); log('TR-20 tecken utanför 8859-1', 'BYGGDES') } catch (e) { log('TR-20 tecken utanför 8859-1 THROW', (e as Error).message) }
+  // inbound ack classification
+  const c = (uci: string) => { try { return classifyCanonicalInboundAck(parseEdifactPayload(`UNA:+.? 'UNB+UNOB:2+11111:ZZ+22222:ZZ+261203:1000+CIN++23-DDQ-PRODAT'UNH+1+CONTRL:2:2:UN:EDIEL2'${uci}'UNT+3+1'UNZ+1+CIN'`)) } catch (e) { return 'THROW ' + (e as Error).message } }
+  log('ACK-03 CONTRL in kod 1', c('UCI+OUT1+22222:ZZ+11111:ZZ+1'))
+  log('ACK-03 CONTRL in kod 4', c('UCI+OUT1+22222:ZZ+11111:ZZ+4'))
+  log('ACK-03 CONTRL in kod 7', c('UCI+OUT1+22222:ZZ+11111:ZZ+7'))
+  log('ACK-03 CONTRL in utan kod', c('UCI+OUT1+22222:ZZ+11111:ZZ'))
+  log('GOV-04 frist minuter', EDIEL_ACK_DEADLINE_MINUTES)
+  log('GOV-04 timerplan (ankomst 10:00Z)', buildAckTimerPlan({ message_received_at: '2026-12-03T10:00:00.000Z', created_at: '2026-12-03T10:01:00.000Z' } as never))
+  fs.writeFileSync(new URL('./p3.out', import.meta.url), out.join('\n'))
+})

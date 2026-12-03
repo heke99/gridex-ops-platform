@@ -1,0 +1,40 @@
+import fs from 'node:fs'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { wire, msg, vals, day, type Tx, type Opt } from './g'
+const out: string[] = []
+function run(name: string, o: Opt, m: any = {}, extra: Opt[] = []) {
+  const raw = m.raw ?? wire(o, extra); delete m.raw
+  const row = msg(raw, { txs: o.txs, code: o.code, ...m })
+  let res: any
+  try {
+    let pol: any
+    try { pol = resolveCanonicalMessagePolicy(row, undefined, { admissionAt: row.message_received_at } as any) } catch (e: any) { res = { POLICY_THROW: e.message } }
+    const r = runUtiltsRuntimeForMessage(row, pol ? { canonicalPolicy: pol } : { referenceDate: row.message_received_at! })
+    res = { ...(res ?? {}), pol: pol ? pol.guide?.guideRevision : 'none', cls: r.validation.classification,
+      issues: [...new Set(r.validation.issues.map((i: any) => `${i.severity[0]}/${i.kind}/${i.code}${i.utiltsErrCode ? '/' + i.utiltsErrCode : ''}${i.aperakErcCode ? '/ERC' + i.aperakErcCode : ''}${i.aperakFieldCode ? '/f' + i.aperakFieldCode : ''}${i.aperakText ? '/"' + i.aperakText + '"' : ''}@${i.referenceNumber ?? '-'}`))],
+      disp: r.transactionDispositions.length > 6 ? r.transactionDispositions.length + ' st: ' + [...new Set(r.transactionDispositions.map((d: any) => d.disposition))].join(',') : r.transactionDispositions.map((d: any) => `${d.transactionId}:${d.disposition}:${d.responseType}`),
+      ack: { aperak: r.ackPlan.shouldSendAperak ? r.ackPlan.aperakOutcome : 'none', err: r.ackPlan.shouldSendUtiltsErr ? r.ackPlan.utiltsErrCodes : 'none', contrl: r.ackPlan.contrlOutcome, hdr: !!(r.ackPlan as any).utiltsHeaderRejection } }
+  } catch (e: any) { res = { ...(res ?? {}), THROW: String(e.message).slice(0, 300) } }
+  out.push('### ' + name + '\n' + JSON.stringify(res))
+}
+const R = (v: string, t: string, reg = 'AES:901', mg?: string): any => ({ v, q: '220', pre: [`RFF+${reg}'`, ...(mg ? [`RFF+MG:${mg}'`] : [])], post: [`DTM+597:${t}:203'`, `CCI+++E22::260'`, `CAV+E27::260'`] })
+const mon = (extra: Partial<Tx> = {}): Tx => ({ id: 'TX1', start: '202611010000', end: '202612010000', res: '1', resFmt: '802', values: ['412'], reg: '202612010000', ...extra })
+it('p2', () => {
+  const s02: Tx = { id: 'TX1', start: '202701010000', end: '202801010000', res: '1', resFmt: '802', reg: '202612030000', regQ: '368', reason: 'Z01', cci: null, values: Array.from({ length: 12 }, (_, i) => ({ v: String(100 + i), q: '135', sts: i < 3 ? '56' : undefined })) }
+  run('70 S02 tolv månader (UTL-N57)', { code: 'S02', txs: [s02] })
+  run('71 S02 elva månader', { code: 'S02', txs: [{ ...s02, values: s02.values!.slice(0, 11) }] })
+  run('72 S02 negativt värde (MV-H11)', { code: 'S02', txs: [{ ...s02, values: [{ v: '-5', q: '135' }, ...s02.values!.slice(1)] }] })
+  run('72b S02 med DTM+597 i stället för 368', { code: 'S02', txs: [{ ...s02, regQ: '597' }] })
+  run('72c S02 anledning E88 i stället för Z01 (UTL-U15)', { code: 'S02', txs: [{ ...s02, reason: 'E88' }] })
+  run('72d S02 med decimaler', { code: 'S02', txs: [{ ...s02, values: [{ v: '100.5', q: '135' }, ...s02.values!.slice(1)] }] })
+  const agg = (pc: string, q: string, v: string, reason: string, o: Partial<Tx> = {}): Tx => ({ id: 'TX1', mp: '', start: '202701010000', end: '202702010000', res: '1', resFmt: '802', reg: '202612030000', regQ: '368', reason, afterLoc: ["NAD+DDK+33333:SVK:260'", "NAD+DDQ+21660:SVK:260'"], afterLin: [`PIA+1+${pc}:PC:SVK:260+Z04:PT:SVK:260+Z02:OT:SVK:260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'`], cci: ["CCI+++E02::260'", "CAV+E01::260'", "CCI+++E12::260'", "CAV+E17::260'"], values: [{ v, q }], ...o })
+  run('73 S03 L915 negativt andelstal (UTL-U17/N58: korrekt tecken)', { code: 'S03', txs: [agg('L915', '135', '-123456', 'Z01')] })
+  run('74 S03 L915 positivt andelstal (fel tecken enligt N60)', { code: 'S03', txs: [agg('L915', '135', '123456', 'Z01')] })
+  run('74b S03 med decimaler (U18: hela kWh)', { code: 'S03', txs: [agg('L915', '135', '-123456.5', 'Z01')] })
+  const e31p = { start: '202610010000', end: '202611010000' }
+  run('75 E31 L917 negativt slutligt andelstal (UTL-N59/N60: korrekt tecken)', { code: 'E31', txs: [agg('L917', '136', '-123456', 'E43', e31p)] })
+  run('76 E31 L917 positivt (fel tecken enligt N60)', { code: 'E31', txs: [agg('L917', '136', '123456', 'E43', e31p)] })
+  run('77 E31 okänt nätområde (E49)', { code: 'E31', txs: [agg('L917', '136', '-123456', 'E43', e31p)] }, { matched: [], grid_owner_id: null })
+  fs.writeFileSync(new URL('./p2.out', import.meta.url), out.join('\n') + '\n')
+}, 120000)

@@ -1,0 +1,32 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {wrap,z04obj,row,brief} from './lib'
+const out:string[]=[]
+const run=(name:string,raw:string,code='Z04',o={})=>{try{const d=resolveCanonicalRuntimeDecision(row(raw,code,o),{observedAt:new Date('2026-12-01T08:05:00Z')} as never);out.push(`### ${name}\n${brief(d)}`)}catch(e){out.push(`### ${name}\nTHROW ${(e as Error).message.slice(0,400)}`)}}
+it('p1',()=>{
+  const A='735999888777777778',B='735999888000000116'
+  run('Z04L giltigt (exempel Bil.5)',wrap(z04obj('1',A,'1380197')))
+  run('Z04L två anläggningar, andra saknar startdatum 210',wrap([...z04obj('1',A,'1380197'),...z04obj('2',B,'1380198',{omit:/^DTM\+92/})]))
+  run('Z04L löpnr börjar på 2',wrap(z04obj('2',A,'1380197')))
+  run('Z04L löpnr lucka 1,3',wrap([...z04obj('1',A,'1380197'),...z04obj('3',B,'1380198')]))
+  run('Z04L utan ärendereferens 226',wrap(z04obj('1',A,'1380197',{omit:/^RFF\+LI/})))
+  run('Z04L kvittensbegäran NA',wrap(z04obj('1',A,'1380197'),{ack:'NA'}))
+  run('Z04L kvittensbegäran saknas',wrap(z04obj('1',A,'1380197'),{ack:''}))
+  run('Z04L kvittensbegäran XX',wrap(z04obj('1',A,'1380197'),{ack:'XX'}))
+  run('Z04L med oanvänt fält (DTM+93 X i Z04)',wrap(z04obj('1',A,'1380197',{add:['DTM+93:202701010000:203']})))
+  run('Z04L med 319 RFF+Z07 (D, villkor ej uppfyllt)',wrap(z04obj('1',A,'1380197',{add:['RFF+Z07:735999888777777779']})))
+  run('Z04L fel version E2SE5A',wrap(z04obj('1',A,'1380197'),{ver:'E2SE5A'}))
+  run('Z04L version E2SE7A',wrap(z04obj('1',A,'1380197'),{ver:'E2SE7A'}))
+  run('Z04L meddelandedatum framtid',wrap(z04obj('1',A,'1380197'),{dtm:'202612050800'}))
+  run('Z04L fel kvalificerare kund (SE9)',wrap(z04obj('1',A,'1380197').map(s=>s.replace(':SE2:260',':SE9:260'))))
+  run('Z04L personnr fel checksiffra',wrap(z04obj('1',A,'1380197').map(s=>s.replace('195705172590','195705172591'))))
+  run('Z04L NAD+IT id != LIN',wrap(z04obj('1',A,'1380197').map(s=>s.startsWith('NAD+IT')?s.replace(A,B):s)))
+  run('Z04L produktkod okänd L999',wrap(z04obj('1',A,'1380197').map(s=>s.replace('L917','L999'))))
+  run('Z04L produktkod L654Q',wrap(z04obj('1',A,'1380197').map(s=>s.replace('L917','L654Q'))))
+  run('Z04L mätmetod Z02 + L917',wrap(z04obj('1',A,'1380197').map(s=>s==='CAV+Z01'?'CAV+Z02':s)))
+  run('Z04D utan 319',wrap(z04obj('1',A,'1380197',{sub:'Z70'})))
+  run('Z04 application reference 23-DGI-PRODAT',wrap(z04obj('1',A,'1380197'),{appRef:'23-DGI-PRODAT'}),'Z04',{application_reference:'23-DGI-PRODAT'})
+  fs.writeFileSync(new URL('./p1.out',import.meta.url),out.join('\n\n'))
+})

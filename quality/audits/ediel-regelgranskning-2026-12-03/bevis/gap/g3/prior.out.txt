@@ -1,0 +1,6 @@
+Z14 med testflagga, eget Z13 finns: testFlag="1" env=test -> correlated
+Z14 med testflagga, inget eget Z13 (okänd ärendereferens, ACK-T26): testFlag="1" env=test -> internal_review (unmatched)
+  (kontroll: flagga borttagen=true)
+Z14 UTAN testflagga i testmiljö (som portalen sänder, TEST-20/21), eget Z13 finns: testFlag="" env=test -> internal_review (scope_unavailable)
+Z15 med föregående eget Z18: testFlag="1" env=test -> correlated
+Z15 utan föregående Z18 (kund återkallar/utflytt; TGT 9.1.1): testFlag="1" env=test -> internal_review (state_authority_unavailable)

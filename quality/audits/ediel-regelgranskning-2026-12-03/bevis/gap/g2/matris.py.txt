@@ -1,0 +1,30 @@
+import re,sys
+repo='<repo>/'
+b4=open(repo+'quality/audits/ediel-regelgranskning-2026-12-03/bilagor/B4_PRODAT_tekniska_regler_AI.md',encoding='utf8').read().split('\n')
+start=[i for i,l in enumerate(b4) if l.startswith('### 5.1')][0]
+end=[i for i,l in enumerate(b4) if l.startswith('### 5.2')][0]
+spec={}
+order=[]
+for l in b4[start:end]:
+    if not l.startswith('|'): continue
+    c=[x.strip() for x in l.strip().strip('|').split('|')]
+    if len(c)<15 or c[0] in('Fält','---'): continue
+    vals=[v.replace('–','-').replace('—','-') for v in c[2:15]]
+    spec[c[0]]=(c[1],vals); order.append(c[0])
+src=open(repo+'lib/ediel/prodat/prodat26AFieldMatrix.ts',encoding='utf8').read()
+code={}
+for m in re.finditer(r"fieldNumber:'([^']+)'.*?fieldKey:'([^']+)'.*?requirements:\[([^\]]+)\]",src):
+    code[m.group(1)]=(m.group(2),[x.strip().strip("'") for x in m.group(3).split(',')])
+print('spec rader',len(spec),'kod rader',len(code))
+print('spec-nycklar utan sifferträff:',[k for k in spec if k not in code])
+print('kod-nycklar som saknas i spec:',[k for k in code if k not in spec])
+cols=['Z01','Z02','Z03','Z04','Z05','Z06','Z08','Z09','Z10','Z13','Z14','Z15','Z18']
+n=d=0
+for k,(name,vals) in spec.items():
+    if k not in code: continue
+    for i,v in enumerate(vals):
+        n+=1
+        v0=re.sub(r'[^RDO\-X]','',v)[:1] if v else ''
+        if v0!=code[k][1][i]:
+            d+=1; print('AVVIK',k,name,cols[i],'spec=',repr(v),'kod=',code[k][1][i])
+print('jämförda celler',n,'avvikelser',d)

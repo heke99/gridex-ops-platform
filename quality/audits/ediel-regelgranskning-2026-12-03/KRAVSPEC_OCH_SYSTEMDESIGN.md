@@ -1620,6 +1620,8 @@ Bilagorna är läsrapporterna från den fullständiga genomläsningen. Varje bil
 | [B7](bilagor/B7_Forfattningar.md), [B11](bilagor/B11_Forfattningar_omforsok_2027.md) | Ellagen, mätförordningen, förordning 2023:242, bokföringslagen, EU 2023/1162, EIFS 2024:2; lagen om beräkning av lagstadgad tid; EU 2026/855; elmarknadslagen och elsystemförordningen (från 2027); branschvägledning om lagbytet | Källkvitto med förbehåll; ordagranna lydelser; svar per fråga; övriga regler; kommande ändringar med tabell gammalt → nytt lagrum (B7 avsnitt D); 46 regelrader med startdatum (B11 avsnitt C) |
 | [B8](bilagor/B8_Dubbelkontroll.md), [B9](bilagor/B9_Dubbelkontroll_PRODAT_tekniska_regler.md), [B10](bilagor/B10_Dubbelkontroll_UTILTS_handbok_test.md) | Oberoende kontrolläsningar av denna specifikation mot källtexterna, i tre omgångar | Omfattning; funna fel; osäkert; felaktiga hänvisningar; interna motsägelser; kontrollerade krav som stämde |
 
+Jämförelsen mellan denna specifikation och koden i Gridex OPS står i [GAPANALYS.md](GAPANALYS.md), med fyra delrapporter under `gap/` och körda prov under `bevis/gap/`. Specifikationen själv är fristående från koden.
+
 ## 6.2 Dokument lästa utanför bilagorna
 
 | ID | Dokument | Läst | Vad det ger |

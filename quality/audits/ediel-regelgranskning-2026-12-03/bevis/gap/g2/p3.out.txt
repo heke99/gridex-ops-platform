@@ -1,0 +1,405 @@
+### U1 Z03L start om 20 dagar
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U2 Z03L utan balansansvarig
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U3 Z03L start om 5 dagar (inom 14 dagar)
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612080000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U4 Z03L start om 15 månader
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202803070000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U5 Z03L start i går (retroaktivt)
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612020000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U6 Z03LK start i dag
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612030000:203'
+CCI++Z13'
+CAV+Z23'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U7 Z03LK start i går
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612020000:203'
+CCI++Z13'
+CAV+Z23'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U8 Z03 mätmetod Z04
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z04'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U9 Z03 mätmetod Z02 (utgått)
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z02'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U10 Z03 mätmetod Z01
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z01'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U11 Z03C återtagande
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z24'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U12 Z03 Z25 utan bilateral
+BYGGE THROW prodat_bilateral_capability_required:Z03:H
+
+### U13 Z03L personnr fel checksiffra
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029269:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U14 Z03L orgnr 10 siffror SE1
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+5560600348:SE1:260++Bolaget AB+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U15 Z03L födelsedatum
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+19680502:1:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U16 Z03L nätägarens kund-id (89)
+BGM+Z03+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+CCI++Z04'
+CAV+Z03'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+K123::89++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z03_supplier_switch
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z03:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U17 Z03L företagsnamn 54 tecken
+BYGGE THROW prodat_party_field_invalid
+
+### U18 Z03L två namnrader
+BYGGE THROW prodat_party_field_invalid
+
+### U19 Z03L adress: rad1 tom, rad2 ifylld
+BYGGE THROW prodat_render_blocked:Z03:PRODAT_END_USER_ADDRESS_VALUE_MISMATCH,PRODAT_INVOICEE_VALUE_MISMATCH,PRODAT_END_USER_ADDRESS_VALUE_MISMATCH,PRODAT_INVOICEE_VALUE_MISMATCH
+
+### U20 Z03L postnummer med blanksteg
+BYGGE THROW prodat_render_blocked:Z03:PRODAT_INVOICEE_VALUE_MISMATCH,PRODAT_INVOICEE_VALUE_MISMATCH
+
+### U21 Z01L
+BGM+Z01+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202612230000:203'
+CCI++Z13'
+CAV+Z22'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z01_customer_identity_request
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z01:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas
+
+### U22 Z01L start om 15 månader
+BGM+Z01+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+92:202803070000:203'
+CCI++Z13'
+CAV+Z22'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z01_customer_identity_request
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z01:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas
+
+### U23 Z08H slut i dag
+BGM+Z08+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+93:202612030000:203'
+CCI++Z13'
+CAV+Z25'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z08_contract_end
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z08:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z08:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U24 Z08H slut i går (retroaktivt)
+BGM+Z08+BGM0001+9+AB'
+DTM+137:202612032044:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1++49068:::89'
+DTM+93:202612020000:203'
+CCI++Z13'
+CAV+Z25'
+RFF+LI:LI0001'
+RFF+Z05:SYL'
+RFF+ANJ:AVTALNR123'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE'
+NAD+Z02+13333:160:SVK'
+byggfel=[]
+appRef=23-DDQ-PRODAT profil=prodat_z08_contract_end
+sändspärr(assertRulebookAllowsSend)=STOPPAT: PRODAT D-villkor blockerar skick: PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z08:229, P26.A s.22/79/117-118: ["49068","89"]: självständigt valt adressunderlag saknas | PRODAT_DEPENDENT_CONDITION_UNDETERMINED: Z08:INVOICEE_GROUP, P26.A s.23/82/109: ["49068","89"]: oberoende valt underlag saknas
+
+### U25 Z08 Z23 (LK, bilateral)
+BYGGE THROW prodat_bilateral_capability_required:Z08:LK

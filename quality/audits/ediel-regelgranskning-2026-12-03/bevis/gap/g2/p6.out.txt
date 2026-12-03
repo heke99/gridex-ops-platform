@@ -1,0 +1,44 @@
+### AI0 anvisningens exempel ORDAGRANT (huvud med avslutande semikolon)
+  THROW ai_list_header_invalid
+
+### AI1 anvisningens exempel (två rader samma anläggning)
+  {"header":{"listType":"AI","networkEdielId":"99999","networkName":"Elverket","supplierEdielId":"88888","supplierName":"Elhandlaren","createdAt":"201406010832","validityDate":null,"fromDate":"20140501","toDate":"20140601","version":"Ver20140401"},"rader":2,"rad1":["M10150","","20140526"]}
+
+### AI2 CRLF och avslutande radbrytning
+  2
+
+### AI3 detaljrad utan avslutande semikolon
+  THROW ai_list_detail_cardinality_invalid
+
+### AI4 fel version Ver20100101
+  THROW ai_list_version_unsupported
+
+### AI5 TillDatum = FrånDatum i huvudet
+  1
+
+### AI6 detaljdatum utanför huvudets period
+  THROW ai_list_detail_period_invalid
+
+### AI7 detaljdatum = huvudets TillDatum
+  THROW ai_list_detail_period_invalid
+
+### AI8 BI-exemplet
+  {"header":{"listType":"BI","networkEdielId":"99999","networkName":"Elverket","supplierEdielId":"88888","supplierName":"Elhandlaren","createdAt":"201406121319","validityDate":"20140801","fromDate":null,"toDate":null,"version":"Ver20140401"},"rad":{"grid_area":"TET","metering_point_id":"735999888000000086","identity_agency":"9","new_grid_area":"TES","new_metering_point_id":"","new_identity_agency":"","new_network_ediel_id":"","address":"","postal_code":"","city":"","balance_responsible_ediel_id":"","meter_number":"","settlement_method":"","annual_consumption":"","reporting_frequency":"","measurement_method":"","aggregate_product":"","customer_identity":"","customer_name":"","valid_from":"","va
+
+### AI9 GLN-format nätföretag (13 siffror) i huvudet
+  THROW ai_list_header_parties_required
+
+### AI10 ISO 8859-1-fil läst som latin1 (å ä ö)
+  "Korvvägen 18"
+
+### AI11 bygge av egen AI-lista (elhandel)
+  "AI;99999;Elverket;88888;Elhandlaren;202612010832;;20261101;20261201;Ver20140401\nTES;735999888000000086;9;;;;;Korvvägen 18;11820;Stockholm;91109;;;;;;;195211231864;Pia Bengtsson;;;"
+
+### AI12 bygge av BI-lista (ska nekas för elhandel)
+  THROW ai_bi_outbound_network_role_required
+
+### AI13 avvikelseskäl: okänd anläggning
+  ["metering_point_not_found"]
+
+### AI14 avvikelseskäl: känd anläggning, annan balansansvarig/kund (jämförs de?)
+  []

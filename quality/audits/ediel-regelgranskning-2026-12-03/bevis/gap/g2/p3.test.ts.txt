@@ -1,0 +1,51 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import { renderProdat26A } from '@/lib/ediel/prodat/engine'
+import { assertRulebookAllowsSend } from '@/lib/ediel/rulebook/sendGuards'
+import { selectedAddressFact, selectedInvoiceeFact } from '<repo>/__tests__/fixtures/prodat-ud'
+const out: string[] = []
+const now=new Date()
+const iso=(d:Date)=>d.toISOString().slice(0,10)
+const plus=(n:number)=>iso(new Date(now.getTime()+n*86400000))
+const env=(segs:string[],appRef:string)=>{const m=['UNH+1+PRODAT:D:97A:UN:E2SE6A',...segs];return "UNA:+.? '"+[`UNB+UNOC:3+11111:ZZ+22222:ZZ+${iso(now).slice(2).replace(/-/g,'')}:1000+REF1++${appRef}++1`,...m,`UNT+${m.length+1}+1`,'UNZ+1+REF1'].join("'")+"'"}
+const show = (name: string, ctx: Record<string, unknown>,guard=true) => {
+  try { const r = renderProdat26A({ context: ctx as never, generatedAt: now }) as any
+    let g='(ej prövat)'
+    if(guard){try{const raw=env(r.segments,r.diagnostics?.rulebookApplicationReference);const v=assertRulebookAllowsSend({id:'00000000-0000-4000-8000-000000000009',company_id:'00000000-0000-4000-8000-0000000000aa',direction:'outbound',message_standard:'edifact',message_family:'PRODAT',message_code:ctx.code,raw_payload:raw,parsed_payload:{},validation_report:{},application_reference:r.diagnostics?.rulebookApplicationReference,environment:'test',test_flag:1,sender_ediel_id:'11111',receiver_ediel_id:'22222',process_type:r.diagnostics?.rulebookProcessGroup,status:'queued',created_at:now.toISOString()} as never) as any;g='TILLÅTET; varningar='+JSON.stringify((v?.issues??[]).map((i:any)=>i.code+':'+String(i.description).slice(0,70))).slice(0,500)}catch(e){g='STOPPAT: '+(e as Error).message.slice(0,600)}}
+    out.push(`### ${name}\n${(r.segments ?? []).join("'\n")}'\nbyggfel=${JSON.stringify((r.issues ?? []).map((i: any) => i.severity + ':' + i.code + ':' + String(i.description).slice(0, 110)))}\nappRef=${r.diagnostics?.rulebookApplicationReference} profil=${r.diagnostics?.profileKey}\nsändspärr(assertRulebookAllowsSend)=${g}`) }
+  catch (e) { out.push(`### ${name}\nBYGGE THROW ${(e as Error).message.slice(0, 500)}`) }
+}
+const pid='196805029268'
+const facts = (mp='49068',id=pid,q:any='SE2')=>({ endUserAddressObjects: [selectedAddressFact(mp, 'A', '89', id, ['Stora kyrkvägen 126'], q)], invoiceeObjects: [selectedInvoiceeFact(mp, 'A', '89', id, ['Stora kyrkvägen 126'], q, '29037', 'Arkelstorp')] })
+const base = { bgmReference: 'BGM0001', transactionReference: 'LI0001', senderEdielId: '11111', receiverEdielId: '22222', customerName: 'Olsson Ulla', customerNameLines: ['Olsson Ulla'], customerIdAgency: '260', customerId: pid, customerIdCodeListQualifier: 'SE2',
+  meterPointId: '49068', meterPointIdAgency: '89', gridAreaId: 'SYL', customerAddress: 'Stora kyrkvägen 126', customerAddressLines: ['Stora kyrkvägen 126'], customerCity: 'Arkelstorp', customerPostalCode: '29037', customerCountry: 'SE', balanceResponsibleId: '13333', powerOfAttorneyReference: 'AVTALNR123', contractReference: 'AVTALNR123', dependentConditionFacts: facts() }
+const z03={...base,code:'Z03',reasonForTransaction:'Z22',meteringMethod:'Z03',startDate:plus(20)}
+it('p3', () => {
+  show('U1 Z03L start om 20 dagar', z03)
+  show('U2 Z03L utan balansansvarig', { ...z03, balanceResponsibleId: null })
+  show('U3 Z03L start om 5 dagar (inom 14 dagar)', { ...z03, startDate: plus(5) })
+  show('U4 Z03L start om 15 månader', { ...z03, startDate: plus(460) })
+  show('U5 Z03L start i går (retroaktivt)', { ...z03, startDate: plus(-1) })
+  show('U6 Z03LK start i dag', { ...z03, reasonForTransaction:'Z23', startDate: plus(0) })
+  show('U7 Z03LK start i går', { ...z03, reasonForTransaction:'Z23', startDate: plus(-1) })
+  show('U8 Z03 mätmetod Z04', { ...z03, meteringMethod:'Z04' })
+  show('U9 Z03 mätmetod Z02 (utgått)', { ...z03, meteringMethod:'Z02' })
+  show('U10 Z03 mätmetod Z01', { ...z03, meteringMethod:'Z01' })
+  show('U11 Z03C återtagande', { ...z03, reasonForTransaction:'Z24' })
+  show('U12 Z03 Z25 utan bilateral', { ...z03, reasonForTransaction:'Z25' })
+  show('U13 Z03L personnr fel checksiffra', { ...z03, customerId:'196805029269', dependentConditionFacts:facts('49068','196805029269') })
+  show('U14 Z03L orgnr 10 siffror SE1', { ...z03, customerId:'5560600348', customerIdCodeListQualifier:'SE1', customerName:'Bolaget AB', customerNameLines:['Bolaget AB'], dependentConditionFacts:facts('49068','5560600348','SE1') })
+  show('U15 Z03L födelsedatum', { ...z03, customerId:'19680502', customerIdCodeListQualifier:'1', dependentConditionFacts:facts('49068','19680502','1') })
+  show('U16 Z03L nätägarens kund-id (89)', { ...z03, customerId:'K123', customerIdAgency:'89', customerIdCodeListQualifier:'', dependentConditionFacts:facts('49068','K123','') })
+  show('U17 Z03L företagsnamn 54 tecken', { ...z03, customerName: 'Aktiebolaget Mycket Långt Företagsnamn Sverige Holding', customerNameLines: undefined, customerId: '5560600348', customerIdCodeListQualifier: 'SE1', dependentConditionFacts:facts('49068','5560600348','SE1') })
+  show('U18 Z03L två namnrader', { ...z03, customerName: 'Aktiebolaget Mycket Långt Företagsna', customerNameLines: ['Aktiebolaget Mycket Långt Företagsna','mn Sverige Holding'] })
+  show('U19 Z03L adress: rad1 tom, rad2 ifylld', { ...z03, customerAddressLines:['','Box 12'] })
+  show('U20 Z03L postnummer med blanksteg', { ...z03, customerPostalCode:'290 37' })
+  show('U21 Z01L', { ...base, code:'Z01', reasonForTransaction:'Z22', startDate:plus(20) })
+  show('U22 Z01L start om 15 månader', { ...base, code:'Z01', reasonForTransaction:'Z22', startDate:plus(460) })
+  show('U23 Z08H slut i dag', { ...base, code:'Z08', reasonForTransaction:'Z25', endDate:plus(0) })
+  show('U24 Z08H slut i går (retroaktivt)', { ...base, code:'Z08', reasonForTransaction:'Z25', endDate:plus(-1) })
+  show('U25 Z08 Z23 (LK, bilateral)', { ...base, code:'Z08', reasonForTransaction:'Z23', endDate:plus(0) })
+  fs.writeFileSync(new URL('./p3.out', import.meta.url), out.join('\n\n'))
+})

@@ -1,0 +1,104 @@
+1 Z14V giltig
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+2 Z14VH giltig (S18, DTM91)
+  syntax=accepted app=accepted func=accepted subtype=VH scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+3 Z14V utan NAD+IT (ES-22)
+  syntax=accepted app=rejected func=manual_review subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:negative[ERC41/233 "Anläggnings-id saknas" LI=02382812480014; ERC41/234 "Adress-anläggning saknas" LI=02382812480014]
+  fel: FIELD_MATRIX_REQUIRED_FIELD_MISSING(233:missing), FIELD_MATRIX_REQUIRED_FIELD_MISSING(234:missing), PRODAT_DEPENDENT_FIELD_MISSING
+4 Z14V utan RFF+Z09
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:negative[ERC41/325 "Tillståndets id saknas" LI=02382812480014]
+  fel: FIELD_MATRIX_REQUIRED_FIELD_MISSING(325:missing)
+5 Z14V utan DTM+90
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:negative[ERC41/302 "Rapportstartdatum saknas" LI=02382812480014]
+  fel: FIELD_MATRIX_REQUIRED_FIELD_MISSING(302:missing)
+6 Z14V status A76 (fel för V)
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:negative[ERC42/322 "Felaktigt Tillståndets status A76" LI=02382812480014]
+  fel: PRODAT_PERMISSION_322_INVALID(322:invalid)
+7 Z14V utan syfte, privatkund
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+8 Z14N A13
+  syntax=accepted app=accepted func=accepted subtype=N scenario=prodat_permission_rejected
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+9 Z14N A76
+  syntax=accepted app=accepted func=accepted subtype=N scenario=prodat_permission_rejected
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+10 Z14N A74 (fel)
+  syntax=accepted app=rejected func=accepted subtype=N scenario=prodat_permission_rejected
+  plan: CONTRL:positive | APERAK:negative[ERC42/322 "Felaktigt Tillståndets status A74" LI=02382812480014]
+  fel: PRODAT_PERMISSION_322_INVALID(322:invalid)
+11 Z14N med anläggnings-id
+  syntax=accepted app=accepted func=accepted subtype=N scenario=prodat_permission_rejected
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+12 Z14V två anläggningar
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+13 Z14V två anläggningar, andra utan Z09
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:negative[ERC41/325 "Tillståndets id saknas" LI=02382812480014]
+  fel: FIELD_MATRIX_REQUIRED_FIELD_MISSING(325:missing)
+14 Z14V utan energiprodukt
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:negative[ERC41/506 "Produkt id (Energiprodukt) saknas" LI=02382812480014]
+  fel: PRODAT_ENERGY_PRODUCT_REQUIRED(506:missing)
+15 Z14V i produktion (ingen testflagga)
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+16 Z14V godkänd 2026-10-01 (DTM693 långt före)
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_approved
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+20 Z15V giltig A75/B80
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+21 Z15V ogiltig status A13 (ACK-T27)
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:negative[ERC42/322 "Felaktigt Tillståndets status A13" LI=02382812480014]
+  fel: PRODAT_PERMISSION_322_INVALID(322:invalid)
+22 Z15V ogiltig orsak B81 (ACK-T27)
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:negative[ERC42/324 "Felaktigt Orsak till tillståndets upphörande B81" LI=02382812480014]
+  fel: PRODAT_PERMISSION_324_INVALID(324:invalid)
+23 Z15V orsak E37
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+24 Z15V orsak B77
+  syntax=accepted app=accepted func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+25 Z15V utan status
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:negative[ERC41/322 "Tillståndets status saknas" LI=02382812480014]
+  fel: PRODAT_PERMISSION_322_MISSING(322:missing)
+26 Z15V utan Z09
+  syntax=accepted app=rejected func=accepted subtype=V scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:negative[ERC41/325 "Tillståndets id saknas" LI=02382812480014]
+  fel: FIELD_MATRIX_REQUIRED_FIELD_MISSING(325:missing)
+27 Z15C (CAV Z24?) A74
+  syntax=accepted app=accepted func=accepted subtype=C scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:positive
+  fel: -
+28 Z15 undertyp C som bokstav
+  syntax=accepted app=rejected func=accepted subtype=C scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:negative[ERC42/223 "Felaktigt Transaktionstyp (undertyp) C" LI=02382812480014]
+  fel: PRODAT_TRANSACTION_REASON_INVALID(223:invalid)
+29 Z15VH S18
+  syntax=accepted app=accepted func=accepted subtype=VH scenario=prodat_permission_terminated
+  plan: CONTRL:positive | APERAK:positive
+  fel: -

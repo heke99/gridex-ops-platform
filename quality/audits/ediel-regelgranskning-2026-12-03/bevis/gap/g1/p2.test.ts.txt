@@ -1,0 +1,98 @@
+import fs from 'node:fs'
+import { vi } from 'vitest'
+const db: Record<string, Array<Record<string, unknown>>> = {}
+const queries: string[] = []
+function builder(table: string) {
+  let rows = [...(db[table] ?? [])]; const filters: string[] = []
+  const b: Record<string, unknown> = {}
+  const self = () => b
+  b.select = () => self()
+  b.eq = (c: string, v: unknown) => { filters.push(`${c}=${String(v)}`); rows = rows.filter(r => r[c] === v); return self() }
+  b.in = (c: string, v: unknown[]) => { filters.push(`${c} in`); rows = rows.filter(r => v.includes(r[c])); return self() }
+  b.not = (c: string, op: string, v: string) => { filters.push(`not ${c}`); if (op === 'in') { const list = v.replace(/[()]/g, '').split(','); rows = rows.filter(r => !list.includes(String(r[c]))) } return self() }
+  b.is = (c: string, v: unknown) => { rows = rows.filter(r => (r[c] ?? null) === v); return self() }
+  b.ilike = () => self(); b.order = () => self(); b.abortSignal = () => self()
+  b.limit = (n: number) => { rows = rows.slice(0, n); return self() }
+  b.maybeSingle = () => { queries.push(`${table}[${filters.join(',')}]`); return Promise.resolve({ data: rows[0] ?? null, error: null }) }
+  b.then = (res: (v: unknown) => unknown) => { queries.push(`${table}[${filters.join(',')}]`); return Promise.resolve({ data: rows, error: null, count: rows.length }).then(res) }
+  return b
+}
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (t: string) => builder(t), rpc: () => Promise.resolve({ data: null, error: null }) } }))
+import { resolveTenantForInboundEdiel } from '@/lib/inbound-mail/inboundTenantResolver'
+import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
+const out: string[] = []
+const log = (k: string, v: unknown) => out.push(k + ' => ' + (typeof v === 'string' ? v : JSON.stringify(v)))
+const A = 'aaaaaaaa-0000-4000-8000-000000000001', B = 'bbbbbbbb-0000-4000-8000-000000000002', C = 'cccccccc-0000-4000-8000-000000000003'
+const actor = (c: string) => c.replace(/^.{8}/, 'ac700000'), agent = 'a9e00000-0000-4000-8000-000000000009'
+const vf = '2020-01-01T00:00:00Z'
+function seed(o: { agentFor?: string[]; rolesA?: string[]; env?: string } = {}) {
+  const env = o.env ?? 'production'
+  for (const k of Object.keys(db)) delete db[k]
+  db.tenant_ediel_profiles = [A, B, C].map((c, i) => ({ id: 'p' + i, company_id: c, environment: env, market: 'electricity', is_enabled: true, valid_from: vf, valid_to: null }))
+  db.tenant_actor_identifiers = [[A, '22222'], [B, '33333'], [C, '44444']].map(([c, id], i) => ({ id: 'i' + i, company_id: c, environment: env, actor_id: actor(c), identifier_type: 'EdielId', identifier_value: id, valid_from: vf, valid_to: null }))
+  db.tenant_actor_roles = [...(o.rolesA ?? ['electricity_supplier']).map((r, i) => ({ id: 'ra' + i, company_id: A, environment: env, actor_id: actor(A), role_code: r, valid_from: vf, valid_to: null })),
+    { id: 'rb', company_id: B, environment: env, actor_id: actor(B), role_code: 'energy_service_company', valid_from: vf, valid_to: null },
+    { id: 'rc', company_id: C, environment: env, actor_id: actor(C), role_code: 'electricity_supplier', valid_from: vf, valid_to: null }]
+  db.tenant_counterparty_relations = (o.agentFor ?? []).map((c, i) => ({ id: 'rel' + i, company_id: c, environment: env, counterparty_actor_id: agent, relation_type: 'ediel_transport_agent', is_enabled: true, valid_from: vf, valid_to: null }))
+  db.platform_actor_identifiers = [{ id: 'pa', actor_id: agent, identifier_type: 'EdielId', identifier_value: '99999', valid_from: null, valid_to: null }]
+  db.ediel_actor_settings = []; db.ediel_route_profiles = []; db.communication_routes = []; db.ediel_messages = []
+}
+const prodat = (code: string, o: { unbRecv?: string; nadDo?: string | null; app?: string; snd?: string; test?: boolean } = {}) => `UNA:+.? 'UNB+UNOC:3+${o.snd ?? '11111'}:ZZ+${o.unbRecv ?? '22222'}:ZZ+261203:1000+ICH1++${o.app ?? '23-DDQ-PRODAT'}++1${o.test ? '++1' : ''}'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+${code}+DOC1+9+AB'DTM+137:202612031000:203'NAD+MS+${o.snd ?? '11111'}::260'${o.nadDo === null ? '' : `NAD+DO+${o.nadDo ?? '22222'}::260'`}LIN+1++735999000000000011:::9'DTM+92:202612150000:203'RFF+LI:TXA'UNT+9+1'UNZ+1+ICH1'`
+const utilts = (o: { unbRecv?: string; mr?: string; app?: string; role?: string } = {}) => `UNA:+.? 'UNB+UNOC:3+11111:ZZ+${o.unbRecv ?? '22222'}:ZZ+261203:1000+ICHU++${o.app ?? '23-DDQ-E66-T'}++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+DOCU+9+AB'DTM+137:202612031000:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+11111::260'NAD+MR+${o.mr ?? '22222'}::260'NAD+${o.role ?? 'DDQ'}'IDE+24+TX1'UNT+10+1'UNZ+1+ICHU'`
+const contrl = (recv: string) => `UNA:+.? 'UNB+UNOC:3+11111:ZZ+${recv}:ZZ+261203:1000+CIN++23-DDQ-PRODAT'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+OUTREF1+${recv}:ZZ+11111:ZZ+1'UNT+3+1'UNZ+1+CIN'`
+const run = async (name: string, raw: string, extra: Record<string, unknown> = {}) => {
+  queries.length = 0
+  try {
+    const parsed = parseEdifactPayload(raw)
+    const r = await resolveTenantForInboundEdiel({ environment: 'production', parsed, ...extra } as never)
+    log(name, { status: r.status, company: r.companyId === A ? 'A' : r.companyId === B ? 'B' : r.companyId === C ? 'C' : r.companyId, source: r.source, legal: r.marketActorEdielId, unb: r.receiverEdielId, reasons: r.reasons })
+  } catch (e) { log(name + ' THROW', (e as Error).message) }
+}
+it('p2', async () => {
+  seed()
+  await run('B1 Z04 till A (UNB 22222, NAD DO 22222)', prodat('Z04'))
+  await run('B2 Z04 UNB 22222 men NAD DO 33333 (B:s id)', prodat('Z04', { nadDo: '33333' }))
+  await run('B3 Z04 UNB 33333, NAD DO 33333 (B är bara ESCO)', prodat('Z04', { unbRecv: '33333', nadDo: '33333' }))
+  await run('B4 Z14 till A (A är bara elhandel)', prodat('Z14'))
+  await run('B5 Z14 till B (ESCO)', prodat('Z14', { unbRecv: '33333', nadDo: '33333', app: '23-DGI-PRODAT' }))
+  await run('B6 Z04 utan NAD DO', prodat('Z04', { nadDo: null }))
+  await run('B7 Z04 till A, mailbox tillhör B', prodat('Z04'), { mailboxCompanyId: B })
+  await run('B8 Z04 till A, okänd avsändare 77777', prodat('Z04', { snd: '77777' }))
+  await run('B9 Z04 till A med Application Reference 23-DGI-PRODAT (fel roll i UNB)', prodat('Z04', { app: '23-DGI-PRODAT' }))
+  await run('B10 Z04 okänt Ediel-id 55555', prodat('Z04', { unbRecv: '55555', nadDo: '55555' }))
+  await run('B11 Z04 till A med testflagga i produktionsmiljö', prodat('Z04', { test: true }))
+  await run('B12 Z04 till A, miljö test (A finns bara i production)', prodat('Z04'), { environment: 'test' })
+  await run('B13 Z04 till A utan miljö', prodat('Z04'), { environment: null })
+  await run('B14 E66 till A (MR 22222, DDQ)', utilts())
+  await run('B15 E66 till A, UNB DDQ men NAD+DGI (A bara elhandel)', utilts({ role: 'DGI' }))
+  await run('B16 E66 till B (ESCO) med 23-DDQ-E66-T och NAD+DDQ', utilts({ unbRecv: '33333', mr: '33333' }))
+  await run('B17 CONTRL till A', contrl('22222'))
+  // two roles
+  seed({ rolesA: ['electricity_supplier', 'energy_service_company'] })
+  await run('R1 A två roller: Z04', prodat('Z04'))
+  await run('R2 A två roller: Z14 med 23-DDQ-PRODAT (fel roll i UNB)', prodat('Z14'))
+  // agent for A and C
+  seed({ agentFor: [A, C] })
+  await run('O1 ombud 99999 för A och C: Z04 UNB 99999, NAD DO 22222', prodat('Z04', { unbRecv: '99999' }))
+  await run('O2 ombud: Z04 UNB 99999, NAD DO 44444 (C)', prodat('Z04', { unbRecv: '99999', nadDo: '44444' }))
+  await run('O3 ombud: Z04 UNB 22222 direkt (förbi ombud), NAD DO 22222', prodat('Z04'))
+  await run('O4 ombud: Z04 UNB 99999, NAD DO 33333 (B har inget ombud)', prodat('Z04', { unbRecv: '99999', nadDo: '33333' }))
+  await run('O5 ombud: CONTRL UNB-mottagare 99999', contrl('99999'))
+  await run('O6 ombud: CONTRL UNB-mottagare 22222', contrl('22222'))
+  // CONTRL with matched outbound in another company
+  seed()
+  db.ediel_messages = [{ id: 'm1', company_id: B, direction: 'outbound', environment: 'production', message_family: 'PRODAT', interchange_reference: 'OUTREF1', sender_ediel_id: '22222', receiver_ediel_id: '11111' }]
+  await run('K1 CONTRL till 22222 (A), men utskick med samma referens och parter ligger hos B', contrl('22222'))
+  db.ediel_messages = [{ id: 'm1', company_id: A, direction: 'outbound', environment: 'production', message_family: 'PRODAT', interchange_reference: 'OUTREF1', sender_ediel_id: '22222', receiver_ediel_id: '11111' }]
+  await run('K2 CONTRL till A med eget utskick', contrl('22222'))
+  log('K2 frågor mot ediel_messages (bolagsfilter?)', queries.filter(q => q.startsWith('ediel_messages')).slice(0, 2))
+  seed()
+  const aperak = (recv: string, nad: string) => `UNA:+.? 'UNB+UNOC:3+11111:ZZ+${recv}:ZZ+261203:1000+AIN++23-DDQ-PRODAT++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612031000:203'RFF+ACW:DOCX'NAD+FR+11111::260'NAD+DO+${nad}::260'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999000000000011'RFF+LI:TXA'UNT+11+1'UNZ+1+AIN'`
+  await run('B18 E66 till B (ESCO) med 23-DGI-E66-T och NAD+DGI', utilts({ unbRecv: '33333', mr: '33333', app: '23-DGI-E66-T', role: 'DGI' }))
+  await run('B19 APERAK till A (UNB 22222, NAD DO 22222)', aperak('22222', '22222'))
+  await run('B20 APERAK UNB 22222 men NAD DO 33333', aperak('22222', '33333'))
+  seed({ agentFor: [A, C] })
+  await run('O7 ombud: APERAK UNB 99999, NAD DO 22222', aperak('99999', '22222'))
+  await run('O8 ombud: E66 UNB 99999, NAD MR 44444 (C)', utilts({ unbRecv: '99999', mr: '44444' }))
+  fs.writeFileSync(new URL('./p2.out', import.meta.url), out.join('\n'))
+})

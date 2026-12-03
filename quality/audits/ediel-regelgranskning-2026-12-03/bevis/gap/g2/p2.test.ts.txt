@@ -1,0 +1,28 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {buildAperakDraft} from '@/lib/ediel/ack'
+import {wrap,z04obj,row} from './lib'
+const out:string[]=[]
+const run=(name:string,raw:string,code='Z04',o={},force?:'positive')=>{try{const m=row(raw,code,o);const d=resolveCanonicalRuntimeDecision(m,{observedAt:new Date('2026-12-01T08:05:00Z')} as never)
+  const plan=(d.responsePlan as any[]).find(p=>p.family==='APERAK')
+  let wire='(ingen APERAK i planen)'
+  if(plan||force){try{const dr=buildAperakDraft({sourceMessage:m,outcome:force??plan.outcome,applicationErrors:force?null:plan.applicationErrors,messageText:plan?.reason}) as any;wire=String(dr.rawPayload).split("'").filter(Boolean).map((s:string)=>'    '+s+"'").join('\n')+`\n    [appRef=${dr.applicationReference} testFlag=${dr.testFlag} requiresContrl=${dr.requiresContrl}]`}catch(e){wire='APERAK-BYGGE THROW '+(e as Error).message.slice(0,300)}}
+  out.push(`### ${name}\n  beslut: syntax=${d.syntaxDecision} app=${d.applicationDecision} plan=${(d.responsePlan as any[]).map(p=>p.family+':'+p.outcome).join(',')}\n${wire}`)}catch(e){out.push(`### ${name}\nTHROW ${(e as Error).message.slice(0,400)}`)}}
+it('p2',()=>{
+  const A='735999888777777778',B='735999888000000116'
+  run('A1 Z04L giltigt -> positivt APERAK (framtvingat bygge som efter kvitto)',wrap(z04obj('1',A,'1380197')),'Z04',{},'positive')
+  run('A2 två anläggningar, andra saknar 210',wrap([...z04obj('1',A,'1380197'),...z04obj('2',B,'1380198',{omit:/^DTM\+92/})]))
+  run('A3 löpnr börjar på 2',wrap(z04obj('2',A,'1380197')))
+  run('A4 löpnr lucka 1,3',wrap([...z04obj('1',A,'1380197'),...z04obj('3',B,'1380198')]))
+  run('A5 utan ärendereferens',wrap(z04obj('1',A,'1380197',{omit:/^RFF\+LI/})))
+  run('A6 två fel på samma anläggning (210 och 224 saknas)',wrap(z04obj('1',A,'1380197',{omit:/^DTM\+92|^RFF\+MG/})))
+  run('A7 kvittensbegäran saknas',wrap(z04obj('1',A,'1380197'),{ack:''}))
+  run('A8 oanvänt fält i Z04: DTM+93 (211 = "-")',wrap(z04obj('1',A,'1380197').flatMap(s=>s.startsWith('DTM+92')?[s,'DTM+93:202701010000:203']:[s])))
+  run('A9 oanvänt fält i Z04: RFF+Z02 gammalt mätarnr (225 "-")',wrap(z04obj('1',A,'1380197').flatMap(s=>s.startsWith('RFF+MG')?[s,'RFF+Z02:OLD1']:[s])))
+  run('A10 Z04L med fakturamottagare-id fel kodlista (grå rad 250)',wrap(z04obj('1',A,'1380197').flatMap(s=>s.startsWith('NAD+IT')?[s,'NAD+IV+XX:ZZ9:999++Fakt AB+Gatan 1+Ort++12345+SE']:[s])))
+  run('A11 fel kodlisteansvarig i NAD+UD (3055=999)',wrap(z04obj('1',A,'1380197').map(s=>s.replace(':SE2:260',':SE2:999'))))
+  run('A12 subadress i UNB, positiv',wrap(z04obj('1',A,'1380197')).replace('33333:ZZ+44444:ZZ','33333:ZZ:NAT+44444:ZZ:PRODAT'),'Z04',{},'positive')
+  fs.writeFileSync(new URL('./p2.out',import.meta.url),out.join('\n\n'))
+})

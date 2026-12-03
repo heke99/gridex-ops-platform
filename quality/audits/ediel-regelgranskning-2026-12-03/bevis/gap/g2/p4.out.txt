@@ -1,0 +1,99 @@
+### I1 Z05L slut i framtiden
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I2 Z05LK retroaktivt utflyttsdatum (2026-10-01)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I3 Z05C
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I4 Z05LK med kundstatus Z41 (dödsfall)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I5 Z04A anvisning (Z26)
+  syntax=accepted app=manual_review func=not_applicable disp=internal_review:["prodat_bilateral_capability_required:Z04:A"]
+  plan=CONTRL:positive 
+  övrigt=["error:CANONICAL_POLICY_RESOLUTION_FAILED:prodat_bilateral_capability_required:Z04:A"]
+
+### I6 Z04C (Z24)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I7 Z04LK (Z23)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I8 Z04D med 319
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I9 Z04 Z25 (bilateral)
+  syntax=accepted app=manual_review func=not_applicable disp=internal_review:["prodat_bilateral_capability_required:Z04:H"]
+  plan=CONTRL:positive 
+  övrigt=["error:CANONICAL_POLICY_RESOLUTION_FAILED:prodat_bilateral_capability_required:Z04:H"]
+
+### I10 Z06F (E64) exempel
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I11 Z06G (E32)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I12 Z06E (E34) utan kundstatus
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I13 Z06F före leveransstart med DTM+92
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I14 Z06F okänd produktkod L999
+  syntax=accepted app=rejected func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:negative ERC 42/242 "Felaktigt Produktkod L999"
+  övrigt=["error:PRODAT_DEPENDENT_PRODUCT_INVALID:Z06:242, P26.A s.20,68–69: exakt en giltig EL-produkt krävs i första 7110; gas/energi-id, tomma elle"]
+
+### I15 Z10M exempel
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I16 Z10M samma nya och gamla mätarnummer
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I17 Z10M giltighetstid 12:30 (ej 00:00)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I18 Z02L
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I19 Z04L två register (LIN +1:1, +1:2)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]
+
+### I20 Z04L kund-id kort (10 siffror som SE2)
+  syntax=accepted app=accepted func=accepted disp=continue:[]
+  plan=CONTRL:positive,APERAK:positive 
+  övrigt=[]

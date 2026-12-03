@@ -1,0 +1,35 @@
+import fs from 'node:fs'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { buildAperakDraft, buildUtiltsErrDraft, buildContrlDraft } from '@/lib/ediel/ack'
+import { wire, msg, vals, day, type Tx, type Opt } from './g'
+const out: string[] = []
+const show = (name: string, f: () => any) => { try { const d = f(); out.push(`### ${name}\n${String(d.rawPayload ?? d.raw_payload ?? JSON.stringify(Object.keys(d))).replace(/'(?!\n)/g, "'\n")}\nappRef=${d.applicationReference} ext=${d.externalReference} family=${d.messageFamily} code=${d.messageCode}`) } catch (e: any) { out.push(`### ${name}\nTHROW ${String(e.message).slice(0, 400)}`) } }
+function rt(o: Opt, m: any = {}) {
+  const row = msg(wire(o), { txs: o.txs, code: o.code, ...m })
+  const pol: any = resolveCanonicalMessagePolicy(row, undefined, { admissionAt: row.message_received_at } as any)
+  return { row, r: runUtiltsRuntimeForMessage(row, { canonicalPolicy: pol }) }
+}
+it('p3', () => {
+  const ok = rt({ txs: [day({ id: 'N-TX-0001' }), day({ id: 'N-TX-0002', mp: '735999260731000014' })], docId: 'N-E66-9001' })
+  show('A positivt APERAK, transaktion N-TX-0001', () => buildAperakDraft({ sourceMessage: ok.row, outcome: 'positive', messageText: 'OK', ackScope: 'transaction', relatedTransactionReference: 'N-TX-0001' }))
+  show('A2 positivt APERAK, hela meddelandet (utan transaktionsreferens)', () => buildAperakDraft({ sourceMessage: ok.row, outcome: 'positive', messageText: 'OK' }))
+  const neg = rt({ txs: [day({ id: 'N-TX-0001', reason: null }), day({ id: 'N-TX-0002', mp: '735999260731000014', values: ['NULL', ...vals(95)] })], docId: 'N-E66-9002' })
+  out.push('neg issues: ' + JSON.stringify(neg.r.ackPlan.aperakApplicationErrors))
+  for (const id of ['N-TX-0001', 'N-TX-0002']) show('B negativt APERAK ' + id, () => buildAperakDraft({ sourceMessage: neg.row, outcome: 'negative', messageText: neg.r.ackPlan.reason, ackScope: 'transaction', relatedTransactionReference: id, applicationErrors: neg.r.ackPlan.aperakApplicationErrors.filter((e: any) => (e.referenceNumber ?? e.lineItemReference) === id) as any }))
+  const two = rt({ txs: [day({ id: 'N-TX-0001', reason: null, reg: null })], docId: 'N-E66-9003' })
+  show('B2 negativt APERAK två fel samma transaktion (ACK-U34)', () => buildAperakDraft({ sourceMessage: two.row, outcome: 'negative', messageText: two.r.ackPlan.reason, ackScope: 'transaction', relatedTransactionReference: 'N-TX-0001', applicationErrors: two.r.ackPlan.aperakApplicationErrors as any }))
+  const hdr = rt({ txs: [day({ id: 'N-TX-0001' })], docId: 'N-E66-9004', msgDate: '202612040705' })
+  out.push('hdr plan: ' + JSON.stringify((hdr.r.ackPlan as any).utiltsHeaderRejection))
+  show('C huvudfel (framtida 205)', () => buildAperakDraft({ sourceMessage: hdr.row, outcome: 'negative', messageText: hdr.r.ackPlan.reason, ackScope: 'message', relatedTransactionReference: null, utiltsHeaderRejected: true, applicationErrors: (hdr.r.ackPlan as any).utiltsHeaderRejection.applicationErrors }))
+  const hdr2 = rt({ txs: [day({ id: 'N-TX-0001' })], docId: 'N-E66-9005', role: null, appRef: '23-DDQ-E66-T' })
+  out.push('hdr2: ' + hdr2.r.validation.classification + ' ' + JSON.stringify((hdr2.r.ackPlan as any).utiltsHeaderRejection ?? hdr2.r.validation.issues.map((i: any) => i.code)))
+  show('C2 huvudfel roll saknas (ACK-N63: ingen NAD+roll)', () => buildAperakDraft({ sourceMessage: hdr2.row, outcome: 'negative', messageText: hdr2.r.ackPlan.reason, ackScope: 'message', relatedTransactionReference: null, utiltsHeaderRejected: true, applicationErrors: ((hdr2.r.ackPlan as any).utiltsHeaderRejection?.applicationErrors ?? hdr2.r.ackPlan.aperakApplicationErrors) }))
+  const fe = rt({ txs: [day({ id: 'N-TX-0001' }), day({ id: 'N-TX-0002', mp: '735999260731000044' }, 95)], docId: 'N-E66-9006', role: 'DDQ' })
+  show('D UTILTS-ERR E87 för N-TX-0002 (utan källkvalificering)', () => buildUtiltsErrDraft({ sourceMessage: fe.row, messageText: 'E87', relatedTransactionReference: 'N-TX-0002' }))
+  show('D2 UTILTS-ERR två koder E50|E87 samma transaktion (ACK-U32)', () => buildUtiltsErrDraft({ sourceMessage: fe.row, messageText: 'E50|E87', relatedTransactionReference: 'N-TX-0002' }))
+  show('D3 UTILTS-ERR E87 där källan saknar objektkoppling (E87→E10?)', () => buildUtiltsErrDraft({ sourceMessage: { ...fe.row, business_match_status: null, metering_point_id: null } as any, messageText: 'E87', relatedTransactionReference: 'N-TX-0002' }))
+  show('D4 UTILTS-ERR E87 med matchad källa', () => buildUtiltsErrDraft({ sourceMessage: { ...fe.row, business_match_status: 'matched' } as any, messageText: 'E87', relatedTransactionReference: 'N-TX-0002' }))
+  show('E CONTRL positivt', () => buildContrlDraft({ sourceMessage: ok.row, outcome: 'positive' }))
+  fs.writeFileSync(new URL('./p3.out', import.meta.url), out.join('\n') + '\n')
+}, 120000)
