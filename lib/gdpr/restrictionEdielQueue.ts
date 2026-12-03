@@ -18,6 +18,10 @@ export type RestrictionEdielCase = {
   assessment_basis: 'customer_request' | 'mandatory_message_hold'
   disclosed_segments: string[]
   queued_at: string
+  /** 020095: a mandatory contact field is covered by the restriction; the case awaits the authorized handler. */
+  routed_reason: 'mandatory_contact_restricted' | null
+  /** In-force restrictions covering Ediel for the customer (consent is recorded per restriction). */
+  restriction_ids: string[]
 }
 
 export const EDIEL_CASE_PROCESS_LABELS: Record<RestrictionEdielCase['process_kind'], string> = {
@@ -29,7 +33,7 @@ export const EDIEL_CASE_PROCESS_LABELS: Record<RestrictionEdielCase['process_kin
 }
 
 const COLUMNS = 'id,customer_id,ediel_outbox_id,process_kind,message_type,recipient_actor,notification_deadline,deadline_source,'
-  + 'assessment_basis,disclosed_segments,queued_at'
+  + 'assessment_basis,disclosed_segments,queued_at,routed_reason'
 
 /** Pending cases, earliest notification deadline first; an unknown deadline sorts first. */
 export async function listRestrictionEdielCases(companyId: string, limit = 100): Promise<RestrictionEdielCase[]> {
@@ -39,7 +43,7 @@ export async function listRestrictionEdielCases(companyId: string, limit = 100):
     .order('queued_at', { ascending: true })
     .limit(limit)
   if (error) throw error
-  const rows = (data ?? []) as unknown as Array<Omit<RestrictionEdielCase, 'customer_number'>>
+  const rows = (data ?? []) as unknown as Array<Omit<RestrictionEdielCase, 'customer_number' | 'restriction_ids'>>
   const ids = [...new Set(rows.map((row) => row.customer_id))]
   const numbers = new Map<string, string | null>()
   if (ids.length > 0) {
@@ -49,7 +53,17 @@ export async function listRestrictionEdielCases(companyId: string, limit = 100):
       numbers.set(row.id, row.customer_number)
     }
   }
-  return rows.map((row) => ({ ...row, customer_number: numbers.get(row.customer_id) ?? null }))
+  const restrictions = new Map<string, string[]>()
+  if (ids.length > 0) {
+    const active = await tenantSelect(companyId, 'customer_processing_restrictions', 'id,customer_id,status,operations').in('customer_id', ids)
+    if (active.error) throw active.error
+    for (const row of (active.data ?? []) as unknown as Array<{ id: string; customer_id: string; status: string; operations: string[] | null }>) {
+      if (!['active', 'lift_decided'].includes(row.status) || !(row.operations ?? []).includes('ediel_outbound')) continue
+      restrictions.set(row.customer_id, [...(restrictions.get(row.customer_id) ?? []), row.id])
+    }
+  }
+  return rows.map((row) => ({ ...row, customer_number: numbers.get(row.customer_id) ?? null,
+    restriction_ids: restrictions.get(row.customer_id) ?? [] }))
 }
 
 /** Days left until the last day for the notification (Stockholm calendar day given as `today`). */

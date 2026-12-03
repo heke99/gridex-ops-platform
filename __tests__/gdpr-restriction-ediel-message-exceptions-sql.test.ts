@@ -14,12 +14,14 @@ import {
 
 const OUTBOUND_HOLDS = '20261203020080_customer_restriction_outbound_holds.sql'
 const EDIEL_EXCEPTIONS = '20261203020090_customer_restriction_ediel_message_exceptions.sql'
+// 020095 adds the sender-role gate (supplier for these messages) on top; the effects here must hold with it.
+const SENDER_CONSENT_CONTACTS = '20261203020095_customer_restriction_ediel_sender_consent_contacts.sql'
 const id = (n: number) => `38000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2)
 const handler = id(3), foreignHandler = id(4)
 const eva = id(10), foreignCustomer = id(13)
 const contract = id(30), site = id(31)
-const GRID = '7359991000001'
+const GRID = '7359991000001', SUPPLIER = '7359992000001'
 const Z03_PAYLOAD = `UNH+1+PRODAT:D:97A:UN:E5SE1B'BGM+Z03'NAD+UD+++Eva Ek'NAD+DP++++Gatan 1+Ort++12345+SE'UNT+5+1'`
 
 let db: PGlite
@@ -82,9 +84,9 @@ async function edielRow(input: { code: string; subtype: string | null; switchReq
   companyId = company, customerId = eva) {
   const messageId = id(seq++), outboxId = id(seq++)
   await db.query(`insert into public.ediel_messages(id, company_id, customer_id, direction, message_family, message_code, message_subtype,
-      switch_request_id, business_process, receiver_ediel_id, environment, raw_payload)
-    values($1, $2, $3, 'outbound', 'PRODAT', $4, $5, $6, $7, $8, 'test', $9)`,
-  [messageId, companyId, customerId, input.code, input.subtype, input.switchRequestId ?? null, input.businessProcess ?? null, GRID, Z03_PAYLOAD])
+      switch_request_id, business_process, receiver_ediel_id, environment, raw_payload, sender_ediel_id)
+    values($1, $2, $3, 'outbound', 'PRODAT', $4, $5, $6, $7, $8, 'test', $9, $10)`,
+  [messageId, companyId, customerId, input.code, input.subtype, input.switchRequestId ?? null, input.businessProcess ?? null, GRID, Z03_PAYLOAD, SUPPLIER])
   await db.query(`insert into public.ediel_outbox(id, company_id, ediel_message_id, status, lock_key, environment, receiver_ediel_id, immutable_payload_hash)
     values($1, $2, $3, 'queued', $4, 'test', $5, 'sha256:v1')`, [outboxId, companyId, messageId, `lk-${outboxId}`, GRID])
   return outboxId
@@ -116,16 +118,17 @@ beforeAll(async () => {
     extraTables: ['customer_operation_tasks', 'tenant_email_outbox', 'manual_email_outbox', 'grid_owner_information_requests',
       'ediel_messages', 'ediel_outbox', 'partner_exports', 'invoice_export_items', 'customer_operation_jobs',
       'webhook_subscriptions', 'webhook_deliveries', 'domain_events', 'billing_export_runs', 'billing_export_run_items',
-      'supplier_switch_requests', 'ediel_message_semantics'],
+      'supplier_switch_requests', 'ediel_message_semantics', 'metering_permissions'],
     // The canonical views are projections over many tables; the fixture holds their exact output columns.
     afterTables: `create table public.billing_export_readiness_v(company_id uuid, billing_underlay_id uuid, is_exportable boolean);
       create table public.customer_contract_lifecycle_readiness_v(company_id uuid, customer_id uuid, customer_site_id uuid,
         customer_contract_id uuid, switch_ready boolean);
       create table public.actor_readiness_status(ediel_id text, has_grid_owner_role boolean, has_supplier_role boolean,
-        can_use_for_prodat boolean, can_use_for_utilts boolean);`,
+        can_use_for_prodat boolean, can_use_for_utilts boolean, roles text[]);`,
   })
   await db.exec(migration(OUTBOUND_HOLDS))
   await db.exec(migration(EDIEL_EXCEPTIONS))
+  await db.exec(migration(SENDER_CONSENT_CONTACTS))
   await db.query(`insert into public.companies(id, name) values($1, 'A'), ($2, 'B')`, [company, otherCompany])
   await db.query(`insert into public.permissions(key, is_active) values ('customers.restriction.execute', true) on conflict (key) do nothing`)
   await db.query(`insert into public.test_actor_grants values ($1, $2, 'customers.restriction.execute'), ($3, $4, 'customers.restriction.execute')`,
@@ -140,7 +143,7 @@ beforeEach(async () => {
     await db.query(`insert into public.customers(id, company_id, customer_number, name, full_name, customer_type, status)
       values($1, $2, $3, 'Kund', 'Kund', 'private', 'active')`, [customerId, companyId, number])
   }
-  await db.query(`insert into public.actor_readiness_status values ($1, true, false, true, true)`, [GRID])
+  await db.query(`insert into public.actor_readiness_status values ($1, true, false, true, true, array['grid_owner']), ($2, false, true, true, true, array['electricity_supplier'])`, [GRID, SUPPLIER])
 })
 afterEach(async () => { await db.exec('rollback') })
 

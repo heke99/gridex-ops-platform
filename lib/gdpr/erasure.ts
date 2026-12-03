@@ -140,6 +140,22 @@ const ERROR_MESSAGES: Record<string, string> = {
   restriction_ediel_exception_message_mismatch: 'Meddelandetyp och mottagare måste vara exakt de som det hållna meddelandet har.',
   restriction_ediel_exception_contract_unverified: 'Leverantörsbytet saknar verifierat avtal (switch-ready). Undantaget kan inte godkännas.',
   restriction_ediel_exception_obligation_not_applicable: 'Skyldigheten att skicka gäller inte för mottagaren och meddelandetypen. Undantaget kan inte godkännas.',
+  restriction_ediel_exception_sender_unverified: 'Avsändarens Ediel-id är inte en entydig, känd aktör. Undantaget kan inte godkännas.',
+  restriction_ediel_exception_sender_role_invalid: 'Avsändaren har inte rätt marknadsroll för meddelandetypen (Z13 kräver energitjänsteföretag, övriga elleverantör).',
+  restriction_ediel_exception_recipient_invalid: 'Mottagaren är inte en klar nätägare för PRODAT Z13.',
+  restriction_ediel_exception_grant_missing: 'Det saknas giltig fullmaktsgrundad mätvärdesbehörighet för anläggningen och nätägaren.',
+  restriction_ediel_consent_evidence_required: 'Samtycke kräver ett registrerat samtycke. Kundens begäran om åtgärden räcker inte.',
+  restriction_ediel_consent_ground_mismatch: 'Ett samtycke kan bara anges när grunden är samtycke.',
+  restriction_ediel_consent_invalid: 'Samtycket finns inte, gäller en annan kund eller har återkallats.',
+  restriction_ediel_consent_not_covering: 'Samtycket täcker inte meddelandetypen, mottagaren eller uppgifterna i meddelandet.',
+  restriction_ediel_contact_not_minimised: 'Meddelandet innehåller kontaktuppgifter (CTA/COM) som ska utelämnas. Rendera om meddelandet utan dem.',
+  restriction_ediel_mandatory_contact_restricted: 'Ett obligatoriskt kontaktfält omfattas av begränsningen. Ärendet har skickats till behörig handläggare.',
+  restriction_ediel_rendered_message_missing: 'Det färdiga meddelandet saknas och kan inte kontrolleras.',
+  restriction_consent_request_is_not_consent: 'Kundens begäran om åtgärden är inget samtycke.',
+  restriction_consent_not_valid: 'Samtycket måste vara frivilligt, specifikt, informerat och otvetydigt.',
+  restriction_consent_fields_required: 'Ange vad kunden godkände, vilken information kunden fick, tidpunkt (inte i framtiden), underlag, meddelandetyper och mottagare.',
+  restriction_consent_not_found: 'Samtycket finns inte i valt bolag.',
+  restriction_consent_already_withdrawn: 'Samtycket är redan återkallat.',
   customer_erasure_cancel_reason_invalid: 'Ange en orsak på 5–500 tecken.',
   customer_erasure_storage_results_invalid: 'Lagringskvittensen var ogiltig.',
   customer_erasure_storage_object_not_found: 'Lagringsobjektet är redan kvitterat.',
@@ -191,6 +207,8 @@ type ErasureRpcName =
   | 'gridex_record_customer_restriction_lift_notice_v1'
   | 'gridex_lift_customer_processing_restriction_v1'
   | 'gridex_approve_ediel_restriction_exception_v1'
+  | 'gridex_record_customer_restriction_consent_v1'
+  | 'gridex_withdraw_customer_restriction_consent_v1'
 
 // The functions are added by 20261203020020/-030 and are not yet in the generated
 // Database types; the narrow interface keeps the call sites typed.
