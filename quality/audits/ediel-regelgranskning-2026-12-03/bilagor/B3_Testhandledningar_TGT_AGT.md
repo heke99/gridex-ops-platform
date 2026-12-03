@@ -1,5 +1,7 @@
 # R3 – Testhandledningar (TGT/AGT PRODAT, UTILTS, NBS) och gas-testdata
 
+> **Läsanvisning.** Detta är en läsrapport; kravspecifikationens avsnitt 1 gäller där de skiljer sig. Rättat efter att bilagan skrevs, mot testdata för el (bilaga B6): Application Reference för ESCO i PRODAT-testen är `23-DGI-PRODAT`; testfall 1.3.1 är Z03LK; i 8.2.1 är felen datum, ärendereferens och tillstånds-id; slutdatum för Z05 i 3.1.2 är den 10:e; Z09F/Z09G har giltighet den 1:a i nästa månad. Vilket av testfallen 1.1.1 och 3.1.1 som är frivilligt är oklart (fråga Q27). Bilagans påstående att el- och UTILTS-testdata saknas gäller inte längre.
+
 Granskat mot utkastet `quality/audits/ediel-regelgranskning-2026-12-03/KRAVSPEC_OCH_SYSTEMDESIGN.md` (läst i sin helhet, rad 1–1052).
 
 Förkortningar: **TGT** = Testhandledning Systemtester PRODAT/UTILTS/APERAK 6.0.6 (2026-08-27); **TGT-EN** = engelsk översättning av samma; **AGT-P** = AGT PRODAT 5.0.2; **AGT-U** = AGT UTILTS 5.0.0; **NBS-T** = TGT NBS 1.4.2; **NBS-A** = AGT NBS 1.4.1; **GAS** = Excel Bilaga 1 gas 2.2. Sidnummer är dokumentens egna sidfötter ("Sida: N"), som finns kvar i clean-filerna.

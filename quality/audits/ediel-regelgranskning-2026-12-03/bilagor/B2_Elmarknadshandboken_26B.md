@@ -1,5 +1,7 @@
 # R2 – Svensk Elmarknadshandbok 26B (2026-10-01) och processkartorna
 
+> **Läsanvisning.** Detta är en läsrapport; kravspecifikationens avsnitt 1 gäller där de skiljer sig. Rättat efter att bilagan skrevs: där handboken och EIFS 2025:1 anger olika frister gäller föreskriften — Z05C efter återtaget övertagande (senast dagen före den dag leveransstart skulle ha skett), Z04C, Z04A (tre kalenderdagar från nätföretagets kännedom) och 40 kalenderdagar (från mottagen anmälan). Handboken hänvisar till ellagen, som upphävs 2027-01-01.
+
 Källa: H = `clean/2f05f067-NEMHB.txt`; sidnummer ur `att/2f05f067-NEMHB.txt` (sidfot "Svensk Elmarknadshandbok 26B N"). Typ H = "ska", R = "bör/kan/rekommenderas". Roll EL = elhandelsföretag, ES = energitjänsteföretag/berättigad part.
 
 ## 1. LÄSKVITTO

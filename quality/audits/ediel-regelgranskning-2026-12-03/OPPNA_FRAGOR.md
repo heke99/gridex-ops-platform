@@ -15,7 +15,7 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 | Energimarknadsinspektionen | Q14, Q28 (delad), Q11 | före bygget av Z13 |
 | Bolagets jurist och dataskyddsombud | Q5, Q8 | före produktionsstart för ESCO-rollen |
 | Edielportalen (egen kontroll) | Q27 | före systemtest |
-| Egna beslut | D1–D15 | före utveckling |
+| Ni själva | U1–U6 (sakuppgifter), D1–D15 (beslut) | före utveckling |
 
 ---
 
@@ -181,6 +181,23 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 - **Källorna:** TGT 6.0.6 §5.9: 1.1.1 frivilligt, 3.1.1 obligatoriskt. Testdatafilen PRODAT el 4-0-5 (dold kolumn i testfallstabellen, märkt för 2023 års tester): tvärtom.
 - **Tills svar finns:** båda körs.
 - **Brådska:** före systemtest.
+
+---
+
+## F0. Uppgifter från er
+
+Sex sakuppgifter som inte finns i något dokument och som styr vad som byggs först.
+
+| # | Uppgift | Varför den behövs | Antas tills vidare |
+|---|---|---|---|
+| U1 | Vilka bolag ska in först, och i vilka roller (elhandelsföretag, energitjänsteföretag, båda)? | Aktörstestet görs per bolag, roll och meddelandetyp; ordningen styr etapp 6 och 8 | Ett elhandelsföretag först, därefter ett energitjänsteföretag |
+| U2 | Ska plattformen uppträda som ombud med gemensam adress, eller har varje bolag egen Ediel-adress och eget certifikat? | Styr bindning av inkommande filer, nyckelhantering och fråga Q29 | Egen adress och eget certifikat per bolag |
+| U3 | Tar något bolag emot produktion (mikroproduktion, mottagningsplikt) eller planerar energidelning? | Avgör om Z04D, Z09D, produktionsserier och `S19` (från 2027-04-01) behövs i första bygget | Produktion ja, energidelning nej |
+| U4 | Är något bolag också balansansvarigt, eller gasleverantör? | Då tillkommer S01/S04, NBS mot eSett respektive MSCONS — allt utanför denna specifikation | Nej |
+| U5 | Vilka bilaterala överenskommelser finns med nätföretag (Z06E utöver dödsfall, Z08LK, begäran om mätvärden E73, aggregerade serier, fritext)? | Dessa flöden får bara sändas där överenskommelse finns (D15) | Inga |
+| U6 | Vem har inloggning i Edielportalen, och vem är kontaktperson, certifikatansvarig och mottagare av nyhetsbrevet för tekniska ändringar? | Krav för varje Ediel-aktör (GOV-12); behövs också för systemtest, testdata och svar på Q27 | Inte utsett |
+
+Därtill två tekniska förutsättningar: plattformens Ediel-del behöver ett eget versionsnummer, eftersom varje ny version kräver nytt systemtest och nya aktörstester; och ett test-id i serien 92xxx måste sökas hos Svenska kraftnät före systemtestet.
 
 ---
 

@@ -1,5 +1,7 @@
 # R5 – Exempelsamlingar, kodlistor, EIFS 2025:1
 
+> **Läsanvisning.** Detta är en läsrapport; kravspecifikationens avsnitt 1 gäller där de skiljer sig. Rättat efter att bilagan skrevs: fråga Q12 är besvarad (ellagen 9 kap. 2 §) och Q21 likaså (EIFS 11 kap. 11 §). Kontrollpunkterna i EL-N6 är i huvuddokumentet uppdelade per paragraf.
+
 Förkortningar: **UX** = exempelsamling per objekt (E5SE5A rev 1, 2025-04-30, 57 s.). **UA** = exempelsamling aggregerade serier (E5SE5A rev 2, 2025-10-01, 37 s.). **TSP** = Tidsserieprodukter_20260928.xls. **FOT** = Foreskrifterna_och_tidsserieprodukter_130124.xls. **RVK** = räkneverkskoder v1.7 (2023-02-20). **EIFS** = EIFS 2025:1. Sidnummer i UX/UA är hämtade ur att/-filerna (sidfot "Sida N av M"); sidnummer i EIFS ur textens löpande sidnummer.
 
 ## 1. LÄSKVITTO

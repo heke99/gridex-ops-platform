@@ -1,5 +1,7 @@
 # R1 – UTILTS & APERAK 25-A-5 (svensk anvisning + stickprov engelsk User Guide)
 
+> **Läsanvisning.** Detta är en läsrapport; kravspecifikationens avsnitt 1 gäller där de skiljer sig. Rättat efter att bilagan skrevs: fältnumret för enhet är 264 i anvisningen (264a står bara i exempelsamlingarna, fråga Q25). Fråga Q7 är besvarad (dubblett av dokument-id ger negativt APERAK 42, fält 203).
+
 Källa "U" = `clean/97210ae7-261001_Ediel_UTILTS-APERAK_Anvisning_version_25-A-5.txt` (E5SE5A rev 5, giltig fr o m 2026-10-01, 135 sidor). "UE" = engelska User Guide, samma version. Sidnummer är U:s egna (kontrollerade mot `att/`-filen och innehållsförteckningen).
 
 ## 1. LÄSKVITTO

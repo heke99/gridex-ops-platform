@@ -1,5 +1,7 @@
 # r4 – PRODAT/APERAK 26.A och 27.A, Generella tekniska regler 24.A.6, APERAK 05.B.5, AI-listan 14.A.3, Excel "Uppgifter i PRODAT 26-A"
 
+> **Läsanvisning.** Detta är en läsrapport; kravspecifikationens avsnitt 1 gäller där de skiljer sig. Rättat efter att bilagan skrevs: orsakskoden vid avslut på ESCO:s begäran är B80 (testdata; anvisningens exempel med B79 är fel). PRODAT till fel mottagare ska ge negativt APERAK (P §3.2 s. 90), inte hållas. Z04A får inte stoppas av kravet på bilateral överenskommelse (EIFS 11 kap. 12 §, fråga Q24). Sidhänvisningarna för ACK-22, ACK-35, ENV-20, EL-22, EL-24 och EL-25 är rättade i huvuddokumentet.
+
 Förkortningar: **P** = PRODAT/APERAK 26.A rev 4 (2026-11-04), **P27** = 27.A rev 1 (2026-11-04, gäller 2027-04-01), **T** = Generella tekniska regler 24.A rev 6 (2026-02-20), **A5** = APERAK-anvisning 05.B rev 5 (2026-08-07), **AI** = AI-listan 14.A rev 3, **PX** = Excel. Sidnummer är tagna ur att/-filernas sidfötter ("Sida N av M"); A5 och AI har sidnummer i sidhuvudet "n(26)" resp. "n(11)".
 
 ## 1. LÄSKVITTO
