@@ -13,6 +13,9 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
 import { paymentPeriodTooShortMessage, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
+// schema.sql (CI capture 836f2d95) already contains this branch's invoice forwards; the helper
+// reverse-rebuilds the exact hash-pinned pre-branch bodies so each forward is applied to its predecessor.
+import { readInvoicePaymentPredecessorSchema } from './helpers/invoicePaymentPredecessorSchema'
 
 const companyA = '00000000-0000-4000-8000-00000000000a'
 const companyB = '00000000-0000-4000-8000-00000000000b'
@@ -23,7 +26,7 @@ const hash = 'a'.repeat(64)
 const migration = readFileSync('supabase/migrations/20261203100400_invoice_payment_period_from_send_date.sql', 'utf8')
 
 function appliedFunction(name: string) {
-  const schema = readFileSync('supabase/schema.sql', 'utf8')
+  const schema = readInvoicePaymentPredecessorSchema()
   const start = schema.indexOf(`CREATE FUNCTION public.${name}(`)
   const end = schema.indexOf('\n$_$;\n', start)
   expect(start).toBeGreaterThan(0)

@@ -5,6 +5,9 @@
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+// schema.sql (CI capture 836f2d95) already contains this branch's invoice forwards; the helper
+// reverse-rebuilds the exact hash-pinned pre-branch bodies so each forward is applied to its predecessor.
+import { readInvoicePaymentPredecessorSchema } from './helpers/invoicePaymentPredecessorSchema'
 
 const MIGRATION = 'supabase/migrations/20261202211000_invoice_approval_competing_draft_guard.sql'
 const PREDECESSOR_SHA256 = '3f4dcb4e8d1a52ad24a632b21cf9a4765b800768a8ddb3580853436dce965e91'
@@ -25,7 +28,7 @@ function extract(sql: string, startMarker: string, endMarker: string) {
 }
 
 async function bootstrap() {
-  const schema = fs.readFileSync('supabase/schema.sql', 'utf8')
+  const schema = readInvoicePaymentPredecessorSchema()
   const approval = extract(schema, 'CREATE FUNCTION public.gridex_approve_invoice_export_item_v1(', 'END $_$;')
   const lockSource = extract(schema, 'CREATE FUNCTION gridex_invoice_groups.lock_source(', '$$;')
   const db = new PGlite()

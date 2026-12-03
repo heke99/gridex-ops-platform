@@ -8,8 +8,11 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+// schema.sql (CI capture 836f2d95) already contains this branch's invoice forwards; the helper
+// reverse-rebuilds the exact hash-pinned pre-branch bodies so each forward is applied to its predecessor.
+import { readInvoicePaymentPredecessorSchema } from './helpers/invoicePaymentPredecessorSchema'
 
-const schema = readFileSync('supabase/schema.sql', 'utf8')
+const schema = readInvoicePaymentPredecessorSchema()
 function source(pattern: RegExp) {
   const found = schema.match(pattern)?.[0]
   if (!found) throw new Error('Missing captured SQL: ' + pattern.source)
