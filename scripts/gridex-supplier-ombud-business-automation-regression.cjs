@@ -152,7 +152,7 @@ function uniqueAttrs(element) {
 const sectionAttrs = uniqueAttrs(actualSection?.openingElement)
 const cards = actualSection?.children.filter(node => ts.isJsxSelfClosingElement(node) && ts.isIdentifier(node.tagName) && node.tagName.text === 'CustomerBillingMeteringCard') ?? []
 const cardAttrs = cards.length === 1 ? uniqueAttrs(cards[0]) : null
-const expectedProps = {customerId:'id',sites:'sites',meteringPoints:'meteringPoints',gridOwners:'gridOwners',dataRequests:'dataRequests',meteringValues:'meteringValues',billingUnderlays:'billingUnderlays',partnerExports:'partnerExports',outboundRequests:'outboundRequests',isPlatformAdmin:'isPlatformAdmin'}
+const expectedProps = {customerId:'id',sites:'sites',meteringPoints:'meteringPoints',gridOwners:'gridOwners',dataRequests:'dataRequests',meteringValues:'meteringValues',billingUnderlays:'billingUnderlays',outboundRequests:'outboundRequests',isPlatformAdmin:'isPlatformAdmin'}
 assert(
   facadeTree.parseDiagnostics.length === 0 && detailTree.parseDiagnostics.length === 0
     && facadeDelegates && isRealNamedExport && !uiShadow

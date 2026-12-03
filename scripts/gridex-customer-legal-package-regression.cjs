@@ -143,7 +143,7 @@ assert(
 assert(
   tenantSync.includes('LEGAL_ACCEPTANCE_DUPLICATE') &&
     tenantSync.includes('LEGAL_ACCEPTANCE_FORMAT_MIXED') &&
-    tenantSync.includes('acceptanceReferenceKinds.size > 1'),
+    tenantSync.includes('new Set(resolvedAcceptances.map(({ legalDocument }) => legalDocument.referenceKind)).size > 1'),
   'customer sync does not reject duplicate or mixed grouped/legacy acceptance payloads before writes',
 )
 assert(
