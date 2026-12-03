@@ -121,7 +121,7 @@ async function loadContracts(companyId: string, contractIds: string[]) {
 async function loadInvoiceCustomer(companyId: string, customerId: string) {
   const result = await supabaseService
     .from('customers')
-    .select('customer_number,full_name,company_name,invoice_email,billing_street,billing_postal_code,billing_city,billing_country')
+    .select('customer_number,full_name,company_name,email,invoice_email,billing_street,billing_postal_code,billing_city,billing_country')
     .eq('company_id', companyId)
     .eq('id', customerId)
     .maybeSingle()

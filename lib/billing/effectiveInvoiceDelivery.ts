@@ -5,8 +5,8 @@
  * Rules:
  * - A contract value is an explicit exception (`contract_override`) and wins field by field.
  * - Otherwise the customer's billing profile is inherited (`customer_billing_profile`).
- * - The customer's general contact email is never used as invoice email: a contact address is not
- *   a confirmed invoice address, and changing it must not silently redirect invoices.
+ * - The shared resolver never uses the customer's general contact email as invoice email. The
+ *   legacy mode (default) does, by owner decision OPS-1811B-01; see resolveInvoiceDeliveryFor.
  * - The postal address is taken as one unit from the source that has a complete address, so street
  *   and city can never come from different addresses.
  */
@@ -25,6 +25,8 @@ export type InvoiceDeliveryContract = {
 }
 
 export type InvoiceDeliveryCustomer = {
+  /** General contact email; only the legacy resolver uses it as the invoice-email fallback (OPS-1811B-01). */
+  email?: string | null
   full_name?: string | null
   company_name?: string | null
   invoice_email?: string | null
@@ -110,6 +112,11 @@ export function resolveEffectiveInvoiceDelivery(input: {
  * invoice review and export read the contract only. `shared` uses the single resolver
  * above for all of them. Switch with GRIDEX_INVOICE_DELIVERY_RESOLVER=shared after the
  * invoice_email backfill is reviewed.
+ * Owner decision 2026-12-02 (OPS-1811B-01): the customer's contact email is the invoice-email
+ * fallback. In legacy mode readiness and the invoice document resolve the email identically
+ * (contract, customer invoice email, contact email); recipient and postal address of the
+ * document still come from the contract only. See
+ * docs/billing/invoice-delivery-contact-email-fallback.md.
  */
 export type InvoiceDeliveryMode = 'shared' | 'legacy'
 
@@ -130,9 +137,7 @@ export function resolveInvoiceDeliveryFor(
   const recipient = consumer === 'readiness'
     ? clean(contract.invoice_recipient) ?? clean(input.customer?.full_name) ?? clean(input.customer?.company_name)
     : clean(contract.invoice_recipient)
-  const email = consumer === 'readiness'
-    ? clean(contract.invoice_email) ?? clean(input.customer?.invoice_email) ?? clean(input.customer?.email)
-    : clean(contract.invoice_email)
+  const email = clean(contract.invoice_email) ?? clean(input.customer?.invoice_email) ?? clean(input.customer?.email)
   return {
     recipient,
     recipientSource: recipient ? (clean(contract.invoice_recipient) ? 'contract_override' : 'customer_billing_profile') : null,

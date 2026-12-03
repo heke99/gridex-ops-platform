@@ -120,6 +120,23 @@ vi.mock('@/lib/supabase/service', () => {
         io.rows.customer_contracts = [{ ...contract, id: CONTRACT, company_id: command.company_id, customer_id: CUSTOMER, contract_number: 'SYNTHETIC-CONTRACT', status: 'pending_signature', price_plan_id: PLAN, price_plan_version_id: PLAN_VERSION }]
         return { data: { ok: true, code: 'customer_onboarding_committed', operation_id: id(91), correlation_id: command.correlation_id, customer_id: CUSTOMER, customer_number: 'SYNTHETIC-CUSTOMER', created_new_customer: true, site_id: SITE, metering_point_id: null, contract_id: CONTRACT, price_snapshot_id: id(92), power_of_attorney_id: null }, error: null }
       }
+      if (name === 'gridex_publish_domain_event_v1') {
+        // OPS-1811-29 finite port: event and fan-out job are written together; a key is reused only within its company.
+        const command = asRecord(args.p_event)
+        const key = command.idempotency_key ?? null
+        let event = key ? io.rows.domain_events.find(row => row.idempotency_key === key) : undefined
+        if (event && event.company_id !== command.company_id) return { data: null, error: { code: '23514', message: 'domain_event_scope_mismatch' } }
+        const replayed = Boolean(event)
+        if (!event) {
+          event = { id: `00000000-0000-4000-8000-${String(++io.serial).padStart(12, '0')}`, created_at: '2026-10-12T12:00:00Z', occurred_at: '2026-10-12T12:00:00Z', ...structuredClone(command) }
+          io.rows.domain_events.push(event)
+        }
+        if (!io.rows.event_outbox.some(row => row.domain_event_id === event.id && row.destination_key === 'webhook_fanout_v1')) {
+          io.rows.event_outbox.push({ id: `00000000-0000-4000-8000-${String(++io.serial).padStart(12, '0')}`, company_id: event.company_id, domain_event_id: event.id,
+            destination_type: 'webhook', destination_key: 'webhook_fanout_v1', status: 'queued', attempts: 0, max_attempts: 12, available_at: '2026-10-12T12:00:00Z' })
+        }
+        return { data: { event: structuredClone(event), replayed }, error: null }
+      }
       if (name === 'gridex_retry_website_contract_signature') return { data: null, error: null }
       if (name === 'gridex_finalize_website_contract_signature') {
         const versions = args.p_legal_versions as Row[]

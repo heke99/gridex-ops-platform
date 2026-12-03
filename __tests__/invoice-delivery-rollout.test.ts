@@ -9,7 +9,8 @@ describe('invoice delivery rollout flag (default legacy)', () => {
 
   it('legacy reproduces the previous per-consumer behaviour', () => {
     expect(resolveInvoiceDeliveryFor('readiness', { contract: {}, customer }, 'legacy').email).toBe('kontakt@example.test')
-    expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer }, 'legacy')).toMatchObject({ email: null, recipient: null, postalAddress: null })
+    // OPS-1811B-01: the legacy document email falls back to the contact email like readiness.
+    expect(resolveInvoiceDeliveryFor('document', { contract: {}, customer }, 'legacy')).toMatchObject({ email: 'kontakt@example.test', recipient: null, postalAddress: null })
     expect(resolveInvoiceDeliveryFor('document', { contract: { invoice_email: 'e@x.se', invoice_recipient: 'R' }, customer }, 'legacy'))
       .toMatchObject({ email: 'e@x.se', recipient: 'R' })
   })
