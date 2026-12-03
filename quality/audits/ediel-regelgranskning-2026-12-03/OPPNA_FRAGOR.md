@@ -111,17 +111,15 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 - **Tills svar finns:** mottagningen godtar båda koderna i Z15; eget Z18 använder den kod tillståndet skapades med.
 - **Brådska:** före 2027-04-01, och bara om något bolag använder energidelning.
 
-### Q28. Vad innebär lagbytet 2027-01-01 för Ediel-meddelandena?
+### Q28. Lagbytet 2027: två saker är fortfarande oklara
 
-- **Varför:** ellagen, mätförordningen och förordning 2023:242 upphävs och ersätts av elmarknadslagen (2026:1281) och elsystemförordningen (2026:1522).
-- **Delfrågor:**
-  1. Elmarknadslagen 12 kap. 12 §: "En elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga." Med vilket Ediel-meddelande? Dagens Z08H är hävning, inte uppsägning.
-  2. 12 kap. 3 § ändrar ordalydelsen till "ska ges möjlighet att överta … senast 14 dagar efter en anmälan". Öppnar det för byte snabbare än 14 dagar, och ändras handbokens frist för Z03L?
-  3. Kommer följdändringar i EIFS 2025:1 (som hänvisar till 9 kap. 2 § ellagen) och i anvisningarna före årsskiftet?
-  4. Sistahandsleverantör från 2027-07-01: PRODAT 27.A säger att ett Z04A för sistahandsleverantör "bör avvisas om inte förutsättningarna … är uppfyllda". Vilka förutsättningar, och med vilken felkod?
-- **Till:** Energimarknadsinspektionen (1–3) och Svenska kraftnät (1, 4).
-- **Tills svar finns:** inget ändras i dagens flöden; regelkatalogen byggs för två lagrumsnumreringar.
-- **Brådska:** före 2027-01-01.
+Bakgrund: ellagen ersätts av elmarknadslagen 2027-01-01, och EU-förordningen 2026/855 om leverantörsbyte tillämpas från 2026-12-31. Följande är klarlagt: Ei:s föreskrifter gäller oförändrat över årsskiftet; Z03L anmäls fortsatt senast 14 dagar före leveransstart; Z04L ska komma inom 24 timmar från mottagen Z03L; ingen ny Ediel-version införs vid årsskiftet (källor: ei.se; Elmarknadsutveckling 2026-09-04; bilaga B11).
+
+- **Delfråga 1 — uppsägning samma dag.** Elmarknadslagen 12 kap. 12 §: "En elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga." Med vilket Ediel-meddelande, vilken undertyp och vilka fält? Z08H är i dag hävning. Ingenting är publicerat hos Svenska kraftnät, Ei, Elmarknadsutveckling eller i handboken.
+- **Delfråga 2 — Z04A efter 2027-07-01.** PRODAT 27.A säger att ett Z04A för sistahandsleverantör "bör avvisas om inte förutsättningarna … är uppfyllda". Vilka förutsättningar, och med vilken felkod? Väntas i handboken 2027-04-01.
+- **Till:** Svenska kraftnät och Energimarknadsinspektionen.
+- **Tills svar finns:** systemet registrerar uppsägningsdag och kan visa när anmälan gjordes, men sänder inget nytt meddelande; Z04A tas emot som i dag.
+- **Brådska:** delfråga 1 före 2027-01-01; delfråga 2 före 2027-07-01.
 
 ---
 
@@ -134,12 +132,13 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 - **Tills svar finns:** bara B71–B76 kan väljas.
 - **Brådska:** före bygget av Z13.
 
-### Q11. Räknas frister angivna i "dagar" som kalenderdagar?
+### Q11. Hur räknas frister som anges i dagar?
 
-- **Varför:** styr alla bevakningar (tredje dagen för Z04, tolfte dagen för slutliga värden, 14 dagar för Z03L, 21 dagar för tillstånd).
-- **Källorna:** EIFS definierar "vardag" (1 kap. 2 §) och skriver "kalenderdagar" på flera ställen, men har också obestämt "tredje dagen" (11 kap. 6 §) och "tolfte dagen" (7 kap. 5 §). Ellagen skiljer på ett ställe uttryckligen på "tio vardagar, dock högst femton kalenderdagar" (8 kap. 33 §). Handbokens räkneexempel (s. 68) räknar kalenderdagar och räknar inte mottagningsdagen. Lagen (1930:173) om beräkning av lagstadgad tid är inte läst än (den söktes först under fel nummer).
-- **Tills svar finns:** obestämd "dag" räknas som kalenderdag; den dag meddelandet kom in räknas inte.
-- **Brådska:** låg; läsningen är väl underbyggd.
+- **Varför:** styr alla bevakningar (tredje dagen för Z04, tolfte dagen för slutliga värden, 14 dagar för Z03L).
+- **Källorna:** Lagen (1930:173) om beräkning av lagstadgad tid reglerar bara frister i veckor, månader och år (1 §) och flyttar en sista dag för en åtgärd från lördag, söndag, helgdag, midsommarafton, julafton eller nyårsafton till nästa vardag (2 §). Frister i dagar har ingen regel där. EIFS definierar "vardag" och skriver "kalenderdagar" på flera ställen men har också obestämt "tredje dagen" och "tolfte dagen". Handbokens räkneexempel räknar kalenderdagar och räknar inte mottagningsdagen.
+- **Det som är oklart:** om "tredje dagen" och "tolfte dagen" i EIFS flyttas när de infaller på helg, och om den dag meddelandet kom in räknas.
+- **Tills svar finns:** obestämd "dag" är kalenderdag; mottagningsdagen räknas inte; ingen flytt vid helg för nätföretagets frister (bevakningen larmar hellre en dag för tidigt).
+- **Brådska:** låg.
 
 ---
 
@@ -186,7 +185,7 @@ Sex sakuppgifter som inte finns i något dokument och som styr vad som byggs fö
 |---|---|---|---|
 | U1 | Vilka bolag ska in först, och i vilka roller (elhandelsföretag, energitjänsteföretag, båda)? | Aktörstestet görs per bolag, roll och meddelandetyp; ordningen styr etapp 6 och 8 | Ett elhandelsföretag först, därefter ett energitjänsteföretag |
 | U2 | Ska plattformen uppträda som ombud med gemensam adress, eller har varje bolag egen Ediel-adress och eget certifikat? | Styr bindning av inkommande filer, nyckelhantering och fråga Q29 | Egen adress och eget certifikat per bolag |
-| U3 | Tar något bolag emot produktion (mikroproduktion, mottagningsplikt) eller planerar energidelning? | Avgör om Z04D, Z09D, produktionsserier och `S19` (från 2027-04-01) behövs i första bygget | Produktion ja, energidelning nej |
+| U3 | Tar något bolag emot produktion (mikroproduktion, mottagningsplikt) eller planerar energidelning? | Avgör om Z04D, Z09D, produktionsserier och `S19` (från 2027-04-01) behövs i första bygget. Från 2027-01-01 måste en elleverantör som medverkar i energidelning dessutom ha rollen energitjänsteföretag, föra register över anmälningar och göra avdrag kvart för kvart | Produktion ja, energidelning nej |
 | U4 | Är något bolag också balansansvarigt, eller gasleverantör? | Då tillkommer S01/S04, NBS mot eSett respektive MSCONS — allt utanför denna specifikation | Nej |
 | U5 | Vilka bilaterala överenskommelser finns med nätföretag (Z06E utöver dödsfall, Z08LK, begäran om mätvärden E73, aggregerade serier, fritext)? | Dessa flöden får bara sändas där överenskommelse finns (D15) | Inga |
 | U6 | Vem har inloggning i Edielportalen, och vem är kontaktperson, certifikatansvarig och mottagare av nyhetsbrevet för tekniska ändringar? | Krav för varje Ediel-aktör (GOV-12); behövs också för systemtest, testdata och svar på Q27 | Inte utsett |
@@ -242,8 +241,8 @@ Tre testförutsättningar som också kräver beslut (krav TEST-48): grunddata f�
 
 ## H. Luckor som inte är frågor till någon, men som läsaren ska känna till
 
-- Den konsoliderade versionen av EU 2023/1162 kunde inte nås; förordningen är läst i ursprunglig lydelse.
-- Den senaste ändringen av ellagen (SFS 2026:1298) kunde inte ses.
-- Elmarknadslagen och elsystemförordningen är bara lästa i de delar som rör leverans, mätning och balansansvar; kapitlen om energidelning, aggregering och tillsyn är inte lästa.
+- EUR-Lex gick inte att nå; uppgifterna om EU-akterna kommer från Publikationsbyråns databas. EU 2023/1162 är oförändrad sedan den antogs.
+- Handboken för 2027 är inte publicerad (väntas 2027-04-01), och presentationerna från branschkonferensen om de nya lagarna kräver inloggning.
+- EU 2026/855 om leverantörsbyte tillämpas från 2026-12-31 och kräver att det tekniska bytet kan slutföras inom 24 timmar; den föreskriver inget format, och Ei har inte gett ut föreskrifter till den.
 - Systemtestet täcker inte återtaganden, Z08, Z09B, Z09E, Z06E, Z04A, dubbletter eller rättelser av E66. De måste bevisas lokalt och bilateralt.
 - Källornas egna motsägelser är förtecknade i bilagorna (B1–B6, avsnittet "Motsägelser" i varje). Systemets huvudregel är att sända enligt den strängaste läsningen och ta emot enligt den mest tillåtande.
