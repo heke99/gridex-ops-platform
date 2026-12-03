@@ -120,7 +120,8 @@ describe('migration 20261203100400: payment period counted from the send date', 
   for (const provider of ['nordfin', 'capway']) {
     it(`${provider}: an old 10-day draft is refused at approval with the required due date; the updated draft approves`, async () => {
       await seed({ days: 10, provider })
-      const refused = await approve().catch((error: { message: string; code: string; detail?: string }) => error)
+      const refused = await approve().then(() => null, (error: { message: string; code: string; detail?: string }) => error)
+      if (!refused) throw new Error('approval unexpectedly succeeded')
       expect(refused).toMatchObject({ message: 'invoice_payment_period_too_short', code: '23514' })
       const detail = JSON.parse((refused as { detail: string }).detail)
       const sendToday = await today()

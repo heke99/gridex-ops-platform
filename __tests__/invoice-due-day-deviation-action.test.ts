@@ -89,7 +89,7 @@ describe('due-day deviation actions', () => {
     expect(io.revalidated).toEqual(['/admin/billing/settings'])
   })
 
-  it.each([
+  it.each<Record<string, string>>([
     { basis: 'kort' }, { document_reference: '' }, { customer_id: 'x' }, { documented_at: '' }, { valid_from: '' },
     { valid_to: '' }, { valid_from: '2027-02-01', valid_to: '2027-01-31' },
   ])('refuses missing or invalid required field %j without writing', async (values) => {
