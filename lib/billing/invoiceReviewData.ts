@@ -1,4 +1,6 @@
+import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { readBillingRows } from '@/lib/pricing/adminData'
+import { isDispatchImplemented, loadTenantInvoiceProviderSelection, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type InvoiceReviewStatus =
@@ -7,6 +9,7 @@ export type InvoiceReviewStatus =
   | 'preparing'
   | 'ready_for_review'
   | 'approved'
+  | 'file_created'
   | 'sent'
   | 'failed'
 
@@ -26,17 +29,39 @@ export type InvoiceReviewRow = {
   contractType: string | null
   contractName: string | null
   status: InvoiceReviewStatus
+  hasApprovedCalculation: boolean
   statusLabel: string
   blocker: string | null
+  edielSourceNeedsReview?: boolean
+  reservationReview?: boolean
+  /** OPS-1811-10: other unsent drafts for the same underlay on another invoice path. */
+  competingDrafts?: InvoiceReviewCompetingDraft[]
+}
+
+export type InvoiceReviewCompetingDraft = {
+  invoiceExportItemId: string
+  provider: string | null
+  environment: string | null
+  createdAt: string | null
 }
 
 export type InvoiceReviewLifecycleStage =
   | 'awaiting_invoice_projection'
   | 'invoice_projected'
   | 'approved'
+  | 'file_created'
   | 'dispatched'
 
 type Row = Record<string, unknown>
+type InvoicePath = { provider: DispatchProvider; environment: InvoiceProviderEnvironment }
+
+export function invoiceReviewActivePath(selection: { invoice_export_target_system?: unknown; billing_provider_environment?: unknown } | null): InvoicePath | null {
+  const provider = selection?.invoice_export_target_system
+  const environment = selection?.billing_provider_environment
+  return isDispatchImplemented(provider) && (environment === 'test' || environment === 'production')
+    ? { provider, environment }
+    : null
+}
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -73,29 +98,87 @@ function approvalStatus(metadata: unknown) {
   return text(objectValue(objectValue(metadata).approval).status)
 }
 
-function deriveStatus(input: { underlay: Row; item: Row | null; invoice: Row | null }): {
+function isOpenInvoiceReservation(item: Row | null, invoice: Row | null) {
+  return item?.status === 'pending' && (!invoice || invoice.status === 'draft') && !text(item.export_file_id)
+}
+
+function isEarlierInvoiceReservation(item: Row | null, run: Row | null, activePath: InvoicePath | null) {
+  if (!activePath) return false
+  return [item, run].some(row => {
+    const provider = text(row?.provider)
+    const environment = text(row?.environment)
+    return (provider !== null && provider !== activePath.provider) ||
+      (environment !== null && environment !== activePath.environment)
+  })
+}
+
+function readFileExportStatus(item: Row | null, invoice: Row | null) {
+  const id = text(item?.export_file_id)
+  if (id) return { id, label: 'Fil skapad', needsAction: false }
+
+  // A legacy marker identifies the file path without proving a saved file.
+  if (item?.provider_status === 'exported_to_file' || text(invoice?.partner_invoice_reference)?.startsWith('file:')) {
+    return { id: null, label: 'Filstatus behöver kontrolleras', needsAction: true }
+  }
+  return null
+}
+
+function deriveStatus(input: {
+  underlay: Row
+  item: Row | null
+  invoice: Row | null
+  run: Row | null
+  activePath: InvoicePath | null
+  blockReason: string | null
+  competingDrafts: number
+}): {
   status: InvoiceReviewStatus
   label: string
   blocker: string | null
+  reservationReview?: boolean
 } {
   const itemStatus = text(input.item?.status)
   const invoiceStatus = text(input.invoice?.status)
+  const fileExport = readFileExportStatus(input.item, input.invoice)
+  if (input.invoice && fileExport) {
+    return fileExport.id
+      ? { status: 'file_created', label: fileExport.label, blocker: null }
+      : { status: 'failed', label: fileExport.label, blocker: 'Kontrollera den sparade fakturafilen.' }
+  }
+  // The export item records the attempt before the invoice mirror is updated.
+  const exportStatus = invoiceExportStatus(itemStatus)
+  if (exportStatus.needsAction) {
+    return {
+      status: 'failed',
+      label: exportStatus.label,
+      blocker: 'Kontrollera överföringen till fakturapartnern.',
+    }
+  }
   if (input.invoice && (itemStatus === 'sent' || invoiceStatus === 'sent')) {
     return { status: 'sent', label: 'Skickad', blocker: null }
   }
-  if (['failed', 'rejected', 'configuration_error', 'needs_review', 'failed_retryable'].includes(itemStatus ?? '')) {
+  if (input.competingDrafts > 0) {
     return {
-      status: 'failed',
-      label: 'Kräver åtgärd',
-      blocker: text(objectValue(input.item?.error_payload).message) ?? text(input.underlay.billing_block_reason) ?? 'Fakturaexporten kräver åtgärd.',
+      status: 'blocked',
+      label: 'Konkurrerande utkast',
+      blocker: 'Ett oskickat utkast från en annan fakturaväg finns för samma underlag. Det äkta utkastet visas; granska det andra innan något godkänns.',
+      reservationReview: true,
     }
   }
-  const blockReason = text(input.underlay.billing_block_reason)
+  const { blockReason } = input
   if ((num(input.underlay.missing_values_count) ?? 0) > 0 || blockReason === 'missing_meter_values') {
     return { status: 'missing_meter_values', label: 'Saknar mätvärden', blocker: 'Kompletta mätvärden saknas för fakturaperioden.' }
   }
   if (input.underlay.status !== 'validated' || input.underlay.readiness_status !== 'ready') {
     return { status: 'blocked', label: 'Flaggad', blocker: blockReason ?? 'Faktureringsunderlaget är inte klart.' }
+  }
+  if (isOpenInvoiceReservation(input.item, input.invoice) && isEarlierInvoiceReservation(input.item, input.run, input.activePath)) {
+    return {
+      status: 'blocked',
+      label: 'Tidigare reservation',
+      blocker: 'En reservation från en annan fakturaleverantör eller miljö måste stämmas av innan underlaget kan beredas på nytt.',
+      reservationReview: true,
+    }
   }
   if (input.item && !input.invoice) {
     return { status: 'preparing', label: 'Faktura projiceras', blocker: null }
@@ -109,24 +192,21 @@ function deriveStatus(input: { underlay: Row; item: Row | null; invoice: Row | n
   return { status: 'preparing', label: 'Förbereds', blocker: null }
 }
 
-async function loadUnderlays(companyId: string, billingMonth: string): Promise<Row[]> {
+async function loadUnderlays(companyId: string, billingMonth: string, customerId?: string | null): Promise<Row[]> {
   const { year, month } = monthParts(billingMonth)
-  const rows: Row[] = []
-  for (let from = 0; ; from += 1_000) {
-    const result = await supabaseService
+  return readInvoiceReviewPages(afterId => {
+    let query = supabaseService
       .from('billing_underlays')
       .select('id,customer_id,contract_id,customer_contract_id,status,readiness_status,total_kwh,billing_period_start,billing_period_end,missing_values_count,price_area,billing_block_reason')
       .eq('company_id', companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
-      .order('customer_id', { ascending: true })
-      .range(from, from + 999)
-    if (result.error) throw result.error
-    const page = (result.data ?? []) as Row[]
-    rows.push(...page)
-    if (page.length < 1_000) break
-  }
-  return rows
+      .order('id', { ascending: true })
+      .limit(1_000)
+    // A selected customer is read with the company filter, not filtered after the whole month.
+    if (customerId) query = query.eq('customer_id', customerId)
+    return afterId === null ? query : query.gt('id', afterId)
+  }, 'invoice_review_underlay_cursor_not_advanced')
 }
 
 async function loadByIds(input: {
@@ -135,48 +215,86 @@ async function loadByIds(input: {
   companyId: string
   column: string
   ids: string[]
+  excludeCancelled?: boolean
 }): Promise<Row[]> {
   const rows: Row[] = []
   for (let offset = 0; offset < input.ids.length; offset += 200) {
     const chunk = input.ids.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService
-      .from(input.table)
-      .select(input.select)
-      .eq('company_id', input.companyId)
-      .in(input.column, chunk)
-    if (result.error) throw result.error
-    rows.push(...((result.data ?? []) as unknown as Row[]))
+    const loaded = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService
+        .from(input.table)
+        .select(input.select)
+        .eq('company_id', input.companyId)
+        .in(input.column, chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      if (input.excludeCancelled) query.neq('status', 'cancelled')
+      return afterId === null ? query : query.gt('id', afterId)
+    }, input.excludeCancelled ? 'invoice_review_item_cursor_not_advanced' : 'invoice_review_related_cursor_not_advanced')
+    rows.push(...loaded)
   }
   return rows
 }
 
-function activeInvoiceItemByUnderlay(items: Row[]): Map<string, Row> {
-  const active = items
-    .filter((row) => text(row.status) !== 'cancelled')
-    .sort((a, b) => (text(a.created_at) ?? '').localeCompare(text(b.created_at) ?? ''))
-  return new Map(active.map((row) => [text(row.billing_underlay_id) ?? '', row]))
+function invoicePathKey(row: Row) {
+  return `${text(row.provider) ?? ''}|${text(row.environment) ?? ''}`
+}
+
+/** An unsent draft that has not been written to an invoice file. */
+export function isOpenUnsentInvoiceDraft(row: Row) {
+  return row.status === 'pending' && !text(row.export_file_id)
+}
+
+/**
+ * The visible item per underlay is the latest active one, past historical attempts.
+ * OPS-1811-10: when unsent drafts on different invoice paths exist for the same
+ * underlay, the genuine (first created) draft stays visible and the others are
+ * surfaced for review; a draft from another path never hides or replaces it.
+ */
+function activeInvoiceItemByUnderlay(items: Row[]): Map<string, { item: Row; competing: Row[] }> {
+  const active = items.sort((a, b) => (text(a.created_at) ?? '').localeCompare(text(b.created_at) ?? ''))
+  const byUnderlay = new Map<string, Row[]>()
+  for (const row of active) {
+    const key = text(row.billing_underlay_id) ?? ''
+    byUnderlay.set(key, [...(byUnderlay.get(key) ?? []), row])
+  }
+  const result = new Map<string, { item: Row; competing: Row[] }>()
+  for (const [key, rows] of byUnderlay) {
+    const open = rows.filter(isOpenUnsentInvoiceDraft)
+    if (new Set(open.map(invoicePathKey)).size > 1) {
+      const genuine = open[0]
+      result.set(key, { item: genuine, competing: open.filter(row => invoicePathKey(row) !== invoicePathKey(genuine)) })
+    } else {
+      result.set(key, { item: rows[rows.length - 1], competing: [] })
+    }
+  }
+  return result
 }
 
 export async function listInvoiceReviewRows(input: {
   companyId: string
   billingMonth: string
+  activePath?: InvoicePath | null
+  /** Only this customer's underlays (and their related rows) are read. */
+  customerId?: string | null
 }): Promise<InvoiceReviewRow[]> {
-  const underlays = await loadUnderlays(input.companyId, input.billingMonth)
+  const underlays = await loadUnderlays(input.companyId, input.billingMonth, input.customerId)
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const items = await loadByIds({
     table: 'invoice_export_items',
-    select: 'id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,error_payload,export_run_id,created_at',
+    select: 'id,billing_underlay_id,customer_id,status,total_kwh,amount_inc_vat,metadata,export_run_id,export_file_id,provider_status,provider,environment,created_at',
     companyId: input.companyId,
     column: 'billing_underlay_id',
     ids: underlayIds,
+    excludeCancelled: true,
   })
-  const itemByUnderlay = activeInvoiceItemByUnderlay(items)
+  const selectedByUnderlay = activeInvoiceItemByUnderlay(items)
+  const itemByUnderlay = new Map([...selectedByUnderlay].map(([key, value]) => [key, value.item]))
   const activeItems = Array.from(itemByUnderlay.values())
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const invoices = await loadByIds({
     table: 'customer_invoices',
-    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat',
+    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,partner_invoice_reference',
     companyId: input.companyId,
     column: 'invoice_export_item_id',
     ids: itemIds,
@@ -184,22 +302,38 @@ export async function listInvoiceReviewRows(input: {
   const invoiceByItem = new Map(invoices.map((row) => [text(row.invoice_export_item_id) ?? '', row]))
   const customerIds = Array.from(new Set(underlays.map((row) => text(row.customer_id)).filter((value): value is string => Boolean(value))))
   const contractIds = Array.from(new Set(underlays.map((row) => text(row.customer_contract_id) ?? text(row.contract_id)).filter((value): value is string => Boolean(value))))
-  const [customers, contracts] = await Promise.all([
+  const runIds = input.activePath ? [...new Set(activeItems
+    .filter(item => item.status === 'pending' && !text(item.export_file_id))
+    .map(item => text(item.export_run_id)).filter((id): id is string => id !== null))] : []
+  const [customers, contracts, runs] = await Promise.all([
     loadByIds({ table: 'customers', select: 'id,customer_number,first_name,last_name,company_name,name', companyId: input.companyId, column: 'id', ids: customerIds }),
     loadByIds({ table: 'customer_contracts', select: 'id,contract_name,contract_type,price_area_used', companyId: input.companyId, column: 'id', ids: contractIds }),
+    loadByIds({ table: 'invoice_export_runs', select: 'id,provider,environment', companyId: input.companyId, column: 'id', ids: runIds }),
   ])
+  const runById = new Map(runs.map(run => [text(run.id), run]))
   const customerById = new Map(customers.map((row) => [text(row.id) ?? '', row]))
   const contractById = new Map(contracts.map((row) => [text(row.id) ?? '', row]))
 
   return underlays.map((underlay) => {
     const underlayId = text(underlay.id) ?? ''
     const item = itemByUnderlay.get(underlayId) ?? null
+    const competing = selectedByUnderlay.get(underlayId)?.competing ?? []
     const invoice = item ? invoiceByItem.get(text(item.id) ?? '') ?? null : null
     const customerId = text(underlay.customer_id) ?? ''
     const customer = customerById.get(customerId) ?? null
     const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
     const contract = contractId ? contractById.get(contractId) ?? null : null
-    const state = deriveStatus({ underlay, item, invoice })
+    const rawBlockReason = text(underlay.billing_block_reason)
+    const reasons = rawBlockReason?.split(';').map(reason => reason.trim()) ?? []
+    const sourceReason = (reason: string) => /^source_basis_unqualified(?::|$)/.test(reason)
+    const hasSourceIssue = reasons.some(sourceReason)
+    const blockReason = hasSourceIssue ? reasons.filter(reason => !sourceReason(reason)).join('; ') || null : rawBlockReason
+    const state = deriveStatus({
+      underlay, item, invoice, blockReason,
+      run: runById.get(text(item?.export_run_id)) ?? null,
+      activePath: input.activePath ?? null,
+      competingDrafts: competing.length,
+    })
     return {
       underlayId,
       invoiceExportItemId: text(item?.id),
@@ -216,8 +350,20 @@ export async function listInvoiceReviewRows(input: {
       contractType: text(contract?.contract_type),
       contractName: text(contract?.contract_name),
       status: state.status,
+      hasApprovedCalculation: Boolean(invoice) && approvalStatus(item?.metadata) === 'approved',
       statusLabel: state.label,
       blocker: state.blocker,
+      ...(hasSourceIssue && ['blocked', 'missing_meter_values', 'failed'].includes(state.status)
+        ? { edielSourceNeedsReview: true } : {}),
+      ...(state.reservationReview ? { reservationReview: true } : {}),
+      ...(competing.length ? {
+        competingDrafts: competing.map(row => ({
+          invoiceExportItemId: String(row.id),
+          provider: text(row.provider),
+          environment: text(row.environment),
+          createdAt: text(row.created_at),
+        })),
+      } : {}),
     }
   }).sort((a, b) => a.customerName.localeCompare(b.customerName, 'sv'))
 }
@@ -252,13 +398,24 @@ export async function getInvoiceReviewDetail(input: {
   const underlayRow = underlay.data as Row
   const invoiceRow = (invoice.data as Row | null) ?? null
   const approval = objectValue(objectValue(item.metadata).approval)
+  const notCompared = { reservation: null, reservationReadFailed: false }
+  const reservationResult = isOpenInvoiceReservation(item, invoiceRow)
+    ? await readReservationReview(input.companyId, item, invoiceRow).then(
+      (reservation) => ({ reservation, reservationReadFailed: false }),
+      () => ({ ...notCompared, reservationReadFailed: true }),
+    )
+    : notCompared
+  const fileExport = readFileExportStatus(item, invoiceRow)
+  const exportStatus = fileExport ?? invoiceExportStatus(item.status)
   const lifecycleStage: InvoiceReviewLifecycleStage = !invoiceRow
     ? 'awaiting_invoice_projection'
-    : text(item.status) === 'sent' || text(invoiceRow.status) === 'sent'
-      ? 'dispatched'
-      : text(approval.status) === 'approved'
-        ? 'approved'
-        : 'invoice_projected'
+    : fileExport?.id
+      ? 'file_created'
+      : !exportStatus.needsAction && (text(item.status) === 'sent' || text(invoiceRow.status) === 'sent')
+        ? 'dispatched'
+        : text(approval.status) === 'approved'
+          ? 'approved'
+          : 'invoice_projected'
   const snapshotId = text(underlayRow.contract_price_snapshot_id) ?? text(underlayRow.pricing_snapshot_id)
   let priceSnapshot: Row | null = null
   if (snapshotId) {
@@ -273,11 +430,39 @@ export async function getInvoiceReviewDetail(input: {
     contract: contract.data as Row,
     invoice: invoiceRow,
     lifecycleStage,
-    exportStatus: invoiceExportStatus(item.status),
+    fileExport,
+    exportStatus,
+    ...reservationResult,
     pricingRun: pricingRun.data as Row,
     pricingLines: (pricingLines.data ?? []) as Row[],
     priceSnapshot,
     approval,
+  }
+}
+
+async function readReservationReview(companyId: string, item: Row, invoice: Row | null) {
+  const activePath = invoiceReviewActivePath(await loadTenantInvoiceProviderSelection(companyId))
+  if (!activePath) return null
+
+  const runId = text(item.export_run_id)
+  const runResult = runId ? await supabaseService.from('invoice_export_runs')
+    .select('id,provider,environment,status').eq('company_id', companyId).eq('id', runId).maybeSingle() : null
+  if (runResult?.error) throw runResult.error
+  const run = runResult?.data ?? null
+  if (!isEarlierInvoiceReservation(item, run, activePath)) return null
+
+  return {
+    activePath,
+    itemPath: { provider: text(item.provider), environment: text(item.environment) },
+    runPath: run ? { provider: text(run.provider), environment: text(run.environment) } : null,
+    runId: text(run?.id),
+    runStatus: text(run?.status),
+    attemptCount: num(item.attempt_count),
+    providerConfirmedAt: text(item.provider_confirmed_at),
+    deliveryUncertain: item.provider_delivery_uncertain === true,
+    hasPartnerReference: Boolean(text(item.provider_invoice_number) || text(item.provider_invoice_guid) ||
+      text(item.provider_invoice_id) || text(invoice?.partner_invoice_reference)),
+    hasInvoiceNumber: Boolean(text(invoice?.invoice_number)),
   }
 }
 

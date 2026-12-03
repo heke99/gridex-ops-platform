@@ -349,11 +349,16 @@ export async function logCustomerPortalSuccess(input: {
   startedAt: number
   resultCount?: number
   metadata?: Record<string, unknown>
+  /** The HTTP status actually returned; defaults to 200. */
+  statusCode?: number
+  /** The request ID actually returned; defaults to the inbound header. */
+  requestId?: string | null
 }) {
   await logIntegrationApiRequest({
     client: input.client,
     request: input.request,
-    statusCode: 200,
+    statusCode: input.statusCode ?? 200,
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     startedAt: input.startedAt,
     metadata: {
       result_count: input.resultCount ?? null,

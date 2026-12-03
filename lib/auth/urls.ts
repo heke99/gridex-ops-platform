@@ -34,13 +34,23 @@ export function getPublicSigningBaseUrl(): string {
   }
 }
 
+const NEXT_PATH_PROBE_ORIGIN = 'https://next-path.invalid'
+
 function isSafeRelativeNextPath(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed.startsWith('/')) return false
   if (trimmed.startsWith('//')) return false
-  // Block backslash and NUL forms that some clients treat as authority separators.
-  if (trimmed.includes('\\') || trimmed.includes('\0')) return false
-  return true
+  // Block backslash and control characters. WHATWG URL parsing drops tab/LF/CR,
+  // so "/\t/evil" would otherwise resolve to the protocol-relative "//evil".
+  if (trimmed.includes('\\') || /[\u0000-\u001f\u007f]/.test(trimmed)) return false
+  // The path is decoded again by later hops (callback -> action), so an encoded
+  // control character is just as unsafe as a literal one.
+  if (/%(?:[01][0-9a-f]|7f|5c)/i.test(trimmed)) return false
+  try {
+    return new URL(trimmed, NEXT_PATH_PROBE_ORIGIN).origin === NEXT_PATH_PROBE_ORIGIN
+  } catch {
+    return false
+  }
 }
 
 export function getSafeNextPath(value: string | null | undefined, fallback = '/dashboard'): string {

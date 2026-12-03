@@ -15,7 +15,7 @@ describe('invoice review active locked projection', () => {
   })
 
   it('does not let cancelled historical reservations become the displayed invoice', () => {
-    expect(source).toContain("text(row.status) !== 'cancelled'")
+    expect(source).toContain(".neq('status', 'cancelled')")
     expect(source).toContain('activeInvoiceItemByUnderlay(items)')
     expect(source).toContain('const activeItems = Array.from(itemByUnderlay.values())')
   })

@@ -1,6 +1,6 @@
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { copyFileSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
@@ -77,7 +77,47 @@ const reviewedImageCachePrelude = "      - name: Prime content-verified Supabase
 // opt-in replay error boundary. Restored bytes retain every earlier pin.
 const reviewedReplayPinCurrent = 'test "$(sha256sum scripts/gridex-local-storage-lifecycle.py | cut -d \' \' -f 1)" = "2902fdd232d21f0f84dd2ffcd1b5d9b94417213f3e0fd25557c3faf91a27668e"'
 const reviewedReplayPinPrevious = 'test "$(sha256sum scripts/gridex-local-storage-lifecycle.py | cut -d \' \' -f 1)" = "330b6d405869a12b7c57bc04da75e5f685ccebdbdb0478e03a02fbcd780292cd"'
+// Qualify the two storage helper pin changes only within the historical Git port.
+const reviewedCleanReplayPinCurrent = reviewedReplayPinCurrent.replace(
+  '2902fdd232d21f0f84dd2ffcd1b5d9b94417213f3e0fd25557c3faf91a27668e',
+  '202c07a7a9f0a7ead472217693e6de816e98b5c69d05e1b36da164f55e1f6ca5',
+)
+function reviewedCleanReplayPinWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '2fafcd2cf02586c82272ec086fc2fea908214144215800c03f1f4cac8d219c88') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(reviewedCleanReplayPinCurrent).length !== 3) throw Error('fixture_reviewed_clean_replay_pin_inverse_count')
+  const restored = Buffer.from(source.replaceAll(reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent))
+  if (sha256(restored) !== '73e2306d80c70edcc7a4505fb3cef157b925dc75f5b08260d6f08b779521586a') throw Error('fixture_reviewed_clean_replay_pin_inverse_digest_mismatch')
+  return restored
+}
+// The ordinary receipt changes the unrelated quality-release-gates job. The
+// historical mock strips this reviewed delta only from its exact input digest.
+const ordinaryReceiptWorkflowSource = `      - name: Run ordinary unit tests with per-file evidence\n        id: ordinary-unit-tests\n        run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" node scripts/gridex-ci-ordinary-unit-receipt.cjs\n      - name: Upload ordinary unit evidence\n        if: \${{ always() && steps.ordinary-unit-tests.outcome != 'skipped' && steps.ordinary-unit-tests.outcome != '' }}\n        uses: actions/upload-artifact@v4\n        with:\n          name: gridex-ordinary-unit-\${{ github.run_id }}-\${{ github.run_attempt }}\n          path: e2e-artifacts/ordinary-unit/*.json\n          if-no-files-found: error\n`
+const priorUnitWorkflowSource = `      - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npm test\n`
+// This fixture replays historical native artifacts. Reverse only the exact
+// unrelated Quality step delta when preparing the historical workflow bytes.
+const qualityBudgetWorkflowSource = "      - run: npm run build\n        id: quality_build\n        if: ${{ !cancelled() }}\n      - run: npm run quality:bundle-budget\n        if: ${{ !cancelled() && steps.quality_build.outcome == 'success' }}\n"
+const priorQualityBudgetWorkflowSource = "      - run: npm run build\n        if: ${{ !cancelled() }}\n      - run: npm run quality:bundle-budget\n"
+function reviewedQualityBudgetWorkflow(bytes: Buffer) {
+  bytes = reviewedCleanReplayPinWorkflow(bytes)
+  if (sha256(bytes) !== '73e2306d80c70edcc7a4505fb3cef157b925dc75f5b08260d6f08b779521586a') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(qualityBudgetWorkflowSource).length !== 2) throw Error('fixture_reviewed_bundle_step_inverse_count')
+  const restored = Buffer.from(source.replace(qualityBudgetWorkflowSource, priorQualityBudgetWorkflowSource))
+  if (sha256(restored) !== 'e9d7278802690df1b8b91fc6a7ed5fd68b19a4ce53bc55cc88e1b16fa87cc0b1') throw Error('fixture_reviewed_bundle_step_inverse_digest_mismatch')
+  return restored
+}
+function reviewedOrdinaryReceiptWorkflow(bytes: Buffer) {
+  bytes = reviewedQualityBudgetWorkflow(bytes)
+  if (sha256(bytes) !== 'e9d7278802690df1b8b91fc6a7ed5fd68b19a4ce53bc55cc88e1b16fa87cc0b1') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(ordinaryReceiptWorkflowSource).length !== 2) throw Error('fixture_reviewed_unit_receipt_inverse_count')
+  const restored = Buffer.from(source.replace(ordinaryReceiptWorkflowSource, priorUnitWorkflowSource))
+  if (sha256(restored) !== '56aa98815126df6e08e4d1e3891e1fd1135aeecb221b382f2934a349efbc7727') throw Error('fixture_reviewed_unit_receipt_inverse_digest_mismatch')
+  return restored
+}
 function reviewedReplayPinWorkflow(bytes: Buffer) {
+  bytes = reviewedOrdinaryReceiptWorkflow(bytes)
   if (sha256(bytes) !== '56aa98815126df6e08e4d1e3891e1fd1135aeecb221b382f2934a349efbc7727') return bytes
   const source = bytes.toString('utf8')
   if (source.split(reviewedReplayPinCurrent).length !== 3) throw Error('fixture_reviewed_replay_pin_inverse_count')
@@ -366,7 +406,8 @@ type NumericReferenceFault = 'decimal_suffix' | 'hex_suffix' | 'uppercase_hex' |
 type LedgerChange = 'approved' | 'foreign_rule_status' | 'foreign_at_status' | 'foreign_evidence' | 'spec' | 'metadata' | 'row_order' | 'missing' | 'extra'
   | 'invalid_evidence' | 'duplicate_evidence' | 'evidence_order' | 'own_extra_field' | 'own_wrong_status' | 'one_row' | 'foreign_whitespace' | 'duplicate_key'
   | 'invalid_json' | 'mode' | 'symlink' | 'deleted' | 'type'
-type Options = { fault?: Fault; selfAttested?: boolean; ddq?: boolean; dgi?: boolean; coverage?: boolean; coverageFault?: CoverageFault; coverageNameEncoding?: 'decimal' | 'hex'; numericReferenceFault?: NumericReferenceFault; coverageReferenceText?: boolean; nightly?: boolean; ciFailed?: boolean; ledgerChange?: LedgerChange }
+type ArtifactHistory = 'prior' | 'prior-only' | 'ambiguous' | 'malformed' | 'later' | 'inherited'
+type Options = { nativeHistory?: ArtifactHistory; coverageHistory?: ArtifactHistory; fault?: Fault; selfAttested?: boolean; ddq?: boolean; dgi?: boolean; coverage?: boolean; coverageFault?: CoverageFault; coverageNameEncoding?: 'decimal' | 'hex'; numericReferenceFault?: NumericReferenceFault; coverageReferenceText?: boolean; nightly?: boolean; ciFailed?: boolean; ledgerChange?: LedgerChange }
 type LedgerRow = { id: string; status: string; evidence: string[]; [key: string]: unknown }
 function candidateLedger(change: LedgerChange) {
   const ledger = JSON.parse(ledgerSnapshot.stdout) as { rules: LedgerRow[]; acceptance_contracts: LedgerRow[]; [key: string]: unknown }
@@ -399,6 +440,13 @@ type Evidence = {
   scopeMatrix: { tenantIds: string[]; DDQ: boolean; DGI: boolean; crossTenantAssignments: boolean; tenantCountLowerBound?: number }
   activationGates?: { liveTransport: string; formalTGT: string }
 }
+function artifactHistory<T extends { id: number; created_at: string }>(artifact: T, history: ArtifactHistory | undefined) {
+  if (!history || history === 'inherited') return [artifact]
+  const earlier = { ...artifact, id: artifact.id + 1, created_at: '2026-10-05T11:00:00Z' }
+  if (history === 'prior-only') return [earlier]
+  return [{ ...earlier, created_at: history === 'ambiguous' ? artifact.created_at
+    : history === 'malformed' ? 'unknown' : history === 'later' ? '2026-10-05T12:06:00Z' : earlier.created_at }, artifact]
+}
 function fixture(options: Options = {}) {
   const f = options.fault
   const one = `<testcase classname="${f === 'wrong_file' ? 'unreviewed.test.ts' : caseFile}" name="${f === 'wrong_case' ? 'claims DDQ DGI all tenants' : caseName}" time="0.1">${f === 'skip' ? '<skipped/>' : f === 'failure' ? '<failure/>' : f === 'error' ? '<error/>' : ''}</testcase>`
@@ -411,7 +459,8 @@ function fixture(options: Options = {}) {
   const archive = zip.stdout
   const run = { id: 100, run_number: 12, run_attempt: 2, head_sha: f === 'run' ? 'e'.repeat(40) : head,
     path: f === 'workflow' ? '.github/workflows/unreviewed.yml' : '.github/workflows/ops-hardening.yml',
-    status: 'completed', conclusion: f === 'latest_cancelled' ? 'cancelled' : 'success', event: 'pull_request', run_started_at: '2026-10-05T12:00:00Z',
+    status: 'completed', conclusion: f === 'latest_cancelled' ? 'cancelled' : 'success', event: 'pull_request',
+    run_started_at: options.nativeHistory === 'inherited' ? '2026-10-05T12:04:00Z' : '2026-10-05T12:00:00Z',
     repository: { id: 10, full_name: f === 'repository' ? 'foreign/repository' : repository }, head_repository: { id: 10, full_name: repository } }
   const job = { id: 200, run_id: 100, run_attempt: f === 'attempt' ? 1 : 2,
     name: f === 'job' ? 'unrelated-pass' : 'clean-migration-replay', status: 'completed', conclusion: f === 'job_failed' ? 'failure' : 'success',
@@ -454,7 +503,7 @@ function coverageFixture(options: Options) {
   const run = { id: 12345, run_number: 13, run_attempt: 2, head_sha: f === 'head' ? 'e'.repeat(40) : head,
     path: '.github/workflows/full-e2e.yml', status: options.nightly || ['run_failed', 'latest_cancelled'].includes(f ?? '') ? 'completed' : 'in_progress',
     conclusion: f === 'latest_cancelled' ? 'cancelled' : f === 'run_failed' ? 'failure' : options.nightly ? 'success' : null,
-    event: 'pull_request', repository: { id: 10, full_name: repository }, head_repository: { id: 10, full_name: repository } }
+    event: 'pull_request', run_started_at: options.coverageHistory === 'inherited' ? '2026-10-05T12:06:00Z' : '2026-10-05T12:00:00Z', repository: { id: 10, full_name: repository }, head_repository: { id: 10, full_name: repository } }
   const job = { id: 400, run_id: 12345, run_attempt: f === 'attempt' ? 1 : 2, name: f === 'job' ? 'not-coverage' : 'coverage',
     status: 'completed', conclusion: f === 'job_failed' ? 'failure' : 'success', started_at: '2026-10-05T12:00:00Z', completed_at: '2026-10-05T12:05:00Z' }
   const artifact = { id: 500, name: f === 'artifact' ? 'self-labelled-proof' : 'gridex-coverage-12345', expired: f === 'expired', size_in_bytes: zip.stdout.length,
@@ -557,13 +606,19 @@ function consume(options: Options = {}) {
         return good(JSON.stringify({ total_count: runs.length, workflow_runs: runs }))
       }
       if (endpoint === 'repos/' + repository + '/actions/runs/100/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: 1, jobs: [provided.job] }))
-      if (endpoint === 'repos/' + repository + '/actions/runs/100/artifacts?per_page=100') return good(JSON.stringify({ total_count: 1, artifacts: [provided.artifact] }))
-      if (endpoint === 'repos/' + repository + '/actions/artifacts/300/zip') return good(provided.archive)
+      if (endpoint === 'repos/' + repository + '/actions/runs/100/artifacts?per_page=100') {
+        const artifacts = artifactHistory(provided.artifact, options.nativeHistory)
+        return good(JSON.stringify({ total_count: artifacts.length, artifacts }))
+      }
+      if (['/actions/artifacts/300/zip', '/actions/artifacts/301/zip'].some(suffix => endpoint === 'repos/' + repository + suffix)) return good(provided.archive)
       if (coverage) {
         if (endpoint === 'repos/' + repository + '/actions/runs/12345/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: coverage.jobs.length, jobs: coverage.jobs }))
         if (endpoint === 'repos/' + repository + '/actions/runs/99999/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: coverage.currentJobs.length, jobs: coverage.currentJobs }))
-        if (endpoint === 'repos/' + repository + '/actions/runs/12345/artifacts?per_page=100') return good(JSON.stringify({ total_count: 1, artifacts: [coverage.artifact] }))
-        if (endpoint === 'repos/' + repository + '/actions/artifacts/500/zip') return good(coverage.archive)
+        if (endpoint === 'repos/' + repository + '/actions/runs/12345/artifacts?per_page=100') {
+          const artifacts = artifactHistory(coverage.artifact, options.coverageHistory)
+          return good(JSON.stringify({ total_count: artifacts.length, artifacts }))
+        }
+        if (['/actions/artifacts/500/zip', '/actions/artifacts/501/zip'].some(suffix => endpoint === 'repos/' + repository + suffix)) return good(coverage.archive)
         if (options.coverageFault === 'latest_cancelled') {
           if (endpoint === 'repos/' + repository + '/actions/runs/12344/attempts/2/jobs?per_page=100') return good(JSON.stringify({ total_count: coverage.jobs.length, jobs: coverage.jobs.map(job => ({ ...job, run_id: 12344 })) }))
           if (endpoint === 'repos/' + repository + '/actions/runs/12344/artifacts?per_page=100') return good(JSON.stringify({ total_count: 1, artifacts: [{ ...coverage.artifact, id: 499, name: 'gridex-coverage-12344', workflow_run: { ...coverage.artifact.workflow_run, id: 12344 } }] }))
@@ -600,6 +655,44 @@ function consume(options: Options = {}) {
 const dgi = (evidence: Evidence) => evidence.caseEvidence?.find(row => row.id === 'native_dgi_two_missions')
 const ddq = (evidence: Evidence) => evidence.caseEvidence?.find(row => row.id === 'native_ddq_mixed_partition')
 
+it.each([
+  { status: 'skipped', expectedExit: 1, body: "test.skip('synthetic unit', () => {})" },
+  { status: 'passed', expectedExit: 0, body: "test('synthetic unit', () => {})" },
+])('keeps $status ordinary unit evidence and exits $expectedExit', ({ status, expectedExit, body }) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gridex-ordinary-unit-'))
+  try {
+    const wrapper = 'scripts/gridex-ci-ordinary-unit-receipt.cjs'
+    mkdirSync(path.join(root, 'scripts/lib'), { recursive: true })
+    mkdirSync(path.join(root, '__tests__'))
+    for (const source of [wrapper, 'scripts/lib/vitest-file-receipt.ts', 'scripts/lib/unit-loopback-network-boundary.cjs']) {
+      copyFileSync(path.resolve(source), path.join(root, source))
+    }
+    symlinkSync(path.resolve('node_modules'), path.join(root, 'node_modules'), 'junction')
+    writeFileSync(path.join(root, '.gitignore'), 'node_modules\ne2e-artifacts\n')
+    writeFileSync(path.join(root, 'package.json'), '{"private":true,"scripts":{"test":"vitest run"}}')
+    writeFileSync(path.join(root, '__tests__/unit.test.ts'), "import { test } from 'vitest'\n" + body)
+    writeFileSync(path.join(root, 'vitest.config.ts'), `
+      import { defineConfig } from 'vitest/config'
+      import { VitestFileReceiptReporter } from './scripts/lib/vitest-file-receipt'
+      export default defineConfig({ cacheDir: 'e2e-artifacts/vite-cache',
+        test: { include: ['__tests__/unit.test.ts'], reporters: [new VitestFileReceiptReporter()] } })
+    `)
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe', timeout: 5_000 })
+    git('init', '--quiet')
+    git('add', '.')
+    git('-c', 'user.name=Gridex CI fixture', '-c', 'user.email=fixture@example.test', 'commit', '--quiet', '-m', 'Synthetic unit')
+    const result = spawnSync(process.execPath, [wrapper], { cwd: root, encoding: 'utf8', timeout: 10_000, env: {
+      ...process.env, GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_JOB: 'quality-release-gates',
+    } })
+    const artifact = path.join(root, 'e2e-artifacts/ordinary-unit')
+    const receipt = JSON.parse(readFileSync(path.join(artifact, 'execution.json'), 'utf8'))
+    expect(receipt).toMatchObject({ state: 'complete', reason: 'catalog_verified', processExit: 0, result: status })
+    expect(result.status, result.stderr).toBe(expectedExit)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 15_000)
+
 it('uses authenticated run/job/archive bytes and reviewed actual assertions for only the known native case effects', () => {
   const result = consume()
   expect(result.exit).toBe(0); expect(result.verdict).toBe('GREEN')
@@ -616,6 +709,23 @@ it('uses authenticated run/job/archive bytes and reviewed actual assertions for 
   expect(result.evidence.codeEvidence).toBe('incomplete')
   expect(result.evidence.fullCardVerification).toBe('NOT_VERIFIED')
 })
+it('accepts one actual rerun artifact per producer with retained earlier same-name uploads', () => {
+  const result = consume({ coverage: true, nativeHistory: 'prior', coverageHistory: 'prior' })
+  expect(result.evidence.fullCardVerification).toBe('CODE_VERIFIED')
+  expect(dgi(result.evidence)?.producer).toMatchObject({ artifactId: '300', runAttempt: '2' })
+  expect(result.evidence.caseEvidence?.filter(row => row.id.startsWith('coverage_')).map(row => row.producer.artifactId)).toEqual(Array(4).fill('500'))
+  expect(result.calls.flat().filter(arg => /actions\/artifacts\/\d+\/zip$/.test(arg))).toEqual([
+    'repos/' + repository + '/actions/artifacts/300/zip', 'repos/' + repository + '/actions/artifacts/500/zip',
+  ])
+})
+
+it.each(['prior-only', 'ambiguous', 'malformed', 'later', 'inherited'] as const)('does not download ambiguous or stale rerun evidence: %s', history => {
+  const result = consume({ coverage: true, nativeHistory: history, coverageHistory: history })
+  expect(result.evidence.caseEvidence ?? []).toEqual([])
+  expect(result.evidence.fullCardVerification).toBe('NOT_VERIFIED')
+  expect(result.calls.flat().filter(arg => /actions\/artifacts\/\d+\/zip$/.test(arg))).toEqual([])
+})
+
 it('keeps live transport and authenticated TGT activation separate from modeled code-case evidence', () => {
   const result = consume()
   expect(result.evidence.activationGates).toEqual({ liveTransport: 'NOT_OBSERVED', formalTGT: 'NOT_OBSERVED' })
@@ -778,7 +888,10 @@ it.each(['foreign_rule_status', 'foreign_at_status', 'foreign_evidence', 'spec',
 // Exercise the actual finite port, including its whole-byte admission guards.
 // The historical DDQ port restores known bytes only; it does not run native cases.
 it('historical workflow port restores the exact reviewed producer after bounded key-download retries and bootstrap cache preparation', () => {
-  const file = '.github/workflows/ops-hardening.yml', rawPinned = readFileSync(file)
+  const file = '.github/workflows/ops-hardening.yml', raw = readFileSync(file)
+  const rawPinned = reviewedOrdinaryReceiptWorkflow(raw)
+  const unknown = Buffer.concat([raw, Buffer.from('\n# an unreviewed change')])
+  expect(reviewedOrdinaryReceiptWorkflow(unknown)).toEqual(unknown)
   expect(sha256(rawPinned)).toBe('56aa98815126df6e08e4d1e3891e1fd1135aeecb221b382f2934a349efbc7727')
   const rawCurrent = reviewedReplayPinWorkflow(rawPinned)
   expect(sha256(rawCurrent)).toBe('feb5067725b6e539f87e37d521d7148ba5ecb2fff40eafcfd307db2fd52b3eac')
@@ -809,8 +922,13 @@ it.each([
   ['changed key anchor', (source: string) => source.replace('media/keys/ACCC4CF8.asc', 'media/keys/unreviewed.asc')],
   ['missing download', (source: string) => source.replace(source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0], '')],
   ['duplicate download', (source: string) => source + source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0]],
-  ['foreign storage wrapper pin', (source: string) => source.replaceAll('2902fdd232d21f0f84dd2ffcd1b5d9b94417213f3e0fd25557c3faf91a27668e', 'c'.repeat(64))],
-  ['only one storage wrapper pin', (source: string) => source.replace('2902fdd232d21f0f84dd2ffcd1b5d9b94417213f3e0fd25557c3faf91a27668e', '330b6d405869a12b7c57bc04da75e5f685ccebdbdb0478e03a02fbcd780292cd')],
+  ['foreign storage wrapper pin', (source: string) => {
+    const pin = source.includes(reviewedCleanReplayPinCurrent) ? reviewedCleanReplayPinCurrent : reviewedReplayPinCurrent
+    return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
+  }],
+  ['only one storage wrapper pin', (source: string) => source.includes(reviewedCleanReplayPinCurrent)
+    ? source.replace(reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent)
+    : source.replace(reviewedReplayPinCurrent, reviewedReplayPinPrevious)],
 ])('historical workflow port refuses %s without admitting current native proof', (_name, mutate) => {
   const file = '.github/workflows/ops-hardening.yml', source = readFileSync(file, 'utf8'), changed = mutate(source)
   expect(changed).not.toBe(source)

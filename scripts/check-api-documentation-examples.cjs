@@ -58,6 +58,24 @@ function validateExample(example, schema, location) {
   failures.push(...schemaErrors(example, schema, location))
 }
 
+const checkoutExampleSource = fs.readFileSync('docs/fixtures/website-checkout-application-request.json', 'utf8')
+const checkoutExample = JSON.parse(checkoutExampleSource)
+const checkoutRequestSchema = resolveSchema(
+  website.paths?.['/api/v1/website/customer-applications']?.post?.requestBody
+    ?.content?.['application/json']?.schema,
+)
+if (!checkoutRequestSchema) {
+  failures.push('Checkout request example has no published request schema.')
+} else {
+  // The existing validator returns early for allOf. Check the declared fields
+  // as well as the separately composed customer reference requirement.
+  const { allOf = [], ...fields } = checkoutRequestSchema
+  validateExample(checkoutExample, fields, 'Checkout request example')
+  for (const constraint of allOf) {
+    validateExample(checkoutExample, constraint, 'Checkout request example')
+  }
+}
+
 const current = website.paths?.['/api/v1/website/market-price/current']?.post
 const currentExample = current?.responses?.['200']?.content?.['application/json']?.example
 if (!currentExample?.data) failures.push('Current market-price response example is missing.')
@@ -118,7 +136,14 @@ if (!fs.existsSync(publicContractsFixturePath)) {
 }
 
 const partnerRedirectPage = fs.readFileSync('app/developers/partner-api/page.tsx', 'utf8')
-const developerPage = fs.readFileSync('app/developers/customer-portal-api/page.tsx', 'utf8')
+const developerPageSource = fs.readFileSync('app/developers/customer-portal-api/page.tsx', 'utf8')
+// The guide renders its complete response and webhook examples from these fixtures.
+const developerExampleFixtures = [
+  'docs/fixtures/website-checkout-application-response.json',
+  'docs/fixtures/website-application-status-response.json',
+  'docs/fixtures/website-application-status-changed-webhook.json',
+]
+const developerPage = [developerPageSource, ...developerExampleFixtures.map((file) => fs.readFileSync(file, 'utf8'))].join('\n')
 const partnerOpenApiSource = fs.readFileSync('lib/partner-api/openApi.ts', 'utf8')
 const legacyWebsiteGuide = fs.readFileSync('docs/external-website-api-integration-guide.md', 'utf8')
 
@@ -132,7 +157,7 @@ for (const requiredTerm of [
   'Idempotency-Key',
   'HMAC-SHA256',
   'signing_secret',
-  'partnerOpenApi',
+  'partnerPublicOpenApi',
 ]) {
   if (!developerPage.includes(requiredTerm)) {
     failures.push(`Unified API developer guide is missing ${requiredTerm}.`)
@@ -160,7 +185,7 @@ if (
 if (!partnerRedirectPage.includes("redirect('/developers/customer-portal-api#partner-api')")) {
   failures.push('Legacy Partner developer URL must redirect to the unified API guide.')
 }
-if (!developerPage.includes('partnerOpenApi') || !developerPage.includes('PUBLIC_API_ENDPOINT_ROWS')) {
+if (!developerPageSource.includes('partnerPublicOpenApi') || !developerPageSource.includes('PUBLIC_API_ENDPOINT_ROWS')) {
   failures.push('Unified API guide must derive endpoint tables from canonical registries.')
 }
 
@@ -173,6 +198,9 @@ const sensitiveDocumentationPatterns = [
 for (const [label, pattern] of sensitiveDocumentationPatterns) {
   if (pattern.test(developerPage)) {
     failures.push(`Canonical API documentation contains ${label}; examples must remain organization-neutral.`)
+  }
+  if (pattern.test(checkoutExampleSource)) {
+    failures.push(`Checkout request example contains ${label}; examples must remain organization-neutral.`)
   }
   if (pattern.test(legacyWebsiteGuide)) {
     failures.push(`Legacy Website integration documentation contains ${label}; examples must remain synthetic.`)

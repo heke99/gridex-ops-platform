@@ -7,7 +7,7 @@ import { NextRequest } from 'next/server'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { createHash, randomUUID } from 'node:crypto'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
-import { ApiInputError, executeIdempotentPortalWrite, readJsonObject, requireIdempotencyKey } from '@/lib/api/strictRequest'
+import { ApiInputError, executeIdempotentPortalWrite, IdempotentWriteNotStartedError, readJsonObject, requireIdempotencyKey } from '@/lib/api/strictRequest'
 import {
   customerPortalJson,
   handleCustomerPortalRouteError,
@@ -23,11 +23,14 @@ import {
   listCustomerSupportCases,
   listCustomerSupportMessagesPage,
   publicSupportCase,
+  SupportConversationError,
 } from '@/lib/customer-service/supportConversation'
 import { toSupportApiError } from '@/lib/customer-service/supportApi'
 import {
   SUPPORT_ATTACHMENT_API_MAX_BYTES,
   SUPPORT_ATTACHMENT_MIME_TYPES,
+  SupportAttachmentQuotaExceededError,
+  SupportAttachmentUploadAbortedError,
   addSupportAttachment,
   downloadSupportAttachment,
   listSupportAttachmentsContinuation,
@@ -71,6 +74,8 @@ async function postSupportCaseHandler(request: NextRequest) {
   try {
     const body = await readJsonObject(request)
     const idempotencyKey = requireIdempotencyKey(request)
+    // API-67: SQL may reuse this client's case after a failed HTTP claim; that is a replay.
+    let sqlReused = false
     const result = await executeIdempotentPortalWrite<Record<string, unknown>>({
       request,
       companyId: context.client.company_id,
@@ -89,13 +94,17 @@ async function postSupportCaseHandler(request: NextRequest) {
           category: body.category,
           idempotencyKey,
         })
+        sqlReused = created.reused
         return { statusCode: 201, body: { data: created.case } }
       },
     })
-    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { action: 'support_case_created', idempotency_replay: result.replayed } })
-    return customerPortalJson(result.body, { status: result.statusCode, headers: { 'Idempotency-Replayed': String(result.replayed) } })
+    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { action: 'support_case_created', idempotency_replay: result.replayed || sqlReused } })
+    return customerPortalJson(result.body, { status: result.statusCode, headers: { 'Idempotency-Replayed': String(result.replayed || sqlReused) } })
   } catch (error) {
-    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
+    const response = handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
+    // The case quota is a rolling 24 h window; its full length is a conservative retry delay.
+    if (isSupportMessageQuotaRejection(error)) response.headers.set('Retry-After', String(SUPPORT_CASE_QUOTA_RETRY_AFTER_SECONDS))
+    return response
   }
 }
 
@@ -129,6 +138,12 @@ async function getSupportMessagesHandler(request: NextRequest, contextInput: Par
   }
 }
 
+const SUPPORT_CASE_QUOTA_RETRY_AFTER_SECONDS = 24 * 60 * 60
+
+function isSupportMessageQuotaRejection(error: unknown) {
+  return error instanceof SupportConversationError && error.status === 429 && error.code === 'support_quota_exceeded'
+}
+
 async function postSupportMessageHandler(request: NextRequest, contextInput: Params) {
   const context = await requireCustomerPortalApiContext(request, ['customer_support.write'], { enforceBinding: true })
   if (!context.ok) return context.response
@@ -141,23 +156,33 @@ async function postSupportMessageHandler(request: NextRequest, contextInput: Par
       clientId: context.client.id,
       customerId: context.identity.customer_id,
       operation: '/api/v1/customer/support/cases/[reference]/messages',
-      payload: { reference, ...body },
+      // Match the case used by the write, even when the body has additional fields.
+      payload: { ...body, reference },
       execute: async () => {
-        const message = await addCustomerSupportMessage({
-          companyId: context.client.company_id,
-          customerId: context.identity.customer_id,
-          caseReference: reference,
-          apiClientId: context.client.id,
-          portalIdentityId: context.identity.id,
-          message: body.message,
-        })
-        return { statusCode: 201, body: { data: message } }
+        try {
+          const message = await addCustomerSupportMessage({
+            companyId: context.client.company_id,
+            customerId: context.identity.customer_id,
+            caseReference: reference,
+            apiClientId: context.client.id,
+            portalIdentityId: context.identity.id,
+            message: body.message,
+          })
+          return { statusCode: 201, body: { data: message } }
+        } catch (error) {
+          // The exact quota exception aborts the SQL transaction before the message insert.
+          if (isSupportMessageQuotaRejection(error)) throw new IdempotentWriteNotStartedError(error)
+          throw error
+        }
       },
     })
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { action: 'support_message_created', idempotency_replay: result.replayed } })
     return customerPortalJson(result.body, { status: result.statusCode, headers: { 'Idempotency-Replayed': String(result.replayed) } })
   } catch (error) {
-    return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
+    const response = handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error: toSupportApiError(error) })
+    // The full SQL quota window gives a conservative retry delay.
+    if (isSupportMessageQuotaRejection(error)) response.headers.set('Retry-After', '3600')
+    return response
   }
 }
 
@@ -183,19 +208,24 @@ async function readBoundedBody(request: NextRequest, maxBytes: number): Promise<
   if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge()
   if (!request.body) return Buffer.alloc(0)
   const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined)
-      throw tooLarge()
+  try {
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        // Stream cleanup can outlast the rejection response.
+        void reader.cancel().catch(() => undefined)
+        throw tooLarge()
+      }
+      chunks.push(value)
     }
-    chunks.push(value)
+    return Buffer.concat(chunks)
+  } finally {
+    reader.releaseLock()
   }
-  return Buffer.concat(chunks)
 }
 
 /** Header file names are informational only; they are sanitized and the real type comes from the bytes. */
@@ -243,6 +273,12 @@ async function postSupportAttachmentHandler(request: NextRequest, contextInput: 
           declaredMime: contentType,
           visibility: 'customer',
           uploadedBy: { kind: 'customer', apiClientId: context.client.id },
+        }).catch((error: unknown) => {
+          // API-70/71: nothing of the upload was written, so the key is released for a retry.
+          if (error instanceof SupportAttachmentUploadAbortedError || error instanceof SupportAttachmentQuotaExceededError) {
+            throw new IdempotentWriteNotStartedError(error)
+          }
+          throw error
         })
         if (row.scan_status !== 'released') {
           throw new ApiInputError('Filen godkändes inte i innehållskontrollen.', 'attachment_rejected', 422)

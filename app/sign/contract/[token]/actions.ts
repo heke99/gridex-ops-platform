@@ -31,12 +31,18 @@ export async function signContractAction(formData: FormData) {
     unstable_rethrow(error)
     // The signature may already be committed (e.g. a double click, or only the
     // confirmation e-mail failed afterwards); only report failure when it is not.
-    const receipt = await loadOnlineSignatureReceipt(token).catch(() => null)
-    if (!receipt?.signed_at) {
+    // An unreadable receipt leaves the outcome unknown: it must not be shown as
+    // a verified refusal (OPS-1711-74). The customer re-reads the same link.
+    const receipt = await loadOnlineSignatureReceipt(token).then(
+      (value) => ({ read: true as const, value }),
+      () => ({ read: false as const, value: null }),
+    )
+    if (!receipt.value?.signed_at) {
       console.error('[contract-signing] finalize_failed', {
         code: onlineSignatureFailureCode(error),
+        receiptRead: receipt.read,
       })
-      redirect(`/sign/contract/${token}?error=not_signed`)
+      redirect(`/sign/contract/${token}?error=${receipt.read ? 'not_signed' : 'outcome_unknown'}`)
     }
   }
 

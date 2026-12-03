@@ -60,6 +60,7 @@ export type MeteringValueRow = {
   customer_site_id?: string | null
   metering_point_id: string
   source_request_id: string | null
+  grid_owner_request_link_id?: string | null
   grid_owner_id: string | null
   reading_type: MeteringValueReadingType
   value_kwh: number
@@ -244,6 +245,14 @@ export type OutboundRequestStatus =
   | 'acknowledged'
   | 'failed'
   | 'cancelled'
+  // ACK and business-response statuses written by the inbound ACK/response paths.
+  | 'syntax_accepted'
+  | 'syntax_rejected'
+  | 'application_accepted'
+  | 'application_rejected'
+  | 'functional_rejected'
+  | 'confirmed'
+  | 'business_response_received'
 
 export type OutboundChannelType =
   | 'partner_api'

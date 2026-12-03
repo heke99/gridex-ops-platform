@@ -8,7 +8,7 @@ import { loadCompanySlugById } from "@/lib/legal/publicLegalDocuments"
 
 
 import { type PublicContractPriceOption, type PublicContractPriceOptionAreaPrice } from "@/lib/external-contracts/publicContractModel"
-import { canonicalSwedishPriceArea } from "@/lib/pricing/types"
+import { canonicalSwedishPriceArea, type PriceArea } from "@/lib/pricing/types"
 import type { PublicContractOffer } from './publicContracts.part-1'
 import { clean, customerTypeAllowed, mapOfferRow, numberOrNull, objectValue, publicOfferReference } from './publicContracts.part-1'
 import type { PortfolioPricingRows, PublicPriceOptionDiagnostic, PublishedPriceOptions } from './publicContracts.part-2'
@@ -313,66 +313,108 @@ export async function loadPublishedPriceOptions(
   return byPublication;
 }
 
+export type PortfolioHistoryScope = { priceArea: PriceArea | null };
+
 export function portfolioPricingKey(portfolioId: string, pricePlanVersionId: string) {
-  return `${portfolioId}:${pricePlanVersionId}`;
+  return `${portfolioId.toLowerCase()}:${pricePlanVersionId.toLowerCase()}`;
+}
+
+const PORTFOLIO_HISTORY_PER_PAIR = 48;
+// Keep the OR filter below the normal request URL size and at most 768 rows per page.
+const PORTFOLIO_HISTORY_PAIRS_PER_BATCH = 16;
+const PORTFOLIO_HISTORY_MAX_READS = 128;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+type PortfolioHistoryCursor = { month: string; area: string; id: string };
+
+function followsPortfolioHistoryCursor(row: PortfolioHistoryCursor, cursor: PortfolioHistoryCursor): boolean {
+  return row.month < cursor.month || (row.month === cursor.month && (
+    row.area > cursor.area || (row.area === cursor.area && row.id > cursor.id)
+  ));
 }
 
 export async function loadPortfolioPricingByOffer(
   companyId: string,
   offers: PublicContractOffer[],
+  historyScope?: PortfolioHistoryScope,
 ): Promise<Map<string, PortfolioPricingRows>> {
-  const targets = offers.flatMap((offer) => {
+  const result = new Map<string, PortfolioPricingRows>();
+  const targets = new Map<string, { key: string; portfolioId: string; versionId: string }>();
+  for (const offer of offers) {
     if (
       !offer.price_plan_version_id ||
       !["portfolio", "mixed"].includes(offer.contract_type)
-    )
-      return [];
+    ) continue;
     const portfolioId = clean(
       objectValue(offer.pricing_snapshot?.portfolio_method).portfolio_id,
     );
-    return portfolioId
-      ? [{ portfolioId, pricePlanVersionId: offer.price_plan_version_id }]
-      : [];
-  });
-  const portfolioIds = Array.from(
-    new Set(targets.map((target) => target.portfolioId)),
-  );
-  const versionIds = Array.from(
-    new Set(targets.map((target) => target.pricePlanVersionId)),
-  );
-  if (portfolioIds.length === 0 || versionIds.length === 0) return new Map();
-
-  const settlements = await supabaseService
-    .from("portfolio_monthly_settlements")
-    .select(
-      "portfolio_id,price_plan_version_id,delivery_month,price_area_code,portfolio_price_ore_per_kwh,status",
-    )
-    .eq("company_id", companyId)
-    .in("portfolio_id", portfolioIds)
-    .in("price_plan_version_id", versionIds)
-    .eq("is_current", true)
-    .in("status", ["final", "locked"])
-    .order("delivery_month", { ascending: false })
-    .order("price_area_code", { ascending: true });
-  if (settlements.error) throw settlements.error;
-
-  const result = new Map<string, PortfolioPricingRows>();
-  for (const target of targets) {
-    result.set(
-      portfolioPricingKey(target.portfolioId, target.pricePlanVersionId),
-      { settlements: [] },
-    );
+    if (!portfolioId) continue;
+    const versionId = offer.price_plan_version_id;
+    if (!UUID.test(portfolioId) || !UUID.test(versionId)) throw new Error("Invalid portfolio history scope.");
+    const key = portfolioPricingKey(portfolioId, versionId);
+    targets.set(key, { key, portfolioId, versionId });
+    result.set(key, { settlements: [] });
   }
-  for (const row of (settlements.data ?? []) as Array<
-    Record<string, unknown>
-  >) {
-    const key = portfolioPricingKey(
-      String(row.portfolio_id),
-      String(row.price_plan_version_id),
-    );
-    const current = result.get(key);
-    if (current && current.settlements.length < 48)
-      current.settlements.push(row);
+
+  const pairs = [...targets.values()];
+  let reads = 0;
+  for (let start = 0; start < pairs.length; start += PORTFOLIO_HISTORY_PAIRS_PER_BATCH) {
+    let pending = pairs.slice(start, start + PORTFOLIO_HISTORY_PAIRS_PER_BATCH);
+    let cursor: PortfolioHistoryCursor | null = null;
+    while (pending.length > 0) {
+      // query-loop-budget: bounded-portfolio-history max=128
+      if (reads >= PORTFOLIO_HISTORY_MAX_READS) throw new Error("Portfolio history read budget exceeded.");
+      reads += 1;
+      const limit = pending.length * PORTFOLIO_HISTORY_PER_PAIR;
+      let query = supabaseService
+        .from("portfolio_monthly_settlements")
+        .select("id,portfolio_id,price_plan_version_id,delivery_month,price_area_code,portfolio_price_ore_per_kwh,status")
+        .eq("company_id", companyId)
+        .eq("is_current", true)
+        .in("status", ["final", "locked"])
+        .order("delivery_month", { ascending: false })
+        .order("price_area_code", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(limit);
+      if (historyScope?.priceArea) query = query.eq("price_area_code", historyScope.priceArea);
+      // Only priced rows can appear in the public history.
+      if (historyScope) query = query.gt("portfolio_price_ore_per_kwh", 0);
+      if (pending.length === 1) {
+        query = query.in("portfolio_id", [pending[0].portfolioId]).in("price_plan_version_id", [pending[0].versionId]);
+      } else {
+        query = query.or(pending.map(({ portfolioId, versionId }) =>
+          `and(portfolio_id.eq.${portfolioId},price_plan_version_id.eq.${versionId})`,
+        ).join(","));
+      }
+      if (cursor) {
+        const { month, area, id } = cursor;
+        query = query.or(
+          `delivery_month.lt.${month},and(delivery_month.eq.${month},price_area_code.gt.${area}),and(delivery_month.eq.${month},price_area_code.eq.${area},id.gt.${id})`,
+        );
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length > limit) throw new Error("Invalid portfolio history page.");
+      if (data.length === 0) break;
+      const pendingKeys = new Set(pending.map((target) => target.key));
+      for (const row of data) {
+        const { delivery_month: month, price_area_code: area, id } = row;
+        if (typeof month !== "string" || !/^\d{4}-\d{2}-01$/.test(month) ||
+            typeof area !== "string" || !/^SE[1-4]$/.test(area) || typeof id !== "string" || !UUID.test(id)) {
+          throw new Error("Invalid portfolio history page order.");
+        }
+        const next = { month, area, id: id.toLowerCase() };
+        if (cursor && !followsPortfolioHistoryCursor(next, cursor)) throw new Error("Invalid portfolio history page order.");
+        cursor = next;
+        const key = portfolioPricingKey(String(row.portfolio_id), String(row.price_plan_version_id));
+        const current = result.get(key);
+        if (!current || !pendingKeys.has(key)) throw new Error("Invalid portfolio history page scope.");
+        if (current.settlements.length < PORTFOLIO_HISTORY_PER_PAIR) current.settlements.push(row);
+      }
+      // A short page can be a Data API row cap. Probe until empty or all pairs are filled.
+      pending = pending.filter(({ key }) => result.get(key)!.settlements.length < PORTFOLIO_HISTORY_PER_PAIR);
+    }
   }
   return result;
 }

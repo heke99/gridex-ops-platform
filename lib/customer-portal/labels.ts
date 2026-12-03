@@ -1,3 +1,5 @@
+import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
+
 // Customer-facing Swedish labels for raw status/enum codes in the portal.
 // Unknown codes never leak to customers as snake_case: they fall back to a
 // neutral label.
@@ -95,6 +97,25 @@ export function portalContractTypeLabel(type: string | null | undefined): string
   return lookup(CONTRACT_TYPE, type, 'Elavtal')
 }
 
+type ContractStatusPresentation = { label: string; tone: 'neutral' | 'pending' | 'positive' | 'error' }
+
+const CONTRACT_STATUS: Record<string, ContractStatusPresentation> = {
+  draft: { label: 'Utkast', tone: 'neutral' },
+  pending_signature: { label: 'Väntar på signering', tone: 'pending' },
+  signature_failed: { label: 'Signering misslyckades – försök igen', tone: 'error' },
+  signed: { label: 'Signerat', tone: 'positive' },
+  active: { label: 'Aktivt', tone: 'positive' },
+  terminated: { label: 'Avslutat', tone: 'neutral' },
+  expired: { label: 'Utgånget', tone: 'neutral' },
+  cancelled: { label: 'Avbrutet', tone: 'neutral' },
+}
+
+export function portalContractStatus(status: string | null | undefined): ContractStatusPresentation {
+  return status && Object.hasOwn(CONTRACT_STATUS, status)
+    ? CONTRACT_STATUS[status]
+    : { label: 'Status behöver kontrolleras', tone: 'neutral' }
+}
+
 const INVOICE_LINE_TYPE: Record<string, string> = {
   energy: 'Elenergi',
   spot: 'Spotpris',
@@ -127,6 +148,7 @@ const COMPLETION_TYPE: Record<string, string> = {
   metering_point_update: 'Mätpunktsuppgift',
   contact_update: 'Kontaktuppgift',
   case_reply: 'Svar på ärende',
+  move_out: 'Utflyttningsanmälan',
 }
 
 export function portalCompletionTypeLabel(type: string | null | undefined): string {
@@ -139,13 +161,19 @@ export function portalInvoiceTitle(invoice: {
   issued_at?: string | null
   period_end?: string | null
   created_at?: string | null
+  source_system?: string | null
 }): string {
+  const label = invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE ? 'Testfaktura' : 'Faktura'
   const number = (invoice.invoice_number ?? '').trim()
-  if (number) return `Faktura ${number}`
+  if (number) return `${label} ${number}`
   const dateSource = invoice.issued_at ?? invoice.period_end ?? invoice.created_at ?? null
   if (dateSource) {
     const date = new Date(dateSource)
-    if (!Number.isNaN(date.getTime())) return `Faktura ${new Intl.DateTimeFormat('sv-SE').format(date)}`
+    if (!Number.isNaN(date.getTime())) return `${label} ${new Intl.DateTimeFormat('sv-SE').format(date)}`
   }
-  return 'Faktura'
+  return label
+}
+
+export function portalInvoiceDueDateLabel(sourceSystem: string | null | undefined): string {
+  return sourceSystem === PRICE_SERIES_TEST_INVOICE_SOURCE ? 'Förfallodatum (TEST)' : 'Förfallodatum'
 }

@@ -1,3 +1,4 @@
+import { createBillingExportBlockerTasks } from "@/lib/billing/exportBlockerTasks";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import {
   resolveInvoiceDeliveryFor,
@@ -228,73 +229,6 @@ function buildInvoiceSnapshot(params: {
       ? `customer:${params.underlay.customer_id ?? "unknown"}`
       : `underlay:${params.underlay.id}`,
   };
-}
-
-async function createBlockedBillingCasesForItems(params: {
-  companyId: string;
-  actorUserId: string | null;
-  exportRunId: string;
-  items: BillingExportRunItemRow[];
-}) {
-  for (const item of params.items) {
-    if (item.status !== "blocked" || !item.customer_id || item.blocker_case_id)
-      continue;
-    const issues = Array.isArray(item.blocker_reasons)
-      ? item.blocker_reasons
-      : [];
-    const firstIssue = issues.find((issue) => typeof issue === "object") as
-      Record<string, unknown> | undefined;
-    const title = String(firstIssue?.title ?? "Faktureringsrad blockerad");
-    const description = String(
-      firstIssue?.description ??
-        "Faktureringsunderlaget kräver manuell granskning innan export.",
-    );
-
-    try {
-      const { data: task, error: taskError } = await supabaseService
-        .from("customer_operation_tasks")
-        .insert({
-          company_id: params.companyId,
-          customer_id: item.customer_id,
-          site_id: item.site_id,
-          metering_point_id: item.metering_point_id,
-          task_type: "billing_export_blocker",
-          status: "open",
-          priority: "high",
-          title,
-          description,
-          metadata: {
-            reasonCategory: "billing_export_blocker",
-            nextAction:
-              "Granska blockerad faktureringsrad, komplettera saknade mätvärden/avtal och öppna därefter exporten för ny körning.",
-            source: "billing_export_blocker",
-            contractId: item.contract_id ?? null,
-            exportRunId: params.exportRunId,
-            exportRunItemId: item.id,
-            billingUnderlayId: item.billing_underlay_id,
-            blockerReasons: issues,
-          },
-          created_by: params.actorUserId,
-          updated_by: params.actorUserId,
-        })
-        .select("id")
-        .single();
-
-      if (taskError) throw taskError;
-
-      const { error: itemUpdateError } = await supabaseService
-        .from("billing_export_run_items")
-        .update({
-          blocker_case_id: task?.id ?? null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("company_id", params.companyId)
-        .eq("id", item.id);
-      if (itemUpdateError) throw itemUpdateError;
-    } catch (error) {
-      console.warn("Billing blocker task could not be created", error);
-    }
-  }
 }
 
 async function loadInvoiceDeliveryCustomers(
@@ -689,12 +623,17 @@ export async function createBillingExportRun(input: {
     throw new Error("canonical_invoice_export_graph_invalid_response");
   }
 
-  await createBlockedBillingCasesForItems({
-    companyId: input.companyId,
-    actorUserId: input.actorUserId,
-    exportRunId: run.id,
-    items: preparedItems,
-  });
+  if (input.actorUserId) {
+    try {
+      await createBillingExportBlockerTasks({
+        companyId: input.companyId,
+        actorUserId: input.actorUserId,
+        runId: run.id,
+      });
+    } catch (error) {
+      console.warn("Billing blocker task could not be created", error);
+    }
+  }
 
   return run as BillingExportRunRow;
 }
@@ -775,6 +714,24 @@ export type BillingExportFile = {
   body: string | Uint8Array;
 };
 
+/** The stored items do not match the run's own row total: no file may be returned as complete (OPS-1711-15). */
+export class BillingExportIncompleteError extends Error {
+  constructor(readonly expected: number, readonly actual: number) {
+    super(`Exportkörningen är ofullständig: ${actual} av ${expected} rader kunde läsas.`);
+    this.name = "BillingExportIncompleteError";
+  }
+}
+
+/** A stored export row cannot be written to a file (OPS-1711-15 variant); the download answers 422, not 500. */
+export class BillingExportValidationError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "BillingExportValidationError";
+  }
+}
+
+const BILLING_EXPORT_ITEM_PAGE_SIZE = 500;
+
 export class BillingExportNotFoundError extends Error {
   constructor() {
     super("Exportkörningen hittades inte för valt bolag.");
@@ -814,18 +771,18 @@ function exportRowFromItem(item: BillingExportRunItemRow) {
       : {};
   const rawEnergyDirection = item.energy_direction ?? underlay.energy_direction;
   if (rawEnergyDirection !== "consumption" && rawEnergyDirection !== "production" && rawEnergyDirection !== "consumption_correction") {
-    throw new Error("billing_export_energy_direction_missing");
+    throw new BillingExportValidationError("billing_export_energy_direction_missing");
   }
   const rawSettlementType = item.settlement_type ?? underlay.settlement_type;
   const settlementType = rawSettlementType ?? (rawEnergyDirection === "consumption" ? "invoice" : null);
   if (rawEnergyDirection === "production" && settlementType !== "credit_invoice" && settlementType !== "self_billing") {
-    throw new Error("billing_export_production_settlement_type_invalid");
+    throw new BillingExportValidationError("billing_export_production_settlement_type_invalid");
   }
   if (rawEnergyDirection === "consumption_correction" && settlementType !== "credit_invoice") {
-    throw new Error("billing_export_consumption_correction_settlement_invalid");
+    throw new BillingExportValidationError("billing_export_consumption_correction_settlement_invalid");
   }
   if (rawEnergyDirection === "consumption" && settlementType !== "invoice") {
-    throw new Error("billing_export_consumption_settlement_type_invalid");
+    throw new BillingExportValidationError("billing_export_consumption_settlement_type_invalid");
   }
   return {
     export_run_item_id: item.id,
@@ -885,22 +842,33 @@ export async function getBillingExportRunWithItems(params: {
   if (runError) throw runError;
   if (!run) throw new BillingExportNotFoundError();
 
-  let itemsQuery = supabaseService
-    .from("billing_export_run_items")
-    .select("*")
-    .eq("billing_export_run_id", params.exportRunId);
-  if (params.companyId)
-    itemsQuery = itemsQuery.eq("company_id", params.companyId);
-  const { data: items, error: itemError } = await itemsQuery.order(
-    "created_at",
-    { ascending: true },
-  );
+  // Read every page in a stable order inside the run's own tenant; a database row cap must
+  // never silently truncate the file (OPS-1711-15).
+  const runCompanyId = String((run as BillingExportRunRow).company_id);
+  const items: BillingExportRunItemRow[] = [];
+  for (let offset = 0; ; offset += BILLING_EXPORT_ITEM_PAGE_SIZE) {
+    const { data: page, error: itemError } = await supabaseService
+      .from("billing_export_run_items")
+      .select("*")
+      .eq("billing_export_run_id", params.exportRunId)
+      .eq("company_id", runCompanyId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + BILLING_EXPORT_ITEM_PAGE_SIZE - 1);
+    if (itemError) throw itemError;
+    const rows = (page ?? []) as BillingExportRunItemRow[];
+    items.push(...rows);
+    if (rows.length < BILLING_EXPORT_ITEM_PAGE_SIZE) break;
+  }
 
-  if (itemError) throw itemError;
+  const expected = Number((run as BillingExportRunRow).rows_total);
+  if (!Number.isInteger(expected) || expected !== items.length) {
+    throw new BillingExportIncompleteError(expected, items.length);
+  }
 
   return {
     run: run as BillingExportRunRow,
-    items: (items ?? []) as BillingExportRunItemRow[],
+    items,
   };
 }
 

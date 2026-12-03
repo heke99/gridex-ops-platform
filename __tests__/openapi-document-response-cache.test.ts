@@ -2,11 +2,55 @@ import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET as latest } from '@/app/api/v1/openapi/customer-portal-v1.json/route'
-import { GET as archived } from '@/app/api/v1/openapi/2026-11-10.1/customer-portal-v1.json/route'
+import { GET as archived } from '@/app/api/v1/openapi/2026-12-01.1/customer-portal-v1.json/route'
+import { GET as immutableLatest } from '@/app/api/v1/openapi/2026-12-01.2/customer-portal-v1.json/route'
 import { GET as releaseManifest } from '@/app/api/v1/openapi/release-manifest.json/route'
+import { GET as legacyCompatibilityStatus } from '@/app/api/v1/openapi/legacy-compatibility.json/route'
+import legacyCompatibilitySpec from '@/docs/openapi/legacy-compatibility-status-v1.json'
+import { publicRouteContract } from '@/lib/api/publicRouteRegistry'
 import latestDocument from '@/docs/openapi/customer-portal-v1.json'
-import archivedDocument from '@/docs/openapi/releases/2026-11-10.1/customer-portal-v1.json'
+import archivedDocument from '@/docs/openapi/releases/2026-12-01.1/customer-portal-v1.json'
+import immutableLatestDocument from '@/docs/openapi/releases/2026-12-01.2/customer-portal-v1.json'
 import { openApiDocumentResponse, serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
+
+import { GET as getPortal0802_1 } from '@/app/api/v1/openapi/2026-08-02.1/customer-portal-v1.json/route'
+import documentPortal0802_1 from '@/docs/openapi/releases/2026-08-02.1/customer-portal-v1.json'
+import { GET as getWebsite0802_1 } from '@/app/api/v1/openapi/2026-08-02.1/website-integration-v1.json/route'
+import documentWebsite0802_1 from '@/docs/openapi/releases/2026-08-02.1/website-integration-v1.json'
+import { GET as getPortal0803_1 } from '@/app/api/v1/openapi/2026-08-03.1/customer-portal-v1.json/route'
+import documentPortal0803_1 from '@/docs/openapi/releases/2026-08-03.1/customer-portal-v1.json'
+import { GET as getWebsite0803_1 } from '@/app/api/v1/openapi/2026-08-03.1/website-integration-v1.json/route'
+import documentWebsite0803_1 from '@/docs/openapi/releases/2026-08-03.1/website-integration-v1.json'
+import { GET as getPortal0804_1 } from '@/app/api/v1/openapi/2026-08-04.1/customer-portal-v1.json/route'
+import documentPortal0804_1 from '@/docs/openapi/releases/2026-08-04.1/customer-portal-v1.json'
+import { GET as getWebsite0804_1 } from '@/app/api/v1/openapi/2026-08-04.1/website-integration-v1.json/route'
+import documentWebsite0804_1 from '@/docs/openapi/releases/2026-08-04.1/website-integration-v1.json'
+import { GET as getPortal0804_2 } from '@/app/api/v1/openapi/2026-08-04.2/customer-portal-v1.json/route'
+import documentPortal0804_2 from '@/docs/openapi/releases/2026-08-04.2/customer-portal-v1.json'
+import { GET as getWebsite0804_2 } from '@/app/api/v1/openapi/2026-08-04.2/website-integration-v1.json/route'
+import documentWebsite0804_2 from '@/docs/openapi/releases/2026-08-04.2/website-integration-v1.json'
+import { GET as getPortal0804_3 } from '@/app/api/v1/openapi/2026-08-04.3/customer-portal-v1.json/route'
+import documentPortal0804_3 from '@/docs/openapi/releases/2026-08-04.3/customer-portal-v1.json'
+import { GET as getWebsite0804_3 } from '@/app/api/v1/openapi/2026-08-04.3/website-integration-v1.json/route'
+import documentWebsite0804_3 from '@/docs/openapi/releases/2026-08-04.3/website-integration-v1.json'
+import { GET as getPortal0805_1 } from '@/app/api/v1/openapi/2026-08-05.1/customer-portal-v1.json/route'
+import documentPortal0805_1 from '@/docs/openapi/releases/2026-08-05.1/customer-portal-v1.json'
+import { GET as getWebsite0805_1 } from '@/app/api/v1/openapi/2026-08-05.1/website-integration-v1.json/route'
+import documentWebsite0805_1 from '@/docs/openapi/releases/2026-08-05.1/website-integration-v1.json'
+import { GET as getPortal0805_2 } from '@/app/api/v1/openapi/2026-08-05.2/customer-portal-v1.json/route'
+import documentPortal0805_2 from '@/docs/openapi/releases/2026-08-05.2/customer-portal-v1.json'
+import { GET as getWebsite0805_2 } from '@/app/api/v1/openapi/2026-08-05.2/website-integration-v1.json/route'
+import documentWebsite0805_2 from '@/docs/openapi/releases/2026-08-05.2/website-integration-v1.json'
+import { GET as getPortal0810_1 } from '@/app/api/v1/openapi/2026-08-10.1/customer-portal-v1.json/route'
+import documentPortal0810_1 from '@/docs/openapi/releases/2026-08-10.1/customer-portal-v1.json'
+import { GET as getWebsite0810_1 } from '@/app/api/v1/openapi/2026-08-10.1/website-integration-v1.json/route'
+import documentWebsite0810_1 from '@/docs/openapi/releases/2026-08-10.1/website-integration-v1.json'
+import { GET as getPortal0814_1 } from '@/app/api/v1/openapi/2026-08-14.1/customer-portal-v1.json/route'
+import documentPortal0814_1 from '@/docs/openapi/releases/2026-08-14.1/customer-portal-v1.json'
+import { GET as getWebsite0814_1 } from '@/app/api/v1/openapi/2026-08-14.1/website-integration-v1.json/route'
+import documentWebsite0814_1 from '@/docs/openapi/releases/2026-08-14.1/website-integration-v1.json'
+import { GET as laterNormalized } from '@/app/api/v1/openapi/2026-08-19.1/customer-portal-v1.json/route'
+import laterNormalizedDocument from '@/docs/openapi/releases/2026-08-19.1/customer-portal-v1.json'
 
 vi.mock('node:crypto', async original => {
   const native = await original<typeof import('node:crypto')>()
@@ -22,7 +66,8 @@ afterEach(() => {
 describe('serialized OpenAPI response artifacts', () => {
   it.each([
     ['current alias', latest, latestDocument, '/api/v1/openapi/customer-portal-v1.json', 'no-store, max-age=0, must-revalidate'],
-    ['versioned archive', archived, archivedDocument, '/api/v1/openapi/2026-11-10.1/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
+    ['versioned latest', immutableLatest, immutableLatestDocument, '/api/v1/openapi/2026-12-01.2/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
+    ['versioned archive', archived, archivedDocument, '/api/v1/openapi/2026-12-01.1/customer-portal-v1.json', 'public, max-age=31536000, immutable'],
   ] as const)('serializes and hashes the real %s once while preserving its wire representation', async (_scope, route, document, path, policy) => {
     const expectedBody = serializeOpenApiDocument(document)
     const native = await vi.importActual<typeof import('node:crypto')>('node:crypto')
@@ -56,6 +101,62 @@ describe('serialized OpenAPI response artifacts', () => {
     expect(createHash).toHaveBeenCalledTimes(1)
   })
 
+
+  it.each([
+    ['2026-08-02.1', 'customer-portal', getPortal0802_1, documentPortal0802_1],
+    ['2026-08-02.1', 'website-integration', getWebsite0802_1, documentWebsite0802_1],
+    ['2026-08-03.1', 'customer-portal', getPortal0803_1, documentPortal0803_1],
+    ['2026-08-03.1', 'website-integration', getWebsite0803_1, documentWebsite0803_1],
+    ['2026-08-04.1', 'customer-portal', getPortal0804_1, documentPortal0804_1],
+    ['2026-08-04.1', 'website-integration', getWebsite0804_1, documentWebsite0804_1],
+    ['2026-08-04.2', 'customer-portal', getPortal0804_2, documentPortal0804_2],
+    ['2026-08-04.2', 'website-integration', getWebsite0804_2, documentWebsite0804_2],
+    ['2026-08-04.3', 'customer-portal', getPortal0804_3, documentPortal0804_3],
+    ['2026-08-04.3', 'website-integration', getWebsite0804_3, documentWebsite0804_3],
+    ['2026-08-05.1', 'customer-portal', getPortal0805_1, documentPortal0805_1],
+    ['2026-08-05.1', 'website-integration', getWebsite0805_1, documentWebsite0805_1],
+    ['2026-08-05.2', 'customer-portal', getPortal0805_2, documentPortal0805_2],
+    ['2026-08-05.2', 'website-integration', getWebsite0805_2, documentWebsite0805_2],
+    ['2026-08-10.1', 'customer-portal', getPortal0810_1, documentPortal0810_1],
+    ['2026-08-10.1', 'website-integration', getWebsite0810_1, documentWebsite0810_1],
+    ['2026-08-14.1', 'customer-portal', getPortal0814_1, documentPortal0814_1],
+    ['2026-08-14.1', 'website-integration', getWebsite0814_1, documentWebsite0814_1],
+  ] as const)('preserves the published %s %s body and ETag', async (version, name, route, document) => {
+    const expectedBody = `${JSON.stringify(document, null, 2)}\n`
+    const expectedEtag = `"${createHash('sha256').update(expectedBody).digest('base64url')}"`
+    const url = `https://gridex.test/api/v1/openapi/${version}/${name}-v1.json`
+
+    const response = await route(new NextRequest(url))
+    const conditional = await route(new NextRequest(url, { headers: { 'if-none-match': expectedEtag } }))
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(expectedBody)
+    expect(conditional.status).toBe(304)
+    expect(await conditional.text()).toBe('')
+    for (const served of [response, conditional]) {
+      expect(served.headers.get('etag')).toBe(expectedEtag)
+      expect(served.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+      expect(served.headers.get('x-gridex-contract-version')).toBe(version)
+    }
+  })
+
+  it('preserves the normalized representation for a later release with stale source metadata', async () => {
+    const url = 'https://gridex.test/api/v1/openapi/2026-08-19.1/customer-portal-v1.json'
+    const expectedBody = serializeOpenApiDocument(laterNormalizedDocument)
+    const expectedEtag = `"${createHash('sha256').update(expectedBody).digest('base64url')}"`
+    expect(expectedBody).not.toBe(`${JSON.stringify(laterNormalizedDocument, null, 2)}\n`)
+
+    const response = await laterNormalized(new NextRequest(url))
+    const conditional = await laterNormalized(
+      new NextRequest(url, { headers: { 'if-none-match': expectedEtag } }),
+    )
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(expectedBody)
+    expect(response.headers.get('etag')).toBe(expectedEtag)
+    expect(conditional.status).toBe(304)
+  })
+
   it('reuses bytes across per-request policy and filename changes', async () => {
     const document = { openapi: '3.1.0', info: { version: ' fixture-version ' }, paths: {} }
     const normal = openApiDocumentResponse(new NextRequest('https://gridex.test/spec', {
@@ -75,6 +176,44 @@ describe('serialized OpenAPI response artifacts', () => {
     expect(conditional.headers.get('x-request-id')).toBe('second')
     expect(conditional.headers.get('x-gridex-contract-version')).toBe('fixture-version')
     expect(createHash).toHaveBeenCalledTimes(1)
+  })
+
+  it('documents the unauthenticated build-current compatibility feed at its existing endpoint', async () => {
+    const path = '/api/v1/openapi/legacy-compatibility.json'
+    const operation = legacyCompatibilitySpec.paths[path].get
+    const url = `https://gridex.test${path}`
+    const manifest = await releaseManifest(new NextRequest('https://gridex.test/api/v1/openapi/release-manifest.json'))
+    const first = await legacyCompatibilityStatus(new NextRequest(url))
+    const etag = first.headers.get('etag')!
+    const conditional = await legacyCompatibilityStatus(new NextRequest(url, { headers: { 'if-none-match': etag } }))
+    const catalog = await first.json()
+
+    expect(publicRouteContract('GET', path)).toMatchObject({
+      operationId: operation.operationId,
+      cachePolicy: operation['x-cache-policy'],
+      scopes: operation['x-required-scopes'],
+      publicIdPolicy: operation['x-public-id-policy'],
+    })
+    expect(operation.security).toEqual([])
+    expect(manifest.headers.get('link')).toContain(`<${path}>; rel="related"`)
+    expect(first.status).toBe(200)
+    expect(first.headers.get('content-type')).toContain('application/json')
+    expect(first.headers.get('cache-control')).toBe(legacyCompatibilitySpec.components.headers.CacheControl.schema.const)
+    expect(conditional.status).toBe(304)
+    expect(conditional.headers.get('etag')).toBe(etag)
+    expect(await conditional.text()).toBe('')
+    expect(etag).not.toBe(manifest.headers.get('etag'))
+    expect(Object.keys(catalog).sort()).toEqual(legacyCompatibilitySpec.components.schemas.LegacyCompatibilityStatus.required.toSorted())
+    const manifestData = await manifest.json()
+    expect(catalog).toMatchObject({
+      build_commit: manifestData.build_commit,
+      release_version: manifestData.release_version,
+      runtime_contract_version: manifestData.runtime_contract_version,
+    })
+    expect(catalog.legacy_compatibility).not.toHaveLength(0)
+    for (const entry of catalog.legacy_compatibility) {
+      expect(Object.keys(entry).sort()).toEqual(legacyCompatibilitySpec.components.schemas.LegacyFeatureStatus.required.toSorted())
+    }
   })
 
   it('builds a fresh release manifest when the build commit changes', async () => {

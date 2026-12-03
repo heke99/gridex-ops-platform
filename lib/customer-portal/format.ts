@@ -1,3 +1,6 @@
+import type { CustomerConsumptionReviewReason } from '@/lib/customer-portal/types'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+
 /** Established customer-visible invoice statuses shared by web and API readers. */
 export const PORTAL_PUBLISHED_INVOICE_STATUSES = [
   'issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited',
@@ -12,6 +15,21 @@ export function formatSek(value: number | null | undefined): string {
   }).format(value)
 }
 
+export function formatInvoiceMoney(value: number | null | undefined, currency: string | null | undefined): string {
+  if (currency == null || currency === 'SEK') return formatSek(value)
+  if (typeof value !== 'number' || !Number.isFinite(value) || !/^[A-Z]{3}$/.test(currency)) return '—'
+  return new Intl.NumberFormat('sv-SE', { style: 'currency', currency }).format(value)
+}
+
+export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =
+  'Ett mätvärde sträcker sig över ett månadsskifte eller en leveransgräns. Finare mätvärden behövs för att beräkna summan.'
+
+export const PORTAL_CONSUMPTION_REVIEW_NOTICES: Record<CustomerConsumptionReviewReason, string> = {
+  coverage_gap: 'Mätvärden saknas för delar av månaden.',
+  reading_overlap: 'Mätvärden överlappar. Förbrukningssumman behöver kontrolleras.',
+  supply_unconfirmed: 'Alla leveransperioder kunde inte verifieras. Endast mätvärden från verifierade leveranser visas.',
+}
+
 export function formatKwh(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
   return `${new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 2 }).format(value)} kWh`
@@ -21,12 +39,16 @@ export function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('sv-SE').format(date)
+  return stockholmDateForInstant(date)
 }
 
 export function formatPeriod(start?: string | null, end?: string | null): string {
   if (!start && !end) return '—'
   return `${formatDate(start)} – ${formatDate(end)}`
+}
+
+export function isCancelledOrCreditedInvoice(status: string): boolean {
+  return status === 'cancelled' || status === 'credited'
 }
 
 export function invoiceStatusLabel(status: string): string {
@@ -43,8 +65,29 @@ export function invoiceStatusLabel(status: string): string {
 export function invoiceStatusTone(status: string): string {
   if (status === 'paid') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
   if (status === 'overdue') return 'border-red-200 bg-red-50 text-red-700'
-  if (status === 'cancelled' || status === 'credited') {
+  if (isCancelledOrCreditedInvoice(status)) {
     return 'border-slate-200 bg-slate-50 text-slate-600'
   }
   return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+}
+
+/** Customer-facing reading type; stored provider codes are never shown raw (OPS-1711-06). */
+export function meteringReadingTypeLabel(value: string | null | undefined): string {
+  const type = value?.trim().toLowerCase()
+  if (type === 'consumption') return 'Förbrukning'
+  if (type === 'production') return 'Produktion'
+  if (type === 'estimated') return 'Uppskattad förbrukning'
+  if (type === 'adjustment') return 'Justering'
+  return type ? 'Okänd mättyp' : 'Mättyp ej angiven'
+}
+
+/** Customer-facing quality status; unknown codes get a neutral label (OPS-1711-06). */
+export function meteringQualityLabel(value: string | null | undefined): string {
+  const quality = value?.trim().toLowerCase()
+  if (quality === 'measured' || quality === 'actual') return 'Uppmätt värde'
+  if (quality === 'estimated') return 'Uppskattat värde'
+  if (quality === 'calculated') return 'Beräknat värde'
+  if (quality === 'preliminary' || quality === 'temp' || quality === 'temporary') return 'Preliminärt värde'
+  if (quality === 'corrected') return 'Korrigerat värde'
+  return quality ? 'Okänd kvalitet' : 'Kvalitet ej angiven'
 }

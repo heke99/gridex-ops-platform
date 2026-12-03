@@ -103,6 +103,9 @@ export type UtiltsOutboundDraftInput = {
   externalReference?: string | null
   correlationReference?: string | null
   transactionReference?: string | null
+  interchangeReference?: string
+  messageReference?: string
+  createdAt?: Date
   routeDefaultMessageVersion?: string | null
   // Environment is resolved from the route/runtime, never hardcoded to test.
   environment?: EdielEnvironment | null
@@ -438,7 +441,7 @@ function renderUtiltsSegments(input: {
         : 'Validated metering values')
   )
   const siteType = sanitize(getPayloadString(payload, 'siteType') || 'Consumption')
-  const resolution = inferUtiltsResolution(payload)
+  const resolutionMinutes = inferUtiltsResolution(payload)
   const readingType = inferUtiltsReadingType(payload)
   const segments: string[] = []
 
@@ -473,7 +476,10 @@ function renderUtiltsSegments(input: {
   }
 
   if (input.code === 'E66') {
-    segments.push(`DTM+354:${resolution}:802`)
+    // Daily resolution uses its own agreement-bound qualifier. The qualified
+    // data request source only supplies 15- or 60-minute measurement methods.
+    if (resolutionMinutes === '1440') throw new Error('utilts_outbound_e66_daily_resolution_requires_agreement')
+    segments.push(`DTM+354:${resolutionMinutes}:806`)
     segments.push(`STS+7++${periodicDgi ? 'E23' : 'E88'}::260`)
     segments.push(`MEA+AAZ++${unit}`)
     // D02B SG5 FTX precedes SG6/SG7 and all SG8 observations.
@@ -568,6 +574,9 @@ export async function buildUtiltsOutboundDraft(
 
   const envelope = buildEdifactEnvelope({
     acknowledgementRequest: ack.requiresContrl,
+    interchangeReference: input.interchangeReference,
+    messageReference: input.messageReference,
+    createdAt: input.createdAt,
     senderEdielId,
     senderSubAddress,
     receiverEdielId,

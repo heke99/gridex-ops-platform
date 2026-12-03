@@ -438,6 +438,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'low',
   },
   {
+    key: 'customers.move_out.register',
+    label: 'Registrera utflytt (handläggare)',
+    description: 'Handläggare kan registrera en kunds utflytt i OPS. Kunder anmäler själva i kundportalen eller via API.',
+    area: 'Kunder',
+    risk: 'high',
+  },
+  {
     key: 'masterdata.write',
     label: 'Ändra masterdata',
     description: 'Kan ändra masterdata.',
@@ -452,9 +459,23 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'medium',
   },
   {
+    key: 'billing_underlay.write',
+    label: 'Ändra faktureringsunderlag',
+    description: 'Kan skapa, ändra och ompröva faktureringsunderlag.',
+    area: 'Billing',
+    risk: 'high',
+  },
+  {
     key: 'billing_underlay.export',
     label: 'Exportera billing underlag',
     description: 'Kan exportera billing-underlag.',
+    area: 'Billing',
+    risk: 'high',
+  },
+  {
+    key: 'billing_adjustment.full_credit_decide',
+    label: 'Besluta om helkredit',
+    description: 'Kan registrera ett ekonomibeslut om helkredit för ett uttryckligen behörigt bolag.',
     area: 'Billing',
     risk: 'high',
   },

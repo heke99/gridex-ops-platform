@@ -3,13 +3,13 @@ import websiteIntegrationOpenApi from '@/docs/openapi/releases/2026-08-03.1/webs
 import { openApiDocumentResponse } from '@/lib/integrations/openApiResponse'
 
 export const runtime = 'nodejs'
-export const dynamic = 'force-static'
+export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   return openApiDocumentResponse(
     request,
     websiteIntegrationOpenApi,
     'gridex-website-integration-v1-2026-08-03.1.json',
-    { cacheControl: 'public, max-age=31536000, immutable' },
+    { cacheControl: 'public, max-age=31536000, immutable', preservePublishedBytes: true },
   )
 }

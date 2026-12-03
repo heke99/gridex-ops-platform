@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { rpc, select, listPage, tombstones } = vi.hoisted(() => ({ rpc: vi.fn(), select: vi.fn(), listPage: vi.fn(), tombstones: vi.fn() }))
+const { rpc, select, listPage, addressPage } = vi.hoisted(() => ({ rpc: vi.fn(), select: vi.fn(), listPage: vi.fn(), addressPage: vi.fn() }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ unscoped: () => ({ rpc }) }) }))
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: (...args: unknown[]) => select(...args) }))
-vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ readCustomerRecordTombstones: (...args: unknown[]) => tombstones(...args) }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (...args: unknown[]) => addressPage(...args) } }))
 vi.mock('@/lib/customers/getCustomers', () => ({ listCustomersPageForCompany: (...args: unknown[]) => listPage(...args) }))
 
 const A = '00000000-0000-4000-8000-0000000000a1'
@@ -13,7 +13,7 @@ const row = { id: ID, company_id: A, customer_type: 'private', personal_number: 
 
 beforeEach(() => {
   vi.clearAllMocks()
-  tombstones.mockResolvedValue([])
+  addressPage.mockResolvedValue({ data: [], error: null })
   rpc.mockResolvedValue({ data: ID, error: null })
   select.mockImplementation((companyId: string, table: string) => {
     const q: Record<string, unknown> = {}
@@ -85,6 +85,7 @@ describe('customer detail ownership for staff', () => {
       q.then = (resolve: (value: unknown) => unknown) => resolve({ data: Array.from({ length: 101 }, (_, i) => ({ id: `${table}-${i}` })), error: null })
       return q
     })
+    addressPage.mockResolvedValue({ data: Array.from({ length: 101 }, (_, i) => ({ id: `address-${i}` })), error: null })
     const { getCustomerForCompany } = await import('@/lib/customers/getCustomerForCompany')
     const { staffCustomerDetail } = await import('@/lib/staff-api/customers')
     const detail = await getCustomerForCompany(A, ID)
@@ -97,18 +98,13 @@ describe('customer detail ownership for staff', () => {
     }
   })
 
-  it('filters every child by company and customer and respects address-history erasure', async () => {
+  it('filters every child by company and customer and reads addresses through the erasure-aware read model', async () => {
     const tables: Record<string, Record<string, unknown>[]> = {
       customers: [row],
       customer_contacts: [
         { id: 'owned-contact', company_id: A, customer_id: ID, name: 'Own' },
         { id: 'foreign-contact', company_id: B, customer_id: ID, name: 'Foreign' },
         { id: 'other-customer-contact', company_id: A, customer_id: 'other', name: 'Other' },
-      ],
-      customer_addresses: [
-        { id: 'erased', company_id: A, customer_id: ID },
-        { id: 'visible', company_id: A, customer_id: ID },
-        { id: 'foreign-address', company_id: B, customer_id: ID },
       ],
       customer_sites: [
         { id: 'owned-site', company_id: A, customer_id: ID },
@@ -127,13 +123,15 @@ describe('customer detail ownership for staff', () => {
       }
       return q
     })
-    tombstones.mockResolvedValue([{ retentionClass: 'customer_address_history', targetId: 'erased' }])
+    // Erasure filtering and its SQL scope are proven against the real function in
+    // staff-customer-detail-retention-prerequisite.test.ts; here the read model is the boundary.
+    addressPage.mockResolvedValue({ data: [{ id: 'visible' }], error: null })
     const { getCustomerForCompany } = await import('@/lib/customers/getCustomerForCompany')
     const result = await getCustomerForCompany(A, ID)
     expect(result.contacts.map(r => r.id)).toEqual(['owned-contact'])
     expect(result.addresses.map(r => r.id)).toEqual(['visible'])
     expect(result.sites.map(r => r.id)).toEqual(['owned-site'])
-    expect(tombstones).toHaveBeenCalledWith({ companyId: A, customerId: ID })
+    expect(addressPage).toHaveBeenCalledWith('gridex_staff_customer_visible_addresses_v1', { p_company_id: A, p_customer_id: ID, p_limit: 101 })
     await expect(getCustomerForCompany(B, ID)).rejects.toMatchObject({ code: 'customer_not_found', status: 404 })
   })
 })

@@ -89,6 +89,7 @@ export async function listGridOwnerAccessAgreements(options: {
   gridOwnerId?: string | null
   agreementScope?: string | null
   status?: string | null
+  activeAtDate?: string
   limit?: number
 } = {}): Promise<GridOwnerAccessAgreementRow[]> {
   let query = supabaseService
@@ -103,6 +104,13 @@ export async function listGridOwnerAccessAgreements(options: {
     query = query.eq('agreement_scope', options.agreementScope)
   }
   if (options.status && options.status !== 'all') query = query.eq('status', options.status)
+  if (options.activeAtDate) {
+    const date = options.activeAtDate
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Expected agreement date in YYYY-MM-DD format')
+    query = query
+      .or(`valid_from.is.null,valid_from.lte.${date}`)
+      .or(`valid_to.is.null,valid_to.gte.${date}`)
+  }
 
   const { data, error } = await query
   if (error) throw error
@@ -141,6 +149,7 @@ export async function findActiveGridOwnerAccessAgreement(options: {
     gridOwnerId: options.gridOwnerId,
     agreementScope: options.agreementScope,
     status: 'active',
+    activeAtDate: atDate,
     limit: 50,
   })
 

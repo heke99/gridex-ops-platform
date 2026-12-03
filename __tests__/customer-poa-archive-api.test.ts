@@ -170,6 +170,22 @@ describe('customer-authorized existing POA archive', () => {
     expect(response.headers.get('content-disposition')).not.toContain(P)
     expect(response.headers.get('x-ratelimit-limit')).toBe('60')
   })
+  // API-27: one server request ID reaches the header, the JSON body and the request log.
+  it.each([
+    ['list JSON', () => list(request())],
+    ['detail JSON', () => read()],
+    ['PDF stream', () => read('?format=pdf')],
+  ] as const)('logs the same server request ID that the %s response returns', async (_name, call) => {
+    io.audits = []
+    const response = await call()
+    expect(response.status).toBe(200)
+    const headerId = response.headers.get('x-request-id')
+    expect(headerId).toMatch(/^[0-9a-f-]{36}$/)
+    if (response.headers.get('content-type')?.includes('json')) expect((await response.json()).request_id).toBe(headerId)
+    const successLogs = io.audits.filter(entry => entry.statusCode === 200)
+    expect(successLogs).toHaveLength(1)
+    expect(successLogs[0].requestId).toBe(headerId)
+  })
   it('streams a verified PDF larger than the function buffered-response limit in bounded chunks', async () => {
     const original = io.db.storageFiles.get(pdfKey())!
     const at = original.lastIndexOf('startxref')

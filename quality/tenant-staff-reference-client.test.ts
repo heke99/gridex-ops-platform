@@ -166,7 +166,7 @@ describe('independent Staff server reference mounted contract', () => {
     expect(resolved).toMatchObject({ status: 200, data: binding, replayed: false })
     expect(resolved.requestId).toBe(h.attempts[0].responseBody!.request_id)
     expect(ACTOR).not.toBe(LOCAL)
-    expect((await client.listCustomers()).data).toEqual({ customers: [], pagination: { page: 1, page_size: 25, total: 0, total_pages: 1 } })
+    expect((await client.listCustomers()).data).toEqual({ customers: [], pagination: { page: 1, page_size: 25, total: 0, total_pages: 1, has_more: false } })
     const created = await client.createCase(payload, 'case-logical-operation-01')
     expect(created).toMatchObject({ status: 201, replayed: false, data: { title: payload.title, customer_reference: payload.customer_reference } })
     expect(created.requestId).toBe(h.attempts.at(-1)!.responseBody!.request_id)

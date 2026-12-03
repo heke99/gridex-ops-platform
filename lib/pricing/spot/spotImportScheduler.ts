@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { PRICE_AREAS, isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
+import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
 
 export type SpotAutoImportReason = 'cron' | 'pricing_preview' | 'billing_underlay' | 'manual_retry'
 
@@ -13,16 +14,16 @@ type SpotMonthlySummaryRow = {
 }
 
 export function previousBillingMonth(now: Date = new Date()): string {
-  const year = now.getUTCFullYear()
-  const monthIndex = now.getUTCMonth()
-  const previous = new Date(Date.UTC(year, monthIndex - 1, 1))
-  return `${previous.getUTCFullYear()}-${String(previous.getUTCMonth() + 1).padStart(2, '0')}`
+  return previousStockholmBillingMonth(now)
 }
 
 export function normalizeSpotAutoImportMonth(value?: string | null, now: Date = new Date()): string {
   if (!value || value === 'previous') return previousBillingMonth(now)
-  if (/^\d{4}-\d{2}$/.test(value)) return value
-  throw new Error('billing_month måste anges som YYYY-MM eller previous.')
+  try {
+    return parseBillingMonth(value).value
+  } catch {
+    throw new Error('billing_month måste anges som YYYY-MM eller previous.')
+  }
 }
 
 export function normalizeSpotAutoImportAreas(values?: unknown): PriceArea[] {

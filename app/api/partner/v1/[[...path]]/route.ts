@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { withLegacyApiKeyDeprecation } from '@/lib/integrations/legacyCompatibilityStatus'
 import { NextRequest, NextResponse } from 'next/server'
 import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
@@ -104,13 +105,13 @@ async function dispatch(
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {
-  return dispatch(request, 'GET', context)
+  return withLegacyApiKeyDeprecation(request, await dispatch(request, 'GET', context))
 }
 
 export async function POST(request: NextRequest, context: RouteContext) {
-  return dispatch(request, 'POST', context)
+  return withLegacyApiKeyDeprecation(request, await dispatch(request, 'POST', context))
 }
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
-  return dispatch(request, 'DELETE', context)
+  return withLegacyApiKeyDeprecation(request, await dispatch(request, 'DELETE', context))
 }

@@ -13,7 +13,7 @@ import { PUBLIC_API_ROUTES, publicRouteContract } from '@/lib/api/publicRouteReg
 import { buildOpenApiReleaseManifest } from '@/lib/integrations/openApiReleaseManifest'
 import { serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
 import { GET as currentStaffDocument } from '@/app/api/v1/openapi/staff-v1.json/route'
-import { GET as immutableStaffDocument } from '@/app/api/v1/openapi/2026-11-10.1/staff-v1.json/route'
+import { GET as immutableStaffDocument } from '@/app/api/v1/openapi/2026-12-01.2/staff-v1.json/route'
 import { GET as firstStaffReleaseDocument } from '@/app/api/v1/openapi/2026-10-04.1/staff-v1.json/route'
 import { API_DOCUMENTATION_VERSION, STAFF_API_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
@@ -64,7 +64,7 @@ describe('Staff API public contract', () => {
 
   it('validates masked customer projections and rejects internal customer and storage fields', () => {
     const summary = Object.fromEntries(Object.keys(staff.components.schemas.StaffCustomerSummary.properties).map(key => [key, key === 'customer_reference' ? reference('customer') : null]))
-    const data = { customers: [summary], pagination: { page: 1, page_size: 25, total: 1, total_pages: 1 } }
+    const data = { customers: [summary], pagination: { page: 1, page_size: 25, total: 1, total_pages: 1, has_more: false } }
     expect(validateResponse(staff, '/api/v1/staff/customers', envelope(data))).toEqual([])
     for (const field of ['personal_number', 'org_number', 'company_id', 'customer_id', 'storage_path']) expect(validateResponse(staff, '/api/v1/staff/customers', envelope({ ...data, customers: [{ ...summary, [field]: 'private' }] }))).not.toEqual([])
     expect(validateResponse(staff, '/api/v1/staff/customers', { ...envelope(data), internal_context: true })).not.toEqual([])

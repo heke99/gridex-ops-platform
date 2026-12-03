@@ -5,6 +5,10 @@ import { normalizeRoleKey } from '@/lib/rbac/roleKeys'
 import { getRoleProfilePermissions, ROLE_PERMISSION_PROFILES } from '@/lib/admin/accessModel'
 
 const migration = readFileSync('supabase/migrations/20261004083640_staff_user_commands.sql', 'utf8')
+// K23: the forward profile migration keeps the native profile equal to the TS model.
+const profileMigration = readFileSync('supabase/migrations/20261202170200_staff_role_profile_move_out_register.sql', 'utf8')
+// K23 (ägarbeslut): administratörerna får också registrera utflytt, så att rolltaket låter dem tilldela handläggarroller.
+const adminProfileMigration = readFileSync('supabase/migrations/20261202190000_staff_role_profile_move_out_admins.sql', 'utf8')
 const company = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const otherCompany = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const actor = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -18,7 +22,7 @@ beforeAll(async () => {
 CREATE TABLE companies(id uuid primary key,status text); CREATE TABLE company_memberships(id uuid,company_id uuid,user_id uuid,role_key text,membership_role text,status text,is_active boolean,accepted_at timestamptz,disabled_by uuid,status_reason text,updated_at timestamptz);
 CREATE TABLE user_profiles(id uuid,user_status text); CREATE TABLE auth.users(id uuid,deleted_at timestamptz,banned_until timestamptz); CREATE TABLE user_permissions(company_id uuid,user_id uuid,permission_key text,permission_id uuid,status text,is_active boolean,effect text); CREATE TABLE permissions(id uuid,key text,name text,is_active boolean);
 CREATE TABLE integration_api_clients(id uuid,company_id uuid,status text,scopes text[]); CREATE TABLE canonical_tenant_access_role_mapping(role_key text,membership_role text,is_assignable boolean);
-CREATE TABLE user_roles(id uuid,company_id uuid,user_id uuid,role text,role_id uuid,status text,is_active boolean); CREATE TABLE roles(id uuid,key text,name text);
+CREATE TABLE user_roles(id uuid,company_id uuid,user_id uuid,role text,role_id uuid,status text,is_active boolean); CREATE TABLE roles(id uuid,key text,name text); CREATE TABLE role_permissions(role_id uuid,role_key text,permission_id uuid,permission_key text,effect text);
 CREATE TABLE canonical_command_results(company_id uuid,command_type text,idempotency_key text,request_hash text,request_payload jsonb,result_payload jsonb,actor_user_id uuid);
 CREATE TABLE audit_logs(company_id uuid,actor_user_id uuid,entity_type text,entity_id text,action text,new_values jsonb,metadata jsonb,actor_type text,request_id text,correlation_id text,resource_type text,resource_id text);
 CREATE TABLE company_invitations(company_id uuid,invited_user_id uuid,status text,revoked_at timestamptz);
@@ -38,6 +42,8 @@ INSERT INTO company_memberships(company_id,user_id,role_key,membership_role,stat
 INSERT INTO user_roles(company_id,user_id,role,status,is_active) VALUES('${company}','11111111-1111-4111-8111-111111111111','customer_service_agent','active',true),('${company}','22222222-2222-4222-8222-222222222222','customer_service_agent','active',true),('${company}','22222222-2222-4222-8222-222222222222','finance_readonly','active',true),('${company}','33333333-3333-4333-8333-333333333333','customer_service_agent','active',true);
 `)
   await db.exec(migration)
+  await db.exec(profileMigration)
+  await db.exec(adminProfileMigration)
 }, 20_000)
 afterAll(async () => { await db?.close() })
 

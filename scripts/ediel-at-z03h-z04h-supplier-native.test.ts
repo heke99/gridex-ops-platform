@@ -362,7 +362,7 @@ async function intake(f: Fixture, raw: string, environment: 'test' | 'production
   if (missingAssociation) expect(parsed).toMatchObject({ messageFamily: 'PRODAT', messageCode: 'Z04',
     messageTypeVersion: { directoryVersion: 'D', release: '97A', controllingAgency: 'UN', associationAssignedCode: null } })
   const [outboundMatch, meteringPointMatch] = await Promise.all([
-    matchOutboundRequestForInbound({ companyId: f.companyId, parsed, inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId }),
+    matchOutboundRequestForInbound({ companyId: f.companyId, environment: mailbox.environment, parsed, inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId }),
     matchMeteringPointForInbound({ companyId: f.companyId, parsed, inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId }) ])
   const tenant = await resolveInboundTenantFromIdentifiers({ mailboxCompanyId: f.companyId, mailboxId: mailbox.mailboxId, environment,
     senderEdielId: parsed.senderEdielId, senderSubaddress: parsed.senderSubAddress, receiverEdielId: parsed.receiverEdielId,
@@ -373,7 +373,7 @@ async function intake(f: Fixture, raw: string, environment: 'test' | 'production
   try {
     const id = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment,
       inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId, parsed, outboundMatch, meteringPointMatch, tenantResolution: tenant })
-    const birthErrors=warnings.mock.calls.filter(c=>c[0]==='[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message').map(c=>record(c[1]))
+    const birthErrors=warnings.mock.calls.filter(c=>c[0]==='[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message'||c[0]==='[inbound-mail] ediel_message_birth_check_refused').map(c=>{const e=record(c[1]);return c[0]==='[inbound-mail] ediel_message_birth_check_refused'?{...e,message:e.reason}:e})
     return { id, mailbox, tenant, outboundMatch, meteringPointMatch, birthErrors }
   } finally { warnings.mockRestore() }
 }

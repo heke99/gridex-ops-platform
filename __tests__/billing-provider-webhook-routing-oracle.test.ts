@@ -13,18 +13,23 @@ const state = vi.hoisted(() => ({
 
 function chain(table: string) {
   const filters: Record<string, unknown> = {};
+  let limit = Infinity;
+  let afterId: string | undefined;
   let write = false;
   const result = () => {
     if (write) state.writes.push(table);
     if (table === "invoice_export_items") return { data: state.items, error: null };
     if (table === "billing_provider_connections") {
-      return { data: "company_id" in filters ? state.tenantConnections : state.providerConnections, error: null };
+      const connections = "company_id" in filters ? state.tenantConnections : state.providerConnections;
+      return { data: connections.filter((row) => !afterId || String(row.id) > afterId).slice(0, limit), error: null };
     }
     return { data: { id: `${table}-row` }, error: null };
   };
   const builder: Record<string, unknown> = {};
   builder.select = () => builder;
-  builder.limit = () => builder;
+  builder.limit = (size: number) => { limit = size; return builder; };
+  builder.order = () => builder;
+  builder.gt = (_key: string, id: string) => { afterId = id; return builder; };
   builder.eq = (k: string, v: unknown) => {
     filters[k] = v;
     return builder;
@@ -100,6 +105,19 @@ describe("billing webhook: no routing oracle before signature (B)", () => {
 });
 
 describe("billing webhook: verified but unroutable events are retried (A)", () => {
+  it("authenticates an active connection beyond the first page and keeps invalid signatures unauthorized", async () => {
+    state.items = [];
+    state.providerConnections = [
+      ...Array.from({ length: 200 }, (_, index) => ({ id: `conn-${String(index).padStart(3, "0")}` })),
+      ...state.providerConnections,
+    ];
+    const retry = await snapshot(await post(signed(SECRET)));
+    expect(retry).toMatchObject({ status: 503, code: "billing_webhook_target_pending" });
+    const denied = await snapshot(await post(signed("other-test-secret")));
+    expect(denied).toMatchObject({ status: 401, code: "billing_webhook_unauthorized" });
+    expect(state.writes).toEqual([]);
+  });
+
   it("returns retryable 503 with Retry-After when the GUID is not stored yet", async () => {
     state.items = [];
     const res = await post(signed(SECRET));

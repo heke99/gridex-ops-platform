@@ -7,6 +7,8 @@ const m = vi.hoisted(() => ({
   transport: vi.fn(async (input: { url: string; headers: Headers; body: string; signal: AbortSignal }) => ({ status: 200, ok: true, body: `synthetic accepted ${input.url}` })),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  // Vault has no secret for these refs; the run-scoped read returns nothing.
+  rpc: async () => ({ data: null, error: null }),
   from(table: string) {
     let patch: Record<string, unknown> | null = null
     const predicates: Array<(row: Record<string, unknown>) => boolean> = []

@@ -1,0 +1,72 @@
+{
+  "data": {
+    "application_number": "APP-2026-000123",
+    "status": "processing",
+    "stage": "supplier_switch",
+    "customer_number": "DX-100123",
+    "contract_number": "AVT-100123",
+    "contract_status": "signed",
+    "signed_at": "2026-08-19T10:00:01.000Z",
+    "supplier_switch_status": "pending",
+    "missing_customer_action": false,
+    "automation": {
+      "status": "completed",
+      "attempts": 1,
+      "max_attempts": 5,
+      "next_retry_at": null,
+      "completed_at": "2026-08-19T10:00:05.000Z",
+      "last_error": null
+    },
+    "communication": {
+      "pending": false,
+      "source_of_truth": "tenant_email_outbox+communication_logs",
+      "triggered": [],
+      "queued": [],
+      "sent": [
+        {
+          "event_type": "contract.confirmation_sent",
+          "status": "delivered",
+          "occurred_at": "2026-08-19T10:00:30.000Z",
+          "message": null
+        }
+      ],
+      "failed": []
+    },
+    "checkout": {
+      "outcome": "agreement_signed",
+      "thank_you_ready": true,
+      "page_state": "success",
+      "customer_action_required": false,
+      "application": {
+        "application_number": "APP-2026-000123",
+        "status": "processing"
+      },
+      "agreement": {
+        "status": "signed",
+        "contract_number": "AVT-100123",
+        "signed_at": "2026-08-19T10:00:01.000Z",
+        "withdrawal_deadline_at": "2026-09-02T21:59:59.999Z",
+        "signature_snapshot_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "confirmation_email": {
+        "expected": true,
+        "status": "delivered"
+      },
+      "status_path": "/api/v1/website/customer-applications/APP-2026-000123"
+    },
+    "webhook": {
+      "status": "sent",
+      "fanout_status": "completed",
+      "queued": 0,
+      "sent": 1,
+      "failed": 0,
+      "attempts": 1,
+      "next_retry_at": null,
+      "last_error": null,
+      "updated_at": "2026-08-19T10:01:02.000Z"
+    },
+    "updated_at": "2026-08-19T10:01:02.000Z"
+  },
+  "request_id": "1eb19095-9fab-4c38-b6db-d28bd0e924d9",
+  "contract_schema_version": "2026-10-09.1"
+}

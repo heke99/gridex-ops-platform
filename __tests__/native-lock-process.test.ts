@@ -3,6 +3,9 @@ import { once } from 'node:events'
 import { expect, it } from 'vitest'
 import { nativeLockProcess } from '../scripts/helpers/native-lock-process'
 
+// A real child can take more than one scheduler slice to report close after SIGKILL.
+const realChildCleanupGraceMs = 150
+
 const delay = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds))
 function child(code: string) { return spawn(process.execPath, ['-e', code], { stdio: ['pipe', 'pipe', 'pipe'] }) }
 async function forceClose(proc: ChildProcessWithoutNullStreams) {
@@ -16,7 +19,7 @@ it('marker timeout rejects and closes a process which ignores rollback and SIGTE
   const proc = child("process.on('SIGTERM',()=>{});process.stdin.resume();console.log('STARTED');setInterval(()=>{},1000)")
   await once(proc.stdout, 'data')
   const closedProcess = once(proc, 'close')
-  const lock = nativeLockProcess(proc, { marker: 'LOCKED', markerError: 'expected_marker_timeout', markerTimeoutMs: 50, cleanupTimeoutMs: 30 })
+  const lock = nativeLockProcess(proc, { marker: 'LOCKED', markerError: 'expected_marker_timeout', markerTimeoutMs: 50, cleanupTimeoutMs: realChildCleanupGraceMs })
   try {
     await expect(lock.ready).rejects.toThrow('expected_marker_timeout')
     const closed = await Promise.race([closedProcess.then(() => true), delay(700).then(() => false)])
@@ -28,7 +31,7 @@ it('marker timeout rejects and closes a process which ignores rollback and SIGTE
 
 it('cleanup closes a ready process which ignores graceful exit and SIGTERM', async () => {
   const proc = child("process.on('SIGTERM',()=>{});process.stdin.resume();setTimeout(()=>console.log('LOCKED'),25);setInterval(()=>{},1000)")
-  const lock = nativeLockProcess(proc, { marker: 'LOCKED', markerError: 'unexpected_marker_timeout', markerTimeoutMs: 500, cleanupTimeoutMs: 30 })
+  const lock = nativeLockProcess(proc, { marker: 'LOCKED', markerError: 'unexpected_marker_timeout', markerTimeoutMs: 500, cleanupTimeoutMs: realChildCleanupGraceMs })
   try {
     await lock.ready
     const closed = await Promise.race([lock.dispose().then(() => true), delay(700).then(() => false)])
@@ -57,7 +60,7 @@ it.each([0, 3])('rejects exit code %s before readiness instead of waiting for a 
 
 it('lifetime expiry closes an abandoned ready process and rejects a later commit', async () => {
   const proc = child("process.on('SIGTERM',()=>{});process.stdin.resume();console.log('LOCKED');setInterval(()=>{},1000)")
-  const lock = nativeLockProcess(proc, { marker: 'LOCKED', markerError: 'unexpected_marker_timeout', markerTimeoutMs: 500, lifetimeMs: 200, cleanupTimeoutMs: 30 })
+  const lock = nativeLockProcess(proc, { marker: 'LOCKED', markerError: 'unexpected_marker_timeout', markerTimeoutMs: 500, lifetimeMs: 200, cleanupTimeoutMs: realChildCleanupGraceMs })
   const closed = once(proc, 'close')
   try {
     await lock.ready

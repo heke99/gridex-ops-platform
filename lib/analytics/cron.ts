@@ -23,16 +23,27 @@ export function isAnalyticsCronAuthorized(request: NextRequest): boolean {
   )
 }
 
+const ANALYTICS_COMPANY_PAGE_SIZE = 1000
+
 export async function listAnalyticsCompanyIds(): Promise<string[]> {
   // Governance uses companies.status (active/onboarding/paused/...). The
   // legacy is_active flag is not kept in sync and must not decide which
-  // tenants get analytics.
-  const { data, error } = await supabaseService
-    .from('companies')
-    .select('id')
-    .in('status', ['active', 'onboarding'])
-    .limit(1000)
+  // tenants get analytics. Keyset pagination on the primary key gives a
+  // stable, complete selection beyond one PostgREST page.
+  const ids: string[] = []
+  let after: string | null = null
+  for (;;) {
+    let query = supabaseService
+      .from('companies')
+      .select('id')
+      .in('status', ['active', 'onboarding'])
+    if (after !== null) query = query.gt('id', after)
+    const { data, error } = await query.order('id', { ascending: true }).limit(ANALYTICS_COMPANY_PAGE_SIZE)
 
-  if (error) throw error
-  return (data ?? []).map((row) => row.id as string)
+    if (error) throw error
+    const page = (data ?? []).map((row) => row.id as string)
+    ids.push(...page)
+    if (page.length < ANALYTICS_COMPANY_PAGE_SIZE) return ids
+    after = page[page.length - 1]
+  }
 }

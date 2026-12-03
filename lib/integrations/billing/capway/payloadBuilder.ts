@@ -1,8 +1,24 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 
-function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100
+function moneyValue(value: unknown): number {
+  if (value === null || value === undefined) return 0
+  const amount = typeof value === 'string' && value.trim() ? Number(value.replace(',', '.')) : value
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    throw new Error('Capway-export blockerad: ogiltigt fakturabelopp.')
+  }
+  return amount
+}
+
+function checkedOre(ore: number): number {
+  if (!Number.isSafeInteger(ore)) {
+    throw new Error('Capway-export blockerad: fakturabeloppet kan inte uttryckas säkert i öre.')
+  }
+  return ore
+}
+
+function amountInOre(value: unknown): number {
+  return checkedOre(Math.round(moneyValue(value) * 100))
 }
 
 function stringValue(value: unknown): string | null {
@@ -67,19 +83,23 @@ function assertCapwayDebtRowsAreExVat(input: {
   pricingLines: Record<string, unknown>[]
 }) {
   input.rows.forEach((row, index) => {
-    const line = input.pricingLines[index] ?? {}
+    const line = input.pricingLines[index]
     const description = stringValue(row.description) ?? `rad ${index + 1}`
-    const amountExVat = roundMoney(numberValue(line.amount_ex_vat))
-    const amountIncVat = roundMoney(numberValue(line.amount_inc_vat))
-    const vatAmount = roundMoney(numberValue(line.vat_amount))
-    const rowPrincipal = roundMoney(numberValue(row.rowPrincipalAmount))
-    const rowNet = roundMoney(numberValue(row.itemNetAmount))
+    const netOre = amountInOre(line.amount_ex_vat)
+    const vatOre = amountInOre(line.vat_amount)
     if (!row.vatCode) throw new Error(`Capway-export blockerad: debtRow ${description} saknar vatCode.`)
     if (row.includingVAT !== false) throw new Error(`Capway-export blockerad: debtRow ${description} måste skickas exkl. moms.`)
-    if (rowPrincipal !== rowNet) throw new Error(`Capway-export blockerad: debtRow ${description} har olika net amount och principal amount.`)
-    if (Math.abs(rowPrincipal - amountExVat) > 0.01) throw new Error(`Capway-export blockerad: debtRow ${description} matchar inte amount_ex_vat.`)
-    if (vatAmount !== 0 && amountIncVat !== 0 && Math.abs(amountExVat - amountIncVat) <= 0.01) throw new Error(`Capway-export blockerad: fakturarad ${description} verkar sakna separat exkl./inkl. moms.`)
-    if (vatAmount !== 0 && amountIncVat !== 0 && Math.abs(rowPrincipal - amountIncVat) <= 0.01) throw new Error(`Capway-export blockerad: debtRow ${description} verkar innehålla belopp inkl. moms.`)
+    if (amountInOre(row.rowPrincipalAmount) !== netOre || amountInOre(row.itemNetAmount) !== netOre) {
+      throw new Error(`Capway-export blockerad: debtRow ${description} matchar inte amount_ex_vat.`)
+    }
+    if (amountInOre(row.vatAmount) !== vatOre) {
+      throw new Error(`Capway-export blockerad: debtRow ${description} matchar inte vat_amount.`)
+    }
+    // The locked pricing rows can allocate one öre of VAT. Compare the exact
+    // identity, and keep older projections that omit the gross amount.
+    if (line.amount_inc_vat != null && amountInOre(line.amount_inc_vat) !== checkedOre(netOre + vatOre)) {
+      throw new Error(`Capway-export blockerad: fakturarad ${description} matchar inte belopp exkl. moms plus moms.`)
+    }
   })
 }
 
@@ -110,11 +130,17 @@ export function buildCapwayInvoicePayload(input: {
     throw new Error('Capway-export blockerad: fakturan saknar giltigt elområde SE1–SE4.')
   }
 
-  const rowLines = input.pricingLines
-    .filter((line) => stringValue(line.description))
+  const describedLines = input.pricingLines.filter((line) => {
+    if (stringValue(line.description)) return true
+    if ([line.amount_ex_vat, line.vat_amount, line.amount_inc_vat].some((amount) => moneyValue(amount) !== 0)) {
+      throw new Error('Capway-export blockerad: fakturarad med belopp saknar beskrivning.')
+    }
+    return false
+  })
+  const rowLines = describedLines
     .map((line, index) => {
-      const amountExVat = roundMoney(numberValue(line.amount_ex_vat))
-      const vatAmount = roundMoney(numberValue(line.vat_amount))
+      const amountExVat = amountInOre(line.amount_ex_vat) / 100
+      const vatAmount = amountInOre(line.vat_amount) / 100
       const vatRate = numberValue(line.vat_rate)
       return {
         rowReference: stringValue(line.id) ?? `ROW-${index + 1}`,
@@ -133,12 +159,18 @@ export function buildCapwayInvoicePayload(input: {
       }
     })
 
-  assertCapwayDebtRowsAreExVat({ rows: rowLines, pricingLines: input.pricingLines })
+  assertCapwayDebtRowsAreExVat({ rows: rowLines, pricingLines: describedLines })
 
-  const principal = roundMoney(input.pricingLines.reduce((sum, line) => sum + numberValue(line.amount_ex_vat), 0))
-  const vat = roundMoney(input.pricingLines.reduce((sum, line) => sum + numberValue(line.vat_amount), 0))
-  const totalIncVat = roundMoney(numberValue(input.pricingRun.total_inc_vat) || principal + vat)
-  const rounding = roundMoney(totalIncVat - principal - vat)
+  const totals = rowLines.reduce((sum, row) => ({
+    principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
+    vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),
+  }), { principalOre: 0, vatOre: 0 })
+  const subtotalOre = checkedOre(totals.principalOre + totals.vatOre)
+  // Preserve the existing zero-total fallback to the sum of the rows.
+  const totalOre = amountInOre(input.pricingRun.total_inc_vat) || subtotalOre
+  const principal = totals.principalOre / 100
+  const vat = totals.vatOre / 100
+  const rounding = checkedOre(totalOre - subtotalOre) / 100
   const externalReference = stringValue(input.pricingRun.id) ?? `GRIDEX-${Date.now()}`
   const customerNumber = stringValue(input.customer.customer_number)
   const customerRef = customerNumber ?? stringValue(input.customer.external_customer_id) ?? stringValue(input.customer.id)

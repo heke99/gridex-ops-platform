@@ -78,7 +78,7 @@ function workflow(rows: PowerOfAttorneyRow[]) {
   return { snap, workflow: buildCustomerCardWorkflow({ customerId: customer, snapshot: snap, sites: [site(), site(siteB)], meteringPoints: [point(), point(siteB)], powersOfAttorney: rows, contracts: [], infoRequests: [], switchRequests: [], isPlatformAdmin: false }) }
 }
 function businessHtml(rows: PowerOfAttorneyRow[]): string {
-  return renderToStaticMarkup(React.createElement(BusinessCard, { customerId: customer, companyId: company, sites: [site(), site(siteB)], meteringPoints: [point(), point(siteB)], powersOfAttorney: rows, snapshot: snapshot(rows) }))
+  return renderToStaticMarkup(React.createElement(BusinessCard, { customerId: customer, companyId: company, sites: [site(), site(siteB)], meteringPoints: [point(), point(siteB)], powersOfAttorney: rows, snapshot: snapshot(rows), canStartOperations: true }))
 }
 const oldAggregate = { canStartSupplierSwitch: true, canRequestFacilityData: true, canSendMail: true, hasTerms: true, hasPrivacy: true, hasWithdrawal: true, hasPriceSnapshot: true, hasPowerOfAttorneyAcceptance: true, hasActivePowerOfAttorney: true, hasContractSnapshot: true, hasFacility: true, hasMeteringPoint: true, hasGridOwner: true, hasGridArea: true, hasEdielRoute: true, hasCommunicationLogs: false, blockers: [], siteReadiness: [], nextAction: { label: 'Begär uppgifter', hrefTab: 'data-requests', description: '' } } as CustomerOpsReadiness
 function legalHtml(rows: PowerOfAttorneyRow[]): string {
@@ -268,9 +268,26 @@ describe('qualified server POA facts and current UI composition', () => {
       const snap = snapshot(rows, context({ actor: { id: actor, companyId: company, isPlatformAdmin: false, canOperate: allowed } }))
       const state = buildCustomerCardWorkflow({ customerId: customer, snapshot: snap, sites: [site()], meteringPoints: [point()], powersOfAttorney: rows, contracts: [], infoRequests, switchRequests: [], isPlatformAdmin: false })
       expect(state.primaryAction).toBe('create_supplier_switch')
-      const markup = renderToStaticMarkup(React.createElement(BusinessCard, { customerId: customer, companyId: company, sites: [site()], meteringPoints: [point()], powersOfAttorney: rows, infoRequests, snapshot: snap }))
+      const markup = renderToStaticMarkup(React.createElement(BusinessCard, { customerId: customer, companyId: company, sites: [site()], meteringPoints: [point()], powersOfAttorney: rows, infoRequests, snapshot: snap, canStartOperations: true }))
       expect(markup.includes('data-operation="supplier_switch"')).toBe(allowed)
     }
+  })
+  // OPS-1811-03: a ready business action is a command; a reader without masterdata.write must not be offered it.
+  it.each([
+    ['customer_data', [] as Row[]],
+    ['supplier_switch', [{ id: uuid(30), status: 'z02_received', verified_payload: {} }] as Row[]],
+  ])('does not offer the ready %s command to a reader who lacks the server write permission', (kind, infoRows) => {
+    const infoRequests = infoRows as unknown as import('@/lib/onboarding/infoRequests').CustomerInfoRequestRow[]
+    const rows = [poa()]
+    const snap = snapshot(rows)
+    const render = (canStartOperations?: boolean) => renderToStaticMarkup(React.createElement(BusinessCard, {
+      customerId: customer, companyId: company, sites: [site()], meteringPoints: [point()], powersOfAttorney: rows, infoRequests, snapshot: snap,
+      ...(canStartOperations === undefined ? {} : { canStartOperations }),
+    }))
+    expect(render(true)).toContain(`data-operation="${kind}"`)
+    expect(render(false)).not.toContain('data-operation=')
+    expect(render()).not.toContain('data-operation=')
+    expect(render(false)).toContain('Kräver behörighet att ändra kunddata')
   })
 })
 
@@ -285,7 +302,7 @@ describe('actual SDK actor-company eligibility consumed by the POA caller', () =
     expect(canOperate).toBe(status === 'active' ? true : null)
     const rows = [poa()]
     const snap = snapshot(rows, context({ actor: { id: actor, companyId: company, isPlatformAdmin: true, canOperate } }))
-    const markup = renderToStaticMarkup(React.createElement(BusinessCard, { customerId: customer, companyId: company, sites: [site()], meteringPoints: [point()], powersOfAttorney: rows, snapshot: snap, isPlatformAdmin: true }))
+    const markup = renderToStaticMarkup(React.createElement(BusinessCard, { customerId: customer, companyId: company, sites: [site()], meteringPoints: [point()], powersOfAttorney: rows, snapshot: snap, isPlatformAdmin: true, canStartOperations: true }))
     expect(markup.includes('data-operation="customer_data"')).toBe(status === 'active')
     expect(actorPort.reads.map(read => read.path)).toEqual(['/rest/v1/rpc/gridex_get_user_roles', '/rest/v1/companies'])
     expect(actorPort.reads[0].body).toEqual({ p_user_id: actor })

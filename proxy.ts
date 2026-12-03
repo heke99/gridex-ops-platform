@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { getSafeNextPath } from '@/lib/auth/urls'
+import { CUSTOMER_PORTAL_LANDING, DEFAULT_STAFF_LANDING, decidePostLoginPath, userHasStaffAccess } from '@/lib/auth/postLoginDestination'
 import { getSupabasePublicEnv } from '@/lib/env/supabasePublic'
 
 function isProtectedPath(pathname: string) {
@@ -174,6 +175,16 @@ export async function proxy(request: NextRequest) {
     }
 
     if (sessionAllowed === false) {
+      const loginUrl = new URL('/login', request.url)
+      loginUrl.searchParams.set('next', `${pathname}${search}`)
+      loginUrl.searchParams.set('reason', 'account_disabled')
+      try {
+        const { data, error } = await supabase.rpc('gridex_current_session_expiry_reason_v1')
+          .abortSignal(AbortSignal.timeout(1500))
+        if (!error && data === 'session_expired') loginUrl.searchParams.set('reason', data)
+      } catch {
+        // A denial is already authoritative. Keep the existing message if the reason is unavailable.
+      }
       try {
         await supabase.auth.signOut()
       } catch (error) {
@@ -182,16 +193,29 @@ export async function proxy(request: NextRequest) {
           ...safeAuthInfrastructureError(error),
         })
       }
-      const loginUrl = new URL('/login', request.url)
-      loginUrl.searchParams.set('next', `${pathname}${search}`)
-      loginUrl.searchParams.set('reason', 'account_disabled')
       return NextResponse.redirect(loginUrl)
     }
   }
 
+  // Persona routing grants no admin access. Keep the existing session and
+  // password checks above, and the staff/platform authorization below.
+  const redirectWithSession = (path: string) => {
+    const redirected = NextResponse.redirect(new URL(path, request.url))
+    response.cookies.getAll().forEach(cookie => redirected.cookies.set(cookie))
+    return redirected
+  }
+
   if (user && pathname === '/login') {
     const next = getSafeNextPath(request.nextUrl.searchParams.get('next'))
-    return NextResponse.redirect(new URL(next, request.url))
+    const destination = next === DEFAULT_STAFF_LANDING
+      ? decidePostLoginPath({ next, hasStaffAccess: await userHasStaffAccess(user.id, supabase) })
+      : next
+    return redirectWithSession(destination)
+  }
+
+  if (user && (pathname.startsWith('/admin') || pathname.startsWith('/dashboard'))
+    && !await userHasStaffAccess(user.id, supabase)) {
+    return redirectWithSession(CUSTOMER_PORTAL_LANDING)
   }
 
   if (user && isPlatformAdminPath(pathname)) {

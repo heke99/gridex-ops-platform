@@ -24,11 +24,17 @@ type Evidence = {
   blockers: string[]
 }
 type Artifact = { writes: Map<string, string>; report: { mode: string; status: string; summary: { total: number; passed: number; failed: number }; results: { id: string; log_file: string; status: string; failure_class: string | null }[] }; exitCode: number; calls: string[][] }
-function runProducer(options: { mode?: 'smoke' | 'full' | 'runtime' | 'real'; fail?: boolean; dirty?: boolean; unavailableGit?: boolean; changedHead?: boolean; forgedReceipts?: boolean } = {}): Artifact {
+// Model a runner selecting the wrong plan while emitting its ordinary complete receipt.
+const smokePlanChanges = {
+  omitted: 'smoke.slice(0, -1)',
+  reordered: '[smoke[1], smoke[0], ...smoke.slice(2)]',
+  substituted: "smoke.map(step => step.id === 'typecheck' ? { ...step, script: 'lint' } : step)",
+}
+function runProducer(options: { mode?: 'smoke' | 'full' | 'runtime' | 'real'; fail?: boolean; dirty?: boolean; unavailableGit?: boolean; changedHead?: boolean; forgedReceipts?: boolean; runAttempt?: string; smokePlanChange?: keyof typeof smokePlanChanges } = {}): Artifact {
   const writes = new Map<string, string>(), calls: string[][] = []
   let headReads = 0
   const processPort = { argv: ['node', producer, '--mode=' + (options.mode ?? 'smoke')], execPath: '/synthetic/node',
-    env: { GITHUB_SHA: event, ...runIdentity, ...(options.forgedReceipts ? { GRIDEX_EDIEL_RELEASE_EVIDENCE_PATH: '/synthetic/receipts.json' } : {}) },
+    env: { GITHUB_SHA: event, ...runIdentity, GITHUB_RUN_ATTEMPT: options.runAttempt ?? runIdentity.GITHUB_RUN_ATTEMPT, ...(options.forgedReceipts ? { GRIDEX_EDIEL_RELEASE_EVIDENCE_PATH: '/synthetic/receipts.json' } : {}) },
     exitCode: 0, exit(code: number) { throw Error(`unexpected_exit:${code}`) } }
   const fsPort = {
     mkdirSync() {}, existsSync() { return true },
@@ -51,7 +57,13 @@ function runProducer(options: { mode?: 'smoke' | 'full' | 'runtime' | 'real'; fa
     }
     return { status: options.fail ? 1 : 0, stdout: options.fail ? 'synthetic schema drift' : 'synthetic finite child success', stderr: '' }
   }
-  new Script(readFileSync(producer, 'utf8'), { filename: producer }).runInNewContext({
+  let source = readFileSync(producer, 'utf8')
+  if (options.smokePlanChange) {
+    const selection = '? smoke\n'
+    expect(source.split(selection)).toHaveLength(2)
+    source = source.replace(selection, `? ${smokePlanChanges[options.smokePlanChange]}\n`)
+  }
+  new Script(source, { filename: producer }).runInNewContext({
     __dirname: resolve('scripts'), process: processPort, console: { log() {}, error() {} },
     require(name: string) {
       if (name === 'node:fs') return fsPort
@@ -89,8 +101,26 @@ it('retains genuine child failures and the existing failure classifier', () => {
   expect(artifact.report.results.every(row => row.failure_class === 'database_or_migration_drift')).toBe(true)
 })
 
-const yaml = createRequire(import.meta.url)('js-yaml') as { load(value: string): { jobs: Record<string, { steps: { name?: string; run?: string; uses?: string; 'continue-on-error'?: boolean; with?: { name?: string; path?: string; ref?: string; 'run-id'?: string } }[] }> } }
+const yaml = createRequire(import.meta.url)('js-yaml') as {
+  load(value: string): {
+    jobs: Record<string, {
+      environment?: string
+      env?: { GRIDEX_E2E_STAGING_PROJECT_REF?: string; GRIDEX_E2E_ALLOW_OUTBOUND?: string }
+      steps: {
+        name?: string
+        run?: string
+        uses?: string
+        'continue-on-error'?: boolean
+        with?: { name?: string; path?: string; ref?: string; 'run-id'?: string }
+      }[]
+    }>
+  }
+}
 function workflow() { return yaml.load(readFileSync(resolve('.github/workflows/full-e2e.yml'), 'utf8')) }
+const currentAttemptSuffix = '-${{ github.run_attempt }}'
+function releaseDownloadName(mode: 'pr' | 'nightly', artifactMode: string) {
+  return 'gridex-e2e-' + artifactMode + '-${{ github.run_id }}' + (mode === 'nightly' ? currentAttemptSuffix : '')
+}
 // The actual certificate shell is copied byte-for-byte to a private temp root.
 // The provider download boundary is finite: copy actual VM-producer artifact
 // bytes only when the checked-in workflow requests this run's named artifact.
@@ -103,8 +133,9 @@ function certificate(mode: 'pr' | 'nightly', artifact?: Artifact, options: { add
     writeFileSync(resolve(root, 'scripts/gridex-full-production-e2e.cjs'), readFileSync(producer))
     for (const supplied of [...(artifact ? [artifact] : []), ...(options.additionalArtifacts ?? [])]) {
       const artifactMode = supplied.report.mode === 'real' ? 'real-customer' : supplied.report.mode
-      const download = job.steps.find(row => row.uses === 'actions/download-artifact@v4' && row.with?.name === 'gridex-e2e-' + artifactMode + '-${{ github.run_id }}')
-      if (!download) continue
+      const download = job.steps.find(row => row.uses === 'actions/download-artifact@v4' && row.with?.name === releaseDownloadName(mode, artifactMode))
+      // The nightly action requests the current-attempt archive by name.
+      if (!download || (mode === 'nightly' && index(supplied).source.runAttempt !== runIdentity.GITHUB_RUN_ATTEMPT)) continue
       const target = resolve(root, download.with!.path!)
       for (const [name, original] of supplied.writes) {
         const relative = nodePath.relative(resolve('e2e-artifacts'), name)
@@ -145,6 +176,16 @@ it('the actual PR workflow carries same-run emitted bytes to the certificate wit
   expect(result.value.edielReleaseEvidence.executions).toContainEqual(expect.objectContaining({ mode: 'smoke', status: 'qualified', qualification: 'runner_step_exit_status', payloadSha256: hash(artifact.writes.get(indexPath)!) }))
   expect(Object.keys(result.value.edielReleaseEvidence.levels)).toEqual(['document', 'unit', 'integration', 'tenant_e2e', 'transport', 'TGT'])
   for (const level of Object.values(result.value.edielReleaseEvidence.levels)) expect(level.status).toBe('missing')
+})
+it.each(['omitted', 'reordered', 'substituted'] as const)('leaves a completed but %s smoke plan unqualified', change => {
+  const artifact = runProducer({ smokePlanChange: change })
+  expect(artifact.exitCode).toBe(0)
+  expect(artifact.report.status).toBe('passed')
+  const result = certificate('pr', artifact)
+  expect(result.exit).toBe(0)
+  expect(result.value.verdict).toBe('GREEN')
+  expect(result.value.edielReleaseEvidence.executions).toContainEqual(expect.objectContaining({ mode: 'smoke', status: 'unqualified' }))
+  expect(result.value.edielReleaseEvidence.blockers).toContain('runner_artifact_missing_or_unqualified:smoke')
 })
 it.each(['oldHead', 'oldTree', 'wrongMode', 'differentRun', 'differentAttempt'] as const)('rejects %s artifacts despite GREEN job labels', fault => {
   const result = certificate('pr', runProducer(), { [fault]: true })
@@ -198,9 +239,31 @@ it('downloads every expected producer artifact through the current workflow-run 
     expect(downloads).toHaveLength(modes.length)
     for (const mode of modes) {
       const artifactName = mode === 'real' ? 'real-customer' : mode
-      expect(downloads).toContainEqual(expect.objectContaining({ uses: 'actions/download-artifact@v4', 'continue-on-error': true, with: { name: 'gridex-e2e-' + artifactName + '-${{ github.run_id }}', path: `e2e-artifacts/inputs/${mode}` } }))
+      expect(downloads).toContainEqual(expect.objectContaining({ uses: 'actions/download-artifact@v4', 'continue-on-error': true, with: { name: releaseDownloadName(name === 'pr-certificate' ? 'pr' : 'nightly', artifactName), path: `e2e-artifacts/inputs/${mode}` } }))
     }
   }
+})
+
+it.each([
+  ['full', 'full'],
+  ['runtime-staging', 'runtime'],
+  ['real-customer-staging', 'real-customer'],
+])('qualifies the artifact name by attempt for scheduled and manual-all %s producers', (jobName, mode) => {
+  const jobs = workflow().jobs
+  const namePrefix = 'gridex-e2e-' + mode
+  const upload = jobs[jobName].steps.find(row => row.uses === 'actions/upload-artifact@v4')!
+  const sharedScope = "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all'))"
+  expect(upload.with?.name).toBe(
+    '${{ ' + sharedScope + " && format('" + namePrefix + "-{0}-{1}', github.run_id, github.run_attempt) || format('" + namePrefix + "-{0}', github.run_id) }}",
+  )
+  for (const consumer of ['nightly-release-certificate', 'manual-all-evidence']) {
+    const name = releaseDownloadName('nightly', mode)
+    expect(jobs[consumer].steps).toContainEqual(expect.objectContaining({
+      uses: 'actions/download-artifact@v4', with: expect.objectContaining({ name }),
+    }))
+  }
+  const receipt = jobs['nightly-release-certificate'].steps.find(row => row.uses === 'actions/upload-artifact@v4')!
+  expect(receipt.with?.name).toBe('gridex-nightly-release-certificate-${{ github.run_id }}' + currentAttemptSuffix)
 })
 
 it('the actual nightly shell consumes all three actual VM-produced mode artifacts without qualifying Ediel cases', () => {
@@ -233,4 +296,33 @@ it('the nightly certificate holds a missing runtime artifact while retaining bot
   expect(result.value.edielReleaseEvidence.blockers).toContain('runner_artifact_missing_or_unqualified:runtime')
   expect(result.value.edielReleaseEvidence).toMatchObject({ codeEvidence: 'incomplete', fullCardVerification: 'NOT_VERIFIED', formalEdielApproval: false, liveCounterpartyVerified: false,
     scopeMatrix: { tenantIds: [], DDQ: false, DGI: false, crossTenantAssignments: false } })
+})
+
+it('keeps a prior successful runtime receipt unqualified when rerunning only failed nightly jobs', () => {
+  const full = runProducer({ mode: 'full' }), real = runProducer({ mode: 'real' })
+  const previous = runProducer({ mode: 'runtime', runAttempt: '1' })
+  expect(previous.exitCode).toBe(0)
+  const result = certificate('nightly', full, { additionalArtifacts: [previous, real] })
+  expect(result.value.edielReleaseEvidence.executions.map(row => [row.mode, row.status])).toEqual([
+    ['full', 'qualified'], ['runtime', 'unqualified'], ['real', 'qualified'],
+  ])
+  expect(result.value.edielReleaseEvidence.blockers).toContain('runner_artifact_missing_or_unqualified:runtime')
+  expect(result.value.edielReleaseEvidence.codeEvidence).toBe('incomplete')
+})
+
+it('refuses prior-attempt receipt bytes even at the expected nightly artifact paths', () => {
+  const full = runProducer({ mode: 'full' }), runtime = runProducer({ mode: 'runtime' }), real = runProducer({ mode: 'real' })
+  const result = certificate('nightly', full, { additionalArtifacts: [runtime, real], differentAttempt: true })
+  expect(result.value.edielReleaseEvidence.executions.map(row => [row.mode, row.status])).toEqual([
+    ['full', 'unqualified'], ['runtime', 'unqualified'], ['real', 'unqualified'],
+  ])
+})
+
+it('protects both official staging fixture producers and binds the approved project', () => {
+  const { jobs } = workflow()
+  for (const name of ['runtime-staging', 'real-customer-staging']) {
+    expect(jobs[name].environment).toBe('staging-e2e')
+    expect(jobs[name].env?.GRIDEX_E2E_STAGING_PROJECT_REF).toBe('${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF }}')
+    expect(jobs[name].env?.GRIDEX_E2E_ALLOW_OUTBOUND).toBe('NO')
+  }
 })

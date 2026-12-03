@@ -1,7 +1,10 @@
+import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { NextResponse } from 'next/server'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
 import { calculatePricingPreviewForBillingMonth, calculatePricingPreviewForUnderlay } from '@/lib/pricing/engine'
+import { manualPricingError } from '@/lib/pricing/manualPricingError'
+import { parseBillingMonth } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -16,7 +19,7 @@ export async function POST(request: Request) {
 
   try {
     const companyId = await requireAdminOperationalCompany(access.guard)
-    const body = await request.json().catch(() => ({})) as Record<string, unknown>
+    const body = (await request.json().catch(() => null) ?? {}) as Record<string, unknown>
     const billingUnderlayId = typeof body.billing_underlay_id === 'string' ? body.billing_underlay_id : typeof body.billingUnderlayId === 'string' ? body.billingUnderlayId : ''
     const billingMonth = typeof body.billing_month === 'string' ? body.billing_month : typeof body.billingMonth === 'string' ? body.billingMonth : ''
     const persist = body.persist !== false
@@ -26,15 +29,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ data: result })
     }
 
-    if (/^\d{4}-\d{2}$/.test(billingMonth)) {
-      const result = await calculatePricingPreviewForBillingMonth({ companyId, billingMonth, persist })
-      if (result.underlays === 0) return NextResponse.json({ error: result.errors[0], data: result }, { status: 400 })
-      return NextResponse.json({ data: result })
+    if (hasConflictingBillingMonthAliases(body)) {
+      return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
     }
 
-    return NextResponse.json({ error: 'billing_underlay_id eller billing_month måste anges.' }, { status: 400 })
+    try {
+      parseBillingMonth(billingMonth)
+    } catch {
+      return NextResponse.json({ error: 'billing_underlay_id eller billing_month måste anges.' }, { status: 400 })
+    }
+
+    const result = await calculatePricingPreviewForBillingMonth({ companyId, billingMonth, persist })
+    if (result.underlays === 0) return NextResponse.json({ error: result.errors[0], data: result }, { status: 400 })
+    return NextResponse.json({ data: result })
   } catch (error) {
     const internalMessage = error instanceof Error ? error.message : ''
-    return internalApiError({ context: 'pricing-preview', error, code: 'pricing_preview_failed', message: 'Prispreview kunde inte skapas.', status: isBillingPeriodLockError(internalMessage) ? 409 : 500 })
+    return internalApiError({
+      context: 'pricing-preview',
+      error,
+      code: 'pricing_preview_failed',
+      message: 'Prispreview kunde inte skapas.',
+      status: isBillingPeriodLockError(internalMessage) ? 409 : 500,
+      ...manualPricingError(error),
+    })
   }
 }

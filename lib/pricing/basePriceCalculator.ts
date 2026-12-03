@@ -3,11 +3,15 @@ import type {
   BasePriceResult,
   BasePriceSourceValues,
   BillingUnderlayInput,
-  PricingPreviewLine,
+  UnfinalizedPricingLine,
 } from "@/lib/pricing/types";
+import {
+  divideInvoiceDecimals, invoiceDecimal, multiplyInvoiceDecimals,
+  roundInvoiceMoney, type ExactInvoiceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 
 function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
+  return roundInvoiceMoney(value);
 }
 
 function roundKwhPrice(value: number): number {
@@ -51,19 +55,21 @@ function line(params: {
   quantity: number | null;
   unitPriceExVat: number | null;
   amountExVat: number;
+  unroundedAmountExVat?: ExactInvoiceDecimal;
   sortOrder: number;
   metadata?: Record<string, unknown>;
-}): PricingPreviewLine {
+}): UnfinalizedPricingLine {
   return {
     lineType: "base_price",
     description: params.description,
     quantity: params.quantity,
     unit: "kWh",
     unitPriceExVat: params.unitPriceExVat,
-    amountExVat: roundMoney(params.amountExVat),
+    amountExVat: params.unroundedAmountExVat ? params.amountExVat : roundMoney(params.amountExVat),
     vatRate: 0,
     vatAmount: 0,
-    amountIncVat: roundMoney(params.amountExVat),
+    amountIncVat: params.unroundedAmountExVat ? params.amountExVat : roundMoney(params.amountExVat),
+    ...(params.unroundedAmountExVat ? { unroundedAmountExVat: params.unroundedAmountExVat } : {}),
     sortOrder: params.sortOrder,
     metadata: params.metadata ?? {},
   };
@@ -83,6 +89,17 @@ function sourcePrice(
   return null;
 }
 
+function exactSourcePrice(component: BasePriceComponent, values: BasePriceSourceValues, fallback: number) {
+  let exact: ExactInvoiceDecimal | undefined;
+  if (component.sourceType === "spot") exact = values.exactSpotSekPerKwh;
+  if (component.sourceType === "portfolio") exact = values.exactPortfolioSekPerKwh;
+  if (component.sourceType === "fixed") {
+    exact = component.fixedPriceSekPerKwh != null
+      ? component.exactFixedPriceSekPerKwh : values.exactFixedSekPerKwh;
+  }
+  return exact ?? invoiceDecimal(fallback);
+}
+
 function labelForSource(
   sourceType: BasePriceComponent["sourceType"],
   underlay: BillingUnderlayInput,
@@ -97,10 +114,11 @@ export function calculateBasePrice(input: {
   underlay: BillingUnderlayInput;
   components: BasePriceComponent[];
   sourceValues: BasePriceSourceValues;
+  rounding?: "invoice_decimal_v1";
 }): BasePriceResult {
   const warnings: string[] = [];
   const errors: string[] = [];
-  const lines: PricingPreviewLine[] = [];
+  const lines: UnfinalizedPricingLine[] = [];
   const quantityKwh = input.underlay.quantityKwh;
 
   if (quantityKwh === null || !Number.isFinite(quantityKwh)) {
@@ -146,6 +164,15 @@ export function calculateBasePrice(input: {
 
     const weightedPrice = price * (component.weightPercent / 100);
     const amount = quantityKwh * weightedPrice;
+    const unroundedAmountExVat = input.rounding === "invoice_decimal_v1"
+      ? multiplyInvoiceDecimals(
+        invoiceDecimal(input.underlay.exactQuantityKwh ?? quantityKwh),
+        divideInvoiceDecimals(multiplyInvoiceDecimals(
+          exactSourcePrice(component, input.sourceValues, price),
+          component.exactWeightPercent ?? invoiceDecimal(component.weightPercent),
+        ), invoiceDecimal(100)),
+      )
+      : undefined;
     baseSekPerKwh += weightedPrice;
     const displayLabel = component.sourceType === "spot"
       ? canonicalLabel
@@ -156,6 +183,7 @@ export function calculateBasePrice(input: {
         quantity: quantityKwh,
         unitPriceExVat: roundKwhPrice(weightedPrice),
         amountExVat: amount,
+        unroundedAmountExVat,
         sortOrder: sort,
         metadata: {
           source_type: component.sourceType,

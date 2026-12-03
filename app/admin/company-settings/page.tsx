@@ -14,6 +14,7 @@ import {
 } from "./actions";
 import { getTenantLegalProfile } from "@/lib/contracts/canonical";
 import { legalProfileMissingFieldDetail } from "@/lib/tenant/companyLegalProfile";
+import { LEGAL_PROFILE_HEADING, LEGAL_PROFILE_REVIEW_LABEL, legalProfileState } from "@/lib/tenant/legalProfileStatus";
 import {
   COMPANY_USER_ROLE_OPTIONS,
   getCompanyMembershipRoleLabel,
@@ -42,6 +43,7 @@ export default async function CompanySettingsPage() {
   const companyId = scope.companyId;
   const company = companyId ? await getCompanyById(companyId) : null;
   const legalProfile = companyId ? await getTenantLegalProfile(companyId) : null;
+  const legalState = legalProfileState(legalProfile);
   const users = companyId ? await listCompanyUsersForGovernance(companyId) : [];
   const branding =
     company?.branding && typeof company.branding === "object"
@@ -77,15 +79,11 @@ export default async function CompanySettingsPage() {
               <div id="legal-profile" className="scroll-mt-48 rounded-2xl border border-slate-200 bg-white p-4 lg:scroll-mt-32">
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Juridisk status</p>
                 <h2 className="mt-1 text-base font-semibold text-slate-950">
-                  {!legalProfile ? "Juridikprofil saknas" : (legalProfile.missing_fields ?? []).length > 0 || legalProfile.completeness_status === "incomplete"
-                    ? "Juridikprofilen behöver kompletteras"
-                    : legalProfile?.review_required || !(legalProfile?.reviewed_at ?? legalProfile?.verified_at)
-                      ? "Juridikprofilen är komplett men väntar granskning"
-                      : "Juridikprofilen är granskad och verifierad"}
+                  {LEGAL_PROFILE_HEADING[legalState]}
                 </h2>
                 <p className="mt-2 text-sm text-slate-700">Profilen genereras automatiskt från bolagsuppgifterna. Det finns inget separat juridikformulär.</p>
                 <details className="mt-3 text-sm text-slate-700"><summary className="cursor-pointer font-medium">Granskningsuppgifter</summary><div className="mt-2 grid gap-2 md:grid-cols-3">
-                  <p><strong>Granskning krävs:</strong> {!legalProfile ? "Underlag saknas" : legalProfile.review_required ? "Ja" : "Nej"}</p>
+                  <p><strong>Granskning krävs:</strong> {LEGAL_PROFILE_REVIEW_LABEL[legalState]}</p>
                   <p><strong>Senast synkroniserad:</strong> {legalProfile?.last_synced_at ? new Date(legalProfile.last_synced_at).toLocaleString("sv-SE") : "–"}</p>
                   <p><strong>Tvistlösning:</strong> OPS-standard</p>
                 </div></details>

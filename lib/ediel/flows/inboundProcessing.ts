@@ -63,6 +63,7 @@ import {
   type EdielAperakApplicationError,
 } from "@/lib/ediel/ack";
 import { createCanonicalAckMessage } from "@/lib/ediel/core/kernel";
+import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
 import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
@@ -165,9 +166,25 @@ async function createAckIfMissing(params: {
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
     messageText:params.messageText??null,applicationErrors:params.applicationErrors,
     utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference});
-  // A protected immutable original is returned without outbox repair or a new
-  // blocked-event audit. A separately authorized fresh repair has its own port.
-  if(prepared.kind==='existing'){params.onProtectedExisting?.();return prepared.message;}
+  // A protected immutable original is returned without a new ACK or blocked-event
+  // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
+  // an existing queued/sending/sent/failed entry keeps its state and is never requeued.
+  if(prepared.kind==='existing'){
+    // Fynd 025 (#977): an own draft whose enqueue failed earlier has no outbox row; it
+    // is queued insert-only. Failure is audited as blocked and propagated.
+    if(prepared.queueRepair===true){
+      const ack=prepared.message;
+      try{await createOutboxItem({actorUserId:params.actorUserId,message:ack,sourceMessageId:params.sourceMessage.id,status:"queued",queueOnlyIfInserted:true,
+        payload:{createdBy:"inbound_backend_automation",ackFamily:params.ackFamily,outcome:params.outcome??null,sourceMessageId:params.sourceMessage.id,
+          messageFamily:params.sourceMessage.message_family,messageCode:params.sourceMessage.message_code}});}
+      catch(error){await createAckBlockedEvent({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
+        reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});throw error;}
+      return ack;
+    }
+    params.onProtectedExisting?.();
+    await createOutboxItem({actorUserId:params.actorUserId,message:prepared.message,sourceMessageId:params.sourceMessage.id,status:'prepared'});
+    return prepared.message;
+  }
   const ack = await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
     sourceMessage: params.sourceMessage,
@@ -933,6 +950,7 @@ async function hasRetainedPositiveZ02Protocol(actorUserId:string,source:EdielMes
 export async function processInboundEdielMessage(params: {
   actorUserId: string;
   edielMessageId: string;
+  polledE66RequestScope?: PolledE66RequestScope;
 }) {
   const actorUserId = ensureActorUserId(params.actorUserId);
   const message = await getEdielMessageById(params.edielMessageId);
@@ -1380,6 +1398,7 @@ export async function processInboundEdielMessage(params: {
     const utiltsResult = await processInboundUtiltsMessage({
       actorUserId,
       edielMessageId: runtimeMessage.id,
+      polledE66RequestScope: params.polledE66RequestScope,
       canonicalPolicy: canonicalRuntime.decision.policy,
       canonicalDecision: canonicalRuntime.decision,
     });
@@ -1426,6 +1445,8 @@ export async function pollAndIngestEdielMailbox(params: {
   limit?: number;
   markSeen?: boolean;
   includeSeenRecent?: boolean;
+  continueUnreadRun?: boolean;
+  unreadProgressScope?: string;
   recentDays?: number;
   sharedOnly?: boolean;
   createDiagnosticMessagesForUnresolved?: boolean;
@@ -1459,6 +1480,8 @@ export async function pollAndIngestEdielMailbox(params: {
     force: params.force ?? true,
     markSeen: params.markSeen,
     includeSeenRecent: params.includeSeenRecent,
+    continueUnreadRun: params.continueUnreadRun,
+    unreadProgressScope: params.unreadProgressScope,
     recentDays: params.recentDays,
     messageLimitPerMailbox: params.limit ?? 10,
     createDiagnosticMessagesForUnresolved:

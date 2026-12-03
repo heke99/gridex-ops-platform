@@ -91,7 +91,20 @@ await db.query("insert into public.price_plan_versions values($1,$2,'active',now
 await db.query("update public.customer_contracts set contract_type='variable_quarterly' where id=$1",[contract]);
 await db.query("insert into public.company_market_price_sources values($1,'nordpool',true,'{quarterly,hourly}',1)",[company]);
 const checkOuterChain=async function(){
-const service=async(sql,args)=>{await db.exec('SET ROLE service_role');try{return await db.query(sql,args)}finally{await db.exec('RESET ROLE')}};
+const service=async(sql,args)=>{
+ await db.exec('SAVEPOINT fixture_service_call');
+ try {
+  await db.exec('SET LOCAL ROLE service_role');
+  const result=await db.query(sql,args);
+  await db.exec('RESET ROLE');
+  await db.exec('RELEASE SAVEPOINT fixture_service_call');
+  return result;
+ } catch (error) {
+  await db.exec('ROLLBACK TO SAVEPOINT fixture_service_call');
+  await db.exec('RELEASE SAVEPOINT fixture_service_call');
+  throw error;
+ }
+};
 const gate={billing_status:'billable',billing_gate_status:'eligible',source_message_id:source,supply_period_id:supply,customer_id:customer};
 await service('select public.gridex_set_metering_billing_gate($1,$2,$3,$4)',[company,meter,value,gate]);
 const qualified=(await db.query('select gridex_billing_source.basis_v1($1,$2) b',[company,value])).rows[0].b;assert.equal(qualified.qualified,true);
@@ -264,6 +277,11 @@ try{
   return schema.slice(start,bodyStart)+(predecessorBodies.get(name)??schema.slice(bodyStart,bodyEnd))+tag+';';
  };
 
+ // The normal supply fixture uses a compact table subset. As in the schema dump,
+ // defer checks of the inactive move-out branch until that function is invoked.
+ await db.exec("SET check_function_bodies = false;");
+ await db.exec(exactFn('gridex_received_sources.planned_move_out_supply_window_v1'));
+ await db.exec("RESET check_function_bodies;");
  const currentSource=exactFn('gridex_received_sources.supply_period_source_basis_v1')
  const billingSource=exactFn('gridex_received_sources.billing_supply_basis_v1')
  await db.exec(currentSource.replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))

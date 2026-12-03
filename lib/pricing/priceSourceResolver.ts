@@ -1,6 +1,8 @@
+import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { supabaseService } from "@/lib/supabase/service";
-import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow } from "@/lib/pricing/marketPriceSources";
+import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
+import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
 import {
   canonicalSwedishPriceArea,
   type BasePriceComponent,
@@ -46,8 +48,19 @@ function stringValue(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function readBaseComponentPriceArea(value: unknown): PriceArea | null {
+  if (value == null || (typeof value === "string" && !value.trim())) return null;
+  const priceArea = canonicalSwedishPriceArea(value);
+  if (!priceArea) {
+    throw new Error("Prissnapshotets baskomponent har ett ogiltigt elområde.");
+  }
+  return priceArea;
+}
+
 function normalizeBaseComponent(
   row: Record<string, unknown>,
+  underlay: BillingUnderlayInput,
+  exact = false,
 ): BasePriceComponent | null {
   const metadata = isObject(row.metadata) ? row.metadata : {};
   const sourceType =
@@ -59,26 +72,33 @@ function normalizeBaseComponent(
     sourceType !== "manual"
   )
     return null;
-  const weight =
-    numberValue(row.weight_percent) ?? numberValue(row.weightPercent);
+  const weightSource = numberValue(row.weight_percent) === null ? row.weightPercent : row.weight_percent;
+  const weight = numberValue(weightSource);
+  const fixedSource = numberValue(row.fixed_price_sek_per_kwh) === null
+    ? row.fixedPriceSekPerKwh : row.fixed_price_sek_per_kwh;
+  const fixed = numberValue(fixedSource);
+  const validFrom = stringValue(row.valid_from) ?? stringValue(row.validFrom);
+  const validTo = stringValue(row.valid_to) ?? stringValue(row.validTo);
+  const priceArea = periodOverlaps(validFrom, validTo, underlay.periodStart, underlay.periodEnd)
+    ? readBaseComponentPriceArea(row.price_area) ?? readBaseComponentPriceArea(row.priceArea)
+    : null;
   return {
     sourceType,
     weightPercent: weight ?? 100,
-    fixedPriceSekPerKwh:
-      numberValue(row.fixed_price_sek_per_kwh) ??
-      numberValue(row.fixedPriceSekPerKwh),
+    fixedPriceSekPerKwh: fixed,
+    ...(exact && weight !== null ? { exactWeightPercent: invoiceSourceDecimal(weightSource, weight) } : {}),
+    ...(exact && fixed !== null ? { exactFixedPriceSekPerKwh: invoiceSourceDecimal(fixedSource, fixed) } : {}),
     label: stringValue(row.label),
-    priceArea: canonicalSwedishPriceArea(
-      stringValue(row.price_area) ?? stringValue(row.priceArea),
-    ),
-    validFrom: stringValue(row.valid_from) ?? stringValue(row.validFrom),
-    validTo: stringValue(row.valid_to) ?? stringValue(row.validTo),
+    priceArea,
+    validFrom,
+    validTo,
     metadata,
   };
 }
 
 function baseComponentsFromLegacySnapshot(
   snapshot: Record<string, unknown>,
+  exact = false,
 ): BasePriceComponent[] {
   const hasSnapshotEvidence = [
     snapshot.pricing_model,
@@ -107,9 +127,12 @@ function baseComponentsFromLegacySnapshot(
   const publicOffer = isObject(snapshot.public_offer)
     ? snapshot.public_offer
     : {};
-  const fixedOre =
-    numberValue(snapshot.fixed_price_ore_per_kwh) ??
-    numberValue(publicOffer.fixed_price_ore_per_kwh);
+  const fixedOreSource = numberValue(snapshot.fixed_price_ore_per_kwh) === null
+    ? publicOffer.fixed_price_ore_per_kwh : snapshot.fixed_price_ore_per_kwh;
+  const fixedOre = numberValue(fixedOreSource);
+  const exactFixed = exact && fixedOre !== null
+    ? { exactFixedPriceSekPerKwh: divideInvoiceDecimals(invoiceSourceDecimal(fixedOreSource, fixedOre), invoiceDecimal(100)) }
+    : {};
 
   if (/mixed|mix|hybrid/.test(contractType)) {
     const rows: BasePriceComponent[] = [];
@@ -130,6 +153,7 @@ function baseComponentsFromLegacySnapshot(
         sourceType: "fixed",
         weightPercent: fixedWeight,
         fixedPriceSekPerKwh: fixedOre !== null ? fixedOre / 100 : null,
+        ...exactFixed,
         label: "Fastprisandel",
       });
     return rows;
@@ -144,6 +168,7 @@ function baseComponentsFromLegacySnapshot(
         sourceType: "fixed",
         weightPercent: 100,
         fixedPriceSekPerKwh: fixedOre !== null ? fixedOre / 100 : null,
+        ...exactFixed,
         label: "Fastpris",
       },
     ];
@@ -368,16 +393,18 @@ export function filterBaseComponentsForUnderlay(
       underlay.periodEnd,
     ),
   );
-  const hasAreaRows = periodRows.some((component) => component.priceArea);
-  if (!hasAreaRows) return dedupeBaseComponents(periodRows);
+  const areaRows = periodRows.map((component) => ({
+    component,
+    priceArea: readBaseComponentPriceArea(component.priceArea),
+  }));
+  if (!areaRows.some((row) => row.priceArea)) return dedupeBaseComponents(periodRows);
   if (!underlay.priceArea) return [];
   const underlayPriceArea = canonicalSwedishPriceArea(underlay.priceArea);
   if (!underlayPriceArea) return [];
   return dedupeBaseComponents(
-    periodRows.filter((component) => {
-      const componentPriceArea = canonicalSwedishPriceArea(component.priceArea);
-      return !componentPriceArea || componentPriceArea === underlayPriceArea;
-    }),
+    areaRows
+      .filter(({ priceArea }) => !priceArea || priceArea === underlayPriceArea)
+      .map(({ component }) => component),
   );
 }
 
@@ -480,6 +507,86 @@ async function loadPortfolioMonthlyPrice(input: {
   };
 }
 
+async function loadDailyQuoteFallback(input: {
+  policy: MarketPriceSourcePolicy;
+  priceArea: PriceArea;
+  requiredResolution: "monthly" | "hourly" | "quarterly";
+  generatedAt: string;
+}) {
+  const requestedDays = 30;
+  const query = supabaseService
+    .from("spot_price_daily_summaries")
+    .select("id,price_date,average_sek_per_kwh,verified_at,locked_at,provider_fetched_at,updated_at,source_checksum,covered_duration_minutes,expected_duration_minutes,resolution")
+    .eq("source", input.policy.sourceKey)
+    .eq("price_area", input.priceArea)
+    .in("status", ["verified", "locked"]);
+  if (input.requiredResolution !== "monthly") {
+    query.eq("resolution", input.requiredResolution === "hourly" ? "hourly" : "quarter_hour");
+  }
+  const { data, error } = await query.order("price_date", { ascending: false }).limit(requestedDays);
+  if (error && !databaseShapeError(error)) throw error;
+
+  // The daily source index makes each date unique within this provider and area.
+  const rows = ((data ?? []) as Record<string, unknown>[]).flatMap(row => {
+    const price = numberValue(row.average_sek_per_kwh);
+    const date = stringValue(row.price_date);
+    if (price === null || !date) return [];
+    const minutes = Math.max(0, numberValue(row.covered_duration_minutes) ?? numberValue(row.expected_duration_minutes) ?? 1440);
+    return [{ row, price, date, minutes }];
+  });
+  if (rows.length === 0) return null;
+
+  const totalMinutes = rows.reduce((sum, day) => sum + day.minutes, 0);
+  const average = totalMinutes > 0
+    ? rows.reduce((sum, day) => sum + day.price * day.minutes, 0) / totalMinutes
+    : rows.reduce((sum, day) => sum + day.price, 0) / rows.length;
+  const newest = rows[0].row;
+  const sourceAsOf = stringValue(newest.provider_fetched_at) ?? stringValue(newest.verified_at) ?? stringValue(newest.locked_at) ?? stringValue(newest.updated_at);
+  const sourceAsOfMs = sourceAsOf ? Date.parse(sourceAsOf) : Number.NaN;
+  const effectiveStaleAt = Number.isFinite(sourceAsOfMs)
+    ? new Date(sourceAsOfMs + Math.max(1, input.policy.maxAgeMinutes) * 60_000).toISOString()
+    : null;
+  return {
+    id: null,
+    source: input.policy.sourceKey,
+    provider: input.policy.sourceKey,
+    price_area: input.priceArea,
+    price_sek_per_kwh: average,
+    average_sek_per_kwh: average,
+    status: "active",
+    reference_type: "preview",
+    reference_period: "rolling_30_days",
+    period_start: rows[rows.length - 1].date,
+    period_end: rows[0].date,
+    as_of: sourceAsOf,
+    source_as_of: sourceAsOf,
+    generated_at: input.generatedAt,
+    stale_after: effectiveStaleAt,
+    effective_stale_at: effectiveStaleAt,
+    market_data_timestamp: sourceAsOf,
+    source_currency: "SEK",
+    unit: "sek_per_kwh",
+    source_resolution: Array.from(new Set(rows.map(({ row }) => stringValue(row.resolution)).filter(Boolean))).join(",") || "daily",
+    includes_vat: false,
+    includes_supplier_fees: false,
+    includes_grid_fees: false,
+    requested_days: requestedDays,
+    included_days: rows.length,
+    is_indicative: true,
+    fallback_used: true,
+    fallback_reason: "preview_cache_missing",
+    source_summary_ids: rows.map(({ row }) => row.id).filter(Boolean),
+    source_checksum: rows.map(({ row }) => stringValue(row.source_checksum)).filter(Boolean).join(":"),
+    metadata: {
+      requested_days: requestedDays,
+      included_days: rows.length,
+      source_as_of: sourceAsOf,
+      generated_at: input.generatedAt,
+      fallback_reason: "preview_cache_missing",
+    },
+  };
+}
+
 export async function resolveBasePriceSourceValues(input: {
   companyId: string;
   priceArea: PriceArea;
@@ -489,6 +596,7 @@ export async function resolveBasePriceSourceValues(input: {
   manualSekPerKwh?: number | null;
   requiredResolution?: "monthly" | "hourly" | "quarterly";
   purpose?: "quote_preview" | "settlement";
+  rounding?: "invoice_decimal_v1";
 }): Promise<BasePriceSourceValues> {
   const policies = await loadMarketPriceSourcePolicies(input.companyId);
   const requiredResolution = input.requiredResolution ?? "monthly";
@@ -600,84 +708,22 @@ export async function resolveBasePriceSourceValues(input: {
       }
     }
 
-    // Safe compatibility fallback while preview rows are being populated. Only
-    // verified/locked historical day evidence from the same area/provider may
-    // be used, and it remains explicitly indicative.
-    if (!spotRow && matchingPolicies.some((policy) => policy.allowIndicativeLatest)) {
-      const daily = await supabaseService
-        .from("spot_price_daily_summaries")
-        .select("id,source,price_area,price_date,period_start,period_end,average_sek_per_kwh,status,verified_at,locked_at,provider_fetched_at,updated_at,source_checksum,covered_duration_minutes,expected_duration_minutes,resolution")
-        .in("source", matchingPolicies.map((policy) => policy.sourceKey))
-        .eq("price_area", input.priceArea)
-        .in("status", ["verified", "locked"])
-        .order("price_date", { ascending: false })
-        .limit(30);
-      if (daily.error && !databaseShapeError(daily.error)) throw daily.error;
-      const rows = (daily.data ?? []) as Array<Record<string, unknown>>;
-      const weightedRows = rows.filter((row) => {
-        if (numberValue(row.average_sek_per_kwh) === null) return false;
-        const resolution = stringValue(row.resolution);
-        if (requiredResolution === "hourly") return resolution === "hourly";
-        if (requiredResolution === "quarterly") return resolution === "quarter_hour";
-        return true;
+    // Each preview candidate must use one provider's approved daily evidence.
+    const fallbackPolicies = matchingPolicies.filter(policy => policy.allowIndicativeLatest);
+    if (!spotRow && fallbackPolicies.length > 0) {
+      const now = new Date();
+      const dailyCandidates = (await mapWithConcurrency(fallbackPolicies, 4, policy => loadDailyQuoteFallback({
+        policy, priceArea: input.priceArea, requiredResolution, generatedAt: now.toISOString(),
+      }))).filter(row => row !== null);
+      const selectedFallback = selectMarketPricePreviewRow(dailyCandidates, fallbackPolicies, {
+        requiredResolution,
+        priceArea: input.priceArea,
+        referencePeriods: ["rolling_30_days"],
+        now,
       });
-      if (weightedRows.length > 0) {
-        const totalMinutes = weightedRows.reduce((sum, row) => sum + Math.max(0, numberValue(row.covered_duration_minutes) ?? numberValue(row.expected_duration_minutes) ?? 1440), 0);
-        const average = totalMinutes > 0
-          ? weightedRows.reduce((sum, row) => {
-              const minutes = Math.max(0, numberValue(row.covered_duration_minutes) ?? numberValue(row.expected_duration_minutes) ?? 1440);
-              return sum + (numberValue(row.average_sek_per_kwh) ?? 0) * minutes;
-            }, 0) / totalMinutes
-          : weightedRows.reduce((sum, row) => sum + (numberValue(row.average_sek_per_kwh) ?? 0), 0) / weightedRows.length;
-        const latest = weightedRows[0];
-        const oldest = weightedRows[weightedRows.length - 1];
-        const policy = matchingPolicies.find((candidate) => candidate.sourceKey === String(latest.source)) ?? matchingPolicies[0];
-        const sourceAsOf = stringValue(latest.provider_fetched_at) ?? stringValue(latest.verified_at) ?? stringValue(latest.locked_at) ?? stringValue(latest.updated_at);
-        const sourceAsOfMs = sourceAsOf ? Date.parse(sourceAsOf) : Number.NaN;
-        const effectiveStaleAt = Number.isFinite(sourceAsOfMs)
-          ? new Date(sourceAsOfMs + Math.max(1, policy.maxAgeMinutes) * 60_000).toISOString()
-          : null;
-        const generatedAt = new Date().toISOString();
-        spotRow = {
-          id: null,
-          source: latest.source,
-          provider: latest.source,
-          price_area: input.priceArea,
-          average_sek_per_kwh: average,
-          status: "preview",
-          reference_type: "preview",
-          reference_period: "rolling_30_days",
-          period_start: oldest.price_date,
-          period_end: latest.price_date,
-          as_of: sourceAsOf,
-          source_as_of: sourceAsOf,
-          generated_at: generatedAt,
-          stale_after: effectiveStaleAt,
-          effective_stale_at: effectiveStaleAt,
-          market_data_timestamp: sourceAsOf,
-          source_currency: "SEK",
-          unit: "sek_per_kwh",
-          source_resolution: Array.from(new Set(weightedRows.map((row) => stringValue(row.resolution)).filter(Boolean))).join(",") || "daily",
-          includes_vat: false,
-          includes_supplier_fees: false,
-          includes_grid_fees: false,
-          requested_days: 30,
-          included_days: weightedRows.length,
-          is_indicative: true,
-          is_stale: !effectiveStaleAt || Date.parse(effectiveStaleAt) <= Date.now(),
-          fallback_used: true,
-          fallback_reason: "preview_cache_missing",
-          source_summary_ids: weightedRows.map((row) => row.id).filter(Boolean),
-          source_checksum: weightedRows.map((row) => stringValue(row.source_checksum)).filter(Boolean).join(":"),
-          metadata: {
-            requested_days: 30,
-            included_days: weightedRows.length,
-            source_as_of: sourceAsOf,
-            generated_at: generatedAt,
-            fallback_reason: "preview_cache_missing",
-          },
-        };
-      }
+      // Preserve the quote's stale-data diagnostic if no provider is fresh.
+      const fallback = selectedFallback?.row ?? dailyCandidates[0];
+      if (fallback) spotRow = { ...fallback, status: "preview", is_stale: !selectedFallback };
     }
   }
 
@@ -689,12 +735,20 @@ export async function resolveBasePriceSourceValues(input: {
   const portfolioRow = portfolio.data;
 
   const isPreview = purpose === "quote_preview";
+  const spotPrice = numberValue(spotRow?.average_sek_per_kwh);
+  const portfolioOre = numberValue(portfolioRow?.portfolio_price_ore_per_kwh);
+  const exact = input.rounding === "invoice_decimal_v1";
   return {
-    spotSekPerKwh: numberValue(spotRow?.average_sek_per_kwh),
-    portfolioSekPerKwh: (() => {
-      const orePerKwh = numberValue(portfolioRow?.portfolio_price_ore_per_kwh);
-      return orePerKwh === null ? null : orePerKwh / 100;
-    })(),
+    spotSekPerKwh: spotPrice,
+    portfolioSekPerKwh: portfolioOre === null ? null : portfolioOre / 100,
+    ...(exact && spotPrice !== null ? {
+      exactSpotSekPerKwh: invoiceSourceDecimal(spotRow?.average_sek_per_kwh, spotPrice),
+    } : {}),
+    ...(exact && portfolioOre !== null ? {
+      exactPortfolioSekPerKwh: divideInvoiceDecimals(
+        invoiceSourceDecimal(portfolioRow?.portfolio_price_ore_per_kwh, portfolioOre), invoiceDecimal(100),
+      ),
+    } : {}),
     fixedSekPerKwh: input.fixedSekPerKwh ?? null,
     manualSekPerKwh: input.manualSekPerKwh ?? null,
     spotSource: spotRow
@@ -767,6 +821,7 @@ export async function resolvePricingConfiguration(input: {
   companyId: string;
   underlay: BillingUnderlayInput;
   contract?: Record<string, unknown> | null;
+  rounding?: "invoice_decimal_v1";
 }): Promise<{
   baseComponents: BasePriceComponent[];
   priceComponents: PriceComponent[];
@@ -795,8 +850,9 @@ export async function resolvePricingConfiguration(input: {
       ? snapshot.price_components
       : [];
 
+  const exact = input.rounding === "invoice_decimal_v1";
   const normalizedSnapshotBase = snapshotBase
-    .map((row) => (isObject(row) ? normalizeBaseComponent(row) : null))
+    .map((row) => (isObject(row) ? normalizeBaseComponent(row, input.underlay, exact) : null))
     .filter((row): row is BasePriceComponent => Boolean(row));
   assertNoMidPeriodBoundaries(
     normalizedSnapshotBase,
@@ -806,12 +862,18 @@ export async function resolvePricingConfiguration(input: {
   const baseComponents = filterBaseComponentsForUnderlay(
     normalizedSnapshotBase.length > 0
       ? normalizedSnapshotBase
-      : baseComponentsFromLegacySnapshot(snapshot),
+      : baseComponentsFromLegacySnapshot(snapshot, exact),
     input.underlay,
   );
 
   const priceComponents = snapshotComponents
-    .map((row) => (isObject(row) ? normalizePriceComponent(row) : null))
+    .map((row) => {
+      if (!isObject(row)) return null;
+      const component = normalizePriceComponent(row);
+      if (!exact || !component) return component;
+      const rawAmount = numberValue(row.amount) === null ? row.value_amount : row.amount;
+      return { ...component, exactAmount: invoiceSourceDecimal(rawAmount, component.amount) };
+    })
     .filter((row): row is PriceComponent => Boolean(row));
   assertNoMidPeriodBoundaries(
     priceComponents,

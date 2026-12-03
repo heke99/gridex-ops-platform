@@ -21,10 +21,10 @@ describe('public API documentation keyboard access', () => {
   it('gives all endpoint tables and code examples explicit, distinct region names', () => {
     const html = renderToStaticMarkup(createElement(CustomerPortalApiDocumentationPage))
     const regions = namedRegions(html)
-    expect(regions).toHaveLength(11)
+    expect(regions).toHaveLength(12)
     const names = regions.map(region => region.match(/aria-label="([^"]+)"/)?.[1])
     expect(names.every(Boolean)).toBe(true)
-    expect(new Set(names).size).toBe(11)
+    expect(new Set(names).size).toBe(12)
     for (const region of regions) expect(region).toContain('tabindex="0"')
     for (const label of ['Customer Portal endpoints', 'Partner API endpoints', 'Website API endpoints']) {
       expect(names).toContain(label)

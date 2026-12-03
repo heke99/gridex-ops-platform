@@ -4,13 +4,14 @@ import { writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-type Read = { resource: string; query: string; args?: Row; responseBytes: number }
+type Read = { resource: string; query: string; method?: string; args?: Row; responseBytes: number }
 const io = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   tables: {} as Record<string, Row[]>,
   reads: [] as Read[],
   failures: {} as Record<string, { code: string; message: string }>,
   months: [] as Row[],
+  currentReadings: [] as Row[],
   authCalls: 0,
 }))
 
@@ -36,7 +37,7 @@ vi.mock('@/lib/supabase/service', async () => {
         fetch: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : String(input))
           const resource = url.pathname.split('/').at(-1)!
-          const read: Read = { resource, query: url.searchParams.toString(), responseBytes: 0 }
+          const read: Read = { resource, query: url.searchParams.toString(), method: init?.method, responseBytes: 0 }
           io.reads.push(read)
           const reply = (value: unknown, status = 200) => {
             const body = JSON.stringify(value)
@@ -45,26 +46,45 @@ vi.mock('@/lib/supabase/service', async () => {
           }
           if (io.failures[resource]) return reply(io.failures[resource], 500)
           if (url.pathname.includes('/rpc/')) {
-            if (resource !== 'gridex_portal_monthly_consumption_v1') throw new Error(`Unexpected RPC: ${resource}`)
             read.args = JSON.parse(String(init?.body)) as Row
-            if (read.args.p_company_id !== company || JSON.stringify(read.args.p_customer_ids) !== JSON.stringify([customer])) {
-              return reply({ code: '42501', message: 'Synthetic monthly scope refused' }, 403)
+            if (resource === 'ediel_require_portal_retention_access_v1') {
+              expect(read.args).toEqual({ p_company_id: company, p_customer_id: customer })
+              return reply(null)
             }
-            return reply(io.months)
+            if (read.args.p_company_id !== company || JSON.stringify(read.args.p_customer_ids) !== JSON.stringify([customer])) {
+              return reply({ code: '42501', message: 'Synthetic consumption scope refused' }, 403)
+            }
+            if (resource === 'gridex_read_supplier_switch_status_basis_v1') {
+              const ready = Boolean(io.tables.powers_of_attorney.length && io.tables.customer_legal_acceptances.length)
+              return reply({ ready, fullmakt: ready ? 'effective' : 'unverified' })
+            }
+            if (resource === 'gridex_portal_monthly_consumption_v2') return reply(io.months)
+            if (resource === 'gridex_portal_consumption_page_v1') {
+              return reply({ months: io.months, values: io.currentReadings.slice(0, 500) })
+            }
+            throw new Error(`Unexpected RPC: ${resource}`)
           }
-          if (init?.method && init.method !== 'GET') throw new Error(`Unexpected write: ${resource}`)
+          if (init?.method && init.method !== 'GET' && init.method !== 'HEAD') throw new Error(`Unexpected write: ${resource}`)
           if (!Object.hasOwn(io.tables, resource)) throw new Error(`Unexpected table: ${resource}`)
           let rows = [...io.tables[resource]]
           for (const [field, expression] of url.searchParams) {
             if (['select', 'order', 'limit'].includes(field)) continue
             const dot = expression.indexOf('.')
             const operator = expression.slice(0, dot), value = expression.slice(dot + 1)
+            if (expression.startsWith('not.in.')) {
+              rows = rows.filter(row => !expression.slice(8, -1).split(',').includes(String(row[field])))
+              continue
+            }
             rows = rows.filter(row => {
               if (row[field] == null) return false
               if (operator === 'eq') return String(row[field]) === value
               if (operator === 'in') return value.slice(1, -1).split(',').includes(String(row[field]))
               throw new Error(`Unexpected query operator: ${operator}`)
             })
+          }
+          if (init?.method === 'HEAD') {
+            expect(new Headers(init.headers).get('prefer')).toContain('count=exact')
+            return new Response(null, { headers: { 'content-range': `*/${rows.length}` } })
           }
           const order = url.searchParams.get('order')?.split(',') ?? []
           rows.sort((a, b) => {
@@ -94,6 +114,7 @@ vi.mock('@/lib/supabase/service', async () => {
 import * as portalDb from '@/lib/customer-portal/db'
 import PortalPage from '@/app/portal/page'
 import ConsumptionPage from '@/app/portal/forbrukning/page'
+import PortalStatusPage from '@/app/portal/status/page'
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const company = uuid(1), customer = uuid(2), user = uuid(3), site = uuid(4), point = uuid(5), gridOwner = uuid(6)
@@ -121,6 +142,7 @@ beforeEach(() => {
   io.failures = {}
   io.user = { id: user, email: 'synthetic@example.test' }
   io.months = [{ month_key: '2026-10', total_kwh: 700, value_count: 2500, is_complete: false }]
+  io.currentReadings = []
   io.tables = {
     customer_portal_accounts: [{ user_id: user, customer_id: customer, company_id: company, is_active: true, activated_at: timestamp }],
     customers: [{ id: customer, company_id: company, customer_number: 'TEST-1', customer_type: 'private', status: 'active', full_name: 'Anna Test', email: 'synthetic@example.test', created_at: timestamp }],
@@ -133,6 +155,10 @@ beforeEach(() => {
     powers_of_attorney: [{ id: uuid(12), company_id: company, customer_id: customer, site_id: site, status: 'signed', scope: 'supplier_switch', signed_at: timestamp, created_at: timestamp }],
     customer_legal_acceptances: ['terms', 'privacy_policy', 'withdrawal_info'].map((acceptance, n) => ({ id: uuid(20 + n), company_id: company, customer_id: customer, acceptance_type: acceptance, accepted_at: timestamp, created_at: timestamp })),
     website_customer_applications: [{ id: uuid(30), company_id: company, customer_id: customer, customer_site_id: site, metering_point_id: point, facility_data_verified_at: timestamp, payload: {}, response_payload: {}, created_at: timestamp }],
+    customer_cases: [],
+    customer_info_requests: [],
+    supplier_switch_requests: [],
+    customer_supply_periods: [],
   }
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -160,6 +186,47 @@ function observe(data: unknown) {
 }
 
 describe('actual portal overview query budget and preserved detail consumers', () => {
+  it('keeps older scoped active evidence beyond the dashboard detail cap', async () => {
+    const template = io.tables.customer_contracts[0]
+    io.tables.customer_contracts = [
+      ...Array.from({ length: 101 }, (_, index) => ({ ...template, id: uuid(1000 + index) })),
+      { ...template, id: uuid(2000), status: 'active', created_at: '2026-09-01T00:00:00.000Z' },
+      { ...template, id: uuid(2001), status: 'active', company_id: foreignCompany },
+      { ...template, id: uuid(2002), status: 'active', customer_id: foreignCustomer },
+    ]
+    const data = await portalDb.getPortalDashboardData()
+    expect(data.contracts).toHaveLength(100)
+    expect(data.contracts.every(row => row.status === 'signed')).toBe(true)
+    expect(data.customerStatus).toMatchObject({
+      code: 'active', supplier_switch: { can_create_request: false, can_dispatch: false },
+    })
+    expect(io.reads.some(read => read.resource === 'gridex_read_supplier_switch_status_basis_v1')).toBe(false)
+    const active = io.reads.find(read => new URLSearchParams(read.query).get('status') === 'eq.active')
+    expect(active?.resource).toBe('customer_contracts')
+    expect(new URLSearchParams(active?.query).get('limit')).toBe('1')
+
+    io.tables.customer_contracts = io.tables.customer_contracts.filter(row => row.id !== uuid(2000))
+    expect((await overview()).customerStatus).toMatchObject({
+      code: 'pending_supplier_switch', supplier_switch: { can_dispatch: true },
+    })
+    expect(io.reads.filter(read => read.resource === 'gridex_read_supplier_switch_status_basis_v1')).toHaveLength(1)
+  })
+
+  it('renders the exact scoped contract count on Status without transferring contract details', async () => {
+    const template = io.tables.customer_contracts[0]
+    io.tables.customer_contracts = [
+      ...Array.from({ length: 102 }, (_, index) => ({ ...template, id: uuid(1000 + index) })),
+      { ...template, id: uuid(2001), company_id: foreignCompany },
+      { ...template, id: uuid(2002), customer_id: foreignCustomer },
+    ]
+    const html = renderToStaticMarkup(await PortalStatusPage())
+    expect(html).toMatch(/>Avtal<\/p><p[^>]*>102<\/p>/)
+    const contractReads = io.reads.filter(read => read.resource === 'customer_contracts')
+    expect(contractReads).toHaveLength(1)
+    expect(contractReads[0]).toMatchObject({ method: 'HEAD', responseBytes: 0 })
+    expect(new URLSearchParams(contractReads[0].query).get('select')).toBe('id')
+  })
+
   it('reads no raw detail on overview while retaining native monthly totals and status basis', async () => {
     const data = await overview()
     observe(data)
@@ -170,6 +237,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
       supplier_switch: { can_create_request: true, can_dispatch: true, blockers: [], next_action: 'dispatch_request' },
     })
     expect(data.portalDisplayName).toBe('Anna Test')
+    expect(io.reads.filter(read => read.resource === 'gridex_read_supplier_switch_status_basis_v1')).toHaveLength(1)
   })
 
   it('returns the fields consumed by the overview without raw rows or internal status-source arrays', async () => {
@@ -185,6 +253,48 @@ describe('actual portal overview query budget and preserved detail consumers', (
     expect(html).toContain('700 kWh')
     expect(html).toContain('Leverantörsbyte förbereds')
     expect(html).toContain('Faktura TEST-1')
+    expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])
+  })
+
+  it('E08/E10/E12: renders the per-site switch state of the own customer only', async () => {
+    io.tables.supplier_switch_requests = [
+      { id: uuid(40), company_id: company, customer_id: customer, site_id: site, metering_point_id: point, status: 'submitted', requested_start_date: '2026-12-01', created_at: timestamp },
+      { id: uuid(41), company_id: foreignCompany, customer_id: customer, site_id: site, metering_point_id: point, status: 'rejected', created_at: '2026-10-02T12:00:00.000Z' },
+      { id: uuid(42), company_id: company, customer_id: foreignCustomer, site_id: site, metering_point_id: point, status: 'rejected', created_at: '2026-10-02T12:00:00.000Z' },
+    ]
+    const html = renderToStaticMarkup(await PortalPage({}))
+    expect(html).toContain('Vi väntar på nätägaren')
+    expect(html).toContain('1 december 2026')
+    expect(html).not.toContain('Bytet behöver åtgärdas')
+    expect(html).not.toContain('Leverantörsbyte förbereds')
+    const switchRead = io.reads.find(read => read.resource === 'supplier_switch_requests')
+    expect(new URLSearchParams(switchRead?.query).get('company_id')).toBe(`eq.${company}`)
+    expect(new URLSearchParams(switchRead?.query).get('customer_id')).toBe(`in.(${customer})`)
+  })
+
+  it('E10: renders a rejected switch with the responsible party instead of the preparing text', async () => {
+    io.tables.supplier_switch_requests = [
+      { id: uuid(40), company_id: company, customer_id: customer, site_id: site, metering_point_id: point, status: 'rejected', rejection_reason_text: 'raw grid text', created_at: timestamp },
+    ]
+    const html = renderToStaticMarkup(await PortalPage({}))
+    expect(html).toContain('Bytet behöver åtgärdas')
+    expect(html).toContain('Vi går igenom orsaken')
+    expect(html).not.toContain('raw grid text')
+    expect(html).not.toContain('Leverantörsbyte förbereds')
+  })
+
+  it('keeps the readiness summary when the per-site supply read fails', async () => {
+    io.failures.supplier_switch_requests = { code: '08006', message: 'Synthetic switch read failure' }
+    const html = renderToStaticMarkup(await PortalPage({}))
+    expect(html).toContain('Leverantörsbyte förbereds')
+  })
+
+  it('keeps rendering the overview when the exact switch basis is unavailable', async () => {
+    io.failures.gridex_read_supplier_switch_status_basis_v1 = { code: '08006', message: 'Synthetic basis unavailable' }
+    await expect(overview()).resolves.toMatchObject({
+      portalDisplayName: 'Anna Test',
+      customerStatus: { code: 'needs_review', supplier_switch: { can_create_request: false, can_dispatch: false } },
+    })
     expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])
   })
 
@@ -207,7 +317,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
   it.each([
     'customer_invoices', 'customer_sites', 'metering_points', 'customer_contracts',
     'powers_of_attorney', 'customer_legal_acceptances', 'website_customer_applications',
-    'gridex_portal_monthly_consumption_v1',
+    'gridex_portal_monthly_consumption_v2',
   ])('still propagates a required %s read failure', async resource => {
     io.failures[resource] = { code: '08006', message: 'Synthetic required source unavailable' }
     await expect(overview()).rejects.toMatchObject({ code: '08006' })
@@ -223,15 +333,19 @@ describe('actual portal overview query budget and preserved detail consumers', (
     expect(data.consumptionMonths[0].totalKwh).toBe(700)
   })
 
-  it('preserves the independent consumption page raw500 cap and native totals', async () => {
-    io.tables.metering_values = rawRows(600)
+  it('preserves native totals and the 500-row cap for current consumption details', async () => {
+    const meterPointNumber = '735999000000000001'
+    io.currentReadings = rawRows(600).map(row => ({ ...row, meter_point_id: meterPointNumber }))
     const html = renderToStaticMarkup(await ConsumptionPage())
-    expect(html).toContain('Senaste 500 värden.')
+    expect(html).toContain('Senaste 500 aktuella värden.')
     expect(html).toContain('700 kWh')
-    const raw = io.reads.filter(read => read.resource === 'metering_values')
-    expect(raw).toHaveLength(1)
-    expect(new URLSearchParams(raw[0].query).get('limit')).toBe('500')
-    expect(io.reads.filter(read => read.resource === 'gridex_portal_monthly_consumption_v1')).toHaveLength(1)
+    expect(html).toContain(`Mätpunkt ${meterPointNumber}`)
+    expect(html).not.toContain(point)
+    const obsoleteReads = ['metering_values', 'gridex_portal_current_metering_values_v1', 'gridex_portal_monthly_consumption_v2']
+    expect(io.reads.some(read => obsoleteReads.includes(read.resource))).toBe(false)
+    const selected = io.reads.filter(read => read.resource === 'gridex_portal_consumption_page_v1')
+    expect(selected).toHaveLength(1)
+    expect(selected[0].args).toMatchObject({ p_company_id: company, p_customer_ids: [customer] })
   })
 
   it('uses the existing active-tenant selection without mixing a less recent foreign account', async () => {
@@ -242,7 +356,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
     expect(data.context.companyId).toBe(company)
     expect(data.context.customerIds).toEqual([customer])
     expect(data.invoices.map(invoice => invoice.id)).toEqual([uuid(10)])
-    expect(io.reads.find(read => read.resource === 'gridex_portal_monthly_consumption_v1')?.args).toMatchObject({ p_company_id: company, p_customer_ids: [customer] })
+    expect(io.reads.find(read => read.resource === 'gridex_portal_monthly_consumption_v2')?.args).toMatchObject({ p_company_id: company, p_customer_ids: [customer] })
   })
 
   it('keeps the unlinked empty page and skips downstream customer reads', async () => {

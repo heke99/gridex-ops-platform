@@ -7,6 +7,36 @@ import {
 import { supabaseService } from '@/lib/supabase/service'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { internalApiError } from '@/lib/http/apiError'
+import {
+  isCompanyPrefixedStorageObject,
+  legacyCustomerRootSegment,
+  normalizedStorageObjectName,
+} from '@/lib/tenant/storageObjectScope'
+
+const CUSTOMER_DOCUMENT_BUCKET = 'customer-documents'
+
+/**
+ * storage_bucket/file_path are tenant-writable. Sign only objects in the
+ * document company's own customer-documents space: its canonical prefixes, or
+ * the legacy <customer_id>/ root of a customer that belongs to that company.
+ */
+async function companyOwnedObjectName(document: { company_id: string; customer_id: string | null; storage_bucket: string | null; file_path: string }) {
+  if ((document.storage_bucket || CUSTOMER_DOCUMENT_BUCKET) !== CUSTOMER_DOCUMENT_BUCKET) return null
+  const name = normalizedStorageObjectName(document.file_path)
+  if (!name) return null
+  if (isCompanyPrefixedStorageObject(name, document.company_id)) return name
+  const legacyCustomerId = legacyCustomerRootSegment(name)
+  if (!legacyCustomerId) return null
+  const owner = await supabaseService
+    .from('customers')
+    .select('id')
+    .eq('id', legacyCustomerId)
+    .eq('company_id', document.company_id)
+    .limit(1)
+    .maybeSingle()
+  if (owner.error) throw owner.error
+  return owner.data ? name : null
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -44,11 +74,19 @@ export async function GET(
     return jsonError('Dokumentet saknar lagringsväg', 422)
   }
 
-  const bucket = document.storage_bucket || 'customer-documents'
+  let objectName: string | null
+  try {
+    objectName = await companyOwnedObjectName(document)
+  } catch (scopeError) {
+    return internalApiError({ context: 'customer-document-scope', error: scopeError, code: 'customer_document_read_failed', message: 'Dokumentet kunde inte hämtas.' })
+  }
+  if (!objectName) {
+    return jsonError('Dokumentet hittades inte', 404)
+  }
 
   const signedUrlResponse = await supabaseService.storage
-    .from(bucket)
-    .createSignedUrl(document.file_path, 60, {
+    .from(CUSTOMER_DOCUMENT_BUCKET)
+    .createSignedUrl(objectName, 60, {
       download: mode === 'download' ? document.file_name || true : undefined,
     })
 

@@ -112,6 +112,20 @@ export function makeSupportTransactionPort(tables: Record<string, Row[]>, from: 
     if (name === 'gridex_add_customer_support_message_v1') {
       return appendMessage(args, args.p_case_id, args.p_message)
     }
+    if (name === 'gridex_reserve_customer_support_attachment_v1') {
+      // API-70 stand-in: inserts the quarantined customer row. Guard locking and
+      // the atomic 24 h count are proven natively against the actual migration.
+      const used = (tables.customer_case_attachments ?? []).filter(row => row.company_id === args.p_company_id &&
+        row.customer_id === args.p_customer_id && row.uploaded_by_kind === 'customer').length
+      if (used >= 20) return { data: null, error: { code: 'P0001', message: 'support_attachment_quota_exceeded' } }
+      const query = from('customer_case_attachments')
+      const insert = query.insert as (row: Row) => unknown
+      insert({ company_id: args.p_company_id, customer_id: args.p_customer_id, customer_case_id: args.p_case_id,
+        public_reference: args.p_public_reference, file_name: args.p_file_name, declared_mime_type: args.p_declared_mime_type,
+        byte_size: args.p_byte_size, sha256: args.p_sha256, storage_path: args.p_storage_path, visibility: 'customer',
+        uploaded_by_kind: 'customer', uploaded_by_user_id: null, api_client_id: args.p_api_client_id, scan_status: 'quarantined' })
+      return (query.single as () => Promise<{ data: Row; error: null }>)()
+    }
     throw new Error('Unexpected synthetic support transaction port')
   }
 }

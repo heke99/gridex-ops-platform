@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { NextRequest } from 'next/server'
+import { ifNoneMatchMatches } from '@/lib/http/ifNoneMatch'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
 export type OpenApiDocumentResponseOptions = {
   cacheControl?: string
+  // Use the original serializer for release routes published before metadata normalization.
+  preservePublishedBytes?: boolean
 }
 
 type JsonRecord = Record<string, unknown>
@@ -54,8 +57,10 @@ export function serializeOpenApiDocument(document: unknown): string {
   return `${JSON.stringify(normalizeOpenApiDocument(document), null, 2)}\n`
 }
 
-function prepareOpenApiArtifact(document: unknown) {
-  const body = serializeOpenApiDocument(document)
+function prepareOpenApiArtifact(document: unknown, preservePublishedBytes: boolean) {
+  const body = preservePublishedBytes
+    ? `${JSON.stringify(document, null, 2)}\n`
+    : serializeOpenApiDocument(document)
   const documentVersion = isRecord(document) && isRecord(document.info)
     && typeof document.info.version === 'string' && document.info.version.trim()
     ? document.info.version.trim()
@@ -65,16 +70,18 @@ function prepareOpenApiArtifact(document: unknown) {
 }
 
 const openApiArtifacts = new WeakMap<JsonRecord, ReturnType<typeof prepareOpenApiArtifact>>()
+const publishedOpenApiArtifacts = new WeakMap<JsonRecord, ReturnType<typeof prepareOpenApiArtifact>>()
 
-function getOpenApiArtifact(document: unknown) {
+function getOpenApiArtifact(document: unknown, preservePublishedBytes: boolean) {
   // The specification routes pass read-only JSON imports. The release manifest is rebuilt per request.
   if (!isRecord(document) || typeof document.openapi !== 'string') {
-    return prepareOpenApiArtifact(document)
+    return prepareOpenApiArtifact(document, preservePublishedBytes)
   }
-  const cached = openApiArtifacts.get(document)
+  const cache = preservePublishedBytes ? publishedOpenApiArtifacts : openApiArtifacts
+  const cached = cache.get(document)
   if (cached) return cached
-  const artifact = prepareOpenApiArtifact(document)
-  openApiArtifacts.set(document, artifact)
+  const artifact = prepareOpenApiArtifact(document, preservePublishedBytes)
+  cache.set(document, artifact)
   return artifact
 }
 
@@ -84,7 +91,7 @@ export function openApiDocumentResponse(
   filename: string,
   options: OpenApiDocumentResponseOptions = {},
 ): Response {
-  const { body, documentVersion, etag } = getOpenApiArtifact(document)
+  const { body, documentVersion, etag } = getOpenApiArtifact(document, options.preservePublishedBytes ?? false)
   const requestId = request.headers.get('x-request-id')?.trim() || randomUUID()
   const headers = {
     'Access-Control-Allow-Origin': '*',
@@ -99,8 +106,7 @@ export function openApiDocumentResponse(
     'X-Request-ID': requestId,
   }
 
-  const ifNoneMatch = request.headers.get('if-none-match')
-  if (ifNoneMatch?.split(',').map((value) => value.trim()).includes(etag)) {
+  if (ifNoneMatchMatches(request, etag)) {
     return new Response(null, { status: 304, headers })
   }
 

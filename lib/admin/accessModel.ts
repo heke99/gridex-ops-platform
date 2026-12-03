@@ -214,6 +214,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
       'whitelabel.write',
       'roles.manage',
       'permissions.manage',
+      'customers.move_out.register',
       'customers.read',
       'customers.write',
       'contracts.read',
@@ -271,6 +272,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'users.read',
       'users.write',
+      'customers.move_out.register',
       'customers.read',
       'customers.write',
       'contracts.read',
@@ -311,6 +313,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     description: 'Bred daglig adminåtkomst men utan individuell permission-governance för andra användare.',
     permissions: [
       'users.read',
+      'customers.move_out.register',
       'customers.read',
       'customers.write',
       'contracts.read',
@@ -351,6 +354,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'customers.read',
       'customers.write',
+      'customers.move_out.register',
       'documents.read',
       'documents.write',
       'communication.read',
@@ -381,6 +385,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     permissions: [
       'customers.read',
       'customers.write',
+      'customers.move_out.register',
       'documents.read',
       'documents.write',
       'communication.read',
@@ -585,6 +590,23 @@ export function hasPermissionRequirement(
   }
 
   return true
+}
+
+export const CUSTOMER_EMAIL_RESEND: PermissionRequirement = {
+  allOf: ['customers.write', 'communication.send'],
+}
+
+export const CUSTOMER_DETAIL_LAYOUT_READ: PermissionRequirement = {
+  anyOf: ['contracts.write', 'contracts.read', 'customers.read'],
+}
+
+export const CUSTOMER_DETAIL_PAGE_READ: PermissionRequirement = {
+  anyOf: ['customers.read', 'masterdata.read'],
+}
+
+export function canOpenCustomerDetail(permissions: string[]): boolean {
+  return hasPermissionRequirement(permissions, CUSTOMER_DETAIL_LAYOUT_READ)
+    && hasPermissionRequirement(permissions, CUSTOMER_DETAIL_PAGE_READ)
 }
 
 export function getAdminPageRequirement(pageKey: AdminPageKey): PermissionRequirement {

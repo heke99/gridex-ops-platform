@@ -5,7 +5,7 @@ type TestQuery = {
     [key: string]: unknown;
     then: (resolve: (value: unknown) => unknown) => Promise<unknown>;
 };
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, pageCap: 1000, omitCount: false, error: null as null | {
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, pageCap: 1000, permissions: ['reports.read'], omitCount: false, error: null as null | {
         message: string;
     }, calls: [] as Array<{
         table: string;
@@ -33,7 +33,7 @@ vi.mock('next/link', () => ({ default: ({ href, children, ...props }: {
 import { monthStart, formatMwh } from '@/lib/analytics/utils';
 import { SimpleBars, ForecastTable, AnalyticsTabs, AnalyticsFilters } from '@/app/admin/analytics/_components';
 import { buildLiveMonthlyFallback, getDeviationRows, getLatestForecastByBiddingZone, getReportRows, getOverviewBreakdowns } from '@/lib/analytics/db';
-beforeEach(() => { io.tables = {}; io.pageCap = 1000; io.omitCount = false; io.error = null; io.calls = []; });
+beforeEach(() => { io.tables = {}; io.pageCap = 1000; io.permissions = ['reports.read']; io.omitCount = false; io.error = null; io.calls = []; });
 it('uses the Swedish business month at UTC month boundaries', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-31T23:30:00Z'));
@@ -53,7 +53,7 @@ it('preserves unknown confidence through forecast aggregation', async () => { io
 it('exports the same latest run and dimensional filters as the screen', async () => { io.tables.forecast_runs = [{ id: 'run', company_id: 'A', forecast_type: 'consumption', status: 'completed' }]; io.tables.forecast_run_items = [{ company_id: 'A', forecast_run_id: 'run', customer_id: 'yes', bidding_zone_code: 'SE3' }, { company_id: 'A', forecast_run_id: 'old', customer_id: 'yes', bidding_zone_code: 'SE3' }, { company_id: 'A', forecast_run_id: 'run', customer_id: 'no', bidding_zone_code: 'SE3' }, { company_id: 'B', forecast_run_id: 'run', customer_id: 'yes', bidding_zone_code: 'SE3' }]; io.tables.customers = [{ id: 'yes', company_id: 'A', customer_type: 'association' }]; const rows = await getReportRows('A', 'forecast_run_items', '2026-10-01', { month: '2026-10-01', customerType: 'association' }); expect(rows).toHaveLength(1); expect(rows[0].customer_id).toBe('yes'); });
 it('links supported site and meter issues only through their own company customer', async () => { io.tables.gridex_actionable_data_quality_issues_v = [{ id: 'issue', company_id: 'A', status: 'open', issue_type: 'missing_site_address', entity_type: 'site', entity_id: 'site' }]; io.tables.customer_sites = [{ id: 'site', company_id: 'A', customer_id: 'customer' }]; io.tables.customers = [{ id: 'customer', company_id: 'A' }]; expect((await getDeviationRows('A'))[0].actionHref).toBe('/admin/customers/customer?tab=sites'); io.tables.customer_sites = [{ id: 'site', company_id: 'B', customer_id: 'foreign' }]; expect((await getDeviationRows('A'))[0].actionHref).toBeUndefined(); });
 it('reads a complete deviation dataset across database pages', async () => { io.tables.gridex_actionable_data_quality_issues_v = Array.from({ length: 1001 }, (_, i) => ({ id: String(i), company_id: 'A', status: 'open', issue_type: 'missing_grid_owner' })); expect(await getDeviationRows('A')).toHaveLength(1001); });
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ email: 'synthetic@example.invalid', permissions: ['reports.read'], isPlatformAdmin: false }) }));
+vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ email: 'synthetic@example.invalid', permissions: io.permissions, isPlatformAdmin: false }) }));
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'A', isPlatformAdmin: false }) }));
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: {
         title: string;
@@ -79,3 +79,148 @@ it('can complete a six-owner top list through a lower backend row cap without ex
 it('fails closed when a short backend-capped complete read omits the requested exact count',async()=>{io.omitCount=true;io.pageCap=100;io.tables.gridex_actionable_data_quality_issues_v=Array.from({length:1001},(_,i)=>({id:String(i),company_id:'A',status:'open'}));await expect(getDeviationRows('A')).rejects.toThrow('omfattning')})
 it('keeps the missing-basis count unknown for area-only fallback without inspected basis rows',async()=>{io.tables.bidding_zone_monthly_metrics=[{id:'zone',company_id:'A',month:'2026-10-01',bidding_zone_code:'SE3',forecast_kwh:null,actual_kwh:null}];const {default:Page}=await import('@/app/admin/analytics/forecast/page');const html=renderToStaticMarkup(await Page({searchParams:Promise.resolve({month:'2026-10'})}));expect(html).toContain('Antal saknade prognosbaser kan inte bedömas');expect(html).not.toContain('Ingen saknad prognosbas i urvalet')})
 it('does not infer an exact missing-basis count from a null forecast alone',async()=>{io.tables.forecast_runs=[{id:'run',company_id:'A',forecast_type:'consumption',status:'completed'}];io.tables.forecast_run_items=[{company_id:'A',forecast_run_id:'run',bidding_zone_code:'SE3',forecast_kwh:null,method:null}];expect((await getLatestForecastByBiddingZone('A',{month:'2026-10-01'}))[0]).toHaveProperty('missingDataAvailable',false)})
+
+it('exports all data-quality history from the reports page and legacy monthly links', async () => {
+    io.tables.data_quality_issues = [
+        { id: 'september-retained', company_id: 'A', status: 'resolved', created_at: '2026-09-12T10:00:00Z' },
+        { id: 'october-open', company_id: 'A', status: 'open', created_at: '2026-10-11T10:00:00Z' },
+        { id: 'foreign-issue', company_id: 'B', status: 'open', created_at: '2026-10-11T10:00:00Z' },
+    ];
+    const { default: Reports } = await import('@/app/admin/analytics/reports/page');
+    const markup = renderToStaticMarkup(await Reports({ searchParams: Promise.resolve({ month: '2026-10' }) }));
+    const archiveHref = markup.match(/href="([^"]*\?report=data_quality_issues[^"]*)"/)?.[1]?.replaceAll('&amp;', '&');
+    expect.soft(archiveHref).toBe('/admin/analytics/export?report=data_quality_issues&expected_company_id=A');
+    expect(markup).toContain('report=company_monthly_metrics&amp;month=2026-10&amp;expected_company_id=A');
+
+    const { NextRequest } = await import('next/server');
+    const { GET } = await import('@/app/admin/analytics/export/route');
+    const base = 'http://localhost/admin/analytics/export?report=data_quality_issues';
+    const responses = await Promise.all([
+        GET(new NextRequest(new URL(archiveHref ?? '', 'http://localhost'))),
+        GET(new NextRequest(base + '&month=2026-10')),
+    ]);
+    const contents = await Promise.all(responses.map(response => response.text()));
+    for (const response of responses) {
+        expect(response.status).toBe(200);
+        expect.soft(response.headers.get('content-disposition')).toBe('attachment; filename="analytics-data_quality_issues-all-history.csv"');
+    }
+    expect(contents[0]).toBe(contents[1]);
+    expect(contents[0]).toContain('september-retained');
+    expect(contents[0]).toContain('october-open');
+    expect(contents[0]).not.toContain('foreign-issue');
+    const archiveQueries = () => io.calls.filter(call => call.table === 'data_quality_issues').map(call => call.filters);
+    expect(archiveQueries()).toEqual([[['company_id', 'A']], [['company_id', 'A']]]);
+
+    const changedCompany = await GET(new NextRequest(base + '&expected_company_id=B'));
+    expect(changedCompany.status).toBe(409);
+    expect(archiveQueries()).toHaveLength(2);
+});
+
+it('exports the current actionable metering issue view independently of the selected or legacy month', async () => {
+    io.tables.gridex_actionable_data_quality_issues_v = [
+        { id: 'current-missing', company_id: 'A', issue_type: 'missing_metering_values', status: 'open', period_month: '2026-11-01' },
+        { id: 'without-period', company_id: 'A', issue_type: 'missing_metering_values', status: 'open', period_month: null },
+        { id: 'other-type', company_id: 'A', issue_type: 'missing_grid_owner', status: 'open', period_month: null },
+        { id: 'foreign-missing', company_id: 'B', issue_type: 'missing_metering_values', status: 'open', period_month: '2026-11-01' },
+    ];
+    const { default: Reports } = await import('@/app/admin/analytics/reports/page');
+    const markup = renderToStaticMarkup(await Reports({ searchParams: Promise.resolve({ month: '2026-10' }) }));
+    const reportHref = markup.match(/href="([^"]*\?report=missing_metering_values[^"]*)"/)?.[1]?.replaceAll('&amp;', '&');
+    expect.soft(reportHref).toBe('/admin/analytics/export?report=missing_metering_values&expected_company_id=A');
+    expect.soft(markup).toContain('Aktuella öppna datakvalitetsärenden för saknade mätvärden.');
+
+    const { NextRequest } = await import('next/server');
+    const { GET } = await import('@/app/admin/analytics/export/route');
+    const route = 'http://localhost/admin/analytics/export?report=missing_metering_values';
+    const responses = await Promise.all([
+        GET(new NextRequest(new URL(reportHref ?? '', 'http://localhost'))),
+        GET(new NextRequest(route + '&month=2026-10')),
+        GET(new NextRequest(route + '&month=2025-01&expected_company_id=A')),
+    ]);
+    const contents = await Promise.all(responses.map(response => response.text()));
+    for (const response of responses) {
+        expect(response.status).toBe(200);
+        expect.soft(response.headers.get('content-disposition')).toBe('attachment; filename="analytics-missing_metering_values-current.csv"');
+    }
+    expect(new Set(contents).size).toBe(1);
+    expect(contents[0]).toContain('current-missing');
+    expect(contents[0]).toContain('without-period');
+    expect(contents[0]).not.toContain('other-type');
+    expect(contents[0]).not.toContain('foreign-missing');
+    const issueQueries = io.calls.filter(call => call.table === 'gridex_actionable_data_quality_issues_v');
+    expect(issueQueries.map(call => call.filters)).toEqual(Array.from({ length: 3 }, () =>
+        [['company_id', 'A'], ['issue_type', 'missing_metering_values']],
+    ));
+
+    const changedCompany = await GET(new NextRequest(route + '&month=2025-01&expected_company_id=B'));
+    expect(changedCompany.status).toBe(409);
+    expect(io.calls.filter(call => call.table === 'gridex_actionable_data_quality_issues_v')).toHaveLength(3);
+});
+
+it('returns the complete archive below its application ceiling even when the backend caps each page', async () => {
+    io.pageCap = 333;
+    io.tables.data_quality_issues = Array.from({ length: 5001 }, (_, index) => ({
+        id: `history-${index}`, company_id: 'A', status: 'resolved',
+    }));
+    const { NextRequest } = await import('next/server');
+    const { GET } = await import('@/app/admin/analytics/export/route');
+    const archive = () => GET(new NextRequest('http://localhost/admin/analytics/export?report=data_quality_issues&expected_company_id=A'));
+    const response = await archive();
+    expect(response.status).toBe(200);
+    const csv = await response.text();
+    expect(csv).toContain('history-5000');
+    expect(csv.trimEnd().split('\n')).toHaveLength(5002);
+    expect(io.calls.filter(call => call.table === 'data_quality_issues')).toHaveLength(16);
+
+    io.tables.data_quality_issues = Array.from({ length: 10001 }, (_, index) => ({
+        id: `history-${index}`, company_id: 'A', status: 'resolved',
+    }));
+    const tooLarge = await archive();
+    expect(tooLarge.status).toBe(503);
+    expect(tooLarge.headers.get('content-disposition')).toBeNull();
+
+    io.omitCount = true;
+    const unknownCount = await archive();
+    expect(unknownCount.status).toBe(503);
+    expect(unknownCount.headers.get('content-disposition')).toBeNull();
+});
+
+
+const issue = (id: string, entityType: string, entityId: string) => ({
+    id, company_id: 'A', status: 'open', issue_type: 'missing_grid_owner', entity_type: entityType, entity_id: entityId,
+});
+
+it.each([
+    { permissions: ['masterdata.read'], links: false },
+    { permissions: ['masterdata.read', 'contracts.read'], links: true },
+    { permissions: ['customers.read'], links: true },
+])('matches deviation links to the destination policy for $permissions', async ({ permissions, links }) => {
+    io.permissions = ['reports.read', ...permissions];
+    io.tables.gridex_actionable_data_quality_issues_v = [
+        issue('customer-issue', 'customer', 'own-customer'),
+        issue('site-issue', 'site', 'own-site'),
+        issue('meter-issue', 'metering_point', 'own-meter'),
+    ];
+    io.tables.customers = [{ id: 'own-customer', company_id: 'A' }];
+    io.tables.customer_sites = [{ id: 'own-site', company_id: 'A', customer_id: 'own-customer' }];
+    io.tables.metering_points = [{ id: 'own-meter', site_id: 'own-site', company_id: 'A', customer_id: 'own-customer' }];
+    const { default: Page } = await import('@/app/admin/analytics/deviations/page');
+    const markup = renderToStaticMarkup(await Page());
+    expect(markup.includes('href="/admin/customers/own-customer"')).toBe(links);
+    expect(markup.match(/href="\/admin\/customers\/own-customer\?tab=sites&amp;site=own-site#vald-anlaggning"/g) ?? []).toHaveLength(links ? 2 : 0);
+    expect(markup.includes('Kontakta ansvarig handläggare')).toBe(!links);
+});
+
+it('offers no navigation for a missing customer target or an unsupported deviation type', async () => {
+    io.permissions = ['reports.read', 'customers.read'];
+    io.tables.gridex_actionable_data_quality_issues_v = [
+        issue('retained-issue', 'customer', 'deleted-customer'),
+        issue('unsupported-issue', 'register', 'generic-detail'),
+    ];
+    io.tables.customers = [];
+    const { default: Page } = await import('@/app/admin/analytics/deviations/page');
+    const markup = renderToStaticMarkup(await Page());
+    expect(markup).toContain('2 öppna avvikelser');
+    expect(markup.match(/Kontakta ansvarig handläggare/g)).toHaveLength(2);
+    expect(markup).not.toContain('href="/admin/customers/deleted-customer"');
+});

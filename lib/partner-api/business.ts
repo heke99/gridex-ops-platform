@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
 import { ApiInputError, readJsonObject } from '@/lib/api/strictRequest'
 import {
@@ -10,7 +11,7 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { hashIntegrationApiSecret } from '@/lib/integrations/apiClientSecrets'
 import { EnergyResolutionBindingError } from '@/lib/energy/resolutionBinding'
-import { resolveEnergyContext } from '@/lib/energy/resolver'
+import { resolveEnergyContext, resolveReusablePartnerPostalEnergyContext } from '@/lib/energy/resolver'
 import type { EnergyResolverResult } from '@/lib/energy/types'
 import { calculateOfferQuote, OfferQuoteError } from '@/lib/pricing/offerQuote'
 import {
@@ -19,6 +20,7 @@ import {
 } from '@/lib/pricing/spot/currentMarketPrice'
 import { supabaseService } from '@/lib/supabase/service'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION } from './openApi'
 import { handleSimplePartnerApi } from './simple'
 
@@ -255,8 +257,9 @@ async function resolveBusinessLocation(input: {
   location: LocationInput
   customerId?: string | null
   customerSiteId?: string | null
+  reusePostal?: boolean
 }) {
-  return resolveEnergyContext({
+  const resolverInput = {
     companyId: input.client.company_id,
     customerId: input.customerId ?? null,
     customerSiteId: input.customerSiteId ?? null,
@@ -268,7 +271,11 @@ async function resolveBusinessLocation(input: {
       source_channel: 'partner_api',
       partner_surface: 'business_v1',
     },
-  })
+  }
+  if (!input.reusePostal) return resolveEnergyContext(resolverInput)
+  return input.location.street
+    ? resolveEnergyContext(resolverInput, { freshAddressSnapshot: true, partnerClientId: input.client.id })
+    : resolveReusablePartnerPostalEnergyContext(resolverInput)
 }
 
 async function defaultOfferReference(
@@ -279,24 +286,7 @@ async function defaultOfferReference(
   const configured = text(metadata.partner_default_offer_reference ?? metadata.default_offer_reference)
   if (configured) return configured
 
-  const candidates = await supabaseService
-    .from('canonical_public_contract_diagnostics_v')
-    .select('offer_reference,customer_type')
-    .eq('company_id', client.company_id)
-    .eq('channel', 'api')
-    .eq('visible', true)
-    .limit(20)
-  if (candidates.error) throw candidates.error
-
-  const references = Array.from(new Set(
-    (candidates.data ?? [])
-      .filter((row) => {
-        const type = String(row.customer_type ?? '').toLowerCase()
-        return type === 'both' || type === customerType
-      })
-      .map((row) => text(row.offer_reference))
-      .filter((value): value is string => Boolean(value)),
-  ))
+  const references = await readDefaultPartnerOfferReferences(client.company_id, customerType)
   if (references.length === 1) return references[0]
   if (references.length === 0) {
     throw new BusinessPartnerApiError(
@@ -351,12 +341,13 @@ function normalizeError(error: unknown): BusinessPartnerApiError {
   )
 }
 
-function businessJson(body: Json, status: number, id: string) {
+function businessJson(body: Json, status: number, id: string, extraHeaders: Record<string, string> = {}) {
   return NextResponse.json(
     status >= 400 ? { ...body, request_id: id } : body,
     {
       status,
       headers: {
+        ...extraHeaders,
         'Cache-Control': 'no-store',
         'X-Request-ID': id,
         'X-Gridex-API-Version': PARTNER_API_VERSION,
@@ -390,6 +381,7 @@ async function auth(
         { error: { code: result.errorCode, message: result.error } },
         result.status,
         id,
+        partnerRateLimitHeaders(result),
       ),
     }
   }
@@ -460,6 +452,7 @@ async function getLocation(request: NextRequest) {
     const resolved = await resolveBusinessLocation({
       client: context.client,
       location: locationInput,
+      reusePostal: true,
     })
     const location = publicLocation(locationInput, resolved)
     if (location.status === 'ambiguous') {
@@ -510,6 +503,7 @@ async function getCurrentPrice(request: NextRequest) {
     const resolved = await resolveBusinessLocation({
       client: context.client,
       location: locationInput,
+      reusePostal: true,
     })
     const location = ensurePricingReady(locationInput, resolved)
     const current = await loadCurrentMarketPrice({

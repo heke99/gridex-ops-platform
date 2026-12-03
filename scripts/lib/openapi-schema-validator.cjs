@@ -25,7 +25,12 @@ function resolveSchema(document, schema) {
 function formatValid(value, format) {
   if (typeof value !== 'string') return false
   if (format === 'uuid') return UUID_PATTERN.test(value)
-  if (format === 'date') return DATE_PATTERN.test(value)
+  if (format === 'date') {
+    if (!DATE_PATTERN.test(value)) return false
+    const [year, month, day] = value.split('-').map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  }
   if (format === 'date-time') return Number.isFinite(Date.parse(value))
   if (format === 'uri') {
     try {
@@ -47,9 +52,18 @@ function validateSchema(document, value, unresolvedSchema, location = '$') {
       validateSchema(document, value, branch, location),
     )
   }
-  const alternatives = schema.oneOf ?? schema.anyOf
-  if (Array.isArray(alternatives)) {
-    const branchErrors = alternatives.map((branch) =>
+  if (Array.isArray(schema.oneOf)) {
+    // JSON Schema oneOf: exactly one branch must match.
+    const matches = schema.oneOf.filter(
+      (branch) => validateSchema(document, value, branch, location).length === 0,
+    ).length
+    if (matches === 1) return []
+    return matches === 0
+      ? [`${location} does not match any documented schema branch.`]
+      : [`${location} matches ${matches} oneOf branches; exactly one is required.`]
+  }
+  if (Array.isArray(schema.anyOf)) {
+    const branchErrors = schema.anyOf.map((branch) =>
       validateSchema(document, value, branch, location),
     )
     if (branchErrors.some((errors) => errors.length === 0)) return []
@@ -113,6 +127,18 @@ function validateSchema(document, value, unresolvedSchema, location = '$') {
       const serialized = value.map((item) => JSON.stringify(item))
       if (new Set(serialized).size !== serialized.length) {
         failures.push(`${location} contains duplicate items.`)
+      }
+    }
+    if (schema.contains) {
+      const contained = value.filter(
+        (item) => validateSchema(document, item, schema.contains, location).length === 0,
+      ).length
+      const minimum = schema.minContains ?? 1
+      if (contained < minimum) {
+        failures.push(`${location} contains ${contained} matching items; at least ${minimum} required.`)
+      }
+      if (schema.maxContains !== undefined && contained > schema.maxContains) {
+        failures.push(`${location} contains ${contained} matching items; at most ${schema.maxContains} allowed.`)
       }
     }
     if (schema.items) {

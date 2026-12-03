@@ -46,14 +46,34 @@ async function run(request: NextRequest) {
     const health = await getOpsHealth()
     const blocking = health.rows.filter((row) => row.status === 'blocking')
     const warnings = health.rows.filter((row) => row.status === 'warning')
-    return NextResponse.json({
-      ok: blocking.length === 0,
-      status: blocking.length > 0 ? 'blocking' : warnings.length > 0 ? 'warning' : 'ok',
+    const fallback = health.checkVersion === 'v4' || health.checkVersion === 'v3'
+    const ok = health.schemaReady && blocking.length === 0 && !fallback
+    const status = blocking.length > 0 || !health.schemaReady ? 'blocking' : warnings.length > 0 || fallback ? 'warning' : 'ok'
+    // Run receipt for the scheduled job: readable in the deployment's runtime logs
+    // (event=ops_health_run). Only check keys and counts, never check details.
+    console.info(JSON.stringify({
+      event: 'ops_health_run',
+      checked_at: new Date().toISOString(),
+      http_status: ok ? 200 : 503,
+      status,
       schema_ready: health.schemaReady,
+      check_version: health.checkVersion,
+      fallback,
+      blocking_count: blocking.length,
+      warning_count: warnings.length,
+      blocking_checks: blocking.map((row) => row.check_key),
+      warning_checks: warnings.map((row) => row.check_key),
+    }))
+    return NextResponse.json({
+      ok,
+      status,
+      schema_ready: health.schemaReady,
+      check_version: health.checkVersion,
+      fallback,
       blocking_count: blocking.length,
       warning_count: warnings.length,
       checks: health.rows,
-    }, { status: blocking.length > 0 ? 503 : 200 })
+    }, { status: ok ? 200 : 503 })
   } catch (error) {
     return internalApiError({ context: 'ops-health', error, code: 'ops_health_failed', message: 'Driftkontrollen kunde inte köras.' })
   }

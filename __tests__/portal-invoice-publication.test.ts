@@ -45,13 +45,19 @@ vi.mock('@/lib/supabase/service', async () => {
           io.reads.push({ table, query: url.searchParams.toString() })
           if (!Object.hasOwn(io.tables, table)) throw new Error(`Unexpected read: ${table}`)
           if (table === 'customer_invoices' && io.invoiceError) return reply(io.invoiceError, 500)
-          if (table === 'customer_invoices' && io.legacySelectMissing && url.searchParams.get('select')?.includes('invoice_export_item_id')) {
-            return reply({ code: '42703', message: 'column invoice_export_item_id does not exist' }, 400)
+          if (table === 'customer_invoices' && io.legacySelectMissing && url.searchParams.get('select')?.split(',').includes('total_kwh')) {
+            // An optional public column absent on an older schema (API-161: private columns are no longer read).
+            return reply({ code: '42703', message: 'column total_kwh does not exist' }, 400)
           }
           let rows = [...io.tables[table]]
           for (const [field, expression] of url.searchParams) {
             if (['select', 'order', 'limit'].includes(field)) continue
             if (field === 'or') {
+              const ownCustomer = expression.match(/^\(customer_id\.eq\.([0-9a-f-]{36}),customer_id\.is\.null\)$/)
+              if (table === 'customer_invoice_documents' && ownCustomer) {
+                rows = rows.filter(row => row.customer_id == null || row.customer_id === ownCustomer[1])
+                continue
+              }
               const cursor = expression.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)\)$/)
               if (!cursor) throw new Error(`Unexpected cursor filter: ${expression}`)
               rows = rows.filter(row => String(row.created_at) < cursor[1]
@@ -64,6 +70,7 @@ vi.mock('@/lib/supabase/service', async () => {
             rows = rows.filter(row => {
               if (op === 'eq') return String(row[field]) === value
               if (op === 'in') return value.slice(1, -1).split(',').includes(String(row[field]))
+              if (op === 'lte') return row[field] != null && String(row[field]) <= value
               throw new Error(`Unexpected filter: ${op}`)
             })
           }

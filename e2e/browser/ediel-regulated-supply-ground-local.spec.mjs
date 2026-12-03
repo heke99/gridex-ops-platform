@@ -5,7 +5,7 @@ test.skip(!enabled,'Requires genuine local contract/source owners and explicitly
 const f=enabled?JSON.parse(readFileSync(process.env.GRIDEX_REGULATED_FIXTURE_PATH,'utf8')):null
 async function login(page,email){await page.goto('/login');await page.getByLabel('E-post').fill(email);await page.getByLabel('Lösenord').fill(process.env.GRIDEX_EDIEL_CASE_TEST_PASSWORD);await page.getByRole('button',{name:'Logga in'}).click();await page.waitForURL(url=>!url.pathname.startsWith('/login'))}
 test('actual upload, private original download, separate keyboard review and reload create one ground and no market activation',async({browser},info)=>{
- const writer=await browser.newPage();await login(writer,f.actorEmail);await writer.goto('/admin/ediel/regulated-supply');await expect(writer.getByRole('heading',{name:'Rättsgrund för särskild leverans',exact:true})).toBeVisible()
+ const writer=await browser.newPage();await login(writer,f.actorEmail);await writer.goto(`/admin/ediel/regulated-supply?contract=${encodeURIComponent(f.contractId)}`);await expect(writer.getByRole('heading',{name:'Rättsgrund för särskild leverans',exact:true})).toBeVisible()
  await writer.getByLabel('Avtal och anläggning',{exact:true}).selectOption(f.contractId);await writer.getByLabel('Dokumenterad överenskommelse',{exact:true}).selectOption(f.agreementId);await writer.getByLabel('Gäller från',{exact:true}).fill('2026-10-14T23:00')
  await writer.getByLabel('Originalunderlag',{exact:true}).setInputFiles({name:'synthetic-legal-original.pdf',mimeType:'application/pdf',buffer:Buffer.from(f.sourceText)})
  await writer.getByLabel('Underlagets beteckning enligt överenskommelsen',{exact:true}).fill(f.submission.source.reference);await writer.getByLabel('Version',{exact:true}).fill('1')

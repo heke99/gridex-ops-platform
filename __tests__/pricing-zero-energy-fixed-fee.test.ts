@@ -1,3 +1,4 @@
+// finding: OPS-1811C-02
 // Fynd 006: a 0 kWh period with an agreed monthly fee must price the fee
 // (+ VAT) instead of failing; 0 kWh without other components keeps failing.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,11 @@ import { calculatePricingPreviewForUnderlay } from "@/lib/pricing/engine";
 const fixture = vi.hoisted(() => ({
   underlay: {} as Record<string, unknown>,
   contract: {} as Record<string, unknown>,
+  contractSnapshot: {} as Record<string, unknown>,
+  sourceBasis: null as Record<string, unknown> | null,
+  storedSnapshot: vi.fn(),
+  storedResult: vi.fn(),
+  copiesAvailable: vi.fn(),
   baseComponents: [] as Array<Record<string, unknown>>,
   priceComponents: [] as Array<Record<string, unknown>>,
   sourceValues: {} as Record<string, unknown>,
@@ -16,11 +22,13 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/service", () => ({
   supabaseService: {
     from: (table: string) => {
-      if (!["billing_underlays", "customer_contracts"].includes(table))
+      if (!["billing_underlays", "customer_contracts", "contract_price_snapshots"].includes(table))
         throw new Error(`Unexpected unit read: ${table}`);
       const predicates: Array<[string, unknown]> = [];
       const row = () => {
-        const data = table === "billing_underlays" ? fixture.underlay : fixture.contract;
+        const data = table === "billing_underlays"
+          ? fixture.underlay
+          : table === "customer_contracts" ? fixture.contract : fixture.contractSnapshot;
         return predicates.some(([k, v]) => data[k] !== v) ? null : data;
       };
       const query = {
@@ -32,12 +40,28 @@ vi.mock("@/lib/supabase/service", () => ({
       };
       return query;
     },
-    rpc: async (name: string) => {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "gridex_read_billing_underlay_source_basis_v1" && fixture.sourceBasis) {
+        expect(args).toEqual({ p_company_id: "unit-company", p_underlay_ids: ["unit-underlay"] });
+        return { data: [fixture.sourceBasis], error: null };
+      }
+      if (name === "ediel_require_invoice_source_copies_available_v1") {
+        fixture.copiesAvailable(args);
+        return { data: null, error: null };
+      }
+      if (name === "gridex_persist_pricing_run") {
+        fixture.storedSnapshot(args.p_pricing_snapshot);
+        fixture.storedResult(args.p_result);
+        return { data: "unit-pricing-run", error: null };
+      }
       if (name !== "gridex_read_interval_pricing_snapshot_v1" || !fixture.intervalSnapshot)
         throw new Error("Unexpected unit command");
       return { data: fixture.intervalSnapshot, error: null };
     },
   },
+}));
+vi.mock("@/lib/billing/invoiceReadiness", () => ({
+  assertBillingPeriodOpen: async () => undefined,
 }));
 vi.mock("@/lib/pricing/priceSourceResolver", () => ({
   resolvePricingConfiguration: async () => ({
@@ -64,9 +88,9 @@ const markup = {
   amount: 5, unit: "ore_per_kwh", vatApplicable: true,
 };
 
-function preview() {
+function preview(persist = false) {
   return calculatePricingPreviewForUnderlay({
-    companyId: "unit-company", billingUnderlayId: "unit-underlay", persist: false,
+    companyId: "unit-company", billingUnderlayId: "unit-underlay", persist,
   });
 }
 
@@ -86,6 +110,11 @@ beforeEach(() => {
   fixture.sourceValues = { fixedSekPerKwh: 1 };
   fixture.externalCalls = [];
   fixture.intervalSnapshot = null;
+  fixture.sourceBasis = null;
+  fixture.contractSnapshot = {};
+  fixture.storedSnapshot.mockClear();
+  fixture.storedResult.mockClear();
+  fixture.copiesAvailable.mockClear();
 });
 
 // September 2026 in Europe/Stockholm, two metered hours with real interval code.
@@ -123,6 +152,25 @@ describe("zero-energy hourly spot contract keeps the interval-sum check", () => 
     const result = await preview();
     expect(result.status).not.toBe("success");
     expect(result.errors).toContain("Mätintervallens totala kWh stämmer inte med faktureringsunderlaget.");
+  });
+
+  it("prices only the monthly fee for verified 0 kWh intervals without any market price", async () => {
+    const snapshot = hourlySnapshot([0, 0]);
+    fixture.intervalSnapshot = { ...snapshot, prices: [], receipt: { ...snapshot.receipt, price_count: 0 } };
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    expect(result.status).toBe("success");
+    expect(Math.round(result.totalIncVat * 100)).toBe(6125);
+  });
+
+  it("still requires the market price for an interval whose amount depends on it", async () => {
+    const snapshot = hourlySnapshot([0, 3]);
+    fixture.underlay.total_kwh = 3;
+    fixture.intervalSnapshot = { ...snapshot, prices: [], receipt: { ...snapshot.receipt, price_count: 0 } };
+    const result = await preview();
+    expect(result.status).not.toBe("success");
+    expect(result.errors).toContain("Spotpris saknas för mätintervallet 2026-09-01T01:00:00.000Z–2026-09-01T02:00:00.000Z.");
+    expect(result.errors).not.toContain("Spotpris saknas för mätintervallet 2026-09-01T00:00:00.000Z–2026-09-01T01:00:00.000Z.");
   });
 
   it("prices only the monthly fee when all intervals are 0 kWh", async () => {
@@ -167,10 +215,13 @@ describe("zero-energy period with a contracted monthly fee", () => {
 
   it("keeps today's error when 0 kWh has no other priced component", async () => {
     fixture.priceComponents = [markup];
-    const result = await preview();
+    fixture.sourceBasis = { id: "unit-underlay", sourceBasisHash: null, qualified: false, correctionRequired: false };
+    const result = await preview(true);
     expect(result.status).toBe("failed");
     expect(result.errors).toContain("Energimängden är noll för fakturaperioden.");
     expect(result.totalIncVat).toBe(0);
+    expect(fixture.storedResult).toHaveBeenCalledOnce();
+    expect(fixture.storedResult.mock.calls[0][0]).not.toHaveProperty("rounding_policy");
   });
 
   it("keeps rejecting negative energy", async () => {
@@ -187,5 +238,148 @@ describe("zero-energy period with a contracted monthly fee", () => {
     // 1000 kWh x 1 SEK + 50 SEK markup + 49 SEK fee = 1099 ex VAT.
     expect(result.totalExVat).toBeCloseTo(1099, 2);
     expect(result.totalIncVat).toBeCloseTo(1373.75, 2);
+  });
+});
+
+describe("persisting the price for a source-bound underlay", () => {
+  beforeEach(() => {
+    fixture.underlay.contract_price_snapshot_id = "unit-price-snapshot";
+    fixture.contractSnapshot = {
+      id: "unit-price-snapshot", company_id: "unit-company", contract_id: "unit-contract",
+      pricing_model: "fixed", snapshot_json: { contract_type: "fixed", vat_rate: 0.25 },
+    };
+    fixture.sourceBasis = {
+      id: "unit-underlay", sourceBasisHash: "e".repeat(64), qualified: true, correctionRequired: false,
+    };
+  });
+
+  it("passes the exact stored JSON to native persistence without changing the calculated fee", async () => {
+    const result = await preview(true);
+
+    expect(result).toMatchObject({ status: "success", totalIncVat: 61.25, pricingRunId: "unit-pricing-run" });
+    expect(fixture.storedSnapshot).toHaveBeenCalledExactlyOnceWith(fixture.underlay.pricing_snapshot);
+    expect(fixture.copiesAvailable).not.toHaveBeenCalled();
+  });
+
+  it("keeps the derived pricing snapshot for an unbound historical underlay", async () => {
+    fixture.sourceBasis = { ...fixture.sourceBasis, sourceBasisHash: null, qualified: false };
+
+    await expect(preview(true)).resolves.toMatchObject({ status: "success", totalIncVat: 61.25 });
+    expect(fixture.copiesAvailable).toHaveBeenCalledTimes(1);
+    expect(fixture.storedSnapshot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      contract_price_snapshot_id: "unit-price-snapshot",
+      pricing_model: "fixed",
+      vat_rate: 0.25,
+    }));
+  });
+
+  it("keeps a corrected source from creating a successful stored price", async () => {
+    fixture.sourceBasis = { ...fixture.sourceBasis, correctionRequired: true };
+
+    await expect(preview(true)).rejects.toThrow("pricing_source_basis_unavailable");
+    expect(fixture.storedSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("TERM02.08 ordinary invoice pricing", () => {
+  const smallFees = [
+    { ...monthlyFee, name: "Avtalad avgift", amount: 0.02 },
+    { ...monthlyFee, name: "Separat avtalad avgift", amount: 0.02 },
+  ];
+
+  it("prices percentage rows on the exact pre-rounding base and totals VAT per rate", async () => {
+    fixture.underlay.total_kwh = "1";
+    fixture.sourceValues.fixedSekPerKwh = 0.006;
+    fixture.contract.fixed_price_ore_per_kwh = "0.6";
+    fixture.priceComponents = [{
+      componentType: "percentage_fee", name: "Procentpris", calculationType: "percentage",
+      amount: 50, unit: "percentage", vatApplicable: true,
+    }, ...smallFees];
+
+    fixture.underlay.contract_price_snapshot_id = "unit-price-snapshot";
+    fixture.contractSnapshot = {
+      id: "unit-price-snapshot", company_id: "unit-company", contract_id: "unit-contract",
+      pricing_model: "fixed", snapshot_json: { contract_type: "fixed", vat_rate: 0.25 },
+    };
+    fixture.sourceBasis = {
+      id: "unit-underlay", sourceBasisHash: "e".repeat(64), qualified: true, correctionRequired: false,
+    };
+
+    const result = await preview(true);
+
+    expect(result).toMatchObject({ status: "success", totalExVat: 0.05, vatAmount: 0.01, totalIncVat: 0.06 });
+    expect(result.lines.map((line) => [line.amountExVat, line.vatAmount])).toEqual([
+      [0.01, 0], [0, 0], [0.02, 0.01], [0.02, 0],
+    ]);
+    expect(() => JSON.stringify(result)).not.toThrow();
+    expect(fixture.storedSnapshot).toHaveBeenCalledExactlyOnceWith(fixture.underlay.pricing_snapshot);
+    expect(fixture.storedResult).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      rounding_policy: "invoice_decimal_v1",
+      total_ex_vat: 0.05, vat_amount: 0.01, total_inc_vat: 0.06,
+      lines: expect.arrayContaining([expect.objectContaining({
+        description: "Avtalad avgift", amount_ex_vat: 0.02, vat_amount: 0.01, amount_inc_vat: 0.03,
+      })]),
+    }));
+  });
+
+  it("does not round interval amounts into the invoice's energy row", async () => {
+    fixture.underlay.total_kwh = "2";
+    fixture.underlay.pricing_snapshot = {
+      contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly",
+    };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: null };
+    fixture.priceComponents = [];
+    const snapshot = hourlySnapshot([1, 1]);
+    fixture.intervalSnapshot = {
+      ...snapshot,
+      prices: [
+        { ...snapshot.prices[0], sek_per_kwh: "0.0005" },
+        { ...snapshot.prices[1], sek_per_kwh: "1.0045" },
+      ],
+    };
+
+    const result = await preview();
+
+    expect(result).toMatchObject({ status: "success", totalExVat: 1.01, vatAmount: 0.25, totalIncVat: 1.26 });
+    expect(result.lines).toHaveLength(1);
+  });
+});
+
+describe("OPS-1811C-02 mixed zero and priced intervals", () => {
+  // The persisted pricing evidence must cover every metered interval once any interval is priced
+  // (gridex_locked_pricing_evidence.capture), so an unpriced 0 kWh interval next to a priced one is a
+  // clear, interval-specific price-missing error instead of a database coverage mismatch.
+  it("reports an unpriced 0 kWh interval next to a priced one as a clear price-missing error", async () => {
+    fixture.underlay.pricing_snapshot = { contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly" };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: null };
+    fixture.underlay.total_kwh = 3;
+    const snapshot = hourlySnapshot([0, 3]);
+    fixture.intervalSnapshot = { ...snapshot, prices: snapshot.prices.slice(1), receipt: { ...snapshot.receipt, price_count: 1 } };
+    const result = await preview();
+    expect(result.errors).toContainEqual(expect.stringMatching(/^Spotpris saknas för mätintervallet .* \(0 kWh\)\.$/));
+    expect(result.status).not.toBe("success");
+  });
+});
+
+// finding: OPS-1811C-01
+describe("OPS-1811C-01 interval-weighted spot line carries its own source", () => {
+  it("does not label the interval-weighted price with the monthly lookup's metadata", async () => {
+    fixture.underlay.pricing_snapshot = { contract_type: "variable_hourly", vat_rate: 0.25, interval_resolution: "hourly" };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.sourceValues = { spotSekPerKwh: 9.99, spotSource: { source: "monthly_average", price_month: "2026-08", sek_per_kwh: 9.99 } };
+    fixture.underlay.total_kwh = 5;
+    const snapshot = hourlySnapshot([2, 3]);
+    snapshot.prices[0].sek_per_kwh = 1;
+    snapshot.prices[1].sek_per_kwh = 2;
+    fixture.intervalSnapshot = snapshot;
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    const spot = result.lines.find((l: { metadata?: Record<string, unknown> }) => l.metadata?.source_type === "spot")!;
+    expect(spot.metadata).toMatchObject({ source_price_sek_per_kwh: 1.6, price_basis: "interval_weighted", interval_resolution: "hourly", interval_count: 2 });
+    expect(spot.metadata).not.toHaveProperty("price_month");
+    expect(spot.metadata).not.toHaveProperty("sek_per_kwh");
   });
 });

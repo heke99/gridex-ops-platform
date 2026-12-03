@@ -1,0 +1,73 @@
+name: Provision Gridex synthetic staging operator
+on:
+  push:
+    branches: [codex/gridex-ops-qualification-21e392e7]
+    paths: [.github/workflows/gridex-staging-test-operator.yml]
+permissions:
+  contents: read
+concurrency:
+  group: gridex-staging-test-operator
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    environment: staging-e2e
+    timeout-minutes: 8
+    env:
+      STAGE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+      STAGE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+      STAGE_ACTOR: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+    steps:
+      - name: Create and verify a synthetic tenant operator without mail
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { randomBytes } from 'node:crypto'
+          const {STAGE_URL,STAGE_KEY,STAGE_ACTOR,GITHUB_RUN_ID}=process.env
+          const url='https://pqzxwhesganzwyhfmswt.supabase.co'
+          if (STAGE_URL?.replace(/\/$/,'')!==url || !STAGE_KEY || !/^[0-9a-f-]{36}$/i.test(STAGE_ACTOR??'')) {
+            throw Error(JSON.stringify({
+              stagingUrlConfigured:Boolean(STAGE_URL), stagingUrlMatches:STAGE_URL?.replace(/\/$/,'')===url,
+              serviceKeyConfigured:Boolean(STAGE_KEY), actorConfigured:Boolean(STAGE_ACTOR),
+              actorValid:/^[0-9a-f-]{36}$/i.test(STAGE_ACTOR??''),
+            }))
+          }
+          async function request(path, phase, body, bearer=STAGE_KEY) {
+            const response=await fetch(url+path,{
+              method:body===undefined?'GET':'POST',
+              headers:{apikey:STAGE_KEY,Authorization:'Bearer '+bearer,'Content-Type':'application/json'},
+              body:body===undefined?undefined:JSON.stringify(body),
+              redirect:'error',
+              signal:AbortSignal.timeout(15000),
+            })
+            if (!response.ok) throw Error(phase+' failed with HTTP '+response.status)
+            return response.json()
+          }
+          const companies=await request('/rest/v1/companies?select=id&is_active=is.true&is_paused=is.false&status=in.(active,onboarding)&operating_environment=eq.test&default_environment=eq.test&live_ediel_enabled=is.false&limit=10','read TEST companies')
+          if (companies.length===10) throw Error('Unexpected number of eligible TEST companies')
+          const candidates=[]
+          for (const company of companies) {
+            const rows=await request('/rest/v1/customers?select=is_test_data&company_id=eq.'+company.id+'&limit=1000','verify synthetic scope')
+            if (rows.length>0 && rows.length<1000 && rows.every(row=>row.is_test_data===true)) candidates.push(company.id)
+          }
+          if (candidates.length!==1) throw Error('Expected exactly one TEST-only company')
+          const company=candidates[0]
+          const admin=await request('/rest/v1/admin_users?select=is_active&is_active=is.true&user_id=eq.'+STAGE_ACTOR+'&role=in.(superadmin,super_admin,platform_admin)&limit=2','verify provisioning actor')
+          if (admin.length!==1) throw Error('Configured staging actor is not an active platform administrator')
+          const members=await request('/rest/v1/company_memberships?select=is_active&company_id=eq.'+company+'&is_active=is.true&limit=1','verify no existing active member')
+          if (members.length!==0) throw Error('An active member already exists; no account created')
+          const email='gridex-billing-e2e-'+GITHUB_RUN_ID+'@example.invalid'
+          const password=randomBytes(32).toString('base64url')
+          const user=await request('/auth/v1/admin/users','create confirmed TEST Auth account',{email,password,email_confirm:true,user_metadata:{full_name:'Gridex synthetic billing operator'}})
+          if (!user.id || user.email!==email) throw Error('Synthetic account identity not confirmed')
+          console.log('Synthetic Auth account created without invitation email.')
+          const token=await request('/auth/v1/token?grant_type=password','sign in synthetic operator',{email,password})
+          if (token.user?.id!==user.id || token.user?.role!=='authenticated') throw Error('Account sign-in did not match synthetic identity')
+          await request('/rest/v1/rpc/canonical_change_tenant_user_access','grant scoped membership',{p_command:{
+            company_id:company,user_id:user.id,actor_user_id:STAGE_ACTOR,action:'upsert',
+            role_key:'company_admin',membership_role:'company_admin',
+            reason:'Gridex staging synthetic billing operator',idempotency_key:'gridex-billing-e2e-'+GITHUB_RUN_ID,
+          }})
+          const granted=await request('/rest/v1/company_memberships?select=status,role_key,is_active&company_id=eq.'+company+'&user_id=eq.'+user.id,'verify scoped membership')
+          if (granted.length!==1 || !granted[0].is_active || granted[0].status!=='active' || granted[0].role_key!=='company_admin') throw Error('Scoped membership not verified')
+          console.log('Password sign-in and active company_admin membership verified in the isolated TEST company.')
+          JS

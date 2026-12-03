@@ -6,6 +6,55 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 
+const npmStep = (id, category, script, description) => ({
+  id,
+  category,
+  kind: 'npm',
+  script,
+  description,
+})
+const nodeStep = (id, category, file, args, description) => ({
+  id,
+  category,
+  kind: 'node',
+  file,
+  args: args || [],
+  description,
+})
+
+// The smoke suite is intentionally fast enough for every push while still
+// touching every production boundary through existing Gridex regression gates.
+const smoke = [
+  nodeStep('whole-project-coverage', 'coverage', 'scripts/gridex-whole-project-e2e-coverage.cjs', [], 'Inventories the whole repository and rejects unclassified API surfaces, migration drift and stale E2E references.'),
+  nodeStep('tenant-platform-contract', 'tenant', 'scripts/gridex-tenant-platform-e2e-contract-regression.cjs', [], 'Locks canonical tenant, invitation, lifecycle and website intake invariants.'),
+  npmStep('migrations', 'database', 'db:migrations:check', 'Migration integrity, public contracts and generated schema types.'),
+  npmStep('tenant-model', 'tenant', 'tenant:multitenant:static', 'Canonical multi-tenant model and isolation contract.'),
+  npmStep('tenant-source-of-truth', 'tenant', 'gridex:tenant-source-of-truth-regression', 'Tenant source-of-truth and scoping invariants.'),
+  npmStep('test-production-separation', 'safety', 'gridex:test-production-separation-regression', 'Test/prod separation and outbound safety.'),
+  npmStep('website-intake', 'customer_intake', 'gridex:multitenant-website-application-flow-regression', 'Multi-tenant website customer application flow.'),
+  npmStep('route-readiness', 'ediel', 'gridex:production-route-readiness-regression', 'Production route materialization, send guard and tenant route isolation.'),
+  npmStep('edifact-customer-flow', 'ediel', 'gridex:tenant-customer-edifact-completion-regression', 'Tenant customer EDIFACT completion flow.'),
+  npmStep('metering', 'metering', 'gridex:multi-metering-values-regression', 'Multi-metering-value persistence and tenant mapping.'),
+  npmStep('billing', 'billing', 'gridex:multi-site-billing-underlay-regression', 'Multi-site billing underlay flow.'),
+  npmStep('portal-api', 'customer_portal', 'gridex:customer-portal-multi-site-api-regression', 'Customer portal multi-site API behavior.'),
+  npmStep('rbac', 'security', 'security:rbac', 'RBAC and tenant access safety.'),
+  npmStep('api-boundaries', 'api', 'api:error-boundaries', 'Canonical external API error boundaries.'),
+  npmStep('typecheck', 'quality', 'typecheck', 'Application TypeScript correctness.'),
+]
+
+function completedReadingPullScope() {
+  if (process.env.GITHUB_EVENT_NAME !== 'pull_request' || process.env.GITHUB_REPOSITORY !== 'heke99/gridex-ops-platform') return null
+  // This candidate has an explicit owner-controlled release admission path.
+  // Either event marker puts it in scope. A missing or conflicting marker
+  // then fails admission instead of restoring the general PR verdict.
+  const pullNumber = 1270
+  const ref = 'refs/pull/' + pullNumber + '/merge'
+  let event
+  try { event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
+  if (process.env.GITHUB_REF !== ref && event?.pull_request?.number !== pullNumber && event?.number !== pullNumber) return null
+  return { pullNumber, event, ref }
+}
+
 // OPS03 records runner execution custody separately from ordinary CI GREEN.
 // Individual source-reviewed cases use authenticated existing artifacts below;
 // neither channel implies an external counterparty or portal approval.
@@ -22,6 +71,10 @@ function checkoutSource(root) {
     eventSha: process.env.GITHUB_SHA || null,
     runId: process.env.GITHUB_RUN_ID || null,
     runAttempt: process.env.GITHUB_RUN_ATTEMPT || null,
+    ...(process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' ? {
+      repository: process.env.GITHUB_REPOSITORY || null,
+      repositoryId: process.env.GITHUB_REPOSITORY_ID || null,
+    } : {}),
   }
 }
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -133,17 +186,28 @@ const coverageCaseBindings = [
     name: 'actual TGT workflow surrounding PRODAT register exchange > requires distinct messages for repeated acknowledgements and reports completion separately from portal approval',
     classes: ['TGT'], qualification: 'code_modelling', ports: { stateMachine: 'real_product_function', messages: 'synthetic', portal: 'not_entered' } },
 ]
-const coverageWorkflowSha256 = '46027df12acfa841ef84dd0ebf43315cceb8d10cb9a180387a7c048aff9999c8'
+// These reviewed workflow versions share the coverage producer and its receipt binding.
+const coverageWorkflowDigests = [
+  '9779c7778d9f2c81fba23d49714786e475a2db001d1172648c44dd9c4c8bcc14',
+  '1b11210146cf41ef6d6af40923249a8f34f34c440a50c4415bbffe924eedcfc3',
+  '011ff2e81ef3902a3c64b4ef5a75d60f3d7ab50c76c5bd43f28f7cb1410087b8',
+  '13b879b3c540f67ec3d4352edf1b18b0b04d1a59e85183f5e78a90a938662fe8',
+  'd35f6b2f14a911523b4dacca8f4313a8422d436d0bf8728ebf0e424d27cbc8b4',
+  '6c8b367653966df2407a734c23c8b55f82c25e7f13ba24627269d12f1020c176',
+  'f4a3978325a5e80b3234be9e0e1f2c80d18d1a996b636ff48086ac3cebcb7ea8',
+]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',
   classes: ['document'], qualification: 'specification_integrity_and_evidence_references_only', ports: { filesystem: 'real_local' } }
 const documentOutput = { scope: 'specification integrity and evidence references only', originalFiles: 33, rules: 121,
   acceptanceContracts: 231, applicationConformanceAsserted: false, productionReadinessAsserted: false }
-function consumeReviewedCodeEvidence(root, source, blockers, modes) {
+function consumeReviewedCodeEvidence(root, source, blockers, modes, completedReadingScope) {
   const repository = process.env.GITHUB_REPOSITORY
   const caseEvidence = []
   let ciQualified = false
-  if (!repository || !source.candidateSha || !source.candidateTree || !source.checkoutClean) return { caseEvidence, ciQualified }
+  let completedReadingAdmission = completedReadingScope
+    ? { status: 'unqualified', reason: 'completed_reading_admission:checkout_provenance' } : undefined
+  if (!repository || !source.candidateSha || !source.candidateTree || !source.checkoutClean) return { caseEvidence, ciQualified, completedReadingAdmission }
   function command(executable, args, maxBuffer = 2 * 1024 * 1024) {
     const result = spawnSync(executable, args, { cwd: root, timeout: 15000, maxBuffer })
     if (result.status !== 0 || result.stdout == null) throw Error('case_source_command_failed')
@@ -179,22 +243,30 @@ function consumeReviewedCodeEvidence(root, source, blockers, modes) {
   function jobs(run) { return inventory('actions/runs/' + run.id + '/attempts/' + run.run_attempt + '/jobs?per_page=100', 'jobs') }
   function successfulJob(run, name) {
     const selected = jobs(run).filter(job => job.name === name && job.run_id === run.id && job.run_attempt === run.run_attempt)
-    if (selected.length !== 1 || selected[0].status !== 'completed' || selected[0].conclusion !== 'success'
-      || !Number.isSafeInteger(selected[0].id) || selected[0].id <= 0) throw Error('case_job_not_qualified')
-    return selected[0]
+    const [job] = selected
+    // A failed-jobs rerun can list inherited jobs under the new attempt number.
+    if (selected.length !== 1 || job.status !== 'completed' || job.conclusion !== 'success'
+      || !Number.isSafeInteger(job.id) || job.id <= 0 || !(Date.parse(run.run_started_at) <= Date.parse(job.started_at)
+        && Date.parse(job.started_at) <= Date.parse(job.completed_at))) throw Error('case_job_not_qualified')
+    return job
   }
   function readArtifact(run, job, artifactName, consume) {
     let directory
     try {
-      const selected = inventory('actions/runs/' + run.id + '/artifacts?per_page=100', 'artifacts').filter(artifact => artifact.name === artifactName && artifact.expired === false
+      const started = Date.parse(job.started_at), ended = Date.parse(job.completed_at)
+      const candidates = inventory('actions/runs/' + run.id + '/artifacts?per_page=100', 'artifacts').filter(artifact => artifact.name === artifactName && artifact.expired === false
         && artifact.workflow_run?.id === run.id && artifact.workflow_run.head_sha === source.candidateSha
         && artifact.workflow_run.repository_id === run.repository.id && artifact.workflow_run.head_repository_id === run.head_repository.id)
+      // GitHub keeps older same-name uploads and does not report their attempt.
+      // Ignore only uploads proven to predate this job before checking uniqueness.
+      const selected = candidates.filter(artifact => {
+        const created = Date.parse(artifact.created_at)
+        if (!Number.isFinite(created) || created > ended) throw Error('case_artifact_binding_invalid')
+        return created >= started
+      })
       if (selected.length !== 1) throw Error('case_artifact_not_unique')
-      const artifact = selected[0], created = Date.parse(artifact.created_at), started = Date.parse(job.started_at), ended = Date.parse(job.completed_at)
-      // Artifact metadata lacks an attempt number. Its upload must lie inside
-      // this exact successful producer job's execution window, never an old run.
-      if (![created, started, ended].every(Number.isFinite) || started > ended || created < started || created > ended
-        || !Number.isSafeInteger(artifact.id) || artifact.id <= 0 || !Number.isSafeInteger(artifact.size_in_bytes)
+      const [artifact] = selected
+      if (!Number.isSafeInteger(artifact.id) || artifact.id <= 0 || !Number.isSafeInteger(artifact.size_in_bytes)
         || artifact.size_in_bytes <= 0 || artifact.size_in_bytes > 64 * 1024 * 1024 || !/^sha256:[0-9a-f]{64}$/.test(artifact.digest || '')) throw Error('case_artifact_binding_invalid')
       const archive = command('gh', ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/' + repository + '/actions/artifacts/' + artifact.id + '/zip'], 64 * 1024 * 1024)
       const archiveHash = sha256(archive)
@@ -271,6 +343,36 @@ function consumeReviewedCodeEvidence(root, source, blockers, modes) {
     collect(parsed)
     return testcases
   }
+  if (completedReadingScope) {
+    try {
+      const { repository: completedReadingRepository, repositoryId: completedReadingRepositoryId,
+        branches: completedReadingBranches, verifyCompletedReadingAdmission } = require('./lib/ediel-completed-reading-admission.cjs')
+      const { pullNumber, event, ref } = completedReadingScope
+      const pr = event?.pull_request
+      const branch = completedReadingBranches[pullNumber]
+      if (process.env.GITHUB_REF !== ref || event?.number !== pullNumber || pr?.number !== pullNumber ||
+        event.repository?.id !== completedReadingRepositoryId || event.repository?.full_name !== completedReadingRepository ||
+        pr.head?.sha !== source.candidateSha || pr.head?.ref !== branch || pr.head?.repo?.id !== completedReadingRepositoryId ||
+        pr.base?.ref !== 'main' || pr.base?.repo?.id !== completedReadingRepositoryId ||
+        !/^[1-9]\d*$/.test(source.runId || '') || !/^[1-9]\d*$/.test(source.runAttempt || '')) {
+        throw Error('completed_reading_admission:event_scope')
+      }
+      const ownRun = api('actions/runs/' + source.runId)
+      if (!identity(ownRun, '.github/workflows/full-e2e.yml') || ownRun.event !== 'pull_request' ||
+        ownRun.head_branch !== branch || ownRun.repository.id !== completedReadingRepositoryId ||
+        String(ownRun.id) !== source.runId || String(ownRun.run_attempt) !== source.runAttempt ||
+        ownRun.status !== 'in_progress' || ownRun.conclusion !== null) {
+        throw Error('completed_reading_admission:certificate_run')
+      }
+      completedReadingAdmission = verifyCompletedReadingAdmission({
+        source, pullNumber, api, inventory, identity, successfulJob, readArtifact, sourceMatches, junitCases,
+      })
+    } catch (error) {
+      const reason = /^(?:completed_reading_admission:[a-z0-9_]+|case_[a-z0-9_]+)$/.test(error?.message || '')
+        ? error.message : 'completed_reading_admission:unreadable_evidence'
+      completedReadingAdmission = { status: 'unqualified', reason }
+    }
+  }
   function qualified(binding, producer) {
     return { id: binding.id, status: 'qualified', sourceFile: binding.sourceFile, sourceSha256: binding.sourceSha256,
       classes: binding.classes, qualification: binding.qualification || 'reviewed_native_case',
@@ -308,7 +410,7 @@ function consumeReviewedCodeEvidence(root, source, blockers, modes) {
     } catch { blockers.push('case_artifact_missing_or_unqualified:native') }
     try {
       const workflow = '.github/workflows/full-e2e.yml'
-      if (!sourceMatches(workflow, coverageWorkflowSha256)) throw Error('case_producer_source_changed')
+      if (!coverageWorkflowDigests.some(digest => sourceMatches(workflow, digest))) throw Error('case_producer_source_changed')
       const run = latestRun(runs, workflow)
       const ownRun = String(run.id) === source.runId && String(run.run_attempt) === source.runAttempt
       // A PR certificate runs inside its own in-progress workflow, after the
@@ -337,13 +439,10 @@ function consumeReviewedCodeEvidence(root, source, blockers, modes) {
     } catch { blockers.push('case_artifact_missing_or_unqualified:coverage') }
   } catch { blockers.push('case_source_missing_or_unqualified') }
   if (!ciQualified) blockers.push('authenticated_ci_not_passed')
-  return { caseEvidence, ciQualified }
+  return { caseEvidence, ciQualified, completedReadingAdmission }
 }
-function assembleEdielReleaseEvidence(root, ciPassed, modes) {
-  const source = checkoutSource(root), blockers = []
-  if (!source.candidateSha || !source.candidateTree || !source.checkoutClean) blockers.push('checkout_provenance_unqualified')
-  if (!ciPassed) blockers.push('ci_not_passed')
-  const executions = modes.map(mode => {
+function readRunnerExecutions(root, source, modes, blockers, manualAll = false) {
+  return modes.map(mode => {
     const directory = path.join(root, 'e2e-artifacts', 'inputs', mode)
     const sourceReference = path.relative(root, path.join(directory, 'gridex-executed-evidence.json'))
     try {
@@ -352,12 +451,20 @@ function assembleEdielReleaseEvidence(root, ciPassed, modes) {
       if (index.format !== 'gridex_runner_execution_artifact_v1' || index.mode !== mode || index.sourceUnchanged !== true
         || !source.candidateSha || !source.candidateTree || !source.checkoutClean || !source.runId || !source.runAttempt
         || index.source?.checkoutClean !== true || index.source.candidateSha !== source.candidateSha || index.source.candidateTree !== source.candidateTree
+        || (manualAll && (index.source.eventSha !== source.candidateSha ||
+          index.source.repository !== source.repository || index.source.repositoryId !== source.repositoryId))
         || index.source.runId !== source.runId || index.source.runAttempt !== source.runAttempt || !Array.isArray(index.files)) throw Error('runner_source_unqualified')
       const report = JSON.parse(String(fs.readFileSync(path.join(directory, 'gridex-e2e-report.json'))))
       if (report.schema_version !== 2 || report.suite !== 'gridex-full-production-e2e' || report.mode !== mode || report.status !== 'passed'
         || !Array.isArray(report.results) || !report.results.length || report.summary?.total !== report.results.length
         || report.summary.passed !== report.results.length || report.summary.failed !== 0
         || !report.results.every(row => row.status === 'passed' && row.exit_code === 0 && row.log_file)) throw Error('runner_result_unqualified')
+      if (mode === 'smoke' && (report.results.length !== smoke.length || !report.results.every((row, index) => {
+        const expected = smoke[index]
+        return row.id === expected.id && row.category === expected.category && row.kind === expected.kind
+          && row.script === expected.script && row.file === expected.file
+          && JSON.stringify(row.args) === JSON.stringify(expected.args)
+      }))) throw Error('runner_smoke_plan_unqualified')
       const requiredPaths = runnerArtifactPaths(report)
       if (index.files.length !== requiredPaths.length || new Set(index.files.map(file => file.path)).size !== requiredPaths.length) throw Error('runner_artifact_set_unqualified')
       for (const reference of requiredPaths) {
@@ -374,9 +481,16 @@ function assembleEdielReleaseEvidence(root, ciPassed, modes) {
       return { mode, status: 'unqualified', sourceReference }
     }
   })
+}
+function assembleEdielReleaseEvidence(root, ciPassed, modes, completedReadingScope) {
+  const source = checkoutSource(root), blockers = []
+  if (!source.candidateSha || !source.candidateTree || !source.checkoutClean) blockers.push('checkout_provenance_unqualified')
+  if (!ciPassed) blockers.push('ci_not_passed')
+  const executions = readRunnerExecutions(root, source, modes, blockers)
   // Individual results through the authenticated existing producer channel may
   // establish only the source-reviewed classes/effects of those exact cases.
-  const { caseEvidence, ciQualified } = consumeReviewedCodeEvidence(root, source, blockers, modes)
+  const { caseEvidence, ciQualified, completedReadingAdmission } = consumeReviewedCodeEvidence(root, source, blockers, modes, completedReadingScope)
+  if (completedReadingScope && completedReadingAdmission?.status !== 'qualified') blockers.push(completedReadingAdmission.reason)
   const levels = Object.fromEntries(['document', 'unit', 'integration', 'tenant_e2e', 'transport', 'TGT']
     .map(level => [level, { status: 'missing', qualification: 'not_established_by_runner_step_results' }]))
   for (const level of Object.keys(levels)) {
@@ -400,15 +514,41 @@ function assembleEdielReleaseEvidence(root, ciPassed, modes) {
     && executions.length === modes.length && executions.every(execution => execution.status === 'qualified')
   return { ...source, sourceAuthentication: 'github_run_job_artifact_and_immutable_tree', codeEvidence: complete ? 'qualified' : 'incomplete', fullCardVerification: complete ? 'CODE_VERIFIED' : 'NOT_VERIFIED',
     formalEdielApproval: false, liveCounterpartyVerified: false, levels,
-    activationGates: { liveTransport: 'NOT_OBSERVED', formalTGT: 'NOT_OBSERVED' }, scopeMatrix, executions, caseEvidence, blockers }
+    activationGates: { liveTransport: 'NOT_OBSERVED', formalTGT: 'NOT_OBSERVED' }, scopeMatrix, executions, caseEvidence, blockers,
+    ...(completedReadingScope ? { completedReadingAdmission } : {}) }
 }
 
+function checkStagingPreflight(mode) {
+  if (mode !== 'runtime') {
+    console.error('Unknown protected staging preflight mode.')
+    return 2
+  }
+  const names = ['GRIDEX_E2E_SUPABASE_URL', 'GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY',
+    'GRIDEX_E2E_STAGING_PROJECT_REF', 'GRIDEX_E2E_ACTOR_USER_ID']
+  const missing = names.filter(name => !process.env[name]?.trim())
+  if (missing.length) {
+    for (const name of missing) console.error('Missing required staging setting: ' + name)
+    return 1
+  }
+  const projectRef = process.env.GRIDEX_E2E_STAGING_PROJECT_REF.trim()
+  const baseUrl = process.env.GRIDEX_E2E_SUPABASE_URL.replace(/\/$/, '')
+  if (!/^[a-z0-9]{20}$/.test(projectRef) || projectRef === 'piidsfebjqjmnepdpnas'
+    || baseUrl !== 'https://' + projectRef + '.supabase.co') {
+    console.error('Protected staging URL must match GRIDEX_E2E_STAGING_PROJECT_REF and belong to a non-production project.')
+    return 1
+  }
+  return 0
+}
+
+const stagingPreflight = process.argv.find(arg => arg.startsWith('--staging-preflight='))
 const certificateMode = process.argv.find(arg => arg.startsWith('--certificate='))?.split('=')[1]
-if (certificateMode) {
+if (stagingPreflight !== undefined) {
+  process.exitCode = checkStagingPreflight(stagingPreflight.slice('--staging-preflight='.length))
+} else if (certificateMode) {
   const root = path.resolve(__dirname, '..')
   const states = certificateMode === 'pr'
     ? { smoke: process.env.SMOKE_RESULT, coverage: process.env.COVERAGE_RESULT }
-    : certificateMode === 'nightly'
+    : ['nightly', 'manual-all'].includes(certificateMode)
       ? { full: process.env.FULL_RESULT, runtime_staging: process.env.RUNTIME_RESULT, protected_customer_staging: process.env.REAL_RESULT }
       : null
   if (!states) { console.error('Unknown release certificate mode'); process.exitCode = 2 }
@@ -416,10 +556,30 @@ if (certificateMode) {
     const passed = Object.values(states).every(status => status === 'success')
     const artifactDir = path.join(root, 'e2e-artifacts')
     fs.mkdirSync(artifactDir, { recursive: true })
-    const certificate = { schema_version: 1, ...Object.fromEntries(Object.entries(states).map(([key, value]) => [key, value ?? 'missing'])),
-      verdict: passed ? 'GREEN' : 'RED', edielReleaseEvidence: assembleEdielReleaseEvidence(root, passed, certificateMode === 'pr' ? ['smoke'] : ['full', 'runtime', 'real']) }
-    fs.writeFileSync(path.join(artifactDir, certificateMode + '-release-certificate.json'), JSON.stringify(certificate, null, 2) + '\n')
-    if (!passed) process.exitCode = 1
+    if (certificateMode === 'manual-all') {
+      const jobResults = Object.fromEntries(Object.entries(states).map(([key, value]) => [key, value || 'missing']))
+      const source = checkoutSource(root), blockers = []
+      if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !source.candidateSha || source.eventSha !== source.candidateSha ||
+        source.repository !== 'heke99/gridex-ops-platform' || source.repositoryId !== '1190539955') {
+        blockers.push('manual_dispatch_source_unqualified')
+      }
+      if (!passed) blockers.push('manual_jobs_not_passed')
+      const executions = readRunnerExecutions(root, source, ['full', 'runtime', 'real'], blockers, true)
+      const receipt = { schema_version: 1, mode: 'manual-all', source, jobResults, executions, blockers,
+        verdict: blockers.length ? 'MANUAL_GATES_FAILED' : 'MANUAL_GATES_PASSED',
+        separateEvidenceRequired: ['smoke', 'coverage', 'pr-certificate', 'nightly-release-certificate', 'staging-quality-certificate'] }
+      fs.writeFileSync(path.join(artifactDir, 'manual-all-run-evidence.json'), JSON.stringify(receipt, null, 2) + '\n')
+      if (blockers.length) process.exitCode = 1
+    } else {
+      const completedReadingScope = certificateMode === 'pr' ? completedReadingPullScope() : null
+      const edielReleaseEvidence = assembleEdielReleaseEvidence(root, passed,
+        certificateMode === 'pr' ? ['smoke'] : ['full', 'runtime', 'real'], completedReadingScope)
+      const admitted = passed && (!completedReadingScope || edielReleaseEvidence.completedReadingAdmission?.status === 'qualified')
+      const certificate = { schema_version: 1, ...Object.fromEntries(Object.entries(states).map(([key, value]) => [key, value ?? 'missing'])),
+        verdict: admitted ? 'GREEN' : 'RED', edielReleaseEvidence }
+      fs.writeFileSync(path.join(artifactDir, certificateMode + '-release-certificate.json'), JSON.stringify(certificate, null, 2) + '\n')
+      if (!admitted) process.exitCode = 1
+    }
   }
 } else {
 
@@ -438,42 +598,6 @@ if (!validModes.has(requested)) {
   console.error(`Unknown E2E mode ${JSON.stringify(requested)}. Use smoke, full, runtime, real or all.`)
   process.exit(2)
 }
-
-const npmStep = (id, category, script, description) => ({
-  id,
-  category,
-  kind: 'npm',
-  script,
-  description,
-})
-const nodeStep = (id, category, file, args, description) => ({
-  id,
-  category,
-  kind: 'node',
-  file,
-  args: args || [],
-  description,
-})
-
-// The smoke suite is intentionally fast enough for every push while still
-// touching every production boundary through existing Gridex regression gates.
-const smoke = [
-  nodeStep('whole-project-coverage', 'coverage', 'scripts/gridex-whole-project-e2e-coverage.cjs', [], 'Inventories the whole repository and rejects unclassified API surfaces, migration drift and stale E2E references.'),
-  nodeStep('tenant-platform-contract', 'tenant', 'scripts/gridex-tenant-platform-e2e-contract-regression.cjs', [], 'Locks canonical tenant, invitation, lifecycle and website intake invariants.'),
-  npmStep('migrations', 'database', 'db:migrations:check', 'Migration integrity, public contracts and generated schema types.'),
-  npmStep('tenant-model', 'tenant', 'tenant:multitenant:static', 'Canonical multi-tenant model and isolation contract.'),
-  npmStep('tenant-source-of-truth', 'tenant', 'gridex:tenant-source-of-truth-regression', 'Tenant source-of-truth and scoping invariants.'),
-  npmStep('test-production-separation', 'safety', 'gridex:test-production-separation-regression', 'Test/prod separation and outbound safety.'),
-  npmStep('website-intake', 'customer_intake', 'gridex:multitenant-website-application-flow-regression', 'Multi-tenant website customer application flow.'),
-  npmStep('route-readiness', 'ediel', 'gridex:production-route-readiness-regression', 'Production route materialization, send guard and tenant route isolation.'),
-  npmStep('edifact-customer-flow', 'ediel', 'gridex:tenant-customer-edifact-completion-regression', 'Tenant customer EDIFACT completion flow.'),
-  npmStep('metering', 'metering', 'gridex:multi-metering-values-regression', 'Multi-metering-value persistence and tenant mapping.'),
-  npmStep('billing', 'billing', 'gridex:multi-site-billing-underlay-regression', 'Multi-site billing underlay flow.'),
-  npmStep('portal-api', 'customer_portal', 'gridex:customer-portal-multi-site-api-regression', 'Customer portal multi-site API behavior.'),
-  npmStep('rbac', 'security', 'security:rbac', 'RBAC and tenant access safety.'),
-  npmStep('api-boundaries', 'api', 'api:error-boundaries', 'Canonical external API error boundaries.'),
-  npmStep('typecheck', 'quality', 'typecheck', 'Application TypeScript correctness.'),
-]
 
 // Full is the release/nightly certificate. It composes the authoritative
 // domain regressions already maintained in the repository instead of creating

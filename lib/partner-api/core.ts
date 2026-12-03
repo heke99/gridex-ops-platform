@@ -1,4 +1,5 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
@@ -17,7 +18,7 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { readCompletePartnerMeasurements } from './measurementRead'
+import { partnerMeasurementAfterFilter, readCompletePartnerMeasurements } from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -103,7 +104,7 @@ function safeError(error: unknown): { status: number; code: string; message: str
   }
 }
 
-function partnerJson(body: Json, status = 200, id: string = randomUUID()): NextResponse {
+function partnerJson(body: Json, status = 200, id: string = randomUUID(), extraHeaders: Record<string, string> = {}): NextResponse {
   const envelope = {
     ...body,
     request_id: id,
@@ -113,6 +114,7 @@ function partnerJson(body: Json, status = 200, id: string = randomUUID()): NextR
   return NextResponse.json(envelope, {
     status,
     headers: {
+      ...extraHeaders,
       'Cache-Control': 'no-store',
       'X-Request-ID': id,
       'X-Gridex-API-Version': PARTNER_API_VERSION,
@@ -146,7 +148,7 @@ async function auth(
           code: result.errorCode,
           message: result.error,
         },
-      }, result.status, id),
+      }, result.status, id, partnerRateLimitHeaders(result)),
     }
   }
   return { ok: true, client: result.client, startedAt, id }
@@ -954,7 +956,7 @@ async function invoicesForCustomer(request: NextRequest, customerReference: stri
 async function resolveInvoice(companyId: string, reference: string) {
   const result = await supabaseService
     .from('customer_invoices')
-    .select('id,invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,due_date,issued_at,paid_at,status')
+    .select('id,customer_id,invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,due_date,issued_at,paid_at,status')
     .eq('company_id', companyId)
     .eq('invoice_reference', reference)
     .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -976,12 +978,22 @@ async function getInvoice(request: NextRequest, reference: string, pdf: boolean)
         .eq('company_id', context.client.company_id)
         .eq('invoice_id', invoice.id)
         .eq('document_type', 'invoice_pdf')
+        // Only the invoice customer's rows, or legacy customer-less rows of this verified invoice.
+        .or(invoice.customer_id ? `customer_id.eq.${invoice.customer_id},customer_id.is.null` : 'customer_id.is.null')
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle()
       if (document.error) throw document.error
-      if(document.data){const {requireInvoiceFileCopyAvailable}=await import('@/lib/ediel/retention/invoiceFileRetention');await requireInvoiceFileCopyAvailable({companyId:context.client.company_id,retentionClass:'customer_invoice_document_pdf_bytes',targetId:document.data.id})}
-      const downloadUrl = text(document.data?.public_url)
+      let downloadUrl: string | null = null
+      if (document.data) {
+        const { readInvoiceFileAvailability } = await import('@/lib/customer-portal/invoiceFileAvailability')
+        const availability = await readInvoiceFileAvailability({
+          companyId: context.client.company_id,
+          retentionClass: 'customer_invoice_document_pdf_bytes',
+          targetId: document.data.id,
+        })
+        if (availability === 'not_retired') downloadUrl = text(document.data.public_url)
+      }
       if (!downloadUrl || !downloadUrl.startsWith('https://')) {
         throw new PartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
       }
@@ -1020,7 +1032,6 @@ async function measurements(request: NextRequest, siteReference: string) {
   const context = await auth(request, ['customer_metering.read'])
   if (!context.ok) return context.response
   try {
-    const site = await resolveSite(context.client.company_id, siteReference)
     const from = requireIsoDate(request.nextUrl.searchParams.get('from_date'), 'from_date')
     const to = requireIsoDate(request.nextUrl.searchParams.get('to_date'), 'to_date')
     const resolution = lower(request.nextUrl.searchParams.get('resolution')) ?? '1h'
@@ -1036,18 +1047,24 @@ async function measurements(request: NextRequest, siteReference: string) {
     const resolutionValues = resolution === '15m'
       ? ['15m', 'PT15M', 'quarterly']
       : ['1h', 'PT1H', 'hourly']
-    const rows = await readCompletePartnerMeasurements((offset, size) => supabaseService
-      .from('normalized_metering_values')
-      .select('id,period_start,period_end,resolution,quantity_kwh,unit,direction,quality_status')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_site_id', site.id)
-      .eq('revision_status', 'current')
-      .gte('period_start', stockholmDayStartUtc(from).toISOString())
-      .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
-      .in('resolution', resolutionValues)
-      .order('period_start', { ascending: true })
-      .order('id', { ascending: true })
-      .range(offset, offset + size - 1))
+    // Validate the query before any customer/site lookup (API-107).
+    const site = await resolveSite(context.client.company_id, siteReference)
+    const rows = await readCompletePartnerMeasurements((after, size) => {
+      let query = supabaseService
+        .from('normalized_metering_values')
+        .select('id,period_start,period_end,resolution,quantity_kwh,unit,direction,quality_status')
+        .eq('company_id', context.client.company_id)
+        .eq('customer_site_id', site.id)
+        .eq('revision_status', 'current')
+        .gte('period_start', stockholmDayStartUtc(from).toISOString())
+        .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
+        .in('resolution', resolutionValues)
+      if (after) query = query.or(partnerMeasurementAfterFilter(after))
+      return query
+        .order('period_start', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(size)
+    })
     const values = rows.map((row) => ({
       timestamp: row.period_start,
       period_end: row.period_end,

@@ -122,7 +122,17 @@ export async function runAutoAckOrchestratorForInboundMessage(params: {
     sourceMessage: params.sourceMessage,
     desiredFamily,
     desiredOutcome,
+  }).catch((error: unknown) => {
+    if (desiredFamily === 'APERAK' && error && typeof error === 'object'
+      && 'code' in error && error.code === '23514'
+      && 'message' in error && error.message === 'ediel_aperak_cancellation_transport_started') return null
+    throw error
   })
+
+  if (!supersedeResult) {
+    return { status: 'blocked', ackMessageId: null, lifecycleStatus: 'blocked_transport_started',
+      reason: 'Motstridig APERAK har redan gått in i transporten. Kontrollera transportjournalen innan ett nytt beslut.' }
+  }
 
   if (supersedeResult.blockedFinalAckId) {
     return { status: 'blocked', ackMessageId: supersedeResult.blockedFinalAckId, lifecycleStatus: 'blocked_final_ack_exists', reason: 'Opposite final ACK exists.' }
@@ -160,13 +170,16 @@ export async function runAutoAckOrchestratorForInboundMessage(params: {
   await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
-    eventType: desiredFamily === 'CONTRL' ? 'contrl_sent' : desiredFamily === 'APERAK' ? 'aperak_sent' : 'utilts_err_sent',
+    // Created/queued/prepared is not transport (OPS-1811B-21); the send path journals 'sent' with its receipt.
+    eventType: params.outbox === false ? 'created' : params.autoSend ? 'queued' : 'prepared',
     eventStatus: params.autoSend ? 'info' : 'warning',
     message: params.autoSend
       ? 'Backend automation created ACK and queued it in outbox.'
       : 'Backend automation created ACK draft/prepared item but did not send automatically.',
     payload: {
       ackMessageId: ack.id,
+      ackFamily: desiredFamily,
+      transportState: 'not_sent',
       desiredFamily,
       desiredOutcome,
       lifecycle,

@@ -7,6 +7,7 @@ import {
   runSvkGeometryImport,
   updateSvkImportRun,
 } from '@/lib/energy/svkGeometryImport'
+import { purgeExpiredEnergyLookupCache } from '@/lib/energy/websiteResolutionCache'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const runtime = 'nodejs'
@@ -38,6 +39,8 @@ function importMetadata(value: unknown): Record<string, unknown> {
 
 export async function GET(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
+  // API-94: this energy platform cron also retires expired resolver cache rows (bounded, non-blocking).
+  await purgeExpiredEnergyLookupCache()
   try {
     const retryCandidates = await supabaseService
       .from('platform_data_import_runs')

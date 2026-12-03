@@ -29,7 +29,14 @@ export async function GET(request: Request, { params }: Props) {
     const invoiceGuid = typeof item.provider_invoice_guid === 'string' ? item.provider_invoice_guid : ''
     if (!invoiceGuid) return NextResponse.json({ error: 'Exportposten saknar Capway invoiceGuid.' }, { status: 400 })
 
-    const client = await createCapwayApticClient({ companyId, environment: item.environment === 'production' ? 'production' : 'test' })
+    const environment = item.environment
+    if (item.provider !== 'capway_aptic' || (environment !== 'production' && environment !== 'test')) {
+      return NextResponse.json({
+        error: 'Exportposten har ingen giltig Capway-miljö.',
+        code: 'invoice_provider_status_scope_mismatch',
+      }, { status: 409 })
+    }
+    const client = await createCapwayApticClient({ companyId, environment })
     const [invoice, financial, purchase, recourse] = await Promise.allSettled([
       client.getInvoice(invoiceGuid),
       client.getFinancialDetails(invoiceGuid),

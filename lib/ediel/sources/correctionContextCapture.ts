@@ -1,3 +1,4 @@
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {supabaseService} from '@/lib/supabase/service'
 import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant as instant} from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -26,11 +27,11 @@ export async function captureCorrectionContext(input:CaptureInput):Promise<Corre
   try{
     const {data,error}=await supabaseService.rpc('gridex_capture_correction_concern_v1',{
       p_company_id:input.companyId,p_environment:input.environment,p_source_message_id:input.sourceMessageId,p_actor_user_id:input.actorUserId,
-    }).abortSignal(AbortSignal.timeout(5000))
+    }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
     if(error||!receipt(data,input))return unconfirmed()
     const {data:witness,error:witnessError}=await supabaseService.rpc('gridex_witness_correction_concern_v1',{
       p_company_id:input.companyId,p_environment:input.environment,p_capture_id:data.captureId,p_facts_hash:data.factsHash,
-    }).abortSignal(AbortSignal.timeout(5000))
+    }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
     if(witnessError||!receipt(witness,input)||!isEvidenceRecord(witness)||!isEvidenceUuid(witness.witnessId)
       ||typeof witness.availableAt!=='string'||(['captureId','contentHash','factsHash','capturedAt'] as const).some(key=>witness[key]!==data[key]))return unconfirmed()
     const available=instant(witness.availableAt),captured=instant(data.capturedAt)!

@@ -32,6 +32,7 @@ describe('Fakturatest provider dispatch contract', () => {
 
   it('requires one-item test runs so a test button cannot send unrelated invoices', () => {
     expect(source).toContain('runItems.length !== 1')
+    expect(source).toContain('expectedOnlyItemId: input.itemId')
     expect(source).toContain("text(row.customer_id) !== customerId")
   })
 

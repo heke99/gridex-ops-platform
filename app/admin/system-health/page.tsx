@@ -5,7 +5,7 @@ import { humanizeLaunchError, safeCount } from '@/lib/launch/readiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { runProductionConsistencyChecks, type ReconciliationCheckResult } from '@/lib/ops/reconciliation'
 import { getOpsHealth } from '@/lib/ops/health'
-import { requeueUncertainEmailAction } from './actions'
+import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -27,11 +27,13 @@ function tone(severity: string) {
   return 'border-slate-200 bg-slate-50 text-slate-700'
 }
 
-function Card({ label, value, hint, danger = false }: { label: string; value: number; hint: string; danger?: boolean }) {
+function Card({ label, value, hint, danger = false }: { label: string; value: number | null; hint: string; danger?: boolean }) {
+  const style = value === null ? 'border-amber-200 bg-amber-50'
+    : danger && value > 0 ? 'border-red-200 bg-red-50' : 'border-slate-200 bg-white'
   return (
-    <div className={`rounded-2xl border p-4 ${danger && value > 0 ? 'border-red-200 bg-red-50' : 'border-slate-200 bg-white'}`}>
+    <div className={`rounded-2xl border p-4 ${style}`}>
       <div className="text-sm font-medium text-slate-600">{label}</div>
-      <div className="mt-2 text-3xl font-semibold text-slate-950">{value}</div>
+      <div className={`mt-2 font-semibold text-slate-950 ${value === null ? 'text-lg' : 'text-3xl'}`}>{value ?? 'Otillgängligt'}</div>
       <div className="mt-1 text-xs text-slate-500">{hint}</div>
     </div>
   )
@@ -43,37 +45,31 @@ type UncertainEmailRow = {
   to_email?: string | null
   recipient_email?: string | null
   subject?: string | null
+  email_type?: string | null
+  withdrawal_uncertain_attempt_id?: string | null
   delivery_uncertain_at?: string | null
-  last_error?: string | null
+  review_state?: 'unknown' | 'unknown_retention' | 'accepted_ready' | 'accepted_review'
+  accepted_at?: string | null
+  acceptance_token?: string | null
 }
 
-// Platform-operator recovery list: delivery_uncertain rows have no automatic
-// retry by design (the provider may already have accepted the interrupted
-// send) — an operator reviews and requeues them here.
-async function loadUncertainEmails(): Promise<Array<UncertainEmailRow & { kind: 'tenant' | 'manual' }>> {
+async function loadUncertainEmails(actorUserId: string) {
   const [tenant, manual] = await Promise.all([
-    supabaseService
-      .from('tenant_email_outbox')
-      .select('id,company_id,to_email,subject,delivery_uncertain_at,last_error')
-      .eq('status', 'delivery_uncertain')
-      .order('delivery_uncertain_at', { ascending: true })
-      .limit(20)
-      .then((result) => (result.error ? [] : ((result.data ?? []) as UncertainEmailRow[]))),
+    supabaseService.rpc('gridex_read_system_health_tenant_email_review_v1', { p_actor_user_id: actorUserId }),
     supabaseService
       .from('manual_email_outbox')
-      // Schema truth: the manual outbox recipient column is to_email
-      // (recipient_email does not exist on this table and made this health
-      // query fail silently).
       .select('id,company_id,to_email,subject,delivery_uncertain_at,last_error')
       .eq('status', 'delivery_uncertain')
       .order('delivery_uncertain_at', { ascending: true })
-      .limit(20)
-      .then((result) => (result.error ? [] : ((result.data ?? []) as UncertainEmailRow[]))),
+      .limit(20),
   ])
-  return [
-    ...tenant.map((row) => ({ ...row, kind: 'tenant' as const })),
-    ...manual.map((row) => ({ ...row, kind: 'manual' as const })),
-  ]
+  return {
+    tenantReadFailed: Boolean(tenant.error),
+    emails: [
+      ...((tenant.data ?? []) as UncertainEmailRow[]).map((row) => ({ ...row, kind: 'tenant' as const })),
+      ...((manual.data ?? []) as UncertainEmailRow[]).map((row) => ({ ...row, kind: 'manual' as const })),
+    ],
+  }
 }
 
 async function loadErrors(companyId: string | null, isPlatformAdmin: boolean) {
@@ -92,6 +88,40 @@ async function loadErrors(companyId: string | null, isPlatformAdmin: boolean) {
   return (data ?? []) as ErrorRow[]
 }
 
+async function countRecentApiErrors(companyId: string | null, statusStart: 400 | 500, window: { from: string; until: string }) {
+  const query = supabaseService.from('integration_api_requests')
+    .select('id', { head: true, count: 'exact' })
+    .gte('status_code', statusStart)
+    .lt('status_code', statusStart + 100)
+    .gte('created_at', window.from)
+    .lt('created_at', window.until)
+  const { count, error } = await (companyId ? query.eq('company_id', companyId) : query)
+  return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
+// API-138: 429 events are counted in the same bounded window, never over the whole table.
+async function countRecentRateLimitEvents(companyId: string | null, window: { from: string; until: string }) {
+  const query = supabaseService.from('integration_api_rate_limit_events')
+    .select('id', { head: true, count: 'exact' })
+    .gte('created_at', window.from)
+    .lt('created_at', window.until)
+  const { count, error } = await (companyId ? query.eq('company_id', companyId) : query)
+  return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
+function loadRecentApiErrors(companyId: string | null) {
+  const now = Date.now()
+  const window = {
+    from: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+    until: new Date(now).toISOString(),
+  }
+  return Promise.all([
+    countRecentApiErrors(companyId, 400, window).catch(() => null),
+    countRecentApiErrors(companyId, 500, window).catch(() => null),
+    countRecentRateLimitEvents(companyId, window).catch(() => null),
+  ])
+}
+
 export default async function SystemHealthPage() {
   const context = await requireAdminPageAccess(['admin.dashboard.read'])
   const isPlatformAdmin = isPlatformAdminContext(context)
@@ -99,9 +129,8 @@ export default async function SystemHealthPage() {
   const companyId = scope.companyId
 
   const [
-    apiErrors,
+    [apiClientErrors, apiServerErrors, rateLimitEvents],
     webhookFailures,
-    rateLimitEvents,
     edielFailures,
     unresolvedInbound,
     blockedOutbound,
@@ -115,9 +144,8 @@ export default async function SystemHealthPage() {
     reconciliation,
     opsHealth,
   ] = await Promise.all([
-    safeCount('integration_api_requests', companyId, [{ column: 'status_code', operator: 'in', value: [400, 401, 403, 404, 409, 422, 429, 500] }]).catch(() => 0),
+    loadRecentApiErrors(companyId),
     safeCount('webhook_deliveries', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'dead_letter'] }]).catch(() => 0),
-    safeCount('integration_api_rate_limit_events', companyId).catch(() => safeCount('integration_api_requests', companyId, [{ column: 'error_code', operator: 'eq', value: 'rate_limited' }]).catch(() => 0)),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'blocked'] }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'eq', value: 'unresolved' }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'direction', operator: 'eq', value: 'outbound' }, { column: 'status', operator: 'in', value: ['blocked', 'failed'] }]).catch(() => 0),
@@ -142,11 +170,16 @@ export default async function SystemHealthPage() {
       criticalCount: 0,
       warningCount: 0,
     })),
-    getOpsHealth().catch(() => ({ rows: [], schemaReady: false })),
+    getOpsHealth().catch(() => null),
   ])
 
-  const uncertainEmails = isPlatformAdmin ? await loadUncertainEmails() : []
-  const marketPriceHealth = opsHealth.rows.filter((row) => row.check_key.startsWith('spot_'))
+  const { emails: uncertainEmails, tenantReadFailed } = isPlatformAdmin
+    ? await loadUncertainEmails(context.userId)
+    : { emails: [], tenantReadFailed: false }
+  const marketPriceHealth = opsHealth?.rows.filter((row) => row.check_key.startsWith('spot_')) ?? []
+  const hasMarketPriceReadings = marketPriceHealth.length > 0
+  const marketPriceHealthComplete = hasMarketPriceReadings && opsHealth?.checkVersion === 'v5' && opsHealth.schemaReady
+  const healthVersion = opsHealth?.checkVersion
 
   return (
     <main className="space-y-6">
@@ -159,9 +192,10 @@ export default async function SystemHealthPage() {
       />
 
       <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Card label="API-fel" value={apiErrors} hint="Externa API-anrop som misslyckades" danger />
+        <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />
+        <Card label="API-serverfel" value={apiServerErrors} hint="Senaste 24 timmarna · HTTP 5xx" danger />
         <Card label="Webhook-fel" value={webhookFailures} hint="Utskick som misslyckades eller gav upp" danger />
-        <Card label="Begränsade anrop" value={rateLimitEvents} hint="Anrop som stoppades av anropsgränsen" danger />
+        <Card label="Begränsade anrop" value={rateLimitEvents} hint="Senaste 24 timmarna · HTTP 429" danger />
         <Card label="Ediel-fel" value={edielFailures} hint="Blockerade eller misslyckade meddelanden" danger />
         <Card label="Omatchade inkommande" value={unresolvedInbound} hint="Meddelanden som inte kunnat kopplas" danger />
         <Card label="Stoppade utgående" value={blockedOutbound} hint="Skickas inte förrän uppgifterna är kompletta" danger />
@@ -183,62 +217,108 @@ export default async function SystemHealthPage() {
         <p className="mt-1 text-sm text-slate-500">
           Canonical readiness för Elpriset Just Nu, SE1–SE4, rolling 30, freshness och tenantens fallback-policy.
         </p>
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Kontroll</th>
-                <th className="px-3 py-3">Antal</th>
-                <th className="px-3 py-3">Detaljer</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {marketPriceHealth.map((row) => (
-                <tr key={row.check_key} className={row.status === 'blocking' ? 'bg-red-50/50' : row.status === 'warning' ? 'bg-amber-50/50' : ''}>
-                  <td className="px-3 py-3">
-                    <span className={`rounded-full border px-2 py-1 text-xs font-medium ${row.status === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : tone(row.status)}`}>
-                      {formatStatusLabel(row.status)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 font-mono text-xs font-medium text-slate-900">{row.check_key}</td>
-                  <td className="px-3 py-3 text-slate-700">{row.issue_count}</td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{row.details ? JSON.stringify(row.details) : '–'}</td>
+        {!marketPriceHealthComplete ? (
+          <div role="status" className={`mt-4 rounded-xl border px-4 py-3 text-sm ${tone('warning')}`}>
+            <p className="font-medium">
+              {hasMarketPriceReadings ? 'Begränsad marknadspriskontroll' : 'Marknadspriskontrollerna är otillgängliga'}
+            </p>
+            <p className="mt-1">
+              {hasMarketPriceReadings
+                ? 'Raderna visar de enskilda kontroller som gick att läsa. Helhetsbedömningen är otillgänglig.'
+                : 'Driftstatus kunde inte hämta ett användbart kontrollresultat.'}
+            </p>
+            {isPlatformAdmin && healthVersion && healthVersion !== 'v5' ? (
+              <p className="mt-1">Reservversion {healthVersion}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {hasMarketPriceReadings ? (
+          <div className="mt-4 overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Kontroll</th>
+                  <th className="px-3 py-3">Antal</th>
+                  <th className="px-3 py-3">Detaljer</th>
                 </tr>
-              ))}
-              {marketPriceHealth.length === 0 ? (
-                <tr><td colSpan={4} className="px-3 py-8 text-center text-slate-500">Marknadspriskontroller saknas tills den nya migreringen är applicerad.</td></tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {marketPriceHealth.map((row) => (
+                  <tr key={row.check_key} className={row.status === 'blocking' ? 'bg-red-50/50' : row.status === 'warning' ? 'bg-amber-50/50' : ''}>
+                    <td className="px-3 py-3">
+                      <span className={`rounded-full border px-2 py-1 text-xs font-medium ${row.status === 'ok' && marketPriceHealthComplete ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : tone(row.status)}`}>
+                        {formatStatusLabel(row.status)}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 font-mono text-xs font-medium text-slate-900">{row.check_key}</td>
+                    <td className="px-3 py-3 text-slate-700">{row.issue_count}</td>
+                    <td className="px-3 py-3 text-xs text-slate-600">{row.details ? JSON.stringify(row.details) : '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </section>
 
-      {isPlatformAdmin && uncertainEmails.length > 0 ? (
+      {isPlatformAdmin && (uncertainEmails.length > 0 || tenantReadFailed) ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-950">Osäkra e-postleveranser</h2>
-          <p className="mt-1 text-sm text-amber-900">
-            Utskick som avbröts efter att transporten kan ha accepterat dem. Granska transportloggen och köa om — providerns idempotensnyckel förhindrar dubbelutskick.
-          </p>
+          <h2 className="text-lg font-semibold text-slate-950">Avstämning av e-postleveranser</h2>
+          {tenantReadFailed ? <p role="alert" className="mt-1 text-sm text-amber-900">Kundmejlens avstämningsunderlag kunde inte läsas.</p> : null}
           <div className="mt-3 divide-y divide-amber-200/60">
             {uncertainEmails.map((row) => (
               <div key={`${row.kind}:${row.id}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div>
-                  <div className="font-medium text-slate-900">
-                    {row.subject ?? '(utan ämne)'} · {row.to_email ?? row.recipient_email ?? 'okänd mottagare'}
+                {row.review_state === 'accepted_ready' || row.review_state === 'accepted_review' ? (
+                  <>
+                    <div>
+                      <div className="font-medium text-slate-900">Leverantören har tagit emot ångerbekräftelsen</div>
+                      <div className="text-xs text-slate-600">
+                        Lokal avstämning återstår · {row.accepted_at ?? 'okänd tidpunkt'} · köpost {row.id}
+                      </div>
+                    </div>
+                    {row.review_state === 'accepted_ready' ? (
+                      <form action={reconcileWithdrawalEmailAcceptanceAction}>
+                        <input type="hidden" name="outbox_id" value={row.id} />
+                        <input type="hidden" name="company_id" value={row.company_id ?? ''} />
+                        <input type="hidden" name="acceptance_token" value={row.acceptance_token ?? ''} />
+                        <input type="hidden" name="reviewed_withdrawal_attempt_id" value={row.withdrawal_uncertain_attempt_id ?? ''} />
+                        <button type="submit" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white">
+                          Stäm av mottagningskvittot
+                        </button>
+                      </form>
+                    ) : <p className="text-xs text-slate-600">Transportunderlaget kräver fortsatt manuell granskning.</p>}
+                  </>
+                ) : row.review_state === 'unknown_retention' ? (
+                  <div>
+                    <div className="font-medium text-slate-900">Transportutfallet är okänt</div>
+                    <div className="text-xs text-slate-600">
+                      Omsändning är spärrad efter gallring · köpost {row.id}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-600">
-                    {row.kind === 'tenant' ? 'Kundmail' : 'Manuell nätägarmail'} · osäker sedan {row.delivery_uncertain_at ?? 'okänt'}
-                  </div>
-                </div>
-                <form action={requeueUncertainEmailAction}>
-                  <input type="hidden" name="outbox_id" value={row.id} />
-                  <input type="hidden" name="outbox_kind" value={row.kind} />
-                  <input type="hidden" name="company_id" value={row.company_id ?? ''} />
-                  <button type="submit" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white">
-                    Köa om efter granskning
-                  </button>
-                </form>
+                ) : (
+                  <>
+                    <div>
+                      <div className="font-medium text-slate-900">
+                        {row.subject ?? '(utan ämne)'} · {row.to_email ?? row.recipient_email ?? 'okänd mottagare'}
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {row.kind === 'tenant' ? 'Kundmail' : 'Manuell nätägarmail'} · okänt transportutfall sedan {row.delivery_uncertain_at ?? 'okänt'}
+                      </div>
+                    </div>
+                    <form action={requeueUncertainEmailAction}>
+                      <input type="hidden" name="outbox_id" value={row.id} />
+                      <input type="hidden" name="outbox_kind" value={row.kind} />
+                      <input type="hidden" name="company_id" value={row.company_id ?? ''} />
+                      {row.kind === 'tenant' && row.email_type === 'withdrawal_received' ? (
+                        <input type="hidden" name="reviewed_withdrawal_attempt_id" value={row.withdrawal_uncertain_attempt_id ?? ''} />
+                      ) : null}
+                      <button type="submit" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-semibold text-white">
+                        Köa om efter granskning
+                      </button>
+                    </form>
+                  </>
+                )}
               </div>
             ))}
           </div>

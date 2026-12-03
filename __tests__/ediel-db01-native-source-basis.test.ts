@@ -52,6 +52,30 @@ const root = resolve(__dirname, '..'), baseRevision = '56e58b95518ec4d5eef210ba1
 const producer = 'lib/ediel/testing/agtEngine.ts', kernel = 'lib/ediel/core/kernel.ts'
 const kernelLegacy = 'lib/ediel/core/kernelLegacy.ts'
 const facade = 'lib/ediel/rulebook/canonicalEdielFacade.ts'
+const declarationGuardPath = 'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql'
+const declarationGuardSchemas = [
+  '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+  '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+  '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+  'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8',
+  '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3',
+]
+const declarationGuardCatalog = 'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8'
+const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
+const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')
+const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
+// 6ce5e818 only changes gridex_staff_role_profile_v1 (20261202190000), outside every DB01 closure.
+// 9bf7c287 only restores gridex_utilts_binding.persist_series_v2 (20261202230000), outside every DB01 closure.
+const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3']
+const utiltsMissingBgmCatalog = 'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50'
+const utiltsMissingBgmProfile = utiltsMissingBgmSchemas.includes(currentFixtureSchemaSha)
+const fixtureGuardCounts = utiltsMissingBgmProfile
+  ? {functions: 386, relations: 22, objects: 875, readers: 236}
+  : declarationGuardProfile
+  ? {functions: 384, relations: 22, objects: 871, readers: 235}
+  : {functions: 383, relations: 18, objects: 864, readers: 235}
 const adoptedFacadeRevision = 'ca892c14643181656e842bf4d8ffa8b6d829dec2'
 const expectedBaseFacade: Input = {mode: '100644', git_blob_oid: 'a170889bc7a9463e757302989cb596e30f527c6f',
   sha256: 'd395ebef617da8181879605aaf486cae889950316af7e1967d83525ece6a2d8f'}
@@ -92,8 +116,9 @@ for x in ast.parse(s).body:
 print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['current_read_manifest']}))`], {cwd: root, encoding: 'utf8'})
   const declared = JSON.parse(declarations) as {root: string[]; base: string[]; reader: Array<Input & {path: string}>}
   identities = Object.fromEntries(dependencies.map(path => [path, {base: input(baseRevision, path), root: input('HEAD', path)}]))
-  const rootInputs = {...Object.fromEntries(dependencies.map(path => [path, identities[path].root])), [producer]: input('HEAD', producer), 'supabase/schema.sql': input('HEAD', 'supabase/schema.sql'),
+  const rootInputs: Record<string, Input> = {...Object.fromEntries(dependencies.map(path => [path, identities[path].root])), [producer]: input('HEAD', producer), 'supabase/schema.sql': input('HEAD', 'supabase/schema.sql'),
     ...Object.fromEntries(declared.reader.map(item => [item.path, input('HEAD', item.path)]))}
+  if (declarationGuardProfile) rootInputs[declarationGuardPath] = input('HEAD', declarationGuardPath)
   const historical = {kind: 'reconstructed_public_births', default_alias: 'BASE56',
     module_overrides: [{specifier: '@/lib/ediel/testing/agtEngine', path: producer, source: 'ROOT', revision: git('rev-parse', 'HEAD').trim(), ...rootInputs[producer]}],
     canonical_dependency_identity: identities,
@@ -112,7 +137,11 @@ print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['cur
     historical_source_basis: historical, current_source_basis: 'ROOT_only_no_legacy_hint_wrapper',
     current_database_basis: {kind: 'BASE56_repair_two_forwards_plus_delivered_reader_guard_closure', forwards: declared.reader, schema_path: 'supabase/schema.sql'},
     current_s01_source_install: {"donor_path": "supabase/migrations/20261023201053_ediel_s01_area_aggregate_identity.sql", "donor_sha256": "ae647d1d240a2e3cfa202906766eed3b13f6d5d15a0afd14885fe36b63da4a5d", source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex'), "predecessor_definition_sha256": "11de04c3af4dd571693cfe8b249d3a30fc163848a78d1e7aee287ab3c093a7b6", "sql_sha256": "deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b", "status": "PASS", "exit_code": 0},
-    current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: 233, helper_function_names: 377, function_definitions: 377, source_qualified_dependency_extensions: s01DependencyExtensions.map(item => ({...item, identity: [...item.identity]})), delivered_relation_objects: 18, mismatches: [],
+    ...(declarationGuardProfile ? {current_dependency_executions: [{path: declarationGuardPath, ...rootInputs[declarationGuardPath], status: 'PASS', exit_code: 0}]} : {}),
+    current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: fixtureGuardCounts.readers,
+      helper_function_names: fixtureGuardCounts.functions, function_definitions: fixtureGuardCounts.functions,
+      source_qualified_dependency_extensions: s01DependencyExtensions.map(item => ({...item, identity: [...item.identity]})),
+      delivered_relation_objects: fixtureGuardCounts.relations, selected_logical_objects: fixtureGuardCounts.objects, mismatches: [], supplemental_donor_mismatches: [],
       source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')},
     current_api_schema_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(),
       rpc_paths: ['/rpc/ediel_read_prodat_h_accepted_original_v1', '/rpc/ediel_read_prodat_customer_masterdata_original_v1']},
@@ -322,7 +351,7 @@ it('refuses reversed U5 registry and inbound-selector forward order', async () =
 })
 it.each(['helper_function_names', 'function_definitions'] as const)('refuses a changed exact guard counter %s', async field => {
   const guard = receipt.current_guard_result as Record<string, unknown>
-  for (const count of [373, 376, 378]) {
+  for (const count of [373, 376, 378, declarationGuardProfile ? 383 : 384]) {
     guard[field] = count
     await expect(load('current')).rejects.toThrow('db01_native_actual_current_guard_qualification_required')
   }
@@ -352,14 +381,34 @@ it('does not use a guard result for another source or a different schema', async
   await expect(load('current')).rejects.toThrow('db01_native_actual_current_guard_qualification_required')
 })
 
-it('qualifies current function definitions, ACLs and exact delivered guard objects independently of native cases', () => {
-  writeFileSync(receiptPath, JSON.stringify(receipt))
-  const python = String.raw`import os,pathlib,textwrap
+it.each(['classification', 'current'] as const)('qualifies functions, ACLs and delivered objects for the %s profile', profile => {
+  const fixtureRoot = join(temp, 'qualified-contrl')
+  mkdirSync(join(fixtureRoot, 'supabase'), {recursive: true})
+  const priorSchema = git('show', `${classificationCapture}:supabase/schema.sql`)
+  const schema = profile === 'classification' ? Buffer.from(priorSchema) : readFileSync(join(root, 'supabase/schema.sql'))
+  const isDeclarationGuardProfile = profile === 'current' && declarationGuardProfile
+  writeFileSync(join(fixtureRoot, 'supabase/schema.sql'), schema)
+  const predecessor = join(fixtureRoot, 'supabase/schema.predecessor.sql')
+  writeFileSync(predecessor, priorSchema)
+  const currentReceipt = structuredClone(receipt) as {
+    root_source: {blobs: Record<string, {sha256: string}>}
+  }
+  currentReceipt.root_source.blobs['supabase/schema.sql'].sha256 = createHash('sha256').update(schema).digest('hex')
+  writeFileSync(receiptPath, JSON.stringify(currentReceipt))
+  const python = String.raw`import os,pathlib,sys,textwrap
 s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
 s=s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]
 e={}
 exec(textwrap.dedent(s).split('mode=sys.argv[1]',1)[0],e)
-assert len(e['reader_names'])==233 and len(e['relation_keys'])==18 and len(e['names'])==377 and len(e['function_keys'])==377
+guard_profile=sys.argv[1] in ('1','2')
+bgm_profile=sys.argv[1]=='2'
+assert e['utilts_missing_bgm_schema'] is bgm_profile
+functions,relations,objects,readers=(386,22,875,236) if bgm_profile else (384,22,871,235) if guard_profile else (383,18,864,235)
+assert e['declaration_guard_schema'] is guard_profile
+assert len(e['reader_names'])==readers and len(e['relation_keys'])==relations and len(e['names'])==functions and len(e['function_keys'])==functions
+assert len(e['canonical_selection'])==objects
+assert e['sha'](e['json'].dumps(e['canonical_selection'],sort_keys=True,separators=(',',':'))) == sys.argv[2]
+assert 'gridex_ediel_transport.accepted_source_projection_current_v1' in e['reader_names']
 expected=e['expected']; compare=e['logical_mismatches']
 assert len(e['s01_dependency_extensions'])==4
 for dependency in e['s01_dependency_extensions']:
@@ -375,7 +424,11 @@ keys=[('gridex_ediel_source_rules','FUNCTION','pack_superseded_by_swedish_utilts
  ('gridex_customer_masterdata','CONSTRAINT','preparations customer_masterdata_preparation_actor_operation_key'),
  ('gridex_customer_masterdata','FK CONSTRAINT','preparations preparations_cancellation_origin_id_fkey'),
  ('gridex_ediel_header_negative_birth','ROW SECURITY','receipts'),
- ('public','TRIGGER','ediel_messages assigned_prodat_negative_original_immutable')]
+ ('public','TRIGGER','ediel_messages assigned_prodat_negative_original_immutable'),
+ ('gridex_ediel_transport','FUNCTION','accepted_source_projection_current_v1(public.ediel_messages)'),
+ ('gridex_ediel_transport','ACL','FUNCTION accepted_source_projection_current_v1(p_message public.ediel_messages)'),
+ ('gridex_e66_intake','FUNCTION','billing_calendar_member_hash_v1(public.billing_underlays)'),
+ ('gridex_e66_intake','FUNCTION','request_upgrade_state_v1(uuid)')]
 keys += [tuple(item['identity']) for item in e['s01_dependency_extensions']]
 extension_names={item['name'] for item in e['s01_dependency_extensions']}
 extension_acl_keys=[key for key in e['function_acl_keys'] if key[0]+'.'+key[2][9:].split('(')[0] in extension_names]
@@ -385,11 +438,63 @@ for key in keys:
  assert key in expected
  actual=dict(expected);del actual[key];assert compare(actual),('missing',key)
  actual=dict(expected);actual[key]+='\nchanged logical guard';assert compare(actual),('changed',key)
+if guard_profile:
+ prior=e['blocks'](pathlib.Path(sys.argv[3]).read_text())
+ ns='gridex_customer_masterdata'
+ table_acl=(ns,'ACL','TABLE declaration_write_scopes')
+ new_keys=set(e['declaration_guard_relations'])|{(ns,'ACL','FUNCTION reject_overlapping_declaration_v1()'),
+    (ns,'FUNCTION','reject_overlapping_declaration_v1()')}
+ assert len(new_keys)==6 and table_acl not in expected
+ # The live upgrade adds exactly those objects; the collector pins missing direct
+ # table ACL as well. No forged changes to other catalog entries are accepted.
+ before={key:value for key,value in prior.items() if key[0]==ns}
+ after={key:value for key,value in expected.items() if key[0]==ns}
+ qualify_delta=e['qualify_declaration_guard_delta']
+ qualify_delta(before,after)
+ for key in new_keys:
+  actual=dict(after);del actual[key]
+  try:qualify_delta(before,actual)
+  except RuntimeError:pass
+  else:raise AssertionError(('missing declaration guard',key))
+ for key in [(ns,'FUNCTION','unexpected_v1()'),(ns,'POLICY','declaration_write_scopes unexpected'),table_acl]:
+  actual={**after,key:'unexpected additional object'}
+  try:qualify_delta(before,actual)
+  except RuntimeError:pass
+  else:raise AssertionError(('extra declaration guard drift',key))
+ assert compare({**expected,table_acl:'unexpected app ACL'})
+ for key in new_keys:
+  assert compare({**expected,key:expected[key]+'\nchanged guard object'})
+dependency_fingerprint=e['dependency_catalog_fingerprint']
+baseline_dependency_hash=dependency_fingerprint(expected)
+assert baseline_dependency_hash=='d361e2abad5336de57313ae7d082b48ace6501483598d10d9deccf0bef0378fc'
+rejection_table=e['e50_rejection_table']
+assert rejection_table in e['e66_dependency_keys']
+old_table=expected[rejection_table].replace(", 'UTILTS_E66_DELIVERY_END_AFTER_REGISTRATION'::text",'')
+assert old_table!=expected[rejection_table]
+assert dependency_fingerprint({**expected,rejection_table:old_table})=='a56a7e63de431736817f8d6eeef761b1ef2b79088ae6a8f2cbf91e6d8c3e3609'
+for key in e['e66_dependency_keys']:
+ actual=dict(expected);actual[key]=(actual.get(key) or '')+'\nchanged exact E66 dependency'
+ assert dependency_fingerprint(actual)!=baseline_dependency_hash,('changed E66 dependency',key)
 # Framing normalization never erases an actual function/constraint/ACL body.
 assert e['blocks']('\n--\n-- Name: t; Type: TABLE; Schema: s; Owner: -\n--\nCREATE TABLE s.t(id uuid);\n--\n-- PostgreSQL database dump complete\n--\n\\unrestrict random\n')=={('s','TABLE','t'):'CREATE TABLE s.t(id uuid);'}
 `
-  expect(() => execFileSync('python3', ['-c', python], {cwd: root, env: {...process.env, CURRENT_ROOT: root,
+  const isUtiltsMissingBgmProfile = profile === 'current' && utiltsMissingBgmProfile
+  const expectedDigest = isUtiltsMissingBgmProfile ? utiltsMissingBgmCatalog : isDeclarationGuardProfile ? declarationGuardCatalog : '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
+  expect(() => execFileSync('python3', ['-c', python, isUtiltsMissingBgmProfile ? '2' : isDeclarationGuardProfile ? '1' : '0', expectedDigest, predecessor], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
     GRIDEX_DB01_NATIVE_RECEIPT: receiptPath}, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
+})
+
+it.each(['missing', 'failed', 'duplicate', 'substituted'] as const)('refuses declaration-guard forward receipt with %s evidence', async shape => {
+  if (!declarationGuardProfile) {
+    receipt.current_dependency_executions = [{path: declarationGuardPath, status: 'PASS', exit_code: 0}]
+  } else {
+    const executions = receipt.current_dependency_executions as Array<Record<string, unknown>>
+    if (shape === 'missing') executions.pop()
+    if (shape === 'failed') executions[0].exit_code = 1
+    if (shape === 'duplicate') executions.push({...executions[0]})
+    if (shape === 'substituted') executions[0].git_blob_oid = '0'.repeat(40)
+  }
+  await expect(load('current')).rejects.toThrow('db01_native_exact_declaration_guard_forward_required')
 })
 
 it('refuses mismatched guard surroundings and missing actual reader API visibility', async () => {
@@ -627,7 +732,7 @@ for n in tree.body:
   if isdb and isinstance(n,ast.For) and ast.unparse(n.iter)=='expected_sql_hashes.items()':break
   if not isdb and isinstance(n,ast.Expr) and 'dependency-inputs.json' in ast.unparse(n):break
   nodes.append(n)
-frozen={p:(packet/p).read_bytes() for p in ('package.json','package-lock.json')}
+frozen={p:subprocess.check_output(['git','show','baa20cb1292bce83bc8b13d1ce607ffaa162f29a:'+p],cwd=repo) for p in ('package.json','package-lock.json')}
 a=json.loads(frozen['package.json']);b=json.loads(frozen['package-lock.json'])
 if shape=='wrong-tuple':b['packages']['node_modules/playwright']['version']='1.62.2'
 if shape=='wrong-integrity':b['packages']['node_modules/playwright']['integrity']='sha512-wrong'
@@ -686,15 +791,96 @@ with tempfile.TemporaryDirectory(prefix='forge-joi-admission-fixture-') as d:
 })
 
 
+// Execute the actual workflow dependency admission statements, before backend
+// work, over committed package bytes and explicit installed-version fixtures.
+it.each((['ediel-db01-current-native.yml', 'ediel-sc071-native.yml'] as const).flatMap(workflow =>
+  (['valid', 'wrong-tuple', 'forge-version', 'wrong-integrity', 'wrong-resolved', 'extra-lock-field', 'other-lock-change', 'extra-dependency', 'manifest-whitespace', 'mixed-pair', 'changed-base', 'wrong-installed-version', 'forge-installed-version', 'joi-installed-version', 'undici-change', 'zod-change', 'core-installed-version', 'playwright-installed-version', 'wrong-browser-metadata', 'changed-predecessor'] as const)
+    .map(change => [workflow, change] as const)))(
+  'executes ws/node-forge successor dependency admission %s and rejects unqualified %s', (workflow, change) => {
+  const python = String.raw`import ast,copy,hashlib,json,pathlib,re,subprocess,sys,tempfile,textwrap,types
+repo=pathlib.Path.cwd();packet=repo;workflow=sys.argv[1];shape=sys.argv[2]
+path='.github/workflows/'+workflow
+s=(packet/path).read_text();programs=[textwrap.dedent(x) for x in re.findall(r"python3 - <<'PY'[^\n]*\n(.*?)\n          PY",s,re.S)]
+isdb=workflow=='ediel-db01-current-native.yml';program=programs[0] if isdb else next(x for x in programs if 'sc071_candidate_dependency_inputs_unqualified' in x)
+tree=ast.parse(program);nodes=[];active=False
+for n in tree.body:
+ if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id==('dependency_paths' if isdb else 'paths'):active=True
+ if active:
+  if isdb and isinstance(n,ast.For) and ast.unparse(n.iter)=='expected_sql_hashes.items()':break
+  if not isdb and isinstance(n,ast.Expr) and 'dependency-inputs.json' in ast.unparse(n):break
+  nodes.append(n)
+frozen={p:(packet/p).read_bytes() for p in ('package.json','package-lock.json')}
+a=json.loads(frozen['package.json']);b=json.loads(frozen['package-lock.json'])
+if shape=='wrong-tuple':b['packages']['node_modules/ws']['version']='8.23.0'
+if shape=='forge-version':b['packages']['node_modules/node-forge']['version']='1.4.3'
+if shape=='wrong-integrity':b['packages']['node_modules/node-forge']['integrity']='sha512-wrong'
+if shape=='wrong-resolved':b['packages']['node_modules/ws']['resolved']='https://example.invalid/ws-8.23.1.tgz'
+if shape=='extra-lock-field':b['packages']['node_modules/ws']['unexpected']=True
+if shape=='other-lock-change':b['packages']['node_modules/joi']['integrity']='sha512-wrong'
+if shape=='extra-dependency':a['dependencies']['unexpected']='1.0.0'
+if shape=='mixed-pair':b=json.loads(subprocess.check_output(['git','show','baa20cb1292bce83bc8b13d1ce607ffaa162f29a:package-lock.json'],cwd=repo))
+if shape=='undici-change':a['overrides']['mailauth']['undici']='8.12.3'
+if shape=='zod-change':a['dependencies']['zod']='4.6.8'
+with tempfile.TemporaryDirectory(prefix='ws-forge-admission-fixture-') as d:
+ root=pathlib.Path(d);base=root/'base';base.mkdir();evidence=root/'evidence';evidence.mkdir()
+ for p,v in [('package.json',a),('package-lock.json',b)]:
+  # Positive uses actual committed bytes, mutations intentionally recompute identities.
+  (root/p).write_bytes(frozen[p] if shape in ('valid','changed-base','wrong-installed-version') or (shape=='manifest-whitespace' and p=='package-lock.json') else frozen[p]+b'\n' if shape=='manifest-whitespace' else (json.dumps(v,indent=2)+'\n').encode())
+  if isdb:
+   oid={'package.json':'bf3a30b706a96bacf8dbcf158ed99ae405881689','package-lock.json':'0e19ad13ea476c169f63f0cb8f6c4d2164c13847'}[p]
+   prior=subprocess.check_output(['git','show',oid],cwd=repo)
+  else:
+   revision=json.loads((repo/'quality/audits/ediel-masterplan-v2/sc071-revocation/export-feedback-inputs.json').read_text())['base_sha']
+   prior=subprocess.check_output(['git','show',revision+':'+p],cwd=repo)
+  (base/p).write_bytes(prior)
+ def meta(data):return {'mode':'100644','git_blob_oid':hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest(),'sha256':hashlib.sha256(data).hexdigest()}
+ blobs={p:meta((root/p).read_bytes()) for p in ['package.json','package-lock.json']};baseblobs={p:meta((base/p).read_bytes()) for p in blobs}
+ if shape=='changed-base':
+  (base/'package.json').write_text('{}');baseblobs['package.json']=meta(b'{}')
+ for name,version in {'source-map-js':'1.2.2','mailauth':'7.3.1','pdf-lib':'1.17.1','xlsx':'0.20.3','zod':'4.6.7','undici':'8.12.2','ws':('8.21.0' if shape=='wrong-installed-version' else '8.23.1'),'node-forge':('1.4.2' if shape=='forge-installed-version' else '1.4.4'),'joi':('18.3.2' if shape=='joi-installed-version' else '18.3.1'),'@playwright/test':'1.62.1','playwright':('1.60.0' if shape=='playwright-installed-version' else '1.62.1'),'playwright-core':('1.60.0' if shape=='core-installed-version' else '1.62.1')}.items():
+  p=root/'node_modules'/name/'package.json';p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps({'version':version}))
+ metadata=root/'node_modules/playwright-core/browsers.json'
+ metadata.write_bytes((packet/'node_modules/playwright-core/browsers.json').read_bytes()+(b' ' if shape=='wrong-browser-metadata' else b''))
+ def check_output(args,**kw):
+  if shape=='changed-predecessor' and args==['git','cat-file','blob','32e703cf93dca6904773b7c8aed4bb7b657926de']:return b'{}'
+  if args[:3]==['git','cat-file','blob']:return subprocess.check_output(args,cwd=repo)
+  if args==['node','--version']:return 'v22.19.0\n'
+  if args[:2]==['node','-p']:
+   if 'sharp' in args[2]:return '0.35.5\n'
+   if 'source-map-js' in args[2]:return '1.2.2\n'
+  raise RuntimeError('Unexpected subprocess '+repr(args))
+ env={'hashlib':hashlib,'json':json,'subprocess':types.SimpleNamespace(check_output=check_output),'root':root,'candidate':root,'base':base,'pathlib':pathlib,'re':re,'baseline':{'blobs':baseblobs},'current':{'blobs':blobs},'os':types.SimpleNamespace(environ={'SC071_EVIDENCE':str(evidence)})}
+ try:
+  exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-dependency-admission>','exec'),env);result={'accepted':True}
+ except (RuntimeError,AssertionError,KeyError) as e:result={'accepted':False,'error':str(e)}
+ # Exact semantic normalizer is independently executed on each mutation too,
+ # ensuring refusal is not only an opaque pair-hash outcome.
+ if 'qualify_ws_forge_successor' in env:
+  try:env['qualify_ws_forge_successor'](root);result['normalizerAccepted']=True
+  except (RuntimeError,AssertionError,KeyError) as e:result.update(normalizerAccepted=False,normalizerError=str(e))
+ print(json.dumps(result))
+`
+  const observed = JSON.parse(execFileSync('python3', ['-c', python, workflow, change], {
+    cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  })) as {accepted: boolean; normalizerAccepted?: boolean}
+  expect(observed.accepted).toBe(change === 'valid')
+  if (change !== 'changed-base' && change !== 'wrong-installed-version') {
+    expect(observed.normalizerAccepted).toBe(change === 'valid')
+  }
+})
+
+
 it('fetches only the frozen dependency predecessor before SC071 qualification on a shallow checkout', () => {
   const python = String.raw`import hashlib,json,pathlib,re,shlex,subprocess,sys,tempfile
 repo=pathlib.Path.cwd();workflow=(repo/'.github/workflows/ediel-sc071-native.yml').read_text()
 fetches=re.findall(r'^          (git fetch --no-tags --depth=1 origin [0-9a-f]{40})$',workflow,re.M)
-assert len(fetches)==3,'sc071_qualified_dependency_fetch_required'
+assert len(fetches)==4,'sc071_qualified_dependency_fetch_required'
 assert workflow.index(fetches[0])<workflow.index('def qualify_mailauth_undici(') and workflow.index(fetches[1])<workflow.index('def qualify_forge_joi('),'sc071_dependency_fetch_after_qualification'
 assert workflow.index(fetches[2])<workflow.index('def qualify_playwright_successor('),'sc071_successor_fetch_after_qualification'
+assert fetches[3].endswith('baa20cb1292bce83bc8b13d1ce607ffaa162f29a') and workflow.index(fetches[3])<workflow.index('def qualify_ws_forge_successor('),'sc071_ws_forge_successor_fetch_after_qualification'
 expected={'f7bb37021b03a953e86e09bd57551f95d3bd1d77':'360f2511a66f0d60fb697228b36cb7fead17e7872e9a5532894691ff7271f5fa','625ec084c3761d1faa348a43210024222320681c':'e025dae372c71bf915c0d707c28e70648be2900f219936751ad4dba96100a933','7f0baef1da8ff1aa410a40d0835346749281a506':'52af42e9b40c440622dd09ad15126968278ad121f9fa66451c2fac68783f0f38','a6e86ff9b2dff932b18afcd0963c3d3fae12de58':'d0501a03422daaa93721fc7813751eb5eee12a85ae85a6ff6902d48546d2edc4',
- '573c4d9650dac26a8ad62cf7f5dd3a2d7e83870f':'5e4efe56665e72e90c5ff5a300b9bf5e0dfa7f18871df7bae5983833f18a445c','566689dbc2a2dd33b553e10f6b3f567a3fcaf078':'92c0e55a7775b8e87e5a6eb02bbf908a9d6ddf7061cfad4b477d7f9f768e5a10'}
+ '573c4d9650dac26a8ad62cf7f5dd3a2d7e83870f':'5e4efe56665e72e90c5ff5a300b9bf5e0dfa7f18871df7bae5983833f18a445c','566689dbc2a2dd33b553e10f6b3f567a3fcaf078':'92c0e55a7775b8e87e5a6eb02bbf908a9d6ddf7061cfad4b477d7f9f768e5a10',
+ '32e703cf93dca6904773b7c8aed4bb7b657926de':'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db'}
 with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
  root=pathlib.Path(d)
  def git(*args,check=True):return subprocess.run(['git',*args],cwd=root,check=check,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -710,7 +896,7 @@ with tempfile.TemporaryDirectory(prefix='sc071-shallow-dependencies-') as d:
   const observed = JSON.parse(execFileSync('python3', ['-c', python], {
     cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 60_000,
   })) as {missingBefore: number; qualifiedAfter: number}
-  expect(observed).toEqual({missingBefore: 6, qualifiedAfter: 6})
+  expect(observed).toEqual({missingBefore: 7, qualifiedAfter: 7})
 }, 65_000)
 
 // Execute the separate writer-input guards without altering the historical

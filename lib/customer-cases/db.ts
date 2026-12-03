@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assessWithdrawal, applyCustomerCaseOperationalStops, createCancellationDraftForCase } from './engine'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { TENANT_SUPPORT_CASE_FILTER } from './supportPolicy'
+import { buildPortalDatabasePage, decodePortalCursor } from '@/lib/customer-portal/keysetPagination'
+import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
+import { isUuid } from '@/lib/validation/uuid'
 import type { CustomerCaseEventRow, CustomerCaseListRow, CustomerCaseRow, CustomerCaseType } from './types'
+import { publicReference } from '@/lib/integrations/publicReferences'
 import { queueTenantTemplateEmail, type TenantEmailTemplateKey } from '@/lib/tenant/emailTemplates'
 
 type CustomerCaseInput = {
@@ -80,6 +85,8 @@ export async function listCustomerCases(options: {
   statuses?: readonly string[]
   type?: string | null
   source?: string | null
+  sources?: readonly string[]
+  supportOnly?: boolean
   query?: string | null
   limit?: number
   offset?: number
@@ -100,6 +107,8 @@ export async function listCustomerCases(options: {
   if (options.statuses) query = query.in('status', [...options.statuses])
   if (options.type && options.type !== 'all') query = query.eq('case_type', options.type)
   if (options.source) query = query.eq('source', options.source)
+  if (options.sources?.length) query = query.in('source', [...options.sources])
+  if (options.supportOnly) query = query.or(TENANT_SUPPORT_CASE_FILTER)
   if (options.query?.trim()) {
     query = query.or(`title.ilike.%${options.query.trim()}%,description.ilike.%${options.query.trim()}%,reason_category.ilike.%${options.query.trim()}%`)
   }
@@ -140,6 +149,47 @@ export async function listCustomerCaseEvents(caseId: string, companyId?: string 
   const { data, error } = await query
   if (error) throw error
   return (data ?? []) as CustomerCaseEventRow[]
+}
+
+export async function listStaffSupportCaseEventPage(
+  { companyId, customerId, caseId }: { companyId: string; customerId: string; caseId: string },
+  cursor?: string,
+) {
+  const limit = 40
+  const scope = { companyId, customerId, resource: `staff-support-event-history:${caseId}` }
+  let boundary = decodePortalCursor({ ...scope, cursor })
+  const rows: Array<Pick<CustomerCaseEventRow, 'id' | 'event_type' | 'message' | 'payload' | 'created_at'>> = []
+  const ids = new Set<string>()
+
+  while (rows.length <= limit) {
+    let query = supabaseService
+      .from('customer_case_events')
+      .select('id,company_id,customer_id,customer_case_id,event_type,message,payload,created_at')
+      .eq('company_id', companyId)
+      .eq('customer_id', customerId)
+      .eq('customer_case_id', caseId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(limit + 1 - rows.length)
+    if (boundary) {
+      const { orderValue: time, id } = boundary
+      query = query.lte('created_at', time).or(`created_at.lt.${time},and(created_at.eq.${time},id.lt.${id})`)
+    }
+    const { data, error } = await query
+    if (error) throw error
+    if (data.length === 0) break
+    for (const row of data) {
+      if (row.company_id !== companyId || row.customer_id !== customerId || row.customer_case_id !== caseId
+        || !isUuid(row.id) || !row.created_at || ids.has(row.id) || row.id === boundary?.id) {
+        throw new InvalidReadModelResponseError()
+      }
+      ids.add(row.id)
+    }
+    rows.push(...data.map(row => ({ ...row, payload: row.payload as Record<string, unknown> })))
+    const last = rows.at(-1)!
+    boundary = { orderValue: last.created_at, id: last.id }
+  }
+  return buildPortalDatabasePage(rows, { ...scope, limit, orderColumn: 'created_at' })
 }
 
 export async function createCustomerCaseEvent(input: {
@@ -275,7 +325,12 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
       : 'billing_blocked'
     : 'open'
 
+  // Persist the same reference the customer list derives from the saved UUID.
+  const supportCaseId = input.caseType === 'other' && input.operationalImpact === 'none' && input.metadata?.support_case === true
+    ? randomUUID()
+    : null
   const payload = {
+    ...(supportCaseId ? { id: supportCaseId } : {}),
     company_id: input.companyId,
     customer_id: input.customerId,
     site_id: input.siteId ?? null,
@@ -310,6 +365,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     source: input.source ?? 'admin_customer_cases',
     metadata: {
       ...(input.metadata ?? {}),
+      ...(supportCaseId ? { support_public_reference: publicReference('support_case', input.companyId.toLowerCase(), supportCaseId) } : {}),
       prodatSentAt: input.prodatSentAt ?? null,
       assessment,
     },
@@ -334,15 +390,17 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
   })
 
   if (row.billing_blocked || row.case_type === 'withdrawal') {
-    await applyCustomerCaseOperationalStops(row, input.actorUserId ?? null)
+    const stops = await applyCustomerCaseOperationalStops(row, input.actorUserId ?? null)
     await createCustomerCaseEvent({
       companyId: row.company_id,
       customerCaseId: row.id,
       customerId: row.customer_id,
       eventType: 'operational_stop_applied',
       eventStatus: 'warning',
-      message: 'Onboarding, outbound, mätvärdesbegäran och fakturering blockerades enligt ärendets status.',
-      payload: { scenario: row.withdrawal_scenario, billingBlocked: row.billing_blocked },
+      message: stops.scope === 'contract'
+        ? `Stopp tillämpades för det valda avtalet${stops.skippedRegisters.length ? '; register utan anläggning eller mätpunkt kräver manuell kontroll' : ''}.`
+        : 'Onboarding, outbound, mätvärdesbegäran och fakturering blockerades enligt ärendets status.',
+      payload: { scenario: row.withdrawal_scenario, billingBlocked: row.billing_blocked, stopScope: stops },
       actorUserId: input.actorUserId ?? null,
     })
   }
@@ -386,6 +444,45 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
   })
 
   return (await getCustomerCaseById(row.id, row.company_id)) ?? row
+}
+
+export async function updateObservedSupportCaseStatus(input: {
+  caseId: string
+  companyId: string
+  customerId: string
+  actorUserId: string
+  status: string
+  expectedStatus: string
+  expectedSource: string | null
+  message: string | null
+}) {
+  type ObservedStatusRpc = (
+    name: 'gridex_update_ops_support_case_status_if_current_v1',
+    args: {
+      p_case_id: string
+      p_company_id: string
+      p_customer_id: string
+      p_status: string
+      p_actor_user_id: string
+      p_expected_source: string | null
+      p_expected_status: string
+      p_message: string | null
+    },
+  ) => PromiseLike<{ data: unknown; error: unknown }>
+
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as ObservedStatusRpc
+  const { data, error } = await rpc('gridex_update_ops_support_case_status_if_current_v1', {
+    p_case_id: input.caseId,
+    p_company_id: input.companyId,
+    p_customer_id: input.customerId,
+    p_status: input.status,
+    p_actor_user_id: input.actorUserId,
+    p_expected_source: input.expectedSource,
+    p_expected_status: input.expectedStatus,
+    p_message: input.message,
+  })
+  if (error) throw error
+  return data as CustomerCaseRow
 }
 
 export async function updateCustomerCaseStatus(input: {

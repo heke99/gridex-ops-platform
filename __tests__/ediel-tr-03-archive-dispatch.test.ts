@@ -8,7 +8,13 @@ const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), smtp: vi.fn(), uploa
   snapshots: [] as Row[], objects: new Map<string, Buffer>(), binding: null as Row | null,
   attemptId: '', observation: null as Row | null, actions: [] as string[] }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: io.from,
-  storage: { from: () => ({ upload: io.upload, download: io.download, remove: vi.fn() }) } } }))
+  storage: { from: () => ({ upload: io.upload, download: (...args: unknown[]) => {
+    const blob = io.download(...args)
+    return Object.assign(blob, { asStream: async () => {
+      const { data, error } = await blob
+      return { data: data?.stream() ?? null, error }
+    } })
+  }, remove: vi.fn() }) } } }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: io.smtp }) } }))
 
 import { sendCorrectionFencedEmail } from '@/lib/ediel/sources/correctionOutboundDispatch'
@@ -126,7 +132,7 @@ for (const mode of ['raw', 'smime', 'attachment'] as const) {
     // Public repeat-send must consume the retained receipt before compilation,
     // archival, route selection or another provider/fence entry.
     expect(await sendEdielMessageViaSmtp(message(), { actorUserId })).toEqual({ accepted: [to], rejected: [],
-      messageId: '<provider-distinct@example.invalid>', dispatchObservedAt: clock })
+      messageId: '<provider-distinct@example.invalid>', dispatchObservedAt: clock, delivery: 'repaired_projection' })
     await readVerifiedEdielTransportCopy({ companyId, actorUserId, messageId, attemptId: io.attemptId })
     expect(io.snapshots).toEqual(stored); expect(io.smtp).toHaveBeenCalledTimes(1)
     expect(io.upload).toHaveBeenCalledTimes(1)

@@ -51,13 +51,33 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'company_id får inte skickas till spotpris-cron. Spotpris är global marknadsdata per elområde.' }, { status: 400 })
   }
 
+  // Explicit parameters are validated at the route boundary so an invalid
+  // operator request is a 4xx, distinct from a provider/import failure (5xx).
+  const requestedDate = request.nextUrl.searchParams.get('calendar_date') ?? request.nextUrl.searchParams.get('calendarDate')
+  let priceAreas: ReturnType<typeof normalizeSpotAutoImportAreas>
+  let explicitDate: string | null = null
+  let invalidParameter: 'price_areas' | 'calendar_date' = 'price_areas'
   try {
-    const requestedDate = request.nextUrl.searchParams.get('calendar_date') ?? request.nextUrl.searchParams.get('calendarDate')
-    const priceAreas = normalizeSpotAutoImportAreas(request.nextUrl.searchParams.get('price_areas') ?? request.nextUrl.searchParams.get('priceAreas'))
+    priceAreas = normalizeSpotAutoImportAreas(request.nextUrl.searchParams.get('price_areas') ?? request.nextUrl.searchParams.get('priceAreas'))
+    invalidParameter = 'calendar_date'
+    if (requestedDate) explicitDate = strictIsoDate(requestedDate, 'calendar_date')
+  } catch {
+    // Fixed client-facing text: internal error messages never leave the API boundary.
+    return NextResponse.json({
+      ok: false,
+      code: 'invalid_spot_price_cron_parameters',
+      error: invalidParameter === 'calendar_date'
+        ? 'calendar_date måste anges som YYYY-MM-DD.'
+        : 'price_areas får endast innehålla SE1, SE2, SE3 eller SE4.',
+      field: invalidParameter,
+    }, { status: 400 })
+  }
+
+  try {
     const force = parseForce(request)
     const now = new Date()
-    const dates = requestedDate
-      ? [strictIsoDate(requestedDate, 'calendar_date')]
+    const dates = explicitDate
+      ? [explicitDate]
       : [
           previousStockholmCalendarDate(now),
           currentStockholmCalendarDate(now),
@@ -77,7 +97,7 @@ export async function POST(request: NextRequest) {
         // Yesterday (D-1) is re-verified once per run so late provider
         // corrections are picked up; an incomplete refresh never downgrades
         // an already verified day (see importSpotPricesForDayArea).
-        force: force || (!requestedDate && previousDay) || currentDay || nextDay,
+        force: force || (!explicitDate && previousDay) || currentDay || nextDay,
       }))
     }
 

@@ -11,6 +11,7 @@ import { PARTNER_API_VERSION } from '@/lib/partner-api/openApi'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
 import { loadWebhookCredentialClients, webhookCredentialDecision } from '@/lib/integrations/webhookCredentialPolicy'
 import { projectWebsiteWebhookResponse, websiteWebhookResponseRevision } from '@/lib/integrations/apiResponseProfile'
+import { readVaultWebhookSigningSecrets, type WebhookSigningSecrets } from '@/lib/integrations/webhookVaultSecrets'
 
 type WebhookSubscriptionRow = {
   id: string
@@ -62,17 +63,22 @@ function eventMatchesSubscription(eventType: string, subscriptionTypes: string[]
   return subscriptionTypes.includes('*') || subscriptionTypes.includes(eventType)
 }
 
-function signingSecret(subscription: WebhookSubscriptionRow): string | null {
+/** 'unavailable' means the run-scoped Vault read failed; null means no secret is configured. */
+function signingSecret(subscription: WebhookSubscriptionRow, vaultSecrets: WebhookSigningSecrets): string | null | 'unavailable' {
   const byRef = subscription.signing_secret_ref
     ? process.env[`WEBHOOK_SIGNING_SECRET_${subscription.signing_secret_ref}`]
     : null
-  return byRef ?? null
+  if (byRef) return byRef
+  if (!vaultSecrets.has(subscription.id)) return null
+  return vaultSecrets.get(subscription.id) ?? 'unavailable'
 }
 
 function eventEnvironment(data: Record<string, unknown>): 'test' | 'production' | null {
   const value = String(data.environment ?? '').trim().toLowerCase()
   return value === 'test' || value === 'production' ? value : null
 }
+
+const PUBLIC_EVENT_ID_PATTERN = /^event_[a-f0-9]{32}$/
 
 function opaqueReference(
   prefix: string,
@@ -215,8 +221,14 @@ export function buildPublicWebhookPayload(
         )
       : null)
 
+  // The database assigns every new event a random opaque reference
+  // (domain_events.public_event_id, 20261202060600). Events created before that
+  // keep the reference they were already delivered and listed with.
+  const storedEventId = (event as DomainEventRow & { public_event_id?: string | null }).public_event_id
   return {
-    event_id: opaqueReference('event', tenantReference, event.id),
+    event_id: storedEventId && PUBLIC_EVENT_ID_PATTERN.test(storedEventId)
+      ? storedEventId
+      : opaqueReference('event', tenantReference, event.id),
     event_type: event.event_type,
     created_at: event.occurred_at,
     organization_reference: organizationReference,
@@ -452,23 +464,46 @@ async function updateSubscriptionSuccess(subscriptionId: string) {
     })
 }
 
-async function updateSubscriptionFailure(subscription: WebhookSubscriptionRow, deadLetter: boolean) {
-  await supabaseService
-    .from('webhook_subscriptions')
-    .update({
-      last_failure_at: new Date().toISOString(),
-      failure_count: Number(subscription.failure_count ?? 0) + 1,
-      status: deadLetter && Number(subscription.failure_count ?? 0) + 1 >= 10 ? 'paused' : subscription.status,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', subscription.id)
-    .then((result: { error: unknown | null }) => {
-      if (result.error && !missingSchema(result.error)) throw result.error
-    })
+async function readSubscriptionState(subscriptionId: string, companyId: string) {
+  const { data, error } = await supabaseService.from('webhook_subscriptions')
+    .select('status,failure_count').eq('id', subscriptionId).eq('company_id', companyId).maybeSingle()
+  if (error && !missingSchema(error)) throw error
+  return data
 }
 
+async function updateSubscriptionFailure(subscription: WebhookSubscriptionRow, deadLetter: boolean) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await readSubscriptionState(subscription.id, subscription.company_id)
+    if (!current) return
+    const failureCount = current.failure_count + 1
+    const pause = current.status === 'active' && deadLetter && failureCount >= 10
+    const now = new Date().toISOString()
+    const { data, error } = await supabaseService.from('webhook_subscriptions')
+      .update({
+        last_failure_at: now,
+        failure_count: failureCount,
+        ...(pause ? { status: 'paused' } : {}),
+        updated_at: now,
+      })
+      .eq('id', subscription.id).eq('company_id', subscription.company_id)
+      .eq('status', current.status).eq('failure_count', current.failure_count)
+      .select('id').maybeSingle()
+    if (error && !missingSchema(error)) throw error
+    if (data || error) return
+  }
+  throw new Error('webhook_subscription_feedback_changed_concurrently')
+}
+
+export type WebhookFanoutCounts = { matched: number; created: number; reused: number }
+
+/** Matched subscriptions. Use the detailed variant for created/reused delivery rows. */
 export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, options: EnqueueOptions = {}): Promise<number> {
-  if (!event.company_id) return 0
+  return (await enqueueWebhookDeliveriesForEventDetailed(event, options)).matched
+}
+
+export async function enqueueWebhookDeliveriesForEventDetailed(event: DomainEventRow, options: EnqueueOptions = {}): Promise<WebhookFanoutCounts> {
+  const none = { matched: 0, created: 0, reused: 0 }
+  if (!event.company_id) return none
 
   let query = supabaseService
     .from('webhook_subscriptions')
@@ -481,17 +516,17 @@ export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, op
   const { data, error } = await query
 
   if (error) {
-    if (missingSchema(error) && !options.strict) return 0
+    if (missingSchema(error) && !options.strict) return none
     if (missingSchema(error)) throw new Error('webhook_schema_not_ready')
     throw error
   }
 
-  const tenantReference = await loadExternalTenantReference(event.company_id)
-
   const subscriptions = ((data ?? []) as WebhookSubscriptionRow[])
     .filter((subscription) => options.force || eventMatchesSubscription(event.event_type, subscription.event_types ?? []))
 
-  if (subscriptions.length === 0) return 0
+  if (subscriptions.length === 0) return none
+  // Only needed to build a delivery payload; an event without a receiver completes without it (API-130).
+  const tenantReference = await loadExternalTenantReference(event.company_id)
 
   const rows = subscriptions.map((subscription) => ({
     company_id: event.company_id,
@@ -504,19 +539,23 @@ export async function enqueueWebhookDeliveriesForEvent(event: DomainEventRow, op
     payload: buildPublicWebhookPayload(event, tenantReference, isPartnerSubscription(subscription) ? 'partner' : 'website'),
   }))
 
-  const { error: insertError } = await supabaseService
+  // ignoreDuplicates returns only the rows this call inserted.
+  const { data: inserted, error: insertError } = await supabaseService
     .from('webhook_deliveries')
     .upsert(rows, { onConflict: 'idempotency_key', ignoreDuplicates: true })
+    .select('id')
 
   if (insertError) {
     if (missingSchema(insertError) && !options.strict) {
       console.warn('[webhooks] webhook delivery enqueue skipped because live schema is incomplete', insertError)
-      return 0
+      return none
     }
     if (missingSchema(insertError)) throw new Error('webhook_schema_not_ready')
     throw insertError
   }
-  return rows.length
+  const created = Array.isArray(inserted) ? inserted.length : 0
+  if (created > rows.length) throw new Error('webhook_fanout_receipt_invalid')
+  return { matched: rows.length, created, reused: rows.length - created }
 }
 
 async function recoverStaleDeliveries() {
@@ -583,6 +622,28 @@ async function markDeliveryUncertain(input: {
   if (!data?.id) throw new Error('webhook_delivery_uncertain_status_not_persisted')
 }
 
+/**
+ * Return claimed jobs that never reached transport to the queue (API-122, API-126).
+ * Only rows still locked by this batch are touched; attempts are unchanged, so the
+ * job is not counted as a delivery attempt and is due again immediately.
+ */
+async function releaseUnstartedDeliveries(deliveries: WebhookDeliveryRow[]) {
+  const now = new Date().toISOString()
+  for (const [status, rows] of [
+    ['queued', deliveries.filter(delivery => delivery.attempts === 0)],
+    ['failed', deliveries.filter(delivery => delivery.attempts > 0)],
+  ] as const) {
+    if (rows.length === 0) continue
+    const { error } = await supabaseService
+      .from('webhook_deliveries')
+      .update({ status, locked_at: null, locked_by: null, updated_at: now })
+      .in('id', rows.map(delivery => delivery.id))
+      .eq('status', 'processing')
+      .eq('locked_by', rows[0].locked_by ?? '')
+    if (error) throw error
+  }
+}
+
 async function claimDueDeliveries(limit: number) {
   await recoverStaleDeliveries()
   const now = new Date().toISOString()
@@ -614,8 +675,14 @@ async function claimDueDeliveries(limit: number) {
 
   if (claimed.error) throw claimed.error
   const allowed: WebhookDeliveryRow[] = []
+  // One decision per company right after the claim (API-125); the transport step
+  // still asks again immediately before each network call.
+  const decisions = new Map<string, Awaited<ReturnType<typeof getTenantOperationDecision>>>()
+  // query-loop-budget: bounded-claimed-batch max=100 (one decision per distinct company)
   for (const delivery of (claimed.data ?? []) as WebhookDeliveryRow[]) {
-    const decision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
+    const decision = decisions.get(delivery.company_id)
+      ?? await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
+    decisions.set(delivery.company_id, decision)
     if (!decision.allowed) {
       await finalizeClaimedDelivery(delivery, {
         status: 'blocked_tenant_state',
@@ -632,10 +699,7 @@ async function claimDueDeliveries(limit: number) {
   return allowed
 }
 
-export async function dispatchDueWebhookDeliveries(limit = 25) {
-  const deliveries = await claimDueDeliveries(limit)
-  if (deliveries.length === 0) return { processed: 0, sent: 0, failed: 0, deliveryUncertain: 0 }
-
+async function loadDispatchContext(deliveries: WebhookDeliveryRow[]) {
   const subscriptionIds = Array.from(new Set(deliveries.map((delivery) => delivery.webhook_subscription_id)))
   const { data: subscriptionRows, error: subscriptionError } = await supabaseService
     .from('webhook_subscriptions')
@@ -661,14 +725,49 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
     if (error) throw error
     for (const client of data ?? []) representationClients.set(client.id, client)
   }
+  const vaultSecrets = await readVaultWebhookSigningSecrets(
+    [...subscriptions.values()].filter(subscription => subscription.status === 'active'),
+  )
+  return { subscriptions, credentialClients, representationClients, vaultSecrets }
+}
+
+/** Default wall-clock budget for starting transports in one dispatch run (API-126). */
+const DEFAULT_DISPATCH_BUDGET_MS = 240_000
+
+export async function dispatchDueWebhookDeliveries(limit = 25, options: { budgetMs?: number } = {}) {
+  const startedAt = Date.now()
+  const budgetMs = options.budgetMs ?? DEFAULT_DISPATCH_BUDGET_MS
+  const deliveries = await claimDueDeliveries(limit)
+  if (deliveries.length === 0) return { processed: 0, sent: 0, failed: 0, deliveryUncertain: 0, released: 0 }
+
+  let context: Awaited<ReturnType<typeof loadDispatchContext>>
+  try {
+    context = await loadDispatchContext(deliveries)
+  } catch (error) {
+    // Nothing was sent: return the batch to the queue instead of leaving it to
+    // the stale-lock recovery, which would mark it delivery_uncertain (API-122).
+    await releaseUnstartedDeliveries(deliveries)
+    throw error
+  }
+  const { subscriptions, credentialClients, representationClients, vaultSecrets } = context
   let sent = 0
   let failed = 0
   let deliveryUncertain = 0
+  let processed = 0
 
-  for (const delivery of deliveries) {
+  for (const [index, delivery] of deliveries.entries()) {
     const subscription = subscriptions.get(delivery.webhook_subscription_id)
+    if (Date.now() - startedAt + (subscription?.timeout_ms ?? 0) > budgetMs) {
+      // A slow receiver must not keep later jobs locked past the worker budget (API-126).
+      const remaining = deliveries.slice(index)
+      await releaseUnstartedDeliveries(remaining)
+      return { processed, sent, failed, deliveryUncertain, released: remaining.length }
+    }
+    processed += 1
     const attempts = delivery.attempts + 1
     const targetUrl = delivery.target_url || subscription?.endpoint_url || null
+    // Delivery boundary: a tenant paused or closed after the claim gets no delivery
+    // and no counted attempt. The transport boundary below checks again.
     const tenantDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
     if (!tenantDecision.allowed) {
       await finalizeClaimedDelivery(delivery, {
@@ -711,8 +810,8 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
       continue
     }
 
-    const secret = signingSecret(subscription)
-    if (!secret) {
+    const secret = signingSecret(subscription, vaultSecrets)
+    if (!secret || secret === 'unavailable') {
       const deadLetter = attempts >= delivery.max_attempts
       await finalizeClaimedDelivery(delivery, {
         status: deadLetter ? 'dead_letter' : 'failed',
@@ -720,7 +819,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
         last_attempt_at: new Date().toISOString(),
         failed_at: new Date().toISOString(),
         next_attempt_at: deadLetter ? new Date().toISOString() : nextAttempt(attempts),
-        failure_reason: 'webhook_signing_secret_missing',
+        failure_reason: secret === 'unavailable' ? 'webhook_signing_secret_unavailable' : 'webhook_signing_secret_missing',
         locked_at: null,
         locked_by: null,
         target_url: targetUrl,
@@ -777,7 +876,12 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
       publicDeliveryId = computedDeliveryId
       requestBodyHash = computedRequestBodyHash
 
-      const transportDecision = await getTenantOperationDecision(delivery.company_id, 'webhook.deliver')
+      // The batch snapshot may predate a pause committed by the operator or by
+      // the failure projection of an earlier delivery in this very batch.
+      const [transportDecision, subscriptionState] = await Promise.all([
+        getTenantOperationDecision(delivery.company_id, 'webhook.deliver'),
+        readSubscriptionState(subscription.id, delivery.company_id),
+      ])
       if (!transportDecision.allowed) {
         await finalizeClaimedDelivery(delivery, {
           status: 'blocked_tenant_state',
@@ -789,6 +893,16 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
           request_body_hash: requestBodyHash,
           locked_at: null,
           locked_by: null,
+        })
+        failed += 1
+        continue
+      }
+
+      if (subscriptionState?.status !== 'active') {
+        await finalizeClaimedDelivery(delivery, {
+          status: 'skipped', attempts, last_attempt_at: new Date().toISOString(),
+          failure_reason: 'Webhook subscription is not active at dispatch.',
+          locked_at: null, locked_by: null,
         })
         failed += 1
         continue
@@ -810,6 +924,8 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
       providerResponded = true
       responseStatus = response.status
       responseBody = response.body
+      // Kept so an incomplete/oversized response body can be followed up; there is no dedicated column.
+      const bodyReadError = response.bodyReadError ?? null
 
       if (response.ok) {
         await finalizeClaimedDelivery(delivery, {
@@ -822,7 +938,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
           delivery_uncertain_at: null,
-          failure_reason: null,
+          failure_reason: bodyReadError,
           locked_at: null,
           locked_by: null,
           target_url: targetUrl,
@@ -849,7 +965,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
           response_body: responseBody.slice(0, 4000),
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
-          failure_reason: `HTTP ${responseStatus}`,
+          failure_reason: bodyReadError ? `HTTP ${responseStatus}: ${bodyReadError}` : `HTTP ${responseStatus}`,
           locked_at: null,
           locked_by: null,
           target_url: targetUrl,
@@ -910,5 +1026,5 @@ export async function dispatchDueWebhookDeliveries(limit = 25) {
     }
   }
 
-  return { processed: deliveries.length, sent, failed, deliveryUncertain }
+  return { processed, sent, failed, deliveryUncertain, released: 0 }
 }

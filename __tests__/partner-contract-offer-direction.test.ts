@@ -17,7 +17,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     let inserted: Record<string, unknown> | null = null, patch: Record<string, unknown> | null = null, removed = false
     const predicates: Array<(row: Record<string, unknown>) => boolean> = []
     const run = async () => {
-      if (table === 'canonical_public_contract_diagnostics_v') return { data: [{ company_id: 'company_synthetic', channel: 'api', visible: true, offer_reference: 'offer_public', customer_type: 'private' }], error: null }
+      if (table === 'canonical_public_contract_diagnostics_v') {
+        const offer = { company_id: 'company_synthetic', channel: 'api', visible: true, offer_reference: 'offer_public', customer_type: 'private' }
+        return { data: predicates.every((predicate) => predicate(offer)) ? [offer] : [], error: null }
+      }
       if (table !== 'customer_portal_write_idempotency') throw new Error(`Unexpected business table: ${table}`)
       if (inserted) {
         if (m.ledger) return { data: null, error: { code: '23505' } }
@@ -29,8 +32,15 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       return { data: matches ? m.ledger : null, error: null }
     }
     const q: any = {
-      select: () => q, limit: () => q,
+      select: () => q, limit: () => q, order: () => q,
       eq: (key: string, value: unknown) => { predicates.push(row => row[key] === value); return q },
+      neq: (key: string, value: unknown) => { predicates.push(row => row[key] !== value); return q },
+      in: (key: string, values: unknown[]) => { predicates.push(row => values.includes(row[key])); return q },
+      not: (key: string, operator: string, value: unknown) => {
+        expect(operator).toBe('is')
+        predicates.push(row => row[key] !== value)
+        return q
+      },
       is: (key: string, value: unknown) => { predicates.push(row => row[key] === value); return q },
       insert: (row: Record<string, unknown>) => { inserted = row; return q },
       update: (row: Record<string, unknown>) => { patch = row; return q },

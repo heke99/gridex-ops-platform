@@ -85,12 +85,30 @@ function payloadHash(payload: unknown): string {
 
 /**
  * Operations whose business mutation is itself repeatable for the same idempotency key, so a
- * failed attempt may be retried with the same key without creating duplicates.
+ * failed attempt may be retried with the same key without creating duplicates. Their
+ * re-execution converges on the original durable receipt, so a processing row whose receipt
+ * was never confirmed is also resumed after RESUME_PROCESSING_AFTER_MS (API-177, API-56).
  */
 const RETRYABLE_AFTER_FAILURE_OPERATIONS = new Set([
   '/api/v1/customer/move-out',
   '/api/v1/customer/support/cases',
+  // API-43: gridex_record_website_customer_event_v1 is atomic and keyed.
+  '/api/v1/events',
+  '/api/v1/website/customer-events',
+  // API-177: gridex_mark_customer_notifications_read_v1 stores the receipt atomically.
+  '/api/v1/customer/notifications/read',
+  // API-56: the profile receipt is keyed and re-read before any write is repeated.
+  '/api/v1/customer/profile-update',
 ])
+
+type LegacyPortalWritePayload = {
+  request: Record<string, unknown>
+  fromCompletedResponse: (response: unknown) => Record<string, unknown> | undefined
+}
+
+// Longer than one normal attempt, so a genuinely concurrent request still gets
+// idempotency_in_progress; afterwards a convergent operation may resume.
+const RESUME_PROCESSING_AFTER_MS = 60_000
 
 export async function claimPortalWriteIdempotency(input: {
   companyId: string
@@ -99,30 +117,34 @@ export async function claimPortalWriteIdempotency(input: {
   operation: string
   idempotencyKey: string
   payload: unknown
+  invalidRequest?: ApiInputError
+  legacyPayload?: LegacyPortalWritePayload
 }): Promise<{ replay: boolean; recordId: string; statusCode?: number; responseBody?: unknown }> {
   const requestHash = payloadHash(input.payload)
   const now = new Date().toISOString()
-  const inserted = await supabaseService
-    .from('customer_portal_write_idempotency')
-    .insert({
-      company_id: input.companyId,
-      api_client_id: input.clientId,
-      customer_id: input.customerId,
-      route: input.operation,
-      idempotency_key: input.idempotencyKey,
-      request_hash: requestHash,
-      status: 'processing',
-      started_at: now,
-      updated_at: now,
-    })
-    .select('id,status,response_status,response_body,request_hash')
-    .maybeSingle()
+  if (!input.invalidRequest) {
+    const inserted = await supabaseService
+      .from('customer_portal_write_idempotency')
+      .insert({
+        company_id: input.companyId,
+        api_client_id: input.clientId,
+        customer_id: input.customerId,
+        route: input.operation,
+        idempotency_key: input.idempotencyKey,
+        request_hash: requestHash,
+        status: 'processing',
+        started_at: now,
+        updated_at: now,
+      })
+      .select('id,status,response_status,response_body,request_hash')
+      .maybeSingle()
 
-  if (!inserted.error && inserted.data) {
-    return { replay: false, recordId: String(inserted.data.id) }
+    if (!inserted.error && inserted.data) {
+      return { replay: false, recordId: String(inserted.data.id) }
+    }
+
+    if (String(inserted.error?.code ?? '') !== '23505') throw customerPortalWriteError(inserted.error)
   }
-
-  if (String(inserted.error?.code ?? '') !== '23505') throw customerPortalWriteError(inserted.error)
 
   let existingQuery = supabaseService
     .from('customer_portal_write_idempotency')
@@ -136,9 +158,23 @@ export async function claimPortalWriteIdempotency(input: {
     : existingQuery.eq('customer_id', input.customerId)
   const existing = await existingQuery.maybeSingle()
   if (existing.error) throw existing.error
-  if (!existing.data) throw new Error('Idempotency-raden kunde inte läsas efter konflikt.')
-  if (String(existing.data.request_hash) !== requestHash) {
-    throw new ApiInputError('Idempotency-Key har redan använts med annan payload.', 'idempotency_conflict', 409)
+  if (!existing.data) {
+    throw input.invalidRequest ?? new Error('Idempotency-raden kunde inte läsas efter konflikt.')
+  }
+  const storedHash = String(existing.data.request_hash)
+  if (storedHash !== requestHash) {
+    const legacy = input.legacyPayload
+    // API-65: completed receipts can recover the original payload shape. Confirm
+    // it against the stored hash before treating it as an equivalent retry.
+    const completedPayload = legacy && existing.data.status === 'completed'
+      ? legacy.fromCompletedResponse(existing.data.response_body)
+      : undefined
+    if (!legacy || (
+      storedHash !== payloadHash(legacy.request) &&
+      (completedPayload === undefined || storedHash !== payloadHash(completedPayload))
+    )) {
+      throw new ApiInputError('Idempotency-Key har redan använts med annan payload.', 'idempotency_conflict', 409)
+    }
   }
   if (String(existing.data.status) === 'completed') {
     return {
@@ -147,6 +183,14 @@ export async function claimPortalWriteIdempotency(input: {
       statusCode: Number(existing.data.response_status ?? 200),
       responseBody: existing.data.response_body,
     }
+  }
+  // An invalid request may only replay a completed receipt; it never takes
+  // over a failed or (stale) processing claim, which would run the write.
+  if (input.invalidRequest) {
+    if (String(existing.data.status) === 'processing') {
+      throw new ApiInputError('Ett identiskt anrop behandlas redan.', 'idempotency_in_progress', 409)
+    }
+    throw input.invalidRequest
   }
   if (
     String(existing.data.status) === 'failed' &&
@@ -181,6 +225,24 @@ export async function claimPortalWriteIdempotency(input: {
     )
   }
   const startedAt = Date.parse(String(existing.data.started_at ?? ''))
+  if (
+    RETRYABLE_AFTER_FAILURE_OPERATIONS.has(input.operation) &&
+    Number.isFinite(startedAt) && Date.now() - startedAt > RESUME_PROCESSING_AFTER_MS
+  ) {
+    // Compare-and-set on the observed started_at: only one retry takes over.
+    const resumed = await supabaseService
+      .from('customer_portal_write_idempotency')
+      .update({ started_at: now, updated_at: now })
+      .eq('id', existing.data.id)
+      .eq('company_id', input.companyId)
+      .eq('status', 'processing')
+      .eq('started_at', existing.data.started_at)
+      .select('id')
+      .maybeSingle()
+    if (resumed.error) throw resumed.error
+    if (resumed.data) return { replay: false, recordId: String(resumed.data.id) }
+    throw new ApiInputError('Ett identiskt anrop behandlas redan.', 'idempotency_in_progress', 409)
+  }
   if (Number.isFinite(startedAt) && Date.now() - startedAt > STALE_PROCESSING_MS) {
     // The earlier attempt stopped without a confirmed result (crash, timeout
     // or lost completion). Its business effect is unknown, so it is neither
@@ -304,6 +366,7 @@ export type IdempotentWriteResult<T> = {
  * Executes an external customer write once for a tenant/client/customer tuple.
  * The callback must contain the complete business mutation. Replays return the
  * stored response and conflicting payloads are rejected before any write runs.
+ * An invalid request can replay a historical completion without taking a claim.
  */
 export async function executeIdempotentPortalWrite<T>(input: {
   request: NextRequest
@@ -312,7 +375,9 @@ export async function executeIdempotentPortalWrite<T>(input: {
   customerId: string | null
   operation: string
   payload: unknown
-  execute: () => Promise<IdempotentWriteResult<T>>
+  invalidRequest?: ApiInputError
+  legacyPayload?: LegacyPortalWritePayload
+  execute: (claim: { recordId: string }) => Promise<IdempotentWriteResult<T>>
 }): Promise<IdempotentWriteResult<T> & { replayed: boolean }> {
   const idempotencyKey = requireIdempotencyKey(input.request)
   const claim = await claimPortalWriteIdempotency({
@@ -322,6 +387,8 @@ export async function executeIdempotentPortalWrite<T>(input: {
     operation: input.operation,
     idempotencyKey,
     payload: input.payload,
+    invalidRequest: input.invalidRequest,
+    legacyPayload: input.legacyPayload,
   })
 
   if (claim.replay) {
@@ -334,7 +401,7 @@ export async function executeIdempotentPortalWrite<T>(input: {
 
   let result: IdempotentWriteResult<T>
   try {
-    result = await input.execute()
+    result = await input.execute({ recordId: claim.recordId })
   } catch (error) {
     if (error instanceof IdempotentWriteNotStartedError) {
       await releasePortalWriteIdempotency({ recordId: claim.recordId, companyId: input.companyId }).catch(() => undefined)

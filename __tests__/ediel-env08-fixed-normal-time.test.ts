@@ -1,5 +1,5 @@
 // masterplan: ENV-08, AT-ENV-08
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { canonicalBusinessDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
@@ -90,6 +90,13 @@ describe('ENV08 source-preserving UTC storage preparation', () => {
 })
 
 describe('ENV08 fixed-CET days have 96 quarters across Swedish DST transitions', () => {
+  beforeAll(() => {
+    vi.stubEnv('TZ', 'Europe/Stockholm')
+    expect(new Date('2026-07-01T00:00:00Z').getTimezoneOffset()).toBe(-120)
+  })
+
+  afterAll(() => vi.unstubAllEnvs())
+
   for (const [date, next] of [['2026-03-29', '2026-03-30'], ['2026-10-25', '2026-10-26']]) {
     it.each([92, 96, 100])(`${date}: actual profile accepts 96 and rejects %i instead of a local-DST day`, count => {
       const source = energyHandoffMessage(date)
