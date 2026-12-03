@@ -9,6 +9,7 @@ import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { readInvoiceGroupMutationErrorCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
+import { paymentPeriodTooShortMessage } from '@/lib/billing/invoicePaymentPeriod'
 
 export const consolidatedInvoiceStatuses = {
   pending_review: 'Väntar på attest',
@@ -154,6 +155,8 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     const message = result.error?.message
     if (message === 'invoice_group_review_missing') throw new Error('Samlingsfakturan finns inte i valt bolag.')
     if (message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
+    const periodTooShort = paymentPeriodTooShortMessage(result.error)
+    if (periodTooShort) throw new Error(periodTooShort)
     const groupError = readInvoiceGroupMutationErrorCode(result.error)
     if (groupError) return { success: false, groupError } as const
     throw new Error('Samlingsfakturan kunde inte attesteras. Kontrollera kundens underlag och fakturauppgifter.')
@@ -179,6 +182,8 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     if (error?.message === 'invoice_group_review_changed' || error?.message === 'invoice_group_issue_approval_required') {
       throw new Error('Korrekt attest saknas. Läs om och granska samlingsfakturan igen.')
     }
+    const periodTooShort = paymentPeriodTooShortMessage(error)
+    if (periodTooShort) throw new Error(periodTooShort)
     if (error?.code === '23514' && error.message === 'price_timeline_invoice_review_required') {
       throw new Error('Prisunderlaget har ändrats. Läs om och granska prisperioderna igen.')
     }

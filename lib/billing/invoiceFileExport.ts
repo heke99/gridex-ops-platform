@@ -18,6 +18,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { addCalendarDays } from '@/lib/time/stockholm'
+import { isConsumerInvoiceCustomer, requiredInvoiceDueDate } from '@/lib/billing/invoicePaymentPeriod'
 
 /**
  * Invoice file export: for tenants whose invoice provider reads a file instead of an API.
@@ -220,7 +221,10 @@ export function buildInvoiceFileRow(input: {
   const deliveryMethod = selectedMethod === 'paper' || selectedMethod === 'email' ? selectedMethod : null
   const email = deliveryMethod ? text(address.email) : text(address.email) ?? text(input.legacyItem?.invoice_email)
   const country = text(address.country)
-  const { invoiceDate, dueDate } = invoiceDates(input.now, input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS)
+  // Owner decision 2026-12-03: counted from the day the file is produced for sending; consumers no earlier than the 28th.
+  const { invoiceDate } = invoiceDates(input.now)
+  const dueDate = requiredInvoiceDueDate({ sendDate: invoiceDate, paymentDays: input.paymentDays ?? INVOICE_FILE_PAYMENT_DAYS,
+    consumer: isConsumerInvoiceCustomer(input.customer) })
   const neutral = input.provider === 'file_export'
   const invoiceReference = text(input.invoice.invoice_reference)
   if (neutral && !invoiceReference) throw staleSelection()
