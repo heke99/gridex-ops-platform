@@ -428,7 +428,9 @@ export async function approveRestrictionEdielExceptionAction(formData: FormData)
     const scope = await resolveRestrictionScope()
     const caseId = text(formData, 'case_id')
     if (!isUuid(caseId)) throw new ErasureCommandError('restriction_ediel_case_not_found')
-    await callErasureCommand('gridex_approve_ediel_restriction_exception_v1', {
+    const consentId = text(formData, 'consent_id')
+    // 020095: ground consent needs a recorded consent; the database validates coverage.
+    const result = await callErasureCommand<{ routed?: boolean } | null>('gridex_approve_ediel_restriction_exception_v1', {
       p_company_id: scope.companyId, p_case_id: caseId, p_actor_user_id: scope.actorUserId,
       p_exception: {
         messageType: text(formData, 'message_type'),
@@ -437,8 +439,55 @@ export async function approveRestrictionEdielExceptionAction(formData: FormData)
         reason: text(formData, 'reason'),
         ground: text(formData, 'ground'),
         evidenceReference: text(formData, 'evidence_reference'),
+        ...(consentId ? { consentId } : {}),
       },
     })
+    // A mandatory contact field covered by the restriction stops approval and routes the case.
+    if (result?.routed) return withParams('/admin/gdpr/restrictions/ediel-queue', { error: 'restriction_ediel_mandatory_contact_restricted' })
     return withParams('/admin/gdpr/restrictions/ediel-queue', { ok: 'ediel_exception_approved' })
+  })
+}
+
+// Recorded consent for an art. 18.2 exception (20261203020095). The customer's
+// request for the action is never consent; the database refuses it and requires
+// what was approved, the information given, the time and every validity flag.
+export async function recordRestrictionConsentAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr/restrictions/ediel-queue', async () => {
+    const scope = await resolveRestrictionScope()
+    const restrictionId = text(formData, 'restriction_id')
+    if (!isUuid(restrictionId)) throw new ErasureCommandError('customer_restriction_not_found')
+    const list = (name: string) => text(formData, name).split(',').map((value) => value.trim()).filter(Boolean)
+    const consentedAt = text(formData, 'consented_at')
+    const result = await callErasureCommand<{ consentId: string }>('gridex_record_customer_restriction_consent_v1', {
+      p_company_id: scope.companyId, p_restriction_id: restrictionId, p_actor_user_id: scope.actorUserId,
+      p_consent: {
+        approvedProcessing: text(formData, 'approved_processing'),
+        informationProvided: text(formData, 'information_provided'),
+        consentedAt: consentedAt ? new Date(consentedAt).toISOString() : '',
+        evidenceKind: text(formData, 'evidence_kind'),
+        evidenceReference: text(formData, 'evidence_reference'),
+        freelyGiven: formData.get('freely_given') === 'on',
+        specific: formData.get('specific') === 'on',
+        informed: formData.get('informed') === 'on',
+        unambiguous: formData.get('unambiguous') === 'on',
+        messageTypes: list('message_types'),
+        recipients: list('recipients'),
+        segments: list('segments'),
+      },
+    })
+    return withParams('/admin/gdpr/restrictions/ediel-queue', { ok: 'consent_recorded', consent: result.consentId })
+  })
+}
+
+export async function withdrawRestrictionConsentAction(formData: FormData): Promise<void> {
+  await runStep('/admin/gdpr/restrictions/ediel-queue', async () => {
+    const scope = await resolveRestrictionScope()
+    const consentId = text(formData, 'consent_id')
+    if (!isUuid(consentId)) throw new ErasureCommandError('restriction_consent_not_found')
+    await callErasureCommand('gridex_withdraw_customer_restriction_consent_v1', {
+      p_company_id: scope.companyId, p_consent_id: consentId, p_actor_user_id: scope.actorUserId,
+      p_reference: text(formData, 'withdrawal_reference'),
+    })
+    return withParams('/admin/gdpr/restrictions/ediel-queue', { ok: 'consent_withdrawn' })
   })
 }
