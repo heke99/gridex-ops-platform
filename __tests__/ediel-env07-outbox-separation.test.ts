@@ -12,6 +12,10 @@ const port = vi.hoisted(() => ({
   submitted: [] as Array<{ company: string | null; raw: string | null }>, messageReads: [] as Array<[string, string]>,
   rpc: vi.fn(), from: vi.fn(), get: vi.fn(), send: vi.fn(),
 }))
+// GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
+}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc, from: port.from } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: port.get }))
 vi.mock('@/lib/ediel/transport', () => ({ sendEdielMessageViaSmtp: port.send }))

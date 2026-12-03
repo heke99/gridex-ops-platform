@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
+import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 
 export type ClaimedEdielOutboxItem = {
   id: string
@@ -104,6 +105,12 @@ export async function claimEdielOutboxItemsWithProgress(params: {
       })
       continue
     }
+    // GDPR art. 18: the message of a restricted customer is held, the batch continues
+    // (20261203020080). Lifting the restriction re-queues it. A failed check throws.
+    if (await isOutboundItemProcessingRestricted({ companyId: item.company_id, channel: 'ediel_outbox', itemId: item.id })) {
+      await blockClaimedOutboxItem({ outboxItemId: item.id, workerId, batch, reason: CUSTOMER_PROCESSING_RESTRICTED })
+      continue
+    }
     allowed.push(item)
   }
   return { items: allowed, claimed: claimed.length, blocked: claimed.length - allowed.length, staleTransitionCount: data.staleTransitionCount }
@@ -166,6 +173,10 @@ export async function claimEdielOutboxItem(params: {
       companyStatus: decision.company_status,
       operationDecision: decision as unknown as Record<string, unknown>,
     })
+    return null
+  }
+  if (await isOutboundItemProcessingRestricted({ companyId: claimed.company_id, channel: 'ediel_outbox', itemId: claimed.id })) {
+    await blockClaimedOutboxItem({ outboxItemId: claimed.id, workerId: params.workerId, reason: CUSTOMER_PROCESSING_RESTRICTED })
     return null
   }
   return claimed

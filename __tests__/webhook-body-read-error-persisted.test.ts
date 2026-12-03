@@ -7,6 +7,10 @@ const m = vi.hoisted(() => ({
   failProjection: true, failCanonicalUpdate: false,
   transport: vi.fn(async (): Promise<{ status: number; ok: boolean; body: string; bodyReadError?: string }> => ({ status: 200, ok: true, body: 'synthetic accepted' })),
 }))
+// GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
+}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
     let patch: Record<string, unknown> | null = null

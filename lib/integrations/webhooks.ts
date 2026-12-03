@@ -2,6 +2,7 @@ import { createHash, createHmac } from 'node:crypto'
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
+import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { DomainEventRow } from '@/lib/events/domainEvents'
 import { loadExternalTenantReference } from '@/lib/integrations/tenantContext'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
@@ -889,6 +890,23 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
           blocked_at: new Date().toISOString(),
           company_status_snapshot: transportDecision.company_status,
           operation_decision_snapshot: transportDecision,
+          public_delivery_id: publicDeliveryId,
+          request_body_hash: requestBodyHash,
+          locked_at: null,
+          locked_by: null,
+        })
+        failed += 1
+        continue
+      }
+
+      // GDPR art. 18: a delivery carrying a restricted customer's data is held
+      // right before the network call, without a counted attempt; lifting the
+      // restriction re-queues it (20261203020080). A failed check throws.
+      if (await isOutboundItemProcessingRestricted({ companyId: delivery.company_id, channel: 'webhook_deliveries', itemId: delivery.id })) {
+        await finalizeClaimedDelivery(delivery, {
+          status: 'blocked_tenant_state',
+          blocked_reason: CUSTOMER_PROCESSING_RESTRICTED,
+          blocked_at: new Date().toISOString(),
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
           locked_at: null,
