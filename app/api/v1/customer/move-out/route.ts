@@ -21,6 +21,16 @@ export const dynamic = 'force-dynamic'
 
 type JsonRecord = Record<string, unknown>
 
+// K23 follow-up: v2 applies the move-out rule shared with the portal (one active
+// move-out per company, customer and site) before the unchanged v1 command.
+// Until the generated database types capture v2, the call is typed here.
+type CustomerMoveOutRpc = {
+  rpc(name: 'gridex_submit_customer_move_out_v2', input: { p_command: JsonRecord }): PromiseLike<{
+    data: unknown
+    error: { message?: string; code?: string } | null
+  }>
+}
+
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
@@ -116,8 +126,8 @@ function record(value: unknown): JsonRecord {
         ? new ApiInputError(`${invalidObjectField} måste vara ett JSON-objekt.`, 'invalid_json_object', 400, invalidObjectField)
         : undefined,
       execute: async () => {
-        const { data, error } = await supabaseService
-          .rpc('gridex_submit_customer_move_out_v1', {
+        const { data, error } = await (supabaseService as unknown as CustomerMoveOutRpc)
+          .rpc('gridex_submit_customer_move_out_v2', {
             p_command: {
               company_id: context.client.company_id,
               customer_id: context.identity.customer_id,

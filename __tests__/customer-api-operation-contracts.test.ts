@@ -199,7 +199,7 @@ beforeEach(() => {
     }
     if (name === 'portal_customer_documents_page_v1') return { data: m.tables.customer_documents, error: null }
     if (name === 'portal_customer_events_page_v1') return { data: m.tables.customer_events, error: null }
-    if (name === 'gridex_submit_customer_move_out_v1') return { data: { completion_reference: 'completion_synthetic', customer_reference: 'tenant-customer-subject', facility_reference: ref('facility'), contract_reference: null, requested_move_out_date: '2026-10-13', status: 'submitted', submitted_at: CREATED, replayed: false }, error: null }
+    if (name === 'gridex_submit_customer_move_out_v2') return { data: { completion_reference: 'completion_synthetic', customer_reference: 'tenant-customer-subject', facility_reference: ref('facility'), contract_reference: null, requested_move_out_date: '2026-10-13', status: 'submitted', submitted_at: CREATED, replayed: false }, error: null }
     throw new Error(`Unexpected RPC ${name}`)
   })
 })

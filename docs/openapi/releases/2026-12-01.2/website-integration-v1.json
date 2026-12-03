@@ -17352,7 +17352,8 @@
     "PUBLIC_CONTRACT_SCHEMA_OUTDATED",
     "PUBLIC_CONTRACTS_TEMPORARILY_UNAVAILABLE",
     "offer_reference_mismatch",
-    "api_contract_profile_unavailable"
+    "api_contract_profile_unavailable",
+    "move_out_already_active"
   ],
   "x-scope-aliases": {
     "customer_portal.read": {

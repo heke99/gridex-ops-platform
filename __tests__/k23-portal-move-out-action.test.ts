@@ -85,6 +85,7 @@ it.each([
 it.each([
   ['portal_move_out_date_invalid', 'date'],
   ['portal_move_out_active_submission_conflict', 'conflict'],
+  ['move_out_already_active', 'conflict'],
   ['portal_move_out_forbidden', 'invalid'],
 ])('K23: databasens avslag %s visas som %s utan ärende', async (message, reason) => {
   io.rpc.mockResolvedValueOnce({ data: null, error: { message } })
