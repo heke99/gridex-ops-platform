@@ -53,6 +53,9 @@ type PageProps = {
     released?: string | string[]
     still_restricted?: string | string[]
     release_error?: string | string[]
+    payment_period_invoice?: string | string[]
+    payment_period_due?: string | string[]
+    payment_period_updated?: string | string[]
   }>
 }
 
@@ -142,6 +145,22 @@ function batchResultCount(value: unknown): number {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return 0
   const count = Number(value)
   return Number.isSafeInteger(count) ? count : 0
+}
+
+const noticeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Owner decision 2026-12-03: the draft whose term is too short, or the draft just updated to the required period. */
+function readPaymentPeriodNotice(params: { payment_period_invoice?: string | string[]; payment_period_due?: string | string[];
+  payment_period_updated?: string | string[] }) {
+  const single = (raw: string | string[] | undefined) => typeof raw === 'string' ? raw : null
+  const invoice = single(params.payment_period_invoice)
+  const updated = single(params.payment_period_updated)
+  const due = single(params.payment_period_due)
+  if (invoice && noticeUuid.test(invoice)) {
+    return { kind: 'too_short' as const, invoiceId: invoice.toLowerCase(), requiredDueDate: due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null }
+  }
+  if (updated && noticeUuid.test(updated)) return { kind: 'updated' as const, invoiceId: updated.toLowerCase(), requiredDueDate: null }
+  return undefined
 }
 
 export default async function AdminBillingPage({ searchParams }: PageProps) {
@@ -631,6 +650,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         {companyId ? <ConsolidatedInvoiceReview
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
           afterInvoiceId={params.group_after} canApprove={canExport}
+          paymentPeriod={readPaymentPeriodNotice(params)}
           canPrepareCorrection={canExport && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 

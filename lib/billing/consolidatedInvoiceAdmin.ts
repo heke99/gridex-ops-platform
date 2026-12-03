@@ -8,8 +8,8 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { parseBillingMonth } from '@/lib/time/stockholm'
-import { readInvoiceGroupMutationErrorCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
-import { paymentPeriodTooShortMessage } from '@/lib/billing/invoicePaymentPeriod'
+import { readInvoiceGroupMutationErrorCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
+import { INVOICE_PAYMENT_PERIOD_TOO_SHORT, paymentPeriodTooShortMessage } from '@/lib/billing/invoicePaymentPeriod'
 
 export const consolidatedInvoiceStatuses = {
   pending_review: 'Väntar på attest',
@@ -141,7 +141,57 @@ async function consolidatedInvoiceActionInput(input: { invoiceId: string; review
   return { user, companyId, invoiceId, reviewHash }
 }
 
-export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId: string; reviewHash: string }) {
+/** The draft's frozen term is shorter than the period that applies; the handler can update the unsent draft. */
+export type ConsolidatedInvoicePaymentPeriod = { invoiceId: string; requiredDueDate: string | null; message: string }
+
+export type ConsolidatedInvoiceCommandResult =
+  | { success: true }
+  | { success: false; groupError: InvoiceGroupPreparationCode }
+  | { success: false; paymentPeriod: ConsolidatedInvoicePaymentPeriod }
+
+function readPaymentPeriodTooShort(
+  error: { message?: string; details?: string | null } | null | undefined, invoiceId: string,
+): ConsolidatedInvoicePaymentPeriod | null {
+  const message = paymentPeriodTooShortMessage(error)
+  if (!message || error?.message !== INVOICE_PAYMENT_PERIOD_TOO_SHORT) return null
+  let requiredDueDate: string | null = null
+  try {
+    const parsed = JSON.parse(error.details ?? '') as { requiredDueDate?: unknown }
+    if (typeof parsed.requiredDueDate === 'string' && civilDate.test(parsed.requiredDueDate)) requiredDueDate = parsed.requiredDueDate
+  } catch { /* the stable message still offers the update */ }
+  return { invoiceId, requiredDueDate, message }
+}
+
+const paymentPeriodUpdateErrors: Record<string, string> = {
+  invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
+  invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
+  invoice_group_not_reviewable: 'Fakturan är redan skickad eller avbruten och ändras inte.',
+  invoice_payment_period_not_short: 'Utkastet har redan minst den betalningstid som gäller. Attestera det igen.',
+  invoice_payment_period_update_forbidden: 'Du saknar behörighet att uppdatera fakturautkast i valt bolag.',
+  invoice_group_source_busy: 'Fakturaunderlaget används just nu. Försök igen om en stund.',
+  invoice_group_issuer_terms_missing: 'Utkastets betalvillkor saknas. Förbered fakturan på nytt.',
+}
+
+/**
+ * Owner decision 2026-12-03: updates an unsent grouped draft to the required payment period. The database
+ * re-checks billing_underlay.export, the company, the review hash and that nothing has been sent; the handler then
+ * approves the updated draft normally.
+ */
+export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: string; reviewHash: string }) {
+  const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
+  const { data, error } = await supabaseService.rpc('gridex_apply_required_payment_period_v1', {
+    p_company_id: companyId, p_invoice_id: invoiceId, p_actor: user.id, p_review_hash: reviewHash,
+  })
+  const receipt = data as { invoiceId?: string; reviewHash?: string; requiredDueDate?: string } | null
+  if (error || receipt?.invoiceId !== invoiceId || typeof receipt.reviewHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.reviewHash)) {
+    const known = error?.message && Object.hasOwn(paymentPeriodUpdateErrors, error.message) ? paymentPeriodUpdateErrors[error.message] : null
+    throw new Error(known ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
+  }
+  return { success: true, invoiceId, reviewHash: receipt.reviewHash,
+    requiredDueDate: typeof receipt.requiredDueDate === 'string' && civilDate.test(receipt.requiredDueDate) ? receipt.requiredDueDate : null } as const
+}
+
+export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
   const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
   const result = await supabaseService.rpc('gridex_approve_consolidated_invoice_draft_v1', {
     p_company_id: companyId,
@@ -155,8 +205,8 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     const message = result.error?.message
     if (message === 'invoice_group_review_missing') throw new Error('Samlingsfakturan finns inte i valt bolag.')
     if (message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
-    const periodTooShort = paymentPeriodTooShortMessage(result.error)
-    if (periodTooShort) throw new Error(periodTooShort)
+    const paymentPeriod = readPaymentPeriodTooShort(result.error, invoiceId)
+    if (paymentPeriod) return { success: false, paymentPeriod } as const
     const groupError = readInvoiceGroupMutationErrorCode(result.error)
     if (groupError) return { success: false, groupError } as const
     throw new Error('Samlingsfakturan kunde inte attesteras. Kontrollera kundens underlag och fakturauppgifter.')
@@ -164,7 +214,7 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
   return { success: true } as const
 }
 
-export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: string; reviewHash: string }) {
+export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
   const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
   const { data, error } = await supabaseService.rpc('gridex_finish_consolidated_invoice_v1', {
     p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id,
@@ -182,8 +232,13 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     if (error?.message === 'invoice_group_review_changed' || error?.message === 'invoice_group_issue_approval_required') {
       throw new Error('Korrekt attest saknas. Läs om och granska samlingsfakturan igen.')
     }
-    const periodTooShort = paymentPeriodTooShortMessage(error)
-    if (periodTooShort) throw new Error(periodTooShort)
+    // Issue revalidates the frozen sources before the period check: an approval given before the 20-day rule
+    // fails as issuer terms missing. The update command itself refuses any draft whose term is not short.
+    const paymentPeriod = readPaymentPeriodTooShort(error, invoiceId) ??
+      (error?.message === 'invoice_group_issuer_terms_missing'
+        ? { invoiceId, requiredDueDate: null, message: 'Fakturans betalvillkor uppfyller inte det som gäller. Uppdatera utkastet till krävd förfallodag och attestera igen.' }
+        : null)
+    if (paymentPeriod) return { success: false, paymentPeriod } as const
     if (error?.code === '23514' && error.message === 'price_timeline_invoice_review_required') {
       throw new Error('Prisunderlaget har ändrats. Läs om och granska prisperioderna igen.')
     }
