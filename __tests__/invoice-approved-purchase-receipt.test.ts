@@ -6,6 +6,7 @@ import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purcha
 import { approveAndSendReadyInvoicesForMonth, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/billing/invoiceDueDateRecord', async () => (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation())
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const ids = vi.hoisted(() => ({
@@ -808,7 +809,11 @@ it('refuses an approval when the prepared terms section is malformed', async () 
   expect(port.fetch.mock.calls.filter(([target]) => String(target).endsWith('/rpc/gridex_approve_invoice_export_item_v1'))).toHaveLength(0)
 })
 
-it.each([30, 0])('an API provider sends the frozen company term of %i days, not its own connection term', async (days) => {
+// Owner decision 2026-12-03: counted from the send date, at least 20 days; consumers no earlier than the 28th.
+it.each([[30, 'business'], [0, 'business'], [30, 'private'], [20, 'private']] as const)('an API provider sends the frozen company term of %i days for a %s customer, not its own connection term', async (days, customerType) => {
+  const { requiredInvoiceDueDate, paymentPeriodDays } = await import('@/lib/billing/invoicePaymentPeriod')
+  const { stockholmDateForInstant } = await import('@/lib/time/stockholm')
+  tables.customers[0].customer_type = customerType
   const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot')
   tables.invoice_export_runs[0].financing_mode = 'invoice_service'
   const snapshot = buildInvoiceApprovalSnapshot({ customer: tables.customers[0], site: null, meteringPoint: null, contract: null,
@@ -819,6 +824,10 @@ it.each([30, 0])('an API provider sends the frozen company term of %i days, not 
   await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
   expect(port.payloads).toHaveLength(1)
   const [payload] = port.payloads
-  expect(payload.paymentConditionDays).toBe(days)
-  expect(Date.parse(payload.dueDate) - Date.parse(payload.invoiceDate)).toBe(days * 86_400_000)
+  const sendDate = stockholmDateForInstant(String(payload.invoiceDate))
+  const expected = paymentPeriodDays(sendDate, requiredInvoiceDueDate({ sendDate, paymentDays: days, consumer: customerType === 'private' }))
+  expect(payload.paymentConditionDays).toBe(expected)
+  expect(expected).toBeGreaterThanOrEqual(Math.max(days, 20))
+  if (customerType === 'business') expect(expected).toBe(Math.max(days, 20))
+  expect(Date.parse(payload.dueDate) - Date.parse(payload.invoiceDate)).toBe(expected * 86_400_000)
 })
