@@ -1,0 +1,236 @@
+# Öppna frågor: svenskt Ediel-system för elhandelsföretag och energitjänsteföretag
+
+**Läge 2026-12-03.** Hör till [KRAVSPEC_OCH_SYSTEMDESIGN.md](KRAVSPEC_OCH_SYSTEMDESIGN.md). Allt bifogat material är läst, författningarna är hämtade och lästa, och kravspecifikationen är kontrolläst mot källorna. Det som står här är det som källorna inte svarar på, eller där de säger emot varandra.
+
+Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q1–Q29) är desamma som i kravspecifikationen; besvarade frågor står sist.
+
+**Förkortningar:** P = Ediel-anvisning PRODAT 26.A rev 4. T = Generella tekniska regler 24.A rev 6. U = Ediel-anvisning UTILTS 25-A-5. H = Svensk Elmarknadshandbok 26B. EIFS = EIFS 2025:1. TGT = testhandledning systemtest 6.0.6. ESCO = energitjänsteföretag (berättigad part).
+
+## Översikt
+
+| Till vem | Frågor | Avgörs senast |
+|---|---|---|
+| Svenska kraftnät (Ediel kundtjänst) | Q3, Q22, Q23, Q24, Q25, Q10, Q26, Q29, Q20, Q19, Q18 | före bygget av kvittenser och transport |
+| Svenska kraftnät, inför 2027 | Q17, Q16, Q28 | före 2027-01-01 respektive 2027-04-01 |
+| Energimarknadsinspektionen | Q14, Q28 (delad), Q11 | före bygget av Z13 |
+| Bolagets jurist och dataskyddsombud | Q5, Q8 | före produktionsstart för ESCO-rollen |
+| Edielportalen (egen kontroll) | Q27 | före systemtest |
+| Egna beslut | D1–D15 | före utveckling |
+
+---
+
+## A. Till Svenska kraftnät
+
+### Q3. Vilken kvittens ger ett UTILTS-kuvert med flera meddelanden eller flera juridiska mottagare?
+
+- **Varför:** styr vad mottagningen gör med en fil som bryter mot regeln. Fel val ger antingen tyst förlorade mätvärden eller en kvittens som motparten inte väntar sig.
+- **Källorna:** U §3.6.19 s. 48 förbjuder flera UNH–UNT i ett UNB–UNZ och flera olika `NAD+MR` i en överföring, men anger inget utfall. U Bilaga 1 har ingen kontrollrad för det. Inget testfall finns. Syntaktiskt är filen giltig EDIFACT.
+- **Tills svar finns:** positivt CONTRL (syntaxen är riktig), ingen behandling, larm och handläggning.
+- **Risk med antagandet:** avsändaren får ingen affärskvittens inom 30 minuter.
+- **Brådska:** före bygget av UTILTS-mottagningen.
+
+### Q22. Vilken felkod bär det negativa APERAK som sänds när ett PRODAT kommit till fel mottagare — och vad gäller för UTILTS?
+
+- **Varför:** i en plattform med flera bolag är detta fallet "filen går inte att knyta till något bolag". Kvittensen måste byggas utan att något bolag äger meddelandet.
+- **Källorna:** P §3.2 s. 90: "Om PRODAT-meddelandet skickas till fel mottagare ska ett negativt APERAK sändas (applikationsfel) … Kommer inte meddelandet fram till någon applikation över huvud taget får man sända ett negativt CONTRL." Ingen ERC- eller FTX-kod anges; kodlistan för ERC 40 (100, 102–110) har ingen kod för fel mottagare. U säger ingenting om motsvarande fall.
+- **Tills svar finns:** PRODAT: negativt APERAK med ERC 42 och fält 208 (mottagare), från den identitet filen var adresserad till, plus handläggning. UTILTS: hålls för handläggning utan affärskvittens.
+- **Delfråga:** är ERC 40 med kod 110 ("okänd eller ogiltig avsändare") eller 107 avsedd för något av fallen?
+- **Brådska:** före bygget av bindning och kvittensmotor.
+
+### Q23. Ska positivt CONTRL sändas även när avsändaren inte begärt det?
+
+- **Varför:** fel val ger antingen obegärda kvittenser eller uteblivna.
+- **Källorna:** T §2.1 s. 12: "mottagaren alltid ska svara med CONTRL efter mottaget meddelande". H §10.3.1 s. 197: negativt CONTRL sänds "oavsett om CONTRL begärts eller inte" — vilket förutsätter att positivt bara sänds på begäran. TGT testfall 1.5.1 s. 47: efter ett meddelande utan CONTRL-begäran väntas bara APERAK.
+- **Tills svar finns:** negativt CONTRL alltid; positivt bara på begäran (som testfallet). Egen sändning begär alltid CONTRL.
+- **Brådska:** före systemtest.
+
+### Q24. Kräver Z04A (anvisad leverans) bilateral överenskommelse?
+
+- **Varför:** avgör om ett mottaget Z04A får stoppas av en inställning per motpart.
+- **Källorna:** P §2.6 s. 67: koden `Z26` (Z04A) får "endast användas efter bilateral överenskommelse". EIFS 11 kap. 12 § (s. 23): nätföretaget **ska** inom tre kalenderdagar meddela anvisningsleverantören, och 1 kap. 4 § kräver att det sker i Ediel.
+- **Tills svar finns:** Z04A tas alltid emot och behandlas; föreskriften går före anvisningen.
+- **Brådska:** före bygget av elhandelsflödet. Efter 2027-07-01 ersätts anvisning av sistahandsleverantör (se Q28).
+
+### Q25. Vilket fältnummer anges för enhet i negativt APERAK på UTILTS: 264 eller 264a?
+
+- **Varför:** fältnumret står i kvittensen, och testsystemet jämför det exakt.
+- **Källorna:** U Bilaga 1 s. 126 och fälttabellen i U §3.7: "264". Exempelsamlingarna (per objekt, Bilaga 4 ex. 4 s. 57; aggregerade serier, Bilaga 6 ex. 3 s. 35): `FTX+AAO++264a::260+INCORRECT DATA …`.
+- **Tills svar finns:** sänd 264, ta emot båda.
+- **Brådska:** före systemtest av UTILTS.
+
+### Q10. Vilket fält pekas ut när Application Reference och rollkod i UTILTS inte stämmer överens?
+
+- **Varför:** ett bolag med båda rollerna tar emot `23-DDQ-…` och `23-DGI-…` på samma adress; en fil där UNB säger en roll och `NAD+<roll>` en annan måste avvisas entydigt.
+- **Källorna:** U Bilaga 1 har två skilda kontroller, fält 311 (UNB 0026, s. 121) och fält 509 (rollkod, s. 122), men ingen korskontroll. T §5.2.3 s. 27 säger att de ska vara lika. För PRODAT finns ingen ERC-kod alls; där bär APERAK-svarets UNB "den kod det borde ha varit" (P Bilaga 4 s. 122).
+- **Tills svar finns:** UTILTS: negativt APERAK för hela meddelandet, ERC 42, fält 509.
+- **Brådska:** före bygget av UTILTS-mottagningen.
+
+### Q26. Vad gäller när spärrkontrollen av en motparts certifikat inte kan göras?
+
+- **Varför:** avgör om PRODAT krypteras med ett certifikat vars status är okänd, sänds i klartext eller stoppas.
+- **Källorna:** Certifikatpolicyn version 5 (2005) avsnitt 4.4.7 c: kan spärrkontroll inte genomföras ska certifikatet inte accepteras. T Bilaga A.3.2.1 s. 44 och A.3.4 s. 47: kan ny spärrlista inte hämtas används den föregående, även utgången, och administratören larmas. Ingen av texterna anger inbördes företräde.
+- **Tills svar finns:** de tekniska reglerna följs (nyare), med larm.
+- **Brådska:** före bygget av transportkrypteringen.
+
+### Q29. Behövs ett certifikat per bolag, eller räcker ett för plattformen som ombud?
+
+- **Varför:** styr nyckelhantering, kostnad och hur dekryptering knyts till bolag.
+- **Källorna:** Certifikatpolicyn 3.1.1: certifikatet knyts till aktör eller ombud, e-postadress och brevlådenummer. T Bilaga A.4.2 s. 52: certifikatet är knutet till SMTP-adressen. T §5.4.1 s. 29–30: en SMTP-adress per aktör för PRODAT.
+- **Följdfråga:** får flera bolag dela SMTP-adress när ett gemensamt ombud används, eller ska varje bolag ha egen?
+- **Tills svar finns:** en adress och ett certifikat per bolag och miljö.
+- **Brådska:** före etapp 11 (transport).
+
+### Q20. Vilken meddelandeform gäller när en elproducent har utsett ett företag som ska få mätvärdena?
+
+- **Varför:** ett bolag i ESCO-rollen kan vara ett sådant företag. Systemet vet i dag inte hur rätten uppstår eller upphör.
+- **Källorna:** Ellagen 6 kap. 3 a § och mätförordningen 9 a §: nätföretaget rapporterar på producentens begäran. EIFS 7 kap. 12 § (s. 15): rapportering och anmälan om start och avslut sker via Ediel. Inget godkännandeflöde och ingen treveckorsfrist. Anvisningarna pekar inte ut något eget meddelande; U §3.1.1 säger att rapportering till ombud för producent sker med rollkod DGI.
+- **Tills svar finns:** fallet byggs inte; mottagna E66 i rollen DGI prövas bara mot tillstånd enligt Z14.
+- **Risk:** sådana mätvärden avvisas med E50.
+- **Brådska:** kan vänta tills ett bolag behöver det.
+
+### Q19. UTILTS med upplösning dygn: ett dygn per transaktion, eller upp till en kalendermånad?
+
+- **Källorna:** U §3.6.18 s. 47: "Om Upplösning är dygn ska leveransperioden vara ett dygn." U Bilaga 2 s. 131: "minst ett dygn och högst en hel kalendermånad".
+- **Tills svar finns:** mottagningen godtar båda.
+- **Brådska:** låg; dygnsupplösning används bara efter överenskommelse.
+
+### Q18. Från vilken dag räknas de 21 dagar som måste gå innan en ny Z13 får sändas?
+
+- **Varför:** styr spärren i byggaren efter ett nekat eller obesvarat tillstånd.
+- **Källorna:** H §11.3.6 s. 202: en inte godkänd Z13 "kan först efter tidsfristen på 21 dagar begäras på nytt". Texten säger inte om fristen räknas från den första Z13 eller från Z14N.
+- **Tills svar finns:** från den ursprungliga Z13.
+- **Brådska:** före bygget av ESCO-flödet.
+
+---
+
+## B. Till Svenska kraftnät, inför 2027
+
+### Q17. Tas PRODAT med `E2SE6A` emot under två veckor efter 2027-04-01?
+
+- **Källorna:** T §1.4 s. 4: föregående version ska kunna hanteras "två veckor från och med att en ny anvisning börjar gälla". T §2.2 s. 19 skrev om förra bytet att `E2SE5A` "upphör att gälla 2026-04-01".
+- **Tills svar finns:** egen sändning byter på dagen; mottagningen godtar båda till och med 2027-04-14.
+- **Brådska:** före 2027-04-01.
+
+### Q16. Hur avslutas ett tillstånd för energidelning som skapats med `S17` före 2027-04-01?
+
+- **Källorna:** P §2.3 s. 36: energidelning får användas från 2027-01-01 med `S17`. PRODAT 27.A §2.3: från 2027-04-01 används `S19`, och "S17 och S18 används ej". Ingen övergångsregel för Z15 och Z18 på redan skapade tillstånd.
+- **Tills svar finns:** mottagningen godtar båda koderna i Z15; eget Z18 använder den kod tillståndet skapades med.
+- **Brådska:** före 2027-04-01, och bara om något bolag använder energidelning.
+
+### Q28. Vad innebär lagbytet 2027-01-01 för Ediel-meddelandena?
+
+- **Varför:** ellagen, mätförordningen och förordning 2023:242 upphävs och ersätts av elmarknadslagen (2026:1281) och elsystemförordningen (2026:1522).
+- **Delfrågor:**
+  1. Elmarknadslagen 12 kap. 12 §: "En elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga." Med vilket Ediel-meddelande? Dagens Z08H är hävning, inte uppsägning.
+  2. 12 kap. 3 § ändrar ordalydelsen till "ska ges möjlighet att överta … senast 14 dagar efter en anmälan". Öppnar det för byte snabbare än 14 dagar, och ändras handbokens frist för Z03L?
+  3. Kommer följdändringar i EIFS 2025:1 (som hänvisar till 9 kap. 2 § ellagen) och i anvisningarna före årsskiftet?
+  4. Sistahandsleverantör från 2027-07-01: PRODAT 27.A säger att ett Z04A för sistahandsleverantör "bör avvisas om inte förutsättningarna … är uppfyllda". Vilka förutsättningar, och med vilken felkod?
+- **Till:** Energimarknadsinspektionen (1–3) och Svenska kraftnät (1, 4).
+- **Tills svar finns:** inget ändras i dagens flöden; regelkatalogen byggs för två lagrumsnumreringar.
+- **Brådska:** före 2027-01-01.
+
+---
+
+## C. Till Energimarknadsinspektionen
+
+### Q14. Hur anges det sjunde syftet i en begäran om tillgång till mätvärden?
+
+- **Varför:** för privatkunder är syftet obligatoriskt i Z13. Byggaren måste veta vilka värden som finns.
+- **Källorna:** EIFS 12 kap. 8 § (s. 30) räknar sju syften: samtycke, avtal, rättslig förpliktelse, skydd av grundläggande intresse, myndighetsutövning, intresseavvägning och "Giltigt tillstånd saknas". PRODAT fält 323 har sex koder, B71–B76, som motsvarar de sex första. EU 2023/1162 har ingen lista över syften; syfte är fritext där.
+- **Tills svar finns:** bara B71–B76 kan väljas.
+- **Brådska:** före bygget av Z13.
+
+### Q11. Räknas frister angivna i "dagar" som kalenderdagar?
+
+- **Varför:** styr alla bevakningar (tredje dagen för Z04, tolfte dagen för slutliga värden, 14 dagar för Z03L, 21 dagar för tillstånd).
+- **Källorna:** EIFS definierar "vardag" (1 kap. 2 §) och skriver "kalenderdagar" på flera ställen, men har också obestämt "tredje dagen" (11 kap. 6 §) och "tolfte dagen" (7 kap. 5 §). Ellagen skiljer på ett ställe uttryckligen på "tio vardagar, dock högst femton kalenderdagar" (8 kap. 33 §). Handbokens räkneexempel (s. 68) räknar kalenderdagar och räknar inte mottagningsdagen. Lagen (1930:99) om beräkning av lagstadgad tid kunde inte hämtas.
+- **Tills svar finns:** obestämd "dag" räknas som kalenderdag; den dag meddelandet kom in räknas inte.
+- **Brådska:** låg; läsningen är väl underbyggd.
+
+---
+
+## D. Till bolagets jurist och dataskyddsombud
+
+### Q5. Hur länge får bolaget som ESCO behålla och använda mätvärden efter att tillståndet upphört?
+
+- **Varför:** styr gallring och åtkomst. Varje lagrat värde bär tillståndets id och syfte, men regeln för när det ska bort saknas.
+- **Källorna:** EIFS 12 kap. 10 § reglerar bara att rapporteringen upphör. EU 2023/1162 (steg 3.2 och 4.12, skäl 16) säger att den berättigade parten ska fullgöra sina skyldigheter "omedelbart, utan onödigt dröjsmål och i enlighet med förordning (EU) 2016/679". Förordningen har ett fält för den tidpunkt då mottagna uppgifter måste raderas, men ingen fast tid. Dataskyddsförordningen gäller bara personuppgifter, alltså inte mätvärden för juridiska personer.
+- **Att besluta:** gallringstid per syfte (samtycke, avtal osv.), och vad som gäller när kunden återkallat ett samtycke.
+- **Tills svar finns:** ingen åtkomst till värden efter tillståndets slut utom för handläggare; ingen automatisk radering.
+- **Brådska:** före produktionsstart i ESCO-rollen.
+
+### Q8. Hur länge ska råfiler, mätvärden och ärenden sparas?
+
+- **Varför:** styr arkiv, kostnad och gallring.
+- **Källorna:**
+  - Utväxlingslogg: minst 30 dagar (T §7.7).
+  - Historik till kunden: minst tre år, användningstid minst 24 månader (förordning 2023:242 14 §).
+  - Räkenskapsinformation: till och med sjunde året efter räkenskapsårets slut, i ursprungligt format, i Sverige (bokföringslagen 7 kap. 1–2 §§). Att mätvärden som en faktura bygger på hör hit är en tolkning; lagen nämner inte mätvärden.
+  - EIFS 1 kap. 3 §: räkenskapsinformation enligt bokföringslagen, övrigt beräkningsunderlag minst sex år — utan angiven adressat; kapitlet riktar sig i övrigt till nätföretag.
+  - Tak: dataskyddsförordningens lagringsminimering.
+- **Att besluta:** tid per datamängd (råfil, kvittens, mätvärde, ärende, kunduppgift) och per roll.
+- **Tills svar finns:** inget gallras.
+- **Brådska:** före produktionsstart.
+
+---
+
+## E. Kontrolleras i Edielportalen
+
+### Q27. Vilket av testfallen 1.1.1 och 3.1.1 är frivilligt i systemtestet?
+
+- **Källorna:** TGT 6.0.6 §5.9: 1.1.1 frivilligt, 3.1.1 obligatoriskt. Testdatafilen PRODAT el 4-0-5 (dold kolumn i testfallstabellen, märkt för 2023 års tester): tvärtom.
+- **Tills svar finns:** båda körs.
+- **Brådska:** före systemtest.
+
+---
+
+## F. Egna beslut att fatta före utveckling
+
+Besluten är inte marknadsregler. Förslaget är det kravspecifikationen bygger på; kolumnen till höger säger vad som händer om man väljer annorlunda.
+
+| # | Beslut | Förslag | Om man väljer annorlunda |
+|---|---|---|---|
+| D1 | När avvisas en fil, och när läggs den bara i handläggning? | Bundet meddelande med okänt innehåll avvisas med kvittens. PRODAT som inte kan bindas får negativt APERAK och handläggning. Bara UTILTS och kvittenser som inte kan bindas hålls utan kvittens | Att hålla mer bryter mot testkraven; att avvisa mer riskerar kvittens från fel bolag |
+| D2 | CONTRL på en överföring som inte kan bindas? | Ja, om syntaxen kan prövas och mottagar-id tillhör plattformen | Utan CONTRL larmar avsändaren efter 30 min |
+| D3 | Lagringsform för mätvärden | Exakt decimaltal, tid i UTC | Flyttal ger avrundningsfel i faktura |
+| D4 | Fakturering när ett värde rättas efter fakturering | Händelse till faktureringen; rättning sker där | Annars måste Ediel-delen känna fakturalogiken |
+| D5 | Gallring av ESCO-data | Regel per syfte, beslutad av bolaget | Beror på Q5 |
+| D6 | Identiteter i test | Systemtest med plattformens test-id (92xxx); aktörstest med bolagets riktiga id mot 91100 på produktionsadressen | Ingen annan väg godkänns av testsystemet |
+| D7 | Ombudsrelationer | Uttrycklig post med underlag och giltighetstid | Härledda relationer kan korsa bolag |
+| D8 | Tecken utanför ISO 8859-1 | Konvertering enligt T §6.1.1, originalet sparas | Annars negativt CONTRL |
+| D9 | Flera regelutgåvor | Byggs in från början | Annars ombyggnad före 2027-04-01 |
+| D10 | Felkod vid löpnummerfel i PRODAT | APERAK funktion 27, ERC 42, fält 314 | Källan anger ingen kod; kan ställas till Svenska kraftnät tillsammans med Q22 |
+| D11 | Z14 där kundens godkännande ligger efter tre veckor | Positivt APERAK; tillstånd skapas först efter handläggning; prövas på `DTM+693` | Automatiskt tillstånd strider mot EIFS 12 kap. 10 §; automatisk avvisning saknar felkod |
+| D12 | UNB-referens vid omsändning efter transportfel | Samma fil, samma referens | Ny referens ger två överföringar att matcha kvittens mot |
+| D13 | Äldre mätvärde som kommer efter nyare | Sparas som historik, blir inte aktuellt | Att kasta det är tillåtet men försämrar spårbarheten |
+| D14 | Uppföljning av utebliven kvittens för ESCO:s Z13 och Z18 | Samma rutin som för elhandelsföretaget | Föreskriften kräver det bara för elhandelsföretaget |
+| D15 | Bilaterala överenskommelser | Inställning per bolag och motpart; styr bara sändning | Se Q24 |
+
+Tre testförutsättningar som också kräver beslut (krav TEST-48): grunddata för testanläggningar ska kunna läggas upp i förväg; byggaren ska i testmiljö kunna sända avsiktligt felaktiga meddelanden; 14-dagarsspärren ska kunna kringgås i test. Alla tre måste vara omöjliga att använda i produktion.
+
+---
+
+## G. Besvarade frågor
+
+| # | Fråga | Svar | Källa |
+|---|---|---|---|
+| Q1 | Ska UTILTS 25-A-3 tillämpas i dag? | Nej. En giltig utgåva från 2026-10-01; 25-A-3 till 25-A-5 är revisioner med samma UNH-kod | U kap. 1 s. 4; §1.4; §1.8 |
+| Q2 | Är `E2SE6A` enda giltiga kod för PRODAT på el? | Ja. Raden i Bilaga 4 som säger `E2SE5A` är inte underhållen | P §2.6 s. 43, 99; T §2.2 s. 19 |
+| Q4 | Hur meddelas ändrad start- eller sluttid? | Alltid återtagande och nytt meddelande: Z04C + nytt Z04 med samma ärendereferens som Z03; Z05C + nytt Z05 med ny referens; Z03C + nytt Z03 med ny referens | H §4.1 s. 69–71; §4.1.7; §4.1.11 |
+| Q6 | Kan ett elhandelsföretag få historik före leveransstart? | Nej, inte i rollen elhandelsföretag. Vägen är tillstånd som berättigad part. Elleverantören får prognos för tolv månader (S02) och årsförbrukning | EIFS 7 kap. 10 §, 12 kap. 9 §; U §3.6.13 |
+| Q7 | Samma UTILTS-dokument-id igen? | Negativt APERAK för hela meddelandet, kod 42, fält 203. Samma transaktionsnummer igen: kod 42, fält 505 | U Bilaga 1 s. 121–122 |
+| Q9 | Får ett Z14 efter tre veckor godtas? | Nej, om kundens godkännande ligger efter fristen; då är tillståndet ogiltigt och ny begäran krävs. Hanteringen står i D11 | EIFS 12 kap. 10 § |
+| Q12 | Rättslig grund för 14 dagar för Z03L? | Ellagen 9 kap. 2 § andra stycket: övertagande får ske fjorton dagar efter anmälan. Gränsen 14 månader finns inte i någon författning, bara i anvisningen och handboken | Ellagen 9 kap. 2 §; P Bilaga 4 s. 123 |
+| Q13 | Application Reference för ESCO i systemtestet? | `23-DGI-PRODAT` | Testdata PRODAT el 4-0-5, fält 311 |
+| Q15 | Orsakskod vid avslut på ESCO:s begäran? | B80 i Z18 och i det Z15 som svarar. B79 när kunden själv återkallat. Anvisningens exempel (B79 i båda) är fel | Testdata 9.1.1, 9.1.2; H §11.4.1; P §2.6 s. 77 |
+| Q21 | Från när räknas 40 kalenderdagar för byte av mätmetod? | Från mottagen fullständig anmälan | EIFS 11 kap. 11 § |
+
+---
+
+## H. Luckor som inte är frågor till någon, men som läsaren ska känna till
+
+- Den konsoliderade versionen av EU 2023/1162 kunde inte nås; förordningen är läst i ursprunglig lydelse.
+- Den senaste ändringen av ellagen (SFS 2026:1298) kunde inte ses.
+- Elmarknadslagen och elsystemförordningen är bara lästa i de delar som rör leverans, mätning och balansansvar; kapitlen om energidelning, aggregering och tillsyn är inte lästa.
+- Systemtestet täcker inte återtaganden, Z08, Z09B, Z09E, Z06E, Z04A, dubbletter eller rättelser av E66. De måste bevisas lokalt och bilateralt.
+- Källornas egna motsägelser är förtecknade i bilagorna (B1–B6, avsnittet "Motsägelser" i varje). Systemets huvudregel är att sända enligt den strängaste läsningen och ta emot enligt den mest tillåtande.

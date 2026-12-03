@@ -10,14 +10,15 @@ Krav har stabila ID:n. Varje krav är märkt:
 |---|---|
 | **B** | Bindande regel: föreskrift (EIFS) |
 | **T** | Teknisk anvisning från Svenska kraftnät (Ediel-anvisning). Bindande genom EIFS 2025:1 1 kap. 4 § femte stycket: meddelanden ska rapporteras i av Svenska kraftnät godkända format |
+| **L**, **EU** | Lag eller förordning (ellagen, mätförordningen, förordning 2023:242, bokföringslagen) respektive kommissionens genomförandeförordning (EU) 2023/1162. Går före föreskrift |
 | **H** | Svensk Elmarknadshandbok. "Ska" i handboken markerar krav, "bör/kan" rekommendation (H §0.1.1) |
 | **R** | Rekommendation i källan |
 | **TEST** | Krav i testhandledning för aktörs- eller systemtest |
 | **D** | Föreslaget designbeslut, inte en marknadsregel |
 
-**Underlag.** Samtliga bifogade dokument är lästa i sin helhet; läskvitton per dokument står i avsnitt 6 och i bilagorna B1–B5. **Inte läst, eftersom det inte ingår i underlaget:** kommissionens genomförandeförordning (EU) 2023/1162, ellagen, mätförordningen, förordning (2023:242), EIFS 2024:2 och bokföringslagen. **Delvis läst:** fliken för elleverantör i testdata PRODAT el 4-0-5 (testfallstabellen och fliken för energitjänsteföretag är lästa) och certifikatpolicyn CP/CPS från 2005 (huvuddragen är lästa). Gas, NBS/XML mot eSett, MSCONS, DELFOR och ECP ligger utanför. Öppna frågor står i avsnitt 5.3.
+**Underlag.** Samtliga bifogade dokument är lästa i sin helhet, även testdata för el och certifikatpolicyn (bilaga B6). Författningarna utanför underlaget är hämtade från riksdagens öppna data, EU:s publikationsbyrå och ei.se och lästa i de delar som rör rollerna (bilaga B7, med källkvitto och förbehåll). Kravspecifikationen är därefter kontrolläst mot källtexterna av en oberoende granskare (bilaga B8). Gas, NBS/XML mot eSett, MSCONS, DELFOR och ECP ligger utanför. Öppna frågor står i avsnitt 5.3 och, utskrivna en och en, i [OPPNA_FRAGOR.md](OPPNA_FRAGOR.md).
 
-**Krav-ID.** ID med rent löpnummer (GOV-01, EL-19 …) kommer ur huvudgenomgången och ur PRODAT-anvisningen och de tekniska reglerna (bilaga B4). Löpnummer med bokstav visar vilken genomläsning kravet kommer ur och i vilken bilaga den fullständiga källtexten finns: **H** = Elmarknadshandboken (B2), **U** = UTILTS-anvisningen (B1), **N** = EIFS 2025:1, exempelsamlingar och kodlistor (B5), **T** = testhandledningarna (B3). Avsnitt 1.2 är grundmatrisen; avsnitt 1.3 är tilläggen. Samma regel kan förekomma ur flera källor; vid skillnad gäller föreskrift före teknisk anvisning före handbok.
+**Krav-ID.** ID med rent löpnummer (GOV-01, EL-19 …) kommer ur huvudgenomgången och ur PRODAT-anvisningen och de tekniska reglerna (bilaga B4). Löpnummer med bokstav visar vilken genomläsning kravet kommer ur och i vilken bilaga den fullständiga källtexten finns: **H** = Elmarknadshandboken (B2), **U** = UTILTS-anvisningen (B1), **N** = EIFS 2025:1, exempelsamlingar och kodlistor (B5), **T** = testhandledningarna (B3). Avsnitt 1.2 är grundmatrisen; avsnitt 1.3 är tilläggen. Samma regel kan förekomma ur flera källor; vid skillnad gäller lag och förordning före föreskrift, föreskrift före teknisk anvisning, och teknisk anvisning före handbok och testhandledning.
 
 ---
 
@@ -51,6 +52,13 @@ Kontrollerat 2026-12-03 mot utgivarnas webbplatser. "Hash lika" betyder att den 
 | NBS | Testhandledning NBS systemtest 1.4.2, aktörtest 1.4.1 | 2026-04-30 | utanför rollerna (bilaga B3 §5.7) | bifogade filer | TEST |
 | CP | Certifikatpolicy och CPS för Ediel-certifikat | version 5, 2005 | — | bifogade filer | T |
 | PK | Processkartor PK11–PK82 till handboken | de lästa är daterade 2015 | stödmaterial; handboken gäller vid skillnad | bifogade filer | H |
+| ELL | Ellagen (1997:857) | ändrad t.o.m. SFS 2026:1298 | gäller; **upphävs 2027-01-01** | riksdagens öppna data, hämtad 2026-12-03 | L |
+| MF | Förordning (1999:716) om mätning, beräkning och rapportering av överförd el | t.o.m. SFS 2025:1260 | gäller; upphävs 2027-01-01 | som ovan | L |
+| F242 | Förordning (2023:242) om leverans av el och aggregeringstjänster | t.o.m. SFS 2025:1321 | gäller; upphävs 2027-01-01 | som ovan | L |
+| BFL | Bokföringslagen (1999:1078) | t.o.m. SFS 2024:342 | gäller | som ovan | L |
+| EU1162 | Kommissionens genomförandeförordning (EU) 2023/1162 | ursprunglig lydelse; konsoliderad version kunde inte nås | tillämpas från 2025-01-05 | EU:s publikationsbyrå | EU |
+| E242 | EIFS 2024:2 om elleverantörers information till elanvändare | ursprunglig lydelse | gäller | ei.se | B |
+| EML, ESF | Elmarknadslagen (2026:1281), införandelagen (2026:1282), elsystemförordningen (2026:1522) | — | **från 2027-01-01** — inte i kraft; lästa i de delar som rör leverans, mätning och balansansvar | riksdagens öppna data | L, framtida |
 
 I källhänvisningar betyder AGT-P och AGT-U aktörstesthandledningen för PRODAT respektive UTILTS, TSP kodlistan Tidsserieprodukter och RVK räkneverkskoderna.
 
@@ -76,6 +84,9 @@ I källhänvisningar betyder AGT-P och AGT-U aktörstesthandledningen för PRODA
 | mars 2027 | Bilateral handel stänger 25 min och intradag 30 min före driftkvarten — berör inte Ediel-meddelanden för rollerna | H s. 63–64 |
 | tidigast april 2027 | UTILTS: planerat krav på ett enda positivt APERAK per felfritt meddelande | U kap. 1 punkt 25 |
 | 2027-01-01 | EIFS 2026:8 (innehåll i elnätsfaktura) — berör inte Ediel-meddelanden | H kap. 9 |
+| 2027-01-01 | Ellagen, mätförordningen och förordning 2023:242 upphävs och ersätts av elmarknadslagen och elsystemförordningen, med ny numrering och ny term ("systemansvarig" för nätföretag). Lagrumshänvisningar i EIFS, handboken och denna specifikation blir föråldrade. Tabell gammalt → nytt lagrum: bilaga B7 avsnitt D | EML, ESF |
+| 2027-01-01 | 14-dagarsregeln får ny ordalydelse ("ska ges möjlighet att överta … senast 14 dagar efter en anmälan"), och elleverantören ska anmäla uppsägning av ett avtal till den systemansvariga samma dag (fråga Q28) | EML 12 kap. 3 §, 12 § |
+| 2027-07-01 | Anvisning upphör; leveransskyldig sistahandsleverantör tar över (störst marknadsandel i området, kunder under 100 000 kWh per år) | EML 12 kap. 4–6 §§; införandelagen 21, 25 §§ |
 
 Kravet på systemet i dag är att regelkatalogen kan bära flera utgåvor med giltighetstid (GOV-02) och att mottagningen klarar två utgåvor samtidigt under en övergång (GOV-08). Skillnaderna i 27.A står rad för rad i bilaga B4 §5.11.
 
@@ -103,7 +114,7 @@ Kolumnen *Roll*: EL = elhandelsföretag, ES = energitjänsteföretag, A = alla.
 | ID-02 | T | T §5.2.3 s. 27–28 | A | Meddelande byggs eller tas emot | Rollen står i UNB Application Reference: `23-DDQ-PRODAT`, `23-DGI-PRODAT`; för UTILTS `23-<roll>-<typ>-<T, S eller processtyp>`. Värden per UTILTS-typ står i bilaga B1 §5.1. E66 med kvartsupplösning bär `-T`, med månadsupplösning `-S` (UTL-N40) |
 | ID-03 | T | T §5.2.2 | A | Ombud används | Ombudets id i UNB; juridisk part i NAD. Systemet håller isär teknisk och juridisk part |
 | ID-04 | D | — | A | Varje post | Bärs av nyckeln (bolag, miljö, roll) |
-| ID-05 | D | — | A | Inkommande fil kan inte knytas entydigt till ett bolag, en roll och en miljö | Filen hålls för handläggning; ingen affärskvittens skapas och ingen effekt registreras |
+| ID-05 | T, D | P §3.2 s. 90; T §2.2 s. 18 | A | Inkommande fil kan inte knytas entydigt till ett bolag och en roll | PRODAT: negativt APERAK (applikationsfel) inom 30 min från den identitet filen var adresserad till, och filen läggs i handläggning; ingen effekt registreras. Bara när ingen applikation alls kan ta emot filen får negativt CONTRL användas (ACK-30). Källan anger ingen ERC-kod (fråga Q22). UTILTS och kvittenser som inte kan bindas hålls för handläggning (designbeslut) |
 | ID-06 | T | T §4.2 | A | UNB 0035 i eget utskick | `1` endast i test, utelämnas i produktion |
 | ID-07 | TEST, D | TEST-20, TEST-21; T §4.2 | A | Mottagen fil från Edielportalens testsystem (avsändare 91100) | Klassas som testtrafik oavsett testflagga: testsystemet sänder aldrig flaggan, och aktörstestet går mot bolagets produktionsadress. Filen kvitteras fullt ut inom 30 min men får aldrig skapa leverans, tillstånd eller mätvärde i produktion. Övrig trafik där flagga och miljö inte stämmer hålls (designbeslut) |
 | ID-08 | B | EIFS 12 kap. 6 § | ES | ESCO identifieras hos nätföretaget | Sker genom Ediel-systemets kontaktvägar och förutsätter godkänd Ediel-aktör |
@@ -143,7 +154,7 @@ Kolumnen *Roll*: EL = elhandelsföretag, ES = energitjänsteföretag, A = alla.
 
 | ID | Typ | Källa | Roll | Villkor | Utfall |
 |---|---|---|---|---|---|
-| ACK-01 | T | T §2.1 s. 12; TGT 1.5.1 | A | Överföring mottagen (inte CONTRL) | Positivt CONTRL sänds när avsändaren begärt det (UNB 0031 = `1`); negativt CONTRL sänds alltid. Normalt inom 3 min från ankomst, senast 30 min från att avsändaren sände. Sänds även på APERAK och UTILTS-ERR, aldrig på CONTRL |
+| ACK-01 | T, H | T §2.1 s. 12; H §10.3.1 s. 197; TGT 1.5.1 | A | Överföring mottagen (inte CONTRL) | Egen sändning begär alltid CONTRL. Mottagning: negativt CONTRL sänds alltid, även obegärt; positivt CONTRL sänds alltid när det begärts. Om positivt CONTRL ska sändas även utan begäran är oklart: T säger "alltid", H och TGT förutsätter begäran (fråga Q23). Normalt inom 3 min från ankomst, senast 30 min. Sänds även på APERAK och UTILTS-ERR, aldrig på CONTRL |
 | ACK-02 | T | T §2.1.3 | A | CONTRL byggs | Ett UCI med originalets UNB-referens (högst 14 tecken), avsändare, mottagare och kod `1` eller `4`; UNB 0031 utelämnas; Application Reference som originalet |
 | ACK-03 | T | T §2.1 | A | Negativt CONTRL mottaget, eller inget inom 30 min | Larm |
 | ACK-04 | T | T §2.2; P §3.2, Bil. 1 s. 111 | A | PRODAT eller UTILTS mottaget | APERAK inom 30 min; negativ kvittens sänds även om kvittens inte begärts. Z01 besvaras med Z02 eller negativt APERAK; positivt APERAK på Z01 sänds bara om det begärts |
@@ -203,7 +214,7 @@ Kolumnen *Roll*: EL = elhandelsföretag, ES = energitjänsteföretag, A = alla.
 | ES-10 | B | EIFS 12 kap. 8 § | Tillstånd godkänt | Rapportering börjar inom en kalendervecka, eller från angivet startdatum om det är senare; krävs byte av avräkningsmetod, senast inom 40 kalenderdagar |
 | ES-11 | B | EIFS 12 kap. 10 § | Tillstånd avslutas av kund eller ESCO | Rapporteringen upphör vid nästkommande dygnsskifte |
 | ES-12 | B | EIFS 12 kap. 10 § | Elnätsavtalet upphör | Tillståndet ska avslutas (Z15, E37) |
-| ES-13 | H, T | H §11.4; P Bil. 4 s. 125, Bil. 5 s. 140–142 | Avslut | ESCO sänder Z18 → Z15. Kund återkallar → Z15. Utflytt → Z15 med E37, sänds dagen efter. Z15C återtar felaktigt avslut. Orsakskod: handboken anger B80 för avslut på ESCO:s begäran och B79 när kunden återkallar, men anvisningens exempel har B79 i både Z18 och Z15. Tolken godtar B77–B80 och E37 i båda och styr inte logiken på orsakskoden (fråga Q15) |
+| ES-13 | H, T | H §11.4; P Bil. 4 s. 125, Bil. 5 s. 140–142 | Avslut | ESCO sänder Z18 → Z15. Kund återkallar → Z15. Utflytt → Z15 med E37, sänds dagen efter. Z15C återtar felaktigt avslut. Orsakskod: handboken anger B80 för avslut på ESCO:s begäran och B79 när kunden återkallar, men anvisningens exempel har B79 i både Z18 och Z15. Testdata avgör: Z18 och det Z15 som svarar på Z18 bär B80; Z15 utan föregående Z18 bär B79. Eget Z18 sänds med B80. Mottagningen godtar B77–B80 och E37, avvisar okända koder (ERC 42 fält 324) och styr inte logiken på orsakskoden |
 | ES-14 | H | H §11.3.6 s. 202 | Z13 inte godkänd | Kan begäras på nytt först efter 21-dagarsfristen, räknad från den ursprungliga Z13 (tolkning, fråga Q18); tillkommande anläggningar kräver ny Z13 |
 | ES-15 | T | P §1.7 (25.A.2) | Annullering | Z13 och Z14 kan inte annulleras; undertyp C finns bara för Z15 |
 | ES-16 | B | EIFS 7 kap. 3 §, 4 §, 8 § | Tillstånd aktivt | Enskilda mätvärden rapporteras även till godkända berättigade parter: kvartsmätta dygnsavräknade punkter (uttag och inmatning) senast kl 09.00 dagen efter mätdygnet; månadsavräknade på begäran (ES-N27) |
@@ -219,19 +230,19 @@ Kolumnen *Roll*: EL = elhandelsföretag, ES = energitjänsteföretag, A = alla.
 | UTL-04 | T | U Bil. 2; §3.6.18 | A | Slut före start; kvart/tim-period över ett dygn utan att undantaget gäller; slut senare än registreringstid | UTILTS-ERR `E50` |
 | UTL-05 | T | U Bil. 2 | A | Antal observationer stämmer inte med period och upplösning | UTILTS-ERR `E87` |
 | UTL-06 | T | U §3.6.4; Bil. 2 | A | Kvartsvärde med fler än 3 decimaler; månadsavräknat värde med decimaler | UTILTS-ERR `E51` |
-| UTL-07 | T | U Bil. 1, Bil. 2; UX Bil. 4 ex. 4 | A | Okänd eller ogiltig enhetskod / giltig enhet som inte passar serien / okänd anläggning / fel nätområde / okänd mätare / okänt register eller fel antal register | Negativt APERAK 42 fält 264a / UTILTS-ERR `E73` / `E10` / `E49` / `E61` / `E62`. Enhet kontrolleras per produkt: aktiv energi `KWH`, reaktiv `K3`, effekt `KWT` |
-| UTL-08 | T | U Bil. 2 | EL, ES | Anläggningen känd men perioden ligger utanför bolagets rätt i den aktuella rollen | UTILTS-ERR `E50` |
+| UTL-07 | T | U Bil. 1, Bil. 2; UX Bil. 4 ex. 4 | A | Okänd eller ogiltig enhetskod / giltig enhet som inte passar serien / okänd anläggning / fel nätområde / okänd mätare / okänt register eller fel antal register | Negativt APERAK 42, fält 264 (anvisningen; exempelsamlingarna skriver 264a — sänd 264, ta emot båda, fråga Q25) / UTILTS-ERR `E73` / `E10` / `E49` / `E61` / `E62`. Enhet kontrolleras per produkt: aktiv energi `KWH`, reaktiv `K3`, effekt `KWT` |
+| UTL-08 | T | U Bil. 2 | EL, ES | Anläggningen känd men perioden ligger utanför bolagets rätt i den aktuella rollen | UTILTS-ERR `E50` (tolkning: källan säger "anläggningen är känd, men perioden är fel" utan att nämna leverans eller tillstånd) |
 | UTL-09 | T | U §3.6.11; UX 2d, 3a | EL / ES | E66 mottaget | Anledning normalt `E88` till elleverantör och `E23` till energitjänsteföretag, om inte annat överenskommits. `E44` och `E23` förekommer till elleverantör (UTL-N55) och får inte avvisas. En anledning per meddelande |
 | UTL-10 | T | U §3.6.12 | A | `RFF+TN` saknas eller stämmer inte | Ingen avvisning; fältet används bara för koppling |
 | UTL-11 | T | U §3.6.9 | A | Kvalitet | Ingen kod = godkänt; `56` beräknat (likställs med godkänt); `21` temporärt (ska ersättas); `46` saknas (värdet `NULL`). Kodkontrollen godkänner även `113` (bara aggregerat) och `125` (bara E30) |
-| MV-01 | B | EIFS 7 kap. 4 § | EL, ES | Kvartsmätt dygnsavräknad uttagspunkt, eller inmatningspunkt (MV-N17) | Värden väntas senast kl 09.00 dagen efter mätdygnet |
+| MV-01 | B | EIFS 7 kap. 3 §, 4 § | EL, ES | Kvartsmätt dygnsavräknad uttagspunkt, eller inmatningspunkt (MV-N17) | Värden väntas senast kl 09.00 dagen efter mätdygnet |
 | MV-02 | B | EIFS 7 kap. 5 § | EL | Slutliga värden saknas för dygnsavräknade kvartsvärden | Preliminära rapporteras och märks; slutliga senast tolfte dagen efter mätdygnet (trettionde vid platsbesök för felavhjälpning och säkring ≤ 63 A). Saknat värde som blir tillgängligt rapporteras inom en vardag (MV-N18). För energitjänsteföretag följer samma hantering av kravet på lika villkor (GOV-N3) |
 | MV-03 | B | EIFS 7 kap. 7 § | EL | Månadsavräknad uttagspunkt | Värden väntas senast femte vardagen i månaden efter |
 | MV-04 | B | EIFS 7 kap. 1 § | A | Rapportering | Mätarställning vid periodens början och slut (utom vid ström-/spänningstransformator); slutliga värden märkta beräknat eller uppmätt; bibehållen energiupplösning |
 | MV-05 | R (allmänt råd) | EIFS 7 kap. 1 § allmänna råd | EL | Kvartsvärden rapporteras | Elleverantören är skyldig att ta emot och behandla kvartsvärden |
 | MV-06 | T | U §3.6.14 | A | Ny transaktion för samma serie och period | Senaste registreringstidpunkt gäller; rättelser sänds som original (`BGM … +9`) |
 | MV-07 | T | U §5.2 | A | Äldre transaktion kommer efter nyare | Får inte avvisas; positivt APERAK. Om det äldre värdet sparas avgör mottagaren (designbeslut: sparas som historik, blir inte aktuellt) |
-| MV-08 | T | U §3.6.6 | A | Rättelse inom 12 dagar | Tas alltid emot, oavsett om kvaliteten blir bättre eller sämre |
+| MV-08 | T | U §3.6.6 | A | Rättelse inom 12 dagar | Tas alltid emot, oavsett om kvaliteten blir bättre eller sämre; ändring av godkända värden för enskilda anläggningar ska dock alltid aviseras (MV-09) |
 | MV-09 | T | U §3.6.6 | A | Aviseringspliktig rättelse med nyare registreringstid | Positivt APERAK även om avisering inte hunnit fram; ingen ny kvittens får sändas senare |
 | MV-10 | B | EIFS 7 kap. 9 § | A | Fel i mätvärden | Nätföretaget redovisar orsak och korrigerar inom skälig tid (normalt 14 kalenderdagar, allmänt råd) |
 | MV-11 | T | U Bil. 1 s. 121–122 | A | Dokument-id (203) eller transaktionsnummer (505) som avsändaren redan använt | Dokument-id: negativt APERAK (BGM `313`) för hela meddelandet, ERC 42, fält 203, utan `RFF+ACW`. Transaktionsnummer: negativt APERAK 42, fält 505, för transaktionen. Ingen ny revision. En riktig omsändning av mätvärden har nytt transaktionsnummer och oförändrad registreringstid (MV-U38) |
@@ -244,7 +255,7 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 
 | ID | Typ | Källa | Roll | Villkor | Utfall |
 |---|---|---|---|---|---|
-| GOV-08 | T | T §1.4 s. 4 | A | Ny anvisningsversion börjar gälla | Aktuell version ska alltid användas; under två veckor från giltighetsdagen ska även närmast föregående giltiga version kunna hanteras. Gäller alla anvisningar. För 27.A: E2SE7A från 2027-04-01, E2SE6A ska kunna tas emot t.o.m. 2027-04-14 |
+| GOV-08 | T | T §1.4 s. 4 | A | Ny anvisningsversion börjar gälla | Aktuell version ska alltid användas; under två veckor från giltighetsdagen ska även närmast föregående giltiga version kunna hanteras. Gäller alla anvisningar. För 27.A: E2SE7A från 2027-04-01, E2SE6A ska kunna tas emot t.o.m. 2027-04-14 (bekräftas, fråga Q17) |
 | GOV-09 | T | T §1.4 s. 4 | A | Omsändning över ett versionsskifte | Den version som gäller när meddelandet sänds används, om inget annat överenskommits bilateralt |
 | GOV-10 | T | P §1.5 s. 6; T §1.4 s. 4 | A | Planering | Versionsbyte högst två gånger per år (april/oktober), publiceras normalt minst 6 månader i förväg; revisioner kan komma löpande → regelkatalogen måste kunna ta en ny revision utan versionsbyte |
 | GOV-11 | T | T §7.3 s. 37; §5.2.1 s. 26 | A | Bolag ska använda Ediel-id (även i NAD) | Bolaget ska ha giltigt Ediel-/EDI-avtal med Svenska kraftnät. Saknar någon part Ediel-avtal krävs separat EDI-avtal mellan parterna |
@@ -252,6 +263,8 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | GOV-13 | T | P §1.3 s. 5; T §7.4 s. 37 | A | Före drift | Tester ska genomföras och godkännas innan systemet används driftmässigt; först systemleverantörens test, sedan aktörens egna |
 | GOV-14 | T | P §2.1 s. 15 | A | Kancellering (Z03C, Z15C) och original | Avsändare och mottagare bör ha rutiner så att meddelanden sänds och behandlas i rätt ordning (kancellering får inte behandlas före originalet) |
 | GOV-15 | T | T §7.7 s. 38 | A | Utväxlingslogg | Ska innehålla: tid sänt/mottaget, från/till, interchange-id, meddelandetyp, kvitterat eller ej. Rekommenderat: internt system samt om/hur konvertering skett, så att förloppet kan återskapas. Får ligga på separat minne under de 30 dagarna |
+| GOV-16 | L | EML, ESF; införandelagen (2026:1282) 1–2 §§ | A | 2027-01-01 | Ellagen, mätförordningen och förordning 2023:242 upphävs. Regelkatalogen och alla texter som visar lagrum (avvisningsorsaker, kundinformation) ska kunna bära två numreringar med giltighetstid |
+| GOV-17 | L | BFL 7 kap. 1–2 §§; 1 kap. 2 § 9 | A | Uppgift är räkenskapsinformation, t.ex. underlag som en faktura hänvisar till | Bevaras till och med sjunde året efter det kalenderår då räkenskapsåret avslutades, i det format och med det innehåll den hade när den kom in, i Sverige (annat EU-land under villkor). Att mätvärden som bär en faktura hör hit är en tolkning; lagen nämner inte mätvärden (fråga Q8) |
 | GOV-H01 | H | H kap. 10 s. 188 | A | — | Avsändaren använder det vid sändningstillfället gällande Ediel-id, oavsett meddelandets giltighetsdatum. |
 | GOV-H02 | R/H | H kap. 10 s. 188; §10.1.7 s. 190 | A | — | Ändrad Ediel-adressering eller planerat driftstopp meddelas på Edielportalen minst 14 dagar före (rekommendationsrutan "bör", §10.1.7 "ska"). |
 | GOV-H03 | H | H §10.2.1 s. 192, 194 | A | PRODAT som inte kan sändas i tid | mottagaren kontaktas på annat sätt. Fritext i PRODAT bara efter bilateral överenskommelse. |
@@ -290,6 +303,8 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | TR-21 | T | T Bil. A.4.10 s. 55–56 | A | Sändning misslyckas / SMTP-relä kan inte leverera / mottagning kan inte behandlas | Larm till administratör i alla tre fallen. Systemet måste ta emot och visa leveransrapporter `multipart/report; report-type=delivery-status` |
 | TR-22 | T | T Bil. A.2.2 s. 42 | A | TLS | Version 1.2 eller senare om inte annan TLS-version överenskommits bilateralt; SSL 2/3 förbjudna; STARTTLS rekommenderas; giltigt, ospärrat servercertifikat från betrodd CA; samma skyddsnivå hela vägen även via mellanhänder |
 | TR-23 | T | T §7.6 s. 37 | A | Mottaget meddelande för stort att behandla | Avvisas om möjligt med negativt APERAK; kan det behandlas får det inte avvisas oavsett storlek. Större än 10 MB får överenskommas bilateralt |
+| TR-25 | T | CP 4.4.7 c; T Bil. A.3.2.1 | A | Spärrkontroll av mottagarens certifikat kan inte genomföras | Källorna säger olika: certifikatpolicyn att certifikatet då inte ska godtas, de tekniska reglerna att föregående spärrlista används och administratören larmas. Systemet följer de tekniska reglerna (nyare) och larmar (fråga Q26) |
+| TR-26 | T | CP 1.3.5, 2.1.4.2, 3.1.1, 3.2, 4.4.1, 4.7, 6.2.4 | A | Eget certifikat | Används bara för kryptering inom Ediel. PIN förvaras aldrig tillsammans med certifikatet. Spärras vid ändrad uppgift och när verksamheten i Ediel upphör. Förnyelse är ny beställning med nytt nyckelpar. Utfärdaren arkiverar inte privata nycklar, så mottagna PRODAT sparas dekrypterade. Certifikatet är knutet till aktör eller ombud och e-postadress (fråga Q29) |
 
 ### Kuvert, adressering och syntax (ENV) — tillägg
 
@@ -301,7 +316,7 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | ENV-17 | T | T §4.1.1 s. 23; §1.6 (18.A.3) s. 8 | A | Längdkontroll | Släpptecknet `?` räknas inte in i fältlängden; ett fält på 35 tecken som innehåller `:` blir 36 tecken i filen och får inte avvisas. Decimaltecken är punkt |
 | ENV-18 | T | T §7.5 s. 37 | A | Segment/element som varken finns i UN/EDIFACT, Ediel-anvisning eller implementationsguide | Ska avvisas av mottagaren |
 | ENV-19 | T | T §2.1.2 s. 13 | A | Syntaxkontroll (tillägg till ENV-06) | Även: inte fler element i ett segment eller sammansatt element än tillåtet. Dubblettkontroll av interchange-id görs typiskt bara mot "aktiva" meddelanden i loggen |
-| ENV-20 | T | T §2.1.3 s. 15–16 | A | Original-UNB-referens längre än 14 tecken | De 14 första tecknen sätts i UCI 0020 |
+| ENV-20 | T | T §2.1.3 s. 16 | A | Original-UNB-referens längre än 14 tecken | De 14 första tecknen sätts i UCI 0020 |
 | ENV-21 | T | T §6 s. 34; P §4.2 s. 110 | A | Identitetsfält | Å/Ä/Ö förbjudna i dokument-id, transaktions-id, anläggnings-id, serie-id, bud-id, nätområde, mätarnummer och subadress. NBSP bör behandlas som blanktecken vid avvisning på avslutande blanktecken |
 | ENV-22 | T | T §6.1 s. 34 | A | CONTRL tas emot | CONTRL behöver inte följa UNOC (UNOB:2 eller UNOC:3 tillåtet); tolken måste klara båda |
 | ENV-23 | T | T §7.9 s. 38 | A | Tidpunkt vid midnatt | Anges 0000, aldrig 2400 (2400 bara i versionen EDIEL2) |
@@ -313,7 +328,7 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | ID | Typ | Källa | Roll | Villkor | Utfall |
 |---|---|---|---|---|---|
 | ACK-21 | T | T §2 s. 11; §2.2 s. 18 | A | Negativt APERAK mottaget | Automatiskt larm; ska alltid tas om hand (P §3.2 s. 88). Positiva ska kunna hanteras automatiskt (P §3.1 s. 88) |
-| ACK-22 | T | T §2.1.2 s. 13; §2.2 s. 18 | A | CONTRL eller APERAK mottaget | Aldrig CONTRL på CONTRL; aldrig APERAK på CONTRL eller på APERAK; CONTRL sänds på APERAK |
+| ACK-22 | T | T §2.1.2 s. 12; §2.2 s. 18 | A | CONTRL eller APERAK mottaget | Aldrig CONTRL på CONTRL; aldrig APERAK på CONTRL eller på APERAK; CONTRL sänds på APERAK |
 | ACK-23 | T | T §2.1 s. 12 | A | CONTRL-frist | "Senast inom 30 minuter från det att avsändaren har sänt iväg" (inte från mottagandet); normalt 3 min från ankomst till EDI-konverteraren. |
 | ACK-24 | T | T §2.2 s. 18; P Bil. 4 s. 122 | A | PRODAT med kvittensbegäran `NA` eller utan begäran | Får inte avvisas för det; positivt APERAK bör sändas ändå; negativt ska alltid sändas. Avvisning endast om fält 313 saknas eller är annat än `AB`/`NA` |
 | ACK-25 | T | P §3.2 s. 89 | A | Ett APERAK | Får svara på bara ett PRODAT; flera APERAK (t.ex. ett per anläggning) för samma PRODAT är tillåtet → matchningen ska klara delkvittenser som kommer i flera filer |
@@ -326,7 +341,7 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | ACK-32 | T | P Bil. 4 s. 122 | A | Application Reference fel eller saknas i mottaget PRODAT | APERAK-svarets UNB får den kod det borde ha varit. Ingen ERC-kod föreskrivs |
 | ACK-33 | T | P Bil. 4 s. 121 | A | Kvalificerare eller kodlisteansvarig fel | Felet rapporteras på det fält kvalificeraren hör till (fel 1131/3055 i NAD+UD → fält 227) |
 | ACK-34 | T | P Bil. 4 s. 121–127 (grå rader) | A | Fält 204, 301, 315, 258, 212, 249, 303, 215, 219, 225, 308, 240, 229, 230, 316, 237, 250–253, 317, 318 | Behöver inte kontrolleras, vare sig de finns eller inte; datumformat bör ändå kontrolleras |
-| ACK-35 | T | P §3.3 s. 91; §3.5 s. 107 | A | APERAK-referenser | `RFF+Z07` obligatorisk om anläggnings-id fanns i kvitterad anläggning (alltså inte för Z13, Z14N); `RFF+LI` obligatorisk om ärendereferens fanns. `DTM+178` ankomsttid är frivillig |
+| ACK-35 | T | P §3.3 s. 92; §3.5 s. 107 | A | APERAK-referenser | `RFF+Z07` obligatorisk om anläggnings-id fanns i kvitterad anläggning (alltså inte för Z13, Z14N); `RFF+LI` obligatorisk om ärendereferens fanns. `DTM+178` ankomsttid är frivillig |
 | ACK-36 | T | T §7.5 s. 37 | A | Fält märkt D där noteringen inte säger vad som gäller för undertypen | Fältet är frivilligt (O); mottagaren behöver inte läsa in det |
 | ACK-H01 | H | H kap. 4 s. 66; §10.1.10 s. 190; kap. 10 s. 188 | A | Eget meddelande | följ upp positivt APERAK. Negativt → åtgärda och sänd om. Saknat eller felaktigt negativt APERAK påtalas inom tre vardagar. Mottagaren uppmärksammas om kvittens saknas efter 30 minuter. |
 | ACK-H02 | H | H §10.3.1–10.3.3 s. 197–198 | A | — | CONTRL begärs alltid; negativt CONTRL sänds även obegärt; CONTRL sänds även på APERAK. APERAK begärs alltid (inte på CONTRL/APERAK). UTILTS-ERR kvitteras med CONTRL och APERAK. Negativt CONTRL, negativt APERAK och mottaget UTILTS-ERR "ska larmas automatiskt". |
@@ -336,8 +351,8 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | ACK-U31 | T | U kap. 4 s. 103; §3.4 s. 29 | A | UTILTS-ERR mottaget | besvaras med CONTRL och APERAK (ERR begär APERAK), aldrig med UTILTS-ERR. APERAK mottaget → CONTRL men aldrig APERAK ("Ett APERAK får inte besvaras med ett annat APERAK", §5.2 s. 107). |
 | ACK-U32 | T | U §3.4 s. 29; §3.7.4 s. 66–68 | A | — | UTILTS-ERR: sänds inom 30 min; får användas mot alla UTILTS-typer utom ERR (även mot UTILTS-Request); alla ERR-transaktioner i ett meddelande bär samma referens till ursprungligt meddelande-id; bör inte innehålla flera transaktioner som svar på en mottagen transaktion; svarskod alltid 41; identifierande fält (anläggning, nätområde, parter, tidsserieprodukt, leveransperiod, anledning) återges om de fanns i mottagen transaktion och felet inte hindrar det. Fälttabell i bilaga B1 §5.4. |
 | ACK-U33 | T | U §5.2 s. 106–107; §5.3 s. 108–109; §5.5 s. 111–120 | A | APERAK på UTILTS byggs | Fullständig struktur i bilaga B1 §5.6. Ingår: `RFF+DM` (eget unikt transaktionsnr per APERAK-transaktion, R); `FTX+AAO+++OK` vid 100; fast text `MANDATORY FIELD MISSING` vid 41 och `INCORRECT DATA <felaktigt innehåll>` vid 42; fältnummer i FTX C107 4441 med `::260` (max 17 tecken); `DOC` med meddelandetyp (+`SVK` i 1131 för S01–S07) och ursprungligt dokument-id, en gång per APERAK; `NAD+<roll>` om den fanns i mottaget meddelande; `DTM+735`; BGM utan 4343. Vid huvudfel: ingen `RFF+ACW`. I positivt APERAK: `RFF+ACW` alltid. |
-| ACK-U34 | T | U §5.2 s. 106 | A | — | Huvudfel: "Upptäcks ett eller flera fel skickas ett negativt APERAK … där felaktigt fält pekas ut. Inga ytterligare kontroller görs." Felaktiga transaktioner rapporteras "med aktuell(a) felkod(er) och vilket eller vilka fält som är fel" – dvs flera ERC/FTX för samma transaktion är tillåtet (Figur 28 alt 2 visar två fel med samma ref-trans). |
-| ACK-U35 | T | U §5.2 s. 106 | A | — | Negativa APERAK får skapas i ett försystem. |
+| ACK-U34 | T | U §5.2 s. 107 | A | — | Huvudfel: "Upptäcks ett eller flera fel skickas ett negativt APERAK … där felaktigt fält pekas ut. Inga ytterligare kontroller görs." Felaktiga transaktioner rapporteras "med aktuell(a) felkod(er) och vilket eller vilka fält som är fel" – dvs flera ERC/FTX för samma transaktion är tillåtet (Figur 28 alt 2 visar två fel med samma ref-trans). |
+| ACK-U35 | T | U §5.2 s. 107 | A | — | Negativa APERAK får skapas i ett försystem. |
 | ACK-U36 | T | U §3.6.6 s. 37 | EL, ES | — | Positivt APERAK i aviseringsfallet betyder INTE att värdena lagrats (undantag från ACK-17); mottagaren får vänta på aviseringen men får då inte sända ny kvittens, varken negativ eller positiv; fel i det läget meddelas avsändaren på annat sätt än Edielkvittens. |
 | ACK-N62 | T | UX Bil. 4 ex. 2–4 (s. 56–57); UA Bil. 6 ex. 1–4 (s. 32–37) | A | APERAK på UTILTS byggs | Struktur i bilaga B5 §5.3: `BGM+<312/313>+<eget id>+9` (ingen AB); `DTM+735`; `DOC+<typ>::260+<originalets BGM-id>`; `NAD+MS`, `NAD+MR`, `NAD+<roll>`; per transaktion `ERC`, `FTX`, **`RFF+DM:<eget unikt id per kvittensrad>`**, `RFF+ACW:<originalets transaktions-id>`. Application Reference = originalets. Flera negativa transaktioner i samma APERAK "i enlighet med rekommendationerna" (ex. 4) |
 | ACK-N63 | T | UA Bil. 6 ex. 4 (s. 37) | A | Fel i UTILTS-huvudet | Ett negativt APERAK med `ERC+41/42`, `FTX+AAO++<fältnr>::260+<text>`, `RFF+DM`; **ingen** `RFF+ACW` och (när fältet som saknas är rollen) ingen `NAD+<roll>` |
@@ -364,10 +379,10 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | EL-19 | T | P Bil. 1 s. 111 | EL | Z01 sänt | Nätägaren är skyldig att svara med Z02 eller negativt APERAK inom 30 minuter. Begäran om APERAK är frivillig i Z01 (fält 313 O); Z02 begär APERAK och ska kvitteras |
 | EL-20 | T | P Bil. 4 s. 123 | EL | Z01/Z03 byggs | Startdatum (210) får vara högst 14 månader framåt; annars avvisning. Anläggnings-id och nätområde ska finnas hos mottagaren |
 | EL-21 | T | P §2.6 s. 59; Bil. 1 s. 114 | EL | Mätmetod i Z03 / Z09F / Z09G | Z03: `Z04` (avtal om kvartsmätning) eller `Z03` (nätägaren avgör). Z09F: alltid `Z04`. Z09G: alltid `Z03`. `Z02` ska inte sändas på elmarknaden (utgått 2025-01-01, P §1.7 s. 8) |
-| EL-22 | T | P §2.2 s. 17; §2.6 s. 52; §3.3 s. 95 | EL | Z09D | Antingen avtalsstart (DTM+92) eller avtalsslut (DTM+93), aldrig båda; båda → ERC 40 / 109. Inget giltighetsdatum, ingen mätmetod, ingen elanvändare. Gäller all produktion från 26.A (inte bara mikroproduktion) |
+| EL-22 | T | P §2.2 s. 18; §2.6 s. 52; §3.3 s. 95 | EL | Z09D | Antingen avtalsstart (DTM+92) eller avtalsslut (DTM+93), aldrig båda; båda → ERC 40 / 109. Inget giltighetsdatum, ingen mätmetod, ingen elanvändare. Gäller all produktion från 26.A (inte bara mikroproduktion) |
 | EL-23 | T | P §2.2 s. 17; §2.6 s. 52 | EL | Z06/Z10 gäller ändring före leveransstart | DTM+92 är då obligatoriskt och meddelandet sänds till den framtida leverantören. Efter Z06F sänds dock inga mätvärden till framtida leverantör (Bil. 1 s. 113) |
-| EL-24 | T | P Bil. 1 s. 112 | EL | Z10 (E58) mottaget | Giltighetsdatum är alltid kl. 00:00 bytesdagen; två avläsningar (slut- och startställning) följer i UTILTS. Antal LIN = antal register på nya mätaren; gamla uppgifter bara för ett register |
-| EL-25 | T | P Bil. 1 s. 112–113 | EL | Z06 mottaget | E64 (F): följs alltid av UTILTS (utom till framtida leverantör; vid ändrat antal siffror bara om registret varvat). E32 (G): följs inte av avläsning. I båda sänds alla Z06-uppgifter. Framtida ändring: Z06F kan komma även när mätaren inte varvat, och mottagaren ska redan nu klara det (P kap. 1 s. 3) |
+| EL-24 | T | P Bil. 1 s. 112–113 | EL | Z10 (E58) mottaget | Giltighetsdatum är alltid kl. 00:00 bytesdagen; två avläsningar (slut- och startställning) följer i UTILTS. Antal LIN = antal register på nya mätaren; gamla uppgifter bara för ett register |
+| EL-25 | T | P Bil. 1 s. 112–114 | EL | Z06 mottaget | E64 (F): följs alltid av UTILTS (utom till framtida leverantör; vid ändrat antal siffror bara om registret varvat). E32 (G): följs inte av avläsning. I båda sänds alla Z06-uppgifter. Framtida ändring: Z06F kan komma även när mätaren inte varvat, och mottagaren ska redan nu klara det (P kap. 1 s. 3) |
 | EL-26 | R | P Bil. 1 s. 111; Bil. 3 s. 120 | EL | Z06E / ändrad fakturaadress i Z04, Z06, Z10 | Manuell kontroll rekommenderas innan kund- eller fakturauppgifter förs in; fakturaadress ska inte föras in automatiskt |
 | EL-27 | T | P §2.2 s. 20; §2.6 s. 68 | EL | Räkneverkskod (259) finns i Z04/Z06F/Z10 | Betyder att mätarställningar kommer i UTILTS; saknas den kommer inga. Konstant (214) och antal siffror (218) är obligatoriska i samma fall |
 | EL-28 | T | P Bil. 2 s. 116–118 | EL | Flera register i Z04/Z06/Z10 | LIN upprepas per register med `+1:<n>` (n börjar om på 1 per anläggning; 314 löper vidare). Register ≥ 2 bär 209, 258, 213 (R i Z04), 214/218/259 enligt villkor; övriga uppgifter tas alltid från register 1 och ignoreras i register ≥ 2. Flera mätare på en anläggning rapporteras som skilda (fiktiva) anläggnings-id. Produktkod bara på första registret |
@@ -377,6 +392,11 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | EL-32 | T | P §3.2 s. 89 | EL | Z03C sänt enligt kancelleringsreglerna innan nätägarens Z04 gått iväg | Besvaras alltid med positivt APERAK |
 | EL-33 | T | P §2.6 s. 70–72 | EL | Produktkod (242) i Z04/Z06/Z10 | Giltiga: L639Q, L640Q, L654Q (från 2026-10-01), L917, L633Q–L638Q, L641Q, L642Q, L651Q–L653Q, med mätmetod/avräkningsmetod enligt tabell (bilaga B4 §5.6). L917 med mätmetod Z02 ska inte ge negativt APERAK (P §1.7 s. 10) |
 | EL-34 | T | P Bil. 3 s. 119–120 | EL | Namn och adress byggs/tolkas | Privatperson: efternamn i fält 1, förnamn i fält 2 om de kan delas, annars allt i fält 1; omvänd ordning får inte avvisas. Företagsnamn > 35 tecken fortsätter i fält 2; vid sammanslagning läggs blanktecken in när fält 1 är exakt 34 tecken (rekommendation, 26.A.4). Adress: gata / box / c/o i fält 1/2/3; fält 1 får aldrig vara tomt om 2 eller 3 är ifyllt (sätt `.`). Postnummer utan blanksteg. Postnr/ort för anläggning anges om möjligt |
+| EL-35 | L | Ellagen 9 kap. 2 § | EL | Avtal om leverans ingånget | Anmälan till nätföretaget görs omedelbart och ska ange balansansvarig. Övertagande får ske fjorton dagar efter anmälan; lagen sätter ingen gräns för hur långt i förväg anmälan får göras. Detta är grunden för EL-04 (fråga Q12 besvarad) |
+| EL-36 | L | Ellagen 9 kap. 11 § | EL | Kund begär byte | Bytet ska kunna genomföras inom tre veckor från begäran, kostnadsfritt för konsumenter och små företag |
+| EL-37 | L | Ellagen 8 kap. 27 § | EL | Byte av balansansvarig | Endast från första dagen i en kalendermånad; nätföretaget informeras senast en månad före. Grund för EL-11 och EL-H36 |
+| EL-38 | L, B | F242 12 §, 14 §; EIFS 2024:2 3 kap. 7 § | EL | Mätvärden mottagna från nätföretaget | Lämnas till elanvändaren snarast, i aktuell tid, via inloggad webbplats eller app; faktisk förbrukning minst månadsvis; historik för minst tre år och användningstid för minst 24 månader (eller sedan avtalets start). Styr M15 och lagringstiden nedåt |
+| EL-39 | L | F242 7 §, 9 §; ellagen 9 kap. 13 §, 24 § | EL | Fakturering | Minst kvartalsvis för fjärravlästa mätare; fakturan bär de mätvärden den grundas på och leveranspunktens id; bygger på uppmätt förbrukning; slutfaktura inom sex veckor från leveransens slut |
 | EL-H01 | H | H §4.1 s. 69 | EL | Ärendereferens sätts | ska vara unik över tid för den initierande aktören; mottagna referenser kan inte antas unika mellan aktörer (nyckel = avsändare + referens). |
 | EL-H02 | H | H §4.1 s. 69 | EL | Z03C sänds / Z04C, Z05C tas emot | cancelleringen bär samma ärendereferens som originalet (Z03L, Z03LK, Z04A, Z04D, Z05L/LK). Matchning sker på den. |
 | EL-H03 | H | H §4.1 s. 69, 71; §4.1.7 s. 85 | EL | Startdatum eller andra förutsättningar ändras efter sänt Z03 | Z03C (samma referens) och därefter nytt Z03L/LK med NY ärendereferens, i den ordningen. Ändrat kvartsbehov kräver inte cancellering utan Z09F/Z09G. |
@@ -424,13 +444,13 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | EL-H45 | H | H §4.4.2 s. 113; §4.4.3–4.4.6 s. 113–114 | EL | Z09E/Z06E om dödsfall eller konkurs | kundstatus ska finnas, annars negativt APERAK. Andra ändamål bara efter bilateral överenskommelse; den ska kunna markeras per motpart, och utan den avvisas meddelandet. Z06E = dödsboet tar över (näringsidkarvillkor). Z05LK med kundstatus = avsluta och slutfakturera, inga säljutskick. |
 | EL-N4 | B | EIFS 11 kap. 18 § 3 st. (s. 26) | EL | Elanvändare påbörjar uttag utan att anmälan enligt 10 kap. 1 § kommit nätföretaget tillhanda **senast samma dag** | Anvisad elleverantör anses automatiskt vara leverantör. Detta är föreskriftsgrunden för att Z03LK måste vara framme senast inflyttsdagen |
 | EL-N5 | B | EIFS 11 kap. 1 § sista strecksatsen (s. 20) | EL | Annan elleverantör har tidigare anmält påbörjande/övertagande i mätpunkten med samma startdatum | Nätföretaget kontrollerar detta; anmälan nr 2 är inte "fullständig" → besked enligt 11 kap. 5 § tredje strecksatsen (felaktig, med angivna fel). Systemet ska förvänta avvisning, inte Z04 |
-| EL-N6 | B | EIFS 11 kap. 1–4 §§ (s. 20–21) | EL | Nätföretagets kontroll av Z03 / Z09B / Z09F-G / Z09D | Kontrollpunkter: Ediel-id finns; balansansvarig angiven; inkommit i tid; rätt anläggnings-id; rätt områdes-id; rätt kundidentitet (person-/org.nr "om sådant kan användas"); för 10:5 att tidslängd angetts; för 10:6 även nätföretagets id, hänvisning till ingånget/avslutat avtal, datum för ändring. Byggaren (M13) ska kontrollera samma punkter före sändning |
+| EL-N6 | B | EIFS 11 kap. 1–4 §§ (s. 20–21) | EL | Nätföretagets kontroll av Z03 / Z09B / Z09F-G / Z09D | Kontrollpunkter per paragraf. 11 kap. 1 § (anmälan enligt 10 kap. 1–2 §§): Ediel-id finns, balansansvarig angiven, inkommit i tid, rätt anläggnings-id, rätt områdes-id, rätt kundidentitet, ingen tidigare anmälan med samma startdatum. 2 § (10 kap. 4 §): fem punkter. 3 § (10 kap. 5 §): Ediel-id, i tid, anläggnings-id, områdes-id, tidslängd. 4 § (10 kap. 6 §): Ediel-id, nätföretagets id, balansansvarig, anläggnings-id, områdes-id, hänvisning till avtal, datum — ingen punkt om "i tid". Byggaren (M13) kontrollerar samma punkter före sändning |
 | EL-N7 | R | EIFS 10 kap. 1 § allmänna råd (s. 18–19) | EL | Elanvändare med skyddad identitet eller utländsk medborgare utan personnummer | Företrädesvis nätföretagets registrerade kundidentitet; i annat fall födelsedatum |
 | EL-N8 | R | EIFS 11 kap. 1 § allmänna råd (s. 20–21) | EL | Nätföretaget misstänker att giltigt avtal saknas | Nätföretaget bör säkerställa avtal innan bytet genomförs och meddela elleverantören vad som krävs → bytet kan dröja utan negativ kvittens; handläggningsfall |
 | EL-N9 | B | EIFS 10 kap. 2 § (s. 19) | EL | Avtal om att ta emot inmatad produktion | Anmälan **innan** mottagandet påbörjas/övertas, via Ediel, med: eget Ediel-id, nätföretagets id, anläggnings-id, områdes-id, balansansvarig, elproducentens identitet, namn och adress, orsak (påbörjande/övertagande), startdatum. Får inte sändas vid tvist om avtalets giltighet. Gäller inte mottagningspliktig leverantör som redan tar emot inmatningen (då 10:6) |
 | EL-N10 | B | EIFS 10 kap. 6 § (s. 20) | EL | (a) Mottagningspliktig leverantör ingår/avslutar avtal om inmatning; (b) icke mottagningspliktig leverantör avslutar inmatningsavtal med elanvändare som har rätt till skattereduktion för mikroproduktion | **Omgående** anmälan med: anmälande leverantör, balansansvarig, nätföretag, anläggnings-id, områdes-id, "ingånget eller avslutat avtal", datum för ändring. |
 | EL-N11 | B | EIFS 11 kap. 7 § (s. 22) | EL | Fullständig anmälan om mottagen produktion | Bekräftelse senast tredje dagen med: anläggningsadress, producentens namn/adress, mätar-id, heltalssiffror, konstant, antal register och räkneverkskoder, tidslängd (kvart), rapporteringsfrekvens, avräkningsmetod, mätvärdesidentitet, tidpunkt, **beräknad nettoinmatning**. Ändrad start-/sluttid meddelas omedelbart |
-| EL-N12 | B | EIFS 11 kap. 10 § (s. 23) | EL | Ny leverantör återtar övertagande | Befintlig leverantör får besked att leveransen behålls **senast dagen före den dag leveransstart skulle ha skett** (frist saknas i EL-10) |
+| EL-N12 | B | EIFS 11 kap. 10 § (s. 23) | EL | Ny leverantör återtar övertagande | Befintlig leverantör får besked att leveransen behålls **senast dagen före den dag leveransstart skulle ha skett** |
 | EL-N13 | B | EIFS 11 kap. 11 § (s. 23); 3 kap. 5 § 5 st. (s. 6) | EL | **Elanvändaren själv** begär ändrad tidslängd hos nätföretaget | Leveransskyldig elleverantör får samma meddelande (tidslängd, avräkningsmetod dygn/månad, ändringstidpunkt) omedelbart och senast inom 40 kalenderdagar – utan egen Z09F. Systemet ska ta emot oanmäld Z06F |
 | EL-N14 | B | EIFS 7 kap. 1 § 3 st. (s. 10) | EL | Månadsavräknad punkt får kvartsmätning p.g.a. avtal/begäran | Avräkningsmetoden ska ändras till dygnsavräkning → rapporteringen går från månad (E66-S) till dygn (E66-T); jfr UX 2h |
 | EL-N15 | B | EIFS 11 kap. 12 § (s. 23) | EL | Uttag påbörjat utan anmälan | Meddelande inom tre kalenderdagar **efter att nätföretaget fått kännedom**; innehåll: id:n, kundidentitet "om sådant kan användas", orsak = anvisningsleverans, startdatum, adress, kund, mätare, heltalssiffror, konstant, register/räkneverkskoder, tidslängd, frekvens, avräkningsmetod, mätvärdesidentitet, beräknad årsförbrukning. Kund-id kan alltså saknas i Z04A |
@@ -456,7 +476,11 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | ES-27 | T | P §1.3 s. 5; T §5.4.1 s. 30; §5.5.3 s. 33 | ES | Nätägaren har skilda system för tillstånd och leverantörsbyte | Samma SMTP-adress, men kvittenser och svar kan komma från olika system; `23-DGI-PRODAT` styr |
 | ES-28 | T | P §2.3 s. 36 | ES | Energidelning (får användas från 2027-01-01) före 27.A | Samma typer med `S17`; `S18` används inte; bara tidslängd och mätmetod 15 minuter; riktning `E18` för anläggningar vars energi delas, `E17` för mottagande, `E19` när båda finns |
 | ES-29 | T | P §1.7 (25.A.2) s. 8 | ES | Nytt Z13 medan ett tidigare från samma aktör är obesvarat | Regeln om avvisning med negativt APERAK har utgått; hur tillkommande anläggningar ska hanteras är uttryckligen inte fastställt i P |
-| ES-H01 | H | H §11.2.3 s. 200; §11.3.1 s. 201 | ES | Z13 utan avtal med nätföretaget, eller för kund som inte är registrerad hos nätföretaget | avvisas. Avtal per nätföretag ska vara registrerat före sändning. |
+| ES-30 | EU | EU1162 steg 3.1–3.3 | ES | Tjänsten till kunden har upphört | Berättigad part ska omedelbart och utan onödigt dröjsmål säga upp tillståndet (i Sverige: Z18) |
+| ES-31 | EU | EU1162 steg 4.12, skäl 16, objekt H | ES | Tillståndet har återkallats eller löpt ut | Berättigad part fullgör sina skyldigheter enligt dataskyddsförordningen utan dröjsmål. Ingen fast lagringstid finns; ett tillstånd kan bära en tidpunkt då uppgifterna måste raderas (frågorna Q5 och Q8) |
+| ES-32 | L | Ellagen 6 kap. 7 a § | ES | Begäran om tillgång, begäran om avslut, tillgång | Nätföretaget debiterar berättigad part sina kostnader; avgifterna förs i motpartsregistret (ES-N31) |
+| ES-33 | L | Ellagen 6 kap. 3 a §; MF 9 a § | ES | Elproducent har utsett ett företag | Nätföretaget rapporterar mätvärden i inmatningspunkten till det utsedda företaget på producentens begäran. Eget spår, utan tillstånd enligt EU-förordningen; syfte, giltighetstid och meddelandeform anges inte (fråga Q20) |
+| ES-H01 | H | H §11.2.3 s. 200; §11.3.1 s. 201–202 | ES | Z13 utan avtal med nätföretaget, eller för kund som inte är registrerad hos nätföretaget | avvisas. Avtal per nätföretag ska vara registrerat före sändning. |
 | ES-H02 | H/R | H §11.3 s. 201 | ES | — | Z13V: startdatum högst tre år tillbaka (eller från nätavtalets start) och senast dagens datum; slutdatum "bör inte" anges, och ska annars vara framtida. Z13VH: start högst tre år tillbaka och senast gårdagen; slutdatum obligatoriskt och historiskt. VH får sändas vid pågående löpande rapportering; vid överlapp levereras historik bara fram till den löpande rapporteringens start. |
 | ES-H03 | H | H §11.3.3 s. 202 | ES | — | Z14 startdatum = Z13 eller senare (nätavtalets start); rapporteringen börjar enligt Z14. |
 | ES-H04 | H | H §11.3.4–11.3.5 s. 202 | ES | Hela begäran nekas aktivt | Z14N A13. Del nekas aktivt och resten godkänns → Z14 på godkända, inget för nekade. Del nekas aktivt och resten lämnas obesvarad → Z14N A13. Inget godkänt efter 21 dagar → Z14N A76. |
@@ -541,7 +565,7 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | MV-H12 | R | H kap. 7 s. 140 | EL, ES | — | Efterlysning av enskilda värden bör ange anläggnings-id/serie-id, period, saknat eller temporärt, eget Ediel-id; egen kommunikation kontrolleras först. |
 | MV-H13 | H (tabell utan "ska"/"bör") | H §7.4.3 s. 165 | EL | Dygnsavräkning: saknade serier | kontrollera kommunikationen och efterlys inom 12 dagar; kvalitetsmärkta/orimliga serier → kontakta nätföretaget om rättning uteblivit inom 12 dagar; summa enskilda värden jämförs med balansansvarigs summa. |
 | MV-H14 | R | H §7.5.4 s. 168; §8.3.1–8.3.3 s. 175 | EL | — | Månad: kontrollera att andelstal kommit, är riktiga och stämmer med balansansvarigs; antal uttagspunkter mot eget register (annars AI-lista); summa per nätområde mot egna anläggningar; avräkningsresultat från balansansvarig. |
-| MV-H15 | H | H §9.2.2–9.2.3 s. 185–187 | EL | — | Fakturaunderlag: godkänt eller beräknat är debiteringsgrundande. Kräver avtalet kvart används kvartsvärden (upp till 40 kalenderdagar på månadsvärden vid övergång). Rapporteras kvartsvärden utan att avtalet kräver det ska de ändå användas. Preliminärfakturering högst 8 månader. Slutfaktura inom sex veckor. |
+| MV-H15 | H | H kap. 9 s. 181, 184–187 | EL | — | Fakturaunderlag: godkänt eller beräknat är debiteringsgrundande. Kräver avtalet kvart används kvartsvärden (upp till 40 kalenderdagar på månadsvärden vid övergång). Rapporteras kvartsvärden utan att avtalet kräver det ska de ändå användas. Preliminärfakturering högst 8 månader. Slutfaktura inom sex veckor. |
 | MV-U37 | T | U §3.6.14 s. 43–44, not 17 s. 46 | EL, ES | — | Mottagaren avgör på registreringstidpunkt (512) / senaste uppdateringstidpunkt (532) om transaktionen bär nya eller uppdaterade värden. En korrigering ska ha registreringstidpunkt SENARE än tidigare sänd för samma mätarställningstidpunkt – inte lika. Ändrade aggregerade värden ska alltid ha ny senare uppdateringstidpunkt. |
 | MV-U38 | T | U §3.6.14 s. 46 (Omsändningar) | EL, ES | — | Omsändning av tidigare sända tidsserier: nytt transaktionsnr, samma period per transaktion som ursprungligen, registreringstidpunkten från tidigare sändning UPPREPAS. Systemet ska alltså ta emot transaktion med nytt transaktions-id och oförändrad registreringstidpunkt utan att skapa ny aktuell revision och utan avvisning. Omsändning av EDIFACT-FILER får bara göras efter överenskommelse. |
 | MV-U39 | T | U §3.6.14 s. 43 | EL, ES | Originaltransaktion och korrigering i samma meddelande | originalet står före korrigeringen; behandla transaktioner i meddelandets ordning. |
@@ -617,6 +641,8 @@ Raderna kompletterar 1.2. Hänvisningar som "bilaga B1 §5.4" pekar på fullstä
 | TEST-42 | TEST | TGT §2.5 s. 11 | A | — | Inga volymtester; inga andra systemfunktioner än informationsutbytet |
 | TEST-43 | TEST | TGT §2.9 s. 18 | A | — | Koder valideras exakt; namn och adresser bara att de inte är blanka |
 | TEST-44 | TEST | följer av TGT kap. 5–6 | EL, ES | — | Inte testat alls: Z04A, Z05C, Z04C, Z15C, Z14 med delmängd av anläggningar, Z15 med B79/E37 som särskilda fall, E73, PRODAT-funktion 27, dubblett-BGM (ERC 40/103, 104), rättelse/omsändning av E66, kryptering med flera certifikat |
+| TEST-48 | TEST | TD PRODAT el, flikarna för elleverantör och energitjänsteföretag | EL, ES | Systemtest ska köras | Tre förutsättningar i systemet: (1) grunddata för testanläggningar, och ett aktivt tillstånd med fast id, ska kunna läggas upp i förväg utan föregående meddelanden; (2) byggaren ska i testmiljö kunna sända avsiktligt felaktiga Z03 (startdatum i det förflutna, transaktionstyp `Z26`, utan ärendereferens, okänd balansansvarig, okänt nätområde); (3) spärren för 14 dagar ska kunna kringgås uttryckligen i test, eftersom testdata anger start "10:e/15:e i nästa månad" |
+| TEST-49 | TEST | TD UTILTS el; TD PRODAT el | EL, ES | Funktionskontroll av mottagen E66 | För att kunna svara E61, E62, E10 och E49 måste mätarnummer, räkneverk, anläggning och nätområde finnas registrerade per anläggning. E66 till energitjänsteföretag kan innehålla mätarställningar. Ett Z13 kan ge två anläggningar med var sitt tillstånds-id; Z14N matchas på ärendereferensen ensam |
 
 ---
 
@@ -732,9 +758,9 @@ Fristen för återtagande står i EL-06. Z08, Z09, Z06 och Z10 kan inte återtas
 |---|---|---|---|---|
 | Annan leverantör tar över | Z05L | in | 3 kalenderdagar (EL-09) | leveransen får slutdatum |
 | Kunden flyttar ut | Z05LK | in | så fort känt (H) | slutdatum; ev. kundstatus dödsfall |
-| Avslut återtas | Z05C | in | snarast; bör komma före slutdatum men kan komma efter | slutdatum tas bort; nytt Z05 med ny referens kan följa (EL-H07) |
+| Avslut återtas | Z05C | in | efter återtaget övertagande: senast dagen före den dag leveransstart skulle ha skett (EIFS 11 kap. 10 §). I övriga fall, t.ex. ändrat utflyttsdatum: snarast, bör komma före slutdatum (H) | slutdatum tas bort; nytt Z05 med ny referens kan följa (EL-H07) |
 | Bolaget häver avtalet | Z08H → Z05L | ut → in | senast hävningsdagen, aldrig retroaktivt; svar inom 3 dagar | slutdatum; samma ärendereferens; kan inte återtas (EL-15) |
-| Anvisad leverans | Z04A | in | 3 kalenderdagar; tidigast dagen efter inflytt | ny leverans skapas utan egen anmälan; bara nätföretaget kan återta (EL-H26); kräver överenskommelse med nätföretaget (EL-31) |
+| Anvisad leverans | Z04A | in | inom 3 kalenderdagar efter att nätföretaget fått kännedom om uttaget (EIFS 11 kap. 12 §) | ny leverans skapas utan egen anmälan; tas alltid emot. Bara nätföretaget kan återta (EL-H26). Anvisningens krav på bilateral överenskommelse (EL-31) får inte stoppa mottagningen (fråga Q24) |
 | Mottagningsplikt | Z04D | in | 3 kalenderdagar; kan komma före leveransstart, och oombett efter eget Z03 på uttagspunkten (EL-H27, EL-N16) | ny mottagning av produktion; bär referens till uttagspunkten (`RFF+Z07`) |
 | Struktur ändras med avläsning | Z06F | in | 10 dagar; 40 kalenderdagar vid mätmetodbyte | uppdatera; UTILTS följer (EL-25, EL-H42). Kan komma oanmält när kunden själv begärt ändringen (EL-N13) |
 | Struktur ändras utan avläsning | Z06G | in | 10 dagar | uppdatera |
@@ -781,7 +807,7 @@ sequenceDiagram
 | Uppstår | Z14 V/VH med status A74 | Ett tillstånd per anläggning skapas: id från `RFF+Z09`, giltigt från `DTM+90`, till `DTM+91` eller tills vidare, typ V eller VH, upplösning från `DTM+354` | ES-08 |
 | Uppstår delvis | Z14 med färre anläggningar än kunden har | Bara de listade får tillstånd; inget antas om övriga | ES-07 |
 | Uppstår inte | Z14N A13 / A76 | Begäran avslutas som nekad; ny begäran är möjlig först när 21 dagar gått från den ursprungliga Z13 | ES-09, ES-14 |
-| Kommer för sent | Z14 V/VH mer än tre veckor efter Z13 | Inget tillstånd skapas automatiskt: utan godkännande inom tre veckor är tillståndet ogiltigt och ny begäran krävs. Meddelandet går till handläggning (designbeslut D11) | EIFS 12 kap. 10 §; fråga Q9 |
+| Godkänt för sent | Z14 V/VH vars tidsstämpel för godkännandet (`DTM+693`) ligger mer än tre veckor efter Z13 | Inget tillstånd skapas automatiskt: utan godkännande inom tre veckor är tillståndet ogiltigt och ny begäran krävs. Prövningen görs på godkännandets tidsstämpel, inte på ankomsttiden. Meddelandet går till handläggning (designbeslut D11) | EIFS 12 kap. 10 §; fråga Q9 |
 | Startdatum senare än begärt | Z14 `DTM+90` > Z13 | Z14 gäller | H §11.3.3 |
 | Ändras | — | Ett tillstånd ändras inte. Annan upplösning, period eller fler anläggningar kräver ny Z13 | H §11.3.6 |
 | Upphör på egen begäran | Z18 → Z15 (orsak B80 eller B79, se ES-13) | Slut = `DTM+164` i Z15; Z15 bär samma ärendereferens som Z18 | ES-13, ES-24 |
@@ -807,7 +833,7 @@ Rollen i meddelandet avgör vilken rätt som prövas. Period = mätvärdets leve
 | 9 | DGI | Tillståndet har upphört; värdet gäller tid **efter** slut | UTILTS-ERR E50 | nej | nej | ES-11 |
 | 10 | DDQ och DGI | Samma anläggning, bolaget har båda rollerna | prövas var för sig | två skilda serier | var för sig | ID-02 |
 
-**Historiska mätvärden.** Ett elhandelsföretag får värden för sin leveransperiod; UTILTS sänds bara till aktuell leverantör, inte till en framtida (U §3.6.14). Vill bolaget ha förbrukningshistorik före leveransstart finns ingen väg i rollen elhandelsföretag i de lästa källorna; vägen är ett tillstånd som berättigad part (Z13VH), vilket kräver rollen energitjänsteföretag (fråga Q6). Ett tillstånd ska omfatta värden från minst de tre föregående åren eller från nätavtalets start (EIFS 12 kap. 9 §), och Z13VH får gå högst tre år tillbaka (ES-04).
+**Historiska mätvärden.** Ett elhandelsföretag får värden för sin leveransperiod; UTILTS sänds bara till aktuell leverantör, inte till en framtida (U §3.6.13). Vill bolaget ha förbrukningshistorik före leveransstart finns ingen väg i rollen elhandelsföretag i de lästa källorna; vägen är ett tillstånd som berättigad part (Z13VH), vilket kräver rollen energitjänsteföretag (fråga Q6). Ett tillstånd ska omfatta värden från minst de tre föregående åren eller från nätavtalets start (EIFS 12 kap. 9 §), och Z13VH får gå högst tre år tillbaka (ES-04).
 
 **Elproducentens utsedda företag.** En elproducent kan utse ett företag som får producentens mätvärden via Ediel (EIFS 7 kap. 12 §, ES-N32). Det är ett annat spår än elanvändarens tillstånd: inget godkännandeflöde och ingen treveckorsfrist anges, och de lästa anvisningarna pekar inte ut någon egen meddelandeform (fråga Q20).
 
@@ -866,7 +892,7 @@ UNZ+<antal meddelanden>+<samma ref som UNB>'
 | UTILTS: anvisningsfel i transaktion | transaktionen | negativt APERAK | fortsätter |
 | UTILTS: funktionsfel i transaktion | transaktionen | UTILTS-ERR | fortsätter |
 | Okänd anläggning, okänt ärende eller okänd kund i ett entydigt bundet meddelande | anläggningen eller transaktionen | PRODAT: APERAK ERC 40/105 eller ERC 42 med fältnummer. UTILTS: UTILTS-ERR. Aldrig tystnad (ACK-T30, ACK-T33) | fortsätter |
-| Bolag eller roll kan inte fastställas | hela överföringen | CONTRL enligt D2; ingen affärskvittens | hålls (ID-05) |
+| Bolag eller roll kan inte fastställas | hela överföringen | PRODAT: negativt APERAK (applikationsfel) och handläggning. UTILTS och kvittenser: CONTRL enligt D2, hålls (ID-05) | stoppas |
 
 ## 3.3 CONTRL
 
@@ -939,7 +965,7 @@ UNA:+.? '
 UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1000+A0000000000001++23-DDQ-PRODAT++1++1'
 UNH+1+PRODAT:D:97A:UN:E2SE6A'
 BGM+Z03+A-Z03-000001+9+AB'
-DTM+137:202612030900:203'
+DTM+137:202612031000:203'
 DTM+ZZZ:1:805'
 NAD+FR+11111:160:SVK+++++++SE'
 NAD+DO+22222:160:SVK+++++++SE'
@@ -1179,7 +1205,8 @@ sequenceDiagram
     S->>Q: CONTRL 1
     S->>B: bind bolag, miljö, roll
     alt Oklar bindning
-      B->>H: håll, ingen affärskvittens
+      B->>Q: PRODAT: negativt APERAK (ID-05)
+      B->>H: handläggning
     else Entydig
       B->>V: per meddelande och transaktion
       alt Fel i huvud
@@ -1305,7 +1332,7 @@ Regel för *aktuell*: per (mätserie, period) är exakt en revision aktuell — 
 | 4 | Roll | Application Reference; i UTILTS även `NAD+<roll>` | en roll bolaget har; förenlig med meddelandetypen; i UTILTS ska de två vara lika |
 | 5 | Avsändare | UNB + NAD FR/MS | känd motpart med rätt roll (nätföretag för Z04, E66 osv.) |
 
-Utfall: exakt ett bolag → bundet. Annars *håll*: råfilen ligger kvar utan bolag, syns bara för plattformens handläggare, ingen affärskvittens sänds. Mottagande adress får aldrig ensam avgöra bolaget. *Håll* gäller bara när bolag eller roll inte kan fastställas; ett entydigt bundet meddelande med okänt innehåll avvisas med kvittens (avsnitt 3.2).
+Utfall: exakt ett bolag → bundet. Annars läggs råfilen utan bolag i handläggning, där bara plattformens handläggare ser den, och ingen effekt registreras. För PRODAT sänds dessutom negativt APERAK (ID-05); UTILTS och kvittenser hålls utan affärskvittens. Mottagande adress får aldrig ensam avgöra bolaget. *Håll* gäller bara när bolag eller roll inte kan fastställas; ett entydigt bundet meddelande med okänt innehåll avvisas med kvittens (avsnitt 3.2).
 
 **Genom hela kedjan**
 
@@ -1381,10 +1408,10 @@ Handläggaren ser en arbetskö per bolag och miljö (plattformens handläggare s
 
 | Bevakning | Gräns | Krav |
 |---|---|---|
-| Egen CONTRL sänd | 3 min mål, 30 min gräns | ACK-01 |
+| Egen CONTRL sänd | 3 min mål, 30 min gräns, räknat från filens ankomst; larm redan vid 3 min | ACK-01 |
 | Egen APERAK/ERR sänd | 30 min | ACK-04 |
 | Kvittens på eget utskick | 30 min; kontakt inom 3 vardagar | ACK-03, GOV-05 |
-| Affärssvar | Z04 dag 3; Z14 dag 21; Z05 dag 3 | EL-08, ES-06 |
+| Affärssvar | Z04 dag 3; Z04C dagen före leveransstart (övertagande) eller dag 3 (påbörjande); Z14 dag 21; Z05 dag 3; Z06F eller Z10 dag 40 från anmälan | EL-08, EL-10, EL-12, ES-06 |
 | Sändfönster på väg att stängas | per ärende | EL-04–06 |
 | Väntade mätvärden | 09.00 dagen efter; femte vardagen | MV-01, MV-03 |
 | Temporära värden kvar | dag 12 | MV-02 |
@@ -1411,12 +1438,12 @@ Syntetiska bolag: **A** (Ediel-id 11111, elhandelsföretag), **B** (44444, energ
 | AT-04 | ENV-10 | Samma överföring två gånger | första `1`, andra `4` | en överföring | — | lokal |
 | AT-05 | ENV-12, ACK-06 | PRODAT-kuvert med två Z04-meddelanden, två anläggningar | CONTRL `1`; ett APERAK per meddelande | två meddelanden, två ärenden bekräftade | — | lokal |
 | AT-06 | ENV-11 | UTILTS-kuvert med två meddelanden | enligt beslut i Q3 | inga mätvärden lagras | — | lokal |
-| AT-07 | ID-05 | Z04 med NAD DO som inte är något bolags id | CONTRL `1`; ingen APERAK | hållen, obunden | — | lokal |
+| AT-07 | ID-05, ACK-30 | Z04 med NAD DO som inte är något bolags id | CONTRL `1`; negativt APERAK (applikationsfel) | handläggningspost, obunden; ingen effekt | — | lokal |
 | AT-08 | ID-07, TEST-21 | Z04 från 91100 utan testflagga till bolagets produktionsadress, med anläggning som bolaget saknar | CONTRL `1` och negativt APERAK inom 30 min | märkt som testtrafik; inget ärende och ingen leverans i produktion | syns inte i API eller faktura | lokal |
 | AT-09 | ID-04 | Z04 till A och Z04 till C med samma ärendereferens och BGM-id | två positiva APERAK | två ärenden, ett per bolag; ingen korsmatchning | A ser bara sitt | lokal |
 | AT-10 | ID-02 | E66 till C med `23-DDQ-E66-T` och E66 med `23-DGI-E66-T`, samma anläggning | prövas mot leverans resp. tillstånd | två skilda serier | faktura bara från DDQ-serien | lokal |
 | AT-11 | ID-02 | E66 med `NAD+DGI` och `23-DDQ-E66-T` | negativt APERAK 42, fält 311 eller 509 (Q10) | inget lagras | — | lokal |
-| AT-12 | ID-03 | Z04 där UNB bär ombud O och NAD DO bär A; relation finns / saknas | positivt APERAK / hållen | — | — | lokal |
+| AT-12 | ID-03 | Z04 där UNB bär ombud O och NAD DO bär A; relation finns / saknas | positivt APERAK / negativt APERAK och handläggning | — | — | lokal |
 | AT-13 | EL-04 | A beställer Z03L med start om 13, 14 dagar och 14 månader + 1 dag | — | 14 dagar: köas. Övriga: stoppas med orsak | — | lokal |
 | AT-14 | EL-01 | Z03L byggs (exempel A) | — | alla uppgifter i EIFS 10 kap. 1 § finns; byte för byte lika förväntad fil | — | lokal |
 | AT-15 | ACK-06, ACK-08 | Exempel B | APERAK: ERC 100 + ERC 41/260 | ärende 1 bekräftat, ärende 2 oförändrat | — | lokal |
@@ -1444,7 +1471,7 @@ Syntetiska bolag: **A** (Ediel-id 11111, elhandelsföretag), **B** (44444, energ
 | AT-37 | MV-11, MV-U38 | Samma dokument-id igen; därefter omsändning med nytt id och oförändrad registreringstid | negativt APERAK `313`, ERC 42, fält 203; därefter positivt APERAK | ingen ny revision i något fall | API oförändrat | lokal |
 | AT-38 | UTL-11 | Dygn med fyra kvartar `STS+8+21` | positivt APERAK | lagrat med kvalitet 21 | visas som preliminärt; **inte** i fakturaunderlag | lokal |
 | AT-39 | UTL-10 | E66 utan `RFF+TN` där ärende finns | positivt APERAK | lagrat | — | lokal |
-| AT-40 | ACK-13 | E66 med tidzon `+0200` saknad eller ogiltigt skede | negativt APERAK `313` för meddelandet | inget lagras | — | lokal |
+| AT-40 | ACK-13 | Tre E66: tidzon `+0200`; tidzon saknas; ogiltigt skede | negativt APERAK `313` för meddelandet | inget lagras | — | lokal |
 | AT-41 | ACK-20 | Arbetaren stoppas efter beslut, före sändning; startas om | exakt en kvittens, samma innehåll | — | — | lokal |
 | AT-42 | ACK-05 | Ombearbetning efter rättat register, kvittens redan sänd | ingen ny kvittens | effekten registreras om beslutet tillåter; annars handläggning | — | lokal |
 | AT-43 | ACK-03, GOV-05 | Eget Z03 utan CONTRL i 30 min | — | larm; uppgift om kontakt inom 3 vardagar | — | lokal |
@@ -1453,7 +1480,7 @@ Syntetiska bolag: **A** (Ediel-id 11111, elhandelsföretag), **B** (44444, energ
 | AT-46 | ID-04 | Kö: post för B när arbetare kör för A | — | B:s post orörd | — | lokal |
 | AT-47 | TEST-10, TEST-11 | Aktörstest elhandelsföretag, per bolag, mot 91100 på produktionsadressen: PRODAT L1–L5, L7; UTILTS UL1–UL4, UL6 | godkänt i portalen per meddelandetyp | — | — | **aktörstest** |
 | AT-48 | TEST-10, TEST-11 | Aktörstest energitjänsteföretag, per bolag: PRODAT E3–E8; UTILTS UE1–UE2 | godkänt i portalen per meddelandetyp | — | — | **aktörstest** |
-| AT-49 | TEST-01–09 | Systemtest, en gång för plattformens systemkombination och version: elhandelsföretag huvudtestfall 1, 2, 3 och UTILTS U1, U2; energitjänsteföretag 8, 9 och U3. Testfallen står i bilaga B3 §5.1–5.4 | godkänt | — | — | **systemtest** |
+| AT-49 | TEST-01–09 | Systemtest, en gång för plattformens systemkombination och version: elhandelsföretag huvudtestfall 1, 2, 3 och UTILTS U1, U2; energitjänsteföretag 8, 9 och U3. Förutsättningar enligt TEST-48. Testfallen står i bilaga B3 §5.1–5.4 och testdata i B6 avsnitt A2 | godkänt | — | — | **systemtest** |
 | AT-50 | TR-02, TR-03 | Riktig TLS- och S/MIME-väg mot katalogen | — | — | — | **extern motpart / portal** |
 | AT-51 | EL-08, ES-10 | Verkliga svarstider och innehåll från ett nätföretag | — | — | — | **bilateral test** |
 | AT-52 | ACK-T25, ACK-T33 | Z06 till A för anläggnings-id som A saknar | CONTRL `1`; negativt APERAK ERC 40/105 (eller 42/209) | inget ändras | — | lokal |
@@ -1469,12 +1496,12 @@ Syntetiska bolag: **A** (Ediel-id 11111, elhandelsföretag), **B** (44444, energ
 | AT-62 | EL-20, EL-21, EL-22 | Byggare: Z03 med start 14 månader + 1 dag; Z09F med mätmetod Z03; Z09D med både start och slut | — | stoppas före sändning | — | lokal |
 | AT-63 | ES-18, ES-20 | B bygger Z13V | — | `LIN+1` utan anläggnings-id; inget nätområde; `NAD+UD` med id, namn och landskod utan adress; `CAV+::::8716867000030`; byte för byte lika förväntad fil | — | lokal |
 | AT-64 | ES-26 | B köar Z13 mot nätföretag utan registrerat avtal | — | stoppas med orsak | — | lokal |
-| AT-65 | D11 | Z14V 22 dagar efter Z13 | enligt D11 | inget tillstånd; handläggningspost | — | lokal |
+| AT-65 | D11 | Z14V med `DTM+693` 22 dagar efter Z13; Z14V som kommer dag 22 med `DTM+693` dag 21 | enligt D11 | första: inget tillstånd, handläggningspost. Andra: tillstånd skapas | — | lokal |
 | AT-66 | MV-N50, UTL-U21 | Månadstransaktion med `QTY+220:NULL`, `QTY+136:NULL`, `STS+8+46`; senare samma period med värde och nyare registreringstid | positiva APERAK | först saknat värde, sedan ny aktuell revision | fakturaunderlag först efter den andra | lokal |
 | AT-67 | MV-N53 | E66 med två transaktioner, samma anläggnings-id, E17 och E18 | positivt APERAK | två skilda serier | — | lokal |
 | AT-68 | UTL-N41 | E66 med NAD i ordningen roll, MR, MS och mätarställningar före energivärdena | positivt APERAK | samma lagrade resultat som med standardordning | — | lokal |
 | AT-69 | UTL-N45, UTL-N46 | Kvartsvärden för hel månad (2 880) på månadsavräknad punkt; dygn delat i 33 + 63 värden vid mätarbyte | positiva APERAK | lagras | — | lokal |
-| AT-70 | GOV-08 | PRODAT med `E2SE6A` den 2027-04-10 och den 2027-04-20 (simulerad klocka, regelkatalog 27.A inläst) | godkänns den 10:e; negativt APERAK den 20:e | — | — | lokal |
+| AT-70 | GOV-08 | PRODAT med `E2SE6A` den 2027-04-10 och den 2027-04-20 (simulerad klocka, regelkatalog 27.A inläst) | godkänns den 10:e (beror på Q17); negativt APERAK den 20:e | — | — | lokal |
 | AT-71 | AI-01–04 | AI-lista från N där en anläggning har annan balansansvarig än i registret | — | avvikelselista; inget register ändras | — | lokal |
 | AT-72 | TR-15–17, TR-19, TR-21 | Mottagarens enda certifikat är spärrat; en leveransrapport `multipart/report` tas emot | — | klartext med larm; larm om misslyckad leverans | — | lokal med testcertifikat |
 | AT-73 | TEST-31 | Alla dataelement ifyllda med maximal fältlängd; Z04 med flera register och flera anläggningar | — | — | — | **bilateral test** |
@@ -1507,29 +1534,39 @@ Etapp 4 kan göras parallellt med 1–3. Etapp 8 och 6 är oberoende av varandra
 
 **Tolkningsfrågor**
 
+Varje fråga är utskriven för sig — vad den gäller, varför den spelar roll, vad källorna säger, vem som kan svara och vad systemet gör till dess — i [OPPNA_FRAGOR.md](OPPNA_FRAGOR.md). Tabellen här är översikten.
+
 | # | Fråga | Läge efter fullständig genomläsning |
 |---|---|---|
 | Q1 | Ska UTILTS 25-A-3 tillämpas på något meddelande daterat i dag? | Besvarad så långt källorna räcker: U anger en enda giltig utgåva från 2026-10-01; 25-A-3 till 25-A-5 är revisioner med samma UNH-kod |
 | Q2 | Är `E2SE6A` enda giltiga kod för el? | Besvarad: ja (P §2.6; T §2.2) |
 | Q3 | UTILTS-kuvert med flera meddelanden eller flera juridiska mottagare: vilken kvittens? | **Öppen.** U §3.6.19 förbjuder men anger inget utfall; inget testfall. Till dess: hålls för handläggning med larm |
 | Q4 | Hur meddelas ändrad start- eller sluttid? | Besvarad: återtagande och nytt meddelande, se 2.2 |
-| Q5 | Hur länge får en ESCO behålla mätvärden efter att tillståndet upphört? | **Öppen.** Regleras inte i EIFS eller anvisningarna; kräver EU 2023/1162 och dataskyddsbedömning |
+| Q5 | Hur länge får en ESCO behålla mätvärden efter att tillståndet upphört? | **Öppen, för bolagets jurist.** Ingen fast tid i EIFS, anvisningarna eller EU 2023/1162; EU-förordningen hänvisar till dataskyddsförordningen (ES-31) |
 | Q6 | Kan ett elhandelsföretag få historik före leveransstart i rollen elhandelsföretag? | Besvarad: ingen sådan väg finns. Vägen är tillstånd som berättigad part; elleverantören får S02 och årsförbrukning |
 | Q7 | Samma UTILTS-dokument-id igen? | Besvarad: negativt APERAK 42, fält 203 (MV-11) |
-| Q8 | Bevarandetid för råfiler, mätvärden och ärenden? | Delvis: EIFS 1 kap. 3 § (bokföringslagen; övrigt underlag minst sex år) utan angiven adressat; utväxlingslogg 30 dagar. Bolagets egen bedömning krävs |
-| Q9 | Får ett Z14 efter tre veckor godtas? | Besvarad i sak: EIFS 12 kap. 10 § ger inget undantag. Se D11 |
+| Q8 | Bevarandetid för råfiler, mätvärden och ärenden? | **Öppen, för bolagets jurist.** Golv: historik tre år (EL-38). Räkenskapsinformation sju år (GOV-17). EIFS 1 kap. 3 § sex år utan angiven adressat. Tak för personuppgifter: dataskyddsförordningen |
+| Q9 | Får ett Z14 efter tre veckor godtas? | Besvarad i sak: nej, om kundens godkännande (`DTM+693`) ligger efter fristen. Se D11 |
 | Q10 | Application Reference och rollkod stämmer inte överens: vilket fält? | Delvis. PRODAT: ingen ERC-kod; APERAK-svarets UNB bär den kod det borde ha varit (ACK-32). UTILTS: 311 och 509 är skilda huvudkontroller, ingen korskontroll är föreskriven. Förslag: fält 509 |
-| Q11 | Är "dagar" kalenderdagar? | Delvis: EIFS definierar och skriver ut vardag, så obestämd "dag" läses som kalenderdag; handbokens räkneexempel för 14 dagar räknar kalenderdagar utan mottagningsdagen. Inte uttryckligt |
-| Q12 | Rättslig grund för 14-dagarsregeln för Z03L? | **Öppen.** Finns inte i EIFS 2025:1; EIFS hänvisar till 9 kap. 2 § ellagen, som inte ingår i underlaget. Gränsen 14 månader finns som teknisk kontroll (EL-20) |
-| Q13 | Vilken Application Reference kräver testsystemet i ESCO-fallen för PRODAT? | **Öppen.** TGT §2.15 nämner bara `23-DDQ-PRODAT`; anvisningarna anger `23-DGI-PRODAT`. Testdata för UTILTS använder `23-DGI-E66`. Kontrolleras i portalen före testfall 8.1.1 |
-| Q14 | EIFS 12 kap. 8 § räknar sju syften, bland dem "Giltigt tillstånd saknas"; PRODAT fält 323 har sex koder (B71–B76). Hur anges det sjunde? | **Öppen** |
-| Q15 | Orsakskod i Z18 och Z15 vid avslut på ESCO:s begäran: B80 eller B79? | Delvis: handboken och testdata (testfall 9.1.2) har B80; anvisningens exempel har B79. Tolken godtar båda (ES-13) |
+| Q11 | Är "dagar" kalenderdagar? | Delvis: varken EIFS eller ellagen definierar "dagar", men båda skriver ut "vardagar" där det avses, och handbokens räkneexempel räknar kalenderdagar. Lagen (1930:99) om beräkning av lagstadgad tid kunde inte hämtas |
+| Q12 | Rättslig grund för 14-dagarsregeln för Z03L? | Besvarad: ellagen 9 kap. 2 § andra stycket (EL-35). Gränsen 14 månader finns inte i någon författning, bara som teknisk kontroll i PRODAT-anvisningen och i handboken (EL-20) |
+| Q13 | Vilken Application Reference kräver testsystemet i ESCO-fallen för PRODAT? | Besvarad: `23-DGI-PRODAT` (testdata PRODAT el, fält 311 i spegelfallen 4.6.1, 4.7.1, 6.2.x, 6.3.1; bilaga B6) |
+| Q14 | EIFS 12 kap. 8 § räknar sju syften, bland dem "Giltigt tillstånd saknas"; PRODAT fält 323 har sex koder (B71–B76). Hur anges det sjunde? | **Öppen, för Ei eller Svenska kraftnät.** EU 2023/1162 har ingen lista över syften, så den löser inte frågan |
+| Q15 | Orsakskod i Z18 och Z15 vid avslut på ESCO:s begäran? | Besvarad: B80; B79 när kunden själv återkallat (testdata, handboken och anvisningens kodtext; anvisningens exempel är fel). Se ES-13 |
 | Q16 | Energidelningstillstånd skapade med `S17` före 2027-04-01: avslutas de med `S17` eller `S19`? | **Öppen.** 27.A saknar övergångsregel |
 | Q17 | Tas `E2SE6A` emot i två veckor efter 2027-04-01? | **Öppen.** T §1.4 säger ja; T §2.2 skrev om förra bytet att koden "upphör att gälla" på dagen |
 | Q18 | Räknas 21-dagarsfristen för ny Z13 från den ursprungliga Z13 eller från Z14N? | **Öppen**; läsningen här är från Z13 |
 | Q19 | UTILTS med upplösning dygn: ett dygn per transaktion (U §3.6.18) eller upp till en kalendermånad (U Bil. 2)? | **Öppen**; mottagningen godtar båda |
-| Q20 | Vilken meddelandeform gäller för elproducentens utsedda företag (EIFS 7 kap. 12 §)? | **Öppen** |
-| Q21 | Räknas 40 kalenderdagar från mottagen anmälan (H §4.3.5) eller från giltighetsdatum (H §10.2.1)? | **Öppen**; bevakningen räknar från det senare |
+| Q20 | Vilken meddelandeform gäller för elproducentens utsedda företag? | **Öppen, för Svenska kraftnät.** Lagregeln finns (ES-33) men anvisningarna pekar inte ut något eget meddelande |
+| Q21 | Från när räknas 40 kalenderdagar för byte av mätmetod? | Besvarad: från mottagen fullständig anmälan (EIFS 11 kap. 11 §; H §4.3.5). H §10.2.1 avviker och har lägre rang |
+| Q22 | Vilken ERC- och FTX-kod bär det negativa APERAK som sänds när PRODAT kommit till fel mottagare? Och vad gäller för ett UTILTS som inte kan knytas till något bolag? | **Öppen, för Svenska kraftnät.** P §3.2 säger bara "applikationsfel". Till dess: ERC 42 med fält 208 |
+| Q23 | Ska positivt CONTRL sändas även när avsändaren inte begärt det? | **Öppen, för Svenska kraftnät.** T säger "alltid"; H och TGT förutsätter begäran. Till dess: sänds bara på begäran, som testfallet visar |
+| Q24 | Kräver Z04A bilateral överenskommelse? | **Öppen, för Svenska kraftnät.** P §2.6 säger ja; EIFS 11 kap. 12 § gör meddelandet obligatoriskt. Till dess: tas alltid emot |
+| Q25 | Fältnummer för enhet i negativt APERAK på UTILTS: 264 eller 264a? | **Öppen, för Svenska kraftnät.** Anvisningen har 264, exempelsamlingarna 264a. Till dess: sänd 264, ta emot båda |
+| Q26 | Vad gäller när spärrkontrollen av en motparts certifikat inte kan göras? | **Öppen, för Svenska kraftnät.** Certifikatpolicyn (2005): godta inte. Tekniska reglerna: använd föregående spärrlista och larma. Se TR-25 |
+| Q27 | Vilket av testfallen 1.1.1 och 3.1.1 är frivilligt? | **Öppen; kontrolleras i portalen.** Testhandledningen och testdatafilen säger olika |
+| Q28 | Vad innebär lagbytet 2027-01-01 för Ediel: ändras 14-dagarsregeln i sak, och med vilket meddelande anmäls en uppsägning samma dag (elmarknadslagen 12 kap. 12 §)? | **Öppen, för Ei och Svenska kraftnät.** Följdändringar i EIFS och anvisningarna är inte sedda |
+| Q29 | Behövs ett certifikat per bolag, eller räcker ett för plattformen som ombud? | **Öppen, för Svenska kraftnät.** Certifikatet knyts till aktör eller ombud och till e-postadressen (TR-13, TR-26) |
 
 Motsägelser i och mellan källorna är förtecknade i bilagorna (B1 §6, B2 §6, B3 §6, B4 §6, B5 §6). Huvudregeln för systemet är att sända enligt den strängaste läsningen och ta emot enligt den mest tillåtande.
 
@@ -1537,7 +1574,7 @@ Motsägelser i och mellan källorna är förtecknade i bilagorna (B1 §6, B2 §6
 
 | # | Beslut | Förslag |
 |---|---|---|
-| D1 | Var går gränsen mellan "avvisa" och "håll"? | *Håll* bara när bolag eller roll inte kan fastställas. Ett entydigt bundet meddelande med okänd anläggning, okänt ärende eller okänd kund avvisas med kvittens; testhandledningarna kräver det (ACK-T25, ACK-T26, ACK-T30, ACK-T33) |
+| D1 | Var går gränsen mellan "avvisa" och "handläggning utan kvittens"? | Ett entydigt bundet meddelande med okänd anläggning, okänt ärende eller okänd kund avvisas med kvittens (ACK-T25, ACK-T26, ACK-T30, ACK-T33). PRODAT som inte kan bindas till något bolag får negativt APERAK och läggs i handläggning (ID-05). Bara UTILTS och kvittenser som inte kan bindas hålls utan affärskvittens |
 | D2 | Ska CONTRL sändas på en överföring som inte kan bindas till ett bolag? | Ja, om syntaxen kan prövas och mottagar-id tillhör plattformen i någon miljö; annars inte |
 | D3 | Lagringsform för mätvärden | Decimaltal med exakt precision, aldrig flyttal; tid i UTC |
 | D4 | Hur fakturering reagerar på ny aktuell revision efter fakturering | Händelse till faktureringen; korrigering sker där |
@@ -1547,11 +1584,11 @@ Motsägelser i och mellan källorna är förtecknade i bilagorna (B1 §6, B2 §6
 | D8 | Teckenkonvertering av namn | Enligt tabellen i T §6.1.1, med originalet sparat |
 | D9 | Beredskap för 27.A | Regelkatalogen byggs för parallella utgåvor från början (GOV-02, GOV-08) |
 | D10 | ERC-kod vid löpnummerfel i PRODAT | Funktion `27` med ERC 42 och fält 314; källan anger ingen kod (ACK-07) |
-| D11 | Z14 som kommer mer än tre veckor efter Z13 | Positivt APERAK om meddelandet är formellt riktigt och ärendet känt, men tillstånd skapas först när handläggaren stämt av med nätföretaget |
+| D11 | Z14 vars godkännande ligger mer än tre veckor efter Z13 | Positivt APERAK om meddelandet är formellt riktigt och ärendet känt, men tillstånd skapas först när handläggaren stämt av med nätföretaget. Prövas på `DTM+693` |
 | D12 | UNB-referens vid omsändning efter transportfel | Samma fil och samma referens; källan föreskriver inte detta |
 | D13 | Äldre mätvärde som kommer efter nyare | Sparas som historik, blir inte aktuellt (MV-07) |
 | D14 | Uppföljning av utebliven kvittens för ESCO:s Z13 och Z18 | Samma rutin som för elhandelsföretaget, fast föreskriften inte kräver det (GOV-05) |
-| D15 | Bilaterala överenskommelser | Uttrycklig inställning per bolag och motpart; utan den sänds inte Z04A-beroende flöden, Z06E utom dödsfall, Z08LK, `Z25`, E73/E74 eller fritext (EL-31, GOV-H03, GOV-H04) |
+| D15 | Bilaterala överenskommelser | Uttrycklig inställning per bolag och motpart. Utan den **sänds** inte Z06E utom vid dödsfall, Z08LK, `Z25`, E73/E74 eller fritext (EL-31, GOV-H03, GOV-H04). Inställningen stoppar aldrig mottagning av Z04A (Q24) |
 
 ---
 
@@ -1559,7 +1596,7 @@ Motsägelser i och mellan källorna är förtecknade i bilagorna (B1 §6, B2 §6
 
 ## 6.1 Bilagor
 
-Bilagorna är läsrapporterna från den fullständiga genomläsningen. Varje bilaga börjar med ett läskvitto (dokument, antal rader, lästa radintervall, delar som bara kunde läsas delvis) och innehåller de fullständiga tabeller som huvudtexten hänvisar till. Där en bilaga skriver "utkastet" avses denna specifikation före rättelserna; rättelserna är införda här. Person-, organisations- och anläggningsnummer i bilagorna är de påhittade exempeluppgifterna ur Svenska kraftnäts publicerade anvisningar och testdata, inte verkliga kunduppgifter. Filnamn som `clean/…` och `att/…` avser de textutdrag av de bifogade dokumenten som läsningen gjordes på.
+Bilagorna är läsrapporterna från den fullständiga genomläsningen. Varje bilaga börjar med ett läskvitto (dokument, antal rader, lästa radintervall, delar som bara kunde läsas delvis) och innehåller de fullständiga tabeller som huvudtexten hänvisar till. Där en bilaga skriver "utkastet" eller "specifikationen" i en rättelse avses denna specifikation före rättelserna; rättelserna är införda här. I bilagor skrivna före den slutliga numreringen kan enstaka förslag till krav-ID avvika; ID:n i avsnitt 1 gäller. Person-, organisations- och anläggningsnummer i bilagorna är de påhittade exempeluppgifterna ur Svenska kraftnäts publicerade anvisningar och testdata, inte verkliga kunduppgifter. Filnamn som `clean/…` och `att/…` avser de textutdrag av de bifogade dokumenten som läsningen gjordes på.
 
 | Bilaga | Dokument | Innehåll som huvudtexten hänvisar till |
 |---|---|---|
@@ -1568,16 +1605,25 @@ Bilagorna är läsrapporterna från den fullständiga genomläsningen. Varje bil
 | [B3](bilagor/B3_Testhandledningar_TGT_AGT.md) | Systemtest TGT 6.0.6 (svensk och engelsk), aktörstest PRODAT 5.0.2 och UTILTS 5.0.0, NBS, testdata gas | Förteckning över alla testfall per roll (§5.1–5.5); testdata (§5.6); vad NBS innebär för rollerna (§5.7) |
 | [B4](bilagor/B4_PRODAT_tekniska_regler_AI.md) | PRODAT 26.A rev 4, PRODAT 27.A, generella tekniska regler 24.A.6, APERAK 05.B.5, AI-listan 14.A.3, Excel-matrisen | Fältmatris med D-villkor (§5.1); segment (§5.2); koder (§5.3); APERAK (§5.4); kontroller (§5.5); produktkoder (§5.6); minsta meddelande per typ (§5.7); exempel (§5.8); bilaterala överenskommelser (§5.10); 27.A rad för rad (§5.11); UNB, CONTRL, MIME (§5.12); AI- och BI-lista (§5.13) |
 | [B5](bilagor/B5_Exempel_kodlistor_EIFS.md) | EIFS 2025:1, UTILTS exempelsamlingar (objekt och aggregerade serier), tidsserieprodukter, räkneverkskoder | Alla exempel (§5.1–5.4); tidsserieprodukter (§5.5); räkneverkskoder (§5.6); paragrafer i EIFS som rör rollerna (§5.7) |
+| [B6](bilagor/B6_Testdata_el_CP_CPS.md) | Testdata systemtest PRODAT el 4-0-5 och UTILTS el 3-1-0 (alla flikar, alla celler); certifikatpolicy och CPS version 5 (hela) | Testdata per testfall (A2); krav ur testdata (A3); krav ur certifikatpolicyn (B3); avvikelser och motsägelser |
+| [B7](bilagor/B7_Forfattningar.md) | Ellagen, mätförordningen, förordning 2023:242, bokföringslagen, EU 2023/1162, EIFS 2024:2; elmarknadslagen och elsystemförordningen (från 2027) | Källkvitto med förbehåll (A); ordagranna lydelser; svar per fråga (B); övriga regler (C); kommande ändringar med tabell gammalt → nytt lagrum (D) |
+| [B8](bilagor/B8_Dubbelkontroll.md) | Oberoende kontrolläsning av denna specifikation mot källtexterna | Omfattning (A); funna fel (B); osäkert (C); felaktiga hänvisningar (D); interna motsägelser (E); kontrollerade krav som stämde (F) |
 
 ## 6.2 Dokument lästa utanför bilagorna
 
 | ID | Dokument | Läst | Vad det ger |
 |---|---|---|---|
 | TEST-45 | Testfall för ombud, 2023-02-08 | hela | Det finns inget aktörstest för rollen ombud. Ett system som tar emot E66 testas som leverantör (U2.1.x, U2.2.x); godkännande av ombud sker manuellt via Ediel kundtjänst |
-| TEST-46 | Testdata PRODAT el 4-0-5 | testfallstabellen och fliken för energitjänsteföretag; fliken för elleverantör inte rad för rad | Testkund 70–75: 8.1.1 Z13V/Z14V med två anläggningar; 8.1.2 Z14N med A13; 8.1.3 Z13VH/Z14VH med `S18`, produktion (E18) och status A74; 9.1.1 och 9.2.1 Z15V med A75 och B79 och fast tillstånds-id; 9.1.2 Z18V → Z15V med B80 |
-| TEST-47 | Testdata UTILTS el 3-1-0 (v2026) | fliken för energitjänsteföretag | U3.1.1, U3.1.2, U3.2.1, U3.2.2 med `23-DGI-E66-S` och `-T`, anledning `E23` och fasta testanläggningar |
-| TR-24 | Certifikatpolicy och CPS, version 5 (2005) | huvuddragen | Spärrlista publiceras minst dagligen; certifikat gäller högst fem år; den som förlitar sig på ett certifikat ska kontrollera äkthet och spärr; innehavaren skyddar nyckel och PIN och anmäler misstänkt röjande omedelbart. De tekniska reglerna (TR-14–18) är nyare och gäller vid skillnad |
+| TEST-46 | Testdata PRODAT el 4-0-5 | alla flikar, alla celler (bilaga B6) | Testkund 70–75: 8.1.1 Z13V/Z14V med två anläggningar och var sitt tillstånds-id; 8.1.2 Z14N med `Z96` och A13; 8.1.3 Z13VH/Z14VH med `S18`, produktion (E18) och A74; 9.1.1 Z15V med A75 och B79 och fast tillstånds-id; 9.2.1 Z15V med avsiktligt ogiltiga koder (`Z75`, `Z79`) som ska avvisas; 9.1.2 Z18V → Z15V med B80. Application Reference `23-DGI-PRODAT` |
+| TEST-47 | Testdata UTILTS el 3-1-0 (v2026) | alla flikar, alla celler (bilaga B6) | U3.1.1 med `23-DGI-E66-S`; U3.1.2, U3.2.1, U3.2.2 med `23-DGI-E66-T`; rollkod `DGI`, anledning `E23` (elleverantör `E88`); fasta testanläggningar i nätområde `TES` |
+| TR-24 | Certifikatpolicy och CPS, version 5 (2005) | hela (bilaga B6) | Spärrlista publiceras minst dagligen; certifikat gäller högst fem år; den som förlitar sig på ett certifikat ska kontrollera äkthet och spärr; innehavaren skyddar nyckel och PIN och anmäler misstänkt röjande omedelbart. Tekniska detaljer (utfärdare, katalogadress, nyckellängd, hur PIN levereras) är föråldrade och ersatta av de tekniska reglerna; åtagandena för innehavare och förlitande part står kvar (TR-25, TR-26) |
 
-## 6.3 Kvar att läsa
+## 6.3 Kontroll och kvarstående luckor
 
-Inget i det bifogade underlaget utom de två delvis lästa dokumenten i 6.2. Utanför underlaget, och nödvändigt för att stänga Q5, Q8 och Q12: genomförandeförordningen (EU) 2023/1162, ellagen (9 kap. 2 §; 6 kap. 3 a § och 7 a §), mätförordningen, EIFS 2024:2 och bokföringslagen.
+**Dubbelkontroll (bilaga B8).** Alla 113 rader i 1.2 och alla föreskriftskrav är kontrollerade ordagrant mot källtext, föreskriftskraven mot Ei:s tryckta original. I 1.3 är kvittensraderna, frist- och felkodsraderna och ett stickprov kontrollerade. Åtta sakfel, tolv felaktiga sid- eller avsnittshänvisningar och fem avvikande acceptanstester hittades och är rättade här. Segmentantal, referenser mellan UNB och UNZ och kontrollsiffror i exemplen är kontrollerade maskinellt.
+
+**Inte kontrolläst en andra gång:** PRODAT 27.A, Excel-matrisen, kodlistorna för tidsserieprodukter och räkneverk, och huvuddelen av exemplen i exempelsamlingen; fyra kvittensrader ur testhandledningen (ACK-T28, T29, T31, T32) är bara rimlighetsprövade. De delarna vilar på den första läsningen.
+
+**Luckor i författningsläsningen (bilaga B7):** den konsoliderade versionen av EU 2023/1162 kunde inte nås, så senare ändringar är okontrollerade; den senaste ändringen av ellagen (SFS 2026:1298) kunde inte ses; lagen (1930:99) om beräkning av lagstadgad tid kunde inte hämtas; EIFS 2024:2 är läst i ursprunglig lydelse; elmarknadslagen och elsystemförordningen är bara lästa i de delar som rör leverans, mätning och balansansvar. Texterna är Regeringskansliets konsoliderade version, inte den tryckta författningssamlingen.
+
+**De fem filer som laddades upp sist** (PRODAT 27-A, PRODAT 26-A i två kopior, AGT PRODAT 5.0.2, EIFS 2025:1) är byte för byte lika filer som redan lästs; EIFS-texten är dessutom jämförd ord för ord mot det utdrag regelmatrisen bygger på, utan skillnader.
