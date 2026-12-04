@@ -10,12 +10,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const forwardPath = 'supabase/migrations/20261206090000_audit19_qualify_unregistered_audit_writers.sql'
 const forward = existsSync(forwardPath) ? readFileSync(forwardPath, 'utf8') : ''
+const requalPath = 'supabase/migrations/20261206090100_audit19_requalify_changed_customer_writers.sql'
+const requal = existsSync(requalPath) ? readFileSync(requalPath, 'utf8') : ''
 const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_customer_support_consumer_contract.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
 const helper1289Hash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
 const helperAfterMainHash = '287a09f5a826c0850ea6631ce24b886aba64b013e33a2452f41eb61c0fc3bf0c'
 const helperAfter1289Hash = 'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7'
+const helperFinalMainHash = 'f1edcdc071de9ab6aab9cdbd9d060aa4d2f56f8a02325289bd3c6b0b91ea5508'
+const helperFinal1289Hash = 'a6cde9c6e7a7681fab5745a15625963b6d12b59441d04d8a2bf21d4e31706391'
 const action = 'ediel.retention.decision_original_reviewed'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const writerHash = '9eea7976474ff7e16d1e022787eedce025d0b7a5617237860d82ac6bd502b5c5'
@@ -87,12 +91,12 @@ function table(name: string) {
   if (start < 0) throw new Error('Missing actual table: ' + name)
   return schema.slice(start, schema.indexOf('\n);', start) + 3)
 }
-function block(tag: string) {
-  const start = forward.indexOf(`DO $${tag}$`)
+function block(tag: string, sql = forward) {
+  const start = sql.indexOf(`DO $${tag}$`)
   if (start < 0) return '' // Missing forward deliberately exposes RED.
-  const end = forward.indexOf(`$${tag}$;`, start + tag.length + 5)
+  const end = sql.indexOf(`$${tag}$;`, start + tag.length + 5)
   if (end < 0) throw new Error('Unterminated forward block')
-  return forward.slice(start, end + tag.length + 3)
+  return sql.slice(start, end + tag.length + 3)
 }
 function section(sql: string, name: string) {
   const start = sql.indexOf(`-- DB05_INSTALL_OWNER_${name}_BEGIN`)
@@ -138,6 +142,26 @@ async function apply(includePostcheck = true) {
   await db.exec(snapshot?.[0] ?? '')
   await db.exec(block('audit19_unreg_slot'))
   if (includePostcheck) await db.exec(block('audit19_unreg_profiles_preserved'))
+}
+async function applyRequal(includePostcheck = true) {
+  await db.exec(block('audit19_requal_preflight', requal))
+  const snapshot = /CREATE TEMPORARY TABLE gridex_audit19_requal_function_scope\b[\s\S]*?;/.exec(requal)
+  await db.exec(snapshot?.[0] ?? '')
+  await db.exec(block('audit19_requal_slot', requal))
+  if (includePostcheck) await db.exec(block('audit19_requal_profiles_preserved', requal))
+}
+async function rejectedRequal(pattern = /audit19_requal/) {
+  const beforeBody = await source(helper)
+  await db.exec('savepoint failed_requal')
+  let error: { code?: string; message?: string } | undefined
+  try { await applyRequal() } catch (caught) {
+    error = caught as typeof error
+    await db.exec('rollback to savepoint failed_requal')
+  }
+  await db.exec('release savepoint failed_requal')
+  expect(error?.code).toBe('42501')
+  expect(error?.message).toMatch(pattern)
+  expect(await source(helper)).toBe(beforeBody)
 }
 async function rejectedApply(pattern = /audit19_unreg/) {
   const before = await profiles()
@@ -188,6 +212,8 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
       await db.exec(`revoke all on function ${signature} from public,anon,authenticated,service_role`)
       for (const role of grantees.split(',').filter(r => r !== 'postgres')) await db.exec(`grant execute on function ${signature} to ${role}`)
     }
+    for (const [signature] of held) await db.exec(`revoke all on function ${signature} from public,anon,authenticated,service_role`)
+    await db.exec(`grant execute on function ${held[1][0]} to service_role`)
     for (const name of ['audit19_owner_delete_guard_v1', 'audit_logs_normalize_context_v1', 'audit19_a9_guard_v1']) {
       const trigger = new RegExp(`^CREATE TRIGGER ${name} .*;$`, 'm').exec(schema)
       if (!trigger) throw new Error('Missing actual trigger: ' + name)
@@ -297,6 +323,78 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
     await db.exec('rollback to savepoint atomic_install;release savepoint atomic_install')
     expect(await profiles()).toEqual(before)
     expect(hash(await source(helper))).toBe(helperMainHash)
+  })
+  it('requalify: after both forwards the audit19 check passes fully with zero unregistered/changed consumers', async () => {
+    await apply()
+    await applyRequal()
+    expect(hash(await source(helper))).toBe(helperFinalMainHash)
+    expect(await qualify()).toEqual({ sourceVersion: '7f7d827987896f949f35b9da5801a79fbc1bceb6', writerFunction: writer, writerBodyHash: writerHash })
+  })
+  it('requalify: changes exactly the two held pins and nothing else', async () => {
+    await apply()
+    const before = await source(helper)
+    await applyRequal()
+    const after = await source(helper)
+    expect(stripMaps(after)).toBe(stripMaps(before))
+    expect(map(after, 'signatures')).toEqual(map(before, 'signatures'))
+    const b = map(before, 'contracts'); const a = map(after, 'contracts')
+    expect(Object.keys(a)).toEqual(Object.keys(b))
+    expect(Object.keys(a).filter(k => a[k] !== b[k])).toEqual(held.map(h => nameOf(h[0])))
+    for (const [signature] of held) expect(a[nameOf(signature)]).toBe(hash(await source(signature)))
+    for (const [signature, actual] of held) expect(a[nameOf(signature)]).toMatch(new RegExp('^' + actual))
+  })
+  it('requalify: chains from the PR #1289 post-image c7b52c76', async () => {
+    await replaceBody(helper, () => body(helper1289(mainHelper)))
+    await apply()
+    expect(hash(await source(helper))).toBe(helperAfter1289Hash)
+    await applyRequal()
+    expect(hash(await source(helper))).toBe(helperFinal1289Hash)
+  })
+  it('requalify: tampering with a requalified writer is still detected', async () => {
+    await apply()
+    await applyRequal()
+    await replaceBody(held[0][0], old => old + '\n-- tampered\n')
+    await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
+  })
+  it('requalify: aborts without the 20261206090000 predecessor', async () => {
+    await rejectedRequal(/audit19_requal_exact_predecessor_helper_required/)
+  })
+  it('requalify: aborts when already applied', async () => {
+    await apply()
+    await applyRequal()
+    await rejectedRequal(/audit19_requal_exact_predecessor_helper_required/)
+  })
+  it.each([
+    ['anonymize body', async () => replaceBody(held[0][0], old => old + '\n-- drift\n')],
+    ['merge body', async () => replaceBody(held[1][0], old => old + '\n-- drift\n')],
+    ['anonymize service execute', async () => db.exec(`grant execute on function ${held[0][0]} to service_role`)],
+    ['merge missing service execute', async () => db.exec(`revoke execute on function ${held[1][0]} from service_role`)],
+    ['merge invoker', async () => db.exec(`alter function ${held[1][0]} security invoker`)],
+    ['anonymize search path', async () => db.exec(`alter function ${held[0][0]} set search_path=public`)],
+    ['merge owner', async () => db.exec(`alter function ${held[1][0]} owner to gridex_ediel_retention_owner`)],
+  ])('requalify: aborts on changed %s', async (_label, mutate) => {
+    await apply()
+    await mutate()
+    await rejectedRequal(/audit19_requal_exact_repo_source_owner_acl_header_required/)
+  })
+  it('requalify: rolls back if its post-check fails', async () => {
+    await apply()
+    const before = await source(helper)
+    await db.exec('savepoint atomic_requal')
+    await applyRequal(false)
+    expect(hash(await source(helper))).toBe(helperFinalMainHash)
+    await db.exec(`grant execute on function ${held[0][0]} to authenticated`)
+    await expect(db.exec(block('audit19_requal_profiles_preserved', requal))).rejects.toMatchObject({ code: '42501' })
+    await db.exec('rollback to savepoint atomic_requal;release savepoint atomic_requal')
+    expect(await source(helper)).toBe(before)
+  })
+  it('requalify: copies the owner install/restore boundary with only the scope name changed', () => {
+    const rename = (sql: string) => sql.replaceAll('gridex_audit19_support_install_scope', 'gridex_audit19_requal_install_scope')
+    expect(section(requal, 'SCOPE')).not.toBe('')
+    expect(section(requal, 'SCOPE')).toBe(rename(section(supportDonor, 'SCOPE')))
+    expect(section(requal, 'RESTORE')).toBe(rename(section(supportDonor, 'RESTORE')))
+    expect(requal.trim()).toMatch(/^--[\s\S]*\nBEGIN;/)
+    expect(requal.trim()).toMatch(/COMMIT;$/)
   })
   it('copies the support-consumer owner install/restore boundary with only the scope name changed', () => {
     const rename = (sql: string) => sql.replaceAll('gridex_audit19_support_install_scope', 'gridex_audit19_unreg_install_scope')
