@@ -23,7 +23,8 @@ export type PortalMoveOutBlockReason = "invalid" | "date" | "conflict" | "failed
 
 function databaseReason(message: string | undefined): PortalMoveOutBlockReason {
   if (message === "portal_move_out_date_invalid") return "date";
-  if (message === "portal_move_out_active_submission_conflict" || message === "portal_move_out_attempt_conflict") return "conflict";
+  if (message === "move_out_already_active" || message === "portal_move_out_active_submission_conflict"
+    || message === "portal_move_out_attempt_conflict") return "conflict";
   if (message === "portal_move_out_forbidden" || message === "portal_move_out_contract_status_invalid"
     || message === "portal_move_out_invalid_command") return "invalid";
   return "failed";

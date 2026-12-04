@@ -3,6 +3,9 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvoiceFileArtifact, InvoiceFileRow } from '@/lib/billing/invoiceFileExport';
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/billing/invoiceDueDateRecord', async () => (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation())
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 const itemId = '33000000-0000-4000-8000-000000000001';
 const approverId = '33000000-0000-4000-8000-000000000002';
 const reviewHash = 'c'.repeat(64);
@@ -678,7 +681,7 @@ describe('approval snapshot freezes every file field read after approval', () =>
             customer_name: 'Approved customer', customer_number: 'A-27', customer_type: 'private', identity_number: '19900101-1234',
             recipient: 'Frozen recipient', reference: 'Frozen contact reference',
             street: 'Frozen approved street', postal_code: '12345', city: 'Frozen approved city',
-            invoice_date: '2026-11-01', due_date: '2026-12-01',
+            invoice_date: '2026-11-01', due_date: '2026-12-28', // private: 30 days, then no earlier than the 28th
         });
         expect(row.electricity?.facilities[0]).toMatchObject({
             facility_id: 'FAC-APPROVED', metering_point_id: '735999000000000001', site_street: 'Approved site street',
@@ -699,9 +702,22 @@ describe('approval snapshot freezes every file field read after approval', () =>
         expect(state.calls).toEqual([]);
     });
 
+    // Owner decision 2026-12-03: private customer, at least 20 days and no earlier than the 28th of the due month.
+    it.each([[30, '2026-12-28'], [0, '2026-11-28']])('writes the frozen company term of %i days into the file', async (days, dueDate) => {
+        const { buildInvoiceApprovalSnapshot, invoiceApprovalSnapshotSha256 } = await import('@/lib/billing/invoiceApprovalSnapshot');
+        const snapshot = await approveWithSnapshot();
+        const frozen = buildInvoiceApprovalSnapshot({ ...snapshot, meteringPoint: snapshot.metering_point, paymentTerms: { payment_days: days, basis: 'company_settings' } });
+        for (const row of [state.tables.invoice_export_items[0], state.tables.customer_invoices[0]]) {
+            const approval = (row.metadata as { approval: FixtureRow }).approval;
+            Object.assign(approval, { invoice_snapshot: structuredClone(frozen), invoice_snapshot_sha256: invoiceApprovalSnapshotSha256(frozen) });
+        }
+        await run();
+        expect(state.calls[0].args.p_rows[0]).toMatchObject({ invoice_date: '2026-11-01', due_date: dueDate });
+    });
+
     it('reads an older approval without a snapshot as before: saved identity and distribution, live remaining fields', async () => {
         Object.assign(state.tables.customers[0], { personal_number: '19900101-1234' });
         await run();
-        expect(state.calls[0].args.p_rows[0]).toMatchObject({ identity_number: '19900101-1234', street: 'Frozen approved street', due_date: '2026-11-21' });
+        expect(state.calls[0].args.p_rows[0]).toMatchObject({ identity_number: '19900101-1234', street: 'Frozen approved street', due_date: '2026-11-28' });
     });
 });

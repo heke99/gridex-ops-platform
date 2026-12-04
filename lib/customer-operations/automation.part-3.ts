@@ -23,6 +23,7 @@ import { resumeCustomerIntake } from '@/lib/customer-operations/customerIntakeOr
 
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, missingAutomationUserJobResult } from '@/lib/customer-operations/automationConfig'
+import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { JobOutcome, JobRow } from './automation.part-1'
 import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
@@ -399,6 +400,20 @@ type WorkerJobResult = {
 
 const CUSTOMER_OPERATION_HEARTBEAT_MS = 60_000
 
+// GDPR art. 18: a restriction covering background_jobs stops the job before
+// any business step; it waits for manual review. A failed check throws and the
+// job is retried later, never processed on an unknown answer.
+async function restrictedJobOutcome(job: JobRow): Promise<JobOutcome | null> {
+  const restricted = await isCustomerProcessingRestricted({
+    companyId: job.company_id, customerId: job.customer_id, operation: 'background_jobs',
+  })
+  if (!restricted) return null
+  return {
+    status: 'needs_review',
+    result: { stale_reason: CUSTOMER_PROCESSING_RESTRICTED, reason_code: CUSTOMER_PROCESSING_RESTRICTED, operation: 'background_jobs' },
+  }
+}
+
 // Renews the token-bound heartbeat while the job runs so the claim does not
 // treat a long, live job as a stale lock (API-206). A lost token stops renewal.
 function startJobHeartbeat(job: JobRow): () => void {
@@ -508,8 +523,11 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
 
   async function runClaimedJob(job: JobRow): Promise<WorkerJobResult> {
       let outcome: JobOutcome
+      let restrictedByGdpr = false
       try {
-        outcome = await processJob(job)
+        const restricted = await restrictedJobOutcome(job)
+        restrictedByGdpr = restricted !== null
+        outcome = restricted ?? await processJob(job)
       } catch (error) {
         return handleJobError(job, error)
       }
@@ -541,6 +559,8 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           followUpEventFailed: false,
         }
       }
+      // A restricted customer gets no follow-up event (no further processing).
+      if (restrictedByGdpr) return { outcome, error: null, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
       try {
         await emitCustomerOperationEvent({
           companyId: job.company_id,

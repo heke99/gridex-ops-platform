@@ -74,6 +74,7 @@ export type IntakeField =
   | 'startDateSource'
   | 'optionalFeeLines'
   | 'consolidatedInvoice'
+  | 'invoiceDeliveryMethod'
   | 'billingLevel'
   | 'billingAddressSameAsSite'
   | 'billingCountry'

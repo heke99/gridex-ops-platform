@@ -2,7 +2,7 @@ import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { InvoiceApprovalSelectionChangedError, invoiceExportItemHasCompetingDraft, readInvoiceApprovalSelection, type InvoiceApprovalSelectionEntry } from '@/lib/billing/invoiceApprovalSelection'
 import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
-  readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
+  frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -19,7 +19,11 @@ import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase
 import { shouldRequestPurchaseAfterCreate } from '@/lib/integrations/billing/capway/statusMapper'
 import { classifyInvoiceExportError, computeNextRetryAt, INVOICE_EXPORT_MAX_ATTEMPTS } from '@/lib/integrations/billing/exportErrorClassification'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { holdRestrictedInvoiceExports, INVOICE_RESTRICTED_REVIEW } from '@/lib/gdpr/invoiceExportRestriction'
 import type { CapwayEnvironment, CapwayFinancingMode } from '@/lib/integrations/billing/capway/types'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { isConsumerInvoiceCustomer, paymentPeriodDays } from '@/lib/billing/invoicePaymentPeriod'
+import { recordInvoiceDueDateAtSend } from '@/lib/billing/invoiceDueDateRecord'
 
 type Row = Record<string, unknown>
 const PURCHASE_RECONCILIATION_KEY = 'automatic_purchase_reconciliation'
@@ -166,9 +170,13 @@ async function loadApprovalSnapshotSources(companyId: string, context: Awaited<R
   return { site: row(site), meteringPoint: row(meteringPoint), contract: row(contract), distribution: row(distribution) }
 }
 
-function paymentTermsFor(provider: unknown): InvoicePaymentTerms {
-  // A file carries the fixed file term. The API provider's term stays in its
-  // connection settings and is read at send time.
+function paymentTermsFor(provider: unknown, invoice: Row): InvoicePaymentTerms {
+  // Owner decision 2026-12-02: the company's own terms, frozen into the invoice at preparation, apply to
+  // files and API providers alike. Live settings are never read here.
+  const frozenDays = frozenInvoicePaymentDays(invoice.calculation_snapshot)
+  if (frozenDays !== null) return { payment_days: frozenDays, basis: 'company_settings' }
+  // Legacy: an invoice prepared before that freeze keeps the earlier rule. A file carries the fixed
+  // file term; the API provider's term stays in its connection settings and is read at send time.
   return isFileProvider(provider)
     ? { payment_days: INVOICE_FILE_DEFAULT_PAYMENT_DAYS, basis: 'file_default' }
     : { payment_days: null, basis: 'provider_config' }
@@ -195,7 +203,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
     price_area: text(context.invoice.price_area_code) ?? text(context.underlay.price_area),
   })
   const sources = await loadApprovalSnapshotSources(companyId, context)
-  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider) })
+  const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider, context.invoice) })
   const invoiceSnapshotSha256 = invoiceApprovalSnapshotSha256(invoiceSnapshot)
   // The database re-reads this context under locks and commits both approval
   // copies and their event together. A stale list or a competing caller cannot
@@ -228,6 +236,10 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   if (result.error?.code === '23514' && result.error.message === 'invoice_approval_provider_scope_changed') {
     return 'provider-review' as const
   }
+  // OPS-1811-10: the database found an unsent draft on another invoice path under the source lock.
+  if (result.error?.code === '23514' && result.error.message === 'invoice_approval_competing_draft') {
+    return 'competing-draft' as const
+  }
   if (result.error?.code === '23514' && result.error.message === 'price_timeline_invoice_review_required') {
     return 'price-timeline-review' as const
   }
@@ -235,7 +247,9 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
     return 'metering-correction-review' as const
   }
   if (result.error?.code === '55P03' &&
-      (result.error.message === 'invoice_price_timeline_lock_busy' || result.error.message === 'invoice_correction_source_busy')) {
+      (result.error.message === 'invoice_price_timeline_lock_busy' || result.error.message === 'invoice_correction_source_busy' ||
+       // A draft insert for the same underlay is in flight and holds the source lock.
+       result.error.message === 'invoice_group_source_busy')) {
     return 'retry-approval' as const
   }
   if (result.error?.code === '23514' && result.error.message === 'invoice_file_contract_case_hold') {
@@ -445,8 +459,16 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       // OPS-1711-71: a new approval froze the customer and payment term the payload reads.
       const frozen = readApprovedInvoiceSnapshot(context.item, context.invoice)
       const customer = frozen?.customer ?? context.customer
-      const paymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
+      const agreedPaymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
       const invoiceDate = new Date().toISOString()
+      // Owner decision 2026-12-03: counted from the actual send date; consumer due dates no earlier than the 28th.
+      const sendDate = stockholmDateForInstant(invoiceDate)
+      // A documented deviation for the customer may skip only the move to the 28th; it is recorded at send.
+      const invoiceId = text(context.invoice.id)
+      if (!invoiceId) throw new Error('Fakturan saknar ID.')
+      const dueDay = await recordInvoiceDueDateAtSend({ companyId: input.companyId, invoiceId, sendDate,
+        paymentDays: agreedPaymentDays, consumer: isConsumerInvoiceCustomer(customer) })
+      const paymentDays = paymentPeriodDays(sendDate, dueDay)
       const dueDate = addDays(invoiceDate, paymentDays)
       const payload = buildCapwayInvoicePayload({
         config,
@@ -515,6 +537,21 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
           ? await supabaseService.rpc('gridex_record_capway_dispatch_ack_v1', receipt)
           : await supabaseService.rpc('gridex_record_direct_capway_ack_v1', { ...receipt, p_http_status: directHttpStatus })
         if (error || data !== entryId) throw new CapwayEntryUnavailable('capway_dispatch_ack_unconfirmed')
+      }
+
+      // GDPR art. 18 (owner decision 2026-12-02): checked immediately before the provider is contacted.
+      // A restricted invoice is held as restricted_review and never sent; the rest of the run continues.
+      const restriction = await holdRestrictedInvoiceExports({
+        companyId: input.companyId, actorUserId: input.actorUserId, stage: 'transfer', itemIds: [input.itemId],
+      })
+      if (restriction.heldItemIds.includes(input.itemId) || restriction.restrictedTransferredItemIds.includes(input.itemId)) {
+        return {
+          itemId: input.itemId,
+          runId,
+          status: INVOICE_RESTRICTED_REVIEW,
+          errorCode: 'customer_processing_restricted',
+          error: 'Fakturan är spärrad för granskning: kunden har en begränsning av behandling (GDPR art. 18).',
+        }
       }
 
       let invoiceGuid: string
@@ -706,7 +743,9 @@ export async function sendApprovedInvoiceExportRun(input: {
       results.push({ itemId, runId: input.exportRunId, status: 'configuration_error' as const, error: error.message, errorCode: error.code })
     }
   }
-  return { exportRunId: input.exportRunId, results, sent: results.filter((row) => row.status === 'sent').length, failed: results.filter((row) => row.status !== 'sent').length }
+  const restrictedReview = results.filter((row) => row.status === INVOICE_RESTRICTED_REVIEW).length
+  return { exportRunId: input.exportRunId, results, sent: results.filter((row) => row.status === 'sent').length,
+    failed: results.filter((row) => row.status !== 'sent' && row.status !== INVOICE_RESTRICTED_REVIEW).length, restrictedReview }
 }
 
 export async function approveAndSendReadyInvoicesForMonth(input: {
@@ -737,6 +776,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
   let approvalProviderReview = 0
   let dispatchFrozen = 0
   let approvalCompetingDraft = 0
+  let restrictedReview = 0
   const errors: Array<{ invoiceExportItemId: string; error: string }> = []
   for (const entry of selection.entries) {
     const itemId = entry.invoiceExportItemId
@@ -749,6 +789,11 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
           continue
         }
         const outcome = await approveItem(input.companyId, entry, selection.sha256, input.actorUserId)
+        if (outcome === 'competing-draft') {
+          approvalCompetingDraft += 1
+          errors.push({ invoiceExportItemId: itemId, error: 'Ett oskickat utkast på en annan fakturaväg finns för samma underlag. Granska det först.' })
+          continue
+        }
         if (outcome === 'provider-review') {
           approvalProviderReview += 1
           continue
@@ -770,6 +815,7 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
       if (approveOnly) continue
       const result = await sendApprovedItem({ companyId: input.companyId, itemId, actorUserId: input.actorUserId })
       if (result.status === 'sent') sent += 1
+      else if (result.status === INVOICE_RESTRICTED_REVIEW) restrictedReview += 1
       else {
         failed += 1
         const frozen = 'errorCode' in result && result.errorCode === OUTBOUND_FREEZE_ERROR
@@ -790,7 +836,8 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
     }
   }
   return { approved, sent, failed, approvalBusy, approvalPriceReview, approvalCorrectionReview, approvalProviderReview,
-    ...(dispatchFrozen > 0 ? { dispatchFrozen } : {}), ...(approvalCompetingDraft > 0 ? { approvalCompetingDraft } : {}), errors, approveOnly }
+    ...(dispatchFrozen > 0 ? { dispatchFrozen } : {}), ...(approvalCompetingDraft > 0 ? { approvalCompetingDraft } : {}),
+    ...(restrictedReview > 0 ? { restrictedReview } : {}), errors, approveOnly }
 }
 
 export async function processDueApprovedInvoiceRetries(input: { companyId?: string | null; limit?: number } = {}) {
@@ -816,6 +863,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   if (result.error) throw result.error
   let sent = 0
   let failed = 0
+  let restrictedReview = 0
   for (const item of (result.data ?? []) as Row[]) {
     const companyId = text(item.company_id)
     const itemId = text(item.id)
@@ -826,6 +874,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
     try {
       const outcome = await sendApprovedItem({ companyId, itemId, actorUserId: actor })
       if (outcome.status === 'sent') sent += 1
+      else if (outcome.status === INVOICE_RESTRICTED_REVIEW) restrictedReview += 1
       else {
         failed += 1
         frozen = outcome.status === 'outbound_frozen'
@@ -864,5 +913,5 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   } catch {
     console.warn('[invoice-approved-retries] approval diagnostics unavailable')
   }
-  return { processed: sent + failed, sent, failed, needsApproval }
+  return { processed: sent + failed + restrictedReview, sent, failed, needsApproval, ...(restrictedReview > 0 ? { restrictedReview } : {}) }
 }

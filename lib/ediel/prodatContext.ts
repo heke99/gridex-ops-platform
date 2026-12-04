@@ -1,6 +1,7 @@
 import {readQualifiedCustomerStructure,type QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { powerOfAttorneyValidityHasEnded } from '@/lib/customers/poaReadiness'
 
 type AnyRow = Record<string, unknown>
 
@@ -145,7 +146,7 @@ function addIssue(
   issues.push({ severity, code, title, description })
 }
 
-function validateCandidate(input: {
+export function validateCandidate(input: {
   switchRow: AnyRow
   customer: AnyRow | null
   site: AnyRow | null
@@ -169,6 +170,7 @@ function validateCandidate(input: {
   if (!input.route) addIssue(issues, 'error', 'route_missing', 'Ediel-route saknas', 'Det finns ingen aktiv route för leverantörsbyte till nätägaren.')
   if (!input.poa) addIssue(issues, 'error', 'poa_missing', 'Signerad fullmakt saknas', 'Systemet spärrar Z03/Z04 tills signerad fullmakt eller komplett avtal finns.')
   if (input.poa && asString(input.poa.status) !== 'signed') addIssue(issues, 'error', 'poa_not_signed', 'Fullmakten är inte signerad', 'Endast signerad fullmakt får användas som underlag.')
+  if (input.poa && asString(input.poa.status) === 'signed' && powerOfAttorneyValidityHasEnded(input.poa, new Date())) addIssue(issues, 'error', 'poa_expired', 'Fullmakten har gått ut', 'Fullmaktens giltighetstid har passerat. Begär en ny fullmakt innan Z03/Z04 skapas.')
   if (input.poa && !asString(input.poa.reference)) addIssue(issues, 'warning', 'poa_reference_missing', 'Fullmaktsreferens saknas', 'Lägg in referens så filen kan spåras mot avtal/fullmakt.')
   if (!asNumber(input.site?.annual_consumption_kwh)) addIssue(issues, 'warning', 'annual_consumption_missing', 'Årsförbrukning saknas', 'Rekommenderas för bättre PRODAT-underlag och färre manuella kompletteringar.')
   if (!asString(input.meteringPoint?.reading_frequency)) addIssue(issues, 'warning', 'reading_frequency_missing', 'Rapporteringsfrekvens saknas', 'Lägg in frekvens när nätägaren kräver det.')

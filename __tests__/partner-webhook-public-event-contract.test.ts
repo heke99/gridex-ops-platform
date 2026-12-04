@@ -10,6 +10,10 @@ const io = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>, references: {} as Record<string, string>,
   posts: [] as Post[], statuses: [] as number[], allowed: true, nextId: 100, pauseAt: null as null | 'receipt' | 'projection',
 }))
+// GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
+vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
+}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
     if (!(table in io.tables)) throw new Error(`Undeclared table ${table}`)

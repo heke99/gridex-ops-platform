@@ -54,6 +54,8 @@ beforeAll(async () => {
           'contract-signed:'||new.id,jsonb_build_object('contract_id',new.id));
       end if; return new; end$$;
     create trigger signed_job after update on customer_contracts for each row execute function test_signed_job();`)
+  // Shared Stockholm validity boundary the captured expiry trigger calls (20261203060000).
+  await db.exec(schema.match(/CREATE FUNCTION public\.gridex_poa_validity_end_v1\([\s\S]*?\n\$\$;/)![0])
   const expiry = schema.match(/CREATE FUNCTION public\.gridex_sync_poa_expires_at\(\)[\s\S]*?\n\$\$;/)![0]
   await db.exec(expiry)
   await db.exec(`create trigger poa_expiry before insert or update of valid_to,valid_until on powers_of_attorney

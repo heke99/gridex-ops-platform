@@ -2,6 +2,7 @@ import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { z } from 'zod'
 import {
   ApiInputError,
@@ -182,6 +183,8 @@ function normalizedError(error: unknown): { status: number; code: string; messag
   const known: Array<[RegExp, number, string, string]> = [
     [/partner_api_site_offer_direction_mismatch/i, 422, 'site_offer_direction_mismatch', 'The site electricity type does not match the selected published offer.'],
     [/partner_api_offer_direction_unavailable/i, 503, 'offer_direction_unavailable', 'The selected offer energy direction could not be verified.'],
+    // The selected offer renews automatically without a bindable renewal term (API01.01); older stacks raise the contract guard text.
+    [/partner_api_offer_renewal_term_missing|auto_renew_term_months or binding_months must be set when auto_renew_enabled/i, 422, 'offer_renewal_term_missing', 'The selected offer renews automatically but has no renewal term; the offer must be corrected before contracts can be created.'],
     [/partner_api_offer_not_found/i, 404, 'offer_not_found', 'No published API offer is available for this customer type.'],
     [/partner_api_customer_email_required/i, 422, 'customer_email_required', 'email is required.'],
     [/partner_api_customer_identity_number_required/i, 422, 'soc_id_required', 'soc_id is required for PRIVATE customers.'],
@@ -958,7 +961,7 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
     const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
     const result = await supabaseService
       .from('powers_of_attorney')
-      .select('power_of_attorney_reference,status,valid_from,valid_to,revoked_at,method,document_path,evidence_payload,created_at')
+      .select('power_of_attorney_reference,status,valid_from,valid_to,valid_until,expires_at,revoked_at,method,document_path,evidence_payload,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', customer.id)
       .eq('customer_site_id', site.id)
@@ -977,7 +980,8 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
       transaction_type: String(evidence.transaction_type ?? 'SWITCH').toUpperCase(),
       file_base64: file ? file.toString('base64') : null,
       file_extension: file ? 'pdf' : null,
-      status: result.data.status,
+      // API01.03: expired from the validity boundary, not from when the sweep runs.
+      status: effectivePowerOfAttorneyStatus(result.data, new Date()),
       valid_from: result.data.valid_from,
       valid_to: result.data.valid_to,
       revoked_at: result.data.revoked_at,
@@ -997,6 +1001,10 @@ async function getInvoices(request: NextRequest, customerReference: string, site
     const toDate = request.nextUrl.searchParams.get('to_date')
     const from = fromDate ? requireIsoDate(fromDate, 'from_date') : null
     const to = toDate ? requireIsoDate(toDate, 'to_date') : null
+    // API-54: a reversed range is a client error, not an empty result.
+    if (from && to && from > to) {
+      throw new SimplePartnerApiError('from_date must be on or before to_date.', 'invoice_date_range_invalid', 422, 'from_date')
+    }
     // The cursor is encrypted and bound to tenant, customer, site and the date filter.
     const cursorScope = {
       companyId: context.client.company_id,

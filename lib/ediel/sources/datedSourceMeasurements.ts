@@ -1,4 +1,5 @@
 import {supabaseService} from '@/lib/supabase/service'
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {inspectStructuralReadset,type StructuralReadset} from './structuralSourceReadset'
 import {readStructuralMeasurementProjection} from './structuralSourceWire'
@@ -11,7 +12,7 @@ import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/d
  */
 export async function readDatedSourceMeasurements(input:{companyId:string;environment:'test'|'production';actorUserId:string;cutoffAt:string}):Promise<StructuralReadset>{
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permissionAnyOf:['communication.write','ediel_testing.write']})
- const {data:snapshot,error}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{p_company_id:input.companyId,p_environment:input.environment,p_cutoff:input.cutoffAt}).abortSignal(AbortSignal.timeout(2000))
+ const {data:snapshot,error}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{p_company_id:input.companyId,p_environment:input.environment,p_cutoff:input.cutoffAt}).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
  if(error)throw new Error('dated_structure_snapshot_unconfirmed')
  const readset=inspectStructuralReadset(input,snapshot)
  const timeline=readset.timeline

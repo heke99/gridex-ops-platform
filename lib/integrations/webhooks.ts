@@ -2,6 +2,10 @@ import { createHash, createHmac } from 'node:crypto'
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
+import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
+import {
+  projectWebhookPayloadToAllowedFields, webhookEventClassification, webhookRecipientKind, webhookUnclassifiedReason,
+} from '@/lib/integrations/webhookEventClassification'
 import type { DomainEventRow } from '@/lib/events/domainEvents'
 import { loadExternalTenantReference } from '@/lib/integrations/tenantContext'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
@@ -403,7 +407,7 @@ async function publicPayloadForDelivery(
 }
 
 function isPartnerSubscription(subscription: WebhookSubscriptionRow): boolean {
-  return String(subscription.metadata?.source ?? '').toLowerCase() === 'partner_api'
+  return webhookRecipientKind(subscription.metadata) === 'partner'
 }
 
 function partnerWebhookPayload(publicPayload: Record<string, unknown>): Record<string, unknown> {
@@ -793,6 +797,22 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
       continue
     }
 
+    // GDPR art. 18: every (event type, recipient kind) is classified by purpose
+    // and carries an allow-list of wire fields (20261203020087). Without a
+    // classification for this subscription's recipient kind nothing is sent; the
+    // row is held visibly for operators, without a counted attempt.
+    const classification = webhookEventClassification(delivery.event_type, webhookRecipientKind(subscription.metadata))
+    if (!classification) {
+      const reason = webhookUnclassifiedReason(delivery.event_type, webhookRecipientKind(subscription.metadata))
+      console.warn('[webhooks] unclassified event type or recipient held', { deliveryId: delivery.id, eventType: delivery.event_type, reason })
+      await finalizeClaimedDelivery(delivery, {
+        status: 'blocked_tenant_state', blocked_reason: reason,
+        blocked_at: new Date().toISOString(), locked_at: null, locked_by: null,
+      })
+      failed += 1
+      continue
+    }
+
     const credentialDecision = webhookCredentialDecision(
       subscription,
       subscription.api_client_id ? credentialClients.get(subscription.api_client_id) ?? null : null,
@@ -860,12 +880,15 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
       if (representationClient && representationClient.company_id !== subscription.company_id) {
         throw new Error('webhook_api_contract_credential_tenant_mismatch')
       }
-      const publicPayload = isPartnerSubscription(subscription)
+      const wirePayload = isPartnerSubscription(subscription)
         ? { ...partnerWebhookPayload(storedPayload), delivery_id: computedDeliveryId }
         : projectWebsiteWebhookResponse(
           { ...storedPayload, delivery_id: computedDeliveryId },
           websiteWebhookResponseRevision(representationClient?.metadata),
         )
+      // Data minimisation: only the classified fields of this recipient kind leave
+      // the platform, whatever the stored payload carries.
+      const publicPayload = projectWebhookPayloadToAllowedFields(wirePayload, classification.allowedFields)
       // Projection precedes the exact UTF8 request-body hash and HMAC. A retry
       // with prior attempt evidence never silently sends a different body.
       const body = JSON.stringify(publicPayload)
@@ -889,6 +912,25 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
           blocked_at: new Date().toISOString(),
           company_status_snapshot: transportDecision.company_status,
           operation_decision_snapshot: transportDecision,
+          public_delivery_id: publicDeliveryId,
+          request_body_hash: requestBodyHash,
+          locked_at: null,
+          locked_by: null,
+        })
+        failed += 1
+        continue
+      }
+
+      // GDPR art. 18: a delivery carrying a restricted customer's data is held
+      // right before the network call on every attempt (first try and retries),
+      // without a counted attempt; lifting the restriction re-queues it
+      // (20261203020080). The operation follows the event type's classification
+      // (20261203020085). A failed check throws.
+      if (await isOutboundItemProcessingRestricted({ companyId: delivery.company_id, channel: 'webhook_deliveries', itemId: delivery.id })) {
+        await finalizeClaimedDelivery(delivery, {
+          status: 'blocked_tenant_state',
+          blocked_reason: CUSTOMER_PROCESSING_RESTRICTED,
+          blocked_at: new Date().toISOString(),
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
           locked_at: null,

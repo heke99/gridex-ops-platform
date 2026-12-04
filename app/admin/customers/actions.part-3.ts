@@ -637,6 +637,7 @@ export async function buildCustomerParamsFromImportRow(params: {
       row.consolidated_invoice === "true" ||
       row.consolidated_invoice === "1" ||
       row.consolidated_invoice === "yes",
+    invoiceDeliveryMethod: row.invoice_delivery_method || null,
     intakeCreateMode: "create",
     signedAgreementFile: null,
     signedPowerOfAttorneyFile: null,

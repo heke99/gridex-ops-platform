@@ -4,7 +4,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import CustomerActionsMenu from '@/components/admin/customers/CustomerActionsMenu'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
-import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
+import { resolveAdminWorkspaceReadScope } from '@/lib/tenant/adminWorkspaceScope'
 import { listCustomersPage } from '@/lib/customers/getCustomers'
 import { contractBillingSummaryLabel } from '@/lib/customers/contractBillingSummary'
 import { supabaseService } from '@/lib/supabase/service'
@@ -28,7 +28,8 @@ export async function AdminCustomersPage({
  const [resolvedSearchParams, companyScope, tenantScope] = await Promise.all([
  searchParams,
  getOperationalCompanyScope(context.userId),
- resolveAdminTenantReadScope(context),
+ // The registry follows the visible workspace: a platform admin's selected company view reads only that company (UI01.05).
+ resolveAdminWorkspaceReadScope(context),
  ])
  const query = (resolvedSearchParams.q ?? '').trim()
  const opsFilter = normalizeOperationsFilter(resolvedSearchParams.ops)

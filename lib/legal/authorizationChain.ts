@@ -4,6 +4,7 @@ import {
   getSignedPowerOfAttorneyCoverage,
   type PowerOfAttorneyCoverage,
 } from '@/lib/operations/powerOfAttorneyWorkflow'
+import { powerOfAttorneyValidityHasEnded } from '@/lib/customers/poaReadiness'
 
 // Shared idempotent authorization chain helpers.
 //
@@ -268,10 +269,11 @@ const COVERAGE_COLUMN: Record<AuthorizationCoverageRequirement, string> = {
   metering_data: 'covers_metering_data',
 }
 
+// Scope valid_to is copied from the POA: the same inclusive Stockholm-day
+// boundary applies (the UTC date lagged up to two hours after midnight).
 function isDateBeforeToday(value: unknown): boolean {
   if (typeof value !== 'string' || !value.trim()) return false
-  const today = new Date().toISOString().slice(0, 10)
-  return value.slice(0, 10) < today
+  return powerOfAttorneyValidityHasEnded({ valid_to: value.trim() }, new Date())
 }
 
 export type AuthorizationScopeCoverageResult = {

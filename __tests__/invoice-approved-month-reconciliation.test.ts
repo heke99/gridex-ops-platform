@@ -3,6 +3,9 @@ import { POST as sendInvoiceRun } from '@/app/api/internal/invoice-exports/[id]/
 import { CapwayApiError, CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { OutboundFrozenError } from '@/lib/platform/outboundFreeze'
 import { supabaseService } from '@/lib/supabase/service'
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/billing/invoiceDueDateRecord', async () => (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation())
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const ids = vi.hoisted(() => ({
   company: 'a1000000-0000-4000-8000-000000000001',

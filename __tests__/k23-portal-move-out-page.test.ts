@@ -55,7 +55,7 @@ it('K23: en redan utflyttad anläggning erbjuder ingen ny anmälan', async () =>
 
 it('K23: ett avslag förklaras utan att något skickats', async () => {
   const html = await render({ move_out: 'blocked', reason: 'conflict' })
-  expect(html).toContain('Det finns redan en utflyttsanmälan')
+  expect(html).toContain('Det finns redan en aktiv utflyttsanmälan för anläggningen')
   const unknown = await render({ move_out: 'blocked', reason: 'toString' })
   expect(unknown).toContain('kunde inte skickas just nu')
 })

@@ -574,6 +574,10 @@ jobs:
               return result
 
           def current_write_api_schema_profile(schema):
+              # 836f2d95 keeps the 254 writer definitions (9ed25950); only the ACL of
+              # public.ediel_retention_session_actor_v1() (SELECT auth.uid()) adds EXECUTE for the
+              # NOLOGIN gridex_price_series_inspection_reader (20261203050200:109). 800b91b2 (928fc621f)
+              # keeps that closure byte-for-byte; 20261203120000 changes no writer name, body or ACL.
               # Closed writer closure per reviewed schema capture. Captures through f38815 share
               # the 253-function closure. 549c77d5 and 6ce5e818 (only gridex_staff_role_profile_v1
               # changes, 20261202190000, outside every DB01 closure) share one profile. 549c77d5 (PR #1283): 20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql:9
@@ -585,7 +589,7 @@ jobs:
                   'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
                   'baseline_observed_rows_sha256':'96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
                   'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a'}
-              if schema in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'):
+              if schema in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28'):
                   profile.update(function_count=254,
                       canonical_definitions_sha256='9ed2595034990063895cb4af2126c090ab34276e56d5336633758f03f21b27ea',
                       before_catalog_sha256='94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e')
@@ -653,7 +657,7 @@ jobs:
                     '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                     'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
                     '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-                    '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'),'function_count':profile['function_count'],
+                    '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28'),'function_count':profile['function_count'],
                   # Actual post-forward catalog from the same owned replay after current guard qualification.
                   # Only the two donor body updates and missing coordinator differ from ROOT.
                   'canonical_definitions_sha256':profile['canonical_definitions_sha256'],
@@ -718,6 +722,22 @@ jobs:
           """
               return sql_text,spec['donors']
 
+          # The historical-upgrade replay never executes 20261203050200, so the writer
+          # closure ACL of ediel_retention_session_actor_v1() lacks exactly the reviewed
+          # GRANT to the NOLOGIN gridex_price_series_inspection_reader (migration line 109).
+          # Accepted only for schemas 836f2d95/800b91b2, only for this key, only when the
+          # actual block equals the ROOT block minus that single line, and only at these
+          # pinned expected/actual digests (actual equals the 9bf7c287 ROOT block).
+          def reviewed_writer_price_series_reader_absence(schema,key,expected_block,actual_block):
+              pin={('public','ACL','FUNCTION ediel_retention_session_actor_v1()'):(
+                '11161ff21648087c2142232a547809d72a1b9f819d84812a80a7b981cb3bada0',
+                'a6b605c6b7b2375724fdbabb669026687d8d3b9f7c90dacaeabcf2f407e56685',
+                'GRANT ALL ON FUNCTION public.ediel_retention_session_actor_v1() TO gridex_price_series_inspection_reader;')}.get(key)
+              if schema not in ('836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28') \
+                or pin is None or not isinstance(expected_block,str) or not isinstance(actual_block,str):return False
+              lines=expected_block.split('\n')
+              return (sha(expected_block)==pin[0] and sha(actual_block)==pin[1] and lines.count(pin[2])==1
+                and actual_block=='\n'.join(line for line in lines if line!=pin[2]))
           def install_current_write_api_projection():
               schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
               spec=current_write_api_install_spec(schema);before=receipt.get('current_write_api_observation',{})
@@ -780,7 +800,8 @@ jobs:
                   allowed={key for key in keys if key[0]+'.'+key[2].split('(')[0] in {entry,*changes}}|{key for key in canonical_keys if writer_acl(key) and key[2].startswith('FUNCTION gridex_enqueue_normal_supplier_switch_v1(')}
                   surrounding=[key for key in set(before_catalog)|set(after_catalog) if key not in allowed and before_catalog.get(key)!=after_catalog.get(key)]
                   if before_database!=after_database or surrounding:fail('db01_current_write_api_surroundings_changed')
-                  mismatches=[key for key in canonical_keys|{key for key in after_catalog if writer_acl(key)} if expected.get(key)!=after_catalog.get(key)]
+                  mismatches=[key for key in canonical_keys|{key for key in after_catalog if writer_acl(key)} if expected.get(key)!=after_catalog.get(key)
+                    and not reviewed_writer_price_series_reader_absence(schema,key,expected.get(key),after_catalog.get(key))]
                   if mismatches:fail('db01_current_write_api_catalog_mismatch')
                   all_after_owners=catalog_owners();after_roles=role_graph();after_auth=auth_uid()
                   after_frame['authority_sha256']=sha(json.dumps([all_after_owners,after_roles,after_auth],sort_keys=True,separators=(',',':')))
@@ -810,7 +831,7 @@ jobs:
                   '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                   'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
                   '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-                  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3'),
+                  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -867,11 +888,18 @@ jobs:
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
             'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
             '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28')
           declaration_guard_schema=sha(schema_source) in declaration_guard_capture
           # The genuine CI capture 549c77d5 adds the reviewed UTILTS missing-BGM reader
           # (20261202030001) and envelope precedence fix (20261201100400) to the closure.
-          utilts_missing_bgm_schema=sha(schema_source) in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
+          utilts_missing_bgm_schema=sha(schema_source) in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28')
+          # 836f2d95 (d19d45037) keeps every guard identity, definition and function ACL of 9bf7c287.
+          # Only two schema USAGE ACLs gain the NOLOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 0 role
+          # gridex_price_series_inspection_reader: SCHEMA public and SCHEMA gridex_ediel_retention
+          # (20261203050200_ediel_price_series_invoice_inspection_rpc.sql:102,124).
+          # 800b91b2 (928fc621f) has the identical guard scope as 836f2d95 (digest fc32ad74); its only
+          # catalog delta is 20261203120000, outside every guard identity.
+          price_series_inspection_schema=sha(schema_source) in ('836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -958,6 +986,7 @@ jobs:
           canonical_selection=[{'identity':list(key),'definition_sha256':sha(expected[key]) if key in expected else None}
             for key in sorted(selected)]
           guard_catalog_sha256=(
+              'fc32ad745395d616c35e47c4d37abbac1abe2c46c65d59fae536bd2a6bf89c07' if price_series_inspection_schema else
               'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50' if utilts_missing_bgm_schema else
               'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8' if declaration_guard_schema else
               '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430')
@@ -1005,11 +1034,26 @@ jobs:
               return sha(json.dumps(objects,sort_keys=True,separators=(',',':')))
           if dependency_catalog_fingerprint(expected)!='d361e2abad5336de57313ae7d082b48ace6501483598d10d9deccf0bef0378fc':
               fail('current E66 target relation definitions or ACLs changed')
+          # The historical-upgrade replay never executes 20261203050200, so its two schema
+          # USAGE ACLs lack exactly the reviewed gridex_price_series_inspection_reader line.
+          # Accepted only for schemas 836f2d95 and 800b91b2 (identical guard blocks), only when the actual block equals the ROOT
+          # block minus that single line, and only at these pinned expected/actual digests.
+          price_series_reader_grant_absence={
+              ('-','ACL','SCHEMA public'):('ff8ecdf3e60932bc672c7b55efcbdd62a17c60d40e66c64ebc8ebcade2974404',
+                '1716959549342451bda2749a738c5c06ca8712709db623a81c0c74e9e27786b7','GRANT USAGE ON SCHEMA public TO gridex_price_series_inspection_reader;'),
+              ('-','ACL','SCHEMA gridex_ediel_retention'):('7b6a97182c2b82536ce6f10e5175f8f27fe86fddcc0cd701b0914312d21b40fd',
+                '4ee4fe5fb820df4a0c7f783bc8caf4f214635d4a1d287bef0748078f0ec84894','GRANT USAGE ON SCHEMA gridex_ediel_retention TO gridex_price_series_inspection_reader;')}
+          def reviewed_price_series_reader_absence(key,actual):
+              pin=price_series_reader_grant_absence.get(key)
+              if not price_series_inspection_schema or pin is None or key not in expected or key not in actual:return False
+              lines=expected[key].split('\n')
+              return (sha(expected[key])==pin[0] and sha(actual[key])==pin[1] and lines.count(pin[2])==1
+                and actual[key]=='\n'.join(line for line in lines if line!=pin[2]))
           def logical_mismatches(actual):
               selected_with_actual=selected|{key for key in actual if selected_function_acl(key)}
               return [{'identity':key,'expected_sha256':sha(expected[key]) if key in expected else None,
                 'actual_sha256':sha(actual[key]) if key in actual else None} for key in sorted(selected_with_actual)
-                if actual.get(key)!=expected.get(key)]
+                if actual.get(key)!=expected.get(key) and not reviewed_price_series_reader_absence(key,actual)]
 
           def catalog_owners():
               query="""SELECT coalesce(json_agg(x ORDER BY x.kind,x.schema,x.identity),'[]'::json) FROM (
@@ -1900,7 +1944,7 @@ jobs:
                 '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
                 'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
                 '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-                '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
+                '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
@@ -1947,7 +1991,7 @@ jobs:
             '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
             'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
             '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
-            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28')
           declaration_guard_donor={
               'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
               'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
@@ -1960,7 +2004,7 @@ jobs:
                   raise RuntimeError('JUnit qualification requires the exact declaration-guard forward')
           elif declaration_guard_records:
               raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard forward')
-          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3')
+          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28')
           guard_functions,guard_relations,guard_objects=(386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
           guard_readers=236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \

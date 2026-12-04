@@ -156,3 +156,19 @@ jobs:
           done
           echo 'Timed out waiting for Vercel production deployment.' >&2
           exit 1
+
+      - name: Prove deployed OpenAPI release for the dispatched commit
+        if: steps.credential.outputs.available == 'true'
+        shell: bash
+        env:
+          DEPLOYMENT_URL: ${{ steps.create.outputs.deployment_url }}
+        run: |
+          set -euo pipefail
+          # API-185: READY alone does not prove the served release. Bind the deployed
+          # manifest build_commit and OpenAPI bytes to this exact dispatch commit.
+          host_label='[a-z0-9]([a-z0-9-]*[a-z0-9])?'
+          if [[ ! "$DEPLOYMENT_URL" =~ ^${host_label}(\.${host_label})+$ ]]; then
+            echo '::error::Vercel deployment URL is not a plain host name.'
+            exit 1
+          fi
+          GRIDEX_API_BASE_URL="https://$DEPLOYMENT_URL" node scripts/verify-openapi-release.cjs --deploy-proof "$GITHUB_SHA"

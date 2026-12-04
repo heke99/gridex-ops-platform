@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
-import { approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction } from './actions'
+import { applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction } from './actions'
 import { createConsolidatedInvoiceNeutralFileAction } from './group-invoice-files/actions'
 import { GroupedInvoiceCorrectionPreparation } from './invoices/[id]/InvoiceCorrectionPreparationPanel'
 
@@ -11,6 +11,8 @@ type Props = {
   afterInvoiceId?: string
   canApprove: boolean
   canPrepareCorrection?: boolean
+  /** Owner decision 2026-12-03: a draft refused for a too short payment period, or one just updated. */
+  paymentPeriod?: { kind: 'too_short' | 'updated'; invoiceId: string; requiredDueDate: string | null }
 }
 
 async function approveReview(formData: FormData) {
@@ -19,7 +21,7 @@ async function approveReview(formData: FormData) {
 }
 
 export default async function ConsolidatedInvoiceReview(props: Props) {
-  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection } = props
+  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection, paymentPeriod } = props
   const rows = await readConsolidatedInvoiceReviewsForAdmin({ companyId, billingMonth, customerId, afterInvoiceId })
   if (rows === null) {
     return <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Samlingsfakturorna kunde inte läsas. Försök igen.</p>
@@ -70,6 +72,25 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                   label: `${source.facilityReference || source.siteId} · ${source.periodStart} – ${source.periodEnd}`,
                 }))}
               />
+            ) : null}
+            {paymentPeriod?.invoiceId === row.invoiceId && paymentPeriod.kind === 'updated' && row.status === 'pending_review' ? (
+              <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+                Utkastet har uppdaterats till den betalningstid som gäller. Granska och attestera samlingsfakturan igen.
+              </p>
+            ) : null}
+            {paymentPeriod?.invoiceId === row.invoiceId && paymentPeriod.kind === 'too_short' && !priceSeries && canApprove &&
+              (row.status === 'pending_review' || row.status === 'approved') ? (
+              <div role="alert" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                <p>{paymentPeriod.requiredDueDate
+                  ? `Fakturans betalningstid är kortare än den som gäller. Förfallodagen måste vara tidigast ${paymentPeriod.requiredDueDate} om fakturan skickas i dag.`
+                  : 'Fakturans betalningstid är kortare än den som gäller.'} Uppdatera utkastet och attestera igen.</p>
+                <form action={applyRequiredPaymentPeriodAction}>
+                  <input type="hidden" name="billing_month" value={row.billingMonth} />
+                  <input type="hidden" name="invoice_id" value={row.invoiceId} />
+                  <input type="hidden" name="review_hash" value={row.reviewHash} />
+                  <button className="rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white">Uppdatera till krävd förfallodag</button>
+                </form>
+              </div>
             ) : null}
             {row.status === 'pending_review' && canApprove ? (
               <form action={approveReview}>

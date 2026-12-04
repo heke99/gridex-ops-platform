@@ -50,7 +50,7 @@ vi.mock('@/lib/supabase/service', () => ({
         expect(url.origin).toBe('https://database.synthetic.example')
         const method = init?.method ?? 'GET'
         const requestBody = init?.body ? JSON.parse(String(init.body)) as Row : null
-        if (url.pathname === '/rest/v1/rpc/gridex_submit_customer_move_out_v1' && method === 'POST') {
+        if (url.pathname === '/rest/v1/rpc/gridex_submit_customer_move_out_v2' && method === 'POST') {
           fixture.commands.push(requestBody?.p_command as Row)
           return Response.json({ ...completion, replayed: fixture.sqlReplay })
         }

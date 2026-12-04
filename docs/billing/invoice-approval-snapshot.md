@@ -14,7 +14,7 @@ fakturafilen och API-exporten läser senare:
 - fakturamottagare och fakturaadress från det förberedda distributionsunderlaget;
 - anläggning och mätpunkt;
 - avtalsuppgifter;
-- betalvillkor (fil: 20 dagar; API-leverantör: leverantörens inställning vid utskick).
+- betalvillkor: bolagets dagar som frystes vid beredningen (`company_settings`, se `billing-configuration.md`). Fakturor som bereddes före 2026-12-03 behåller den äldre regeln: fil 20 dagar, API-leverantör leverantörens inställning vid utskick.
 
 Kolumnlistorna finns i `lib/billing/invoiceApprovalSnapshot.ts`. Databasen jämför
 varje del med bolagets aktuella rader under godkännandets lås innan något sparas.

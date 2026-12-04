@@ -39,7 +39,20 @@ describe('invoice file export', () => {
     expect(r.kwh).toBe(412.5)
     expect(r.lines).toHaveLength(1)
     expect(r.invoice_date).toBe('2026-10-02')
-    expect(r.due_date).toBe('2026-10-22')
+    // Private customer: 20 days lands on the 22nd, so the due date moves to the 28th (owner decision 2026-12-03).
+    expect(r.due_date).toBe('2026-10-28')
+  })
+
+  it('counts the term from the file date: business gets the agreed days, consumers no earlier than the 28th', () => {
+    const build = (customer: Record<string, unknown>, paymentDays: number, at: string) => buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 }, invoice: {}, customer, underlay: {}, lines: [],
+      legacyItem: null, billingMonth: '2027-01', now: new Date(at), paymentDays })
+    expect(build({ customer_type: 'business', org_number: '556677-8899' }, 30, '2027-01-15T10:00:00Z').due_date).toBe('2027-02-14')
+    expect(build({ customer_type: 'private' }, 20, '2027-01-15T10:00:00Z').due_date).toBe('2027-02-28')
+    expect(build({ customer_type: 'private' }, 20, '2027-02-09T10:00:00Z').due_date).toBe('2027-03-28')
+    expect(build({}, 20, '2027-01-09T10:00:00Z').due_date).toBe('2027-01-29')
+    // A later send never shortens the period: the same draft sent ten days later falls due ten days later.
+    expect(build({ customer_type: 'business' }, 30, '2027-01-25T10:00:00Z').due_date).toBe('2027-02-24')
   })
 
   it('uses the organisation number for business customers', () => {
@@ -61,7 +74,10 @@ describe('invoice file export', () => {
     { type: 'variable', months: 0, expectedEnd: null, expectedRemaining: null },
     { type: 'spot_hourly', months: null, expectedEnd: null, expectedRemaining: null },
     { type: 'variable', months: 6, expectedEnd: '2027-01-31', expectedRemaining: 3 },
-    { type: 'fixed', months: null, expectedEnd: '2027-02-28', expectedRemaining: 4 },
+    // OPS-1811B-17: the contract end (ends_at) is the delivery end, never the binding end.
+    { type: 'fixed', months: null, expectedEnd: null, expectedRemaining: null },
+    { type: 'fixed', months: 0, expectedEnd: null, expectedRemaining: null },
+    { type: 'fixed', months: 12, expectedEnd: '2027-07-31', expectedRemaining: 9 },
   ])('keeps delivery end separate from binding for $type with $months binding months', ({
     type, months, expectedEnd, expectedRemaining,
   }) => {
@@ -86,6 +102,17 @@ describe('invoice file export', () => {
       type, binding_months: months, binding_end_date: expectedEnd,
       binding_months_remaining: expectedRemaining, notice_months: 1,
     })
+  })
+
+  // finding: OPS-1811B-17
+  it('leaves the binding end unknown when the start is unknown, even with a contract end', () => {
+    const exported = buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 },
+      invoice: {}, customer: {}, underlay: {}, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+      contract: { contract_type: 'fixed', binding_months: 12, ends_at: '2027-02-28' },
+    })
+    expect(exported.electricity?.contract).toMatchObject({ start_date: null, binding_months: 12,
+      binding_end_date: null, binding_months_remaining: null })
   })
 
   // finding: OPS-1811B-19

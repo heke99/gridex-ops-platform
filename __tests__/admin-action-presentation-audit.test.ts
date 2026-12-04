@@ -111,6 +111,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/components/admin/ui/AdminDisclosurePanel') return { default: ({ id, title, children }: { id: string; title: string; children: React.ReactNode }) => React.createElement('details', { id }, React.createElement('summary', null, title), children) }
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
+    if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
     if (name === '@/lib/performance/mapWithConcurrency') return load('lib/performance/mapWithConcurrency.ts')
     if (name === '@/lib/read-models/readResult') return load('lib/read-models/readResult.ts')
@@ -142,6 +143,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/tenant/scope') return { requireOperationalCompanyId: inertAction }
     if (name === '@/lib/billing/invoiceFileAccess') return load('lib/billing/invoiceFileAccess.ts')
     if (name === '@/lib/billing/readInvoiceEdielReview') return load('lib/billing/readInvoiceEdielReview.ts')
+    // Complete tenant billing settings: no settings notice in these presentation checks.
+    if (name === '@/lib/billing/billingSettings') return { loadCompanyBillingSettings: async () => ({ revision: 1, savedAt: null, values: null, profileId: 'ops:r1', missing: [], consolidationIssuerConfigured: true }) }
+    if (name === '@/lib/billing/billingSettingsModel') return load('lib/billing/billingSettingsModel.ts')
     if (name === '@/lib/billing/consolidatedInvoiceAdmin') return load('lib/billing/consolidatedInvoiceAdmin.ts')
     if (name === '@/lib/billing/invoiceReviewData') return { invoiceReviewActivePath, listInvoiceReviewRows: async () => records.invoices ?? [] }
     // OPS-1811-08: the approval button carries the server-side selection of the shown ready rows.
@@ -153,6 +157,12 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       }),
     }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
+    // GDPR art. 18: held invoices ("Spärrad – för granskning") and their release form.
+    if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
+    if (name === '@/lib/gdpr/invoiceExportRestriction') return {
+      INVOICE_RESTRICTED_REVIEW_LABEL: 'Spärrad – för granskning',
+      listInvoiceExportRestrictionHolds: async () => records.restrictedHolds ?? [],
+    }
     if (name === './invoices/[id]/InvoiceCorrectionPreparationPanel') return load('app/admin/billing/invoices/[id]/InvoiceCorrectionPreparationPanel.tsx')
     if (name === '@/lib/billing/invoiceFileExport') return {
       previewInvoiceFileSelection: async () => records.candidates ?? [],
@@ -253,6 +263,20 @@ it('uses the current scoped operator grant to offer the grouped preparation read
   const paused = await render('billing', { month })
   expect(paused).toMatch(/Fakturanummer (?:<!-- -->)?SYNTH-G41/)
   expect(paused).not.toContain(label)
+})
+
+it('GDPR-RESTRICT-09: offers release of a held invoice only to an exporter in an operational company', async () => {
+  records.restrictedHolds = [{ holdId: 'hold-a', invoiceExportItemId: '46010526-0000-4000-8000-000000000099', groupInvoiceId: null,
+    customerId: 'customer-a', customerNumber: 'K-1', stage: 'transfer', stoppedFileId: null, heldAt: '2026-12-01T10:00:00Z',
+    billingMonth: '2026-11', amountIncVat: 125, releasable: true }]
+  permissions = ['billing_underlay.read']
+  expect(await render('billing')).not.toContain('Spärrad – för granskning')
+  permissions = ['billing_underlay.read', 'billing_underlay.export']
+  const exporter = await render('billing')
+  expect(exporter).toContain('Spärrad – för granskning')
+  expect(exporter).toContain('Släpp för export')
+  selectedCompanyStatus = 'paused'
+  expect(await render('billing')).not.toContain('Släpp för export')
 })
 it('hides website log link when its destination permissions are absent', async () => {
   permissions = ['customers.read']

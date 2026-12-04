@@ -61,6 +61,8 @@ const declarationGuardSchemas = [
   '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
   '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8',
   '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3',
+  '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd',
+  '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28',
 ]
 const declarationGuardCatalog = 'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8'
 const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
@@ -68,8 +70,13 @@ const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(ro
 const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
 // 6ce5e818 only changes gridex_staff_role_profile_v1 (20261202190000), outside every DB01 closure.
 // 9bf7c287 only restores gridex_utilts_binding.persist_series_v2 (20261202230000), outside every DB01 closure.
-const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3']
+const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3', '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd', '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28']
 const utiltsMissingBgmCatalog = 'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50'
+// 836f2d95 (d19d45037) changes only two guard-scope schema USAGE ACLs (20261203050200:102,124).
+const priceSeriesInspectionSchema = '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd'
+// 800b91b2 (928fc621f) keeps the 836f2d95 guard scope byte-for-byte; only 20261203120000 objects outside it change.
+const priceSeriesInspectionSchemas = [priceSeriesInspectionSchema, '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28']
+const priceSeriesInspectionCatalog = 'fc32ad745395d616c35e47c4d37abbac1abe2c46c65d59fae536bd2a6bf89c07'
 const utiltsMissingBgmProfile = utiltsMissingBgmSchemas.includes(currentFixtureSchemaSha)
 const fixtureGuardCounts = utiltsMissingBgmProfile
   ? {functions: 386, relations: 22, objects: 875, readers: 236}
@@ -400,9 +407,10 @@ s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
 s=s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]
 e={}
 exec(textwrap.dedent(s).split('mode=sys.argv[1]',1)[0],e)
-guard_profile=sys.argv[1] in ('1','2')
-bgm_profile=sys.argv[1]=='2'
+guard_profile=sys.argv[1] in ('1','2','3')
+bgm_profile=sys.argv[1] in ('2','3')
 assert e['utilts_missing_bgm_schema'] is bgm_profile
+assert e['price_series_inspection_schema'] is (sys.argv[1]=='3')
 functions,relations,objects,readers=(386,22,875,236) if bgm_profile else (384,22,871,235) if guard_profile else (383,18,864,235)
 assert e['declaration_guard_schema'] is guard_profile
 assert len(e['reader_names'])==readers and len(e['relation_keys'])==relations and len(e['names'])==functions and len(e['function_keys'])==functions
@@ -479,9 +487,58 @@ for key in e['e66_dependency_keys']:
 assert e['blocks']('\n--\n-- Name: t; Type: TABLE; Schema: s; Owner: -\n--\nCREATE TABLE s.t(id uuid);\n--\n-- PostgreSQL database dump complete\n--\n\\unrestrict random\n')=={('s','TABLE','t'):'CREATE TABLE s.t(id uuid);'}
 `
   const isUtiltsMissingBgmProfile = profile === 'current' && utiltsMissingBgmProfile
-  const expectedDigest = isUtiltsMissingBgmProfile ? utiltsMissingBgmCatalog : isDeclarationGuardProfile ? declarationGuardCatalog : '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
-  expect(() => execFileSync('python3', ['-c', python, isUtiltsMissingBgmProfile ? '2' : isDeclarationGuardProfile ? '1' : '0', expectedDigest, predecessor], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
+  const isPriceSeriesInspectionProfile = profile === 'current' && priceSeriesInspectionSchemas.includes(currentFixtureSchemaSha)
+  const expectedDigest = isPriceSeriesInspectionProfile ? priceSeriesInspectionCatalog : isUtiltsMissingBgmProfile ? utiltsMissingBgmCatalog : isDeclarationGuardProfile ? declarationGuardCatalog : '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430'
+  expect(() => execFileSync('python3', ['-c', python, isPriceSeriesInspectionProfile ? '3' : isUtiltsMissingBgmProfile ? '2' : isDeclarationGuardProfile ? '1' : '0', expectedDigest, predecessor], {cwd: root, env: {...process.env, CURRENT_ROOT: fixtureRoot,
     GRIDEX_DB01_NATIVE_RECEIPT: receiptPath}, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
+})
+
+it('pins the exact 9bf7c287 -> 836f2d95 guard-scope delta to two inspection-reader schema USAGE grants', {timeout: 60_000}, () => {
+  if (!priceSeriesInspectionSchemas.includes(currentFixtureSchemaSha)) return
+  const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
+s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
+def run(source):
+ with tempfile.TemporaryDirectory() as d:
+  (pathlib.Path(d)/'supabase').mkdir();(pathlib.Path(d)/'supabase/schema.sql').write_text(source)
+  r=pathlib.Path(d)/'receipt.json';r.write_text(json.dumps({'root_source':{'blobs':{'supabase/schema.sql':{'sha256':hashlib.sha256(source.encode()).hexdigest()}}}}))
+  os.environ['CURRENT_ROOT']=d;os.environ['GRIDEX_DB01_NATIVE_RECEIPT']=str(r);e={};exec(s,e)
+  return e
+old=run(subprocess.check_output(['git','show','78871019f:supabase/schema.sql'],text=True))
+new=run(subprocess.check_output(['git','show','928fc621f:supabase/schema.sql'],text=True))
+assert hashlib.sha256(new['schema_source'].encode()).hexdigest()=='836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd'
+assert old['reader_names']==new['reader_names'] and old['names']==new['names'] and old['relation_keys']==new['relation_keys']
+o={tuple(x['identity']):x['definition_sha256'] for x in old['canonical_selection']}
+n={tuple(x['identity']):x['definition_sha256'] for x in new['canonical_selection']}
+changed=sorted(k for k in set(o)|set(n) if o.get(k)!=n.get(k))
+assert changed==[('-','ACL','SCHEMA gridex_ediel_retention'),('-','ACL','SCHEMA public')],changed
+grant='GRANT USAGE ON SCHEMA %s TO gridex_price_series_inspection_reader;'
+for key,schema in zip(changed,['gridex_ediel_retention','public']):
+ before=old['expected'][key].splitlines();after=new['expected'][key].splitlines()
+ assert [l for l in after if l not in before]==[grant%schema] and all(l in after for l in before),key
+`
+  expect(() => execFileSync('python3', ['-c', python], {cwd: root, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
+})
+
+it('pins an empty 836f2d95 -> 800b91b2 guard-scope delta (20261203120000 is outside every guard identity)', {timeout: 60_000}, () => {
+  if (currentFixtureSchemaSha !== '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28') return
+  const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
+s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
+def run(source):
+ with tempfile.TemporaryDirectory() as d:
+  (pathlib.Path(d)/'supabase').mkdir();(pathlib.Path(d)/'supabase/schema.sql').write_text(source)
+  r=pathlib.Path(d)/'receipt.json';r.write_text(json.dumps({'root_source':{'blobs':{'supabase/schema.sql':{'sha256':hashlib.sha256(source.encode()).hexdigest()}}}}))
+  os.environ['CURRENT_ROOT']=d;os.environ['GRIDEX_DB01_NATIVE_RECEIPT']=str(r);e={};exec(s,e)
+  return e
+old=run(subprocess.check_output(['git','show','928fc621f:supabase/schema.sql'],text=True))
+new=run(pathlib.Path('supabase/schema.sql').read_text())
+assert old['price_series_inspection_schema'] and new['price_series_inspection_schema']
+assert old['reader_names']==new['reader_names'] and old['names']==new['names'] and old['relation_keys']==new['relation_keys']
+assert old['canonical_selection']==new['canonical_selection']
+assert all(old['expected'][tuple(x['identity'])]==new['expected'][tuple(x['identity'])] for x in new['canonical_selection'] if tuple(x['identity']) in new['expected'])
+`
+  expect(() => execFileSync('python3', ['-c', python], {cwd: root, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
 })
 
 it.each(['missing', 'failed', 'duplicate', 'substituted'] as const)('refuses declaration-guard forward receipt with %s evidence', async shape => {

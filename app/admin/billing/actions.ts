@@ -12,7 +12,10 @@ import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprov
 import { InvoiceApprovalSelectionChangedError } from '@/lib/billing/invoiceApprovalSelection'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { readSubmittedBillingMonth } from './billingMonthForm'
-import { approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
+import {
+  applyRequiredPaymentPeriodForAdmin, approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin,
+  type ConsolidatedInvoicePaymentPeriod,
+} from '@/lib/billing/consolidatedInvoiceAdmin'
 import type { InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 
 function value(formData: FormData, key: string) {
@@ -118,6 +121,7 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
   if (result.approvalCorrectionReview > 0) query.set('approval_correction_review', String(result.approvalCorrectionReview))
   if (result.approvalProviderReview > 0) query.set('approval_provider_review', String(result.approvalProviderReview))
   if (result.dispatchFrozen) query.set('dispatch_frozen', String(result.dispatchFrozen))
+  if (result.restrictedReview) query.set('restricted_review', String(result.restrictedReview))
   redirect(`/admin/billing?${query.toString()}`)
 }
 
@@ -131,11 +135,30 @@ function showConsolidatedInvoiceConflict(formData: FormData, groupError: Invoice
   redirect(`/admin/billing?${query.toString()}`)
 }
 
+function withSubmittedMonth(formData: FormData, query: URLSearchParams) {
+  try {
+    query.set('month', parseBillingMonth(value(formData, 'billing_month')).value)
+  } catch {
+    // Older or invalid form context uses the billing page's current month.
+  }
+  return query
+}
+
+/** Owner decision 2026-12-03: show the required due date and offer to update the unsent draft. */
+function showPaymentPeriodTooShort(formData: FormData, paymentPeriod: ConsolidatedInvoicePaymentPeriod): never {
+  const query = new URLSearchParams({ payment_period_invoice: paymentPeriod.invoiceId })
+  if (paymentPeriod.requiredDueDate) query.set('payment_period_due', paymentPeriod.requiredDueDate)
+  redirect(`/admin/billing?${withSubmittedMonth(formData, query).toString()}`)
+}
+
 export async function approveConsolidatedInvoiceDraftAction(formData: FormData) {
   const receipt = await approveConsolidatedInvoiceDraftForAdmin({
     invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
   })
-  if (receipt.success === false) showConsolidatedInvoiceConflict(formData, receipt.groupError)
+  if (receipt.success === false) {
+    if ('paymentPeriod' in receipt) showPaymentPeriodTooShort(formData, receipt.paymentPeriod)
+    showConsolidatedInvoiceConflict(formData, receipt.groupError)
+  }
   revalidatePath('/admin/billing')
   return receipt
 }
@@ -144,6 +167,19 @@ export async function issueConsolidatedInvoiceAction(formData: FormData): Promis
   const receipt = await issueConsolidatedInvoiceForAdmin({
     invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
   })
-  if (receipt.success === false) showConsolidatedInvoiceConflict(formData, receipt.groupError)
+  if (receipt.success === false) {
+    if ('paymentPeriod' in receipt) showPaymentPeriodTooShort(formData, receipt.paymentPeriod)
+    showConsolidatedInvoiceConflict(formData, receipt.groupError)
+  }
   revalidatePath('/admin/billing')
+}
+
+/** Updates the unsent draft to the required payment period; the handler then approves it again. */
+export async function applyRequiredPaymentPeriodAction(formData: FormData): Promise<void> {
+  const receipt = await applyRequiredPaymentPeriodForAdmin({
+    invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
+  })
+  revalidatePath('/admin/billing')
+  const query = new URLSearchParams({ payment_period_updated: receipt.invoiceId })
+  redirect(`/admin/billing?${withSubmittedMonth(formData, query).toString()}`)
 }

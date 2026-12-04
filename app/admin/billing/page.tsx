@@ -4,6 +4,8 @@ import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
+import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
+import { listInvoiceExportRestrictionHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
@@ -18,6 +20,8 @@ import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSe
 import { loadInvoiceFileEffects } from '@/lib/billing/invoiceFileReconciliation'
 import { readInvoiceFileMonthLockNotice, signInvoiceFileIntent } from '@/lib/billing/invoiceFileIntentToken'
 import AdminActionsMenu from '@/components/admin/ui/AdminActionsMenu'
+import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
+import { BILLING_SETTINGS_MISSING_LABELS } from '@/lib/billing/billingSettingsModel'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,6 +47,15 @@ type PageProps = {
     file?: string | string[]
     file_error?: string
     file_month_lock_notice?: string | string[]
+    held?: string | string[]
+    restricted_review?: string | string[]
+    file_stopped?: string | string[]
+    released?: string | string[]
+    still_restricted?: string | string[]
+    release_error?: string | string[]
+    payment_period_invoice?: string | string[]
+    payment_period_due?: string | string[]
+    payment_period_updated?: string | string[]
   }>
 }
 
@@ -79,7 +92,9 @@ const FILE_ERRORS: Record<string, string> = {
   invoice_correction_source_busy: 'Fakturaunderlaget är tillfälligt låst. Försök igen om en stund. Ingen fil skapades.',
   invoice_file_provider_not_active: 'Filexport är inte vald och aktiverad under Fakturering → Integrationer.',
   nordfin_client_id_missing: 'Nordfins ClientId saknas. Ange det under Fakturering → Integrationer.',
-  nordfin_invoice_number_required: 'En godkänd Nordfinfaktura saknar ett giltigt sparat fakturanummer. Ingen fil skapades.'
+  nordfin_invoice_number_required: 'En godkänd Nordfinfaktura saknar ett giltigt sparat fakturanummer. Ingen fil skapades.',
+  invoice_file_all_restricted: 'Alla valda fakturor är spärrade för granskning (GDPR art. 18). Ingen fil skapades.',
+  invoice_file_restriction_check_failed: 'Kontrollen av begränsning av behandling (GDPR) kunde inte göras. Ingen fil skapades. Försök igen.',
 }
 
 const CURRENT_PERIOD_LABELS = {
@@ -132,6 +147,22 @@ function batchResultCount(value: unknown): number {
   return Number.isSafeInteger(count) ? count : 0
 }
 
+const noticeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Owner decision 2026-12-03: the draft whose term is too short, or the draft just updated to the required period. */
+function readPaymentPeriodNotice(params: { payment_period_invoice?: string | string[]; payment_period_due?: string | string[];
+  payment_period_updated?: string | string[] }) {
+  const single = (raw: string | string[] | undefined) => typeof raw === 'string' ? raw : null
+  const invoice = single(params.payment_period_invoice)
+  const updated = single(params.payment_period_updated)
+  const due = single(params.payment_period_due)
+  if (invoice && noticeUuid.test(invoice)) {
+    return { kind: 'too_short' as const, invoiceId: invoice.toLowerCase(), requiredDueDate: due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null }
+  }
+  if (updated && noticeUuid.test(updated)) return { kind: 'updated' as const, invoiceId: updated.toLowerCase(), requiredDueDate: null }
+  return undefined
+}
+
 export default async function AdminBillingPage({ searchParams }: PageProps) {
   const admin = await requirePermissionServer('billing_underlay.read')
   const params = await searchParams
@@ -147,6 +178,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const approvalsForCorrectionReview = batchResultCount(params.approval_correction_review)
   const approvalsForProviderReview = batchResultCount(params.approval_provider_review)
   const dispatchesFrozen = Math.min(approvalFailures, batchResultCount(params.dispatch_frozen))
+  // GDPR art. 18: invoices held as restricted_review in this batch, file build or stopped handoff.
+  const restrictedInBatch = batchResultCount(params.restricted_review)
+  const heldFromFile = batchResultCount(params.held)
+  const releasedHolds = batchResultCount(params.released)
+  const stillRestricted = batchResultCount(params.still_restricted)
+  const stoppedFileId = typeof params.file_stopped === 'string' && /^[0-9a-f-]{36}$/i.test(params.file_stopped) ? params.file_stopped : null
   let selectedMonth = previousStockholmBillingMonth()
   if (params.month) {
     try { selectedMonth = parseBillingMonth(params.month).value } catch { selectedMonth = previousStockholmBillingMonth() }
@@ -177,7 +214,20 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         .catch(() => ({ receipt: null, unavailable: true })),
     ])
     : [null, null]
+  const billingSettingsMissing = companyId
+    ? await loadCompanyBillingSettings(companyId).then(settings => settings.missing, () => null)
+    : null
+  // Missing company payment terms/profile get an actionable notice linking to the settings page; with
+  // complete settings the native refusal keeps its generic message (e.g. an older frozen configuration).
+  const groupTermsMissing = receivedGroupErrors.has('invoice_group_issuer_terms_missing') && billingSettingsMissing?.length !== 0
+  const otherGroupErrors = groupTermsMissing
+    ? groupErrors.filter(message => message !== invoiceGroupPreparationMessages.invoice_group_issuer_terms_missing)
+    : groupErrors
   const activePath = invoiceReviewActivePath(providerSelection)
+  // GDPR art. 18: invoices held as restricted_review (null when the list cannot be read).
+  const restrictedHolds = companyId && user && canDownloadFiles
+    ? await listInvoiceExportRestrictionHolds({ companyId, actorUserId: user.id }).catch(() => null)
+    : undefined
   const customerFilter = params.customer?.trim() || null
   // Customer view: only that customer's rows are read. The month counters, batch approval and
   // file creation that need the whole company month are shown only without a customer filter.
@@ -271,11 +321,27 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
 
-        {companyId && canExport && groupErrors.length > 0 ? (
+        {companyId && (groupTermsMissing || (billingSettingsMissing?.length ?? 0) > 0) ? (
+          <section role={groupTermsMissing ? 'alert' : undefined} aria-labelledby="billing-settings-missing-heading"
+            className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            <h2 id="billing-settings-missing-heading" className="font-semibold">Betalvillkor eller fakturaprofil saknas för bolaget</h2>
+            <p className="mt-1">
+              {groupTermsMissing
+                ? 'Samlingsfakturan kunde inte beredas eftersom bolagets betalvillkor och fakturaprofil inte är sparade.'
+                : 'Samlingsfakturor kan inte beredas förrän bolagets betalvillkor och fakturaprofil är sparade.'}
+              {billingSettingsMissing?.length ? ` Saknas: ${billingSettingsMissing.map(field => BILLING_SETTINGS_MISSING_LABELS[field].toLowerCase()).join(', ')}.` : ''}
+            </p>
+            <p className="mt-2">
+              <Link href="/admin/billing/settings" className="font-semibold underline">Ange faktureringsinställningar</Link>
+            </p>
+          </section>
+        ) : null}
+
+        {companyId && canExport && otherGroupErrors.length > 0 ? (
           <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
             <h2 className="font-semibold">Samlingsfakturor som behöver åtgärdas</h2>
             <ul className="mt-1 list-disc pl-5">
-              {groupErrors.map(message => <li key={message}>{message}</li>)}
+              {otherGroupErrors.map(message => <li key={message}>{message}</li>)}
             </ul>
           </section>
         ) : null}
@@ -309,6 +375,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             {params.mode === 'file'
               ? <p><strong>Godkända i körningen: {approvalsInBatch}.</strong> Övriga fel: {approvalFailures}.</p>
               : <p>Batch klar: <strong>{params.sent ?? '0'} skickade</strong>, {approvalFailures - dispatchesFrozen} misslyckade och {params.approved ?? '0'} nygodkända.</p>}
+            {restrictedInBatch > 0 ? (
+              <p>Spärrade för granskning (GDPR art. 18): {restrictedInBatch}. De skickades inte; övriga fakturor i batchen fortsatte.</p>
+            ) : null}
             {params.mode !== 'file' && dispatchesFrozen > 0 ? (
               <p>Bolagets utskicksspärr stoppade {dispatchesFrozen} fakturautskick.</p>
             ) : null}
@@ -347,6 +416,28 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       : 'Fakturaperioden låstes vid avstämningen.'}
             </p>
           </section>
+        ) : null}
+
+        {stoppedFileId ? (
+          <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+            Fakturafil {stoppedFileId} stoppades före överlämning: {heldFromFile} {heldFromFile === 1 ? 'faktura omfattas' : 'fakturor omfattas'} av en begränsning
+            av behandling (GDPR art. 18) och spärrades för granskning. Filen lämnas inte ut.
+            {params.file ? ' En ny fil med övriga fakturor har skapats (visas nedan); inga fakturor har skickats om.' : ' Övriga fakturor kan läggas i en ny fil.'}
+          </p>
+        ) : heldFromFile > 0 && receipt?.file ? (
+          <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+            Fakturafilen innehåller {receipt.file.row_count} fakturor. {heldFromFile} {heldFromFile === 1 ? 'faktura spärrades' : 'fakturor spärrades'} för granskning
+            (GDPR art. 18) och ingår inte i filen.
+          </p>
+        ) : null}
+        {releasedHolds > 0 || stillRestricted > 0 || params.release_error ? (
+          <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-800">
+            {params.release_error ? 'Fakturan kunde inte släppas. Försök igen.'
+              : `Släppta för export: ${releasedHolds}.${stillRestricted > 0 ? ` Fortfarande begränsade: ${stillRestricted}.` : ''}`}
+          </p>
+        ) : null}
+        {restrictedHolds !== undefined ? (
+          <RestrictedInvoiceHolds holds={restrictedHolds} billingMonth={selectedMonth} canRelease={canExport} />
         ) : null}
 
         {receipt?.file ? (
@@ -559,6 +650,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         {companyId ? <ConsolidatedInvoiceReview
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
           afterInvoiceId={params.group_after} canApprove={canExport}
+          paymentPeriod={readPaymentPeriodNotice(params)}
           canPrepareCorrection={canExport && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 

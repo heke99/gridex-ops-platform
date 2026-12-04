@@ -21,7 +21,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const root = process.cwd()
-const forward = readFileSync(join(root, 'supabase/migrations/20261202060000_ediel_retention_read_scope_basis_and_source.sql'), 'utf8')
+const forward = readFileSync(join(root, 'supabase/migrations/20261203050100_ediel_retention_read_scope_rebased.sql'), 'utf8')
 const schema = readFileSync(join(root, 'supabase/schema.sql'), 'utf8')
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
@@ -46,7 +46,7 @@ const pinned: Record<string, string> = {
 const targets = {
   source: { name: 'public.ediel_read_invoice_file_source_v1', sig: 'public.ediel_read_invoice_file_source_v1(uuid,uuid,text,uuid)', before: 'eb000f52fff8bfbcdcd044fadae79c160f0cea7e39bbb17d0176be2138039975', after: 'c2c766d1676b2c1e4152ee2148085def038c11c767a0946524dbc7cfa8d5348a' },
   invoiceBasis: { name: 'public.ediel_invoice_file_retention_basis_v1', sig: 'public.ediel_invoice_file_retention_basis_v1(uuid,uuid,text,uuid)', before: 'fdfa963e43abb682de06b46e0b1d42578a4de450aebbcf7643b4623d6275284e', after: 'f7d0571189f5fe797e76454b5b293b6d07eb3ae4b2ea3e655659b877d37efc5e' },
-  financeBasis: { name: 'public.ediel_finance_copy_retention_basis_v1', sig: 'public.ediel_finance_copy_retention_basis_v1(uuid,uuid,text,text)', before: '400795bb64d765c3abbc1057c3ee14625eb575525376e43d4cb4d62bfd533e85', after: '431f3574d4cc42942f797890699333db0cfcf29af4976f84f3c71983ab38268b' },
+  financeBasis: { name: 'public.ediel_finance_copy_retention_basis_v1', sig: 'public.ediel_finance_copy_retention_basis_v1(uuid,uuid,text,text)', before: 'f18961afa6ffdb1bc42462ee33caa04e9f820e33d8f793b87172f6b940042b1f', after: '171f056055cacb7d37a1c29be711d0d81fb474dae4ffe1ddca07560a3703c495' },
 } as const
 const oldCase = "CASE WHEN gridex_ediel_retention.permission_v1(p_company_id,p_actor_user_id,'ediel.retention.read') THEN 'ediel.retention.read' ELSE 'ediel.retention.review' END"
 const newCase = "CASE WHEN gridex_ediel_retention.record_permission_v1(p_company_id,p_actor_user_id,'__read_scope__') THEN 'ediel.retention.read' ELSE 'ediel.retention.review' END"
@@ -54,8 +54,10 @@ const newCase = "CASE WHEN gridex_ediel_retention.record_permission_v1(p_company
 const publicDeps = ['public.gridex_normalize_platform_role', 'public.gridex_get_user_permissions_in_company', 'public.gridex_actor_has_company_permission',
   'public.ediel_retention_lock_auth_actor_v1', 'gridex_requested_changes.scoped_permission_v1', 'public.ediel_retention_session_actor_v1'].map(extract)
 const retentionDeps = Object.keys(pinned).map(extract)
-// supabase/schema.sql (genuine CI capture) already contains the forward
-// 20261202060000_ediel_retention_read_scope_basis_and_source.sql, so each captured
+// supabase/schema.sql (genuine CI capture 836f2d95) contains the effective forward
+// 20261203050100_ediel_retention_read_scope_rebased.sql, the production re-base of the
+// HELD 20261202060000 (same CASE swap; finance basis on the pre-100139 body
+// f18961af -> 171f0560 after 20261203050000), so each captured
 // body must be the exact pinned post-image. The predecessor is rebuilt by
 // reversing exactly that one CASE swap and must hash to the exact pinned
 // pre-image the forward requires; only then is it installed.

@@ -114,6 +114,10 @@ async function assertAtomicOutboxClaim(claimCase) {
   mocks['@/lib/supabase/tenantDb'] = loadTypeScriptModule('lib/supabase/tenantDb.ts', {
     '@/lib/supabase/service': mocks['@/lib/supabase/service'],
   })
+  // Real art. 18 restriction module, bound to the same RPC-recording service mock.
+  mocks['@/lib/gdpr/restriction'] = loadTypeScriptModule('lib/gdpr/restriction.ts', {
+    '@/lib/supabase/service': mocks['@/lib/supabase/service'],
+  })
   const { claimEdielOutboxItems } = loadTypeScriptModule('lib/ediel/outbox/claimOutboxItems.ts', mocks)
   let observedError
   try {

@@ -30,10 +30,12 @@ export default async function AdminLayout({
  liveAccess: Awaited<ReturnType<typeof getTenantLiveAccessForAdmin>>
  }
  try {
+ // Platform view skips the membership read. Non-platform handlers always work in company
+ // view; their active memberships (already read and cached by requireAdminAccess) feed the selector.
  const [scope, liveAccess, memberships] = await Promise.all([
  resolveAdminSelectedCompanyReadScope(admin),
  getTenantLiveAccessForAdmin(admin),
- isPlatformAdmin && preferredMode === 'company_view' ? listOperationalCompaniesForUser(admin.userId) : [],
+ !isPlatformAdmin || preferredMode === 'company_view' ? listOperationalCompaniesForUser(admin.userId) : [],
  ])
  shell = { scope, memberships, liveAccess }
  } catch (error) {
@@ -50,8 +52,11 @@ export default async function AdminLayout({
  }
  const { scope, memberships, liveAccess } = shell
  const selectedMembership = memberships.find(membership => membership.companyId === scope.companyId)
- const selectedCompanyId = isPlatformAdmin && preferredMode === 'company_view' ? scope.companyId : null
- const companyOptions = isPlatformAdmin && preferredMode === 'company_view'
+ // A handler with several active memberships switches company through the same
+ // revalidating navigation-mode route as the platform company view (AUTH01.04).
+ const offersCompanySelection = isPlatformAdmin ? preferredMode === 'company_view' : memberships.length > 1
+ const selectedCompanyId = offersCompanySelection ? scope.companyId : null
+ const companyOptions = offersCompanySelection
  ? memberships.map((membership) => ({
    id: membership.companyId,
    name: membership.companyName,

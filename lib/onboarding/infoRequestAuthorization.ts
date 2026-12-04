@@ -1,5 +1,6 @@
 import {supabaseService} from '@/lib/supabase/service'
 import {powerOfAttorneyCoverageFromScopes} from '@/lib/operations/powerOfAttorneyWorkflow'
+import {powerOfAttorneyValidityHasEnded, stockholmToday} from '@/lib/customers/poaReadiness'
 import type {AuthorizationScopeRow, CustomerInfoRequestRow} from './infoRequests'
 
 type Row = Record<string, unknown>
@@ -43,7 +44,8 @@ function matchesContractReferences(references: unknown[], contracts: Row[], requ
 /** Read current public authority without healing a chain or deriving permission
  * from customer identity, contract supply dates, an invoice or caller metadata. */
 async function currentInfoRequestScopes(request: ScopeRequest) {
-  const today = new Date().toISOString().slice(0, 10)
+  // Dates are Europe/Stockholm calendar days, as in the SQL use paths.
+  const now = new Date(), today = stockholmToday(now)
   let documentQuery = supabaseService.from('customer_authorization_documents')
     .select('id,company_id,customer_id,site_id,metering_point_id,power_of_attorney_id,customer_contract_id,document_type,status')
     .eq('company_id', request.company_id).eq('customer_id', request.customer_id).in('status', ['active', 'signed'])
@@ -61,7 +63,7 @@ async function currentInfoRequestScopes(request: ScopeRequest) {
       && ['active', 'signed'].includes(String(row.status)) && ['power_of_attorney', 'complete_agreement'].includes(String(row.document_type)))
   const poaIds = [...new Set(documents.map(row => row.power_of_attorney_id).filter((id): id is string => typeof id === 'string'))]
   const poaResult = poaIds.length ? await supabaseService.from('powers_of_attorney')
-    .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,status,revoked_at,valid_from,valid_to,valid_until,document_id,signed_scope_snapshot,scope_summary,contract_id,customer_contract_id')
+    .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,status,revoked_at,valid_from,valid_to,valid_until,expires_at,document_id,signed_scope_snapshot,scope_summary,contract_id,customer_contract_id')
     .eq('company_id', request.company_id).eq('customer_id', request.customer_id).in('id', poaIds) : {data: [], error: null}
   if (poaResult.error) throw poaResult.error
   const poas = (poaResult.data ?? []).map(value => object(value))
@@ -84,7 +86,7 @@ async function currentInfoRequestScopes(request: ScopeRequest) {
     if (!poa || !own(poa, request) || !['signed', 'accepted', 'active'].includes(String(poa.status).toLowerCase())
       || poa.revoked_at != null || (poa.customer_site_id ?? poa.site_id) !== request.site_id
       || !matchesOptionalSite(poa, request) || !matchesPoint(poa, request)
-      || poa.document_id !== document.id || !currentDateBounds(poa, today)) continue
+      || poa.document_id !== document.id || !currentDateBounds(poa, today) || powerOfAttorneyValidityHasEnded(poa, now)) continue
     const hasImmutable = Array.isArray(poa.signed_scope_snapshot) && poa.signed_scope_snapshot.length > 0
     const signedScopes = hasImmutable ? strings(poa.signed_scope_snapshot) : strings(object(poa.scope_summary).scopes)
     if (!signedScopes.length) continue

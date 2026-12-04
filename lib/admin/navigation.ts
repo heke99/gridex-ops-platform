@@ -69,6 +69,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'customer_cases', label: 'Supportärenden', href: '/admin/customer-cases', description: 'Kundärenden, svar, interna anteckningar och samtal', pageKey: 'support.cases' },
       { key: 'messages', label: 'Meddelanden', href: '/admin/messages', description: 'Meddelanden till och från nätägare, utskick och historik', pageKey: 'operations.tasks' },
+      { key: 'gdpr_erasure', label: 'GDPR-rättigheter', href: '/admin/gdpr', description: 'Radering (art. 17) och begränsning av behandling (art. 18)', requiredPermissions: ['customers.erasure.execute', 'customers.restriction.execute'] },
     ],
   },
   {
@@ -78,6 +79,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'billing', label: 'Fakturaunderlag', href: '/admin/billing', description: 'Underlag till fakturering/export', pageKey: 'billing.workspace' },
       { key: 'billing_integrations', label: 'Fakturaintegrationer', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
+      { key: 'billing_settings', label: 'Faktureringsinställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
     ],
   },
   {
@@ -175,6 +177,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'analytics', label: 'Analys', href: '/admin/analytics', description: 'Kunder, mätpunkter, prognos och avvikelser', pageKey: 'analytics.workspace' },
       { key: 'billing', label: 'Fakturaunderlag', href: '/admin/billing', description: 'Underlag och exportberedskap', pageKey: 'billing.workspace' },
       { key: 'billing_integrations', label: 'Fakturaintegrationer', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
+      { key: 'billing_settings', label: 'Faktureringsinställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
       { key: 'partner_exports', label: 'Partnerexporter', href: '/admin/partner-exports', description: 'Exportkö och status mot faktureringspartner', pageKey: 'partner_exports.workspace' },
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Datakvalitet, fullmakter, webhooks och e-postdomäner', pageKey: 'operations.integrity' },
     ],

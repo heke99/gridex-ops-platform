@@ -1,6 +1,7 @@
 import {qualifyReceivedProdatApplicationObject} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {supabaseService} from '@/lib/supabase/service'
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {recordReceivedSourceValidation,takeReceivedSourceOwnerSeed} from '@/lib/ediel/core/receivedSourceValidationLedger'
@@ -132,7 +133,7 @@ export async function reviewReceivedStructuralSource(input:{companyId:string;env
     const cutoffAt=new Date().toISOString()
     const {data:snapshot,error:snapshotError}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{
       p_company_id:input.companyId,p_environment:input.environment,p_cutoff:cutoffAt,
-    }).abortSignal(AbortSignal.timeout(2000))
+    }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
     if(snapshotError)return unconfirmed()
     const readset=inspectStructuralReadset({companyId:input.companyId,environment:input.environment,cutoffAt},snapshot)
     if(readset.timeline.status!=='inspected'||!readset.timeline.boundedReadComplete)return unconfirmed()

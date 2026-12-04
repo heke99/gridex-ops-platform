@@ -28,6 +28,7 @@ import { createTenantContext } from "@/lib/tenant/context"
 import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './actions.part-1'
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
+import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -816,31 +817,7 @@ export async function createCustomerGraph(
     sourceChannel: "admin",
   });
 
-  const intakePriceSnapshot = hasContract
-      ? {
-          pricing_model: contractType,
-          snapshot_json: {
-            offerId: offer?.id ?? null,
-            priceVersion: offer?.price_version ?? "v1",
-            termsVersion: offer?.terms_version ?? "v1",
-            fixedPriceOrePerKwh: params.fixedPriceOrePerKwh ?? offer?.fixed_price_ore_per_kwh ?? null,
-            spotMarkupOrePerKwh: params.spotMarkupOrePerKwh ?? offer?.spot_markup_ore_per_kwh ?? null,
-            variableFeeOrePerKwh: params.variableFeeOrePerKwh ?? offer?.variable_fee_ore_per_kwh ?? null,
-            monthlyFeeSek: params.monthlyFeeSek ?? offer?.monthly_fee_sek ?? null,
-            invoiceFeeSek: params.invoiceFeeSek ?? offer?.invoice_fee_sek ?? null,
-            startFeeSek: params.startFeeSek ?? offer?.start_fee_sek ?? null,
-            adminFeeSek: params.adminFeeSek ?? offer?.admin_fee_sek ?? null,
-            breakFeeSek: params.breakFeeSek ?? offer?.break_fee_sek ?? null,
-            discountValue: offer?.discount_value ?? null,
-            discountUnit: offer?.discount_unit ?? null,
-            greenFeeMode: params.greenFeeMode ?? offer?.green_fee_mode ?? "none",
-            greenFeeValue: params.greenFeeValue ?? offer?.green_fee_value ?? null,
-            vatRate: offer?.vat_rate ?? SWEDISH_STANDARD_VAT_RATE,
-            optionalFeeLines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
-          },
-          valid_from: normalizeOptionalString(params.contractStartDate) ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
-        }
-      : null;
+  const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot(params, offer, contractType) : null;
   // A simple manual PDF contract has no prior canonical customer selection.
   // Keep its exact prices on the unsigned contract; the real import creates its
   // first immutable receipt. Catalog/complex selections are never inferred.

@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   repeatInvoicePage: false,
   itemPages: [] as Array<{ after: string | null; status: string | null }>,
   repeatItems: false,
-  items: [] as Array<{ id: string; billing_underlay_id: string; status: string; created_at: string; metadata?: { approval: { status: string } } }>,
+  items: [] as Array<{ id: string; billing_underlay_id: string; status: string; provider?: string; environment?: string; created_at: string; metadata?: { approval: { status: string } } }>,
   repeatPage: false,
   pages: [] as Array<{ order: string | null; after: string | null }>,
   underlays: [] as Array<{ id: string; company_id: string; customer_id: string; underlay_year: number; underlay_month: number; status: string; readiness_status: string }>,
@@ -78,7 +78,7 @@ beforeEach(() => {
   fixture.repeatInvoicePage = false
   fixture.itemPages.length = 0
   fixture.repeatItems = false
-  fixture.items = [{ id: 'item-A', billing_underlay_id: underlayId(1001), status: 'pending', created_at: '2026-11-07T00:00:00Z', metadata: { approval: { status: 'approved' } } }]
+  fixture.items = [{ id: 'item-A', billing_underlay_id: underlayId(1001), status: 'pending', provider: 'capway_aptic', environment: 'test', created_at: '2026-11-07T00:00:00Z', metadata: { approval: { status: 'approved' } } }]
   fixture.repeatPage = false
   fixture.pages.length = 0
   fixture.underlays = Array.from({ length: 1004 }, (_, index) => ({

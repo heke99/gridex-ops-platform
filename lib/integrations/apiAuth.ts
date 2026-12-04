@@ -7,6 +7,7 @@ import { ipAllowedByRules, trustedClientIp } from '@/lib/integrations/ipPolicy'
 import { tenantContextForIntegration, type TenantContext } from '@/lib/tenant/context'
 import { publicRouteCost } from '@/lib/api/publicRouteRegistry'
 import { bindAuthenticatedApiResponseProfile } from '@/lib/integrations/apiResponseProfile'
+import { isLegacyApiKeyRequest, LEGACY_API_KEY_RETIRED_ERROR_CODE, LEGACY_API_KEY_RETIRED_MESSAGE, legacyApiKeyHeaderRetired } from '@/lib/integrations/legacyCompatibilityStatus'
 
 export type IntegrationApiClient = {
   id: string
@@ -70,7 +71,7 @@ export type IntegrationApiAuthResult =
 
 export type IntegrationCredential =
   | { ok: true; token: string; legacyApiKey: boolean }
-  | { ok: false; malformedAuthorization: boolean }
+  | { ok: false; malformedAuthorization: boolean; retiredApiKeyHeader?: true }
 
 export function integrationCredential(request: Pick<NextRequest, 'headers'>): IntegrationCredential {
   const authorization = request.headers.get('authorization')
@@ -81,9 +82,11 @@ export function integrationCredential(request: Pick<NextRequest, 'headers'>): In
       : { ok: false, malformedAuthorization: true }
   }
   const apiKey = request.headers.get('x-api-key')?.trim()
-  return apiKey
-    ? { ok: true, token: apiKey, legacyApiKey: true }
-    : { ok: false, malformedAuthorization: false }
+  if (!apiKey) return { ok: false, malformedAuthorization: false }
+  // From the cutoff the legacy header is no credential at all: every caller of
+  // this parser (auth, staff bindings, partner lookups) fails closed on it.
+  if (legacyApiKeyHeaderRetired()) return { ok: false, malformedAuthorization: false, retiredApiKeyHeader: true }
+  return { ok: true, token: apiKey, legacyApiKey: true }
 }
 
 export function expandIntegrationApiScopes(clientScopes: string[]): Set<string> {
@@ -365,6 +368,12 @@ async function resolveIntegrationApiAccess(
   // Reject unauthenticated traffic before touching Supabase. Besides being the
   // correct security boundary, this keeps public 401 responses deterministic
   // during schema outages and prevents route tests from waiting on the network.
+  // API-08: from the cutoff an x-api-key caller gets its own stable 401 that points to Bearer.
+  if (isLegacyApiKeyRequest(request) && legacyApiKeyHeaderRetired()) return publicError({
+    status: 401,
+    code: LEGACY_API_KEY_RETIRED_ERROR_CODE,
+    message: LEGACY_API_KEY_RETIRED_MESSAGE,
+  })
   const credential = integrationCredential(request)
   if (!credential.ok) return publicError({
     status: 401,

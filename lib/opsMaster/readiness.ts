@@ -1,4 +1,5 @@
 import { supabaseService } from "@/lib/supabase/service";
+import { powerOfAttorneyIsWithinValidity } from "@/lib/customers/poaReadiness";
 
 export const REQUIRED_LEGAL_TEXT_TYPES = [
   "terms",
@@ -342,16 +343,9 @@ function recordDateActive(row: Record<string, unknown>): boolean {
   if (!["signed", "accepted", "active", "completed"].includes(status)) return false;
   if (str(row, "revoked_at", "cancelled_at")) return false;
 
-  const now = Date.now();
+  // One POA validity rule (Stockholm calendar days, earliest end wins).
   const validFrom = str(row, "valid_from", "valid_from_at");
-  if (validFrom) {
-    const from = new Date(validFrom).getTime();
-    if (!Number.isFinite(from) || from > now) return false;
-  }
-  const validUntil = str(row, "valid_until", "valid_to");
-  if (!validUntil) return true;
-  const until = new Date(validUntil).getTime();
-  return Number.isFinite(until) && until > now;
+  return powerOfAttorneyIsWithinValidity({ ...row, valid_from: validFrom }, new Date());
 }
 
 function poaAllows(row: Record<string, unknown>, scope: string): boolean {

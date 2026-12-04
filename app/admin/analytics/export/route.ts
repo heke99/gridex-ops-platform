@@ -5,6 +5,7 @@ import { ANALYTICS_REPORTS, getDeviationRows, getFilteredForecastItems, getRepor
 import { deviationPage, OPEN_DEVIATIONS_REPORT } from '@/lib/analytics/deviationPagination'
 import { buildCsv, monthStart, readAnalyticsExportMonth } from '@/lib/analytics/utils'
 import { isUuid } from '@/lib/validation/uuid'
+import { withoutRestrictedCustomers } from '@/lib/gdpr/restriction'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,10 +64,12 @@ export async function GET(request: NextRequest) {
     if (pinnedRuns.length > 1 || (pinnedRun !== undefined && pinnedRun !== 'none' && !isUuid(pinnedRun))) {
       return new NextResponse('Ogiltigt prognosurval. Ladda om prognosen.', { status: 400 })
     }
-    const rows = pinnedRun === 'none' ? []
+    const reportRows = pinnedRun === 'none' ? []
       : pinnedRun ? await getFilteredForecastItems(companyId, filters, pinnedRun)
         : await getReportRows(companyId, report, month, filters)
-    if (!rows) return new NextResponse('Den visade prognosen är inte längre tillgänglig. Ladda om prognosen.', { status: 409 })
+    if (!reportRows) return new NextResponse('Den visade prognosen är inte längre tillgänglig. Ladda om prognosen.', { status: 409 })
+    // GDPR art. 18: customer rows under a restriction covering customer_export are withheld.
+    const { rows } = await withoutRestrictedCustomers(companyId, reportRows as Array<Record<string, unknown>>, 'customer_export')
     const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))))
     const body = buildCsv(headers.length ? headers : ['status'], headers.length ? rows : [{ status: 'Inga rader' }])
     const period = definition?.periodScope ?? month.slice(0, 7)

@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { rowsSha256, type InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
+// GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
+vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const io = vi.hoisted(() => ({
   loadInvoiceFile: vi.fn(),

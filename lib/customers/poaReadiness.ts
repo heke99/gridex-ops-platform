@@ -220,22 +220,97 @@ function toDateOrNull(value: unknown): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
-/**
- * A date-only validity end (YYYY-MM-DD) includes the whole day in Swedish
- * time: the POA expires at the next Stockholm midnight. Timestamps are exact.
- */
-function validThroughEnd(value: unknown): Date | null {
+// ---------------------------------------------------------------------------
+// POA validity boundary (one rule for read and enforcement)
+// ---------------------------------------------------------------------------
+//
+// Same conditions as the SQL use paths (gridex_manual_reply_poa_current_v1,
+// gridex_read_supplier_switch_status_basis_v1) and the expiry sweep: a
+// date-only valid_from/valid_to/valid_until is a Europe/Stockholm calendar day,
+// valid_to/valid_until include that whole day, and expires_at is an exact
+// instant. The earliest end wins. A present but unparseable end fails closed.
+
+const STOCKHOLM_OFFSET = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Stockholm', timeZoneName: 'shortOffset' })
+const STOCKHOLM_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' })
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
+const FAIL_CLOSED_END = new Date(0)
+
+function stockholmOffsetMs(instant: number): number {
+  const name = STOCKHOLM_OFFSET.formatToParts(new Date(instant)).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT+1'
+  const match = /GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/.exec(name)
+  if (!match || !match[1]) return 0
+  const minutes = Number(match[2]) * 60 + Number(match[3] ?? 0)
+  return (match[1] === '-' ? -1 : 1) * minutes * 60_000
+}
+
+/** The instant a Europe/Stockholm calendar day starts; null for a non-date. */
+export function stockholmDayStart(ymd: string, addDays = 0): Date | null {
+  const parts = DATE_ONLY.exec(ymd)
+  if (!parts) return null
+  const utcMidnight = Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]) + addDays)
+  if (!Number.isFinite(utcMidnight)) return null
+  if (addDays === 0 && new Date(utcMidnight).toISOString().slice(0, 10) !== ymd) return null
+  // The offset that applies AT local midnight (DST switches at 02:00/03:00).
+  let instant = utcMidnight - stockholmOffsetMs(utcMidnight)
+  instant = utcMidnight - stockholmOffsetMs(instant)
+  return new Date(instant)
+}
+
+/** Today's Europe/Stockholm calendar date (YYYY-MM-DD). */
+export function stockholmToday(now: Date = new Date()): string {
+  return STOCKHOLM_DATE.format(now)
+}
+
+/** Exclusive end of an inclusive date-only day, or an exact timestamp. */
+export function inclusiveValidityEnd(value: unknown): Date | null {
   const cleaned = clean(value)
   if (!cleaned) return null
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleaned)
-  if (!dateOnly) return toDateOrNull(cleaned)
-  const next = new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]) + 1, 12))
-  const ymd = next.toISOString().slice(0, 10)
-  // Offset of Europe/Stockholm at that date (+01:00 or +02:00).
-  const offsetName = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Stockholm', timeZoneName: 'shortOffset' })
-    .formatToParts(next).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT+1'
-  const hours = Number(/GMT([+-]\d+)/.exec(offsetName)?.[1] ?? 1)
-  return new Date(Date.parse(`${ymd}T00:00:00Z`) - hours * 3_600_000)
+  if (DATE_ONLY.test(cleaned)) return stockholmDayStart(cleaned) ? stockholmDayStart(cleaned, 1) : FAIL_CLOSED_END
+  return toDateOrNull(cleaned) ?? FAIL_CLOSED_END
+}
+
+function validityStart(value: unknown): Date | null {
+  const cleaned = clean(value)
+  if (!cleaned) return null
+  if (DATE_ONLY.test(cleaned)) return stockholmDayStart(cleaned) ?? new Date(8.64e15)
+  return toDateOrNull(cleaned) ?? new Date(8.64e15)
+}
+
+/** The instant the POA stops being valid: earliest of valid_to, valid_until and expires_at. */
+export function powerOfAttorneyValidityEnd(poa: PoaLike | null | undefined): Date | null {
+  if (!poa) return null
+  const ends = [inclusiveValidityEnd(poa.valid_to), inclusiveValidityEnd(poa.valid_until), inclusiveValidityEnd(poa.expires_at)]
+    .filter((end): end is Date => end !== null)
+  return ends.length ? new Date(Math.min(...ends.map((end) => end.getTime()))) : null
+}
+
+export function powerOfAttorneyValidityHasEnded(poa: PoaLike | null | undefined, now: Date = new Date()): boolean {
+  const end = powerOfAttorneyValidityEnd(poa)
+  return end !== null && end.getTime() <= now.getTime()
+}
+
+/** Inside valid_from..end at `now`. Status, revocation and scope are separate gates. */
+export function powerOfAttorneyIsWithinValidity(poa: PoaLike | null | undefined, now: Date = new Date()): boolean {
+  if (!poa) return false
+  const start = validityStart(poa.valid_from)
+  if (start && start.getTime() > now.getTime()) return false
+  return !powerOfAttorneyValidityHasEnded(poa, now)
+}
+
+// Stored statuses the sweep (or this rule) may move to 'expired'. Explicit
+// terminal statuses such as revoked/replaced/superseded are never relabelled.
+const EXPIRABLE_STATUSES = new Set(['draft', 'sent', 'signed', 'active', 'accepted', 'completed'])
+
+/**
+ * Status to show for a stored POA row at `now`: 'expired' as soon as the
+ * validity boundary has passed, before the background sweep stores it.
+ */
+export function effectivePowerOfAttorneyStatus(poa: PoaLike | null | undefined, now: Date = new Date()): string | null {
+  const stored = clean(poa?.status)
+  if (!poa || !stored) return stored
+  if (!EXPIRABLE_STATUSES.has(stored.toLowerCase())) return stored
+  if (clean(poa.revoked_at) || clean(poa.replaced_by_id)) return stored
+  return powerOfAttorneyValidityHasEnded(poa, now) ? 'expired' : stored
 }
 
 export function derivePowerOfAttorneyLifecycleStatus(
@@ -249,15 +324,13 @@ export function derivePowerOfAttorneyLifecycleStatus(
   if (status === 'revoked' || status === 'annulled' || clean(poa.revoked_at)) return 'revoked'
   if (status === 'replaced' || status === 'superseded' || clean(poa.replaced_by_id)) return 'replaced'
 
-  const validTo = validThroughEnd(poa.valid_to) ?? validThroughEnd(poa.valid_until)
-  if (status === 'expired' || (validTo && validTo <= now)) return 'expired'
+  if (status === 'expired' || powerOfAttorneyValidityHasEnded(poa, now)) return 'expired'
 
   if (poaStatusIsAccepted(poa)) {
     // Accepted status without acceptance evidence is not provable — treat as
     // still awaiting a verifiable signature.
     if (!hasLegalPoaAcceptance(poa)) return 'awaiting_signature'
-    const validFrom = toDateOrNull(poa.valid_from)
-    if (validFrom && validFrom > now) return 'signed'
+    if (!powerOfAttorneyIsWithinValidity(poa, now)) return 'signed'
     return 'valid'
   }
 

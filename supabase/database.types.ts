@@ -21362,6 +21362,315 @@ export type Database = {
           },
         ]
       }
+      customer_erasure_cases: {
+        Row: {
+          approval_rationale: string | null
+          approved_at: string | null
+          approved_by: string | null
+          approved_plan_hash: string | null
+          assessed_at: string
+          cancel_reason: string | null
+          case_reference: string
+          closed_at: string | null
+          closed_by: string | null
+          company_id: string
+          created_at: string
+          created_by: string
+          customer_id: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_outcome: string | null
+          decision_plan: Json | null
+          decision_rationale: string | null
+          executed_at: string | null
+          executed_by: string | null
+          four_eyes_required: boolean
+          gridex_role: string
+          id: string
+          instruction: Json | null
+          instruction_recorded_at: string | null
+          instruction_recorded_by: string | null
+          inventory: Json
+          proposal_plan: Json | null
+          proposal_plan_hash: string | null
+          proposal_rationale: string | null
+          proposal_scope: Json | null
+          proposed_at: string | null
+          proposed_by: string | null
+          received_at: string
+          request_channel: string
+          request_reference: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          approval_rationale?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_plan_hash?: string | null
+          assessed_at?: string
+          cancel_reason?: string | null
+          case_reference: string
+          closed_at?: string | null
+          closed_by?: string | null
+          company_id: string
+          created_at?: string
+          created_by: string
+          customer_id: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_outcome?: string | null
+          decision_plan?: Json | null
+          decision_rationale?: string | null
+          executed_at?: string | null
+          executed_by?: string | null
+          four_eyes_required?: boolean
+          gridex_role: string
+          id?: string
+          instruction?: Json | null
+          instruction_recorded_at?: string | null
+          instruction_recorded_by?: string | null
+          inventory: Json
+          proposal_plan?: Json | null
+          proposal_plan_hash?: string | null
+          proposal_rationale?: string | null
+          proposal_scope?: Json | null
+          proposed_at?: string | null
+          proposed_by?: string | null
+          received_at: string
+          request_channel: string
+          request_reference?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          approval_rationale?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_plan_hash?: string | null
+          assessed_at?: string
+          cancel_reason?: string | null
+          case_reference?: string
+          closed_at?: string | null
+          closed_by?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string
+          customer_id?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_outcome?: string | null
+          decision_plan?: Json | null
+          decision_rationale?: string | null
+          executed_at?: string | null
+          executed_by?: string | null
+          four_eyes_required?: boolean
+          gridex_role?: string
+          id?: string
+          instruction?: Json | null
+          instruction_recorded_at?: string | null
+          instruction_recorded_by?: string | null
+          inventory?: Json
+          proposal_plan?: Json | null
+          proposal_plan_hash?: string | null
+          proposal_rationale?: string | null
+          proposal_scope?: Json | null
+          proposed_at?: string | null
+          proposed_by?: string | null
+          received_at?: string
+          request_channel?: string
+          request_reference?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_erasure_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
+      customer_erasure_ledger: {
+        Row: {
+          case_id: string
+          case_reference: string
+          categories: string[]
+          company_id: string
+          customer_id: string
+          executed_at: string
+          executed_by: string
+          id: string
+          recorded_at: string
+          recorded_by: string | null
+          source: string
+        }
+        Insert: {
+          case_id: string
+          case_reference: string
+          categories: string[]
+          company_id: string
+          customer_id: string
+          executed_at: string
+          executed_by: string
+          id?: string
+          recorded_at?: string
+          recorded_by?: string | null
+          source: string
+        }
+        Update: {
+          case_id?: string
+          case_reference?: string
+          categories?: string[]
+          company_id?: string
+          customer_id?: string
+          executed_at?: string
+          executed_by?: string
+          id?: string
+          recorded_at?: string
+          recorded_by?: string | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_erasure_ledger_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_ledger_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_ledger_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_ledger_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
+      customer_erasure_storage_objects: {
+        Row: {
+          attempts: number
+          bucket: string
+          case_id: string
+          category: string
+          company_id: string
+          confirmed_at: string | null
+          confirmed_by: string | null
+          created_at: string
+          customer_id: string
+          id: string
+          last_error: string | null
+          path_sha256: string
+          source_id: string
+          source_table: string
+          status: string
+          storage_path: string | null
+        }
+        Insert: {
+          attempts?: number
+          bucket: string
+          case_id: string
+          category: string
+          company_id: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          customer_id: string
+          id?: string
+          last_error?: string | null
+          path_sha256: string
+          source_id: string
+          source_table: string
+          status?: string
+          storage_path?: string | null
+        }
+        Update: {
+          attempts?: number
+          bucket?: string
+          case_id?: string
+          category?: string
+          company_id?: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          customer_id?: string
+          id?: string
+          last_error?: string | null
+          path_sha256?: string
+          source_id?: string
+          source_table?: string
+          status?: string
+          storage_path?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_erasure_storage_objects_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_storage_objects_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_storage_objects_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_erasure_storage_objects_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
       customer_events: {
         Row: {
           api_client_id: string | null
@@ -28978,6 +29287,230 @@ export type Database = {
           },
         ]
       }
+      customer_processing_restriction_exceptions: {
+        Row: {
+          approved_payload_hash: string | null
+          company_id: string
+          consent_id: string | null
+          disclosed_segments: string[] | null
+          documentation: string
+          ediel_message_id: string | null
+          ediel_outbox_id: string | null
+          evidence_reference: string
+          exception_reason: string | null
+          ground: string
+          id: string
+          market_rule: string | null
+          message_type: string | null
+          operation: string
+          process_check: string | null
+          recipient_actor: string | null
+          recorded_at: string
+          recorded_by: string
+          restriction_id: string
+          revoke_reason: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+        }
+        Insert: {
+          approved_payload_hash?: string | null
+          company_id: string
+          consent_id?: string | null
+          disclosed_segments?: string[] | null
+          documentation: string
+          ediel_message_id?: string | null
+          ediel_outbox_id?: string | null
+          evidence_reference: string
+          exception_reason?: string | null
+          ground: string
+          id?: string
+          market_rule?: string | null
+          message_type?: string | null
+          operation: string
+          process_check?: string | null
+          recipient_actor?: string | null
+          recorded_at?: string
+          recorded_by: string
+          restriction_id: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+        }
+        Update: {
+          approved_payload_hash?: string | null
+          company_id?: string
+          consent_id?: string | null
+          disclosed_segments?: string[] | null
+          documentation?: string
+          ediel_message_id?: string | null
+          ediel_outbox_id?: string | null
+          evidence_reference?: string
+          exception_reason?: string | null
+          ground?: string
+          id?: string
+          market_rule?: string | null
+          message_type?: string | null
+          operation?: string
+          process_check?: string | null
+          recipient_actor?: string | null
+          recorded_at?: string
+          recorded_by?: string
+          restriction_id?: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_processing_restriction_exceptions_consent_id_fkey"
+            columns: ["consent_id"]
+            isOneToOne: false
+            referencedRelation: "customer_restriction_consents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_processing_restriction_exceptions_restriction_fk"
+            columns: ["restriction_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_processing_restrictions"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      customer_processing_restrictions: {
+        Row: {
+          applied_at: string
+          applied_by: string
+          categories: string[]
+          company_id: string
+          created_at: string
+          customer_id: string
+          effective_from: string
+          gridex_role: string
+          id: string
+          instruction: Json | null
+          lift_decided_at: string | null
+          lift_decided_by: string | null
+          lift_ground: string | null
+          lift_instruction: Json | null
+          lift_rationale: string | null
+          lifted_at: string | null
+          lifted_by: string | null
+          notification_recorded_at: string | null
+          notification_recorded_by: string | null
+          operations: string[]
+          reason: string
+          reason_code: string
+          reassessment_due: string
+          reassessment_responsible: string
+          reassessment_task_id: string | null
+          reference: string
+          request_channel: string
+          status: string
+          subject_notification_channel: string | null
+          subject_notification_reference: string | null
+          subject_notified_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          applied_at?: string
+          applied_by: string
+          categories: string[]
+          company_id: string
+          created_at?: string
+          customer_id: string
+          effective_from: string
+          gridex_role: string
+          id?: string
+          instruction?: Json | null
+          lift_decided_at?: string | null
+          lift_decided_by?: string | null
+          lift_ground?: string | null
+          lift_instruction?: Json | null
+          lift_rationale?: string | null
+          lifted_at?: string | null
+          lifted_by?: string | null
+          notification_recorded_at?: string | null
+          notification_recorded_by?: string | null
+          operations: string[]
+          reason: string
+          reason_code: string
+          reassessment_due: string
+          reassessment_responsible: string
+          reassessment_task_id?: string | null
+          reference: string
+          request_channel: string
+          status?: string
+          subject_notification_channel?: string | null
+          subject_notification_reference?: string | null
+          subject_notified_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          applied_at?: string
+          applied_by?: string
+          categories?: string[]
+          company_id?: string
+          created_at?: string
+          customer_id?: string
+          effective_from?: string
+          gridex_role?: string
+          id?: string
+          instruction?: Json | null
+          lift_decided_at?: string | null
+          lift_decided_by?: string | null
+          lift_ground?: string | null
+          lift_instruction?: Json | null
+          lift_rationale?: string | null
+          lifted_at?: string | null
+          lifted_by?: string | null
+          notification_recorded_at?: string | null
+          notification_recorded_by?: string | null
+          operations?: string[]
+          reason?: string
+          reason_code?: string
+          reassessment_due?: string
+          reassessment_responsible?: string
+          reassessment_task_id?: string | null
+          reference?: string
+          request_channel?: string
+          status?: string
+          subject_notification_channel?: string | null
+          subject_notification_reference?: string | null
+          subject_notified_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_processing_restrictions_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_processing_restrictions_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_processing_restrictions_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_processing_restrictions_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
       customer_readiness_snapshots: {
         Row: {
           billing_score: number
@@ -29057,6 +29590,218 @@ export type Database = {
           },
           {
             foreignKeyName: "customer_readiness_snapshots_customer_company_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
+      customer_restriction_consents: {
+        Row: {
+          approved_processing: string
+          company_id: string
+          consented_at: string
+          covered_message_types: string[]
+          covered_recipients: string[]
+          covered_segments: string[]
+          customer_id: string
+          evidence_kind: string
+          evidence_reference: string
+          freely_given: boolean
+          id: string
+          information_provided: string
+          informed: boolean
+          recorded_at: string
+          recorded_by: string
+          restriction_id: string
+          specific: boolean
+          unambiguous: boolean
+          withdrawal_reference: string | null
+          withdrawn_at: string | null
+          withdrawn_by: string | null
+        }
+        Insert: {
+          approved_processing: string
+          company_id: string
+          consented_at: string
+          covered_message_types: string[]
+          covered_recipients: string[]
+          covered_segments?: string[]
+          customer_id: string
+          evidence_kind: string
+          evidence_reference: string
+          freely_given: boolean
+          id?: string
+          information_provided: string
+          informed: boolean
+          recorded_at?: string
+          recorded_by: string
+          restriction_id: string
+          specific: boolean
+          unambiguous: boolean
+          withdrawal_reference?: string | null
+          withdrawn_at?: string | null
+          withdrawn_by?: string | null
+        }
+        Update: {
+          approved_processing?: string
+          company_id?: string
+          consented_at?: string
+          covered_message_types?: string[]
+          covered_recipients?: string[]
+          covered_segments?: string[]
+          customer_id?: string
+          evidence_kind?: string
+          evidence_reference?: string
+          freely_given?: boolean
+          id?: string
+          information_provided?: string
+          informed?: boolean
+          recorded_at?: string
+          recorded_by?: string
+          restriction_id?: string
+          specific?: boolean
+          unambiguous?: boolean
+          withdrawal_reference?: string | null
+          withdrawn_at?: string | null
+          withdrawn_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_restriction_consents_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_consents_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_consents_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_consents_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_consents_restriction_fk"
+            columns: ["restriction_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_processing_restrictions"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      customer_restriction_ediel_cases: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          approved_exception_ids: string[] | null
+          assessment_basis: string
+          closed_at: string | null
+          company_id: string
+          customer_id: string
+          deadline_source: string
+          disclosed_segments: string[]
+          ediel_message_id: string
+          ediel_outbox_id: string
+          id: string
+          message_type: string
+          notification_deadline: string | null
+          process_kind: string
+          queued_at: string
+          recipient_actor: string | null
+          routed_at: string | null
+          routed_reason: string | null
+          status: string
+          switch_request_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_exception_ids?: string[] | null
+          assessment_basis: string
+          closed_at?: string | null
+          company_id: string
+          customer_id: string
+          deadline_source: string
+          disclosed_segments?: string[]
+          ediel_message_id: string
+          ediel_outbox_id: string
+          id?: string
+          message_type: string
+          notification_deadline?: string | null
+          process_kind: string
+          queued_at?: string
+          recipient_actor?: string | null
+          routed_at?: string | null
+          routed_reason?: string | null
+          status?: string
+          switch_request_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_exception_ids?: string[] | null
+          assessment_basis?: string
+          closed_at?: string | null
+          company_id?: string
+          customer_id?: string
+          deadline_source?: string
+          disclosed_segments?: string[]
+          ediel_message_id?: string
+          ediel_outbox_id?: string
+          id?: string
+          message_type?: string
+          notification_deadline?: string | null
+          process_kind?: string
+          queued_at?: string
+          recipient_actor?: string | null
+          routed_at?: string | null
+          routed_reason?: string | null
+          status?: string
+          switch_request_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_restriction_ediel_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_ediel_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_ediel_cases_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "customer_restriction_ediel_cases_customer_fk"
             columns: ["customer_id", "company_id"]
             isOneToOne: false
             referencedRelation: "gridex_data_cleanup_customer_candidates_v"
@@ -36980,6 +37725,39 @@ export type Database = {
           },
         ]
       }
+      ediel_contact_segment_profile: {
+        Row: {
+          id: string
+          message_code: string
+          message_family: string
+          party_qualifier: string
+          requirement: string
+          segment: string
+          source: string
+          subtype: string | null
+        }
+        Insert: {
+          id?: string
+          message_code: string
+          message_family: string
+          party_qualifier: string
+          requirement: string
+          segment: string
+          source: string
+          subtype?: string | null
+        }
+        Update: {
+          id?: string
+          message_code?: string
+          message_family?: string
+          party_qualifier?: string
+          requirement?: string
+          segment?: string
+          source?: string
+          subtype?: string | null
+        }
+        Relationships: []
+      }
       ediel_counterparties: {
         Row: {
           company_id: string
@@ -38990,6 +39768,33 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      ediel_functional_contacts: {
+        Row: {
+          company_id: string
+          contact_value: string
+          id: string
+          kind: string
+          registered_at: string
+          registered_by: string
+        }
+        Insert: {
+          company_id: string
+          contact_value: string
+          id?: string
+          kind: string
+          registered_at?: string
+          registered_by: string
+        }
+        Update: {
+          company_id?: string
+          contact_value?: string
+          id?: string
+          kind?: string
+          registered_at?: string
+          registered_by?: string
+        }
+        Relationships: []
       }
       ediel_go_live_events: {
         Row: {
@@ -58827,6 +59632,130 @@ export type Database = {
           },
         ]
       }
+      invoice_due_date_rule_records: {
+        Row: {
+          company_id: string
+          consumer: boolean
+          deviation: Json | null
+          deviation_id: string | null
+          due_date: string
+          invoice_id: string
+          payment_days: number
+          recorded_at: string
+          rule: string
+          send_date: string
+        }
+        Insert: {
+          company_id: string
+          consumer: boolean
+          deviation?: Json | null
+          deviation_id?: string | null
+          due_date: string
+          invoice_id: string
+          payment_days: number
+          recorded_at?: string
+          rule: string
+          send_date: string
+        }
+        Update: {
+          company_id?: string
+          consumer?: boolean
+          deviation?: Json | null
+          deviation_id?: string | null
+          due_date?: string
+          invoice_id?: string
+          payment_days?: number
+          recorded_at?: string
+          rule?: string
+          send_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_due_date_rule_records_company_id_deviation_id_fkey"
+            columns: ["company_id", "deviation_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_due_day_deviations"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      }
+      invoice_due_day_deviations: {
+        Row: {
+          basis: string
+          company_id: string
+          created_at: string
+          customer_id: string
+          document_reference: string
+          documented_at: string
+          documented_by: string
+          id: string
+          revoke_reason: string | null
+          revoked_at: string | null
+          revoked_by: string | null
+          valid_from: string
+          valid_to: string
+        }
+        Insert: {
+          basis: string
+          company_id: string
+          created_at?: string
+          customer_id: string
+          document_reference: string
+          documented_at: string
+          documented_by: string
+          id?: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          valid_from: string
+          valid_to: string
+        }
+        Update: {
+          basis?: string
+          company_id?: string
+          created_at?: string
+          customer_id?: string
+          document_reference?: string
+          documented_at?: string
+          documented_by?: string
+          id?: string
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          revoked_by?: string | null
+          valid_from?: string
+          valid_to?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
       invoice_export_attempts: {
         Row: {
           attempt_no: number
@@ -59002,6 +59931,98 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "invoice_export_items"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoice_export_file_stops: {
+        Row: {
+          company_id: string
+          file_id: string
+          held_group_invoice_ids: string[]
+          held_item_ids: string[]
+          mixed_members: Json
+          rebuilt_at: string | null
+          rebuilt_by: string | null
+          rebuilt_file_id: string | null
+          released_group_invoice_ids: string[]
+          released_item_ids: string[]
+          stopped_at: string
+          stopped_by: string
+        }
+        Insert: {
+          company_id: string
+          file_id: string
+          held_group_invoice_ids: string[]
+          held_item_ids: string[]
+          mixed_members?: Json
+          rebuilt_at?: string | null
+          rebuilt_by?: string | null
+          rebuilt_file_id?: string | null
+          released_group_invoice_ids: string[]
+          released_item_ids: string[]
+          stopped_at?: string
+          stopped_by: string
+        }
+        Update: {
+          company_id?: string
+          file_id?: string
+          held_group_invoice_ids?: string[]
+          held_item_ids?: string[]
+          mixed_members?: Json
+          rebuilt_at?: string | null
+          rebuilt_by?: string | null
+          rebuilt_file_id?: string | null
+          released_group_invoice_ids?: string[]
+          released_item_ids?: string[]
+          stopped_at?: string
+          stopped_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_export_file_stops_file_fk"
+            columns: ["company_id", "file_id"]
+            isOneToOne: true
+            referencedRelation: "invoice_export_files"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "invoice_export_file_stops_rebuilt_fk"
+            columns: ["company_id", "rebuilt_file_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_export_files"
+            referencedColumns: ["company_id", "id"]
+          },
+        ]
+      }
+      invoice_export_file_transfers: {
+        Row: {
+          company_id: string
+          file_id: string
+          id: string
+          transferred_at: string
+          transferred_by: string
+        }
+        Insert: {
+          company_id: string
+          file_id: string
+          id?: string
+          transferred_at?: string
+          transferred_by: string
+        }
+        Update: {
+          company_id?: string
+          file_id?: string
+          id?: string
+          transferred_at?: string
+          transferred_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_export_file_transfers_file_fk"
+            columns: ["company_id", "file_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_export_files"
+            referencedColumns: ["company_id", "id"]
           },
         ]
       }
@@ -59552,6 +60573,80 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "invoice_export_runs"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoice_export_restriction_holds: {
+        Row: {
+          company_id: string
+          customer_id: string
+          group_invoice_id: string | null
+          held_at: string
+          held_by: string | null
+          id: string
+          invoice_export_item_id: string | null
+          release_basis: string | null
+          released_at: string | null
+          released_by: string | null
+          stage: string
+          stopped_file_id: string | null
+        }
+        Insert: {
+          company_id: string
+          customer_id: string
+          group_invoice_id?: string | null
+          held_at?: string
+          held_by?: string | null
+          id?: string
+          invoice_export_item_id?: string | null
+          release_basis?: string | null
+          released_at?: string | null
+          released_by?: string | null
+          stage: string
+          stopped_file_id?: string | null
+        }
+        Update: {
+          company_id?: string
+          customer_id?: string
+          group_invoice_id?: string | null
+          held_at?: string
+          held_by?: string | null
+          id?: string
+          invoice_export_item_id?: string | null
+          release_basis?: string | null
+          released_at?: string | null
+          released_by?: string | null
+          stage?: string
+          stopped_file_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_export_restriction_holds_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_export_restriction_holds_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_export_restriction_holds_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_export_restriction_holds_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
           },
         ]
       }
@@ -82922,6 +84017,30 @@ export type Database = {
           },
         ]
       }
+      webhook_event_processing_classifications: {
+        Row: {
+          allowed_fields: string[]
+          event_type: string
+          operation: string
+          purpose: string
+          recipient_kind: string
+        }
+        Insert: {
+          allowed_fields: string[]
+          event_type: string
+          operation: string
+          purpose: string
+          recipient_kind: string
+        }
+        Update: {
+          allowed_fields?: string[]
+          event_type?: string
+          operation?: string
+          purpose?: string
+          recipient_kind?: string
+        }
+        Relationships: []
+      }
       webhook_subscriptions: {
         Row: {
           api_client_id: string | null
@@ -99843,6 +100962,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_inspect_price_series_invoice_retention_v1: {
+        Args: { p_company_id: string; p_invoice_id: string }
+        Returns: Json
+      }
       ediel_invoice_file_locator_v1: {
         Args: {
           p_actor_user_id: string
@@ -101857,6 +102980,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_add_months_timestamptz: {
+        Args: { base_value: string; months_int: number }
+        Returns: string
+      }
       gridex_address_complete: { Args: { p_value: Json }; Returns: boolean }
       gridex_address_is_complete: { Args: { p_value: Json }; Returns: boolean }
       gridex_admin_dashboard_summary: {
@@ -102014,6 +103141,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_apply_customer_processing_restriction_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_id: string
+          p_restriction: Json
+        }
+        Returns: Json
+      }
       gridex_apply_ediel_outbound_provider_status_v1: {
         Args: {
           p_ack_message_id: string
@@ -102140,12 +103276,39 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_apply_required_payment_period_v1: {
+        Args: {
+          p_actor: string
+          p_company_id: string
+          p_invoice_id: string
+          p_review_hash: string
+        }
+        Returns: Json
+      }
       gridex_approve_consolidated_invoice_draft_v1: {
         Args: {
           p_actor_user_id: string
           p_company_id: string
           p_invoice_id: string
           p_review_hash: string
+        }
+        Returns: Json
+      }
+      gridex_approve_customer_erasure_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_approval: Json
+          p_case_id: string
+          p_company_id: string
+        }
+        Returns: Json
+      }
+      gridex_approve_ediel_restriction_exception_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_exception: Json
         }
         Returns: Json
       }
@@ -102242,6 +103405,14 @@ export type Database = {
       }
       gridex_assert_contract_permission: {
         Args: { p_actor_user_id: string; p_permission: string }
+        Returns: undefined
+      }
+      gridex_assert_customer_processing_allowed_v1: {
+        Args: {
+          p_company_id: string
+          p_customer_id: string
+          p_operation: string
+        }
         Returns: undefined
       }
       gridex_assert_no_public_offer_fk_references: {
@@ -102469,6 +103640,14 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_begin_invoice_file_transfer_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_file_id: string
+        }
+        Returns: Json
+      }
       gridex_billing_information_complete: {
         Args: { p_value: Json }
         Returns: boolean
@@ -102536,6 +103715,15 @@ export type Database = {
       gridex_can_write_company: {
         Args: { p_company_id: string }
         Returns: boolean
+      }
+      gridex_cancel_customer_erasure_case_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_reason: string
+        }
+        Returns: Json
       }
       gridex_canonicalize_publication_invoice_fee_v1: {
         Args: { p_invoice_fee_sek: number; p_publication_snapshot: Json }
@@ -103048,6 +104236,10 @@ export type Database = {
       }
       gridex_complete_unreferenced_internal_invoice_fee_tasks: {
         Args: never
+        Returns: Json
+      }
+      gridex_confirm_customer_erasure_storage_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string; p_results: Json }
         Returns: Json
       }
       gridex_confirm_grid_owner_empty_subaddress: {
@@ -103628,6 +104820,137 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_customer_erasure_apply_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_categories: string[]
+          p_company_id: string
+          p_customer_id: string
+        }
+        Returns: Json
+      }
+      gridex_customer_erasure_assert_actor_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: undefined
+      }
+      gridex_customer_erasure_audit_v1: {
+        Args: {
+          p_action: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_entity_id: string
+          p_entity_type: string
+          p_metadata: Json
+        }
+        Returns: undefined
+      }
+      gridex_customer_erasure_document_class_v1: {
+        Args: { d: Database["public"]["Tables"]["customer_documents"]["Row"] }
+        Returns: string
+      }
+      gridex_customer_erasure_inventory_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_id: string
+        }
+        Returns: Json
+      }
+      gridex_customer_erasure_ledger_export_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_customer_erasure_ledger_import_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_document: Json
+        }
+        Returns: Json
+      }
+      gridex_customer_erasure_lock_case_v1: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: {
+          approval_rationale: string | null
+          approved_at: string | null
+          approved_by: string | null
+          approved_plan_hash: string | null
+          assessed_at: string
+          cancel_reason: string | null
+          case_reference: string
+          closed_at: string | null
+          closed_by: string | null
+          company_id: string
+          created_at: string
+          created_by: string
+          customer_id: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_outcome: string | null
+          decision_plan: Json | null
+          decision_rationale: string | null
+          executed_at: string | null
+          executed_by: string | null
+          four_eyes_required: boolean
+          gridex_role: string
+          id: string
+          instruction: Json | null
+          instruction_recorded_at: string | null
+          instruction_recorded_by: string | null
+          inventory: Json
+          proposal_plan: Json | null
+          proposal_plan_hash: string | null
+          proposal_rationale: string | null
+          proposal_scope: Json | null
+          proposed_at: string | null
+          proposed_by: string | null
+          received_at: string
+          request_channel: string
+          request_reference: string | null
+          status: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "customer_erasure_cases"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      gridex_customer_erasure_plan_actions_v1: {
+        Args: { p_plan: Json }
+        Returns: Json
+      }
+      gridex_customer_erasure_plan_v1: {
+        Args: { p_company_id: string; p_customer_id: string }
+        Returns: Json
+      }
+      gridex_customer_erasure_reactivation_scan_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_customer_erasure_scope_counts_v1: {
+        Args: { p_scope: Json }
+        Returns: Json
+      }
+      gridex_customer_erasure_scope_hash_v1: {
+        Args: { p_scope: Json }
+        Returns: string
+      }
+      gridex_customer_erasure_scope_v1: {
+        Args: {
+          p_company_id: string
+          p_customer_id: string
+          p_instruction: Json
+          p_plan: Json
+        }
+        Returns: Json
+      }
+      gridex_customer_erasure_violations_v1: {
+        Args: { p_company_id: string; p_customer_id: string }
+        Returns: string[]
+      }
       gridex_customer_intake_queue: {
         Args: { p_company_id: string; p_limit?: number }
         Returns: {
@@ -103843,6 +105166,85 @@ export type Database = {
           poa_signed: number
         }[]
       }
+      gridex_customer_processing_restricted_v1: {
+        Args: {
+          p_categories?: string[]
+          p_company_id: string
+          p_customer_id: string
+          p_operation: string
+        }
+        Returns: boolean
+      }
+      gridex_customer_restriction_assert_actor_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: undefined
+      }
+      gridex_customer_restriction_categories_v1: {
+        Args: never
+        Returns: string[]
+      }
+      gridex_customer_restriction_instruction_v1: {
+        Args: { p_expected: string; p_instruction: Json }
+        Returns: Json
+      }
+      gridex_customer_restriction_legal_basis_v1: {
+        Args: { p_reason_code: string }
+        Returns: string
+      }
+      gridex_customer_restriction_lock_v1: {
+        Args: { p_company_id: string; p_restriction_id: string }
+        Returns: {
+          applied_at: string
+          applied_by: string
+          categories: string[]
+          company_id: string
+          created_at: string
+          customer_id: string
+          effective_from: string
+          gridex_role: string
+          id: string
+          instruction: Json | null
+          lift_decided_at: string | null
+          lift_decided_by: string | null
+          lift_ground: string | null
+          lift_instruction: Json | null
+          lift_rationale: string | null
+          lifted_at: string | null
+          lifted_by: string | null
+          notification_recorded_at: string | null
+          notification_recorded_by: string | null
+          operations: string[]
+          reason: string
+          reason_code: string
+          reassessment_due: string
+          reassessment_responsible: string
+          reassessment_task_id: string | null
+          reference: string
+          request_channel: string
+          status: string
+          subject_notification_channel: string | null
+          subject_notification_reference: string | null
+          subject_notified_at: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "customer_processing_restrictions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      gridex_customer_restriction_operations_v1: {
+        Args: never
+        Returns: string[]
+      }
+      gridex_customer_restriction_reassessment_v1: {
+        Args: { p_company_id: string; p_payload: Json }
+        Returns: {
+          due: string
+          responsible: string
+        }[]
+      }
       gridex_customer_retention_until_v1: {
         Args: { p_customer_id: string }
         Returns: string
@@ -103874,6 +105276,14 @@ export type Database = {
           pending_verification: number
           terminated: number
         }[]
+      }
+      gridex_customers_processing_restricted_v1: {
+        Args: {
+          p_company_id: string
+          p_customer_ids: string[]
+          p_operation: string
+        }
+        Returns: string[]
       }
       gridex_data_quality_active_status_v1: {
         Args: { p_status: string }
@@ -103929,6 +105339,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_decide_customer_erasure_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_decision: Json
+        }
+        Returns: Json
+      }
       gridex_decide_customer_identity_change_v1: {
         Args: {
           p_acceptance?: Json
@@ -103937,6 +105356,15 @@ export type Database = {
           p_decided_by: string
           p_outcome: string
           p_request_id: string
+        }
+        Returns: Json
+      }
+      gridex_decide_customer_restriction_lift_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_decision: Json
+          p_restriction_id: string
         }
         Returns: Json
       }
@@ -104034,6 +105462,19 @@ export type Database = {
         Args: { p_value: Json }
         Returns: boolean
       }
+      gridex_document_invoice_due_day_deviation_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_basis: string
+          p_company_id: string
+          p_customer_id: string
+          p_document_reference: string
+          p_documented_at: string
+          p_valid_from: string
+          p_valid_to: string
+        }
+        Returns: Json
+      }
       gridex_drain_e66_request_retry_v1: {
         Args: {
           p_actor: string
@@ -104086,6 +105527,10 @@ export type Database = {
           p_rfc_message_id: string
         }
         Returns: Json
+      }
+      gridex_ediel_message_restriction_customer_v1: {
+        Args: { p_company_id: string; p_message_id: string }
+        Returns: string
       }
       gridex_ediel_message_summary: {
         Args: { p_company_id?: string }
@@ -104194,6 +105639,39 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_ediel_restriction_case_facts_v1: {
+        Args: { p_company_id: string; p_outbox_id: string }
+        Returns: Json
+      }
+      gridex_ediel_restriction_consent_gap_v1: {
+        Args: {
+          p_company_id: string
+          p_consent_id: string
+          p_outbox_id: string
+          p_restriction_id: string
+        }
+        Returns: string
+      }
+      gridex_ediel_restriction_contact_assessment_v1: {
+        Args: {
+          p_company_id: string
+          p_covered_segments?: string[]
+          p_outbox_id: string
+        }
+        Returns: Json
+      }
+      gridex_ediel_restriction_exception_valid_v1: {
+        Args: { p_company_id: string; p_outbox_id: string }
+        Returns: boolean
+      }
+      gridex_ediel_restriction_personal_segments_v1: {
+        Args: { p_segments: string[] }
+        Returns: string[]
+      }
+      gridex_ediel_restriction_process_gate_v1: {
+        Args: { p_company_id: string; p_outbox_id: string }
+        Returns: string
+      }
       gridex_ediel_transport_attempt_v1: {
         Args: { p_input: Json }
         Returns: Json
@@ -104286,6 +105764,14 @@ export type Database = {
       }
       gridex_escalate_overdue_z01_responses: {
         Args: { p_limit?: number }
+        Returns: Json
+      }
+      gridex_execute_customer_erasure_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+        }
         Returns: Json
       }
       gridex_expire_overdue_powers_of_attorney_v1: {
@@ -104424,6 +105910,10 @@ export type Database = {
             }
             Returns: Json
           }
+      gridex_find_auth_user_id_by_email_v1: {
+        Args: { p_email: string }
+        Returns: string
+      }
       gridex_find_customer_identity_change_by_token_v1: {
         Args: { p_token_hash: string }
         Returns: {
@@ -104576,6 +106066,16 @@ export type Database = {
           points: Json
           total_count: number
         }[]
+      }
+      gridex_freeze_invoice_due_date_v1: {
+        Args: {
+          p_company: string
+          p_consumer: boolean
+          p_invoice: string
+          p_payment_days: number
+          p_send_date: string
+        }
+        Returns: Json
       }
       gridex_generate_portfolio_price_estimate: {
         Args: {
@@ -104758,6 +106258,16 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_hold_restricted_invoice_exports_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_group_invoice_ids: string[]
+          p_item_ids: string[]
+          p_stage: string
+        }
+        Returns: Json
+      }
       gridex_import_billing_underlays_v1: {
         Args: {
           p_actor_user_id: string
@@ -104880,6 +106390,57 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_invoice_approval_payment_terms_valid_v1: {
+        Args: {
+          p_calculation: Json
+          p_company_id: string
+          p_configuration: Json
+          p_configuration_sha256: string
+          p_provider: string
+          p_terms: Json
+        }
+        Returns: boolean
+      }
+      gridex_invoice_due_day_deviation_v1: {
+        Args: { p_company: string; p_customer: string; p_send_date: string }
+        Returns: Json
+      }
+      gridex_invoice_export_active_holds_v1: {
+        Args: {
+          p_company_id: string
+          p_group_invoice_ids: string[]
+          p_item_ids: string[]
+        }
+        Returns: Json
+      }
+      gridex_invoice_export_hold_actor_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: undefined
+      }
+      gridex_invoice_export_hold_audit_v1: {
+        Args: {
+          p_action: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_entity_id: string
+          p_entity_type: string
+          p_metadata: Json
+        }
+        Returns: undefined
+      }
+      gridex_invoice_export_hold_item_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_item: Database["public"]["Tables"]["invoice_export_items"]["Row"]
+          p_stage: string
+          p_stopped_file_id: string
+        }
+        Returns: boolean
+      }
+      gridex_invoice_export_restricted_customers_v1: {
+        Args: { p_company_id: string; p_customer_ids: string[] }
+        Returns: string[]
+      }
       gridex_invoice_fee_readiness: {
         Args: { p_row_amount: number; p_snapshot: Json }
         Returns: Json
@@ -104895,6 +106456,27 @@ export type Database = {
       gridex_invoice_fee_snapshot_readiness: {
         Args: { p_snapshot: Json }
         Returns: Json
+      }
+      gridex_invoice_group_customers_v1: {
+        Args: { p_company_id: string; p_group_invoice_id: string }
+        Returns: string[]
+      }
+      gridex_invoice_required_due_date_v1: {
+        Args: {
+          p_consumer: boolean
+          p_payment_days: number
+          p_send_date: string
+        }
+        Returns: string
+      }
+      gridex_invoice_required_due_date_v2: {
+        Args: {
+          p_consumer: boolean
+          p_documented_deviation: boolean
+          p_payment_days: number
+          p_send_date: string
+        }
+        Returns: string
       }
       gridex_is_current_session_allowed: { Args: never; Returns: boolean }
       gridex_issue_group_full_credit_test_v1: {
@@ -104945,6 +106527,14 @@ export type Database = {
       }
       gridex_legal_missing_field_details: {
         Args: { p_company_id: string; p_fields: string[] }
+        Returns: Json
+      }
+      gridex_lift_customer_processing_restriction_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_restriction_id: string
+        }
         Returns: Json
       }
       gridex_list_audit_business_v1: {
@@ -105098,6 +106688,14 @@ export type Database = {
           p_worker: string
         }
         Returns: number[]
+      }
+      gridex_list_invoice_export_restriction_holds_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_limit?: number
+        }
+        Returns: Json
       }
       gridex_list_legacy_facility_domain_events_v1: {
         Args: { p_company_id: string; p_customer_id: string; p_limit?: number }
@@ -105604,6 +107202,14 @@ export type Database = {
         }[]
       }
       gridex_outbound_dispatch_v1: { Args: { p_input: Json }; Returns: Json }
+      gridex_outbound_item_processing_restricted_v1: {
+        Args: { p_channel: string; p_company_id: string; p_item_id: string }
+        Returns: boolean
+      }
+      gridex_outbound_item_restriction_target_v1: {
+        Args: { p_channel: string; p_company_id: string; p_item_id: string }
+        Returns: Record<string, unknown>
+      }
       gridex_pause_contract_channels: {
         Args: {
           p_actor_user_id: string
@@ -105648,6 +107254,10 @@ export type Database = {
         Returns: Json
       }
       gridex_platform_dashboard_summary_v1: { Args: never; Returns: Json }
+      gridex_poa_validity_end_v1: {
+        Args: { p_valid_to: string; p_valid_until: string }
+        Returns: string
+      }
       gridex_point_to_grid_area: {
         Args: { p_x: number; p_y: number }
         Returns: {
@@ -105969,6 +107579,15 @@ export type Database = {
         Args: { p_geodata_version_id: string }
         Returns: Json
       }
+      gridex_propose_customer_erasure_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_proposal: Json
+        }
+        Returns: Json
+      }
       gridex_provision_tenant_website_client_v1: {
         Args: {
           p_actor_user_id: string
@@ -106051,6 +107670,7 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_publish_domain_event_v1: { Args: { p_event: Json }; Returns: Json }
       gridex_publish_internal_contract_version: {
         Args: {
           p_actor_user_id: string
@@ -106602,6 +108222,31 @@ export type Database = {
         Args: { p_company_id: string; p_subscription_id: string }
         Returns: string
       }
+      gridex_reapply_customer_erasure_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_id: string
+        }
+        Returns: Json
+      }
+      gridex_reassess_customer_erasure_case_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+        }
+        Returns: Json
+      }
+      gridex_reassess_customer_processing_restriction_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_reassessment: Json
+          p_restriction_id: string
+        }
+        Returns: Json
+      }
       gridex_rebuild_company_analytics_month: {
         Args: { p_company_id: string; p_month: string }
         Returns: Json
@@ -106738,6 +108383,42 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_record_customer_erasure_instruction_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_instruction: Json
+        }
+        Returns: Json
+      }
+      gridex_record_customer_restriction_consent_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_consent: Json
+          p_restriction_id: string
+        }
+        Returns: Json
+      }
+      gridex_record_customer_restriction_exception_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_exception: Json
+          p_restriction_id: string
+        }
+        Returns: Json
+      }
+      gridex_record_customer_restriction_lift_notice_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_notice: Json
+          p_restriction_id: string
+        }
+        Returns: Json
+      }
       gridex_record_direct_capway_ack_v1: {
         Args: {
           p_ack: Json
@@ -106770,6 +108451,34 @@ export type Database = {
         }
         Returns: boolean
       }
+      gridex_record_invoice_due_date_v1: {
+        Args: {
+          p_company: string
+          p_consumer: boolean
+          p_customer: string
+          p_invoice: string
+          p_payment_days: number
+          p_send_date: string
+        }
+        Returns: {
+          company_id: string
+          consumer: boolean
+          deviation: Json | null
+          deviation_id: string | null
+          due_date: string
+          invoice_id: string
+          payment_days: number
+          recorded_at: string
+          rule: string
+          send_date: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invoice_due_date_rule_records"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       gridex_record_invoice_fee_remediation: {
         Args: {
           p_blocker_code: string
@@ -106781,6 +108490,15 @@ export type Database = {
           p_status: string
         }
         Returns: undefined
+      }
+      gridex_record_invoice_file_rebuild_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_rebuilt_file_id: string
+          p_stopped_file_id: string
+        }
+        Returns: Json
       }
       gridex_record_invoice_purchase_request_v1: {
         Args: {
@@ -107082,6 +108800,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_register_customer_erasure_case_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_id: string
+          p_request: Json
+        }
+        Returns: Json
+      }
       gridex_register_customer_lifecycle_decision_v1: {
         Args: {
           p_actor_user_id: string
@@ -107092,6 +108819,15 @@ export type Database = {
           p_received_at: string
           p_scope_id: string
           p_scope_type: string
+        }
+        Returns: Json
+      }
+      gridex_register_ediel_functional_contact_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_kind: string
+          p_value: string
         }
         Returns: Json
       }
@@ -107133,6 +108869,19 @@ export type Database = {
       gridex_release_automation_lock: {
         Args: { p_lock_key: string; p_lock_token: string }
         Returns: boolean
+      }
+      gridex_release_customer_restriction_outbound_holds_v1: {
+        Args: { p_company_id: string; p_customer_id: string }
+        Returns: Json
+      }
+      gridex_release_restricted_invoice_exports_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_group_invoice_ids: string[]
+          p_item_ids: string[]
+        }
+        Returns: Json
       }
       gridex_release_staff_bulk_metering_e73_v1: {
         Args: {
@@ -107249,6 +108998,10 @@ export type Database = {
           p_reviewed_attempt_id: string
         }
         Returns: string
+      }
+      gridex_require_no_active_move_out_v1: {
+        Args: { p_company_id: string; p_customer_id: string; p_site_id: string }
+        Returns: undefined
       }
       gridex_require_outbound_reply_basis_v1: {
         Args: { m: Database["public"]["Tables"]["ediel_messages"]["Row"] }
@@ -107505,6 +109258,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_return_customer_erasure_proposal_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_case_id: string
+          p_company_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       gridex_reuse_partner_address_grid_snapshot_v2: {
         Args: {
           p_address_keys: string[]
@@ -107527,6 +109289,24 @@ export type Database = {
           p_document_id: string
           p_verification: Json
           p_verified_sha256: string
+        }
+        Returns: Json
+      }
+      gridex_revoke_customer_restriction_exception_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_exception_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
+      gridex_revoke_invoice_due_day_deviation_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_deviation_id: string
+          p_reason: string
         }
         Returns: Json
       }
@@ -107555,6 +109335,15 @@ export type Database = {
       gridex_safe_nonnegative_numeric: {
         Args: { p_value: string }
         Returns: number
+      }
+      gridex_save_company_billing_settings_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_expected_revision: number
+          p_settings: Json
+        }
+        Returns: Json
       }
       gridex_save_fresh_partner_address_resolution_v1: {
         Args: {
@@ -108101,6 +109890,10 @@ export type Database = {
         Args: { p_command: Json }
         Returns: Json
       }
+      gridex_submit_customer_move_out_v2: {
+        Args: { p_command: Json }
+        Returns: Json
+      }
       gridex_submit_e66_request_retry_v1: {
         Args: {
           p_actor: string
@@ -108560,6 +110353,15 @@ export type Database = {
           poa_active: number
           poa_requested: number
         }[]
+      }
+      gridex_withdraw_customer_restriction_consent_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_consent_id: string
+          p_reference: string
+        }
+        Returns: Json
       }
       gridex_witness_correction_concern_v1: {
         Args: {
