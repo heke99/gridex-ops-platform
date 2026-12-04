@@ -1,8 +1,8 @@
 // Filjobb för gallring av bilagefiler (customer_data_purge_storage_queue), per bolag.
 //
 // För varje köat objekt:
-//  1. ompröva gallringsregler och aktiva referenser i databasen precis före
-//     borttagning (gridex_customer_data_purge_file_recheck_v1); blockerat → logga
+//  1. ta en claim/lease (gridex_customer_data_purge_file_claim_v1) som omprövar
+//     gallringsregler och aktiva referenser under radlås precis före borttagning; blockerat → logga
 //     'blocked' och rör inte objektet (fail closed, även när omprövningen fallerar);
 //  2. ta bort objektet i Supabase Storage med återförsök och exponentiell backoff
 //     vid tillfälliga fel (nätverk, 408/429/5xx);
@@ -43,6 +43,7 @@ export type FileDeletionJobOptions = {
   sleep?: (ms: number) => Promise<void>
   maxAttempts?: number
   baseDelayMs?: number
+  leaseSeconds?: number
 }
 
 export function isTransientStorageError(error: StorageError | null | undefined) {
@@ -76,6 +77,7 @@ export async function runCustomerDataFileDeletionJob(options: FileDeletionJobOpt
   const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
   const maxAttempts = options.maxAttempts ?? 4
   const baseDelayMs = options.baseDelayMs ?? 500
+  const leaseSeconds = options.leaseSeconds ?? 60
   const results: FileDeletionResult[] = []
 
   const queue = await rpc<QueueItem[]>('gridex_customer_data_purge_file_queue_v1', { p_company_id: companyId, p_max_attempts: maxAttempts })
@@ -91,41 +93,45 @@ export async function runCustomerDataFileDeletionJob(options: FileDeletionJobOpt
 
   for (const item of queue.data ?? []) {
     const base = { queueId: item.queue_id, pathSha256: item.path_sha256 }
-    const recheck = await rpc<Recheck>('gridex_customer_data_purge_file_recheck_v1', { p_company_id: companyId, p_queue_id: item.queue_id })
-    if (recheck.error || !recheck.data) {
-      results.push({ ...base, decision: 'blocked', reasonCodes: ['recheck_unavailable'] })
-      continue
+    try {
+      results.push(await processItem(item))
+    } catch {
+      // Ett fel för en post stoppar inte jobbet; posten lämnas orörd/fail closed
+      // (en tagen lease löper ut och posten tas om i nästa körning).
+      results.push({ ...base, decision: 'failed', reasonCodes: [], errorCode: 'item_rpc_error' })
     }
-    if (recheck.data.decision === 'already_deleted') {
-      results.push({ ...base, decision: 'already_deleted', reasonCodes: [] })
-      continue
-    }
+  }
+
+  async function processItem(item: QueueItem): Promise<FileDeletionResult> {
+    const base = { queueId: item.queue_id, pathSha256: item.path_sha256 }
+    // Dry-run: ren omprövning. Skarpt: claim/lease som omprövar under radlås.
+    const recheck = dryRun
+      ? await rpc<Recheck>('gridex_customer_data_purge_file_recheck_v1', { p_company_id: companyId, p_queue_id: item.queue_id })
+      : await rpc<Recheck>('gridex_customer_data_purge_file_claim_v1', {
+        p_company_id: companyId, p_queue_id: item.queue_id, p_lease_seconds: leaseSeconds })
+    if (recheck.error || !recheck.data) return { ...base, decision: 'blocked', reasonCodes: ['recheck_unavailable'] }
+    if (recheck.data.decision === 'already_deleted') return { ...base, decision: 'already_deleted', reasonCodes: [] }
     if (recheck.data.decision !== 'allowed') {
-      if (!dryRun) await report(item, 'blocked', null)
-      results.push({ ...base, decision: 'blocked', reasonCodes: recheck.data.reason_codes })
-      continue
+      const transientClaim = recheck.data.reason_codes.some(code => ['claimed_by_other_worker', 'already_blocked', 'queue_item_not_found'].includes(code))
+      if (!dryRun && !transientClaim) await report(item, 'blocked', null)
+      return { ...base, decision: 'blocked', reasonCodes: recheck.data.reason_codes }
     }
-    if (dryRun) {
-      results.push({ ...base, decision: 'would_delete', reasonCodes: [] })
-      continue
-    }
+    if (dryRun) return { ...base, decision: 'would_delete', reasonCodes: [] }
 
     const removed = await withRetry(() => storage.remove(item.bucket, item.storage_path), maxAttempts, baseDelayMs, sleep)
     if (removed.error) {
       const code = errorCode('storage_remove', removed.error)
       await report(item, isTransientStorageError(removed.error) ? 'transient_failure' : 'failed', code)
-      results.push({ ...base, decision: 'failed', reasonCodes: [], errorCode: code })
-      continue
+      return { ...base, decision: 'failed', reasonCodes: [], errorCode: code }
     }
     const verified = await withRetry(() => storage.exists(item.bucket, item.storage_path), maxAttempts, baseDelayMs, sleep)
     if (verified.error || verified.exists) {
       const code = verified.error ? errorCode('storage_verify', verified.error) : 'not_verified_deleted'
       await report(item, 'transient_failure', code)
-      results.push({ ...base, decision: 'failed', reasonCodes: [], errorCode: code })
-      continue
+      return { ...base, decision: 'failed', reasonCodes: [], errorCode: code }
     }
     const marked = await report(item, 'deleted', null)
-    results.push({ ...base, decision: marked?.status === 'deleted' ? 'deleted' : 'blocked', reasonCodes: [] })
+    return { ...base, decision: marked?.status === 'deleted' ? 'deleted' : 'blocked', reasonCodes: [] }
   }
   return results
 }

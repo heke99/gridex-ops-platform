@@ -17,7 +17,7 @@ const purge = 'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boo
 const setter = 'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)'
 const outcome = 'public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)'
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
-const helperAfterHash = '3a4ab6818dba55a74e685365768dbe4c16de4f80340124d8b4c1b5240f720a4d'
+const helperAfterHash = '4baddeb4b9790d853aaab0453e8f972c1043bd9eda20476faec46dda8cad1d3a'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
 
@@ -374,6 +374,32 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       await db.exec('savepoint s')
       await expect(mark(A, id, 'transient_failure', 'Path A/21.pdf')).rejects.toThrow(/customer_data_purge_invalid_arguments/)
       await db.exec('rollback to savepoint s')
+    })
+    const claim = (company: string, id: string) =>
+      svc<{ decision: string; reason_codes: string[] }>(`select public.gridex_customer_data_purge_file_claim_v1($1,$2,60) r`, [company, id])
+    it('claims under row lock with a lease; a second worker is refused; expired lease is reclaimable', async () => {
+      const id = await queued()
+      expect((await claim(A, id)).decision).toBe('allowed')
+      expect(await count(`public.customer_data_purge_storage_queue where id='${id}' and status='deleting' and lease_expires_at > now()`)).toBe(1)
+      expect(await claim(A, id)).toEqual({ decision: 'blocked', reason_codes: ['claimed_by_other_worker'] })
+      await db.exec(`update public.customer_data_purge_storage_queue set lease_expires_at = now() - interval '1 second' where id='${id}'`)
+      expect((await claim(A, id)).decision).toBe('allowed')
+    })
+    it('claim rechecks rules and does not lease a newly held record', async () => {
+      const id = await queued()
+      await db.exec(`update public.customers set legal_hold=true where id='${cust(1)}'`)
+      expect(await claim(A, id)).toEqual({ decision: 'blocked', reason_codes: ['legal_hold'] })
+      expect(await count(`public.customer_data_purge_storage_queue where id='${id}' and status='pending'`)).toBe(1)
+    })
+    it('raises an operator-visible audit event when a block appeared after the claimed deletion', async () => {
+      const id = await queued()
+      expect((await claim(A, id)).decision).toBe('allowed')
+      await db.exec(`delete from storage.objects where name='${A}/21.pdf'`)
+      await db.exec(`update public.customer_cases set status='open', closed_at=null where id='${caseId(1)}'`) // reopened in the window
+      expect((await mark(A, id, 'deleted')).status).toBe('blocked')
+      expect(await count(`public.audit_logs where action='customer_data.file_deleted_after_block' and entity_id='${id}'`)).toBe(1)
+      expect(await count(`public.customer_data_purge_storage_queue where id='${id}' and last_error_code='deleted_after_block'`)).toBe(1)
+      expect(await count(`public.customer_case_attachments where id='${rec(21)}'`)).toBe(1)
     })
     it('is tenant scoped: another company cannot recheck or mark the item', async () => {
       const id = await queued()

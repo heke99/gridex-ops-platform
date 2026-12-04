@@ -66,11 +66,12 @@ CREATE TABLE public.customer_data_purge_storage_queue (
   bucket text NOT NULL,
   storage_path text NOT NULL,
   path_sha256 text NOT NULL CHECK (path_sha256 ~ '^[a-f0-9]{64}$'),
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'failed', 'blocked', 'deleted')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'deleting', 'failed', 'blocked', 'deleted')),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   last_error_code text CHECK (last_error_code IS NULL OR last_error_code ~ '^[a-z0-9_]{1,64}$'),
   blocked_reasons text[],
   deleted_at timestamptz,
+  lease_expires_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (company_id, source_table, source_id),
@@ -321,7 +322,8 @@ RETURNS TABLE (queue_id uuid, bucket text, storage_path text, path_sha256 text, 
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
   SELECT q.id, q.bucket, q.storage_path, q.path_sha256, q.attempts FROM public.customer_data_purge_storage_queue q
-  WHERE q.company_id = p_company_id AND q.status IN ('pending', 'failed') AND q.attempts < greatest(p_max_attempts, 1)
+  WHERE q.company_id = p_company_id
+    AND (q.status IN ('pending', 'failed') OR q.status = 'deleting' AND q.lease_expires_at <= now()) AND q.attempts < greatest(p_max_attempts, 1)
   ORDER BY q.created_at, q.id
 $fn$;
 REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_queue_v1(uuid, integer) FROM PUBLIC, anon, authenticated;
@@ -390,10 +392,12 @@ BEGIN
       -- Objektet är redan borta men regeln blockerar nu: registreras som avvikelse, raden behålls.
       UPDATE public.customer_data_purge_storage_queue SET status = 'blocked', last_error_code = 'deleted_after_block',
         blocked_reasons = ARRAY(SELECT jsonb_array_elements_text(recheck->'reason_codes')), updated_at = now() WHERE id = q.id;
-      status_after := 'blocked'; action := 'customer_data.file_purge_blocked';
+      -- Operatörssynlig avvikelse: objektet togs bort under leasefönstret men en
+      -- regel (t.ex. nytt legal hold/återöppnat ärende) blockerar nu.
+      status_after := 'blocked'; action := 'customer_data.file_deleted_after_block';
     ELSE
       DELETE FROM public.customer_case_attachments WHERE id = q.source_id AND company_id = p_company_id;
-      UPDATE public.customer_data_purge_storage_queue SET status = 'deleted', deleted_at = now(), last_error_code = NULL,
+      UPDATE public.customer_data_purge_storage_queue SET status = 'deleted', deleted_at = now(), last_error_code = NULL, lease_expires_at = NULL,
         updated_at = now() WHERE id = q.id;
       status_after := 'deleted'; action := 'customer_data.file_deleted';
     END IF;
@@ -401,11 +405,11 @@ BEGIN
     IF recheck->>'decision' = 'allowed' THEN
       RAISE EXCEPTION 'customer_data_purge_block_not_confirmed' USING ERRCODE = '55000';
     END IF;
-    UPDATE public.customer_data_purge_storage_queue SET status = 'blocked',
+    UPDATE public.customer_data_purge_storage_queue SET status = 'blocked', lease_expires_at = NULL,
       blocked_reasons = ARRAY(SELECT jsonb_array_elements_text(recheck->'reason_codes')), updated_at = now() WHERE id = q.id;
     status_after := 'blocked'; action := 'customer_data.file_purge_blocked';
   ELSE
-    UPDATE public.customer_data_purge_storage_queue SET status = 'failed', attempts = attempts + 1,
+    UPDATE public.customer_data_purge_storage_queue SET status = 'failed', attempts = attempts + 1, lease_expires_at = NULL,
       last_error_code = coalesce(p_error_code, p_outcome), updated_at = now() WHERE id = q.id;
     status_after := 'failed'; action := 'customer_data.file_purge_failed';
   END IF;
@@ -419,5 +423,40 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_outcome_v1(uuid, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_customer_data_purge_file_outcome_v1(uuid, uuid, uuid, text, text) TO service_role;
+
+
+-- Claim/lease före Storage-borttagning: omprövar under radlås (FOR UPDATE) och
+-- sätter status 'deleting' med kort lease. Endast en arbetare åt gången; en
+-- utgången lease kan tas om. Kvarvarande fönster = tiden mellan claim och
+-- Storage-anropet (högst leasetiden); en regel som börjar gälla där upptäcks
+-- efter borttagningen och loggas som customer_data.file_deleted_after_block.
+CREATE FUNCTION public.gridex_customer_data_purge_file_claim_v1(p_company_id uuid, p_queue_id uuid, p_lease_seconds integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE q public.customer_data_purge_storage_queue%rowtype; recheck jsonb;
+BEGIN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 5 AND 300 THEN
+    RAISE EXCEPTION 'customer_data_purge_invalid_arguments' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO q FROM public.customer_data_purge_storage_queue WHERE id = p_queue_id AND company_id = p_company_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('decision', 'blocked', 'reason_codes', jsonb_build_array('queue_item_not_found')); END IF;
+  IF q.status = 'deleted' THEN RETURN jsonb_build_object('decision', 'already_deleted', 'reason_codes', '[]'::jsonb); END IF;
+  IF q.status = 'blocked' OR q.status = 'deleting' AND q.lease_expires_at > now() THEN
+    RETURN jsonb_build_object('decision', 'blocked', 'reason_codes', jsonb_build_array(CASE WHEN q.status = 'blocked' THEN 'already_blocked' ELSE 'claimed_by_other_worker' END));
+  END IF;
+  -- Lås kundraden så att legal hold/begränsning inte kan ändras mitt i omprövningen.
+  PERFORM 1 FROM public.customers c WHERE c.id = q.customer_id AND c.company_id = p_company_id FOR SHARE;
+  PERFORM 1 FROM public.customer_case_attachments a JOIN public.customer_cases cc ON cc.id = a.customer_case_id
+    WHERE a.id = q.source_id AND a.company_id = p_company_id FOR SHARE;
+  recheck := public.gridex_customer_data_purge_file_recheck_v1(p_company_id, p_queue_id);
+  IF recheck->>'decision' = 'allowed' THEN
+    UPDATE public.customer_data_purge_storage_queue SET status = 'deleting',
+      lease_expires_at = now() + make_interval(secs => p_lease_seconds), updated_at = now() WHERE id = q.id;
+  END IF;
+  RETURN recheck;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_claim_v1(uuid, uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_customer_data_purge_file_claim_v1(uuid, uuid, integer) TO service_role;
 
 COMMIT;

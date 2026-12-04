@@ -16,10 +16,13 @@ function world(items: Item[], objects: Set<string>) {
       return { data: own.filter(i => ['pending', 'failed'].includes(i.status)) as unknown as T, error: null }
     }
     const item = own.find(i => i.queue_id === args.p_queue_id)
-    if (fn === 'gridex_customer_data_purge_file_recheck_v1') {
+    if (fn === 'gridex_customer_data_purge_file_recheck_v1' || fn === 'gridex_customer_data_purge_file_claim_v1') {
       if (!item) return { data: { decision: 'blocked', reason_codes: ['queue_item_not_found'] } as T, error: null }
       if (item.status === 'deleted') return { data: { decision: 'already_deleted', reason_codes: [] } as T, error: null }
-      return { data: (item.blocked ? { decision: 'blocked', reason_codes: item.blocked } : { decision: 'allowed', reason_codes: [] }) as T, error: null }
+      if (item.status === 'deleting') return { data: { decision: 'blocked', reason_codes: ['claimed_by_other_worker'] } as T, error: null }
+      if (item.blocked) return { data: { decision: 'blocked', reason_codes: item.blocked } as T, error: null }
+      if (fn.endsWith('claim_v1')) item.status = 'deleting'
+      return { data: { decision: 'allowed', reason_codes: [] } as T, error: null }
     }
     if (!item) return { data: null, error: { message: 'customer_data_purge_queue_item_not_found' } }
     if (args.p_outcome === 'deleted') {
@@ -134,11 +137,56 @@ describe('customer data file deletion job', () => {
     const objects = new Set([`${A}/q1.pdf`])
     const items = [item(A, 'q1')]
     const base = world(items, objects)
-    const rpc: Rpc = async (fn, args) => fn === 'gridex_customer_data_purge_file_recheck_v1'
+    const rpc: Rpc = async (fn, args) => fn === 'gridex_customer_data_purge_file_claim_v1'
       ? { data: null, error: { message: 'timeout' } } : base.rpc(fn, args)
     const st = storage(objects)
     const r = await runCustomerDataFileDeletionJob({ companyId: A, actorUserId: 'u', dryRun: false, rpc, storage: st.s, sleep })
     expect(r[0]).toMatchObject({ decision: 'blocked', reasonCodes: ['recheck_unavailable'] })
+    expect(st.removeCalls).toEqual([])
+  })
+  it('a failing RPC for one item does not abort the job; that item fails closed and the rest continue', async () => {
+    const objects = new Set([`${A}/q1.pdf`, `${A}/q2.pdf`])
+    const items = [item(A, 'q1'), item(A, 'q2')]
+    const base = world(items, objects)
+    const rpc: Rpc = async (fn, args) => {
+      if (fn === 'gridex_customer_data_purge_file_claim_v1' && args.p_queue_id === 'q1') throw new Error('connection reset')
+      return base.rpc(fn, args)
+    }
+    const st = storage(objects)
+    const r = await runCustomerDataFileDeletionJob({ companyId: A, actorUserId: 'u', dryRun: false, rpc, storage: st.s, sleep })
+    expect(r.map(x => [x.queueId, x.decision])).toEqual([['q1', 'failed'], ['q2', 'deleted']])
+    expect(r[0].errorCode).toBe('item_rpc_error')
+    expect(objects.has(`${A}/q1.pdf`)).toBe(true)
+  })
+
+  it('a failing outcome RPC after deletion is recorded per item and the job continues', async () => {
+    const objects = new Set([`${A}/q1.pdf`, `${A}/q2.pdf`])
+    const items = [item(A, 'q1'), item(A, 'q2')]
+    const base = world(items, objects)
+    const rpc: Rpc = async (fn, args) => fn === 'gridex_customer_data_purge_file_outcome_v1' && args.p_queue_id === 'q1'
+      ? { data: null, error: { message: 'timeout' } } : base.rpc(fn, args)
+    const st = storage(objects)
+    const r = await runCustomerDataFileDeletionJob({ companyId: A, actorUserId: 'u', dryRun: false, rpc, storage: st.s, sleep })
+    expect(r.map(x => [x.queueId, x.decision])).toEqual([['q1', 'failed'], ['q2', 'deleted']])
+    expect(items[0].status).toBe('deleting') // not marked deleted; lease expiry makes it retryable
+  })
+
+  it('skips an item whose lease is held by another worker without reporting a block', async () => {
+    const objects = new Set([`${A}/q1.pdf`])
+    const items = [item(A, 'q1')]
+    const base = world(items, objects)
+    const rpc: Rpc = async (fn, args) => {
+      if (fn === 'gridex_customer_data_purge_file_queue_v1') {
+        const listed = await base.rpc(fn, args)
+        items[0].status = 'deleting' // another worker claims between listing and claim
+        return listed
+      }
+      return base.rpc(fn, args)
+    }
+    const st = storage(objects)
+    const r = await runCustomerDataFileDeletionJob({ companyId: A, actorUserId: 'u', dryRun: false, rpc, storage: st.s, sleep })
+    expect(r[0]).toMatchObject({ decision: 'blocked', reasonCodes: ['claimed_by_other_worker'] })
+    expect(base.calls.some(c => c.fn === 'gridex_customer_data_purge_file_outcome_v1')).toBe(false)
     expect(st.removeCalls).toEqual([])
   })
 })
