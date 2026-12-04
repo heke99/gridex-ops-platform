@@ -155097,64 +155097,6 @@ CREATE TABLE public.customer_identity_change_requests (
 COMMENT ON TABLE public.customer_identity_change_requests IS 'F12: changes of customer personal/organization numbers. Customers with contracts must approve via a single-use e-mail link (token hash only).';
 
 --
--- Name: customer_import_batches; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.customer_import_batches (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    source_type text DEFAULT 'manual'::text NOT NULL,
-    file_name text,
-    status text DEFAULT 'previewed'::text NOT NULL,
-    rows_total integer DEFAULT 0 NOT NULL,
-    rows_created integer DEFAULT 0 NOT NULL,
-    rows_failed integer DEFAULT 0 NOT NULL,
-    issues jsonb DEFAULT '[]'::jsonb NOT NULL,
-    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    imported_at timestamp with time zone,
-    warnings jsonb DEFAULT '[]'::jsonb NOT NULL,
-    source_kind text,
-    total_rows integer DEFAULT 0 NOT NULL,
-    created_rows integer DEFAULT 0 NOT NULL,
-    failed_rows integer DEFAULT 0 NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT customer_import_batches_rows_created_check CHECK ((rows_created >= 0)),
-    CONSTRAINT customer_import_batches_rows_failed_check CHECK ((rows_failed >= 0)),
-    CONSTRAINT customer_import_batches_rows_total_check CHECK ((rows_total >= 0)),
-    CONSTRAINT customer_import_batches_status_check CHECK ((status = ANY (ARRAY['previewed'::text, 'imported'::text, 'partially_imported'::text, 'completed'::text, 'failed'::text])))
-);
-
---
--- Name: customer_import_rows; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.customer_import_rows (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    import_batch_id uuid NOT NULL,
-    company_id uuid NOT NULL,
-    row_number integer NOT NULL,
-    status text DEFAULT 'pending'::text NOT NULL,
-    customer_id uuid,
-    normalized_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    issues jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    raw_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    error_message text,
-    warnings jsonb DEFAULT '[]'::jsonb NOT NULL,
-    parser_confidence integer,
-    reviewed_at timestamp with time zone,
-    reviewed_by uuid,
-    resolution text,
-    possible_existing_customer_id uuid,
-    duplicate_match_payload jsonb DEFAULT '[]'::jsonb NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT customer_import_rows_parser_confidence_check CHECK (((parser_confidence IS NULL) OR ((parser_confidence >= 0) AND (parser_confidence <= 100)))),
-    CONSTRAINT customer_import_rows_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'ready_to_create'::text, 'requires_review'::text, 'duplicate_warning'::text, 'missing_fields'::text, 'created'::text, 'rejected'::text, 'failed'::text, 'skipped'::text, 'linked_existing_customer'::text])))
-);
-
---
 -- Name: customer_info_request_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -159318,21 +159260,6 @@ CREATE TABLE public.ediel_test_cases (
 );
 
 --
--- Name: ediel_test_customers; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ediel_test_customers (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    data_set_id uuid,
-    test_case_code text,
-    customer_identifier text,
-    customer_name text,
-    raw text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
 -- Name: ediel_test_data_sets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -159352,84 +159279,6 @@ CREATE TABLE public.ediel_test_data_sets (
     raw_text_preview text,
     created_by uuid,
     headers text[] DEFAULT '{}'::text[]
-);
-
---
--- Name: ediel_test_expected_acks; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ediel_test_expected_acks (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    data_set_id uuid,
-    test_case_code text,
-    expected_contrl text,
-    expected_aperak text,
-    expected_utilts_err text,
-    raw text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
--- Name: ediel_test_expected_values; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ediel_test_expected_values (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    data_set_id uuid,
-    test_case_code text,
-    message_family text,
-    message_code text,
-    expected_status text,
-    raw text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
--- Name: ediel_test_facilities; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ediel_test_facilities (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    data_set_id uuid,
-    test_case_code text,
-    facility_id text,
-    grid_area_id text,
-    raw text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
--- Name: ediel_test_field_values; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ediel_test_field_values (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    data_set_id uuid,
-    test_case_code text,
-    field_key text,
-    field_value text,
-    raw text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
--- Name: ediel_test_metering_points; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ediel_test_metering_points (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    data_set_id uuid,
-    test_case_code text,
-    metering_point_id text,
-    metering_method text,
-    reporting_frequency text,
-    raw text,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 --
@@ -167671,23 +167520,6 @@ CREATE TABLE public.pricing_run_items (
 );
 
 --
--- Name: production_route_wizard_runs; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.production_route_wizard_runs (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    status text DEFAULT 'draft'::text NOT NULL,
-    communication_route_id uuid,
-    ediel_route_profile_id uuid,
-    blocker_summary jsonb DEFAULT '[]'::jsonb NOT NULL,
-    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT production_route_wizard_runs_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'validated'::text, 'created'::text, 'blocked'::text, 'failed'::text])))
-);
-
---
 -- Name: role_permissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -168444,27 +168276,6 @@ CREATE VIEW public.tenant_event_mail_readiness_v WITH (security_invoker='true') 
             ELSE NULL::text
         END], NULL::text) AS blockers
    FROM base;
-
---
--- Name: tenant_governance_events; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.tenant_governance_events (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid,
-    target_user_id uuid,
-    actor_user_id uuid,
-    action text NOT NULL,
-    reason text,
-    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
---
--- Name: TABLE tenant_governance_events; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON TABLE public.tenant_governance_events IS 'Superadmin tenant/user governance event journal for pause, suspend, archive, deletion checks and user disable/remove actions.';
 
 --
 -- Name: tenant_integrity_audit_runs; Type: TABLE; Schema: public; Owner: -
@@ -175508,20 +175319,6 @@ ALTER TABLE ONLY public.customer_identity_change_requests
     ADD CONSTRAINT customer_identity_change_requests_pkey PRIMARY KEY (id);
 
 --
--- Name: customer_import_batches customer_import_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_batches
-    ADD CONSTRAINT customer_import_batches_pkey PRIMARY KEY (id);
-
---
--- Name: customer_import_rows customer_import_rows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_rows
-    ADD CONSTRAINT customer_import_rows_pkey PRIMARY KEY (id);
-
---
 -- Name: customer_info_request_events customer_info_request_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -176982,13 +176779,6 @@ ALTER TABLE ONLY public.ediel_test_cases
     ADD CONSTRAINT ediel_test_cases_pkey PRIMARY KEY (id);
 
 --
--- Name: ediel_test_customers ediel_test_customers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_customers
-    ADD CONSTRAINT ediel_test_customers_pkey PRIMARY KEY (id);
-
---
 -- Name: ediel_test_data_sets ediel_test_data_sets_dataset_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -177001,41 +176791,6 @@ ALTER TABLE ONLY public.ediel_test_data_sets
 
 ALTER TABLE ONLY public.ediel_test_data_sets
     ADD CONSTRAINT ediel_test_data_sets_pkey PRIMARY KEY (id);
-
---
--- Name: ediel_test_expected_acks ediel_test_expected_acks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_expected_acks
-    ADD CONSTRAINT ediel_test_expected_acks_pkey PRIMARY KEY (id);
-
---
--- Name: ediel_test_expected_values ediel_test_expected_values_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_expected_values
-    ADD CONSTRAINT ediel_test_expected_values_pkey PRIMARY KEY (id);
-
---
--- Name: ediel_test_facilities ediel_test_facilities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_facilities
-    ADD CONSTRAINT ediel_test_facilities_pkey PRIMARY KEY (id);
-
---
--- Name: ediel_test_field_values ediel_test_field_values_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_field_values
-    ADD CONSTRAINT ediel_test_field_values_pkey PRIMARY KEY (id);
-
---
--- Name: ediel_test_metering_points ediel_test_metering_points_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_metering_points
-    ADD CONSTRAINT ediel_test_metering_points_pkey PRIMARY KEY (id);
 
 --
 -- Name: ediel_test_run_locks ediel_test_run_locks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -178473,13 +178228,6 @@ ALTER TABLE ONLY public.pricing_runs
     ADD CONSTRAINT pricing_runs_pkey PRIMARY KEY (id);
 
 --
--- Name: production_route_wizard_runs production_route_wizard_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.production_route_wizard_runs
-    ADD CONSTRAINT production_route_wizard_runs_pkey PRIMARY KEY (id);
-
---
 -- Name: public_contract_offers public_contract_offers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -178807,13 +178555,6 @@ ALTER TABLE ONLY public.tenant_email_templates
 
 ALTER TABLE ONLY public.tenant_email_templates
     ADD CONSTRAINT tenant_email_templates_unique UNIQUE (company_id, template_key);
-
---
--- Name: tenant_governance_events tenant_governance_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tenant_governance_events
-    ADD CONSTRAINT tenant_governance_events_pkey PRIMARY KEY (id);
 
 --
 -- Name: tenant_integrity_audit_runs tenant_integrity_audit_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -180887,54 +180628,6 @@ CREATE UNIQUE INDEX customer_identity_change_requests_one_pending_idx ON public.
 CREATE INDEX customer_identity_change_requests_token_idx ON public.customer_identity_change_requests USING btree (token_hash) WHERE (token_hash IS NOT NULL);
 
 --
--- Name: customer_import_batches_company_created_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_batches_company_created_idx ON public.customer_import_batches USING btree (company_id, created_at DESC);
-
---
--- Name: customer_import_batches_company_status_created_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_batches_company_status_created_idx ON public.customer_import_batches USING btree (company_id, status, created_at DESC);
-
---
--- Name: customer_import_rows_batch_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_rows_batch_idx ON public.customer_import_rows USING btree (import_batch_id, row_number);
-
---
--- Name: customer_import_rows_company_batch_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_rows_company_batch_idx ON public.customer_import_rows USING btree (company_id, import_batch_id, row_number);
-
---
--- Name: customer_import_rows_company_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_rows_company_idx ON public.customer_import_rows USING btree (company_id);
-
---
--- Name: customer_import_rows_company_status_created_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_rows_company_status_created_idx ON public.customer_import_rows USING btree (company_id, status, created_at DESC);
-
---
--- Name: customer_import_rows_company_status_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_rows_company_status_idx ON public.customer_import_rows USING btree (company_id, status);
-
---
--- Name: customer_import_rows_customer_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX customer_import_rows_customer_idx ON public.customer_import_rows USING btree (company_id, customer_id);
-
---
 -- Name: customer_info_request_events_company_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -182955,12 +182648,6 @@ CREATE INDEX ediel_system_test_settings_runtime_lookup_idx ON public.ediel_syste
 --
 
 CREATE UNIQUE INDEX ediel_test_cases_unique_idx ON public.ediel_test_cases USING btree (suite_key, test_case_code);
-
---
--- Name: ediel_test_field_values_dataset_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ediel_test_field_values_dataset_idx ON public.ediel_test_field_values USING btree (data_set_id, test_case_code);
 
 --
 -- Name: ediel_test_run_locks_one_active_agt_uidx; Type: INDEX; Schema: public; Owner: -
@@ -185009,24 +184696,6 @@ CREATE INDEX idx_fk_customer_events_4279abe118c6 ON public.customer_events USING
 CREATE INDEX idx_fk_customer_events_e90af7a6ca38 ON public.customer_events USING btree (portal_identity_id);
 
 --
--- Name: idx_fk_customer_import_batches_0c55599f27b9; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_customer_import_batches_0c55599f27b9 ON public.customer_import_batches USING btree (created_by);
-
---
--- Name: idx_fk_customer_import_rows_62de9b1d5ff5; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_customer_import_rows_62de9b1d5ff5 ON public.customer_import_rows USING btree (reviewed_by);
-
---
--- Name: idx_fk_customer_import_rows_8b38754186e9; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_customer_import_rows_8b38754186e9 ON public.customer_import_rows USING btree (customer_id);
-
---
 -- Name: idx_fk_customer_info_request_events_88deb632b5a7; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -186257,36 +185926,6 @@ CREATE INDEX idx_fk_ediel_test_artifacts_ea1a932d1ad5 ON public.ediel_test_artif
 CREATE INDEX idx_fk_ediel_test_cases_1e25c2f08377 ON public.ediel_test_cases USING btree (suite_id);
 
 --
--- Name: idx_fk_ediel_test_customers_0950f042065a; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_ediel_test_customers_0950f042065a ON public.ediel_test_customers USING btree (data_set_id);
-
---
--- Name: idx_fk_ediel_test_expected_acks_d17c2a858b92; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_ediel_test_expected_acks_d17c2a858b92 ON public.ediel_test_expected_acks USING btree (data_set_id);
-
---
--- Name: idx_fk_ediel_test_expected_values_c21d90dbff5d; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_ediel_test_expected_values_c21d90dbff5d ON public.ediel_test_expected_values USING btree (data_set_id);
-
---
--- Name: idx_fk_ediel_test_facilities_9ddfaca658ad; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_ediel_test_facilities_9ddfaca658ad ON public.ediel_test_facilities USING btree (data_set_id);
-
---
--- Name: idx_fk_ediel_test_metering_points_6771eea1b802; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_ediel_test_metering_points_6771eea1b802 ON public.ediel_test_metering_points USING btree (data_set_id);
-
---
 -- Name: idx_fk_ediel_test_run_locks_a4a5ed47195f49b5; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -187145,12 +186784,6 @@ CREATE INDEX idx_fk_pricing_runs_8a07fde276b0 ON public.pricing_runs USING btree
 CREATE INDEX idx_fk_pricing_runs_eb2d1f1cc6f4 ON public.pricing_runs USING btree (billing_underlay_id);
 
 --
--- Name: idx_fk_production_route_wizard_runs_f87bba2f2d3b; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_production_route_wizard_runs_f87bba2f2d3b ON public.production_route_wizard_runs USING btree (created_by);
-
---
 -- Name: idx_fk_public_contract_offers_21b2742da715; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -187365,12 +186998,6 @@ CREATE INDEX idx_fk_tenant_email_templates_8aa47c2cda62 ON public.tenant_email_t
 --
 
 CREATE INDEX idx_fk_tenant_email_templates_a07b6f4689ff ON public.tenant_email_templates USING btree (updated_by);
-
---
--- Name: idx_fk_tenant_governance_events_c4d557750521; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fk_tenant_governance_events_c4d557750521 ON public.tenant_governance_events USING btree (actor_user_id);
 
 --
 -- Name: idx_fk_tenant_website_installation_re_237a4c8f5d3f; Type: INDEX; Schema: public; Owner: -
@@ -189521,12 +189148,6 @@ CREATE UNIQUE INDEX pricing_runs_active_per_underlay_uidx ON public.pricing_runs
 CREATE UNIQUE INDEX pricing_runs_company_id_id_uidx ON public.pricing_runs USING btree (company_id, id);
 
 --
--- Name: production_route_wizard_runs_company_created_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX production_route_wizard_runs_company_created_idx ON public.production_route_wizard_runs USING btree (company_id, created_at DESC);
-
---
 -- Name: public_contract_offers_active_series_uidx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -189813,18 +189434,6 @@ CREATE INDEX tenant_email_outbox_runs_company_created_idx ON public.tenant_email
 --
 
 CREATE INDEX tenant_email_templates_company_active_idx ON public.tenant_email_templates USING btree (company_id, is_active, template_key);
-
---
--- Name: tenant_governance_events_company_created_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tenant_governance_events_company_created_idx ON public.tenant_governance_events USING btree (company_id, created_at DESC);
-
---
--- Name: tenant_governance_events_target_user_created_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX tenant_governance_events_target_user_created_idx ON public.tenant_governance_events USING btree (target_user_id, created_at DESC);
 
 --
 -- Name: tenant_integrity_findings_company_rule_idx; Type: INDEX; Schema: public; Owner: -
@@ -198424,18 +198033,6 @@ CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.customer_
 CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.customer_identity_change_requests FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
 
 --
--- Name: customer_import_batches gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.customer_import_batches FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
-
---
--- Name: customer_import_rows gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.customer_import_rows FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
-
---
 -- Name: customer_info_request_events gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -199648,12 +199245,6 @@ CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.pricing_r
 CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.pricing_runs FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
 
 --
--- Name: production_route_wizard_runs gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.production_route_wizard_runs FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
-
---
 -- Name: public_contract_offers gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -199784,12 +199375,6 @@ CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.tenant_em
 --
 
 CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.tenant_email_templates FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
-
---
--- Name: tenant_governance_events gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER gridex_history_truncate_guard BEFORE TRUNCATE ON public.tenant_governance_events FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_guard_history_truncate_v1();
 
 --
 -- Name: tenant_integrity_audit_runs gridex_history_truncate_guard; Type: TRIGGER; Schema: public; Owner: -
@@ -210572,55 +210157,6 @@ ALTER TABLE ONLY public.customer_identity_change_requests
     ADD CONSTRAINT customer_identity_change_requests_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
 
 --
--- Name: customer_import_batches customer_import_batches_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_batches
-    ADD CONSTRAINT customer_import_batches_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
---
--- Name: customer_import_batches customer_import_batches_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_batches
-    ADD CONSTRAINT customer_import_batches_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL;
-
---
--- Name: customer_import_rows customer_import_rows_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_rows
-    ADD CONSTRAINT customer_import_rows_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
---
--- Name: customer_import_rows customer_import_rows_customer_company_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_rows
-    ADD CONSTRAINT customer_import_rows_customer_company_fk FOREIGN KEY (customer_id, company_id) REFERENCES public.customers(id, company_id) ON UPDATE CASCADE ON DELETE CASCADE;
-
---
--- Name: customer_import_rows customer_import_rows_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_rows
-    ADD CONSTRAINT customer_import_rows_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE SET NULL;
-
---
--- Name: customer_import_rows customer_import_rows_import_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_rows
-    ADD CONSTRAINT customer_import_rows_import_batch_id_fkey FOREIGN KEY (import_batch_id) REFERENCES public.customer_import_batches(id) ON DELETE CASCADE;
-
---
--- Name: customer_import_rows customer_import_rows_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.customer_import_rows
-    ADD CONSTRAINT customer_import_rows_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES auth.users(id) ON DELETE SET NULL;
-
---
 -- Name: customer_info_request_events customer_info_request_events_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -213239,48 +212775,6 @@ ALTER TABLE ONLY public.ediel_test_cases
     ADD CONSTRAINT ediel_test_cases_suite_id_fkey FOREIGN KEY (suite_id) REFERENCES public.ediel_test_suites(id) ON DELETE CASCADE;
 
 --
--- Name: ediel_test_customers ediel_test_customers_data_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_customers
-    ADD CONSTRAINT ediel_test_customers_data_set_id_fkey FOREIGN KEY (data_set_id) REFERENCES public.ediel_test_data_sets(id) ON DELETE CASCADE;
-
---
--- Name: ediel_test_expected_acks ediel_test_expected_acks_data_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_expected_acks
-    ADD CONSTRAINT ediel_test_expected_acks_data_set_id_fkey FOREIGN KEY (data_set_id) REFERENCES public.ediel_test_data_sets(id) ON DELETE CASCADE;
-
---
--- Name: ediel_test_expected_values ediel_test_expected_values_data_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_expected_values
-    ADD CONSTRAINT ediel_test_expected_values_data_set_id_fkey FOREIGN KEY (data_set_id) REFERENCES public.ediel_test_data_sets(id) ON DELETE CASCADE;
-
---
--- Name: ediel_test_facilities ediel_test_facilities_data_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_facilities
-    ADD CONSTRAINT ediel_test_facilities_data_set_id_fkey FOREIGN KEY (data_set_id) REFERENCES public.ediel_test_data_sets(id) ON DELETE CASCADE;
-
---
--- Name: ediel_test_field_values ediel_test_field_values_data_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_field_values
-    ADD CONSTRAINT ediel_test_field_values_data_set_id_fkey FOREIGN KEY (data_set_id) REFERENCES public.ediel_test_data_sets(id) ON DELETE CASCADE;
-
---
--- Name: ediel_test_metering_points ediel_test_metering_points_data_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ediel_test_metering_points
-    ADD CONSTRAINT ediel_test_metering_points_data_set_id_fkey FOREIGN KEY (data_set_id) REFERENCES public.ediel_test_data_sets(id) ON DELETE CASCADE;
-
---
 -- Name: ediel_test_run_locks ediel_test_run_locks_company_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -215521,20 +215015,6 @@ ALTER TABLE ONLY public.pricing_runs
     ADD CONSTRAINT pricing_runs_portfolio_monthly_settlement_id_fkey FOREIGN KEY (portfolio_monthly_settlement_id) REFERENCES public.portfolio_monthly_settlements(id) ON DELETE RESTRICT;
 
 --
--- Name: production_route_wizard_runs production_route_wizard_runs_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.production_route_wizard_runs
-    ADD CONSTRAINT production_route_wizard_runs_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
-
---
--- Name: production_route_wizard_runs production_route_wizard_runs_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.production_route_wizard_runs
-    ADD CONSTRAINT production_route_wizard_runs_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL;
-
---
 -- Name: public_contract_offers public_contract_offers_campaign_version_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -215988,27 +215468,6 @@ ALTER TABLE ONLY public.tenant_email_templates
 
 ALTER TABLE ONLY public.tenant_email_templates
     ADD CONSTRAINT tenant_email_templates_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id) ON DELETE SET NULL;
-
---
--- Name: tenant_governance_events tenant_governance_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tenant_governance_events
-    ADD CONSTRAINT tenant_governance_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
-
---
--- Name: tenant_governance_events tenant_governance_events_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tenant_governance_events
-    ADD CONSTRAINT tenant_governance_events_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;
-
---
--- Name: tenant_governance_events tenant_governance_events_target_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.tenant_governance_events
-    ADD CONSTRAINT tenant_governance_events_target_user_id_fkey FOREIGN KEY (target_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
 -- Name: tenant_integrity_audit_runs tenant_integrity_audit_runs_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -220862,18 +220321,6 @@ ALTER TABLE public.customer_identity_change_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.customer_identity_change_requests ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: customer_import_batches; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.customer_import_batches ENABLE ROW LEVEL SECURITY;
-
---
--- Name: customer_import_rows; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.customer_import_rows ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: customer_info_request_events; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -222644,46 +222091,10 @@ CREATE POLICY ediel_test_artifacts_tenant_read_v2 ON public.ediel_test_artifacts
 ALTER TABLE public.ediel_test_cases ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_test_customers; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.ediel_test_customers ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: ediel_test_data_sets; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.ediel_test_data_sets ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_test_expected_acks; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.ediel_test_expected_acks ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_test_expected_values; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.ediel_test_expected_values ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_test_facilities; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.ediel_test_facilities ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_test_field_values; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.ediel_test_field_values ENABLE ROW LEVEL SECURITY;
-
---
--- Name: ediel_test_metering_points; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.ediel_test_metering_points ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: ediel_test_run_locks; Type: ROW SECURITY; Schema: public; Owner: -
@@ -224174,24 +223585,6 @@ CREATE POLICY gridex_launch_platform_only_delete ON public.ediel_test_cases FOR 
 CREATE POLICY gridex_launch_platform_only_delete ON public.ediel_test_data_sets FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
--- Name: ediel_test_expected_acks gridex_launch_platform_only_delete; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_delete ON public.ediel_test_expected_acks FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_expected_values gridex_launch_platform_only_delete; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_delete ON public.ediel_test_expected_values FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_field_values gridex_launch_platform_only_delete; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_delete ON public.ediel_test_field_values FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
 -- Name: ediel_test_run_snapshots gridex_launch_platform_only_delete; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -224366,24 +223759,6 @@ CREATE POLICY gridex_launch_platform_only_insert ON public.ediel_test_cases FOR 
 CREATE POLICY gridex_launch_platform_only_insert ON public.ediel_test_data_sets FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
--- Name: ediel_test_expected_acks gridex_launch_platform_only_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_insert ON public.ediel_test_expected_acks FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_expected_values gridex_launch_platform_only_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_insert ON public.ediel_test_expected_values FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_field_values gridex_launch_platform_only_insert; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_insert ON public.ediel_test_field_values FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
 -- Name: ediel_test_run_snapshots gridex_launch_platform_only_insert; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -224532,24 +223907,6 @@ CREATE POLICY gridex_launch_platform_only_select_restored ON public.ediel_test_c
 --
 
 CREATE POLICY gridex_launch_platform_only_select_restored ON public.ediel_test_data_sets FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_expected_acks gridex_launch_platform_only_select_restored; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_select_restored ON public.ediel_test_expected_acks FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_expected_values gridex_launch_platform_only_select_restored; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_select_restored ON public.ediel_test_expected_values FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_field_values gridex_launch_platform_only_select_restored; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_select_restored ON public.ediel_test_field_values FOR SELECT TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: ediel_test_run_snapshots gridex_launch_platform_only_select_restored; Type: POLICY; Schema: public; Owner: -
@@ -224726,24 +224083,6 @@ CREATE POLICY gridex_launch_platform_only_update ON public.ediel_test_cases FOR 
 CREATE POLICY gridex_launch_platform_only_update ON public.ediel_test_data_sets FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
--- Name: ediel_test_expected_acks gridex_launch_platform_only_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_update ON public.ediel_test_expected_acks FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_expected_values gridex_launch_platform_only_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_update ON public.ediel_test_expected_values FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: ediel_test_field_values gridex_launch_platform_only_update; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_launch_platform_only_update ON public.ediel_test_field_values FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
 -- Name: ediel_test_run_snapshots gridex_launch_platform_only_update; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -224826,12 +224165,6 @@ CREATE POLICY gridex_masterdata_authenticated_select_v1 ON public.electricity_su
 --
 
 CREATE POLICY gridex_mp_004745c749b1bee8a43f ON public.contract_price_snapshots FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
-
---
--- Name: ediel_test_metering_points gridex_mp_0067f3ffe150721cb5a2; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_0067f3ffe150721cb5a2 ON public.ediel_test_metering_points FOR DELETE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: ediel_rule_versions gridex_mp_006fc0adebc58119eaa3; Type: POLICY; Schema: public; Owner: -
@@ -224972,12 +224305,6 @@ CREATE POLICY gridex_mp_08d5eaca6e787abdeb32 ON public.ediel_route_history FOR U
 CREATE POLICY gridex_mp_08dd8f835af622cd79c7 ON public.platform_grid_owners FOR UPDATE TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
--- Name: ediel_test_customers gridex_mp_096c5a8f44db1ff7a31b; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_096c5a8f44db1ff7a31b ON public.ediel_test_customers FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: billing_underlay_items gridex_mp_0a1f685518dab5e57c86; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -225042,12 +224369,6 @@ CREATE POLICY gridex_mp_0e0ba649514ed3de6ad3 ON public.gridex_data_retention_pol
 --
 
 CREATE POLICY gridex_mp_0ebe515f6911da7c7c4d ON public.metering_period_gaps FOR INSERT TO service_role WITH CHECK ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id))));
-
---
--- Name: ediel_test_metering_points gridex_mp_0f0f98d954970d5ca886; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_0f0f98d954970d5ca886 ON public.ediel_test_metering_points FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: company_memberships gridex_mp_0f75d8387f9b311a1232; Type: POLICY; Schema: public; Owner: -
@@ -225296,12 +224617,6 @@ CREATE POLICY gridex_mp_219960afcf932c0ff21a ON public.pricing_preview_lines FOR
 CREATE POLICY gridex_mp_2289976ce2af8e12b56e ON public.platform_actor_roles FOR UPDATE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
--- Name: customer_import_rows gridex_mp_22a5db77833d3205ec8e; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_22a5db77833d3205ec8e ON public.customer_import_rows FOR DELETE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: external_contract_intakes gridex_mp_2348e42bc51c4f475ac7; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -225312,12 +224627,6 @@ CREATE POLICY gridex_mp_2348e42bc51c4f475ac7 ON public.external_contract_intakes
 --
 
 CREATE POLICY gridex_mp_23af004330da496b9ee3 ON public.ediel_message_semantics FOR SELECT TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
-
---
--- Name: tenant_governance_events gridex_mp_247fc9f35b9d981a97de; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_247fc9f35b9d981a97de ON public.tenant_governance_events FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: supplier_switch_requests gridex_mp_248261c85c2e88c18d12; Type: POLICY; Schema: public; Owner: -
@@ -225336,12 +224645,6 @@ CREATE POLICY gridex_mp_24851d20c03e49a78e72 ON public.powers_of_attorney FOR IN
 --
 
 CREATE POLICY gridex_mp_249ec7297f5d8f179e22 ON public.platform_energy_lookup_cache FOR DELETE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
--- Name: ediel_test_customers gridex_mp_256e79396d8a5dd6cdd7; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_256e79396d8a5dd6cdd7 ON public.ediel_test_customers FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: platform_actor_contact_import_runs gridex_mp_2595e784fc9edd6c62e3; Type: POLICY; Schema: public; Owner: -
@@ -225506,12 +224809,6 @@ CREATE POLICY gridex_mp_2d2b3e2c72819ae41e9a ON public.gridex_data_retention_pol
 CREATE POLICY gridex_mp_2d54d56a72409bf9b75f ON public.price_components FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))));
 
 --
--- Name: ediel_test_facilities gridex_mp_2df88ad9d4b1f6fbe623; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_2df88ad9d4b1f6fbe623 ON public.ediel_test_facilities FOR DELETE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: platform_actor_contacts gridex_mp_2e6980eeec7dd5e93220; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -225540,12 +224837,6 @@ CREATE POLICY gridex_mp_30a62ba36563a3f4ede9 ON public.external_contract_intakes
 --
 
 CREATE POLICY gridex_mp_3127db3f35a21b2e78bc ON public.billing_provider_webhook_events FOR INSERT TO service_role WITH CHECK ((true OR (( SELECT auth.role() AS role) = 'service_role'::text)));
-
---
--- Name: customer_import_rows gridex_mp_3184c13010236cc79af5; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_3184c13010236cc79af5 ON public.customer_import_rows FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_read_company(company_id))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
 
 --
 -- Name: platform_postal_code_grid_mappings gridex_mp_32a088d88589e817a7db; Type: POLICY; Schema: public; Owner: -
@@ -225630,12 +224921,6 @@ CREATE POLICY gridex_mp_36f03fb668841e6bcc3b ON public.ediel_counterparties FOR 
 --
 
 CREATE POLICY gridex_mp_37927016e3a4c5f23a91 ON public.customer_site_resolution FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_user_can_manage_company(company_id))));
-
---
--- Name: ediel_test_metering_points gridex_mp_380ac8a3ce0e12824857; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_380ac8a3ce0e12824857 ON public.ediel_test_metering_points FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: integration_api_rate_limit_events gridex_mp_384d5252c67eafa4afa7; Type: POLICY; Schema: public; Owner: -
@@ -225764,12 +225049,6 @@ CREATE POLICY gridex_mp_4000ef68e6a163193810 ON public.platform_actor_aliases FO
 CREATE POLICY gridex_mp_400252019cefb03a0eba ON public.price_plan_versions FOR UPDATE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)))) WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id))));
 
 --
--- Name: customer_import_rows gridex_mp_402949d7fa4d6f1c7704; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_402949d7fa4d6f1c7704 ON public.customer_import_rows FOR INSERT TO service_role WITH CHECK ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
-
---
 -- Name: ediel_message_semantics gridex_mp_402d06e7e56ce5fbed90; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -225828,12 +225107,6 @@ CREATE POLICY gridex_mp_42fe42a6ab46121cc377 ON public.platform_actor_aliases FO
 --
 
 CREATE POLICY gridex_mp_4342d873c3083d7d0563 ON public.company_email_dns_records FOR UPDATE TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)));
-
---
--- Name: customer_import_batches gridex_mp_439a821727e2838de7e3; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_439a821727e2838de7e3 ON public.customer_import_batches FOR DELETE TO service_role USING ((true OR (( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: campaign_versions gridex_mp_44dc282512cfae47e6e6; Type: POLICY; Schema: public; Owner: -
@@ -225966,13 +225239,6 @@ CREATE POLICY gridex_mp_4d6485d44d84437e0144 ON public.integration_api_requests 
 --
 
 CREATE POLICY gridex_mp_4d80a77b2644f7f57097 ON public.ediel_masterdata_reconciliation_items FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: tenant_governance_events gridex_mp_4d84303e2aaf1d5ac937; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_4d84303e2aaf1d5ac937 ON public.tenant_governance_events FOR SELECT TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT gridex_user_company_ids.gridex_user_company_ids
-   FROM public.gridex_user_company_ids() gridex_user_company_ids(gridex_user_company_ids))) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: company_email_settings gridex_mp_4e0f1ab2dd39a7ed6f5a; Type: POLICY; Schema: public; Owner: -
@@ -226227,12 +225493,6 @@ CREATE POLICY gridex_mp_5ad5cf7dfbb2e22fd1d8 ON public.company_memberships FOR I
 CREATE POLICY gridex_mp_5b9a1b5d553ceb0e8576 ON public.domain_events FOR UPDATE TO authenticated USING ((( SELECT auth.role() AS role) = 'service_role'::text)) WITH CHECK ((( SELECT auth.role() AS role) = 'service_role'::text));
 
 --
--- Name: ediel_test_customers gridex_mp_5be27796724c073a4eca; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_5be27796724c073a4eca ON public.ediel_test_customers FOR SELECT TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: admin_users gridex_mp_5cd4177fbf3208e05ad1; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -226299,13 +225559,6 @@ CREATE POLICY gridex_mp_5f6d6e903e0c0d6fbec2 ON public.price_plans FOR UPDATE TO
 CREATE POLICY gridex_mp_5f779cee38c7ed0fd0cb ON public.pricing_preview_lines FOR INSERT TO authenticated WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id))));
 
 --
--- Name: tenant_governance_events gridex_mp_5fe76a03929b295a61ad; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_5fe76a03929b295a61ad ON public.tenant_governance_events FOR SELECT TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT gridex_user_company_ids.gridex_user_company_ids
-   FROM public.gridex_user_company_ids() gridex_user_company_ids(gridex_user_company_ids))) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: customer_correction_requests gridex_mp_60372140f2d1e7613c86; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -226352,12 +225605,6 @@ CREATE POLICY gridex_mp_61c6ee3be167ac38b129 ON public.platform_market_actors FO
 --
 
 CREATE POLICY gridex_mp_61fa75b827de5883b6de ON public.webhook_subscriptions FOR DELETE TO service_role USING ((( SELECT auth.role() AS role) = 'service_role'::text));
-
---
--- Name: customer_import_batches gridex_mp_62827e2c02c62231f111; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_62827e2c02c62231f111 ON public.customer_import_batches FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_read_company(company_id))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
 
 --
 -- Name: consumption_profile_month_weights gridex_mp_62a57a3bbc335d745bee; Type: POLICY; Schema: public; Owner: -
@@ -226486,12 +225733,6 @@ CREATE POLICY gridex_mp_69a9e2aae8eadf9ebde7 ON public.consumption_profile_month
 CREATE POLICY gridex_mp_6a54e8cdadd161117598 ON public.bidding_zones FOR SELECT TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR true));
 
 --
--- Name: tenant_governance_events gridex_mp_6ad783743cc3c7b88490; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_6ad783743cc3c7b88490 ON public.tenant_governance_events FOR UPDATE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
 -- Name: powers_of_attorney gridex_mp_6add9439c74a4d20f62a; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -226526,12 +225767,6 @@ CREATE POLICY gridex_mp_6c709f05968e329ffa28 ON public.supplier_switch_events FO
 --
 
 CREATE POLICY gridex_mp_6cbdaea0b2c2249078ec ON public.ediel_business_errors FOR DELETE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_user_can_manage_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
-
---
--- Name: tenant_governance_events gridex_mp_6cc07de2b8a89a40171f; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_6cc07de2b8a89a40171f ON public.tenant_governance_events FOR INSERT TO service_role WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: billing_underlays gridex_mp_6d134064dfeb024cf146; Type: POLICY; Schema: public; Owner: -
@@ -226588,12 +225823,6 @@ CREATE POLICY gridex_mp_6fc2fd65c239ccd0e318 ON public.admin_users_audit_events 
 CREATE POLICY gridex_mp_6ff87e4738fead118995 ON public.ediel_rule_versions FOR SELECT TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
 
 --
--- Name: customer_import_rows gridex_mp_7024fdf2ac4f133ac5b8; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_7024fdf2ac4f133ac5b8 ON public.customer_import_rows FOR UPDATE TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_read_company(company_id))) WITH CHECK ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
-
---
 -- Name: ediel_routing_decisions gridex_mp_70d46850b1352daafdea; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -226640,12 +225869,6 @@ CREATE POLICY gridex_mp_737106dc2626e7584a09 ON public.company_market_party_rout
 --
 
 CREATE POLICY gridex_mp_73e6ff83f96ea21fd3e9 ON public.normalized_metering_values FOR UPDATE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)))) WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id))));
-
---
--- Name: customer_import_rows gridex_mp_744fa3333b463eb4e9da; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_744fa3333b463eb4e9da ON public.customer_import_rows FOR DELETE TO service_role USING ((true OR (( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: metering_values gridex_mp_7459d8d4221467a1bee7; Type: POLICY; Schema: public; Owner: -
@@ -226695,22 +225918,10 @@ CREATE POLICY gridex_mp_74da37ba8ef5df592802 ON public.external_contract_intakes
 CREATE POLICY gridex_mp_75ed34e77989ce5c4705 ON public.ediel_error_code_mappings FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
--- Name: tenant_governance_events gridex_mp_7614d409a227e9f3ec60; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_7614d409a227e9f3ec60 ON public.tenant_governance_events FOR DELETE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
 -- Name: platform_data_import_runs gridex_mp_7635a1c2db77447b257f; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY gridex_mp_7635a1c2db77447b257f ON public.platform_data_import_runs FOR SELECT TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))));
-
---
--- Name: customer_import_batches gridex_mp_765b5cc6bd1a2778db6d; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_765b5cc6bd1a2778db6d ON public.customer_import_batches FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
 
 --
 -- Name: platform_market_actors gridex_mp_7675aaa1b9cbfaa8bc46; Type: POLICY; Schema: public; Owner: -
@@ -226948,12 +226159,6 @@ CREATE POLICY gridex_mp_877b1ead1a074b2a44b9 ON public.platform_energy_lookup_ca
 CREATE POLICY gridex_mp_887de2d44e7b19d8912e ON public.supplier_switch_events FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
 
 --
--- Name: customer_import_batches gridex_mp_88f85826d568e880fbdc; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_88f85826d568e880fbdc ON public.customer_import_batches FOR INSERT TO service_role WITH CHECK ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
-
---
 -- Name: ediel_business_errors gridex_mp_89160ac6cb1697b07218; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -226976,12 +226181,6 @@ CREATE POLICY gridex_mp_89772773851d36ad22f1 ON public.billing_import_rows FOR S
 --
 
 CREATE POLICY gridex_mp_89d93dd00e811b1d9c8b ON public.email_event_rules FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
--- Name: customer_import_rows gridex_mp_89fd584c477af42b8f33; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_89fd584c477af42b8f33 ON public.customer_import_rows FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
 
 --
 -- Name: price_plans gridex_mp_8a8aff07f268ad4c2142; Type: POLICY; Schema: public; Owner: -
@@ -227104,12 +226303,6 @@ CREATE POLICY gridex_mp_938a6e96c6fa70324c1d ON public.external_contract_intakes
 CREATE POLICY gridex_mp_94b28a477b4f3605ac8f ON public.customer_sites FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id))))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)))));
 
 --
--- Name: production_route_wizard_runs gridex_mp_9516a537eea7ccab7675; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_9516a537eea7ccab7675 ON public.production_route_wizard_runs FOR SELECT TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))));
-
---
 -- Name: spot_price_monthly_summaries gridex_mp_95eeac12078a824b3e96; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227138,18 +226331,6 @@ CREATE POLICY gridex_mp_9661b3e1251b38bb5c88 ON public.platform_data_quality_iss
 --
 
 CREATE POLICY gridex_mp_97291d551989f253485d ON public.ediel_brp_settings FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: customer_import_batches gridex_mp_974d535cab7946068186; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_974d535cab7946068186 ON public.customer_import_batches FOR DELETE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
--- Name: tenant_governance_events gridex_mp_977cbcb0772afe0dcb87; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_977cbcb0772afe0dcb87 ON public.tenant_governance_events FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: grid_owner_contact_routes gridex_mp_985f4183b18eca741d59; Type: POLICY; Schema: public; Owner: -
@@ -227218,12 +226399,6 @@ CREATE POLICY gridex_mp_9c6308fa5899c24ae0d6 ON public.campaign_versions FOR UPD
 CREATE POLICY gridex_mp_9ccd1520d5c35473021c ON public.price_plan_versions FOR INSERT TO authenticated WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id))));
 
 --
--- Name: production_route_wizard_runs gridex_mp_9cdd77253fe9ac36fdd2; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_9cdd77253fe9ac36fdd2 ON public.production_route_wizard_runs FOR INSERT TO service_role WITH CHECK (true);
-
---
 -- Name: website_application_review_items gridex_mp_9d01d7715c21baffc267; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227270,12 +226445,6 @@ CREATE POLICY gridex_mp_9f598da3488d1d960164 ON public.customer_portal_completio
 --
 
 CREATE POLICY gridex_mp_9f70fde0c862614112d2 ON public.customers FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id))))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)))));
-
---
--- Name: production_route_wizard_runs gridex_mp_a09c6fad0bc991f449bd; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_a09c6fad0bc991f449bd ON public.production_route_wizard_runs FOR UPDATE TO service_role USING (true) WITH CHECK (true);
 
 --
 -- Name: ediel_ai_list_discrepancies gridex_mp_a0bafa32083d3a5ad9c1; Type: POLICY; Schema: public; Owner: -
@@ -227504,12 +226673,6 @@ CREATE POLICY gridex_mp_aa35ec7655c830bd6c48 ON public.metering_period_gaps FOR 
 --
 
 CREATE POLICY gridex_mp_aacfa7fcf3de95f59f86 ON public.platform_actor_routes FOR UPDATE TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
--- Name: ediel_test_customers gridex_mp_abcebe2b089625d9c92a; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_abcebe2b089625d9c92a ON public.ediel_test_customers FOR DELETE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: customer_correction_requests gridex_mp_abd39969613f24463e0a; Type: POLICY; Schema: public; Owner: -
@@ -227860,12 +227023,6 @@ CREATE POLICY gridex_mp_bdd1fa8bf3345f1741d3 ON public.webhook_subscriptions FOR
 CREATE POLICY gridex_mp_be074746a4ea5863d408 ON public.gridex_data_retention_policies FOR DELETE TO service_role USING ((( SELECT auth.role() AS role) = 'service_role'::text));
 
 --
--- Name: ediel_test_metering_points gridex_mp_be1f0adf2256732d0439; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_be1f0adf2256732d0439 ON public.ediel_test_metering_points FOR SELECT TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: platform_actor_contacts gridex_mp_bf82ed57a7fc446ba39b; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227944,12 +227101,6 @@ CREATE POLICY gridex_mp_c356aa39390f794620bd ON public.integration_api_clients F
 CREATE POLICY gridex_mp_c3aee7598effd59bb69f ON public.billing_underlays FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
 
 --
--- Name: ediel_test_facilities gridex_mp_c42d2b564f6ed8572c16; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_c42d2b564f6ed8572c16 ON public.ediel_test_facilities FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: platform_market_actors gridex_mp_c435636bf45e6950d392; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227984,12 +227135,6 @@ CREATE POLICY gridex_mp_c52bba1535187de98d59 ON public.pricing_automation_runs F
 --
 
 CREATE POLICY gridex_mp_c5977f1fb69746407dc6 ON public.bidding_zones FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: customer_import_batches gridex_mp_c5cebcde43f4e1373af0; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_c5cebcde43f4e1373af0 ON public.customer_import_batches FOR SELECT TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_read_company(company_id)));
 
 --
 -- Name: platform_grid_area_geometries gridex_mp_c5ff21b15aff7925c1e1; Type: POLICY; Schema: public; Owner: -
@@ -228034,22 +227179,10 @@ CREATE POLICY gridex_mp_c88edb370e2f9de797f1 ON public.platform_actor_routes FOR
 CREATE POLICY gridex_mp_ca05971e93568a3d0690 ON public.platform_data_import_runs FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
--- Name: ediel_test_facilities gridex_mp_ca3cc8685525e3f5a2ff; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_ca3cc8685525e3f5a2ff ON public.ediel_test_facilities FOR UPDATE TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
 -- Name: ediel_rule_versions gridex_mp_ca75d9651c6bb04ab902; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY gridex_mp_ca75d9651c6bb04ab902 ON public.ediel_rule_versions FOR INSERT TO authenticated WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
--- Name: customer_import_batches gridex_mp_caea6004845714ecd37c; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_caea6004845714ecd37c ON public.customer_import_batches FOR UPDATE TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_read_company(company_id))) WITH CHECK ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_write_company(company_id)));
 
 --
 -- Name: ediel_message_semantics gridex_mp_cb90157f1391b51ff4b9; Type: POLICY; Schema: public; Owner: -
@@ -228080,12 +227213,6 @@ CREATE POLICY gridex_mp_cc1321c047b30a8550a3 ON public.customer_cases FOR DELETE
 --
 
 CREATE POLICY gridex_mp_cc1dafb0633876ef0feb ON public.ediel_transport_profiles FOR UPDATE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
-
---
--- Name: tenant_governance_events gridex_mp_cc50dcc12880d3d7dfc7; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_cc50dcc12880d3d7dfc7 ON public.tenant_governance_events FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: admin_users gridex_mp_cc9dbef990a8c1626e2b; Type: POLICY; Schema: public; Owner: -
@@ -228316,12 +227443,6 @@ CREATE POLICY gridex_mp_dc81e1b49d045196c539 ON public.platform_grid_owners FOR 
 CREATE POLICY gridex_mp_dc82372a94a23cd6119d ON public.platform_actor_contacts FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
--- Name: customer_import_rows gridex_mp_dd1c5bb931c46ca7ce36; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_dd1c5bb931c46ca7ce36 ON public.customer_import_rows FOR SELECT TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR public.gridex_can_read_company(company_id)));
-
---
 -- Name: grid_owner_contact_routes gridex_mp_dd271946756c7912d35a; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -228488,12 +227609,6 @@ CREATE POLICY gridex_mp_e5300ad41c36aa638b08 ON public.spot_price_intervals FOR 
 --
 
 CREATE POLICY gridex_mp_e560089dc230260557ef ON public.spot_price_daily_summaries FOR SELECT TO authenticated USING ((true OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
-
---
--- Name: ediel_test_facilities gridex_mp_e66f811aa948cf95dd53; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_e66f811aa948cf95dd53 ON public.ediel_test_facilities FOR SELECT TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
 -- Name: website_application_review_items gridex_mp_e6b46c8c41d4daf15f35; Type: POLICY; Schema: public; Owner: -
@@ -228879,12 +227994,6 @@ CREATE POLICY gridex_mp_fdae2bfae67020257acf ON public.company_capabilities FOR 
 CREATE POLICY gridex_mp_fdcb6c0b899f176fb594 ON public.platform_actor_contact_import_runs FOR INSERT TO authenticated WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
--- Name: production_route_wizard_runs gridex_mp_fe1e1361eed51f133c2d; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_mp_fe1e1361eed51f133c2d ON public.production_route_wizard_runs FOR DELETE TO service_role USING (true);
-
---
 -- Name: ediel_message_events gridex_mp_fe48f5e50207a46cc0c5; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -229021,18 +228130,6 @@ CREATE POLICY gridex_perf_authenticated_select_v1 ON public.customer_correction_
 --
 
 CREATE POLICY gridex_perf_authenticated_select_v1 ON public.customer_data_tasks FOR SELECT TO authenticated USING (true);
-
---
--- Name: customer_import_batches gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.customer_import_batches FOR SELECT TO authenticated USING (true);
-
---
--- Name: customer_import_rows gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.customer_import_rows FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: customer_info_requests gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
@@ -229285,12 +228382,6 @@ CREATE POLICY gridex_perf_authenticated_select_v1 ON public.pricing_preview_line
 --
 
 CREATE POLICY gridex_perf_authenticated_select_v1 ON public.pricing_runs FOR SELECT TO authenticated USING (true);
-
---
--- Name: production_route_wizard_runs gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.production_route_wizard_runs FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: supplier_switch_events gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
@@ -230795,12 +229886,6 @@ CREATE POLICY pricing_run_items_tenant_update ON public.pricing_run_items FOR UP
 ALTER TABLE public.pricing_runs ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: production_route_wizard_runs; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.production_route_wizard_runs ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: public_contract_offers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -231029,12 +230114,6 @@ ALTER TABLE public.tenant_email_templates ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY tenant_email_templates_service_role_all ON public.tenant_email_templates USING ((( SELECT auth.role() AS role) = 'service_role'::text)) WITH CHECK ((( SELECT auth.role() AS role) = 'service_role'::text));
-
---
--- Name: tenant_governance_events; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.tenant_governance_events ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: tenant_integrity_audit_runs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -231893,18 +230972,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_duplicate_resolut
 --
 
 CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_events AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: customer_import_batches tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_import_batches AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: customer_import_rows tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_import_rows AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: customer_info_request_events tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -232927,12 +231994,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.pricing_run_items AS RESTR
 CREATE POLICY tenant_lifecycle_delete_guard ON public.pricing_runs AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
--- Name: production_route_wizard_runs tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.production_route_wizard_runs AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
 -- Name: public_contract_offers tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -232985,12 +232046,6 @@ CREATE POLICY tenant_lifecycle_delete_guard ON public.tenant_email_outbox AS RES
 --
 
 CREATE POLICY tenant_lifecycle_delete_guard ON public.tenant_email_templates AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
-
---
--- Name: tenant_governance_events tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_delete_guard ON public.tenant_governance_events AS RESTRICTIVE FOR DELETE TO authenticated USING (public.gridex_can_write_company(company_id));
 
 --
 -- Name: tenant_legal_overrides tenant_lifecycle_delete_guard; Type: POLICY; Schema: public; Owner: -
@@ -233585,18 +232640,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.customer_duplicate_resolut
 --
 
 CREATE POLICY tenant_lifecycle_insert_guard ON public.customer_events AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: customer_import_batches tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.customer_import_batches AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: customer_import_rows tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.customer_import_rows AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: customer_info_request_events tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -234619,12 +233662,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.pricing_run_items AS RESTR
 CREATE POLICY tenant_lifecycle_insert_guard ON public.pricing_runs AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: production_route_wizard_runs tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.production_route_wizard_runs AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: public_contract_offers tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -234677,12 +233714,6 @@ CREATE POLICY tenant_lifecycle_insert_guard ON public.tenant_email_outbox AS RES
 --
 
 CREATE POLICY tenant_lifecycle_insert_guard ON public.tenant_email_templates AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: tenant_governance_events tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_insert_guard ON public.tenant_governance_events AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: tenant_legal_overrides tenant_lifecycle_insert_guard; Type: POLICY; Schema: public; Owner: -
@@ -235277,18 +234308,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.customer_duplicate_resolut
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.customer_events AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: customer_import_batches tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.customer_import_batches AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: customer_import_rows tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.customer_import_rows AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: customer_info_request_events tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -236311,12 +235330,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.pricing_run_items AS RESTR
 CREATE POLICY tenant_lifecycle_select_guard ON public.pricing_runs AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: production_route_wizard_runs tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.production_route_wizard_runs AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: public_contract_offers tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -236369,12 +235382,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.tenant_email_outbox AS RES
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.tenant_email_templates AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: tenant_governance_events tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.tenant_governance_events AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: tenant_legal_overrides tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -236969,18 +235976,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.customer_duplicate_resolut
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.customer_events AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: customer_import_batches tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.customer_import_batches AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: customer_import_rows tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.customer_import_rows AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: customer_info_request_events tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -238003,12 +236998,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.pricing_run_items AS RESTR
 CREATE POLICY tenant_lifecycle_update_guard ON public.pricing_runs AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
--- Name: production_route_wizard_runs tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.production_route_wizard_runs AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
 -- Name: public_contract_offers tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -238061,12 +237050,6 @@ CREATE POLICY tenant_lifecycle_update_guard ON public.tenant_email_outbox AS RES
 --
 
 CREATE POLICY tenant_lifecycle_update_guard ON public.tenant_email_templates AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
-
---
--- Name: tenant_governance_events tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_update_guard ON public.tenant_governance_events AS RESTRICTIVE FOR UPDATE TO authenticated USING (public.gridex_can_write_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: tenant_legal_overrides tenant_lifecycle_update_guard; Type: POLICY; Schema: public; Owner: -
@@ -240664,7 +239647,7 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.matched_request_ack_eligible_v1(p_sourc
 -- Name: TABLE meter_reading_series; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.meter_reading_series TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.meter_reading_series TO service_role;
 
 --
 -- Name: FUNCTION meter_source_probe_v1(p_company_id uuid, p_source_message_id uuid, p_transaction_id text, p_observation_ordinal integer); Type: ACL; Schema: gridex_e66_intake; Owner: -
@@ -246789,7 +245772,7 @@ REVOKE ALL ON FUNCTION gridex_transport_exception.stage_v1(i jsonb, r jsonb) FRO
 -- Name: TABLE inbound_email_attachments; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_email_attachments TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inbound_email_attachments TO service_role;
 
 --
 -- Name: FUNCTION attachment_hash_v1(a public.inbound_email_attachments); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
@@ -246874,7 +245857,7 @@ GRANT ALL ON FUNCTION gridex_unattributed_intake.is_birth_v1(m public.ediel_mess
 -- Name: TABLE inbound_ediel_parse_results; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_ediel_parse_results TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inbound_ediel_parse_results TO service_role;
 
 --
 -- Name: FUNCTION parse_hash_v1(p public.inbound_ediel_parse_results); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
@@ -258953,8 +257936,8 @@ GRANT ALL ON TABLE public.company_billing_period_summary_v TO service_role;
 -- Name: TABLE company_capabilities; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_capabilities TO authenticated;
-GRANT ALL ON TABLE public.company_capabilities TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.company_capabilities TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.company_capabilities TO service_role;
 
 --
 -- Name: TABLE company_customer_number_sequences; Type: ACL; Schema: public; Owner: -
@@ -259153,8 +258136,8 @@ GRANT ALL ON TABLE public.contract_publication_readiness_v TO service_role;
 -- Name: TABLE contract_publication_revisions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_publication_revisions TO authenticated;
-GRANT ALL ON TABLE public.contract_publication_revisions TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.contract_publication_revisions TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.contract_publication_revisions TO service_role;
 
 --
 -- Name: TABLE customer_addresses; Type: ACL; Schema: public; Owner: -
@@ -259248,15 +258231,15 @@ GRANT ALL ON TABLE public.customer_application_provisioning_steps TO service_rol
 -- Name: TABLE customer_application_workflow_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_application_workflow_events TO authenticated;
-GRANT ALL ON TABLE public.customer_application_workflow_events TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflow_events TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflow_events TO service_role;
 
 --
 -- Name: TABLE customer_application_workflows; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_application_workflows TO authenticated;
-GRANT ALL ON TABLE public.customer_application_workflows TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflows TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflows TO service_role;
 
 --
 -- Name: TABLE customer_authorization_documents; Type: ACL; Schema: public; Owner: -
@@ -259281,7 +258264,7 @@ GRANT ALL ON TABLE public.customer_case_attachments TO service_role;
 -- Name: TABLE customer_case_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_case_events TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_case_events TO service_role;
 
 --
 -- Name: TABLE customer_cases; Type: ACL; Schema: public; Owner: -
@@ -259444,20 +258427,6 @@ GRANT ALL ON TABLE public.customer_identity_change_events TO service_role;
 GRANT ALL ON TABLE public.customer_identity_change_requests TO service_role;
 
 --
--- Name: TABLE customer_import_batches; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.customer_import_batches TO authenticated;
-GRANT ALL ON TABLE public.customer_import_batches TO service_role;
-
---
--- Name: TABLE customer_import_rows; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.customer_import_rows TO authenticated;
-GRANT ALL ON TABLE public.customer_import_rows TO service_role;
-
---
 -- Name: TABLE customer_info_request_events; Type: ACL; Schema: public; Owner: -
 --
 
@@ -259498,7 +258467,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.customer_lifecycle_decisions T
 -- Name: TABLE customer_lifecycle_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_lifecycle_events TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_lifecycle_events TO service_role;
 
 --
 -- Name: TABLE customer_match_review_cases; Type: ACL; Schema: public; Owner: -
@@ -259792,7 +258761,7 @@ GRANT ALL ON TABLE public.ediel_active_actor_settings_v TO service_role;
 -- Name: TABLE ediel_agt_readiness; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_agt_readiness TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_agt_readiness TO service_role;
 
 --
 -- Name: TABLE ediel_ai_list_discrepancies; Type: ACL; Schema: public; Owner: -
@@ -260026,7 +258995,7 @@ GRANT ALL ON TABLE public.ediel_duplicate_ack_candidates_v TO service_role;
 -- Name: TABLE ediel_engine_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_engine_runs TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_engine_runs TO service_role;
 
 --
 -- Name: TABLE ediel_error_code_mappings; Type: ACL; Schema: public; Owner: -
@@ -260531,13 +259500,6 @@ GRANT ALL ON TABLE public.ediel_test_cases TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_cases TO service_role;
 
 --
--- Name: TABLE ediel_test_customers; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ediel_test_customers TO authenticated;
-GRANT ALL ON TABLE public.ediel_test_customers TO service_role;
-
---
 -- Name: TABLE ediel_test_data_sets; Type: ACL; Schema: public; Owner: -
 --
 
@@ -260545,45 +259507,10 @@ GRANT ALL ON TABLE public.ediel_test_data_sets TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_data_sets TO service_role;
 
 --
--- Name: TABLE ediel_test_expected_acks; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ediel_test_expected_acks TO authenticated;
-GRANT ALL ON TABLE public.ediel_test_expected_acks TO service_role;
-
---
--- Name: TABLE ediel_test_expected_values; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ediel_test_expected_values TO authenticated;
-GRANT ALL ON TABLE public.ediel_test_expected_values TO service_role;
-
---
--- Name: TABLE ediel_test_facilities; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ediel_test_facilities TO authenticated;
-GRANT ALL ON TABLE public.ediel_test_facilities TO service_role;
-
---
--- Name: TABLE ediel_test_field_values; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ediel_test_field_values TO authenticated;
-GRANT ALL ON TABLE public.ediel_test_field_values TO service_role;
-
---
--- Name: TABLE ediel_test_metering_points; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ediel_test_metering_points TO authenticated;
-GRANT ALL ON TABLE public.ediel_test_metering_points TO service_role;
-
---
 -- Name: TABLE ediel_test_run_locks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_run_locks TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_test_run_locks TO service_role;
 
 --
 -- Name: TABLE ediel_test_run_messages; Type: ACL; Schema: public; Owner: -
@@ -260652,7 +259579,7 @@ GRANT ALL ON TABLE public.ediel_transport_profiles TO service_role;
 -- Name: TABLE ediel_unlinked_test_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_unlinked_test_messages TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_unlinked_test_messages TO service_role;
 
 --
 -- Name: TABLE ediel_unresolved_items; Type: ACL; Schema: public; Owner: -
@@ -260756,7 +259683,7 @@ GRANT ALL ON TABLE public.grid_area_mappings TO service_role;
 -- Name: TABLE grid_owner_access_agreements; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_access_agreements TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.grid_owner_access_agreements TO service_role;
 
 --
 -- Name: TABLE grid_owner_contact_channels; Type: ACL; Schema: public; Owner: -
@@ -261444,7 +260371,7 @@ GRANT SELECT ON TABLE public.gridex_website_application_work_items_v TO authenti
 -- Name: TABLE inbound_ediel_match_attempts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_ediel_match_attempts TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inbound_ediel_match_attempts TO service_role;
 
 --
 -- Name: TABLE inbound_operation_events; Type: ACL; Schema: public; Owner: -
@@ -261620,7 +260547,7 @@ GRANT ALL ON TABLE public.market_process_policies TO service_role;
 -- Name: TABLE meter_reading_values; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.meter_reading_values TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.meter_reading_values TO service_role;
 
 --
 -- Name: TABLE metering_permission_sites; Type: ACL; Schema: public; Owner: -
@@ -261639,7 +260566,7 @@ GRANT ALL ON TABLE public.metering_point_monthly_consumption TO service_role;
 -- Name: TABLE metering_requirements; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_requirements TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.metering_requirements TO service_role;
 
 --
 -- Name: TABLE metering_value_batches; Type: ACL; Schema: public; Owner: -
@@ -262025,13 +260952,6 @@ GRANT ALL ON TABLE public.pricing_run_items TO authenticated;
 GRANT ALL ON TABLE public.pricing_run_items TO service_role;
 
 --
--- Name: TABLE production_route_wizard_runs; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.production_route_wizard_runs TO authenticated;
-GRANT ALL ON TABLE public.production_route_wizard_runs TO service_role;
-
---
 -- Name: TABLE role_permissions; Type: ACL; Schema: public; Owner: -
 --
 
@@ -262171,7 +261091,7 @@ GRANT ALL ON TABLE public.tenant_ediel_profiles TO service_role;
 -- Name: TABLE tenant_email_domains; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_email_domains TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.tenant_email_domains TO service_role;
 
 --
 -- Name: TABLE tenant_email_outbox_runs; Type: ACL; Schema: public; Owner: -
@@ -262191,13 +261111,6 @@ GRANT ALL ON TABLE public.tenant_email_templates TO service_role;
 --
 
 GRANT ALL ON TABLE public.tenant_event_mail_readiness_v TO service_role;
-
---
--- Name: TABLE tenant_governance_events; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.tenant_governance_events TO authenticated;
-GRANT ALL ON TABLE public.tenant_governance_events TO service_role;
 
 --
 -- Name: TABLE tenant_integrity_audit_runs; Type: ACL; Schema: public; Owner: -
