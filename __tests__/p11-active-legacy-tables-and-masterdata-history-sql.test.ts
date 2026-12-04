@@ -71,7 +71,7 @@ async function triggers(pg: PGlite, table: string) {
   return (await pg.query<{ tgname: string }>(`select tgname from pg_trigger where tgrelid = to_regclass($1) and not tgisinternal order by 1`, [`public.${table}`])).rows.map((r) => r.tgname)
 }
 
-describe('P11 capture of active production-only tables', () => {
+describe('P11 capture of active production-only tables', { timeout: 30_000 }, () => {
   it('fresh install creates all ten tables with the production definition and is idempotent', async () => {
     const pg = await db()
     await pg.exec(capture)
@@ -108,20 +108,18 @@ describe('P11 capture of active production-only tables', () => {
     expect(await catalog(pg)).toEqual(before)
   })
 
-  it('aborts instead of overwriting a drifted table', async () => {
-    const drifts = [
-      'alter table public.customer_import_rows drop constraint customer_import_rows_status_check',
-      'alter table public.tenant_governance_events add column extra text',
-      'create policy extra_read on public.ediel_test_facilities for select to anon using (true)',
-      'drop index public.customer_import_rows_company_idx',
-    ]
-    for (const drift of drifts) {
-      const pg = await db()
-      await pg.exec(capture)
-      await pg.exec(drift)
-      await expect(pg.exec(capture)).rejects.toThrow(/p11_capture_active_legacy_tables_definition_mismatch/)
-    }
-  })
+  // One fresh PGlite per drift (each boots the whole prerequisite schema), so each case gets its own budget.
+  it.each([
+    'alter table public.customer_import_rows drop constraint customer_import_rows_status_check',
+    'alter table public.tenant_governance_events add column extra text',
+    'create policy extra_read on public.ediel_test_facilities for select to anon using (true)',
+    'drop index public.customer_import_rows_company_idx',
+  ])('aborts instead of overwriting a drifted table: %s', async drift => {
+    const pg = await db()
+    await pg.exec(capture)
+    await pg.exec(drift)
+    await expect(pg.exec(capture)).rejects.toThrow(/p11_capture_active_legacy_tables_definition_mismatch/)
+  }, 30_000)
 
   it('rejects broader grants and foreign triggers on an existing table', async () => {
     const pg = await db()
@@ -187,7 +185,7 @@ grant execute on all functions in schema public to authenticated, service_role;
 insert into public.masterdata_audit_log (entity_type, entity_id, action) values ('metering_points', gen_random_uuid(), 'insert');
 `
 
-describe('P11 masterdata_audit_log read-only history', () => {
+describe('P11 masterdata_audit_log read-only history', { timeout: 30_000 }, () => {
   it('is a no-op when the table is absent (fresh install)', async () => {
     const pg = await db()
     const before = await catalog(pg)
