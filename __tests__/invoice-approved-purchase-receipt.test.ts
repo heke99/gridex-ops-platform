@@ -6,7 +6,14 @@ import { POST as purchaseInvoice } from '@/app/api/internal/invoices/[id]/purcha
 import { approveAndSendReadyInvoicesForMonth, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 // GDPR art. 18: no restriction in this billing test (proven in gdpr-invoice-export-*).
-vi.mock('@/lib/billing/invoiceDueDateRecord', async () => (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation())
+// Invoices listed in dueDate.realRecordFor go through the real recorder (and so the real RPC error mapping).
+const dueDate = vi.hoisted(() => ({ realRecordFor: new Set<string>() }))
+vi.mock('@/lib/billing/invoiceDueDateRecord', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/billing/invoiceDueDateRecord')>()
+  const stub = (await import('./helpers/invoiceDueDateRecordStub')).noDueDayDeviation()
+  return { ...real, recordInvoiceDueDateAtSend: (input: Parameters<typeof real.recordInvoiceDueDateAtSend>[0]) =>
+    dueDate.realRecordFor.has(input.invoiceId) ? real.recordInvoiceDueDateAtSend(input) : stub.recordInvoiceDueDateAtSend(input) }
+})
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const ids = vi.hoisted(() => ({
@@ -672,6 +679,40 @@ it('never starts sending when the complete test-center candidate list differs fr
   expect(directItemContextReads()).toEqual([])
   expect(providerCalls).toEqual([])
   expect(writes).toEqual([])
+})
+
+it('records a consumer-status mismatch on that invoice only and still sends the other invoice in the run', async () => {
+  tables.invoice_export_runs[0].financing_mode = 'invoice_service'
+  const sibling = addDirectRunSibling()
+  const mismatchedInvoice = '91000000-0000-4000-8000-000000000004'
+  dueDate.realRecordFor.add(mismatchedInvoice)
+  const freezeCalls: unknown[] = []
+  port.fetch.mockImplementation((input, init) => {
+    const path = new URL(String(input)).pathname
+    // The fixture acknowledges only its primary item; the sibling has no earlier provider acknowledgement.
+    if (path.endsWith('/rpc/gridex_project_direct_capway_ack_v1') && JSON.parse(String(init?.body)).p_item === sibling.id) {
+      return Promise.resolve(Response.json(null))
+    }
+    if (path.endsWith('/rpc/gridex_freeze_invoice_due_date_v1')) {
+      freezeCalls.push(JSON.parse(String(init?.body)))
+      return Promise.resolve(Response.json({ code: '22023', message: 'invoice_due_date_consumer_mismatch', details: null, hint: null }, { status: 400 }))
+    }
+    return databasePort(input, init)
+  })
+  try {
+    const result = await sendApprovedInvoiceExportRun(directRunScope)
+    expect(freezeCalls).toEqual([expect.objectContaining({ p_company: ids.company, p_invoice: mismatchedInvoice })])
+    expect(result).toMatchObject({ sent: 1, failed: 1 })
+    expect(result.results).toEqual(expect.arrayContaining([
+      expect.objectContaining({ itemId: ids.item, status: 'sent' }),
+      expect.objectContaining({ itemId: sibling.id, status: 'configuration_error', errorCode: 'invoice_due_date_consumer_mismatch',
+        error: 'Kundtypen har ändrats sedan fakturan godkändes – förbered fakturan på nytt innan den skickas.' }),
+    ]))
+    expect(tables.customer_invoices.find(row => row.id === mismatchedInvoice)?.status).not.toBe('sent')
+    expect(sibling.status).not.toBe('sent')
+  } finally {
+    dueDate.realRecordFor.clear()
+  }
 })
 
 // finding: OPS-1811-08, OPS-1711-71, OPS-1811B-05
