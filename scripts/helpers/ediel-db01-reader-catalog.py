@@ -21,6 +21,10 @@ READER_SCOPE_BY_SCHEMA = {
     # 836f2d95; its only catalog delta (20261203120000) lies outside this scope.
     '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 4a4a4050 (run 47331508675, P9 1bfd1119a) yields the same reader scope;
+    # 20261204100000 only narrows 18 table ACLs outside this scope.
+    '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
