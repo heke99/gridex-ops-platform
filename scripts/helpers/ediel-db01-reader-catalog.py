@@ -17,6 +17,10 @@ READER_SCOPE_SHA256 = '819095ef9e903d7b57d8f1b9ef5a2b6c39f62fa332f633931774fd589
 READER_SCOPE_BY_SCHEMA = {
     '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 800b91b2 (run 47285230135, 928fc621f) yields the same reader scope as
+    # 836f2d95; its only catalog delta (20261203120000) lies outside this scope.
+    '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
