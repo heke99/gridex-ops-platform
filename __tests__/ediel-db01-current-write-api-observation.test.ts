@@ -118,7 +118,7 @@ lines=(actual_root/'.github/workflows/ediel-db01-current-native.yml').read_text(
 start=next(i for i,line in enumerate(lines) if 'cat > "$DB01_PRIVATE/qualify-current-guards.py"' in line)+1
 end=next(i for i in range(start,len(lines)) if lines[i].strip()=='PY')
 tree=ast.parse(textwrap.dedent('\n'.join(lines[start:end])))
-names={'current_write_api_schema_profile','current_write_api_install_spec','build_current_write_api_sql','install_current_write_api_projection'}
+names={'blocks','reviewed_writer_price_series_reader_absence','current_write_api_schema_profile','current_write_api_install_spec','build_current_write_api_sql','install_current_write_api_projection'}
 definitions=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in names]
 if {node.name for node in definitions}!=names:raise RuntimeError('closed_write_api_projection_missing')
 sha=lambda s:hashlib.sha256(s.encode()).hexdigest()
@@ -141,7 +141,19 @@ after_rows[0]['body_sha256']=original_spec['projection_new_body'];after_rows[1][
 after_rows.append({'schema':'public','name':'gridex_enqueue_normal_supplier_switch_v1','body_sha256':original_spec['coordinator_body']})
 definitions_meta=[{'identity':list(key),'body_sha256':'f'*64} for key in [actor,projection,coordinator]]
 observation={'schema':'db01_current_write_api_observation_v1','status':'OBSERVED_ONLY','native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':schema,'entry_name_present':False,'planned_function_names':['public.ediel_project_accepted_source_state_v1','public.ediel_retention_lock_auth_actor_v1','public.gridex_enqueue_normal_supplier_switch_v1'],'canonical_function_definitions':definitions_meta,'observed_functions':before_rows,'missing_function_names':['public.gridex_enqueue_normal_supplier_switch_v1'],'relation_tokens':[],'unresolved_source_names':[]}
-spec=copy.deepcopy(original_spec);spec['before_catalog_sha256']=sha(json.dumps(before_rows,sort_keys=True,separators=(',',':')));spec['function_count']=3;spec['canonical_definitions_sha256']=sha(json.dumps(definitions_meta,sort_keys=True,separators=(',',':')))
+if case.get('sessionActorAcl'):
+ session_fn=('public','FUNCTION','ediel_retention_session_actor_v1()');session_acl=('public','ACL','FUNCTION ediel_retention_session_actor_v1()')
+ root_blocks=namespace['blocks']((actual_root/'supabase/schema.sql').read_text())
+ granted=root_blocks[session_acl];reader_line='GRANT ALL ON FUNCTION public.ediel_retention_session_actor_v1() TO gridex_price_series_inspection_reader;'
+ replayed='\n'.join(line for line in granted.split('\n') if line!=reader_line)
+ if case['sessionActorAcl']=='extraLoss':replayed='\n'.join(line for line in replayed.split('\n') if 'FROM PUBLIC' not in line)
+ if case['sessionActorAcl']=='unrelatedGrant':replayed+='\nGRANT ALL ON FUNCTION public.ediel_retention_session_actor_v1() TO anon;'
+ expected.update({session_fn:'canonical session actor',session_acl:granted})
+ before_catalog.update({session_fn:'canonical session actor',session_acl:replayed});after_catalog.update({session_fn:'canonical session actor',session_acl:replayed})
+ before_rows.insert(1,{'schema':'public','name':'ediel_retention_session_actor_v1','body_sha256':'e'*64});after_rows.insert(1,dict(before_rows[1]))
+ definitions_meta.append({'identity':list(session_fn),'body_sha256':'f'*64})
+ observation['planned_function_names'].insert(2,'public.ediel_retention_session_actor_v1')
+spec=copy.deepcopy(original_spec);spec['function_count']=len(definitions_meta);spec['before_catalog_sha256']=sha(json.dumps(before_rows,sort_keys=True,separators=(',',':')));spec['canonical_definitions_sha256']=sha(json.dumps(definitions_meta,sort_keys=True,separators=(',',':')))
 if case.get('preimageDrift'):before_rows[0]['body_sha256']='0'*64
 if case.get('metadataDrift'):after_rows[0]['unexpected_flag']=True
 if case.get('surroundingDrift'):after_catalog[stable]='changed unrelated relation'
@@ -245,6 +257,20 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedRcFollowupSchema, observedSchema: capturedFollowupSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
+  })
+  it.each([capturedFollowupSchema, capturedRcFollowupSchema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
+    const result = installProbe({ schema, sessionActorAcl: 'reviewed' })
+    expect(result.error).toBeNull()
+    expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
+  })
+  it.each([
+    { schema: capturedT3017RestoreSchema, sessionActorAcl: 'reviewed' },
+    { schema: capturedRcFollowupSchema, sessionActorAcl: 'extraLoss' },
+    { schema: capturedRcFollowupSchema, sessionActorAcl: 'unrelatedGrant' },
+  ])('refuses any other session actor ACL difference: %j', input => {
+    const result = installProbe(input)
+    expect(result.error).toBe('db01_current_write_api_catalog_mismatch');expect(result.runs).toBe(1)
+    expect(result.receipt.current_write_api_projection?.status).not.toBe('PASS')
   })
   it('does not retry an unknown DDL outcome or grant qualification', () => {
     const result = installProbe({ unknownOutcome: true })
