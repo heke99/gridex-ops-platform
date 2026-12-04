@@ -138,7 +138,7 @@ describe('GDPR-RESTRICT-08: samtycke och routning (020095)', () => {
     io.rpcData = { consentId: CONSENT_ID }
     const url = await redirected(() => recordRestrictionConsentAction(form({
       company_id: 'company-B', restriction_id: RESTRICTION_ID, approved_processing: 'Att Z13 skickas till nätägaren.',
-      information_provided: 'Mottagare, uppgifter, ändamål och rätten att återkalla.', consented_at: '2026-12-03T10:00:00Z',
+      information_provided: 'Mottagare, uppgifter, ändamål och rätten att återkalla.', consented_at: '2026-12-03T10:00',
       evidence_kind: 'recorded_call', evidence_reference: 'S-77', freely_given: 'on', specific: 'on', informed: 'on', unambiguous: 'on',
       message_types: 'PRODAT:Z13', recipients: '7359991000001', segments: 'NAD+UD, CTA',
     })))
@@ -146,11 +146,24 @@ describe('GDPR-RESTRICT-08: samtycke och routning (020095)', () => {
     expect(io.rpcCalls).toEqual([{ name: 'gridex_record_customer_restriction_consent_v1', args: {
       p_company_id: 'company-A', p_restriction_id: RESTRICTION_ID, p_actor_user_id: 'actor-1',
       p_consent: { approvedProcessing: 'Att Z13 skickas till nätägaren.', informationProvided: 'Mottagare, uppgifter, ändamål och rätten att återkalla.',
-        consentedAt: '2026-12-03T10:00:00.000Z', evidenceKind: 'recorded_call', evidenceReference: 'S-77',
+        consentedAt: '2026-12-03T09:00:00.000Z', evidenceKind: 'recorded_call', evidenceReference: 'S-77',
         freelyGiven: true, specific: true, informed: true, unambiguous: true,
         messageTypes: ['PRODAT:Z13'], recipients: ['7359991000001'], segments: ['NAD+UD', 'CTA'] },
     } }])
   })
+
+  it('samtyckestiden från datetime-local tolkas som svensk tid (sommartid)', async () => {
+    io.rpcData = { consentId: CONSENT_ID }
+    await redirected(() => recordRestrictionConsentAction(form({ restriction_id: RESTRICTION_ID, consented_at: '2026-07-01T10:00' })))
+    expect(io.rpcCalls[0].args.p_consent).toMatchObject({ consentedAt: '2026-07-01T08:00:00.000Z' })
+  })
+
+  it.each(['inte-en-tid', '2026-12-03T10:00:00Z', '2026-02-30T10:00', '2026-03-29T02:30'])(
+    'ogiltig samtyckestid %s avvisas utan databasanrop', async (consentedAt) => {
+      expect(await redirected(() => recordRestrictionConsentAction(form({ restriction_id: RESTRICTION_ID, consented_at: consentedAt }))))
+        .toBe('/admin/gdpr/restrictions/ediel-queue?error=restriction_consent_time_invalid')
+      expect(io.rpcCalls).toEqual([])
+    })
 
   it('omarkerade kryssrutor skickas som false (databasen avvisar)', async () => {
     io.rpcError = { message: 'restriction_consent_not_valid' }

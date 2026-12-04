@@ -19,6 +19,7 @@ import {
 } from '@/lib/gdpr/erasure'
 import { CUSTOMER_RESTRICTION_PERMISSION } from '@/lib/gdpr/restriction'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
 import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -457,13 +458,23 @@ export async function recordRestrictionConsentAction(formData: FormData): Promis
     const restrictionId = text(formData, 'restriction_id')
     if (!isUuid(restrictionId)) throw new ErasureCommandError('customer_restriction_not_found')
     const list = (name: string) => text(formData, name).split(',').map((value) => value.trim()).filter(Boolean)
-    const consentedAt = text(formData, 'consented_at')
+    // datetime-local carries no zone: the handler enters Swedish civil time. A value that is
+    // malformed, does not exist (spring forward) or is ambiguous (fall back) is refused here.
+    const consentedAtInput = text(formData, 'consented_at')
+    let consentedAt = ''
+    if (consentedAtInput) {
+      try {
+        consentedAt = stockholmDateTimeInputToUtc(consentedAtInput, null)
+      } catch {
+        throw new ErasureCommandError('restriction_consent_time_invalid')
+      }
+    }
     const result = await callErasureCommand<{ consentId: string }>('gridex_record_customer_restriction_consent_v1', {
       p_company_id: scope.companyId, p_restriction_id: restrictionId, p_actor_user_id: scope.actorUserId,
       p_consent: {
         approvedProcessing: text(formData, 'approved_processing'),
         informationProvided: text(formData, 'information_provided'),
-        consentedAt: consentedAt ? new Date(consentedAt).toISOString() : '',
+        consentedAt,
         evidenceKind: text(formData, 'evidence_kind'),
         evidenceReference: text(formData, 'evidence_reference'),
         freelyGiven: formData.get('freely_given') === 'on',

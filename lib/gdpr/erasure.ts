@@ -154,6 +154,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   restriction_consent_request_is_not_consent: 'Kundens begäran om åtgärden är inget samtycke.',
   restriction_consent_not_valid: 'Samtycket måste vara frivilligt, specifikt, informerat och otvetydigt.',
   restriction_consent_fields_required: 'Ange vad kunden godkände, vilken information kunden fick, tidpunkt (inte i framtiden), underlag, meddelandetyper och mottagare.',
+  restriction_consent_time_invalid: 'Ange samtyckets tidpunkt som ett giltigt datum och klockslag i svensk tid (ett klockslag som saknas eller inträffar två gånger vid omställning till/från sommartid godtas inte).',
   restriction_consent_not_found: 'Samtycket finns inte i valt bolag.',
   restriction_consent_already_withdrawn: 'Samtycket är redan återkallat.',
   customer_erasure_cancel_reason_invalid: 'Ange en orsak på 5–500 tecken.',

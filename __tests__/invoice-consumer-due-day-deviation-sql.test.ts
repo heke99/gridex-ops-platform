@@ -14,6 +14,7 @@ import { requiredInvoiceDueDate, verifiedRecordedDueDate } from '@/lib/billing/i
 // schema.sql (CI capture 836f2d95) already contains this branch's invoice forwards; the helper
 // reverse-rebuilds the exact hash-pinned pre-branch bodies so each forward is applied to its predecessor.
 import { readInvoicePaymentPredecessorSchema } from './helpers/invoicePaymentPredecessorSchema'
+import { followupSection } from './helpers/restrictionDueDateFollowupSections'
 
 const companyA = '00000000-0000-4000-8000-00000000000a'
 const companyB = '00000000-0000-4000-8000-00000000000b'
@@ -77,6 +78,11 @@ beforeAll(async () => {
     .replace(/DO \$change\$[\s\S]*END \$change\$;/, ''))
   await db.exec(readFileSync('supabase/migrations/20261203100400_invoice_payment_period_from_send_date.sql', 'utf8'))
   if (process.env.DUE_DAY_DEVIATION_BASELINE !== '1') await db.exec(migration)
+  // Forward 20261203120000 (B2: consumer derived in the database, N3: deviation customer FK); rerun is a no-op.
+  if (process.env.DUE_DAY_FOLLOWUP_BASELINE !== '1') {
+    await db.exec(followupSection('B2') + followupSection('N3'))
+    await db.exec(followupSection('B2'))
+  }
 }, 60_000)
 afterAll(async () => { await db?.close() })
 
@@ -201,6 +207,35 @@ describe('migration 20261203100600: documented deviation from the consumer 28th 
       OR has_table_privilege('service_role','public.invoice_due_day_deviations','INSERT')
       OR has_function_privilege('authenticated','public.gridex_document_invoice_due_day_deviation_v1(uuid,uuid,uuid,text,text,timestamptz,date,date)','EXECUTE') ok`)
     expect(grants.rows[0].ok).toBe(false)
+  })
+
+  it('the send freeze derives consumer status from the customer row and refuses a disagreeing caller value', async () => {
+    const freeze = async (consumer: boolean | null) => (await db.query<{ r: Record<string, unknown> }>(
+      `SELECT public.gridex_freeze_invoice_due_date_v1($1,$2,'2027-02-09',20,$3) r`, [companyA, invoice, consumer])).rows[0].r
+    await reset('business')
+    await seedDraft(20)
+    await expect(freeze(true)).rejects.toMatchObject({ message: 'invoice_due_date_consumer_mismatch', code: '22023' })
+    await expect(freeze(null)).rejects.toMatchObject({ message: 'invoice_due_date_consumer_mismatch' })
+    expect(await db.query('SELECT 1 FROM public.invoice_due_date_rule_records')).toMatchObject({ rows: [] })
+    expect(await freeze(false)).toMatchObject({ dueDate: '2027-03-01', rule: 'business_term' })
+    // An unknown customer type is a consumer; the caller's business claim is refused.
+    await reset('private')
+    await db.query('UPDATE public.customers SET customer_type = NULL')
+    await seedDraft(20)
+    await expect(freeze(false)).rejects.toMatchObject({ message: 'invoice_due_date_consumer_mismatch' })
+    expect(await freeze(true)).toMatchObject({ dueDate: '2027-03-28', rule: 'consumer_earliest_28th' })
+  })
+
+  it('a documented deviation references the company\'s own customer (composite FK)', async () => {
+    await reset()
+    const foreign = '00000000-0000-4000-8000-0000000000c9'
+    await db.query('INSERT INTO public.customers VALUES ($1,$2,$3)', [foreign, companyB, 'private'])
+    await expect(db.query(`INSERT INTO public.invoice_due_day_deviations(company_id, customer_id, basis, document_reference,
+      documented_by, documented_at, valid_from, valid_to) VALUES ($1,$2,'Avtal om förfallodag den 1:a.','AVTAL-1',$3,now(),'2027-01-01','2027-12-31')`,
+    [companyA, foreign, actor])).rejects.toMatchObject({ code: '23503' })
+    const { rows } = await db.query<{ ok: boolean }>(`SELECT convalidated ok FROM pg_constraint
+      WHERE conname = 'invoice_due_day_deviations_customer_fk'`)
+    expect(rows).toEqual([{ ok: true }])
   })
 
   it('application sends freeze the rule on the company invoice; the TS check accepts only that rule', async () => {
