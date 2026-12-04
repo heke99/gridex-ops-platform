@@ -1,0 +1,367 @@
+// Lagringsmodell för portalinloggningar och webb-/onboardingansökningar (ägarbeslut
+// steg 3, 2026-12-04): kör de riktiga migrationerna 20261206100000 och 20261206100100
+// i PGlite över faktisk DDL från supabase/schema.sql och den faktiska
+// audit19-hjälparen på main (92049c39, rekonstruerad från fixture +
+// 20261201160200 + 20261202061100).
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+const schema = readFileSync('supabase/schema.sql', 'utf8')
+const capture = readFileSync('__tests__/fixtures/audit19-move-out-pre-api60.sql', 'utf8')
+const model = readFileSync('supabase/migrations/20261206100000_portal_application_retention_model.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
+const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
+const setter = 'public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)'
+const closer = 'public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)'
+const reopener = 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'
+const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
+const helperAfterHash = /IS DISTINCT FROM '([a-f0-9]{64})'\n THEN RAISE EXCEPTION 'audit19_portal_retention_function_metadata/.exec(forward)![1]
+const writer = 'public.ediel_review_decision_evidence_retention_v1'
+const action = 'ediel.retention.decision_original_reviewed'
+
+const A = '11111111-1111-4111-8111-111111111111'
+const B = '22222222-2222-4222-8222-222222222222'
+const actor = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const outsider = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const cust = (n: number) => `c0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+const rec = (n: number) => `d0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+
+let db: PGlite
+const sha = (v: string) => createHash('sha256').update(v).digest('hex')
+function definition(sql: string, name: string) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const start = new RegExp(`^CREATE(?: OR REPLACE)? FUNCTION ${escaped}\\(`, 'im').exec(sql)
+  if (!start) throw new Error('Missing actual function: ' + name)
+  const rest = sql.slice(start.index)
+  const delimiter = /\bAS\s+(\$[^$]*\$)/i.exec(rest)
+  if (!delimiter) throw new Error('Missing function delimiter')
+  const end = rest.indexOf(delimiter[1] + ';', delimiter.index + delimiter[0].length)
+  return rest.slice(0, end + delimiter[1].length + 1)
+}
+const checked = new Set(['public.customer_portal_accounts', 'public.customer_portal_identities', 'public.audit_logs',
+  'public.customer_processing_restrictions'])
+function table(name: string) {
+  const start = schema.indexOf('CREATE TABLE ' + name + ' (')
+  if (start < 0) throw new Error('Missing actual table: ' + name)
+  const ddl = schema.slice(start, schema.indexOf('\n);', start) + 3)
+  // Fixture-only: drop generated columns and constraints that call unrelated helpers.
+  const lines = ddl.split('\n').filter(l => !(checked.has(name) ? false : /^\s+CONSTRAINT /.test(l)) && !/GENERATED ALWAYS|\b(public|private|gridex_[a-z_]+)\.[a-z_0-9]+\(/.test(l))
+  return lines.join('\n').replace(/,(\s*\n\);)$/, '$1')
+}
+function block(tag: string) {
+  const start = forward.indexOf(`DO $${tag}$`)
+  const end = forward.indexOf(`$${tag}$;`, start + tag.length + 5)
+  if (start < 0 || end < 0) throw new Error('Missing forward block ' + tag)
+  return forward.slice(start, end + tag.length + 3)
+}
+function mainHelper() {
+  return definition(capture, 'gridex_ediel_retention.audit19_source_contract_v1')
+    .replace('"public.gridex_submit_customer_move_out_v1":"73d3c38f0cc53a4e8b11ccdae2d676666dcff528f83c5129cbdb5c07058078e8"',
+      '"public.gridex_submit_customer_move_out_v1":"15cdf0d450a75302953e13f09f792b7bae989d9fa2ca34a51593a48c5c2d8568"')
+    .replace('"public.gridex_publish_contract_channel":"e06f4b770cda17e95553f2297c0db310419022a3e817df01931b6359bfd36c47"',
+      '"public.gridex_publish_contract_channel":"07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049"')
+}
+async function source(signature: string) {
+  return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
+}
+async function applyForward() {
+  await db.exec(block('audit19_portal_retention_preflight'))
+  const snap = /CREATE TEMPORARY TABLE gridex_audit19_portal_retention_function_scope\b[\s\S]*?;/.exec(forward)
+  await db.exec(snap![0])
+  await db.exec(block('audit19_portal_retention_slot'))
+  await db.exec(block('audit19_portal_retention_profiles_preserved'))
+}
+async function svc<T>(sql: string, params: unknown[] = []) {
+  await db.exec('savepoint svc; set local role service_role')
+  try {
+    const r = (await db.query<{ r: T }>(sql, params)).rows[0].r
+    await db.exec('reset role; release savepoint svc')
+    return r
+  } catch (e) { await db.exec('rollback to savepoint svc; reset role'); throw e }
+}
+type Row = { source_table: string; record_id: string; category: string; decision: string; reason_codes: string[] }
+async function classify(company: string) {
+  return (await db.query<Row>('select * from public.gridex_portal_application_retention_classify_v1($1)', [company])).rows
+}
+const find = (rows: Row[], id: string) => rows.find(r => r.record_id === id)
+async function fingerprint() {
+  const out: Record<string, string> = {}
+  for (const t of ['public.customer_portal_accounts', 'public.customer_portal_identities', 'public.customer_portal_api_access_logs',
+    'public.customer_portal_events', 'public.customer_portal_claims', 'public.website_customer_applications',
+    'public.customer_onboarding_applications', 'public.customer_onboarding_legal_snapshots', 'public.customer_contract_signature_requests',
+    'public.customer_contract_documents', 'public.audit_logs', 'public.customer_portal_access_closures', 'storage.objects']) {
+    out[t] = (await db.query<{ h: string }>(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h from ${t} x`)).rows[0].h
+  }
+  return out
+}
+
+describe('portal/application retention model (owner decision step 3, 2026-12-04)', () => {
+  beforeAll(async () => {
+    expect(sha(/\bAS\s+\$[^$]*\$([\s\S]*)\$[^$]*\$;\s*$/.exec(mainHelper())![1])).toBe(helperMainHash)
+    db = new PGlite()
+    await db.exec(`create role anon;create role authenticated;create role service_role;
+      create role gridex_ediel_retention_owner nologin noinherit bypassrls;
+      create schema gridex_ediel_retention authorization gridex_ediel_retention_owner;
+      create schema storage; create table storage.objects (bucket_id text not null, name text not null, id uuid not null default gen_random_uuid(),
+        primary key (bucket_id, name));
+      grant usage on schema public to service_role;`)
+    for (const name of ['public.companies', 'public.company_memberships', 'public.customers', 'public.customer_processing_restrictions',
+      'public.customer_contracts', 'public.customer_supply_periods', 'public.customer_invoices', 'public.customer_cases',
+      'public.customer_erasure_ledger', 'public.customer_portal_accounts', 'public.customer_portal_identities',
+      'public.customer_portal_api_access_logs', 'public.customer_portal_events', 'public.customer_portal_claims',
+      'public.website_customer_applications', 'public.customer_onboarding_applications', 'public.customer_onboarding_legal_snapshots',
+      'public.customer_contract_signature_requests', 'public.customer_contract_documents',
+      'public.audit_logs', 'gridex_ediel_retention.audit19_approvals_v1', 'gridex_ediel_retention.decision_evidence_policies']) {
+      await db.exec(table(name))
+      // Fixture-only: unrelated NOT NULL columns of supporting tables are relaxed.
+      if (!checked.has(name)) await db.exec(`do $$declare c text;begin for c in select attname from pg_attribute
+        where attrelid='${name}'::regclass and attnum>0 and not attisdropped and attnotnull and attname<>'id' loop
+        execute format('alter table ${name} alter column %I drop not null',c);end loop;end$$`)
+    }
+    for (const name of ['public.gridex_normalize_audit_context_v1', 'public.gridex_guard_history_truncate_v1',
+      'gridex_ediel_retention.audit19_guard_v1', 'public.gridex_customer_erasure_guard_v1',
+      'public.gridex_guard_merged_portal_customer_write', writer]) await db.exec(definition(schema, name))
+    await db.exec(mainHelper())
+    await db.exec(`alter function ${helper} owner to gridex_ediel_retention_owner;
+      revoke all on function ${helper} from public,anon,authenticated,service_role;`)
+    const triggers = ['audit19_owner_delete_guard_v1', 'audit_logs_normalize_context_v1', 'audit19_a9_guard_v1',
+      'zzz_customer_erasure_guard ON public.customer_portal_accounts', 'zzz_customer_erasure_guard ON public.customer_portal_identities',
+      'guard_merged_portal_customer_write BEFORE INSERT OR UPDATE OF company_id, customer_id ON public.customer_portal_accounts',
+      'guard_merged_portal_customer_write BEFORE INSERT OR UPDATE OF company_id, customer_id ON public.customer_portal_identities']
+    for (const t of triggers) {
+      const [name, ...rest] = t.split(' ')
+      const re = new RegExp(`^CREATE TRIGGER ${name} .*${rest.join(' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*;$`, 'm')
+      const trigger = re.exec(schema)
+      if (!trigger) throw new Error('Missing actual trigger: ' + t)
+      await db.exec(trigger[0])
+    }
+    const truncate = /^CREATE TRIGGER gridex_history_truncate_guard .* ON public\.audit_logs .*;$/m.exec(schema)
+    await db.exec(truncate![0])
+    await db.exec(model)
+
+    await db.exec(`insert into public.companies (id, name) values ('${A}','A'),('${B}','B');
+      insert into public.company_memberships (company_id, user_id, status, is_active) values ('${A}','${actor}','active',true),('${B}','${actor}','active',true);`)
+    // A: 1 avslutad kund (ceased), 2 aktiv (avtal), 3 avslutad med öppen faktura, 4 utan slutsignal, 5 hold, 6 begränsning, 7 sammanslagen
+    for (const [n, company, status, extra] of [[1, A, 'terminated', ''], [2, A, 'active', ''], [3, A, 'terminated', ''],
+      [4, A, 'draft', ''], [5, A, 'active', 'hold'], [6, A, 'active', ''], [7, A, 'terminated', 'merged'], [8, B, 'terminated', '']] as const) {
+      await db.exec(`insert into public.customers (id, company_id, status, legal_hold) values ('${cust(n)}','${company}','${status}',${extra === 'hold'})`)
+    }
+    await db.exec(`update public.customers set merged_into_customer_id='${cust(2)}' where id='${cust(7)}';
+      insert into public.customer_contracts (id, company_id, customer_id, status, signed_at, ends_at, termination_notice_date) values
+        ('${rec(90)}','${A}','${cust(2)}','active',now() - interval '1 year',null,null),
+        ('${rec(91)}','${A}','${cust(1)}','terminated',now() - interval '3 years', now() - interval '1 year', current_date - 400),
+        ('${rec(92)}','${A}','${cust(4)}','draft',null,null,null);
+      insert into public.customer_supply_periods (company_id, customer_id, start_date, end_date, status) values
+        ('${A}','${cust(1)}','2020-01-01','2025-01-01','ended');
+      insert into public.customer_invoices (company_id, customer_id, status) values ('${A}','${cust(3)}','overdue');
+      insert into public.customer_processing_restrictions (company_id, customer_id, reference, status, gridex_role, request_channel,
+        reason_code, reason, categories, operations, effective_from, reassessment_responsible, reassessment_due, applied_by)
+      values ('${A}','${cust(6)}','GDPR18-20261201-ABCDEF01','active','controller','customer','legal_claims_of_subject',
+        'Kunden har aviserat rättsligt anspråk','{support_attachments}','{communications}',now(),'${actor}',current_date+30,'${actor}');`)
+    const account = (id: number, n: number, company = A) =>
+      `insert into public.customer_portal_accounts (id, company_id, customer_id, status, is_active) values ('${rec(id)}','${company}','${cust(n)}','active',true);`
+    const identity = (id: number, n: number, company = A) =>
+      `insert into public.customer_portal_identities (id, company_id, customer_id, provider, status, match_strength) values ('${rec(id)}','${company}','${cust(n)}','external','active','strong');`
+    await db.exec(account(1, 1) + identity(2, 1) + account(3, 2) + account(4, 3) + account(5, 4) + account(6, 8, B) + identity(7, 8, B))
+    await db.exec(`update public.customers set merged_into_customer_id=null where id='${cust(7)}';` + account(8, 7)
+      + `update public.customers set merged_into_customer_id='${cust(2)}' where id='${cust(7)}';`)
+    await db.exec(`insert into public.customer_portal_api_access_logs (id, company_id, customer_id, route, action, created_at) values
+        ('${rec(20)}','${A}','${cust(1)}','/login','login', now() - interval '5 years'),
+        ('${rec(21)}','${A}','${cust(5)}','/login','login', now() - interval '5 years'),
+        ('${rec(22)}','${A}','${cust(6)}','/login','login', now() - interval '5 years'),
+        ('${rec(23)}','${A}','${cust(1)}','/login','login', now() - interval '1 month'),
+        ('${rec(24)}','${B}','${cust(8)}','/login','login', now() - interval '5 years');
+      insert into public.customer_portal_events (id, company_id, customer_id, event_type, event_status, created_at) values
+        ('${rec(25)}','${A}','${cust(1)}','login','ok', now() - interval '5 years');
+      insert into public.customer_portal_claims (id, company_id, customer_id, user_id, status, created_at) values
+        ('${rec(26)}','${A}','${cust(1)}','${actor}','rejected', now() - interval '5 years');`)
+    await db.exec(`insert into public.website_customer_applications (id, company_id, customer_id, contract_id, status, created_at, updated_at) values
+        ('${rec(30)}','${A}','${cust(1)}',null,'cancelled', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(31)}','${A}','${cust(4)}','${rec(92)}','needs_information', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(32)}','${A}','${cust(2)}','${rec(90)}','completed', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(33)}','${A}','${cust(5)}',null,'rejected', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(34)}','${A}','${cust(1)}',null,'rejected', now() - interval '1 month', now() - interval '1 month');
+      insert into public.customer_onboarding_applications (id, company_id, customer_id, contract_id, status, created_at, updated_at) values
+        ('${rec(35)}','${A}','${cust(2)}','${rec(90)}','committed', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(36)}','${A}','${cust(1)}',null,'cancelled', now() - interval '3 years', now() - interval '3 years');
+      insert into public.customer_onboarding_legal_snapshots (id, company_id, customer_id, contract_id, content_hash) values
+        ('${rec(40)}','${A}','${cust(2)}','${rec(90)}','${'c'.repeat(64)}');
+      insert into public.customer_contract_signature_requests (id, company_id, customer_id, customer_contract_id, expires_at, used_at, revoked_at) values
+        ('${rec(41)}','${A}','${cust(2)}','${rec(90)}', now() - interval '2 years', now() - interval '2 years', null),
+        ('${rec(42)}','${A}','${cust(4)}','${rec(92)}', now() - interval '2 years', null, null),
+        ('${rec(43)}','${A}','${cust(4)}','${rec(92)}', now() + interval '2 days', null, null);
+      insert into public.customer_contract_documents (id, company_id, customer_contract_id, storage_bucket, storage_path) values
+        ('${rec(44)}','${A}','${rec(90)}','customer-contract-documents','${A}/c.pdf'),
+        ('${rec(45)}','${A}','${rec(91)}','customer-contract-documents','${A}/gone.pdf');
+      insert into storage.objects (bucket_id, name) values ('customer-contract-documents','${A}/c.pdf');`)
+  }, 120_000)
+  beforeEach(async () => { await db.exec('begin') })
+  afterEach(async () => { await db.exec('rollback') })
+  afterAll(async () => { await db.close() })
+
+  it('seeds (b)/(c) as configurable with no decided period and (d) as always retained', async () => {
+    const rows = (await db.query<{ category: string; retention_months: number | null; basis: string }>(
+      'select category, retention_months, basis from public.portal_application_retention_policies order by category')).rows
+    expect(rows).toEqual([
+      { category: 'abandoned_draft', retention_months: null, basis: 'last_activity' },
+      { category: 'login_history', retention_months: null, basis: 'event_time' },
+      { category: 'submitted_or_signed', retention_months: null, basis: 'always_retained' }])
+    await expect(db.exec(`update public.portal_application_retention_policies set retention_months=12 where category='submitted_or_signed'`))
+      .rejects.toThrow(/signed_always_retained/)
+  })
+
+  it('classifies every record into (a)/(b)/(c)/(d) with reason codes; (b)/(c) fail closed without a period', async () => {
+    const r = await classify(A)
+    expect(find(r, rec(1))).toMatchObject({ category: 'account_access', decision: 'retain', reason_codes: ['account_access_record', 'access_ceased_closable'] })
+    expect(find(r, rec(2))?.reason_codes).toEqual(['account_access_record', 'access_ceased_closable'])
+    expect(find(r, rec(3))?.reason_codes).toEqual(['account_access_record', 'access_open'])
+    for (const id of [20, 25, 26]) expect(find(r, rec(id))).toMatchObject({ category: 'login_history', decision: 'blocked', reason_codes: ['no_decided_retention_period'] })
+    expect(find(r, rec(30))).toMatchObject({ category: 'abandoned_draft', decision: 'blocked', reason_codes: ['no_decided_retention_period'] })
+    expect(find(r, rec(42))).toMatchObject({ category: 'abandoned_draft', reason_codes: ['no_decided_retention_period'] })
+    expect(find(r, rec(32))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['linked_signed_contract_evidence'] })
+    expect(find(r, rec(35))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain' })
+    expect(find(r, rec(40))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['signed_legal_snapshot'] })
+    expect(find(r, rec(41))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['signature_completed'] })
+    expect(find(r, rec(44))?.reason_codes).toEqual(['contract_document_file', 'storage_object_present'])
+    expect(find(r, rec(45))?.reason_codes).toEqual(['contract_document_file', 'storage_object_missing'])
+    expect(r.some(x => [rec(6), rec(7), rec(24)].includes(x.record_id))).toBe(false) // tenant B not visible
+  })
+
+  it('applies a configured period with GDPR exemptions; (a) and (d) are never eligible', async () => {
+    await db.exec(`insert into public.portal_application_retention_policies (company_id, category, retention_months, basis, source, decided_by)
+      values ('${A}','login_history',24,'event_time','test','${actor}'),('${A}','abandoned_draft',12,'last_activity','test','${actor}')`)
+    const r = await classify(A)
+    expect(find(r, rec(20))).toMatchObject({ decision: 'eligible', reason_codes: [] })
+    expect(find(r, rec(21))?.reason_codes).toEqual(['legal_hold'])
+    expect(find(r, rec(22))?.reason_codes).toEqual(['processing_restriction_active'])
+    expect(find(r, rec(23))?.reason_codes).toEqual(['within_retention_period'])
+    expect(find(r, rec(30))).toMatchObject({ decision: 'eligible', reason_codes: [] })
+    expect(find(r, rec(31))?.reason_codes).toEqual(['application_in_progress'])
+    expect(find(r, rec(33))?.reason_codes).toEqual(['legal_hold'])
+    expect(find(r, rec(34))?.reason_codes).toEqual(['within_retention_period'])
+    expect(find(r, rec(36))).toMatchObject({ decision: 'eligible' })
+    expect(find(r, rec(42))).toMatchObject({ decision: 'eligible' })
+    expect(find(r, rec(43))?.reason_codes).toEqual(['signature_request_open', 'within_retention_period'])
+    expect(r.filter(x => ['account_access', 'submitted_or_signed'].includes(x.category)).every(x => x.decision === 'retain')).toBe(true)
+  })
+
+  it('dry-run report returns aggregates with reason codes and changes nothing', async () => {
+    const before = await fingerprint()
+    const r = await svc<{ mode: string; deletion_performed: boolean; retention_months: Record<string, number | null>;
+      summary: { category: string; source_table: string; decision: string; reason_code: string; records: number }[] }>(
+      'select public.gridex_portal_application_retention_dry_run_v1($1) r', [A])
+    expect(r.mode).toBe('dry_run')
+    expect(r.deletion_performed).toBe(false)
+    expect(r.retention_months).toEqual({ login_history: null, abandoned_draft: null, submitted_or_signed: null })
+    expect(r.summary).toContainEqual({ category: 'login_history', source_table: 'customer_portal_api_access_logs', decision: 'blocked',
+      reason_code: 'no_decided_retention_period', records: 4 })
+    expect(r.summary.every(s => s.decision !== 'eligible')).toBe(true)
+    expect(JSON.stringify(r)).not.toContain(cust(1))
+    expect(await fingerprint()).toEqual(before)
+  })
+
+  it('relationship state: closes only ceased relationships and blocks each exception', async () => {
+    const r = await svc<{ customers: { customer_id: string; ceased: boolean; reason_codes: string[] }[] }>(
+      'select public.gridex_close_ceased_portal_access_v1($1,null,true) r', [A])
+    const by = (n: number) => r.customers.find(c => c.customer_id === cust(n))
+    expect(by(1)).toEqual({ customer_id: cust(1), ceased: true, reason_codes: [] })
+    expect(by(2)?.reason_codes).toEqual(['contract_open', 'no_relationship_end_signal'])
+    expect(by(3)?.reason_codes).toEqual(['invoice_open'])
+    expect(by(4)?.reason_codes).toEqual(['contract_open', 'application_in_progress', 'no_relationship_end_signal'])
+    expect(by(7)?.reason_codes).toEqual(['customer_merged_handled_by_merge_flow'])
+  })
+
+  it('closes ceased access reversibly, per company, audited; reopen restores the previous state', async () => {
+    const before = await fingerprint()
+    const r = await svc<{ accounts_closed: number; identities_disabled: number; run_id: string }>(
+      'select public.gridex_close_ceased_portal_access_v1($1,$2,false) r', [A, actor])
+    expect([r.accounts_closed, r.identities_disabled]).toEqual([1, 1])
+    const acc = (await db.query<{ id: string; status: string; is_active: boolean }>(
+      'select id, status, is_active from public.customer_portal_accounts order by id')).rows
+    expect(acc.find(a => a.id === rec(1))).toMatchObject({ status: 'closed', is_active: false })
+    expect(acc.filter(a => a.id !== rec(1)).every(a => a.status === 'active' && a.is_active)).toBe(true) // B untouched
+    expect((await db.query<{ status: string }>(`select status from public.customer_portal_identities where id='${rec(2)}'`)).rows[0].status).toBe('disabled')
+    expect((await db.query<{ status: string }>(`select status from public.customer_portal_identities where id='${rec(7)}'`)).rows[0].status).toBe('active')
+    const audit = (await db.query<{ action: string; company_id: string; metadata: { accounts_closed: number; reversible: boolean } }>(
+      `select action, company_id, metadata from public.audit_logs where entity_type='customer_portal_access_closure_run'`)).rows
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ action: 'portal_access.ceased_closed', company_id: A, metadata: { accounts_closed: 1, reversible: true } })
+    expect(JSON.stringify(audit[0])).not.toContain(cust(1))
+    for (const t of ['customer_portal_api_access_logs', 'website_customer_applications', 'customer_onboarding_legal_snapshots', 'storage.objects'])
+      expect((await fingerprint())[t.includes('.') ? t : 'public.' + t]).toBe(before[t.includes('.') ? t : 'public.' + t]) // no deletion
+    const again = await svc<{ accounts_closed: number; identities_disabled: number }>(
+      'select public.gridex_close_ceased_portal_access_v1($1,$2,false) r', [A, actor])
+    expect([again.accounts_closed, again.identities_disabled]).toEqual([0, 0]) // idempotent
+
+    const closures = (await db.query<{ id: string; source_table: string }>('select id, source_table from public.customer_portal_access_closures order by source_table')).rows
+    for (const c of closures) await svc(`select public.gridex_reopen_portal_access_v1($1,$2,$3,'Ny leveransperiod startad') r`, [A, actor, c.id])
+    expect((await db.query<{ status: string; is_active: boolean }>(`select status, is_active from public.customer_portal_accounts where id='${rec(1)}'`)).rows[0])
+      .toEqual({ status: 'active', is_active: true })
+    expect((await db.query<{ status: string }>(`select status from public.customer_portal_identities where id='${rec(2)}'`)).rows[0].status).toBe('active')
+    expect((await db.query<{ n: number }>(`select count(*)::int n from public.audit_logs where action='portal_access.reopened'`)).rows[0].n).toBe(2)
+    await expect(svc(`select public.gridex_reopen_portal_access_v1($1,$2,$3,'igen') r`, [A, actor, closures[0].id])).rejects.toThrow(/closure_not_found/)
+  })
+
+  it('reopen fails closed if access changed after closure and across tenants', async () => {
+    await svc('select public.gridex_close_ceased_portal_access_v1($1,$2,false) r', [A, actor])
+    const id = (await db.query<{ id: string }>(`select id from public.customer_portal_access_closures where source_table='customer_portal_accounts'`)).rows[0].id
+    await expect(svc(`select public.gridex_reopen_portal_access_v1($1,$2,$3,'fel bolag') r`, [B, actor, id])).rejects.toThrow(/closure_not_found/)
+    await db.exec(`update public.customer_portal_accounts set status='active', is_active=true where id='${rec(1)}'`)
+    await expect(svc(`select public.gridex_reopen_portal_access_v1($1,$2,$3,'ändrad') r`, [A, actor, id])).rejects.toThrow(/changed_since_closure/)
+  })
+
+  it('rejects non-members and unprivileged roles; (d) policy cannot be set', async () => {
+    await expect(svc('select public.gridex_close_ceased_portal_access_v1($1,$2,false) r', [A, outsider])).rejects.toThrow(/not_company_member/)
+    await expect(svc(`select public.gridex_set_portal_application_retention_policy_v1($1,$2,'submitted_or_signed',12,'x y z') r`, [A, actor]))
+      .rejects.toThrow(/category_not_configurable/)
+    for (const role of ['anon', 'authenticated']) {
+      for (const fn of [closer, setter, reopener, 'public.gridex_portal_application_retention_dry_run_v1(uuid)', 'public.gridex_portal_application_retention_classify_v1(uuid)']) {
+        expect((await db.query<{ ok: boolean }>('select has_function_privilege($1,$2::regprocedure,\'EXECUTE\') ok', [role, fn])).rows[0].ok).toBe(false)
+      }
+    }
+    expect((await db.query<{ ok: boolean }>(`select has_function_privilege('service_role','public.gridex_portal_application_retention_classify_v1(uuid)','EXECUTE') ok`)).rows[0].ok).toBe(false)
+  })
+
+  it('policy setter records a company period and audits it', async () => {
+    const r = await svc<{ retention_months: number }>(`select public.gridex_set_portal_application_retention_policy_v1($1,$2,'login_history',24,'Ägarbeslut TEST') r`, [A, actor])
+    expect(r.retention_months).toBe(24)
+    expect((await db.query<{ m: number }>(`select public.gridex_portal_application_retention_months_v1('${A}','login_history') m`)).rows[0].m).toBe(24)
+    expect((await db.query<{ m: number | null }>(`select public.gridex_portal_application_retention_months_v1('${B}','login_history') m`)).rows[0].m).toBeNull()
+    expect((await db.query<{ action: string }>(`select action from public.audit_logs where entity_type='portal_application_retention_policy'`)).rows)
+      .toEqual([{ action: 'portal_retention.policy_set' }])
+  })
+
+  describe('audit19 qualification (20261206100100)', () => {
+    it('qualifies exactly the three writers from the actual main helper and preserves existing qualification', async () => {
+      expect(sha(await source(helper))).toBe(helperMainHash)
+      // Before qualification the three new audit_logs writers are unowned: fail closed.
+      await db.exec('savepoint q')
+      await expect(db.query('select gridex_ediel_retention.audit19_source_contract_v1($1) r', [action])).rejects.toThrow(/unowned_or_changed_semantic_consumer/)
+      await db.exec('rollback to savepoint q')
+      await applyForward()
+      expect(sha(await source(helper))).toBe(helperAfterHash)
+      const after = (await db.query<{ r: { writerFunction: string } }>('select gridex_ediel_retention.audit19_source_contract_v1($1) r', [action])).rows[0].r
+      expect(after.writerFunction).toBe(writer)
+      const body = await source(helper)
+      for (const [fn, sig] of [[setter, setter], [closer, closer], [reopener, reopener]]) {
+        const name = fn.split('(')[0]
+        expect(body).toContain(`"${name}":"${sha(await source(sig))}"`)
+        expect(body).toContain(`"${name}":"${sig}"`)
+      }
+    })
+
+    it('fails closed when a writer body differs from the qualified hash', async () => {
+      await db.exec(`create or replace function ${closer.replace(/\(.*/, '')}(p_company_id uuid, p_actor_user_id uuid, p_dry_run boolean)
+        returns jsonb language plpgsql security definer set search_path = '' as $f$begin return '{}'::jsonb; end$f$`)
+      await expect(applyForward()).rejects.toThrow(/exact_predecessor_source_owner_acl_header_required/)
+    })
+
+    it('fails closed when the helper is not the main predecessor (merge-order with #1289)', async () => {
+      await db.exec(`do $$declare b text;begin select prosrc into b from pg_proc where oid='${helper}'::regprocedure;
+        execute format('create or replace function ${helper.replace('(text)', '')}(action text) returns jsonb language plpgsql set search_path=pg_catalog as %L', b || ' ');end$$`)
+      await expect(applyForward()).rejects.toThrow(/exact_predecessor_source_owner_acl_header_required/)
+    })
+  })
+})
