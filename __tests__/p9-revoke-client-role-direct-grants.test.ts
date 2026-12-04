@@ -120,6 +120,25 @@ describe('efter migrationen', () => {
   })
 })
 
+describe('ger aldrig nya rättigheter (nyinstallation)', () => {
+  it('service_role med bara SELECT på vyn får inte INSERT/UPDATE/DELETE', async () => {
+    const fresh = new PGlite()
+    await fresh.exec(`
+      CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;
+      CREATE TABLE public.company_capabilities (company_id uuid);
+      CREATE VIEW public.${view} WITH (security_invoker = true) AS SELECT company_id FROM public.company_capabilities;
+      GRANT SELECT ON public.${view} TO service_role;
+    `)
+    await fresh.exec(migration)
+    const { rows } = await fresh.query<{ privilege_type: string }>(`
+      SELECT privilege_type FROM information_schema.role_table_grants
+      WHERE table_schema = 'public' AND table_name = '${view}' AND grantee = 'service_role'
+      ORDER BY privilege_type`)
+    expect(rows.map((r) => r.privilege_type)).toEqual(['SELECT'])
+    await fresh.close()
+  })
+})
+
 describe('skyddad mot saknade objekt', () => {
   it('migrationen körs utan fel när tabellerna saknas', async () => {
     const empty = new PGlite()

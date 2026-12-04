@@ -19,8 +19,10 @@
 --      customer_application_workflow_events och vyn
 --      canonical_tenant_effective_legal_sources_v. authenticated behåller
 --      RLS-styrd DML men förlorar TRUNCATE/REFERENCES/TRIGGER, som RLS inte täcker.
---   3. service_role behåller SELECT/INSERT/UPDATE/DELETE (det serverkoden
---      använder) men förlorar TRUNCATE/REFERENCES/TRIGGER på samtliga objekt.
+--   3. service_role behåller sina befintliga SELECT/INSERT/UPDATE/DELETE (det
+--      serverkoden använder) men förlorar TRUNCATE/REFERENCES/TRIGGER på samtliga
+--      objekt. Migrationen ger inga nya rättigheter (vyn förblir SELECT-only där
+--      den redan är det).
 --
 -- Idempotent och skyddad: saknade objekt hoppas över, och REVOKE av en
 -- rättighet som inte finns är en no-op.
@@ -68,7 +70,6 @@ begin
 
     if v_has_service then
       execute format('revoke truncate, references, trigger on table %s from service_role', v_rel);
-      execute format('grant select, insert, update, delete on table %s to service_role', v_rel);
     end if;
   end loop;
 end
