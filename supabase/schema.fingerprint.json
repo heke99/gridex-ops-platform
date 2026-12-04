@@ -124,8 +124,8 @@
       "sha256": "e0a7e79a90a5de0452a17d396b75a4137444ef431bcb4c6fd186716a2b4e164b"
     },
     "relation_grants": {
-      "count": 18129,
-      "sha256": "25b1ef0656aaccb7611d97dc676e7bc393a20138c5aa4befbf8054341f372b59"
+      "count": 18063,
+      "sha256": "f4113490a98e3919fe962f06cc341b465a5e37a1384f829c0459b0befa60392d"
     },
     "relations": {
       "count": 1142,
@@ -144,5 +144,5 @@
       "sha256": "64b68f0f83d2179d93951809d4ad2f6a1dbd75c0084abfde44c6e621e0f0414c"
     }
   },
-  "sha256": "1930c51d6850c7578436f763bc9dee36394e60c037a007b73f317acbc21c6962"
+  "sha256": "0f2e233387af35f4c33c5ce2488334ac880467ea62e428b3ca413f3e7b6865a6"
 }

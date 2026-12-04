@@ -25,6 +25,8 @@ const capturedT3017RestoreSchema = '9bf7c28741b4f094c55c30901e7c311b199cfffe4125
 const capturedFollowupSchema = '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd'
 // 928fc621f (20261203120000): writer closure, ACLs and CONTRL byte-identical to 836f2d95.
 const capturedRcFollowupSchema = '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28'
+// P9 1bfd1119a (20261204100000): only 18 non-writer table ACLs narrow; writer closure, ACLs and CONTRL byte-identical to 800b91b2.
+const capturedP9GrantRevocationSchema = '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -228,7 +230,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -255,10 +257,11 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedT3017RestoreSchema, observedSchema: capturedRoleProfileSchema },
     { schema: capturedFollowupSchema, observedSchema: capturedT3017RestoreSchema },
     { schema: capturedRcFollowupSchema, observedSchema: capturedFollowupSchema },
+    { schema: capturedP9GrantRevocationSchema, observedSchema: capturedRcFollowupSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
-  it.each([capturedFollowupSchema, capturedRcFollowupSchema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
+  it.each([capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
     const result = installProbe({ schema, sessionActorAcl: 'reviewed' })
     expect(result.error).toBeNull()
     expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
@@ -267,6 +270,8 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedT3017RestoreSchema, sessionActorAcl: 'reviewed' },
     { schema: capturedRcFollowupSchema, sessionActorAcl: 'extraLoss' },
     { schema: capturedRcFollowupSchema, sessionActorAcl: 'unrelatedGrant' },
+    { schema: capturedP9GrantRevocationSchema, sessionActorAcl: 'extraLoss' },
+    { schema: capturedP9GrantRevocationSchema, sessionActorAcl: 'unrelatedGrant' },
   ])('refuses any other session actor ACL difference: %j', input => {
     const result = installProbe(input)
     expect(result.error).toBe('db01_current_write_api_catalog_mismatch');expect(result.runs).toBe(1)
@@ -444,7 +449,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedRcFollowupSchema)
+    expect(schemaSha256).toBe(capturedP9GrantRevocationSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -561,10 +566,11 @@ session_ack=subprocess.check_output(['git','show','7f48e6b900e6a4858702f3a714531
 ac0048c2=subprocess.check_output(['git','show','0e973f5df25a5fd3f74d012a5f5c560a5945821e:supabase/schema.sql'],text=True)
 t3017=subprocess.check_output(['git','show','78871019f8a0386a83cba0b09be3ce2be66effb7:supabase/schema.sql'],text=True)
 followup836=subprocess.check_output(['git','show','928fc621ff4f685b1235d881a25faf5f3541dd00:supabase/schema.sql'],text=True)
+rc800=subprocess.check_output(['git','show','0949a053b1a0204ec908753abe9d92a913093356:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,t3017,followup836,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,t3017,followup836,rc800,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -572,9 +578,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc=results
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9=results
  successor=ac0048c2_result
- del results[-9:]
+ del results[-10:]
  def changed_objects(before,after):
   return [list(key) for key in sorted(set(before['catalog'])|set(after['catalog']))
           if before['catalog'].get(key)!=after['catalog'].get(key)]
@@ -660,6 +666,15 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    'rcWriterUnchanged':rc['names']==followup['names'] and rc['definitions']==followup['definitions'] and rc['acl']==followup['acl'],
    'rcContrlUnchanged':all(rc['catalog'][key]==followup['catalog'][key] for key in (contrl,contrl_acl)),
    'rcWriterProfile':namespace['current_write_api_schema_profile'](rc['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
+   'p9Schema':p9['schema'],'p9Changed':changed_objects(rc,p9),
+   'p9AclNarrowingOnly':all(set(l for l in rc['catalog'][k].splitlines()) and all(
+     any(n.split(' ON ')[1:]==o.split(' ON ')[1:] and set(n.split(' ON ')[0][len('GRANT '):].split(','))<=(
+       {'SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN'} if o.split(' ON ')[0]=='GRANT ALL' else set(o.split(' ON ')[0][len('GRANT '):].split(',')))
+       for o in rc['catalog'][k].splitlines() if o.startswith('GRANT '))
+     for n in p9['catalog'][k].splitlines() if n.startswith('GRANT ')) for k in map(tuple,changed_objects(rc,p9))),
+   'p9WriterUnchanged':p9['names']==rc['names'] and p9['definitions']==rc['definitions'] and p9['acl']==rc['acl'],
+   'p9ContrlUnchanged':all(p9['catalog'][key]==rc['catalog'][key] for key in (contrl,contrl_acl)),
+   'p9WriterProfile':namespace['current_write_api_schema_profile'](p9['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
    'baselineRowsPins':sorted({namespace['current_write_api_schema_profile'](x)['baseline_observed_rows_sha256'] for x in spec['reviewed_schema_hashes']}),
    '949InWriter':any('gridex_ack_authority.read_outbound_originals_v1' in x['names'] for x in results),'beforeCatalogPin':spec['before_catalog_sha256']}))
 `
@@ -667,7 +682,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1003,6 +1018,33 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     rcWriterUnchanged: true,
     rcContrlUnchanged: true,
     rcWriterProfile: true,
+    // 4a4a4050 (P9, 20261204100000) changes exactly 18 table ACLs, each only losing privileges
+    // (TRUNCATE/REFERENCES/TRIGGER); no writer name, definition, ACL or CONTRL object changes.
+    p9Schema: capturedP9GrantRevocationSchema,
+    p9Changed: [
+      ['public', 'ACL', 'TABLE company_capabilities'],
+      ['public', 'ACL', 'TABLE contract_publication_revisions'],
+      ['public', 'ACL', 'TABLE customer_application_workflow_events'],
+      ['public', 'ACL', 'TABLE customer_application_workflows'],
+      ['public', 'ACL', 'TABLE customer_case_events'],
+      ['public', 'ACL', 'TABLE customer_lifecycle_events'],
+      ['public', 'ACL', 'TABLE ediel_agt_readiness'],
+      ['public', 'ACL', 'TABLE ediel_engine_runs'],
+      ['public', 'ACL', 'TABLE ediel_test_run_locks'],
+      ['public', 'ACL', 'TABLE ediel_unlinked_test_messages'],
+      ['public', 'ACL', 'TABLE grid_owner_access_agreements'],
+      ['public', 'ACL', 'TABLE inbound_ediel_match_attempts'],
+      ['public', 'ACL', 'TABLE inbound_ediel_parse_results'],
+      ['public', 'ACL', 'TABLE inbound_email_attachments'],
+      ['public', 'ACL', 'TABLE meter_reading_series'],
+      ['public', 'ACL', 'TABLE meter_reading_values'],
+      ['public', 'ACL', 'TABLE metering_requirements'],
+      ['public', 'ACL', 'TABLE tenant_email_domains'],
+    ],
+    p9AclNarrowingOnly: true,
+    p9WriterUnchanged: true,
+    p9ContrlUnchanged: true,
+    p9WriterProfile: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
 })
