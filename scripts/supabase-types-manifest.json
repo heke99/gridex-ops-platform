@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-04T16:48:22.548573+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47379092351",
-  "sha256": "a9c3a491ee7b7208f129023a422e798891d9c36085a57084502f0bcf574a5e4e",
-  "latest_migration": "20261204163100_masterdata_audit_log_read_only_history.sql",
-  "latest_migration_schema_effect": "Creates the ten active legacy tables on fresh install with their production grants, policies and platform_table_classification rows (20261204163000); masterdata_audit_log read-only history is a fresh-install no-op (20261204163100); on top of P6 (20261204090000, no-op) and P9 (20261204100000 ACL narrowing); captured from P11 merge head bb341dfbe.",
+  "generated_at": "2026-12-04T22:57:41.716459+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47442118298",
+  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
+  "latest_migration": "20261205100200_erasure_support_attachments_shared_retention_check.sql",
+  "latest_migration_schema_effect": "Adds customer derived-data purge policies, storage queue, attachment archive copies and retention classes with their functions, RLS and service-role-only ACLs (20261205100000); qualifies AUDIT19 purge consumers (20261205100100) and the shared-retention check in erasure support attachments (20261205100200); captured from PR #1289 head c30fcc548 (migration set identical to e37ebc2ba).",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "c30fcc548ab5604002fb0830e7fc49a861a0214e",
+    "source_tree": "af1bf3a92cd2746592e6bfbd8f3ede2b1bcf9e58",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47442118298,
+    "workflow_job_id": 145422245436,
+    "attempt": 1,
+    "artifact_id": 15898157207,
+    "artifact_name": "staff-schema-capture-c30fcc548ab5604002fb0830e7fc49a861a0214e",
+    "artifact_archive_sha256": "6e3bffb352518a81b8f28bf0cca4ec8e27d1dc1f50b11ca48425630a3e030701",
+    "artifact_archive_bytes": 2314391,
+    "capture_receipt_sha256": "9a98398c8798a3120948fe98e31fbf3b0da3ac35260f4e576d438c3119fbd0e1",
+    "raw_output_sha256": {
+      "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
+      "schema.sql": "74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6",
+      "schema.fingerprint.json": "c729bd8ab2a51ab541bca4bf5ebc56075bd0b7f06a74f01e8029f739418c4a12"
+    },
+    "schema_fingerprint": "4b8419e0e886fd8e202007b343cc33e51687417574bd3af9c4f4b2b3132e8dea",
+    "actual_capture_completed_at": "2026-12-04T22:57:41.716459+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1786,
+      "sha256": "a118034dd04d66772060ea4cc1fe127ff01fe63367452fffc22052a0d20e1924"
+    }
+  },
+  "pre_20261205_retention_purge_main_p11_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "bb341dfbebf31612e2090f8fc7a90c74e87f1c74",
     "source_tree": "91b6c236933fffad5af46439b343fd494d5847d7",
