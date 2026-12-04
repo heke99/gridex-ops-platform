@@ -1,0 +1,577 @@
+område,flik,rader,kontrollerade,metod,kommentar
+"Kuvert, CONTRL, flöden, konsistens",Alla 1 017 flikar (hyperlänkar),120415 länkar,120415,maskinellt,Inga interna länkar till saknade flikar eller till rader utanför flikens storlek. Externa dokumentnummer jämförda med Källregister.
+"Kuvert, CONTRL, flöden, konsistens",Alla 1 017 flikar (ID-kolumn),~113000,alla,maskinellt,"ID-dubbletter inom flik finns bara i referens- och provflikar med flerradiga poster (Källhänvisningar vNN, Ediel provsteg m.fl.). Det bedöms vara avsiktligt. Dubbletter mellan flikar: se fynd om energidelningsfält."
+"Kuvert, CONTRL, flöden, konsistens",Alla flikar med kolumnen Käll-ID (108 st),24512 token,24512,maskinellt,Kontrollerade mot Källregister och mot ID som definieras i flikar.
+"Kuvert, CONTRL, flöden, konsistens",Flikregister,1019,1015,maskinellt,Alla 1 015 namn finns. Start här och Flikregister saknas i registret (avsiktligt). Radantalen stämmer efter justering för rubrikrader. Avvikelserna på ±1 i 48 flikar förklaras av extra rubrik- eller sökrader.
+"Kuvert, CONTRL, flöden, konsistens","Rättningar i basen, Rättningar efter v8, Ändringar efter v9–v19",277 ändringar,277,"maskinellt (openpyxl, cell mot nytt värde)","241 identiska, 36 ersatta av senare ändring, 0 avvikande."
+"Kuvert, CONTRL, flöden, konsistens",Källregister,61,57,maskinellt (SHA-256 mot all.sha och nedladdad r7),"Alla SHA som går att kontrollera stämmer. TECH_R7 226b32… = hämtad rev 7. Utgåvor och datum stämmer mot omslagen (P26 r4 2026-11-04, P27 r1, U25 r5, NEMHB 26B 2026-10-01, EIFS 2025:1 i kraft 2025-06-01, AI 14.A r3 giltig 2025-10-01)."
+"Kuvert, CONTRL, flöden, konsistens",EDIFACT-kuvert,50,46,läst mot T r7 s.13–26,
+"Kuvert, CONTRL, flöden, konsistens",CONTRL,47,44,läst mot T r7 s.12–17,
+"Kuvert, CONTRL, flöden, konsistens",Versionsval,40,36,läst,
+"Kuvert, CONTRL, flöden, konsistens",Start här,66,40,läst,
+"Kuvert, CONTRL, flöden, konsistens",Flöden och byggregler,1213,8,"riktad sökning (certifikat, CONTRL, rev 6-hänvisningar)",Ingen kvarvarande 5-årsregel och ingen Mimer-hänvisning som T-krav.
+"Kuvert, CONTRL, flöden, konsistens","Versionshistorik (Ändringar efter vN, Källindex vN, Källgranskning vN, Läsrättelse)",ca 900,inventerade,maskinellt via ändringskontrollen,Ingen motsägelse mot basflikarna hittad. Ändringsloggarna slutar vid v19; senare ändringar redovisas bara i Källkvitton vNN.
+"Kuvert, CONTRL, flöden, konsistens",Lathund v51,"14 påståenden, 13 länkar",alla,läst mot källorna,Se rapporten.
+"Kuvert, CONTRL, flöden, konsistens",Certifikat och kryptering,56,52,läst mot T r7 A.3–A.4 s.43–54 och CP5,"X.509-fält, keyUsage (även keyCertSign för CA), 3DES, CRL-tider, två år från 2027-01-07 stämmer. Avvikelser: CERT-CRL-FEL (designval mot T) och sidhänvisning i CERT-NY-ADRESS."
+"Kuvert, CONTRL, flöden, konsistens",Tekniska gränsfall,22,18,läst,"T8-01 till T8-18 stämmer mot T r7, AI14 och EIFS 1 kap. 4 § (08.40-gränsen)."
+"Kuvert, CONTRL, flöden, konsistens",Byggordning,14,10,läst,Översikt utan egna sakpåståenden. Inga fel.
+"Kuvert, CONTRL, flöden, konsistens",Kanaler och ECP,48,"8 (SMTP-raderna 34–39, 45, 48)",läst mot T r7 §3.1 s.20–21 och A.1 s.40,"ECP-raderna (5–30, 40–47) är utanför uppdraget. Två OFULLSTÄNDIG."
+"Kuvert, CONTRL, flöden, konsistens",Kuvert före utskick,80,76,läst (förväntat utfall och källa per prov),Förväntningarna stämmer mot T r7. Avvikelserna gäller Gridex kod och redovisas av matrisen själv.
+"Kuvert, CONTRL, flöden, konsistens",ACK korrelation och status,98,33,stickprov (var tredje rad) och riktad kontroll,"A255/ACW, LI, 312/313, UCI stämmer mot P26 s.100–109, U25 s.113–119 och T s.16. Resten avser Gridex kodställen."
+"Kuvert, CONTRL, flöden, konsistens",Kanoniska beslut,84,80,"läst (syntax-, applikationsbeslut och UCI per prov)",Stämmer. RT-P-UTAN-0031 ger UCI 1 i enlighet med T §2.1 och vårt ACK-01.
+"Kuvert, CONTRL, flöden, konsistens",CONTRL sändgränser,162,45 regelvarianter,läst per regelvariant,"Varianterna stämmer mot T r7 s.13, 16, 23–25 och §5.4.4 s.30."
+"Kuvert, CONTRL, flöden, konsistens",AI och BI,65,61,läst mot AI14 s.8–10,Alla 10 huvud- och 21 detaljpositioner för AI och BI stämmer.
+"Kuvert, CONTRL, flöden, konsistens",AI och BI per filriktning,103,30,stickprov,Stämmer.
+"Kuvert, CONTRL, flöden, konsistens",AI BI filprov / filfacit / positionsfacit,157/27/35,0,ej prövat,Inte hunnet med.
+"Kuvert, CONTRL, flöden, konsistens","OPPNA_FRAGOR Q3, Q22–Q26, Q29, Q30 + ID-05, ACK-01, ENV-05, ENV-23, TR-16, TR-25",14 poster,14,jämförda mot matrisen och källan,Se rapporten.
+"Kuvert, CONTRL, flöden, konsistens","B8–B9 (våra rättelser inom T, CONTRL, AI och certifikat)",ca 25 poster,ca 25,jämförda,"B10 (UTILTS, handbok, test) ligger utanför mitt område och är inte jämförd."
+PRODAT och APERAK,PRODAT per undertyp,2854,2850,maskinellt,Tryckt status mot PX (d79052a9) och P §2.2-text; cellreferenser och sidhänvisningar; kodkolumner mot Bilaga 4/§2.6; noter för D-fält lästa per fält
+PRODAT och APERAK,PRODAT 27A per undertyp,3154,3150,maskinellt + läst (S-varianter),"Tryckt status mot P27 §2.2 (tolkad ur PDF-text, verifierad mot 26.A/PX); S-varianter lästa mot §2.3 och Bilaga 5"
+PRODAT och APERAK,PRODAT 27A varianter,8,4,läst,
+PRODAT och APERAK,PRODAT 27A övergång,16,12,läst,
+PRODAT och APERAK,Kvittens och fel,249,90,"läst (P-K-rader) / ej prövat (U-K-rader, annat område)",P-K-rader mot Bilaga 4 s.122–127
+PRODAT och APERAK,APERAK fält,34,14,läst,PRODAT-rader mot §3.3/§3.5
+PRODAT och APERAK,Meddelanden och undertyper,61,40,läst,PRODAT-rader mot §2.1 och §2.6
+PRODAT och APERAK,Källavvikelser,46,15,läst,PRODAT-rader
+PRODAT och APERAK,Bygg varje meddelande,19,2,stickprov,
+PRODAT och APERAK,"Övriga ~265 PRODAT/kvittens-flikar (Z04D…Z08, Z05C, Z04L LK m.fl., kvittensregler)",~25000,0,ej prövat (grep efter ERC/A903-koder och fasta texter över alla),"Koder i ERC/A903/A905 maskinellt kontrollerade över hela området: endast 40/41/42/100 och 100,102–110; ERC43 bara som avvisat motexempel"
+PRODAT och APERAK,Fält per meddelande / Segmentstruktur / Elementstruktur / Fältfacit,3266,0,ej prövat,tidsbrist
+PRODAT och APERAK,Elementstruktur (PRODAT + APERAK för PRODAT),664,664,maskinellt,"Klass, format och status mot P §2.6/§3.5 per sida: 642 lika, 22 kompositer utan formatrad (ok), 0 avvikelser. Fasta värden och kvalificerare saknas på 100 rader (OFULLSTÄNDIG)"
+PRODAT och APERAK,Segmentstruktur (PRODAT + APERAK för PRODAT),98,98,maskinellt,Alla rubriker i §2.6 finns; maxförekomst tom på alla rader
+PRODAT och APERAK,Fält per meddelande (PRODAT),1618,1226,maskinellt,"Status mot PX: 1222 lika, 4 tomma; 392 rader (fortsättningsnoter/register) ej prövbara; kvalificerare (DTM/RFF/CCI/NAD) jämförda mot §2.6-exemplen, alla lika"
+PRODAT och APERAK,Fältfacit och felgrenar + PRODAT 217 fältfacit,12+270,282,läst/maskinellt,Tillåtna 217-koder per undertyp lika med PRODAT per undertyp
+PRODAT och APERAK,Variantflikar Z03*–Z18* och kvittensflikar,~25000,alla rader maskinellt för ERC 41/A904 mot sändkrav; fristtexter maskinellt,maskinellt + stickprov,"11 träffar granskade, alla falsklarm (andra undertyper i samma cell); APERAK-frist överallt 30 min; 3 vardagar stöds av EIFS 2025:1. Stickprov var tionde rad ej utfört systematiskt"
+PRODAT och APERAK,Fynd 1–5 omprövade,5,5,"läst (PDF-bild P27 s.33, 35, 36)",Z13S/217 bekräftat FEL; 235/236 bekräftat; E37 i Z18S var mitt fel och är struket (modellen visar B77–B80)
+PRODAT och APERAK,PRODAT_27A_varianter,4,4,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Meddelanden_och_undertyper,57,57,maskinellt (alla rader) – del 3,"23 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Bygg_varje_meddelande,15,15,maskinellt (alla rader) – del 3,"12 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_register_2_,20,20,maskinellt (alla rader) – del 3,"16 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,APERAK_fält,30,30,maskinellt (alla rader) – del 3,"25 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källavvikelser,42,42,maskinellt (alla rader) – del 3,"28 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_26A_och_27A_källceller,1001,1001,maskinellt (alla rader) – del 3,"325 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_27A_APERAK,14,14,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_27A_övergång,12,12,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_källjämförelse,12,12,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Allmän_APERAK_05B,123,123,maskinellt (alla rader) – del 3,"123 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_originalexempel,42,42,maskinellt (alla rader) – del 3,"12 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Beslut_och_kvittensöversikt,11,11,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensråd_och_spärrar,57,57,maskinellt (alla rader) – del 3,"38 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fältfacit_och_felgrenar,8,8,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_217_fältfacit,266,266,maskinellt (alla rader) – del 3,"226 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,APERAK_originalfacit,27,27,maskinellt (alla rader) – del 3,"26 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_produkt-_och_fältval,11,11,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z06_fält_och_tillämpning,44,44,maskinellt (alla rader) – del 3,"30 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z06_el_produktkoder,15,15,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z06_el_fältkombinationer,1610,1610,maskinellt (alla rader) – del 3,"1430 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z06_bygg-_och_felvillkor,11,11,maskinellt (alla rader) – del 3,"9 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_SG14_antal,8,8,maskinellt (alla rader) – del 3,"8 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_valda_exempelfält,38,38,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_revisionsspår_v16,36,36,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z04D_och_Z10M,15,15,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04D_och_Z10M_fält,171,171,maskinellt (alla rader) – del 3,"70 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04D_och_Z10M_byggvillkor,28,28,maskinellt (alla rader) – del 3,"19 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04D_Z10M_produktfamiljer,15,15,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z10M_villkor_för_242_och_254,54,54,maskinellt (alla rader) – del 3,"54 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04D_Z10M_förväntade_kontroller,33,33,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04D_och_Z10M_exempelfält,4,4,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04D_utkast_och_byggstopp,3,3,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_källjämförelse_v17,97,97,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Marknadsregler_för_Z04D_Z10M,23,23,maskinellt (alla rader) – del 3,"20 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z04L_och_Z04LK,19,19,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_fältmatris,1136,1136,maskinellt (alla rader) – del 3,"504 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_regelmatris,16,16,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_källbeslut,42,42,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_produktkoder,15,15,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_exempelfält,2,2,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_marknadsflöden,35,35,maskinellt (alla rader) – del 3,"27 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_kodgranskning,19,19,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_bevarade_körfall,11,11,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04L_LK_Git_filjämförelse,27,27,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z05L_och_Z05LK,23,23,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_fältmatris,1136,1136,maskinellt (alla rader) – del 3,"704 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_regelmatris,15,15,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_källbeslut,33,33,maskinellt (alla rader) – del 3,"11 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_marknadsflöden,40,40,maskinellt (alla rader) – del 3,"23 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_fysiska_korrelationsfall,11,11,maskinellt (alla rader) – del 3,"11 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_kodgranskning,18,18,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_bevakning_av_Z05L,6,6,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_bevarade_körfall,42,42,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05L_LK_Git_filjämförelse,32,32,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z05C,21,21,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_fältmatris,568,568,maskinellt (alla rader) – del 3,"364 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_regelmatris,14,14,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_källbeslut,31,31,maskinellt (alla rader) – del 3,"17 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_och_tryckta_kontraster,3,3,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_marknadsflöden,27,27,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_kodgranskning,15,15,maskinellt (alla rader) – del 3,"13 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_bevarade_körningar,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_bevarade_testfall,31,31,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z05C_Git_filjämförelse,7,7,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z08H_och_Z08LK,24,24,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_LK_fältmatris,1136,1136,maskinellt (alla rader) – del 3,"840 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_LK_regelmatris,17,17,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_LK_källbeslut,36,36,maskinellt (alla rader) – del 3,"17 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_gruppomfång,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_tryckta_exempel,2,2,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_LK_marknadsflöden,23,23,maskinellt (alla rader) – del 3,"17 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08H_LK_fält_i_svensk_el,45,45,maskinellt (alla rader) – del 3,"35 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_kod_och_byggbeslut,20,20,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_tid_och_guideval,27,27,maskinellt (alla rader) – del 3,"21 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_historiska_körningar,7,7,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_PR_och_leveransrevision,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_historisk_källjämförelse,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_historiska_källfiler,61,61,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_bevarade_testfall,39,39,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z08_kvalificerade_kriterier,13,13,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z03C_och_Z04C,28,28,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03C_Z04C_fältmatris,1396,1396,maskinellt (alla rader) – del 3,"956 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03C_Z04C_regelmatris,22,22,maskinellt (alla rader) – del 3,"8 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03C_Z04C_källbeslut,47,47,maskinellt (alla rader) – del 3,"20 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03C_Z04C_gruppomfång,9,9,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z04C_produktfamiljer,19,19,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03C_Z04C_marknadsflöden,26,26,maskinellt (alla rader) – del 3,"22 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03C_Z04C_fält_i_svensk_el,150,150,maskinellt (alla rader) – del 3,"148 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z03L_och_Z03LK,31,31,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_fältmatris,1136,1136,maskinellt (alla rader) – del 3,"840 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_regelmatris,19,19,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_källbeslut,37,37,maskinellt (alla rader) – del 3,"17 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_gruppomfång,7,7,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_källexempel,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_svensk_elprocess,29,29,maskinellt (alla rader) – del 3,"24 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_fält_i_svensk_el,150,150,maskinellt (alla rader) – del 3,"148 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_lokala_förlopp,35,35,maskinellt (alla rader) – del 3,"34 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_kod_och_byggbeslut,20,20,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_profiler_2027,12,12,maskinellt (alla rader) – del 3,"12 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_historiska_körningar,8,8,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_intern_kvalificering,8,8,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_attesterade_testfall,34,34,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_PR_och_merge,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_jämförda_revisioner,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_jämförda_kodfiler,18,18,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z03L_LK_historiska_attester,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z09D,34,34,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_fältmatris,568,568,maskinellt (alla rader) – del 3,"512 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_regelmatris,19,19,maskinellt (alla rader) – del 3,"12 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_källbeslut,26,26,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_gruppomfång,7,7,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_källexempel,4,4,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_marknadsprofiler,2,2,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_svensk_elprocess,24,24,maskinellt (alla rader) – del 3,"24 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_fält_i_svensk_el,75,75,maskinellt (alla rader) – del 3,"74 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_kod_och_byggbeslut,19,19,maskinellt (alla rader) – del 3,"16 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_datumfält_och_rättelse,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_bevarade_JUnit-rader,144,144,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_historiska_körningar,10,10,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_native_testnamn,16,16,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_PR_och_revisioner,3,3,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_jämförda_Git-träd,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_jämförda_kodfiler,16,16,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_tidigare_schemaarkiv,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_historiska_attester,10,10,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09D_intern_kvalificering,11,11,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z09F_och_Z09G,34,34,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_fältmatris,568,568,maskinellt (alla rader) – del 3,"512 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_regelmatris,19,19,maskinellt (alla rader) – del 3,"8 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_källbeslut,30,30,maskinellt (alla rader) – del 3,"13 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_gruppomfång,7,7,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_källexempel,8,8,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_marknadsprofiler,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_svensk_elprocess,26,26,maskinellt (alla rader) – del 3,"21 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_fält_i_svensk_el,150,150,maskinellt (alla rader) – del 3,"148 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_kod_och_byggbeslut,20,20,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_tidsankare,27,27,maskinellt (alla rader) – del 3,"9 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_intern_bevakningsplan,18,18,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_historiska_PR,6,6,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_historiska_körningar,17,17,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_historiska_attester,5,5,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_historiska_testnamn,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_jämförda_Git-träd,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_jämförda_kodfiler,25,25,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z06F_kontrollerad_klockkedja,8,8,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z06F_klockkedjans_källor,19,19,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09FG_intern_kvalificering,16,16,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z09B,36,36,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_fältmatris,568,568,maskinellt (alla rader) – del 3,"512 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_regelmatris,16,16,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_källbeslut,24,24,maskinellt (alla rader) – del 3,"12 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_gruppomfång,7,7,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_källexempel,2,2,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_marknadsprofiler,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_svensk_elprocess,29,29,maskinellt (alla rader) – del 3,"23 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_fält_i_svensk_el,75,75,maskinellt (alla rader) – del 3,"74 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_kod_och_byggbeslut,20,20,maskinellt (alla rader) – del 3,"19 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_tidsankare,19,19,maskinellt (alla rader) – del 3,"11 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_start_och_tillkommande,17,17,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_historiska_PR,5,5,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_historiska_körningar,22,22,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_bevarade_köromförsök,3,3,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_historiska_attester,16,16,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_bevarade_JUnit-rader,48,48,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_historiska_testnamn,5,5,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_jämförda_Git-träd,8,8,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_jämförda_kodfiler,22,22,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Z09B_intern_kvalificering,4,4,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z09E_och_Z06E,38,38,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z01_och_Z02,43,43,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fält_Z01_och_Z02,2272,2272,maskinellt (alla rader) – del 3,"1952 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Regler_Z01_och_Z02,22,22,maskinellt (alla rader) – del 3,"13 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källbeslut_Z01_och_Z02,46,46,maskinellt (alla rader) – del 3,"40 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Grupper_Z01_och_Z02,15,15,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Profiler_Z01_och_Z02,16,16,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Guideexempel_Z01_och_Z02,10,10,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Segmentexempel_Z01_och_Z02,10,10,maskinellt (alla rader) – del 3,"10 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Svensk_process_Z01_och_Z02,21,21,maskinellt (alla rader) – del 3,"16 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Marknadsfält_Z01_och_Z02,136,136,maskinellt (alla rader) – del 3,"132 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Lokala_förlopp_Z01_och_Z02,37,37,maskinellt (alla rader) – del 3,"30 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Byggbeslut_Z01_och_Z02,21,21,maskinellt (alla rader) – del 3,"13 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Frister_Z01_och_Z02,7,7,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Sändarvakter_Z01_och_Z02,9,9,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Ärendebevakning_Z01_och_Z02,14,14,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Interna_krav_Z01_och_Z02,40,40,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Registertider_Z01_och_Z02,6,6,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_energidelning,38,38,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_DGI_Z13_och_Z14,47,47,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_källor_och_tillämpning,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fält_för_Z13_och_Z14,1421,1421,maskinellt (alla rader) – del 3,"1192 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Regler_för_Z13_och_Z14,23,23,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källbeslut_Z13_och_Z14,54,54,maskinellt (alla rader) – del 3,"39 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Grupper_för_Z13_och_Z14,15,15,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Profiler_för_Z13_och_Z14,20,20,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Guideexempel_Z13_och_Z14,6,6,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Modellbilder_Z13_och_Z14,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Tryckta_DGI_ärendepar,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_guideexemplens_omfång,8,8,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_register_och_sekvens,2,2,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Svensk_mätvärdesåtkomst_DGI,20,20,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Marknadsfält_Z13_och_Z14,160,160,maskinellt (alla rader) – del 3,"155 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_lokala_datumgränser,24,24,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_prövade_tidskvitton,23,23,maskinellt (alla rader) – del 3,"23 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_svenska_tidsbaser,7,7,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_21_dagar_i_katalogen,3,3,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_avsändarens_bevakning,4,4,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_källästa_skyddsvillkor,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Lokala_DGI_förlopp_v30,34,34,maskinellt (alla rader) – del 3,"32 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_historiska_PR_v30,7,7,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_historiska_registerbeslut,7,7,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_historiska_körningar,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_bevarade_original,3,3,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_bevarade_arkivdelar,6,6,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_jämförda_Git-källor,2,2,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,DGI_interna_krav_v30,83,83,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_avslut_och_återtag,40,40,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källor_för_PRODAT-avslut,5,5,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källankare_PRODAT-avslut,39,39,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källbeslut_Z15_och_Z18,11,11,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Tidsregler_PRODAT-avslut,9,9,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källskillnader_PRODAT-avslut,7,7,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Undertypsval_PRODAT-avslut,20,20,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fält_för_Z15_och_Z18,1136,1136,maskinellt (alla rader) – del 3,"1050 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Samband_för_Z15_och_Z18,15,15,maskinellt (alla rader) – del 3,"7 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fältkontroller_Z15_och_Z18,46,46,maskinellt (alla rader) – del 3,"41 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Grupper_för_Z15_och_Z18,15,15,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Profiler_för_Z15_och_Z18,16,16,maskinellt (alla rader) – del 3,"16 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källnoter_för_Z15_och_Z18,8,8,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Modellbilder_Z15_och_Z18,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kodfacit_Z15_och_Z18,16,16,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Marknadsfält_Z15_och_Z18,112,112,maskinellt (alla rader) – del 3,"108 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensfält_avslut,47,47,maskinellt (alla rader) – del 3,"36 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensregler_avslut,194,194,maskinellt (alla rader) – del 3,"189 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenssamband_avslut,8,8,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenskoder_avslut,30,30,maskinellt (alla rader) – del 3,"18 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,PRODAT_Z04A_och_bilateral_Z25,35,35,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källor_till_Z04A_och_Z25,10,10,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källankare_Z04A_och_Z25,39,39,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källbeslut_Z04A_och_Z25,15,15,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Undertypsval_Z04A_och_Z25,64,64,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Gränsfall_Z04A_och_Z25,19,19,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fält_för_Z04A_och_Z25,2272,2272,maskinellt (alla rader) – del 3,"1927 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Samband_för_Z04A_och_Z25,17,17,maskinellt (alla rader) – del 3,"14 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fältkontroller_Z04A_och_Z25,50,50,maskinellt (alla rader) – del 3,"46 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Grupper_för_Z04A_och_Z25,15,15,maskinellt (alla rader) – del 3,"15 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Profiler_för_Z04A_och_Z25,17,17,maskinellt (alla rader) – del 3,"17 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Källnoter_för_Z04A_och_Z25,8,8,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kodfacit_Z04A_och_Z25,10,10,maskinellt (alla rader) – del 3,"10 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Register_2_plus_för_Z04,520,520,maskinellt (alla rader) – del 3,"520 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Fält_utan_stöd_Z04A_och_Z25,2,2,maskinellt (alla rader) – del 3,"2 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Svenska_processer_för_Z04A,30,30,maskinellt (alla rader) – del 3,"19 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Marknadsfält_Z04A_och_Z25,17,17,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Tidslinje_för_svenska_Z04A,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Öppna_källfrågor_Z04A_och_Z25,4,4,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensfält_Z04A_och_Z25,55,55,maskinellt (alla rader) – del 3,"36 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensregler_Z04A_och_Z25,133,133,maskinellt (alla rader) – del 3,"124 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenssamband_Z04A_och_Z25,8,8,maskinellt (alla rader) – del 3,"8 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenskoder_Z04A_och_Z25,24,24,maskinellt (alla rader) – del 3,"18 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Tryckta_Z04D_och_Z08H_exempel,4,4,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Syntetiska_segment_Z04A_Z25,21,21,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Exempelvillkor_Z04A_och_Z25,7,7,maskinellt (alla rader) – del 3,"1 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Exempelankare_Z04A_och_Z25,69,69,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenssamband_för_aggregat,6,6,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensskillnader_aggregat,10,10,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensfält_för_avräkning,39,39,maskinellt (alla rader) – del 3,"28 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensregler_för_avräkning,67,67,maskinellt (alla rader) – del 3,"57 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenssamband_för_avräkning,5,5,maskinellt (alla rader) – del 3,"3 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenskoder_för_avräkning,35,35,maskinellt (alla rader) – del 3,"8 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensskillnader_avräkning,8,8,maskinellt (alla rader) – del 3,"4 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensfält_prognos_och_bud,41,41,maskinellt (alla rader) – del 3,"33 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensregler_för_prognos,62,62,maskinellt (alla rader) – del 3,"59 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenssamband_prognos_och_bud,5,5,maskinellt (alla rader) – del 3,"5 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittenskoder_prognos_och_bud,34,34,maskinellt (alla rader) – del 3,"11 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Kvittensskillnader_för_prognos,9,9,maskinellt (alla rader) – del 3,"6 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT och APERAK,Schemafält_B34_och_kvittens,106,106,maskinellt (alla rader) – del 3,"0 rader med felutfall/frist/sändvillkor/mottagning: källhänvisningar sida-mot-avsnitt, ERC/A903-koder och frister kontrollerade maskinellt; manuell läsning endast i stickprov (se rapport)"
+PRODAT-varianter 1,PRODAT 27A varianter,8,1,1,1
+PRODAT-varianter 1,PRODAT 26A och 27A källceller,1005,351,351,4
+PRODAT-varianter 1,PRODAT 27A övergång,16,8,8,8
+PRODAT-varianter 1,Beslut och kvittensöversikt,15,7,7,2
+PRODAT-varianter 1,APERAK originalfacit,31,27,27,3
+PRODAT-varianter 1,PRODAT revisionsspår v16,40,6,0,0
+PRODAT-varianter 1,Z04D Z10M förväntade kontroller,37,8,0,0
+PRODAT-varianter 1,PRODAT källjämförelse v17,101,2,0,0
+PRODAT-varianter 1,Marknadsregler för Z04D Z10M,27,20,20,8
+PRODAT-varianter 1,PRODAT Z04L och Z04LK,23,3,0,0
+PRODAT-varianter 1,Z04L LK marknadsflöden,39,31,31,7
+PRODAT-varianter 1,PRODAT Z05L och Z05LK,27,4,0,0
+PRODAT-varianter 1,PRODAT Z05C,25,1,0,0
+PRODAT-varianter 1,Z05C kodgranskning,19,14,1,1
+PRODAT-varianter 1,Z08H LK marknadsflöden,27,19,19,4
+PRODAT-varianter 1,Z08 kod och byggbeslut,24,15,2,1
+PRODAT-varianter 1,Z08 bevarade testfall,43,4,0,0
+PRODAT-varianter 1,Z08 kvalificerade kriterier,17,6,0,0
+PRODAT-varianter 1,PRODAT Z03L och Z03LK,35,1,0,0
+PRODAT-varianter 1,Z03L LK fältmatris,1140,553,553,3
+PRODAT-varianter 1,Z03L LK regelmatris,23,8,8,3
+PRODAT-varianter 1,Z03L LK svensk elprocess,33,25,25,8
+PRODAT-varianter 1,Z03L LK fält i svensk el,154,148,148,2
+PRODAT-varianter 1,Z09D fältmatris,572,517,517,3
+PRODAT-varianter 1,Z09FG källbeslut,34,11,0,0
+PRODAT-varianter 1,Z09FG tidsankare,31,9,9,4
+PRODAT-varianter 1,Z09FG historiska körningar,21,1,0,0
+PRODAT-varianter 1,PRODAT Z09B,40,4,0,0
+PRODAT-varianter 1,Z09B historiska testnamn,9,2,0,0
+PRODAT-varianter 1,Fält Z01 och Z02,2276,1969,1969,4
+PRODAT-varianter 1,Regler Z01 och Z02,26,15,15,5
+PRODAT-varianter 1,Grupper Z01 och Z02,19,3,0,0
+PRODAT-varianter 1,Svensk process Z01 och Z02,25,18,18,5
+PRODAT-varianter 1,Registertider Z01 och Z02,10,6,6,6
+PRODAT-varianter 1,DGI källor och tillämpning,10,2,0,0
+PRODAT-varianter 1,Regler för Z13 och Z14,27,10,10,5
+PRODAT-varianter 1,Svensk mätvärdesåtkomst DGI,24,17,17,6
+PRODAT-varianter 1,Marknadsfält Z13 och Z14,164,123,123,2
+PRODAT-varianter 1,DGI interna krav v30,87,25,0,0
+PRODAT-varianter 1,PRODAT avslut och återtag,44,4,0,0
+PRODAT-varianter 1,Tidsregler PRODAT-avslut,13,3,3,3
+PRODAT-varianter 1,Fältkontroller Z15 och Z18,50,42,0,0
+PRODAT-varianter 1,Profiler för Z15 och Z18,20,16,0,0
+PRODAT-varianter 1,Kodfacit Z15 och Z18,20,1,0,0
+PRODAT-varianter 1,Marknadsfält Z15 och Z18,116,94,94,2
+PRODAT-varianter 1,Källbeslut Z04A och Z25,19,12,12,5
+PRODAT-varianter 1,Samband för Z04A och Z25,21,14,0,0
+PRODAT-varianter 1,Kvittenssamband Z04A och Z25,12,6,0,0
+PRODAT-varianter 1,Kvittensfält prognos och bud,45,35,0,0
+PRODAT-varianter 1,Kvittensregler för prognos,66,62,30,8
+PRODAT-varianter 1,Kvittenssamband prognos och bud,9,6,0,0
+PRODAT-varianter 2,APERAK fält,34,26,26,"~20 distinkta (UTILTS-A9xx, PRODAT A204–A905, UNB/UNH)"
+PRODAT-varianter 2,Kvittens och fel,249,230,230,245 tryckta rader maskinellt mot cit. sida; ~15 normaliserade regler lästa
+PRODAT-varianter 2,PRODAT 27A APERAK,18,15,15,14
+PRODAT-varianter 2,Allmän APERAK 05B,127,124,124,"~40 (bilaga 1, ERC/FTX-koder, 30 min, BGM, 0057)"
+PRODAT-varianter 2,PRODAT originalexempel,46,13,13,4
+PRODAT-varianter 2,PRODAT SG14 antal,12,8,8,2
+PRODAT-varianter 2,PRODAT valda exempelfält,42,5,5,3
+PRODAT-varianter 2,Z04D och Z10M fält,175,108,108,14 distinkta
+PRODAT-varianter 2,Z04D och Z10M byggvillkor,32,18,18,12
+PRODAT-varianter 2,Z10M villkor för 242 och 254,58,1,1,1
+PRODAT-varianter 2,Z04L LK exempelfält,6,3,3,2
+PRODAT-varianter 2,Z05L fysiska korrelationsfall,15,11,11,11 (lokala prov)
+PRODAT-varianter 2,Z05C källbeslut,35,17,17,13
+PRODAT-varianter 2,Z08H LK fältmatris,1140,697,697,62 distinkta mottagarkontroller; status maskinellt 272 E2SE6A-rader mot §2.2
+PRODAT-varianter 2,Z08 gruppomfång,10,1,1,1
+PRODAT-varianter 2,Z08H LK fält i svensk el,49,44,44,45 (status maskinellt mot §2.2)
+PRODAT-varianter 2,Z08 tid och guideval,31,22,22,"8 distinkta (Z05L 3 dagar, guideval)"
+PRODAT-varianter 2,PRODAT Z03C och Z04C,32,2,2,2
+PRODAT-varianter 2,Z03C Z04C regelmatris,26,8,8,6
+PRODAT-varianter 2,Z03L LK intern kvalificering,12,4,4,2
+PRODAT-varianter 2,Z09D källbeslut,30,15,15,14
+PRODAT-varianter 2,Z09D gruppomfång,11,1,1,1
+PRODAT-varianter 2,Z09FG svensk elprocess,30,25,25,26
+PRODAT-varianter 2,Z09B fältmatris,572,461,461,26 distinkta; status maskinellt 136 E2SE6A-rader
+PRODAT-varianter 2,Z09B regelmatris,20,6,6,6
+PRODAT-varianter 2,Z09B källbeslut,28,14,14,14
+PRODAT-varianter 2,Z09B historiska attester,20,1,1,1
+PRODAT-varianter 2,Z09B intern kvalificering,8,2,2,2
+PRODAT-varianter 2,Guideexempel Z01 och Z02,14,5,5,4
+PRODAT-varianter 2,Segmentexempel Z01 och Z02,14,11,11,5 (P26 §3.6 s.108)
+PRODAT-varianter 2,Lokala förlopp Z01 och Z02,41,31,31,31
+PRODAT-varianter 2,Interna krav Z01 och Z02,44,9,9,9
+PRODAT-varianter 2,PRODAT DGI Z13 och Z14,51,4,4,4
+PRODAT-varianter 2,Grupper för Z13 och Z14,19,3,3,3
+PRODAT-varianter 2,Lokala DGI förlopp v30,38,33,33,33
+PRODAT-varianter 2,Källor för PRODAT-avslut,9,2,2,2
+PRODAT-varianter 2,Källbeslut Z15 och Z18,15,4,4,4
+PRODAT-varianter 2,Källskillnader PRODAT-avslut,11,3,3,3
+PRODAT-varianter 2,Grupper för Z15 och Z18,19,15,15,15
+PRODAT-varianter 2,Kvittensfält avslut,51,37,37,37
+PRODAT-varianter 2,Kvittensregler avslut,198,163,163,~45 distinkta (upprepas per Z15V/VH/C/Z18V)
+PRODAT-varianter 2,Kvittenssamband avslut,12,6,6,6
+PRODAT-varianter 2,Kvittenskoder avslut,34,20,20,20 (A905-texter mot s.95)
+PRODAT-varianter 2,Gränsfall Z04A och Z25,23,8,8,8
+PRODAT-varianter 2,Fält för Z04A och Z25,2276,1949,1949,96 distinkta mottagarkontroller; status maskinellt 544 E2SE6A-rader
+PRODAT-varianter 2,Profiler för Z04A och Z25,21,17,17,4
+PRODAT-varianter 2,Öppna källfrågor Z04A och Z25,8,1,1,1
+PRODAT-varianter 2,Kvittenssamband för aggregat,10,6,3,3 av 6
+PRODAT-varianter 2,Kvittensregler för avräkning,71,63,63,~30 distinkta
+PRODAT-varianter 2,Kvittenskoder för avräkning,39,10,10,10 (F531-koder mot bilaga 2)
+PRODAT-varianter 2,Kvittensskillnader för prognos,13,7,3,3 av 7
+PRODAT-varianter 3,Z06 fält och tillämpning,48,31,31,7
+PRODAT-varianter 3,Z06 el fältkombinationer,1614,1400,1400,14
+PRODAT-varianter 3,Z06 bygg- och felvillkor,15,8,8,23
+PRODAT-varianter 3,Z04L LK regelmatris,20,6,6,14
+PRODAT-varianter 3,Z04L LK källbeslut,46,17,17,20
+PRODAT-varianter 3,Z04L LK kodgranskning,23,15,15,41
+PRODAT-varianter 3,Z04L LK Git filjämförelse,31,1,0,2
+PRODAT-varianter 3,Z05L LK fältmatris,1140,393,393,38
+PRODAT-varianter 3,Z05L LK regelmatris,19,7,7,8
+PRODAT-varianter 3,Z05C fältmatris,572,197,197,30
+PRODAT-varianter 3,Z05C regelmatris,18,8,8,17
+PRODAT-varianter 3,Z05C marknadsflöden,31,21,21,51
+PRODAT-varianter 3,PRODAT Z08H och Z08LK,28,5,5,5
+PRODAT-varianter 3,Z08H tryckta exempel,6,3,3,2
+PRODAT-varianter 3,Z08 historiska körningar,11,1,0,1
+PRODAT-varianter 3,Z03C Z04C fältmatris,1400,939,939,52
+PRODAT-varianter 3,Z03C Z04C marknadsflöden,30,23,23,66
+PRODAT-varianter 3,Z03L LK källbeslut,41,17,17,31
+PRODAT-varianter 3,Z03L LK kod och byggbeslut,24,16,16,41
+PRODAT-varianter 3,Z09D källexempel,8,2,2,1
+PRODAT-varianter 3,Z09D fält i svensk el,79,70,70,22
+PRODAT-varianter 3,Z09D native testnamn,20,15,0,5
+PRODAT-varianter 3,Z09D PR och revisioner,7,1,0,1
+PRODAT-varianter 3,PRODAT Z09F och Z09G,38,4,4,4
+PRODAT-varianter 3,Z09FG fält i svensk el,154,134,134,22
+PRODAT-varianter 3,Z09B tidsankare,23,11,11,3
+PRODAT-varianter 3,Z09B start och tillkommande,21,9,9,7
+PRODAT-varianter 3,PRODAT Z09E och Z06E,42,2,2,2
+PRODAT-varianter 3,PRODAT Z01 och Z02,47,6,6,7
+PRODAT-varianter 3,Frister Z01 och Z02,11,8,8,20
+PRODAT-varianter 3,Källbeslut Z13 och Z14,58,35,35,42
+PRODAT-varianter 3,DGI register och sekvens,6,3,0,2
+PRODAT-varianter 3,DGI lokala datumgränser,28,4,0,4
+PRODAT-varianter 3,DGI källästa skyddsvillkor,10,1,0,1
+PRODAT-varianter 3,Källnoter för Z15 och Z18,12,5,5,24
+PRODAT-varianter 3,PRODAT Z04A och bilateral Z25,39,3,3,3
+PRODAT-varianter 3,Källor till Z04A och Z25,14,2,2,1
+PRODAT-varianter 3,Källankare Z04A och Z25,43,6,6,5
+PRODAT-varianter 3,Fältkontroller Z04A och Z25,54,47,47,47
+PRODAT-varianter 3,Grupper för Z04A och Z25,19,15,15,24
+PRODAT-varianter 3,Kodfacit Z04A och Z25,14,10,10,2
+PRODAT-varianter 3,Register 2 plus för Z04,524,521,521,30
+PRODAT-varianter 3,Svenska processer för Z04A,34,26,26,82
+PRODAT-varianter 3,Kvittensfält Z04A och Z25,59,39,39,50
+PRODAT-varianter 3,Kvittensregler Z04A och Z25,137,116,116,116
+PRODAT-varianter 3,Kvittenskoder Z04A och Z25,28,20,20,27
+PRODAT-varianter 3,Exempelvillkor Z04A och Z25,11,1,1,2
+PRODAT-varianter 3,Exempelankare Z04A och Z25,73,12,12,9
+PRODAT-varianter 3,Kvittensskillnader aggregat,14,6,6,10
+PRODAT-varianter 3,Kvittensfält för avräkning,43,29,29,45
+PRODAT-varianter 3,Kvittenssamband för avräkning,9,4,4,6
+PRODAT-varianter 3,Kvittenskoder prognos och bud,38,14,14,18
+PRODAT-varianter 4,PRODAT register 2+,24,14,14,6
+PRODAT-varianter 4,PRODAT källjämförelse,16,4,0,4
+PRODAT-varianter 4,Kvittensråd och spärrar,61,57,57,56
+PRODAT-varianter 4,PRODAT 217 fältfacit,270,226,226,187
+PRODAT-varianter 4,PRODAT produkt- och fältval,15,2,0,2
+PRODAT-varianter 4,PRODAT Z04D och Z10M,19,3,1,3
+PRODAT-varianter 4,Z04L LK fältmatris,1140,529,208,25
+PRODAT-varianter 4,Z05L LK källbeslut,37,10,10,10
+PRODAT-varianter 4,Z05L LK marknadsflöden,44,31,20,31
+PRODAT-varianter 4,Z05L LK kodgranskning,22,17,17,17
+PRODAT-varianter 4,Z08H bevakning av Z05L,10,6,6,4
+PRODAT-varianter 4,Z05L LK bevarade körfall,46,4,4,6
+PRODAT-varianter 4,Z08H LK regelmatris,21,8,8,7
+PRODAT-varianter 4,Z08H LK källbeslut,40,15,15,14
+PRODAT-varianter 4,Z03C Z04C källbeslut,51,20,20,18
+PRODAT-varianter 4,Z03C Z04C gruppomfång,13,1,0,1
+PRODAT-varianter 4,Z03C Z04C fält i svensk el,154,143,54,20
+PRODAT-varianter 4,Z03L LK lokala förlopp,39,34,34,29
+PRODAT-varianter 4,Z03L LK profiler 2027,16,12,2,2
+PRODAT-varianter 4,PRODAT Z09D,38,3,0,2
+PRODAT-varianter 4,Z09D regelmatris,23,11,6,10
+PRODAT-varianter 4,Z09D svensk elprocess,28,25,19,24
+PRODAT-varianter 4,Z09D kod och byggbeslut,23,17,15,17
+PRODAT-varianter 4,Z09D intern kvalificering,15,5,0,4
+PRODAT-varianter 4,Z09FG fältmatris,572,453,420,25
+PRODAT-varianter 4,Z09FG regelmatris,23,9,9,8
+PRODAT-varianter 4,Z09FG kod och byggbeslut,24,15,14,15
+PRODAT-varianter 4,Z09FG intern bevakningsplan,22,2,2,2
+PRODAT-varianter 4,Z09FG historiska PR,10,1,1,1
+PRODAT-varianter 4,Z09FG intern kvalificering,20,4,0,4
+PRODAT-varianter 4,Z09B svensk elprocess,33,27,21,26
+PRODAT-varianter 4,Z09B fält i svensk el,79,67,54,18
+PRODAT-varianter 4,Z09B kod och byggbeslut,24,19,17,20
+PRODAT-varianter 4,Källbeslut Z01 och Z02,50,37,37,35
+PRODAT-varianter 4,Marknadsfält Z01 och Z02,140,118,24,9
+PRODAT-varianter 4,Byggbeslut Z01 och Z02,25,16,15,16
+PRODAT-varianter 4,Sändarvakter Z01 och Z02,13,6,6,3
+PRODAT-varianter 4,Ärendebevakning Z01 och Z02,18,14,2,14
+PRODAT-varianter 4,PRODAT energidelning,42,2,1,2
+PRODAT-varianter 4,Fält för Z13 och Z14,1425,1187,978,39
+PRODAT-varianter 4,DGI prövade tidskvitton,27,23,2,23
+PRODAT-varianter 4,DGI 21 dagar i katalogen,7,4,4,3
+PRODAT-varianter 4,DGI avsändarens bevakning,8,3,3,2
+PRODAT-varianter 4,DGI historiska PR v30,11,1,0,1
+PRODAT-varianter 4,Källankare PRODAT-avslut,43,7,1,5
+PRODAT-varianter 4,Fält för Z15 och Z18,1140,1045,980,150
+PRODAT-varianter 4,Samband för Z15 och Z18,19,8,7,8
+PRODAT-varianter 4,Källnoter för Z04A och Z25,12,6,1,5
+PRODAT-varianter 4,Fält utan stöd Z04A och Z25,6,2,0,1
+PRODAT-varianter 4,Marknadsfält Z04A och Z25,21,9,5,9
+PRODAT-varianter 4,Kvittensskillnader avräkning,12,6,6,5
+UTILTS och kodlistor,Tidsserieprodukter,136,133,maskinellt,"Samtliga 133 produktrader jämförda cell för cell mot Tidsserieprodukter_20260928.xls (kolumnerna B, I–R, AR och alla övriga ifyllda kolumner). 0 avvikelser."
+UTILTS och kodlistor,Tidsserieproduktens referenser,1958,1954,maskinellt,"Alla rader mot xls-bladen (Borttagna, Kommentarer, Description, Processtyper, PC o PT, OT, LOD o BAP, Objekttyper, Områdestyper, Aktörstyper, UnitType, Formatmakron). 9 skillnader beror bara på TSV-citattecken. Inga rader saknas."
+UTILTS och kodlistor,Räkneverkskoder,163,159,maskinellt,Alla rader mot rakneverkskoder_v1-7_230220.xls. Skillnaderna gäller bara citattecken och datum som serienummer (44977 = 2023-02-20). Inga rader saknas.
+UTILTS och kodlistor,UTILTS U3 U5 fältceller,627,569,maskinellt,"552 statusceller enligt U5 §3.7 och 17 UTILTS-APERAK-celler enligt §5.3 jämförda mot r5-texten, inklusive sidhänvisning. 0 avvikelser. 54 celler finns bara i U3. Det går inte att pröva dem eftersom r3-texten saknas i underlaget."
+UTILTS och kodlistor,Fält per meddelande,2174,552,maskinellt,"Alla UTILTS-rader: tryckt status och sida mot §3.7 r5, 0 avvikelser. Formatkolumnen stickprovad mot §3.9 (MOA 5004, PRI 5118, QTY 6060). Saknar UTILTS-APERAK-profil (se fynd)."
+UTILTS och kodlistor,Segmentstruktur,187,71,maskinellt,"UTILTS-raderna jämförda med §3.9 r5 på sida, tagg, status och repetition. 0 avvikelser."
+UTILTS och kodlistor,Elementstruktur,893,161,maskinellt,"UTILTS-raderna jämförda med §3.9 r5 på element, format och status. 0 avvikelser (tre träffar visade sig vara parserfel, X-status)."
+UTILTS och kodlistor,Kvittens och fel,249,159,maskinellt+läst,"Bilaga 1 (133 rader) och Bilaga 2 (26 rader) lästa mot s.121–133: innehållet är ordagrant och sidorna stämmer, men kolumnplaceringen är förskjuten (fynd). Tillämpningskolumnerna (WIRE3-xx, REV5/6/7-WIRE) är lästa och stämmer mot §3.6.9, §3.9, bilaga 1 och 2."
+UTILTS och kodlistor,UTILTS EDIFACT-exempel,162,67,maskinellt,"Alla 66 UNH–UNT-ramar i båda exempelsamlingarna är omräknade, och tryckt UNT och räknat antal stämmer med matrisen. Källans egna fel (E30 s.52: tryckt 20, faktiskt 19, samt 127/212 med ellips) är redan flaggade i matrisen. GS1-kontrollsiffror (LOC+172/175, LIN/PIA och RFF+SE) är kontrollerade i alla exempel: 0 fel."
+UTILTS och kodlistor,Kvittensregler UTILTS objekt,95,91,läst,"Alla rader är lästa mot U5 §§3.4, 3.6.11, 4, 5.2, 5.5, bilaga 1–2 och T7 §§2.1, 5.2. Ett fynd (DGI-anledning)."
+UTILTS och kodlistor,Kvittenskoder UTILTS objekt,44,40,läst,"Kodsträngarna (ERC, FTX, STS+E01, BGM 312/313) och BPI-listan för E66 är jämförda med §3.7.2 s.53 och exempelsamlingarna. 0 avvikelser."
+UTILTS och kodlistor,Bygg varje meddelande,19,7,läst,UTILTS-raderna BYGG-U-01–05 och BYGG-AP-U-01–02 är lästa mot §§3.6.19–20 och 3.9 samt §5.3–5.5. 0 avvikelser.
+UTILTS och kodlistor,Meddelanden och undertyper,61,15,läst,"MSG-U-*, MSG-U-ERR och MSG-U-APERAK är lästa mot §§3.1.3, 3.3 och 3.7. 0 avvikelser."
+UTILTS och kodlistor,UTILTS U3 och U5 byggbeslut,14,10,läst,"Antalen (569/533/36) är bekräftade maskinellt. U5-delarna är bekräftade, U3-delarna kunde inte prövas."
+UTILTS och kodlistor,UTILTS daterade fältspärrar,16,12,läst,S08 2026-04-14/15 och E19/Z03 per U5 §1.8. S06 ej i bruk enligt fotnot 13/14.
+UTILTS och kodlistor,UTILTS revisionsbesked / Tidslinje / versionsprov,10/9/18,alla,läst,r4 hanteras. Övergången 1–14 oktober följer T7 §1.4. Nyhetsdokumenten kunde inte prövas (finns inte offline).
+UTILTS och kodlistor,Källor till E30 E66 E72 E73,12,12,läst,Källidentiteter noterade. U3-hashen kunde inte prövas eftersom filen saknas.
+UTILTS och kodlistor,"Övriga UTILTS-flikar, 82 st (objekt 0638–0674, aggregat 0677–0713, avräkning 0723–0762, 0019, 0045, 0047, 0049, 0050, 0084, 0089, 0110, 0120, 0133, 0143, 0504, 0773, 0774, 0813, 0814, 0988–0994)",ca 4 000,nyckelrader alla + stickprov,maskinellt+läst,"Alla rader med felkod (E-koder), kvalitet, decimaler, frister och upplösning är maskinellt extraherade och lästa mot U5 §§3.6.4, 3.6.9, 3.6.11, Bilaga 1–2, EIFS 7:9 och 12:8 samt TGT s.89–90/113. Avvisningskoder utanför Bilaga 2 (E99, E19 m.fl.) förekommer bara som negativa prov eller i r3-historik. 0993 och 0991 (E19, energi mot ställning) bygger på r3, som saknas i underlaget, och kunde inte prövas. TGT-sidhänvisningar är stickprovade (sv s.89–90, en s.113): stämmer. Övrigt stickprov ca var tionde rad. Ett nytt fynd: procentdecimaler saknas."
+"EIFS, handbok, test, lag",EIFS krav per paragraf,505,505,maskinellt,"Källtext mot tryckt EIFS 2025:1 (new5/eifs.txt) med sekventiell sökning + PDF-sida; 12 träffar utan match granskade manuellt = radbrytnings-/sidordningsartefakter, ordalydelsen stämmer. Paragrafstruktur 1–12 kap. jämförd mot källans §-förteckning: komplett. 11 kap. 6–12 §§ och 10 kap. 3 § lästa i sin helhet."
+"EIFS, handbok, test, lag",Elmarknadshandbok index,245,245,maskinellt,Avsnitt+rubrik mot NEMHB 26B PDF-sida och tryckt sida (=PDF−1); alla stämmer (16 kapitelrubriker manuellt).
+"EIFS, handbok, test, lag",Processkartor steg,51,51,maskinellt,"Handboksavsnitt mot NEMHB PDF-sida; alla stämmer. Två rader (6.1.4, 6.2.3) saknar sida avsiktligt."
+"EIFS, handbok, test, lag",EU annullering III.2,12,12,läst,"Mot (EU) 2026/855 tabell III.2, ordagrant."
+"EIFS, handbok, test, lag",EU annullering dataobjekt,5,5,läst,Mot tabell IV; attribut saknas.
+"EIFS, handbok, test, lag",Godkännandefall,179,179,maskinellt,"Fall-ID, sida och steg (a/b/c, sändning/mottagning, meddelande) mot TGT 6.0.6 SV; avvikelser bara tolkningsartefakter (b/BA-fall); status frivilligt/utgått stämmer."
+"EIFS, handbok, test, lag",TGT och AGT källavstämning,314,314,maskinellt,"Etikettjämförelse; avvikelserna (U5.1.5, U5.1.11, U5.1.12 d,e,f i engelska utgåvan) är källans egna och redovisas av fliken."
+"EIFS, handbok, test, lag",Provdata cellindex,720,720,maskinellt,"Varje blad/cell öppnad i testdata el PRODAT 4-0-5, UTILTS 3-1-0-v2026 och gas 2-2; alla celler innehåller angivet prov-ID."
+"EIFS, handbok, test, lag",PRODAT fältprov,1169,~1169,maskinellt (delvis),Undertyp→fält 223 mot P26 26.A r4 kodlista s. 56–60: alla par stämmer. Observerade kodutfall (Gridex-kod) ej prövade.
+"EIFS, handbok, test, lag",Marknadens fristprov,27,27,läst,"MV- och MK-prov mot EIFS 1:4, 7:5, 7:7; datum stämmer."
+"EIFS, handbok, test, lag",Regler vid leverantörsbyte v46,102,~40,stickprov/läst,Lag- och EU-rader mot SFS 2026:1281/1282 och 2026/855; inga fel hittade.
+"EIFS, handbok, test, lag",Ediel provsteg,631,631,maskinellt,"Händelsetext funnen ordagrant i TGT 6.0.6, AGT PRODAT 5.0.2 och AGT UTILTS 5.0.0 (631/631). 590 kontrollvärden: 567 ordagranna, 23 parafraser manuellt kontrollerade mot källan (felkoder E87/E10/E49/E98/E73/E29/E14, fält 210/211/322/324). Inga fel."
+"EIFS, handbok, test, lag",Avräkning och rapportering,35,35,läst,Mot handboken 26B §7.4–7.5 s. 164–169; ordalydelse och sidor stämmer.
+"EIFS, handbok, test, lag",Hela matrisen: EIFS-hänvisningar med sida,253,253,maskinellt,Alla hänvisningar av formen 'EIFS N kap. M § s./PDF X' och 'EIFS N:M s. X' i samtliga 1 017 flikar mot den verifierade sidkartan: inga fel (2 träffar avsåg andra dokuments sidor).
+"EIFS, handbok, test, lag",Hela matrisen: handbokshänvisningar 'H §x s. N',130,130,maskinellt,"16 avvikelser granskade: alla förklaras av processkartsidor, kapitelstart eller TECH §1.4. Inga fel."
+"EIFS, handbok, test, lag",Datumprov Z04A och Z25,9,9,läst,"Datum och lagrum mot SFS 2026:1282 1, 15–24 §§: stämmer."
+"EIFS, handbok, test, lag",DGI tids- och omprovsregler,12,12,läst,Mot EIFS 12 kap. 10 § s. 31 och handboken §11.3 s. 202–203.
+"EIFS, handbok, test, lag",Tryckta avslutsexempel,~6,6,läst,"Mot PRODAT 26.A rev 4, bilaga 5 s. 140–142."
+"EIFS, handbok, test, lag",Svensk energidelning,19,19,läst,Mot elmarknadslagen 14 kap. och PRODAT 26.A/27.A §2.3.
+"EIFS, handbok, test, lag",Gränsprov för S02 och 50 MW / Marknadens fristprov IND,9,9,läst,Mot PRODAT 26.A s. 71 (>50 MW) och handboken s. 146 (≥50 MW). Matrisen redovisar själv skillnaden.
+"EIFS, handbok, test, lag","Övriga Z0x-, DGI-, energidelnings- och S01/S02-flikar",ca 9000,0 radvis,bara de maskinella hänvisningskontrollerna ovan,Inte lästa rad för rad; tiden räckte inte.
+Gridex-flikar mot kod,Gridex regler,121,121,maskinellt,"Alla 10 textfält, acceptans-ID, status, antal bevis och radankare stämmer mot rules.json och coverage.json (main)"
+Gridex-flikar mot kod,Gridex acceptans,231,231,maskinellt,Alla fält stämmer; execution_status utelämnad
+Gridex-flikar mot kod,Gridex bevisvägar,2479,2479,maskinellt,Exakt mängdlikhet mot coverage-evidence; alla 980 filer finns på bf0689f
+Gridex-flikar mot kod,Gridex nuläge,10,10,läst,"Hashar för coverage, P, U25 och manifest kontrollerade; TECH_R7-hashen ej prövad (pdf saknas)"
+Gridex-flikar mot kod,Byggansvar i Gridex,12,12,läst,"Alla 11 kodingångar finns; påståendena om E2SE7A, energidelning och CONTRL 24-A-6 stämmer"
+Gridex-flikar mot kod,Gridex källpreciseringar,15,15,läst,Inga påståenden om uppfyllt
+Gridex-flikar mot kod,Gridex jämförelse Z13 Z14,21,21,läst,K11 bekräftar gap 4.1 (Z13 stoppas i produktion)
+Gridex-flikar mot kod,Bevis per driftfall; Utgående verifiering,28,28,läst,Alla öppna; AI-semikolon stämmer med gap 4.6
+Gridex-flikar mot kod,Drift och versionsunderlag; Återstående verifieringsbehov; Underlag för intyg v43,28,28,läst,
+Gridex-flikar mot kod,Acceptans och gränsfall; Öppna driftbevis,158,158,maskinellt (Gridex-kolumner),Gridex-kolumnerna tomma; övrigt innehåll ej prövat mot källa
+Gridex-flikar mot kod,Bevarade driftbevis; Kvalificering per driftfall; Bygg- och acceptansvillkor v15,158,~40,stickprov + maskinell referenskontroll,Referenskontroll mot bf0689f
+Gridex-flikar mot kod,"Körkvitton v12–v30, Källkvitton v31–v49, historiska bevisgränser, DGI, Bevarade körbevis v29, Beviskedja, Sändgrindar",~700,0,ej prövat,Arkiven saknas lokalt
+Gridex-flikar mot kod,"NBS/XML (12 flikar), balans (110), gas (6)",—,flikindex,inventerat,"Märkning, se rapport"
