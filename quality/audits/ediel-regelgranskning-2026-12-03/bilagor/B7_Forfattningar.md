@@ -1,5 +1,7 @@
 # R7 – Läsning av officiella författningar (läst 2026-12-03)
 
+> **Not.** Lagen (2025:1345) om ändring i ellagen har enligt SFS 2026:1298 (utfärdad 2026-06-18) "ska utgå". Den är alltså inte grund för någon regel om 2027; där bilagan nämner den gäller det inte längre.
+
 Status: KLAR. Avsnitt A (källkvitto) är uppdelat: svenska författningar direkt nedan, EU-rättsakter och EIFS 2024:2 under rubrik 4. Avsnitt B–D följer efter de ordagranna lydelserna.
 
 Viktigaste fyndet först: ellagen (1997:857), mätförordningen (1999:716) och förordningen (2023:242) gäller i dag men upphävs alla 2027-01-01. De ersätts av elmarknadslagen (2026:1281) och elsystemförordningen (2026:1522), med ny kapitelindelning. Hänvisningar som "9 kap. 2 § ellagen" och "8 kap. 27 § ellagen" är alltså rätt i dag men får nya lagrum om fyra veckor.

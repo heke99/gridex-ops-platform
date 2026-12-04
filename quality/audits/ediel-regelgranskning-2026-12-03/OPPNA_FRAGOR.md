@@ -21,20 +21,22 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 
 ## A. Till Svenska kraftnät
 
-### Q3. Vilken kvittens ger ett UTILTS-kuvert med flera meddelanden eller flera juridiska mottagare?
+### Q3. Inkommande UTILTS-kuvert med flera meddelanden eller flera juridiska mottagare: vilken kvittens?
 
-- **Varför:** styr vad mottagningen gör med en fil som bryter mot regeln. Fel val ger antingen tyst förlorade mätvärden eller en kvittens som motparten inte väntar sig.
-- **Källorna:** U §3.6.19 s. 48 förbjuder flera UNH–UNT i ett UNB–UNZ och flera olika `NAD+MR` i en överföring, men anger inget utfall. U Bilaga 1 har ingen kontrollrad för det. Inget testfall finns. Syntaktiskt är filen giltig EDIFACT.
-- **Tills svar finns:** positivt CONTRL (syntaxen är riktig), ingen behandling, larm och handläggning.
-- **Risk med antagandet:** avsändaren får ingen affärskvittens inom 30 minuter.
+- **Styrkt (förs in som regel, UTL-U1):** ett UTILTS-kuvert UNB–UNZ får innehålla ett UNH–UNT, och ett meddelande får ha flera transaktioner, som kvitteras enligt transaktionsreglerna. Ett meddelande får bara ha en juridisk mottagare (`NAD+MR`). Det styr vad systemet **sänder**.
+- **Öppet:** vad mottagaren ska svara när ett inkommande kuvert är giltigt enligt EDIFACT-syntaxen men innehåller två eller fler UNH–UNT, eller när meddelandena i kuvertet har olika `NAD+MR`. Positivt eller negativt CONTRL? Negativt APERAK per meddelande, och i så fall med vilket fält (UNZ 0036? `NAD+MR` fält 208)? Eller behandling av varje meddelande för sig?
+- **Källversion:** UTILTS–APERAK 25-A-5 (2026-10-01) §3.6.19 s. 48 och §5.2 s. 106–107; Bilaga 1 s. 121–129 har ingen kontrollrad för fallet. Generella tekniska regler 24.A rev 7 §2.1.2 (syntaxkontrollen) säger inget om antal meddelanden.
+- **Tills svar finns:** positivt CONTRL (syntaxen är riktig), ingen affärsbehandling, larm och handläggning.
+- **Risk:** avsändaren får ingen affärskvittens inom 30 minuter.
 - **Brådska:** före bygget av UTILTS-mottagningen.
 
-### Q22. Vilken felkod bär det negativa APERAK som sänds när ett PRODAT kommit till fel mottagare — och vad gäller för UTILTS?
+### Q22. Vilken felkod gäller när ett PRODAT kommit till fel aktör fast mottagarfältet är riktigt ifyllt — och vad gäller för UTILTS?
 
-- **Varför:** i en plattform med flera bolag är detta fallet "filen går inte att knyta till något bolag". Kvittensen måste byggas utan att något bolag äger meddelandet.
-- **Källorna:** P §3.2 s. 90: "Om PRODAT-meddelandet skickas till fel mottagare ska ett negativt APERAK sändas (applikationsfel) … Kommer inte meddelandet fram till någon applikation över huvud taget får man sända ett negativt CONTRL." Ingen ERC- eller FTX-kod anges; kodlistan för ERC 40 (100, 102–110) har ingen kod för fel mottagare. U säger ingenting om motsvarande fall.
-- **Tills svar finns:** PRODAT: negativt APERAK med ERC 42 och fält 208 (mottagare), från den identitet filen var adresserad till, plus handläggning. UTILTS: hålls för handläggning utan affärskvittens.
-- **Delfråga:** är ERC 40 med kod 110 ("okänd eller ogiltig avsändare") eller 107 avsedd för något av fallen?
+- **Styrkt (förs in i ID-05):** fel mottagare ger negativt APERAK (applikationsfel). Rätt mottagare men fel subadress: negativt APERAK om möjligt. Når meddelandet ingen applikation alls får negativt CONTRL sändas. Är det själva fältet `NAD+DO` som är fel (fält 208, "Mottagarens Ediel-id") ger fältreglerna ERC 42 med fältnummer 208 och texten "Felaktigt mottagare (Ediel-ID) <värde>".
+- **Öppet, scenario 1:** `NAD+DO` bär ett giltigt Ediel-id för en annan aktör än den som tog emot filen (filen har kommit till fel SMTP-adress eller fel ombud). Ska svaret vara ERC 42/208 ändå, eller ERC 40 med någon av koderna 107 ("Aktören är inte knuten till aktuell anläggning") eller 110 ("Okänd eller ogiltig avsändare")? Och sänds APERAK:et från den identitet filen var adresserad till eller från den som tog emot den?
+- **Öppet, scenario 2:** samma situation för UTILTS (`NAD+MR`, fält 208): negativt APERAK som huvudfel, UTILTS-ERR, eller inget?
+- **Källversion:** PRODAT–APERAK 26.A rev 4 (2026-11-04) §3.2 s. 90, §3.3 s. 93–96, Bilaga 4 s. 122 (fält 208); UTILTS–APERAK 25-A-5 Bilaga 1 s. 121.
+- **Tills svar finns:** PRODAT: ERC 42 med fält 208, från den identitet filen var adresserad till, plus handläggning. UTILTS: hålls för handläggning utan affärskvittens.
 - **Brådska:** före bygget av bindning och kvittensmotor.
 
 ### Q24. Kräver Z04A (anvisad leverans) bilateral överenskommelse?
@@ -80,10 +82,11 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 - **Tills svar finns:** en adress och ett certifikat per bolag och miljö.
 - **Brådska:** före etapp 11 (transport).
 
-### Q20. Vilken meddelandeform gäller när en elproducent har utsett ett företag som ska få mätvärdena?
+### Q20. Med vilka meddelanden anmäler ett företag som en elproducent utsett start och avslut av rapporteringen?
 
-- **Varför:** ett bolag i ESCO-rollen kan vara ett sådant företag. Systemet vet i dag inte hur rätten uppstår eller upphör.
-- **Källorna:** Ellagen 6 kap. 3 a § och mätförordningen 9 a §: nätföretaget rapporterar på producentens begäran. EIFS 7 kap. 12 § (s. 15): rapportering och anmälan om start och avslut sker via Ediel. Inget godkännandeflöde och ingen treveckorsfrist. Anvisningarna pekar inte ut något eget meddelande; U §3.1.1 säger att rapportering till ombud för producent sker med rollkod DGI.
+- **Styrkt (förs in som regel, ES-33):** rapporteringen till företaget och företagets anmälan om start och avslut ska ske via Ediel (EIFS 2025:1 7 kap. 12 §). Mätvärdena sänds med rollkod `DGI` och Application Reference `23-DGI-E66-S` eller `23-DGI-E66-T` (UTILTS 25-A-5 §3.1.1 s. 16 och fält 311 s. 53). Rollen DEC avvecklas och används inte för detta.
+- **Öppet:** är start och avslut i detta fall Z13 och Z18, som för energitjänsteföretag i allmänhet? I så fall: vilken transaktionstyp, ska riktningen vara `E18` (produktion), och gäller kundens godkännande på Mina sidor och treveckorsfristen — som EIFS 7 kap. 12 § inte nämner? Svaras det med Z14 och Z15, och med vilket tillstånds-id?
+- **Källversion:** EIFS 2025:1 7 kap. 12 § s. 15; UTILTS–APERAK 25-A-5 s. 16, 53; PRODAT–APERAK 26.A rev 4 §2.1 s. 14 (Z13 och Z18 beskrivs bara för energitjänsteföretag allmänt).
 - **Tills svar finns:** fallet byggs inte; mottagna E66 i rollen DGI prövas bara mot tillstånd enligt Z14.
 - **Risk:** sådana mätvärden avvisas med E50.
 - **Brådska:** kan vänta tills ett bolag behöver det.
@@ -119,16 +122,19 @@ Bakgrund: ellagen ersätts av elmarknadslagen 2027-01-01, och EU-förordningen 2
 - **Delfråga 2 — Z04A efter 2027-07-01.** PRODAT 27.A säger att ett Z04A för sistahandsleverantör "bör avvisas om inte förutsättningarna … är uppfyllda". Vilka förutsättningar, och med vilken felkod? Väntas i handboken 2027-04-01.
 - **Till:** Svenska kraftnät och Energimarknadsinspektionen.
 - **Tills svar finns:** systemet registrerar uppsägningsdag och kan visa när anmälan gjordes, men sänder inget nytt meddelande; Z04A tas emot som i dag.
+- **Källversion:** elmarknadslagen (SFS 2026:1281) 12 kap. 12 §; PRODAT–APERAK 26.A rev 4 §2.1 s. 14–15 (Z08 med undertyp H, hävning; LK bara efter överenskommelse); PRODAT–APERAK 27.A rev 1 §2.1 (Z04A).
 - **Brådska:** delfråga 1 före 2027-01-01; delfråga 2 före 2027-07-01.
 
 ---
 
 ## C. Till Energimarknadsinspektionen
 
-### Q14. Hur anges det sjunde syftet i en begäran om tillgång till mätvärden?
+### Q14. Ska syftet "Giltigt tillstånd saknas" kunna sändas i Z13, och med vilken kod?
 
-- **Varför:** för privatkunder är syftet obligatoriskt i Z13. Byggaren måste veta vilka värden som finns.
-- **Källorna:** EIFS 12 kap. 8 § (s. 30) räknar sju syften: samtycke, avtal, rättslig förpliktelse, skydd av grundläggande intresse, myndighetsutövning, intresseavvägning och "Giltigt tillstånd saknas". PRODAT fält 323 har sex koder, B71–B76, som motsvarar de sex första. EU 2023/1162 har ingen lista över syften; syfte är fritext där.
+- **Styrkt:** EIFS 2025:1 12 kap. 8 § tredje stycket räknar sju syften; det sjunde är "Giltigt tillstånd saknas". I PRODAT anges syftet i fält 323, segment `CCI++Z24` med koden i `CAV`, och både 26.A och 27.A tillåter bara `B71`–`B76` (samtycke, avtal, rättslig förpliktelse, skydd av grundläggande intresse, myndighetsutövning, intresseavvägning). `B77` ("syftet uppnått") hör till fält 324, orsak till att ett tillstånd upphör, och är inte ett syfte. EU 2023/1162 har ingen lista över syften.
+- **Öppet:** finns ett scenario där en berättigad part ska sända Z13 med syftet "Giltigt tillstånd saknas"? Om ja: vilken kod i fält 323? Om nej: kan värdet i föreskriften tas bort eller förklaras?
+- **Källversion:** EIFS 2025:1 12 kap. 8 § s. 30; PRODAT–APERAK 26.A rev 4 §2.6 s. 76 (CCI Z24) och Bilaga 4 s. 125 (fält 323); PRODAT–APERAK 27.A rev 1 motsvarande sidor.
+- **Till:** Energimarknadsinspektionen och Svenska kraftnät.
 - **Tills svar finns:** bara B71–B76 kan väljas.
 - **Brådska:** före bygget av Z13.
 
