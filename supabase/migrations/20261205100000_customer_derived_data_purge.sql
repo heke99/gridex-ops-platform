@@ -15,10 +15,14 @@
 --  3. customer_case_attachments: vanliga arbetsbilagor 12 månader från att
 --     ärendet senast stängdes. Öppna/återöppnade ärenden undantas. Avtalsbevis,
 --     fullmakter, räkenskapsinformation och tvistunderlag följer egna regler.
+--     Ägarbeslut 2026-12-04 (rev): klassning per bilaga (lagringsklass, privilegierad
+--     auditerad setter). Ärendetyp m.m. är bara signaler; oklassad bilaga med
+--     möjlig bokföringskoppling blockeras (unclassified_possible_bookkeeping_link).
 --  4. Räkenskapsinformation: till utgången av sjunde kalenderåret efter
 --     utgången av det kalenderår då räkenskapsåret avslutades (BFL 7 kap. 2 §).
 --     Räkenskapsår saknas i schemat, så regeln räknar konservativt med det senast
---     möjliga räkenskapsårsslutet (händelse + 18 månader). Befintliga
+--     möjliga räkenskapsårsslutet (händelse + 18 månader) när räkenskapsårsslut
+--     inte angetts vid klassningen. Befintliga
 --     gridex_customer_retention_until_v1 antar kalenderår och ändras inte här.
 --  5. Besluten är standardrader (company_id NULL). Längre krav per bolag och per
 --     aktörsroll (companies.actor_role) sätts endast via den privilegierade
@@ -94,14 +98,56 @@ $fn$;
 REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_retention_months_v1(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 
 -- BFL 7 kap. 2 §: t.o.m. utgången av sjunde kalenderåret efter utgången av det
--- kalenderår då räkenskapsåret avslutades. Räkenskapsår finns inte i schemat:
--- senast möjliga räkenskapsårsslut för en händelse är händelse + 18 månader.
-CREATE FUNCTION public.gridex_bookkeeping_retention_end_v1(p_event timestamptz)
+-- kalenderår då räkenskapsåret avslutades. Med känt räkenskapsårsslut för den
+-- kopplade bokföringshändelsen används det. Saknas det (schemat har inga
+-- räkenskapsår) antas senast möjliga slut: händelse + 18 månader (max längd för
+-- ett räkenskapsår). Ingen händelse alls → NULL (anroparen blockerar).
+CREATE FUNCTION public.gridex_bookkeeping_retention_end_v1(p_event date, p_fiscal_year_end date)
 RETURNS date LANGUAGE sql IMMUTABLE SET search_path = ''
 AS $fn$
-  SELECT make_date(extract(year FROM (p_event AT TIME ZONE 'Europe/Stockholm') + interval '18 months')::int + 7, 12, 31)
+  SELECT CASE WHEN p_event IS NULL THEN NULL
+    ELSE make_date(extract(year FROM coalesce(p_fiscal_year_end, (p_event + interval '18 months')::date))::int + 7, 12, 31) END
 $fn$;
-REVOKE ALL ON FUNCTION public.gridex_bookkeeping_retention_end_v1(timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_bookkeeping_retention_end_v1(date, date) FROM PUBLIC, anon, authenticated;
+
+-- Lagringsklass per bilaga (oberoende av ärendetyp). Sätts endast via
+-- gridex_set_case_attachment_retention_class_v1 (service_role, auditerad).
+CREATE TABLE public.customer_case_attachment_retention_classes (
+  attachment_id uuid PRIMARY KEY,
+  company_id uuid NOT NULL,
+  retention_class text NOT NULL CHECK (retention_class IN
+    ('ordinary_work', 'accounting_information', 'contract_evidence', 'power_of_attorney', 'dispute_material', 'unclassified')),
+  bookkeeping_event_date date,
+  fiscal_year_end date,
+  rationale text NOT NULL CHECK (length(btrim(rationale)) BETWEEN 10 AND 1000),
+  classified_by uuid NOT NULL,
+  classified_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT attachment_retention_class_fiscal_year CHECK (
+    fiscal_year_end IS NULL OR (bookkeeping_event_date IS NOT NULL AND fiscal_year_end >= bookkeeping_event_date
+      AND fiscal_year_end < bookkeeping_event_date + interval '18 months')),
+  CONSTRAINT attachment_retention_class_dates_only_accounting CHECK (
+    retention_class = 'accounting_information' OR (bookkeeping_event_date IS NULL AND fiscal_year_end IS NULL))
+);
+ALTER TABLE public.customer_case_attachment_retention_classes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.customer_case_attachment_retention_classes FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.customer_case_attachment_retention_classes TO service_role;
+
+-- Signaler om möjlig bokföringskoppling (endast granskningssignaler, inte klassning).
+CREATE FUNCTION public.gridex_case_possible_bookkeeping_link_v1(p_company_id uuid, p_case_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT EXISTS (
+    SELECT FROM public.customer_cases cc WHERE cc.id = p_case_id AND cc.company_id = p_company_id AND (
+      cc.case_type IN ('dual_invoice_concern', 'metering_values_error')
+      OR cc.billing_blocked OR cc.billing_manual_review OR cc.break_fee_flagged
+      OR coalesce(cc.metadata, '{}'::jsonb) ?| ARRAY['invoice_id', 'customer_invoice_id', 'credit_invoice_id', 'replacement_invoice_id',
+           'billing_adjustment_case_id', 'refund_id', 'payment_id', 'reconciliation_id', 'bad_debt_id', 'credit_note_id']
+      OR EXISTS (SELECT FROM public.billing_adjustment_cases b JOIN public.customer_invoices i
+                   ON i.id IN (b.original_invoice_id, b.credit_invoice_id, b.replacement_invoice_id) AND i.company_id = p_company_id
+                 WHERE b.company_id = p_company_id AND i.customer_id = cc.customer_id
+                   AND b.created_at BETWEEN cc.created_at AND coalesce(cc.closed_at, now()))))
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_case_possible_bookkeeping_link_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Per-post bedömning. Läser bara; inga skrivningar.
 CREATE FUNCTION public.gridex_customer_data_purge_candidates_v1(p_company_id uuid, p_categories text[])
@@ -172,16 +218,28 @@ WITH pol AS (
     CASE WHEN cu.id IS NULL OR cc.id IS NULL THEN 'customer_unresolved' END,
     CASE WHEN cu.legal_hold THEN 'legal_hold' END,
     CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
-    -- Funktion avgör, inte ärendets etikett.
-    CASE WHEN cc.customer_contract_id IS NOT NULL OR cc.case_type = 'withdrawal'
-           OR coalesce(cc.cancellation_status, 'not_required') <> 'not_required'
-           OR cc.withdrawal_requested_at IS NOT NULL OR cc.agreement_created_at IS NOT NULL
-         THEN 'contract_evidence' END,
-    CASE WHEN cc.case_type = 'missing_authorization' THEN 'power_of_attorney_evidence' END,
-    CASE WHEN cc.case_type IN ('dual_invoice_concern', 'metering_values_error')
-           AND current_date <= public.gridex_bookkeeping_retention_end_v1(coalesce(cc.closed_at, now()))
+    -- Klassad bilaga: klassen avgör.
+    CASE WHEN rc.retention_class = 'contract_evidence' THEN 'contract_evidence' END,
+    CASE WHEN rc.retention_class = 'power_of_attorney' THEN 'power_of_attorney_evidence' END,
+    CASE WHEN rc.retention_class = 'dispute_material' THEN 'dispute_evidence' END,
+    CASE WHEN rc.retention_class = 'accounting_information' AND rc.bookkeeping_event_date IS NULL
+         THEN 'accounting_information_missing_event_date' END,
+    CASE WHEN rc.retention_class = 'accounting_information'
+           AND current_date <= public.gridex_bookkeeping_retention_end_v1(rc.bookkeeping_event_date, rc.fiscal_year_end)
          THEN 'accounting_information' END,
-    CASE WHEN cc.case_type IN ('sales_misunderstanding', 'binding_period_too_long') THEN 'dispute_evidence' END,
+    -- Oklassad bilaga: funktionssignaler från ärendet blockerar (fail closed).
+    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND (cc.customer_contract_id IS NOT NULL OR cc.case_type = 'withdrawal'
+           OR coalesce(cc.cancellation_status, 'not_required') <> 'not_required'
+           OR cc.withdrawal_requested_at IS NOT NULL OR cc.agreement_created_at IS NOT NULL)
+         THEN 'contract_evidence' END,
+    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND cc.case_type = 'missing_authorization'
+         THEN 'power_of_attorney_evidence' END,
+    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND cc.case_type IN ('sales_misunderstanding', 'binding_period_too_long')
+         THEN 'dispute_evidence' END,
+    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND cc.id IS NOT NULL
+           AND public.gridex_case_possible_bookkeeping_link_v1(p_company_id, cc.id)
+         THEN 'unclassified_possible_bookkeeping_link' END,
+    -- Vanlig regel (ordinary_work och oklassad utan koppling): 12 mån från senaste stängning.
     CASE WHEN cc.id IS NOT NULL AND (cc.status NOT IN ('resolved', 'cancelled', 'closed') OR cc.closed_at IS NULL)
          THEN 'case_not_closed' END,
     CASE WHEN pol.months IS NOT NULL
@@ -190,6 +248,7 @@ WITH pol AS (
   ]::text[], NULL) AS reasons
   FROM public.customer_case_attachments a
   LEFT JOIN public.customer_cases cc ON cc.id = a.customer_case_id AND cc.company_id = a.company_id
+  LEFT JOIN public.customer_case_attachment_retention_classes rc ON rc.attachment_id = a.id AND rc.company_id = a.company_id
   LEFT JOIN cust cu ON cu.id = a.customer_id
   CROSS JOIN pol WHERE pol.category = 'customer_case_attachments'
     AND a.company_id = p_company_id AND 'customer_case_attachments' = ANY (p_categories)
@@ -199,6 +258,39 @@ UNION ALL SELECT category, id, customer_id, reasons FROM nmv
 UNION ALL SELECT category, id, customer_id, reasons FROM att
 $fn$;
 REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_candidates_v1(uuid, text[]) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION public.gridex_set_case_attachment_retention_class_v1(
+  p_company_id uuid, p_actor_user_id uuid, p_attachment_id uuid, p_retention_class text,
+  p_bookkeeping_event_date date, p_fiscal_year_end date, p_rationale text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE previous text;
+BEGIN
+  IF p_company_id IS NULL OR p_actor_user_id IS NULL
+     OR NOT EXISTS (SELECT FROM public.company_memberships m WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id
+                    AND m.status = 'active' AND m.is_active) THEN
+    RAISE EXCEPTION 'customer_data_purge_actor_not_company_member' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM public.customer_case_attachments a WHERE a.id = p_attachment_id AND a.company_id = p_company_id FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'customer_data_purge_attachment_not_found' USING ERRCODE = '42501'; END IF;
+  SELECT retention_class INTO previous FROM public.customer_case_attachment_retention_classes
+  WHERE attachment_id = p_attachment_id AND company_id = p_company_id FOR UPDATE;
+  INSERT INTO public.customer_case_attachment_retention_classes
+    (attachment_id, company_id, retention_class, bookkeeping_event_date, fiscal_year_end, rationale, classified_by)
+  VALUES (p_attachment_id, p_company_id, p_retention_class, p_bookkeeping_event_date, p_fiscal_year_end, p_rationale, p_actor_user_id)
+  ON CONFLICT (attachment_id) DO UPDATE SET retention_class = excluded.retention_class,
+    bookkeeping_event_date = excluded.bookkeeping_event_date, fiscal_year_end = excluded.fiscal_year_end,
+    rationale = excluded.rationale, classified_by = excluded.classified_by, classified_at = now()
+  WHERE public.customer_case_attachment_retention_classes.company_id = p_company_id;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, p_actor_user_id, 'customer_case_attachment', p_attachment_id::text, 'customer_data.attachment_retention_classified',
+    jsonb_build_object('retention_class', p_retention_class, 'previous_retention_class', previous,
+      'bookkeeping_event_date', p_bookkeeping_event_date, 'fiscal_year_end', p_fiscal_year_end));
+  RETURN jsonb_build_object('attachment_id', p_attachment_id, 'retention_class', p_retention_class);
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text) TO service_role;
 
 CREATE FUNCTION public.gridex_set_customer_data_purge_policy_v1(
   p_company_id uuid, p_actor_user_id uuid, p_category text, p_actor_role text, p_retention_months integer, p_source text)

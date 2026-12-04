@@ -16,8 +16,9 @@ const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const purge = 'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)'
 const setter = 'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)'
 const outcome = 'public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)'
+const classifier = 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text)'
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
-const helperAfterHash = '4baddeb4b9790d853aaab0453e8f972c1043bd9eda20476faec46dda8cad1d3a'
+const helperAfterHash = '677ad590b3ea6031906f4f57aada25b2ba2115485559040f820d6c28b237ad9b'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
 
@@ -222,7 +223,7 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
     expect(reasons(r, rec(21))).toEqual([])
     expect(reasons(r, rec(22))).toEqual(['contract_evidence'])
     expect(reasons(r, rec(23))).toEqual(['contract_evidence'])
-    expect(reasons(r, rec(24))).toEqual(['accounting_information'])
+    expect(reasons(r, rec(24))).toEqual(['unclassified_possible_bookkeeping_link'])
     expect(reasons(r, rec(26))).toEqual(['power_of_attorney_evidence'])
     expect(reasons(r, rec(27))).toEqual(['dispute_evidence'])
     expect(reasons(r, rec(28))).toEqual(['case_not_closed', 'within_retention_period'])
@@ -234,11 +235,86 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
     expect(reasons(r, rec(22))).toEqual(['contract_evidence'])
   })
 
-  it('applies the BFL rule conservatively (fiscal year end at latest event + 18 months)', async () => {
-    const end = (e: string) => db.query<{ d: string }>(`select public.gridex_bookkeeping_retention_end_v1($1::timestamptz)::text d`, [e])
-    expect((await end('2020-03-15T12:00:00Z')).rows[0].d).toBe('2028-12-31')
-    expect((await end('2020-06-30T12:00:00Z')).rows[0].d).toBe('2028-12-31')
-    expect((await end('2020-07-15T12:00:00Z')).rows[0].d).toBe('2029-12-31')
+  it('computes the BFL end from the fiscal year (incl. non-calendar) and conservatively without it', async () => {
+    const end = async (e: string | null, fy: string | null) => (await db.query<{ d: string | null }>(
+      `select public.gridex_bookkeeping_retention_end_v1($1::date, $2::date)::text d`, [e, fy])).rows[0].d
+    expect(await end('2024-03-01', '2024-12-31')).toBe('2031-12-31') // calendar fiscal year
+    expect(await end('2024-03-01', '2024-06-30')).toBe('2031-12-31') // FY 2023-07..2024-06 ends 2024
+    expect(await end('2024-08-01', '2025-06-30')).toBe('2032-12-31') // FY 2024-07..2025-06 ends 2025
+    expect(await end('2024-08-01', null)).toBe('2033-12-31') // unknown FY: latest end 2026-02
+    expect(await end(null, null)).toBeNull()
+  })
+
+  describe('per-attachment retention class', () => {
+    const classify = (company: string, id: string, cls: string, event: string | null = null, fy: string | null = null) =>
+      svc<{ retention_class: string }>(`select public.gridex_set_case_attachment_retention_class_v1($1,$2,$3,$4,$5::date,$6::date,$7) r`,
+        [company, actor, id, cls, event, fy, 'Granskad bilaga enligt ägarbeslut'])
+    const attReasons = async (id: string) => reasons(await run(A, true, ['customer_case_attachments']), id)
+
+    it.each([
+      ['contract_evidence', ['contract_evidence']],
+      ['power_of_attorney', ['power_of_attorney_evidence']],
+      ['dispute_material', ['dispute_evidence']],
+      ['ordinary_work', []],
+      ['unclassified', []],
+    ])('class %s on an ordinary attachment gives %j', async (cls, expected) => {
+      await classify(A, rec(21), cls)
+      expect(await attReasons(rec(21))).toEqual(expected)
+    })
+    it('accounting_information is kept to the BFL end of the linked fiscal year, then follows the ordinary rule', async () => {
+      await classify(A, rec(21), 'accounting_information', '2024-03-01', '2024-06-30')
+      expect(await attReasons(rec(21))).toEqual(['accounting_information'])
+      await classify(A, rec(21), 'accounting_information', '2015-01-10', '2015-06-30')
+      expect(await attReasons(rec(21))).toEqual([])
+    })
+    it('accounting_information without a linked bookkeeping date is blocked', async () => {
+      await classify(A, rec(21), 'accounting_information')
+      expect(await attReasons(rec(21))).toEqual(['accounting_information_missing_event_date'])
+    })
+    it('an explicit class decides regardless of case type; signals only block unclassified attachments', async () => {
+      expect(await attReasons(rec(24))).toEqual(['unclassified_possible_bookkeeping_link'])
+      await classify(A, rec(24), 'unclassified')
+      expect(await attReasons(rec(24))).toEqual(['unclassified_possible_bookkeeping_link'])
+      await classify(A, rec(24), 'ordinary_work')
+      expect(await attReasons(rec(24))).toEqual([])
+    })
+    it.each([
+      ['billing review flag', `update public.customer_cases set billing_manual_review=true where id='${caseId(1)}'`],
+      ['invoice link in case metadata', `update public.customer_cases set metadata='{"invoice_id":"x"}' where id='${caseId(1)}'`],
+      ['credit/re-invoicing adjustment during the case', `insert into public.customer_invoices (id, company_id, customer_id, status) values ('${rec(90)}','${A}','${cust(1)}','credited');
+        insert into public.billing_adjustment_cases (company_id, original_invoice_id, status, created_at) values ('${A}','${rec(90)}','completed','2013-06-01');
+        update public.customer_cases set created_at='2013-01-01' where id='${caseId(1)}'`],
+    ])('signal (%s) blocks an unclassified attachment until classified', async (_label, sql) => {
+      expect(await attReasons(rec(21))).toEqual([])
+      await db.exec(sql)
+      expect(await attReasons(rec(21))).toEqual(['unclassified_possible_bookkeeping_link'])
+      await classify(A, rec(21), 'ordinary_work')
+      expect(await attReasons(rec(21))).toEqual([])
+    })
+    it('the classifier is privileged, tenant scoped, validated and audited', async () => {
+      for (const role of ['anon', 'authenticated']) {
+        await db.exec('savepoint s')
+        await db.exec(`set local role ${role}`)
+        await expect(db.query(`select public.gridex_set_case_attachment_retention_class_v1('${A}','${actor}','${rec(21)}','ordinary_work',null,null,'xxxxxxxxxxxx')`)).rejects.toThrow(/permission denied/)
+        await db.exec('rollback to savepoint s')
+        await db.exec(`set local role ${role}`)
+        await expect(db.query('select * from public.customer_case_attachment_retention_classes')).rejects.toThrow(/permission denied/)
+        await db.exec('rollback to savepoint s')
+      }
+      await db.exec('savepoint s')
+      await expect(classify(B, rec(21), 'ordinary_work')).rejects.toThrow(/customer_data_purge_attachment_not_found/)
+      await db.exec('rollback to savepoint s')
+      await expect(classify(A, rec(21), 'accounting_information', '2024-03-01', '2026-03-01')).rejects.toThrow(/fiscal_year/)
+      await db.exec('rollback to savepoint s')
+      await expect(classify(A, rec(21), 'ordinary_work', '2024-03-01')).rejects.toThrow(/dates_only_accounting/)
+      await db.exec('rollback to savepoint s')
+      await classify(A, rec(21), 'accounting_information', '2024-03-01', '2024-06-30')
+      const audit = (await db.query<{ company_id: string; metadata: Record<string, unknown> }>(
+        `select company_id, metadata from public.audit_logs where action='customer_data.attachment_retention_classified' and entity_id='${rec(21)}'`)).rows
+      expect(audit).toHaveLength(1)
+      expect(audit[0].company_id).toBe(A)
+      expect(audit[0].metadata).toMatchObject({ retention_class: 'accounting_information', previous_retention_class: null })
+    })
   })
 
   it('longest applicable policy wins (company and actor role); shorter than default is rejected', async () => {
@@ -412,12 +488,12 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
     it('reproduces: before qualification the helper rejects the new audit writers', async () => {
       await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
     })
-    it('qualifies exactly the three new writers and keeps the retention writer contract', async () => {
+    it('qualifies exactly the four new writers and keeps the retention writer contract', async () => {
       await applyForward()
       expect(hash(await source(helper))).toBe(helperAfterHash)
       expect((await qualify()).writerFunction).toBe(writer)
     })
-    it.each([purge, setter, outcome])('detects an unauthorized change to %s after qualification', async signature => {
+    it.each([purge, setter, outcome, classifier])('detects an unauthorized change to %s after qualification', async signature => {
       await applyForward()
       const old = await source(signature)
       const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [signature])).rows[0].d
