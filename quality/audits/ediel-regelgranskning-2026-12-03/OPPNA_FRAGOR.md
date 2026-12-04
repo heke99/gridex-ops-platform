@@ -116,7 +116,7 @@ Varje fråga är skriven så att den kan skickas vidare som den står. Numren (Q
 
 ### Q28. Lagbytet 2027: två saker är fortfarande oklara
 
-Bakgrund: ellagen ersätts av elmarknadslagen 2027-01-01, och EU-förordningen 2026/855 om leverantörsbyte tillämpas från 2026-12-31. Följande är klarlagt: Ei:s föreskrifter gäller oförändrat över årsskiftet; Z03L anmäls fortsatt senast 14 dagar före leveransstart; Z04L ska komma inom 24 timmar från mottagen Z03L; ingen ny Ediel-version införs vid årsskiftet (källor: ei.se; Elmarknadsutveckling 2026-09-04; bilaga B11).
+Bakgrund: ellagen ersätts av elmarknadslagen 2027-01-01, och EU-förordningen 2026/855 om leverantörsbyte gäller redan; dess artikel 3, elföretagens skyldighet att tillämpa referensmodellen, tillämpas från 2026-12-31. Följande är klarlagt: Ei:s föreskrifter gäller oförändrat över årsskiftet; Z03L anmäls fortsatt senast 14 dagar före leveransstart; Z04L ska komma inom 24 timmar från mottagen Z03L; ingen ny Ediel-version införs vid årsskiftet (källor: ei.se; Elmarknadsutveckling 2026-09-04; bilaga B11).
 
 - **Delfråga 1 — uppsägning samma dag.** Elmarknadslagen 12 kap. 12 §: "En elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga." Med vilket Ediel-meddelande, vilken undertyp och vilka fält? Z08H är i dag hävning. Ingenting är publicerat hos Svenska kraftnät, Ei, Elmarknadsutveckling eller i handboken.
 - **Delfråga 2 — Z04A efter 2027-07-01.** PRODAT 27.A säger att ett Z04A för sistahandsleverantör "bör avvisas om inte förutsättningarna … är uppfyllda". Vilka förutsättningar, och med vilken felkod? Väntas i handboken 2027-04-01.
@@ -249,6 +249,6 @@ Tre testförutsättningar som också kräver beslut (krav TEST-48): grunddata f�
 
 - EUR-Lex gick inte att nå; uppgifterna om EU-akterna kommer från Publikationsbyråns databas. EU 2023/1162 är oförändrad sedan den antogs.
 - Handboken för 2027 är inte publicerad (väntas 2027-04-01), och presentationerna från branschkonferensen om de nya lagarna kräver inloggning.
-- EU 2026/855 om leverantörsbyte tillämpas från 2026-12-31 och kräver att det tekniska bytet kan slutföras inom 24 timmar; den föreskriver inget format, och Ei har inte gett ut föreskrifter till den.
+- EU 2026/855 om leverantörsbyte är i kraft; artikel 3 (referensmodellen) tillämpas från 2026-12-31. Förordningen kräver att det tekniska bytet kan slutföras inom 24 timmar; den föreskriver inget format, och Ei har inte gett ut föreskrifter till den.
 - Systemtestet täcker inte återtaganden, Z08, Z09B, Z09E, Z06E, Z04A, dubbletter eller rättelser av E66. De måste bevisas lokalt och bilateralt.
 - Källornas egna motsägelser är förtecknade i bilagorna (B1–B6, avsnittet "Motsägelser" i varje). Systemets huvudregel är att sända enligt den strängaste läsningen och ta emot enligt den mest tillåtande.
