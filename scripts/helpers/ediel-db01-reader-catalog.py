@@ -25,6 +25,14 @@ READER_SCOPE_BY_SCHEMA = {
     # 20261204100000 only narrows 18 table ACLs outside this scope.
     '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture a6782105 (run 47330146368, e9800e044, P11) yields the same reader scope;
+    # its only catalog delta (ten fresh-install legacy tables, 20261204163000) lies outside this scope.
+    'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 52401c3f (run 47379092351, P11 merge head bb341dfbe) = P9 4a4a4050 plus the
+    # ten P11 fresh-install legacy tables; same reader scope.
+    '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
