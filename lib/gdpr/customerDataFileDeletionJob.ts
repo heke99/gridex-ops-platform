@@ -168,3 +168,39 @@ export function supabasePurgeStorage(client: SupabaseStorageLike): PurgeStorage 
     },
   }
 }
+
+// Verifierad arkivkopia (BFL 7 kap. 6 §). Systemet laddar själv ned arkivobjektet
+// ur den privata arkivbucketen och beräknar sha256; anroparens hash är bara en
+// extra jämförelse. Databasfunktionen kräver dessutom att storage.objects-raden
+// finns under bolagets prefix och att storlek och beräknad hash är lika med
+// stödkopians, och binder objektets id och updated_at.
+export const CUSTOMER_ATTACHMENT_ARCHIVE_BUCKET = 'customer-attachment-archive'
+export type ArchiveDownload = (bucket: string, path: string) => Promise<{ data: Uint8Array | null; error: StorageError | null }>
+export type ArchiveVerification = { verified: true } | { verified: false; code: string }
+
+export async function verifyCaseAttachmentArchiveCopy(options: {
+  rpc: Rpc
+  download: ArchiveDownload
+  companyId: string
+  actorUserId: string
+  attachmentId: string
+  archivePath: string
+  expectedSha256?: string
+}): Promise<ArchiveVerification> {
+  const { rpc, download, companyId, actorUserId, attachmentId, archivePath, expectedSha256 } = options
+  if (!archivePath.startsWith(`${companyId}/`)) return { verified: false, code: 'archive_path_outside_company' }
+  const file = await download(CUSTOMER_ATTACHMENT_ARCHIVE_BUCKET, archivePath)
+  if (file.error || !file.data) return { verified: false, code: 'archive_object_missing' }
+  const { createHash } = await import('node:crypto')
+  const computed = createHash('sha256').update(file.data).digest('hex')
+  if (expectedSha256 !== undefined && expectedSha256.toLowerCase() !== computed) return { verified: false, code: 'archive_copy_hash_mismatch' }
+  const { error } = await rpc('gridex_record_case_attachment_archive_copy_v1', {
+    p_company_id: companyId, p_actor_user_id: actorUserId, p_attachment_id: attachmentId,
+    p_archive_path: archivePath, p_computed_sha256: computed,
+  })
+  if (error) {
+    const code = /customer_data_purge_([a-z0-9_]+)/.exec(error.message)?.[1] ?? 'archive_record_failed'
+    return { verified: false, code }
+  }
+  return { verified: true }
+}

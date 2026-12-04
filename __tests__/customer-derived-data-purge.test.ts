@@ -23,7 +23,7 @@ const erasureForward = readFileSync('supabase/migrations/20261205100200_erasure_
 const erasureCases = readFileSync('supabase/migrations/20261203020020_customer_gdpr_erasure_cases.sql', 'utf8')
 const erasureFourEyes = readFileSync('supabase/migrations/20261203020030_customer_erasure_four_eyes.sql', 'utf8')
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
-const helperAfterHash = '54bb35889ff2c97566f6dafa8b6a667cd13b0e1cd7de518beb9ddc893bf3dbb1'
+const helperAfterHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
 
@@ -127,7 +127,9 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       create role gridex_ediel_retention_owner nologin noinherit bypassrls;
       create schema gridex_ediel_retention authorization gridex_ediel_retention_owner;
       create schema gridex_billing_source; create schema gridex_e66_intake; create schema gridex_e66_metering_stage;
-      create schema storage; create table storage.objects (bucket_id text not null, name text not null, primary key (bucket_id, name));
+      create schema storage; create table storage.objects (bucket_id text not null, name text not null, id uuid not null default gen_random_uuid(),
+        updated_at timestamptz not null default now(), metadata jsonb, primary key (bucket_id, name));
+      create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
       grant usage on schema public to service_role;`)
     for (const name of ['public.companies', 'public.company_memberships', 'public.customers', 'public.customer_processing_restrictions',
       'public.customer_invoices', 'public.customer_monthly_metrics', 'public.normalized_metering_values', 'public.customer_documents',
@@ -527,10 +529,28 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
         revoke all on function public.gridex_customer_erasure_scope_v1(uuid,uuid,jsonb,jsonb) from public,anon,authenticated,service_role;`)
     }
     const present = (id: string) => count(`public.customer_case_attachments where id='${id}'`)
-    const voucher = async () => (await db.query<{ attachment_id: string; retain_until: string; support_copy_present: boolean; archive_location_ref: string | null }>(
-      `select attachment_id, retain_until::text, support_copy_present, archive_location_ref from public.gridex_find_case_attachments_by_voucher_v1($1,'V-2025-0042')`, [A])).rows
+    const voucher = async () => (await db.query<{ attachment_id: string; retain_until: string; support_copy_present: boolean; archive_path: string | null; archive_present: boolean | null }>(
+      `select attachment_id, retain_until::text, support_copy_present, archive_path, archive_present from public.gridex_find_case_attachments_by_voucher_v1($1,'V-2025-0042')`, [A])).rows
     const apply = () => db.query(`select public.gridex_customer_erasure_apply_v1($1,$2,$3,$4,'{support_attachments}')`, [A, cust(1), actor, erasureCase])
-    const archive = (sha: string) => svc(`select public.gridex_record_case_attachment_archive_copy_v1($1,$2,$3,'archive://bfl/2025/V-2025-0042',$4) r`, [A, actor, refund, sha])
+    const archivePath = `${A}/bfl/2025/V-2025-0042.pdf`
+    // The archive object in the system-controlled archive bucket (size = support copy's byte_size).
+    const putArchive = (path = archivePath, size = 10) => db.exec(`insert into storage.objects (bucket_id, name, metadata)
+      values ('customer-attachment-archive','${path}','{"size":${size}}')`)
+    // sha = the hash server code computed from the downloaded archive object.
+    const archive = (sha: string, path = archivePath, company = A) =>
+      svc(`select public.gridex_record_case_attachment_archive_copy_v1($1,$2,$3,$4,$5) r`, [company, actor, refund, path, sha])
+    const rejects = async (call: () => Promise<unknown>, error: RegExp) => {
+      await db.exec('savepoint s')
+      await expect(call()).rejects.toThrow(error)
+      await db.exec('rollback to savepoint s')
+    }
+    const refundKept = async () => {
+      expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual(['accounting_information'])
+      await loadErasure()
+      await db.exec(erasureForward)
+      await apply()
+      expect(await present(refund)).toBe(1)
+    }
 
     it('reproduces the predecessor: the old erasure apply deletes the accounting attachment too', async () => {
       await scenario()
@@ -543,7 +563,7 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       const r = await run(A, true, ['customer_case_attachments'])
       expect(reasons(r, refund)).toEqual(['accounting_information'])
       expect(reasons(r, screenshot)).toEqual([])
-      expect(await voucher()).toEqual([{ attachment_id: refund, retain_until: '2032-12-31', support_copy_present: true, archive_location_ref: null }])
+      expect(await voucher()).toEqual([{ attachment_id: refund, retain_until: '2032-12-31', support_copy_present: true, archive_path: null, archive_present: false }])
       await run(A, false, ['customer_case_attachments'])
       expect(await count(`public.customer_data_purge_storage_queue where source_id='${refund}'`)).toBe(0)
       expect(await count(`public.customer_data_purge_storage_queue where source_id='${screenshot}'`)).toBe(1)
@@ -589,6 +609,7 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
     })
     it('verified archive copy: the support copy may be removed by purge and erasure; the archive stays findable via the voucher', async () => {
       await scenario()
+      await putArchive()
       await archive('c'.repeat(64))
       expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual([])
       await loadErasure()
@@ -596,25 +617,66 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       await apply()
       expect(await present(refund)).toBe(0)
       expect(await voucher()).toEqual([{ attachment_id: refund, retain_until: '2032-12-31', support_copy_present: false,
-        archive_location_ref: 'archive://bfl/2025/V-2025-0042' }])
+        archive_path: archivePath, archive_present: true }])
       const audit = (await db.query<{ metadata: Record<string, unknown> }>(
         `select metadata from public.audit_logs where action='customer_data.attachment_archive_copy_verified' and entity_id='${refund}'`)).rows
       expect(audit).toHaveLength(1)
-      expect(JSON.stringify(audit[0].metadata)).not.toContain('archive://')
+      expect(JSON.stringify(audit[0].metadata)).not.toContain('V-2025-0042')
     })
     it('mismatching archive copy is rejected and the support copy is kept', async () => {
       await scenario()
-      await db.exec('savepoint s')
-      await expect(archive('d'.repeat(64))).rejects.toThrow(/customer_data_purge_archive_copy_hash_mismatch/)
-      await db.exec('rollback to savepoint s')
-      expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual(['accounting_information'])
-      await loadErasure()
-      await db.exec(erasureForward)
-      await apply()
-      expect(await present(refund)).toBe(1)
+      await putArchive()
+      await rejects(() => archive('d'.repeat(64)), /customer_data_purge_archive_copy_hash_mismatch/)
+      await refundKept()
+    })
+    it('archive record with no stored object is rejected; a forged archive row without an object keeps the support copy', async () => {
+      await scenario()
+      await rejects(() => archive('c'.repeat(64)), /customer_data_purge_archive_object_missing/)
+      // Same path in another bucket does not count.
+      await db.exec(`insert into storage.objects (bucket_id, name, metadata) values ('support-case-attachments','${archivePath}','{"size":10}')`)
+      await rejects(() => archive('c'.repeat(64)), /customer_data_purge_archive_object_missing/)
+      await db.exec(`insert into public.customer_case_attachment_archive_copies (attachment_id, company_id, archive_bucket, archive_path,
+          storage_object_id, object_updated_at, content_sha256, verified_by)
+        values ('${refund}','${A}','customer-attachment-archive','${archivePath}',gen_random_uuid(),now(),'${'c'.repeat(64)}','${actor}')`)
+      await refundKept()
+    })
+    it('archive object with a different size than the support copy is rejected', async () => {
+      await scenario()
+      await putArchive(archivePath, 11)
+      await rejects(() => archive('c'.repeat(64)), /customer_data_purge_archive_copy_size_mismatch/)
+      await refundKept()
+    })
+    it('archive deleted after verification: purge, file recheck and erasure keep the support copy', async () => {
+      await scenario()
+      await putArchive()
+      await archive('c'.repeat(64))
+      await run(A, false, ['customer_case_attachments'])
+      const q = (await db.query<{ id: string }>(`select id from public.customer_data_purge_storage_queue where source_id='${refund}'`)).rows[0].id
+      await db.exec(`delete from storage.objects where bucket_id='customer-attachment-archive'`)
+      const recheck = (await db.query<{ r: { decision: string; reason_codes: string[] } }>(
+        `select public.gridex_customer_data_purge_file_recheck_v1($1,$2) r`, [A, q])).rows[0].r
+      expect(recheck).toEqual({ decision: 'blocked', reason_codes: ['accounting_information'] })
+      expect((await voucher())[0]).toMatchObject({ archive_path: archivePath, archive_present: false })
+      await refundKept()
+    })
+    it('archive object replaced after verification (new object id/updated_at) no longer counts', async () => {
+      await scenario()
+      await putArchive()
+      await archive('c'.repeat(64))
+      await db.exec(`update storage.objects set id=gen_random_uuid(), updated_at=now()+interval '1 minute' where bucket_id='customer-attachment-archive'`)
+      await refundKept()
+    })
+    it('cross-tenant archive path is rejected', async () => {
+      await scenario()
+      const foreign = `${B}/bfl/2025/V-2025-0042.pdf`
+      await putArchive(foreign)
+      await rejects(() => archive('c'.repeat(64), foreign), /customer_data_purge_archive_path_outside_company/)
+      await rejects(() => archive('c'.repeat(64), `${A}/../${B}/bfl/2025/V-2025-0042.pdf`), /customer_data_purge_archive_path_outside_company/)
+      await refundKept()
     })
     it('an archive copy recorded for a since-changed support file no longer counts as verified', async () => {
       await scenario()
+      await putArchive()
       await archive('c'.repeat(64))
       await db.exec(`update public.customer_case_attachments set sha256='${'e'.repeat(64)}' where id='${refund}'`)
       expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual(['accounting_information'])
@@ -625,7 +687,7 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
         [B, refund])).rows[0].d.reason_codes).toEqual(['attachment_not_found'])
       expect((await db.query(`select * from public.gridex_find_case_attachments_by_voucher_v1($1,'V-2025-0042')`, [B])).rows).toEqual([])
       await db.exec('savepoint s')
-      await expect(svc(`select public.gridex_record_case_attachment_archive_copy_v1($1,$2,$3,'archive://x',$4) r`, [B, actor, refund, 'c'.repeat(64)]))
+      await expect(svc(`select public.gridex_record_case_attachment_archive_copy_v1($1,$2,$3,$4,$5) r`, [B, actor, refund, `${B}/x.pdf`, 'c'.repeat(64)]))
         .rejects.toThrow(/customer_data_purge_attachment_not_found/)
       await db.exec('rollback to savepoint s')
       await loadErasure()

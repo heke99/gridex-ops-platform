@@ -1,7 +1,8 @@
 // Filjobb för gallring av bilagefiler: omprövning före borttagning, återförsök,
 // ingen markering utan verifiering, idempotens, bolagsavgränsning och dry-run.
 import { describe, expect, it } from 'vitest'
-import { runCustomerDataFileDeletionJob, type PurgeStorage, type Rpc, type StorageError } from '@/lib/gdpr/customerDataFileDeletionJob'
+import { createHash } from 'node:crypto'
+import { runCustomerDataFileDeletionJob, verifyCaseAttachmentArchiveCopy, type PurgeStorage, type Rpc, type StorageError } from '@/lib/gdpr/customerDataFileDeletionJob'
 
 const A = 'company-a'
 const B = 'company-b'
@@ -188,5 +189,32 @@ describe('customer data file deletion job', () => {
     expect(r[0]).toMatchObject({ decision: 'blocked', reasonCodes: ['claimed_by_other_worker'] })
     expect(base.calls.some(c => c.fn === 'gridex_customer_data_purge_file_outcome_v1')).toBe(false)
     expect(st.removeCalls).toEqual([])
+  })
+})
+
+describe('verifyCaseAttachmentArchiveCopy', () => {
+  const bytes = new TextEncoder().encode('archived voucher support')
+  const sha = createHash('sha256').update(bytes).digest('hex')
+  const setup = (objects: Record<string, Uint8Array>) => {
+    const calls: Record<string, unknown>[] = []
+    const rpc: Rpc = async <T,>(_fn: string, args: Record<string, unknown>) => { calls.push(args); return { data: { verified: true } as T, error: null } }
+    const download = async (_bucket: string, path: string) =>
+      objects[path] ? { data: objects[path], error: null } : { data: null, error: { status: 404, message: 'not found' } }
+    return { rpc, download, calls }
+  }
+  const base = { companyId: A, actorUserId: 'actor', attachmentId: 'att' }
+  it('downloads and hashes the archive object itself and records the computed hash', async () => {
+    const w = setup({ [`${A}/v.pdf`]: bytes })
+    expect(await verifyCaseAttachmentArchiveCopy({ ...base, ...w, archivePath: `${A}/v.pdf`, expectedSha256: 'f'.repeat(64) }))
+      .toEqual({ verified: false, code: 'archive_copy_hash_mismatch' })
+    expect(w.calls).toEqual([])
+    expect(await verifyCaseAttachmentArchiveCopy({ ...base, ...w, archivePath: `${A}/v.pdf` })).toEqual({ verified: true })
+    expect(w.calls[0]).toMatchObject({ p_archive_path: `${A}/v.pdf`, p_computed_sha256: sha })
+  })
+  it('does not record a missing archive object or a path outside the company', async () => {
+    const w = setup({ [`${B}/v.pdf`]: bytes })
+    expect(await verifyCaseAttachmentArchiveCopy({ ...base, ...w, archivePath: `${A}/v.pdf` })).toEqual({ verified: false, code: 'archive_object_missing' })
+    expect(await verifyCaseAttachmentArchiveCopy({ ...base, ...w, archivePath: `${B}/v.pdf` })).toEqual({ verified: false, code: 'archive_path_outside_company' })
+    expect(w.calls).toEqual([])
   })
 })

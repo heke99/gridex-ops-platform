@@ -137,16 +137,31 @@ CREATE TABLE public.customer_case_attachment_retention_classes (
 CREATE INDEX customer_case_attachment_retention_classes_voucher
   ON public.customer_case_attachment_retention_classes (company_id, voucher_reference) WHERE voucher_reference IS NOT NULL;
 
--- Verifierad arkivkopia (BFL 7 kap. 6 §): finns en kopia vars innehållshash
--- verifierats lika med bilagans sha256 får stödkopian (bilagan i ärendet) tas
--- bort; arkivkopian kan fortfarande hittas via verifikationen.
+-- Verifierad arkivkopia (BFL 7 kap. 6 §): arkivkopian är ett verkligt objekt i
+-- den systemstyrda privata bucketen customer-attachment-archive under bolagets
+-- prefix (<company_id>/...). Serverkoden laddar ned arkivobjektet och beräknar
+-- själv sha256; den privilegierade registreringen kräver att storage.objects-raden
+-- finns i bolagets prefix, att storlek och beräknad hash är lika med stödkopians,
+-- och binder objektets id och updated_at. Kopian räknas bara som verifierad så
+-- länge exakt det objektet finns kvar oförändrat och stödkopians hash är
+-- oförändrad; det prövas igen i varje beslut (gallring, omprövning före
+-- filborttagning, radering och återapplicering). Saknas eller ändras arkivet
+-- behålls stödkopian. Arkivkopian kan hittas via verifikationen.
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('customer-attachment-archive', 'customer-attachment-archive', false, 10485760)
+ON CONFLICT (id) DO UPDATE SET public = false;
 CREATE TABLE public.customer_case_attachment_archive_copies (
   attachment_id uuid PRIMARY KEY,
   company_id uuid NOT NULL,
-  archive_location_ref text NOT NULL CHECK (length(btrim(archive_location_ref)) BETWEEN 3 AND 500),
+  archive_bucket text NOT NULL CHECK (archive_bucket = 'customer-attachment-archive'),
+  archive_path text NOT NULL,
+  storage_object_id uuid NOT NULL,
+  object_updated_at timestamptz NOT NULL,
   content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[a-f0-9]{64}$'),
   verified_at timestamptz NOT NULL DEFAULT now(),
-  verified_by uuid NOT NULL
+  verified_by uuid NOT NULL,
+  CONSTRAINT attachment_archive_path_in_company_prefix CHECK (length(archive_path) BETWEEN 38 AND 500
+    AND left(archive_path, 37) = company_id::text || '/' AND archive_path !~ '(^|/)\.{1,2}(/|$)' AND archive_path !~ '//')
 );
 ALTER TABLE public.customer_case_attachment_archive_copies ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_case_attachment_archive_copies FROM PUBLIC, anon, authenticated, service_role;
@@ -208,8 +223,15 @@ BEGIN
     EXISTS (SELECT FROM public.customer_processing_restrictions r WHERE r.company_id = c.company_id AND r.customer_id = c.id
             AND r.status IN ('active', 'lift_decided'))
   INTO legal_hold, restricted FROM public.customers c WHERE c.id = a.customer_id AND c.company_id = p_company_id;
+  -- Arkivkopian prövas mot lagringen vid varje beslut: samma objekt (id,
+  -- updated_at) finns kvar i arkivbucketen under bolagets prefix, med stödkopians
+  -- storlek och hash. Annars behålls stödkopian.
   archived := EXISTS (SELECT FROM public.customer_case_attachment_archive_copies v
-                      WHERE v.attachment_id = a.id AND v.company_id = p_company_id AND v.content_sha256 = a.sha256);
+                      JOIN storage.objects o ON o.id = v.storage_object_id AND o.bucket_id = v.archive_bucket AND o.name = v.archive_path
+                      WHERE v.attachment_id = a.id AND v.company_id = p_company_id AND v.content_sha256 = a.sha256
+                        AND v.archive_bucket = 'customer-attachment-archive' AND left(v.archive_path, 37) = p_company_id::text || '/'
+                        AND o.updated_at = v.object_updated_at
+                        AND coalesce(o.metadata->>'size', '') ~ '^[0-9]{1,12}$' AND (o.metadata->>'size')::bigint = a.byte_size);
 
   IF legal_hold IS NULL OR cc.id IS NULL THEN reasons := reasons || 'customer_unresolved'::text; END IF;
   IF legal_hold THEN reasons := reasons || 'legal_hold'::text; END IF;
@@ -372,32 +394,47 @@ REVOKE ALL ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid
 GRANT EXECUTE ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text, uuid, text) TO service_role;
 
 CREATE FUNCTION public.gridex_record_case_attachment_archive_copy_v1(
-  p_company_id uuid, p_actor_user_id uuid, p_attachment_id uuid, p_archive_location_ref text, p_archive_content_sha256 text)
+  p_company_id uuid, p_actor_user_id uuid, p_attachment_id uuid, p_archive_path text, p_computed_sha256 text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $fn$
-DECLARE support_sha text;
+DECLARE a public.customer_case_attachments%rowtype; o record;
 BEGIN
   IF p_company_id IS NULL OR p_actor_user_id IS NULL
      OR NOT EXISTS (SELECT FROM public.company_memberships m WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id
                     AND m.status = 'active' AND m.is_active) THEN
     RAISE EXCEPTION 'customer_data_purge_actor_not_company_member' USING ERRCODE = '42501';
   END IF;
-  SELECT a.sha256 INTO support_sha FROM public.customer_case_attachments a
-  WHERE a.id = p_attachment_id AND a.company_id = p_company_id FOR SHARE;
+  SELECT * INTO a FROM public.customer_case_attachments WHERE id = p_attachment_id AND company_id = p_company_id FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'customer_data_purge_attachment_not_found' USING ERRCODE = '42501'; END IF;
-  -- Verifiering: arkivkopians innehållshash måste vara lika med stödkopians.
-  IF p_archive_content_sha256 IS NULL OR lower(p_archive_content_sha256) IS DISTINCT FROM lower(support_sha) THEN
+  -- Arkivet ligger i systemets arkivbucket, under detta bolags prefix.
+  IF p_archive_path IS NULL OR length(p_archive_path) NOT BETWEEN 38 AND 500 OR left(p_archive_path, 37) <> p_company_id::text || '/'
+     OR p_archive_path ~ '(^|/)\.{1,2}(/|$)' OR p_archive_path ~ '//' THEN
+    RAISE EXCEPTION 'customer_data_purge_archive_path_outside_company' USING ERRCODE = '42501';
+  END IF;
+  -- Objektet måste finnas i lagringen; storleken jämförs av systemet.
+  SELECT x.id, x.updated_at, x.metadata->>'size' AS size INTO o FROM storage.objects x
+  WHERE x.bucket_id = 'customer-attachment-archive' AND x.name = p_archive_path;
+  IF NOT FOUND OR o.id IS NULL OR o.updated_at IS NULL THEN
+    RAISE EXCEPTION 'customer_data_purge_archive_object_missing' USING ERRCODE = '55000';
+  END IF;
+  IF coalesce(o.size, '') !~ '^[0-9]{1,12}$' OR o.size::bigint <> a.byte_size THEN
+    RAISE EXCEPTION 'customer_data_purge_archive_copy_size_mismatch' USING ERRCODE = '22023';
+  END IF;
+  -- p_computed_sha256 är beräknad av serverkoden ur det nedladdade arkivobjektet.
+  IF p_computed_sha256 IS NULL OR p_computed_sha256 !~ '^[0-9a-f]{64}$' OR p_computed_sha256 IS DISTINCT FROM a.sha256 THEN
     RAISE EXCEPTION 'customer_data_purge_archive_copy_hash_mismatch' USING ERRCODE = '22023';
   END IF;
-  INSERT INTO public.customer_case_attachment_archive_copies (attachment_id, company_id, archive_location_ref, content_sha256, verified_by)
-  VALUES (p_attachment_id, p_company_id, p_archive_location_ref, lower(p_archive_content_sha256), p_actor_user_id)
-  ON CONFLICT (attachment_id) DO UPDATE SET archive_location_ref = excluded.archive_location_ref,
-    content_sha256 = excluded.content_sha256, verified_by = excluded.verified_by, verified_at = now()
+  INSERT INTO public.customer_case_attachment_archive_copies (attachment_id, company_id, archive_bucket, archive_path, storage_object_id,
+    object_updated_at, content_sha256, verified_by)
+  VALUES (p_attachment_id, p_company_id, 'customer-attachment-archive', p_archive_path, o.id, o.updated_at, p_computed_sha256, p_actor_user_id)
+  ON CONFLICT (attachment_id) DO UPDATE SET archive_path = excluded.archive_path, storage_object_id = excluded.storage_object_id,
+    object_updated_at = excluded.object_updated_at, content_sha256 = excluded.content_sha256, verified_by = excluded.verified_by,
+    verified_at = now()
   WHERE public.customer_case_attachment_archive_copies.company_id = p_company_id;
   INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
   VALUES (p_company_id, p_actor_user_id, 'customer_case_attachment', p_attachment_id::text, 'customer_data.attachment_archive_copy_verified',
-    jsonb_build_object('content_sha256', lower(p_archive_content_sha256),
-      'archive_location_ref_sha256', encode(sha256(convert_to(p_archive_location_ref, 'UTF8')), 'hex')));
+    jsonb_build_object('content_sha256', p_computed_sha256, 'storage_object_id', o.id,
+      'archive_path_sha256', encode(sha256(convert_to(p_archive_path, 'UTF8')), 'hex')));
   RETURN jsonb_build_object('attachment_id', p_attachment_id, 'verified', true);
 END
 $fn$;
@@ -408,13 +445,16 @@ GRANT EXECUTE ON FUNCTION public.gridex_record_case_attachment_archive_copy_v1(u
 -- överlever att stödkopian tas bort.
 CREATE FUNCTION public.gridex_find_case_attachments_by_voucher_v1(p_company_id uuid, p_voucher_reference text)
 RETURNS TABLE (attachment_id uuid, voucher_reference text, voucher_id uuid, bookkeeping_event_date date, fiscal_year_end date,
-  retain_until date, support_copy_present boolean, archive_location_ref text, archive_verified_at timestamptz)
+  retain_until date, support_copy_present boolean, archive_bucket text, archive_path text, archive_present boolean, archive_verified_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
   SELECT rc.attachment_id, rc.voucher_reference, rc.voucher_id, rc.bookkeeping_event_date, rc.fiscal_year_end,
     public.gridex_bookkeeping_retention_end_v1(rc.bookkeeping_event_date, rc.fiscal_year_end),
     EXISTS (SELECT FROM public.customer_case_attachments a WHERE a.id = rc.attachment_id AND a.company_id = p_company_id),
-    v.archive_location_ref, v.verified_at
+    v.archive_bucket, v.archive_path,
+    EXISTS (SELECT FROM storage.objects o WHERE o.id = v.storage_object_id AND o.bucket_id = v.archive_bucket AND o.name = v.archive_path
+            AND o.updated_at = v.object_updated_at),
+    v.verified_at
   FROM public.customer_case_attachment_retention_classes rc
   LEFT JOIN public.customer_case_attachment_archive_copies v ON v.attachment_id = rc.attachment_id AND v.company_id = p_company_id
   WHERE rc.company_id = p_company_id AND rc.retention_class = 'accounting_information' AND rc.voucher_reference = p_voucher_reference

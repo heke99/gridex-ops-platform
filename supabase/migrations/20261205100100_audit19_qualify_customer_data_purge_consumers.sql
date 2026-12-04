@@ -46,7 +46,7 @@ DECLARE expected record;actual record;BEGIN
  ('public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)','c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_category','p_actor_role','p_retention_months','p_source'],ARRAY['search_path=""'],true),
  ('public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)','ac4a1ebc11ff0c51eef516bbab360dd070040d053af1623bc22a7ed941080cce','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_queue_id','p_outcome','p_error_code'],ARRAY['search_path=""'],true),
  ('public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)','ed4463c5af0bf5c3c7f615bddf155c2d2438678f02addc304f3fb5909b185d00','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_attachment_id','p_retention_class','p_bookkeeping_event_date','p_fiscal_year_end','p_voucher_reference','p_voucher_id','p_rationale'],ARRAY['search_path=""'],true),
- ('public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)','fbfc5671273e5e2ed71851c4ba88f4b354ed5e00eb5d67a0a7569a9233b07096','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_attachment_id','p_archive_location_ref','p_archive_content_sha256'],ARRAY['search_path=""'],true)
+ ('public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)','437d586061652dc94df494f5be24c16d33e26995a8eddaf47b7412ecae1a9ea3','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_attachment_id','p_archive_path','p_computed_sha256'],ARRAY['search_path=""'],true)
  ) AS v(signature,body_hash,owner_name,security_definer,argument_names,configuration,service_execute) LOOP
   SELECT p.* INTO actual FROM pg_proc p WHERE p.oid=to_regprocedure(expected.signature);
   IF NOT FOUND
@@ -87,7 +87,7 @@ DO $audit19_purge_slot$
 DECLARE old_body text;new_body text;
  contracts_end constant text:='"}$contracts$';
  signatures_end constant text:='"}$signatures$';
- contracts_add constant text:='","public.gridex_purge_customer_derived_data_v1":"455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79","public.gridex_set_customer_data_purge_policy_v1":"c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746","public.gridex_customer_data_purge_file_outcome_v1":"ac4a1ebc11ff0c51eef516bbab360dd070040d053af1623bc22a7ed941080cce","public.gridex_set_case_attachment_retention_class_v1":"ed4463c5af0bf5c3c7f615bddf155c2d2438678f02addc304f3fb5909b185d00","public.gridex_record_case_attachment_archive_copy_v1":"fbfc5671273e5e2ed71851c4ba88f4b354ed5e00eb5d67a0a7569a9233b07096"}$contracts$';
+ contracts_add constant text:='","public.gridex_purge_customer_derived_data_v1":"455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79","public.gridex_set_customer_data_purge_policy_v1":"c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746","public.gridex_customer_data_purge_file_outcome_v1":"ac4a1ebc11ff0c51eef516bbab360dd070040d053af1623bc22a7ed941080cce","public.gridex_set_case_attachment_retention_class_v1":"ed4463c5af0bf5c3c7f615bddf155c2d2438678f02addc304f3fb5909b185d00","public.gridex_record_case_attachment_archive_copy_v1":"437d586061652dc94df494f5be24c16d33e26995a8eddaf47b7412ecae1a9ea3"}$contracts$';
  signatures_add constant text:='","public.gridex_purge_customer_derived_data_v1":"public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)","public.gridex_set_customer_data_purge_policy_v1":"public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)","public.gridex_customer_data_purge_file_outcome_v1":"public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)","public.gridex_set_case_attachment_retention_class_v1":"public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)","public.gridex_record_case_attachment_archive_copy_v1":"public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)"}$signatures$';
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
@@ -98,7 +98,7 @@ BEGIN
  THEN RAISE EXCEPTION 'audit19_purge_exact_helper_anchor_required' USING ERRCODE='42501';END IF;
  -- Five new consumers only; no owned-OID exemption or eligible retirement writer.
  new_body:=replace(replace(old_body,contracts_end,contracts_add),signatures_end,signatures_add);
- IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'54bb35889ff2c97566f6dafa8b6a667cd13b0e1cd7de518beb9ddc893bf3dbb1'
+ IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
  THEN RAISE EXCEPTION 'audit19_purge_unrelated_source_change_forbidden' USING ERRCODE='42501';END IF;
  EXECUTE format('CREATE OR REPLACE FUNCTION gridex_ediel_retention.audit19_source_contract_v1(action text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS %L',new_body);
 END $audit19_purge_slot$;
@@ -114,7 +114,7 @@ DECLARE after_profiles jsonb;BEGIN
  'public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)'::regprocedure::oid]);
  IF after_profiles IS DISTINCT FROM (SELECT profiles FROM pg_temp.gridex_audit19_purge_function_scope)
  OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
- IS DISTINCT FROM '54bb35889ff2c97566f6dafa8b6a667cd13b0e1cd7de518beb9ddc893bf3dbb1'
+ IS DISTINCT FROM '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
  THEN RAISE EXCEPTION 'audit19_purge_function_metadata_and_exact_bodies_must_preserve' USING ERRCODE='42501';END IF;
 END $audit19_purge_profiles_preserved$;
 
