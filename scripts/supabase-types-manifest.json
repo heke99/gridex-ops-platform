@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-04T07:00:36.106082+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47285230135",
+  "generated_at": "2026-12-04T11:53:50.136792+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47328402121",
   "sha256": "a354d80f0100c6ee3de33419f19beb0f3e7bccf1133675983d4a7bab7504deef",
-  "latest_migration": "20261203120000_restriction_sender_identity_due_date_consumer_followup.sql",
-  "latest_migration_schema_effect": "Replaces the restriction target/hold, case-facts, process-gate and due-date-freeze bodies, adds gridex_ediel_message_restriction_customer_v1 (no API-role EXECUTE) and invoice_due_day_deviations_customer_fk (20261203120000); captured from the follow-up release candidate 928fc621f.",
+  "latest_migration": "20261204090000_drop_legacy_received_sources_reject_trigger.sql",
+  "latest_migration_schema_effect": "Guarded drop of the legacy received_sources_no_update_delete trigger where production still carries it (20261204090000); a no-op in canonical replay, so schema, types and fingerprint stay byte-identical to the 20261203120000 capture; captured from the Drift P6 head 797bce917.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "797bce9172c211c490080c4f6202486d54f1a69c",
+    "source_tree": "c9dc296423816b25906cf36dbc81340a800def3c",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47328402121,
+    "workflow_job_id": 145025432379,
+    "attempt": 1,
+    "artifact_id": 15839331362,
+    "artifact_name": "staff-schema-capture-797bce9172c211c490080c4f6202486d54f1a69c",
+    "artifact_archive_sha256": "ee09d46d8f9f208a2b54ef3fa585ec2f7646e6f04afeb0186ee9be9d567c08af",
+    "artifact_archive_bytes": 2297632,
+    "capture_receipt_sha256": "07a08132afdff2c6f69def2d0469a9f16693013ed9d9942887623550b0a03922",
+    "raw_output_sha256": {
+      "database.types.ts": "a354d80f0100c6ee3de33419f19beb0f3e7bccf1133675983d4a7bab7504deef",
+      "schema.sql": "800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28",
+      "schema.fingerprint.json": "7aeaa6750aebe535efd97cfcb8bce6b856594d5344c10bd64347797ec9239eae"
+    },
+    "schema_fingerprint": "1930c51d6850c7578436f763bc9dee36394e60c037a007b73f317acbc21c6962",
+    "actual_capture_completed_at": "2026-12-04T11:53:50.136792+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1780,
+      "sha256": "07f592357a6296b60d9b496952bbea8653a0a146079ad681a61082e002aae384"
+    }
+  },
+  "pre_20261204_drift_p6_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "928fc621ff4f685b1235d881a25faf5f3541dd00",
     "source_tree": "adeae189aa5167ac11eeb111024a6d5481d39154",
