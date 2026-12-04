@@ -59725,7 +59725,36 @@ export type Database = {
           valid_from?: string
           valid_to?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "company_customer_list_summary_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customer_ops_master_readiness_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "invoice_due_day_deviations_customer_fk"
+            columns: ["customer_id", "company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_data_cleanup_customer_candidates_v"
+            referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
       }
       invoice_export_attempts: {
         Row: {
@@ -105498,6 +105527,10 @@ export type Database = {
           p_rfc_message_id: string
         }
         Returns: Json
+      }
+      gridex_ediel_message_restriction_customer_v1: {
+        Args: { p_company_id: string; p_message_id: string }
+        Returns: string
       }
       gridex_ediel_message_summary: {
         Args: { p_company_id?: string }

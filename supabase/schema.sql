@@ -88419,6 +88419,37 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_ediel_message_restriction_customer_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_message_restriction_customer_v1(p_company_id uuid, p_message_id uuid) RETURNS uuid
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  m public.ediel_messages%rowtype;
+  v_ids uuid[];
+BEGIN
+  SELECT * INTO m FROM public.ediel_messages WHERE id = p_message_id AND company_id = p_company_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF m.customer_id IS NOT NULL THEN RETURN m.customer_id; END IF;
+  SELECT array_agg(DISTINCT x.customer_id) INTO v_ids FROM (
+    SELECT s.customer_id FROM public.supplier_switch_requests s
+    WHERE m.switch_request_id IS NOT NULL AND s.id = m.switch_request_id AND s.company_id = p_company_id
+    UNION ALL
+    SELECT mp.customer_id FROM public.metering_points mp
+    WHERE m.metering_point_id IS NOT NULL AND mp.id = m.metering_point_id AND mp.company_id = p_company_id
+    UNION ALL
+    SELECT cs.customer_id FROM public.customer_sites cs
+    WHERE m.site_id IS NOT NULL AND cs.id = m.site_id AND cs.company_id = p_company_id) x
+  WHERE x.customer_id IS NOT NULL;
+  IF coalesce(cardinality(v_ids), 0) > 1 THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'restriction_ediel_customer_linkage_ambiguous', DETAIL = p_message_id::text;
+  END IF;
+  RETURN v_ids[1];
+END $$;
+
+--
 -- Name: gridex_ediel_message_summary(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -88959,7 +88990,9 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'restriction_ediel_case_not_found';
   END IF;
   SELECT * INTO m FROM public.ediel_messages WHERE id = o.ediel_message_id AND company_id = p_company_id;
-  IF NOT FOUND OR m.customer_id IS NULL THEN
+  m.customer_id := CASE WHEN m.id IS NULL THEN NULL
+    ELSE public.gridex_ediel_message_restriction_customer_v1(p_company_id, m.id) END;
+  IF m.id IS NULL OR m.customer_id IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'restriction_ediel_case_not_found';
   END IF;
   IF m.switch_request_id IS NOT NULL THEN
@@ -89214,8 +89247,7 @@ CREATE FUNCTION public.gridex_ediel_restriction_hold_tg_v1() RETURNS trigger
 DECLARE v_customer uuid;
 BEGIN
   IF NEW.company_id IS NULL OR NEW.status IN ('sent', 'superseded', 'failed', 'blocked_tenant_state') THEN RETURN NEW; END IF;
-  SELECT m.customer_id INTO v_customer FROM public.ediel_messages m
-  WHERE m.id = NEW.ediel_message_id AND m.company_id = NEW.company_id;
+  v_customer := public.gridex_ediel_message_restriction_customer_v1(NEW.company_id, NEW.ediel_message_id);
   IF v_customer IS NOT NULL AND public.gridex_customer_processing_restricted_v1(NEW.company_id, v_customer, 'ediel_outbound') THEN
     NEW.status := 'blocked_tenant_state';
     NEW.blocked_reason := 'customer_processing_restricted';
@@ -89257,8 +89289,26 @@ DECLARE
 BEGIN
   SELECT * INTO o FROM public.ediel_outbox WHERE id = p_outbox_id AND company_id = p_company_id;
   SELECT * INTO m FROM public.ediel_messages WHERE id = o.ediel_message_id AND company_id = p_company_id;
+  -- The restriction customer as resolved by the case facts (message link or its unique customer linkage).
+  m.customer_id := (f ->> 'customerId')::uuid;
   v_sender := coalesce(nullif(btrim(m.sender_ediel_id), ''), nullif(btrim(m.unb_sender_id), ''));
-  IF v_sender IS NULL OR (SELECT count(*) FROM public.actor_readiness_status a WHERE a.ediel_id = v_sender) <> 1 THEN
+  -- Art. 18.2: the sender is this company's own active Ediel identity for the message environment, and that
+  -- identity is a single, verified market actor. A conflicting UNB sender or an unverified identity fails closed.
+  IF v_sender IS NULL
+     OR (nullif(btrim(m.sender_ediel_id), '') IS NOT NULL AND nullif(btrim(m.unb_sender_id), '') IS NOT NULL
+         AND btrim(m.sender_ediel_id) <> btrim(m.unb_sender_id))
+     OR NOT EXISTS (
+       SELECT 1 FROM public.ediel_actor_settings s
+       WHERE s.company_id = p_company_id AND s.is_active IS TRUE AND btrim(s.actor_ediel_id) = v_sender
+         AND lower(s.environment) = lower(coalesce(f ->> 'environment', ''))
+         AND (s.valid_from IS NULL OR s.valid_from <= current_date) AND (s.valid_to IS NULL OR s.valid_to >= current_date))
+     OR (SELECT count(*) FROM public.actor_readiness_status a WHERE a.ediel_id = v_sender) <> 1
+     OR NOT EXISTS (
+       SELECT 1 FROM public.actor_readiness_status a
+       JOIN public.platform_actor_identifiers i ON i.actor_id = a.platform_market_actor_id
+       WHERE a.ediel_id = v_sender AND i.is_verified IS TRUE
+         AND lower(i.identifier_type) IN ('edielid', 'ediel_id') AND btrim(i.identifier_value) = v_sender
+         AND (i.valid_from IS NULL OR i.valid_from <= current_date) AND (i.valid_to IS NULL OR i.valid_to >= current_date)) THEN
     RETURN 'restriction_ediel_exception_sender_unverified';
   END IF;
   SELECT coalesce(a.roles, ARRAY[]::text[]), a.has_supplier_role IS TRUE INTO v_sender_roles, v_sender_supplier
@@ -96216,6 +96266,7 @@ CREATE FUNCTION public.gridex_freeze_invoice_due_date_v1(p_company uuid, p_invoi
     AS $$
 DECLARE
   customer uuid;
+  consumer boolean;
   stored public.invoice_due_date_rule_records%ROWTYPE;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
@@ -96223,7 +96274,14 @@ BEGIN
   END IF;
   SELECT i.customer_id INTO customer FROM public.customer_invoices i WHERE i.company_id = p_company AND i.id = p_invoice;
   IF NOT FOUND THEN RAISE EXCEPTION 'invoice_due_date_invoice_missing' USING ERRCODE = 'P0002'; END IF;
-  stored := public.gridex_record_invoice_due_date_v1(p_company, p_invoice, customer, p_send_date, p_payment_days, p_consumer);
+  -- The consumer rule is derived here from the company's own customer row (unknown type -> consumer), as the
+  -- consolidated issue does. A caller value that disagrees is refused so a stale application snapshot surfaces.
+  consumer := gridex_invoice_groups.customer_is_consumer_v1(p_company, customer);
+  IF p_consumer IS DISTINCT FROM consumer THEN
+    RAISE EXCEPTION 'invoice_due_date_consumer_mismatch' USING ERRCODE = '22023',
+      DETAIL = jsonb_build_object('callerConsumer', p_consumer, 'customerConsumer', consumer)::text;
+  END IF;
+  stored := public.gridex_record_invoice_due_date_v1(p_company, p_invoice, customer, p_send_date, p_payment_days, consumer);
   RETURN jsonb_build_object('dueDate', stored.due_date, 'rule', stored.rule, 'deviationId', stored.deviation_id,
     'sendDate', stored.send_date);
 END
@@ -108884,9 +108942,11 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'outbound_restriction_item_invalid';
   END IF;
   IF p_channel = 'ediel_outbox' THEN
-    SELECT m.customer_id, 'ediel_outbound' INTO customer_id, operation
+    -- A message without customer_id is still checked against the customer it is linked to (switch request,
+    -- metering point, site); an ambiguous linkage raises (fail closed).
+    SELECT public.gridex_ediel_message_restriction_customer_v1(p_company_id, o.ediel_message_id), 'ediel_outbound'
+    INTO customer_id, operation
     FROM public.ediel_outbox o
-    LEFT JOIN public.ediel_messages m ON m.id = o.ediel_message_id AND m.company_id = p_company_id
     WHERE o.id = p_item_id AND o.company_id = p_company_id;
   ELSIF p_channel = 'manual_email_outbox' THEN
     SELECT r.customer_id, 'communications' INTO customer_id, operation
@@ -213450,6 +213510,13 @@ ALTER TABLE ONLY public.invoice_due_date_rule_records
     ADD CONSTRAINT invoice_due_date_rule_records_company_id_deviation_id_fkey FOREIGN KEY (company_id, deviation_id) REFERENCES public.invoice_due_day_deviations(company_id, id);
 
 --
+-- Name: invoice_due_day_deviations invoice_due_day_deviations_customer_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_due_day_deviations
+    ADD CONSTRAINT invoice_due_day_deviations_customer_fk FOREIGN KEY (customer_id, company_id) REFERENCES public.customers(id, company_id);
+
+--
 -- Name: invoice_export_attempts invoice_export_attempts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -251542,6 +251609,12 @@ GRANT ALL ON FUNCTION public.gridex_ediel_dsn_attempt_candidates_v1(p_company_id
 
 REVOKE ALL ON FUNCTION public.gridex_ediel_message_inbound_email_tenant_guard() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_ediel_message_inbound_email_tenant_guard() TO service_role;
+
+--
+-- Name: FUNCTION gridex_ediel_message_restriction_customer_v1(p_company_id uuid, p_message_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_message_restriction_customer_v1(p_company_id uuid, p_message_id uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_ediel_message_summary(p_company_id uuid); Type: ACL; Schema: public; Owner: -
