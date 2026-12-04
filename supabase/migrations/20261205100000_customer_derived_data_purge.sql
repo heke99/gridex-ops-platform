@@ -1,36 +1,60 @@
--- Gallring av härledda kunddata (ägarbeslut 2026-12-04): customer_monthly_metrics,
--- normalized_metering_values och customer_case_attachments (+ lagrade filer).
---
--- * Kategorin prövas mot beslutad lagringstid. Ingen lagringstid är beslutad i
---   repot för någon av kategorierna (se docs/data-retention-gdpr-checklist.md,
---   docs/gdpr/erasure-flow.md), så policyraden saknas och allt blockeras med
---   no_decided_retention_period (fail closed). Lagringstiden sätts per bolag och
---   kategori endast via gridex_set_customer_data_purge_policy_v1 (service_role).
--- * Varje post prövas mot undantag: legal hold, aktiv behandlingsbegränsning,
---   ofakturerat underlag, fakturaunderlag/räkenskapsinformation (bokföringslagen,
---   gridex_customer_retention_until_v1), rättelse-/tvistunderlag, underlag för
---   lagstadgad rapportering och avtalsbevis (bedöms efter funktion, även i
---   vanliga ärenden).
--- * Dry-run (p_dry_run = true) ändrar ingenting och skriver ingen audit-rad.
--- * Verkställande raderar endast berättigade poster, köar lagringsobjekt för
---   borttagning (ingen direkt storage-radering i SQL) och skriver audit via
---   public.audit_logs. Funktionen kvalificeras i audit19-källkontraktet i
---   20261205100100.
+-- Gallring av härledda kunddata. Ägarbeslut 2026-12-04 (PR #1289):
+--  1. customer_monthly_metrics: 24 månader från utgången av statistikmånaden för
+--     kund-/anläggningskopplad statistik. Verkligt anonymiserad statistik (utan
+--     kund- och anläggningskoppling) behålls. Tabellen har customer_id NOT NULL,
+--     så varje rad klassas som kundkopplad (fail closed); en rad utan
+--     customer_id klassas anonymised_statistics_retained och raderas aldrig.
+--  2. normalized_metering_values: 36 månader från utgången av mätperioden.
+--     Gridex interna standard. (Ei EIFS 2025:1 treårsregel gäller nätföretagens
+--     tillhandahållande och är INTE källan till denna period.) Värden och
+--     versioner som behövs för pågående rättelse, lagstadgad rapportering, för att
+--     styrka en faktura eller för ett konkret rättsligt anspråk undantas. En
+--     fakturerad normaliserad kopia gallras bara om fakturan kan återskapas ur
+--     kvarvarande fakturaunderlag (billing_underlay_items med kvantitet och
+--     ögonblicksbild); annars invoice_not_reconstructable.
+--  3. customer_case_attachments: vanliga arbetsbilagor 12 månader från att
+--     ärendet senast stängdes. Öppna/återöppnade ärenden undantas. Avtalsbevis,
+--     fullmakter, räkenskapsinformation och tvistunderlag följer egna regler.
+--  4. Räkenskapsinformation: till utgången av sjunde kalenderåret efter
+--     utgången av det kalenderår då räkenskapsåret avslutades (BFL 7 kap. 2 §).
+--     Räkenskapsår saknas i schemat, så regeln räknar konservativt med det senast
+--     möjliga räkenskapsårsslutet (händelse + 18 månader). Befintliga
+--     gridex_customer_retention_until_v1 antar kalenderår och ändras inte här.
+--  5. Besluten är standardrader (company_id NULL). Längre krav per bolag och per
+--     aktörsroll (companies.actor_role) sätts endast via den privilegierade
+--     settern; kortare än standard avvisas. Längsta tillämpliga gäller.
+--  6. En berättigad GDPR-raderingsbegäran hanteras i raderingsflödet
+--     (customer_erasure_cases) och väntar inte på detta jobb.
+-- Dry-run ändrar ingenting och skriver ingen audit-rad. Verkställande raderar
+-- berättigade metrics/mätvärden och köar bilagefiler; filjobbet kontrollerar om
+-- reglerna precis före borttagning och markerar en fil raderad först när
+-- storage.objects bekräftar att objektet är borta. Audit skrivs via
+-- public.audit_logs; skrivarna kvalificeras i audit19 i 20261205100100.
 -- Portalidentiteter/inloggningar och webb-/onboardingansökningar omfattas INTE.
 BEGIN;
 
 CREATE TABLE public.customer_data_purge_policies (
-  company_id uuid NOT NULL,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid,
   category text NOT NULL CHECK (category IN ('customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments')),
+  actor_role text CHECK (actor_role IS NULL OR length(btrim(actor_role)) BETWEEN 1 AND 64),
   retention_months integer NOT NULL CHECK (retention_months BETWEEN 1 AND 600),
-  decision_reference text NOT NULL CHECK (length(btrim(decision_reference)) BETWEEN 3 AND 500),
-  decided_by uuid NOT NULL,
+  basis text NOT NULL CHECK (basis IN ('end_of_statistics_month', 'end_of_metering_period', 'last_case_closure')),
+  source text NOT NULL CHECK (length(btrim(source)) BETWEEN 3 AND 500),
+  decided_by uuid,
   decided_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (company_id, category)
+  CONSTRAINT customer_data_purge_policies_default_shape CHECK (company_id IS NOT NULL OR actor_role IS NOT NULL OR decided_by IS NULL)
 );
+CREATE UNIQUE INDEX customer_data_purge_policies_scope_key ON public.customer_data_purge_policies
+  (coalesce(company_id, '00000000-0000-0000-0000-000000000000'::uuid), category, coalesce(actor_role, ''));
 ALTER TABLE public.customer_data_purge_policies ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_data_purge_policies FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.customer_data_purge_policies TO service_role;
+
+INSERT INTO public.customer_data_purge_policies (company_id, category, actor_role, retention_months, basis, source) VALUES
+  (NULL, 'customer_monthly_metrics', NULL, 24, 'end_of_statistics_month', 'owner decision 2026-12-04'),
+  (NULL, 'normalized_metering_values', NULL, 36, 'end_of_metering_period', 'owner decision 2026-12-04 (internal Gridex default; not Ei EIFS 2025:1)'),
+  (NULL, 'customer_case_attachments', NULL, 12, 'last_case_closure', 'owner decision 2026-12-04');
 
 CREATE TABLE public.customer_data_purge_storage_queue (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -42,14 +66,41 @@ CREATE TABLE public.customer_data_purge_storage_queue (
   bucket text NOT NULL,
   storage_path text NOT NULL,
   path_sha256 text NOT NULL CHECK (path_sha256 ~ '^[a-f0-9]{64}$'),
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'deleted', 'failed')),
-  attempts integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'failed', 'blocked', 'deleted')),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  last_error_code text CHECK (last_error_code IS NULL OR last_error_code ~ '^[a-z0-9_]{1,64}$'),
+  blocked_reasons text[],
+  deleted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (company_id, source_table, source_id)
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, source_table, source_id),
+  CONSTRAINT customer_data_purge_storage_queue_deleted_shape CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))
 );
 ALTER TABLE public.customer_data_purge_storage_queue ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_data_purge_storage_queue FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT, UPDATE (status, attempts) ON public.customer_data_purge_storage_queue TO service_role;
+
+-- Längsta tillämpliga lagringstid: standard, bolagets egna rader och rader för
+-- bolagets aktörsroll. NULL = ingen beslutad lagringstid (fail closed).
+CREATE FUNCTION public.gridex_customer_data_purge_retention_months_v1(p_company_id uuid, p_category text)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT max(p.retention_months) FROM public.customer_data_purge_policies p
+  LEFT JOIN public.companies co ON co.id = p_company_id
+  WHERE p.category = p_category
+    AND (p.company_id IS NULL OR p.company_id = p_company_id)
+    AND (p.actor_role IS NULL OR p.actor_role = co.actor_role)
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_retention_months_v1(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+
+-- BFL 7 kap. 2 §: t.o.m. utgången av sjunde kalenderåret efter utgången av det
+-- kalenderår då räkenskapsåret avslutades. Räkenskapsår finns inte i schemat:
+-- senast möjliga räkenskapsårsslut för en händelse är händelse + 18 månader.
+CREATE FUNCTION public.gridex_bookkeeping_retention_end_v1(p_event timestamptz)
+RETURNS date LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $fn$
+  SELECT make_date(extract(year FROM (p_event AT TIME ZONE 'Europe/Stockholm') + interval '18 months')::int + 7, 12, 31)
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_bookkeeping_retention_end_v1(timestamptz) FROM PUBLIC, anon, authenticated;
 
 -- Per-post bedömning. Läser bara; inga skrivningar.
 CREATE FUNCTION public.gridex_customer_data_purge_candidates_v1(p_company_id uuid, p_categories text[])
@@ -57,85 +108,90 @@ RETURNS TABLE (category text, record_id uuid, customer_id uuid, reason_codes tex
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $fn$
 WITH pol AS (
-  SELECT p.category, p.retention_months FROM public.customer_data_purge_policies p WHERE p.company_id = p_company_id
+  SELECT c.category, public.gridex_customer_data_purge_retention_months_v1(p_company_id, c.category) AS months
+  FROM unnest(ARRAY['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) AS c(category)
 ), cust AS (
-  SELECT c.id,
-    c.legal_hold,
+  SELECT c.id, c.legal_hold,
     EXISTS (SELECT FROM public.customer_processing_restrictions r
-            WHERE r.company_id = c.company_id AND r.customer_id = c.id AND r.status IN ('active', 'lift_decided')) AS restricted,
-    current_date < public.gridex_customer_retention_until_v1(c.id) AS within_bookkeeping
+            WHERE r.company_id = c.company_id AND r.customer_id = c.id AND r.status IN ('active', 'lift_decided')) AS restricted
   FROM public.customers c WHERE c.company_id = p_company_id
 ), mm AS (
   SELECT 'customer_monthly_metrics'::text AS category, m.id, m.customer_id, ARRAY_REMOVE(ARRAY[
-    CASE WHEN pol.retention_months IS NULL THEN 'no_decided_retention_period' END,
-    CASE WHEN cu.id IS NULL THEN 'customer_unresolved' END,
+    CASE WHEN pol.months IS NULL THEN 'no_decided_retention_period' END,
+    CASE WHEN m.customer_id IS NULL THEN 'anonymised_statistics_retained' END,
+    CASE WHEN m.customer_id IS NOT NULL AND cu.id IS NULL THEN 'customer_unresolved' END,
     CASE WHEN cu.legal_hold THEN 'legal_hold' END,
     CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
     CASE WHEN EXISTS (SELECT FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.customer_id = m.customer_id
            AND i.status = 'draft' AND i.period_start < (m.month + interval '1 month')::date AND i.period_end >= m.month)
          THEN 'pending_invoicing' END,
-    CASE WHEN cu.within_bookkeeping AND EXISTS (SELECT FROM public.customer_invoices i WHERE i.company_id = p_company_id
-           AND i.customer_id = m.customer_id AND i.status <> 'draft'
-           AND i.period_start < (m.month + interval '1 month')::date AND i.period_end >= m.month)
-         THEN 'bookkeeping_retention' END,
-    CASE WHEN pol.retention_months IS NOT NULL
-           AND (m.month + interval '1 month') + make_interval(months => pol.retention_months) > now()
+    CASE WHEN pol.months IS NOT NULL AND (date_trunc('month', m.month) + interval '1 month') + make_interval(months => pol.months) > now()
          THEN 'within_retention_period' END
   ]::text[], NULL) AS reasons
   FROM public.customer_monthly_metrics m
   LEFT JOIN cust cu ON cu.id = m.customer_id
-  LEFT JOIN pol ON pol.category = 'customer_monthly_metrics'
-  WHERE m.company_id = p_company_id AND 'customer_monthly_metrics' = ANY (p_categories)
+  CROSS JOIN pol WHERE pol.category = 'customer_monthly_metrics'
+    AND m.company_id = p_company_id AND 'customer_monthly_metrics' = ANY (p_categories)
 ), nmv AS (
   SELECT 'normalized_metering_values'::text AS category, n.id, n.customer_id, ARRAY_REMOVE(ARRAY[
-    CASE WHEN pol.retention_months IS NULL THEN 'no_decided_retention_period' END,
+    CASE WHEN pol.months IS NULL THEN 'no_decided_retention_period' END,
     CASE WHEN cu.id IS NULL THEN 'customer_unresolved' END,
     CASE WHEN cu.legal_hold THEN 'legal_hold' END,
     CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
     CASE WHEN n.billing_status IN ('pending_match', 'billable', 'blocked', 'conflict') THEN 'pending_invoicing' END,
-    CASE WHEN EXISTS (SELECT FROM public.billing_underlay_items b WHERE b.company_id = p_company_id
-           AND (b.source_normalized_metering_value_id = n.id OR b.meter_value_id = n.id))
-         THEN 'invoice_basis' END,
-    CASE WHEN n.billing_status IN ('invoiced', 'credited') AND coalesce(cu.within_bookkeeping, true)
-         THEN 'bookkeeping_retention' END,
+    -- Fakturerat/fakturaunderlag: kräver återskapbart underlag (kvantitet + ögonblicksbild).
+    CASE WHEN (n.billing_status IN ('invoiced', 'credited')
+               OR EXISTS (SELECT FROM public.billing_underlay_items b WHERE b.company_id = p_company_id
+                          AND (b.source_normalized_metering_value_id = n.id OR b.meter_value_id = n.id)))
+           AND NOT EXISTS (SELECT FROM public.billing_underlay_items b WHERE b.company_id = p_company_id
+                          AND (b.source_normalized_metering_value_id = n.id OR b.meter_value_id = n.id)
+                          AND b.quantity IS NOT NULL AND (b.snapshot_line_hash IS NOT NULL OR b.legal_snapshot_ref IS NOT NULL))
+         THEN 'invoice_not_reconstructable' END,
+    -- Värden och versioner i rättelsekedjor.
     CASE WHEN EXISTS (SELECT FROM public.billing_adjustment_cases a WHERE a.company_id = p_company_id AND a.source_normalized_metering_value_id = n.id)
            OR EXISTS (SELECT FROM gridex_billing_source.correction_journal j WHERE j.previous_normalized_value_id = n.id OR j.new_normalized_value_id = n.id)
            OR EXISTS (SELECT FROM gridex_e66_intake.mixed_billing_correction_holds h WHERE h.previous_normalized_value_id = n.id OR h.new_normalized_value_id = n.id)
+           OR EXISTS (SELECT FROM public.normalized_metering_values v WHERE v.company_id = p_company_id AND v.id <> n.id
+                      AND v.source_metering_value_id IS NOT NULL AND v.source_metering_value_id = n.source_metering_value_id
+                      AND EXISTS (SELECT FROM public.billing_adjustment_cases a2 WHERE a2.company_id = p_company_id
+                                  AND a2.source_normalized_metering_value_id = v.id AND a2.status NOT IN ('completed', 'rejected')))
          THEN 'correction_basis' END,
     CASE WHEN EXISTS (SELECT FROM gridex_e66_metering_stage.effects e WHERE e.normalized_id = n.id)
          THEN 'statutory_reporting_basis' END,
-    CASE WHEN pol.retention_months IS NOT NULL AND n.period_end + make_interval(months => pol.retention_months) > now()
+    CASE WHEN pol.months IS NOT NULL AND n.period_end + make_interval(months => pol.months) > now()
          THEN 'within_retention_period' END
   ]::text[], NULL) AS reasons
   FROM public.normalized_metering_values n
   LEFT JOIN cust cu ON cu.id = n.customer_id
-  LEFT JOIN pol ON pol.category = 'normalized_metering_values'
-  WHERE n.company_id = p_company_id AND 'normalized_metering_values' = ANY (p_categories)
+  CROSS JOIN pol WHERE pol.category = 'normalized_metering_values'
+    AND n.company_id = p_company_id AND 'normalized_metering_values' = ANY (p_categories)
 ), att AS (
   SELECT 'customer_case_attachments'::text AS category, a.id, a.customer_id, ARRAY_REMOVE(ARRAY[
-    CASE WHEN pol.retention_months IS NULL THEN 'no_decided_retention_period' END,
+    CASE WHEN pol.months IS NULL THEN 'no_decided_retention_period' END,
     CASE WHEN cu.id IS NULL OR cc.id IS NULL THEN 'customer_unresolved' END,
     CASE WHEN cu.legal_hold THEN 'legal_hold' END,
     CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
-    -- Avtalsbevis bedöms efter funktion, inte efter ärendets etikett.
-    CASE WHEN cc.customer_contract_id IS NOT NULL
-           OR cc.case_type IN ('withdrawal', 'missing_authorization')
+    -- Funktion avgör, inte ärendets etikett.
+    CASE WHEN cc.customer_contract_id IS NOT NULL OR cc.case_type = 'withdrawal'
            OR coalesce(cc.cancellation_status, 'not_required') <> 'not_required'
            OR cc.withdrawal_requested_at IS NOT NULL OR cc.agreement_created_at IS NOT NULL
          THEN 'contract_evidence' END,
-    CASE WHEN cc.case_type IN ('dual_invoice_concern', 'sales_misunderstanding', 'binding_period_too_long', 'metering_values_error')
-         THEN 'correction_or_dispute_case' END,
+    CASE WHEN cc.case_type = 'missing_authorization' THEN 'power_of_attorney_evidence' END,
+    CASE WHEN cc.case_type IN ('dual_invoice_concern', 'metering_values_error')
+           AND current_date <= public.gridex_bookkeeping_retention_end_v1(coalesce(cc.closed_at, now()))
+         THEN 'accounting_information' END,
+    CASE WHEN cc.case_type IN ('sales_misunderstanding', 'binding_period_too_long') THEN 'dispute_evidence' END,
     CASE WHEN cc.id IS NOT NULL AND (cc.status NOT IN ('resolved', 'cancelled', 'closed') OR cc.closed_at IS NULL)
          THEN 'case_not_closed' END,
-    CASE WHEN pol.retention_months IS NOT NULL
-           AND greatest(a.created_at, coalesce(cc.closed_at, 'infinity'::timestamptz)) + make_interval(months => pol.retention_months) > now()
+    CASE WHEN pol.months IS NOT NULL
+           AND greatest(a.created_at, coalesce(cc.closed_at, 'infinity'::timestamptz)) + make_interval(months => pol.months) > now()
          THEN 'within_retention_period' END
   ]::text[], NULL) AS reasons
   FROM public.customer_case_attachments a
   LEFT JOIN public.customer_cases cc ON cc.id = a.customer_case_id AND cc.company_id = a.company_id
   LEFT JOIN cust cu ON cu.id = a.customer_id
-  LEFT JOIN pol ON pol.category = 'customer_case_attachments'
-  WHERE a.company_id = p_company_id AND 'customer_case_attachments' = ANY (p_categories)
+  CROSS JOIN pol WHERE pol.category = 'customer_case_attachments'
+    AND a.company_id = p_company_id AND 'customer_case_attachments' = ANY (p_categories)
 )
 SELECT category, id, customer_id, reasons FROM mm
 UNION ALL SELECT category, id, customer_id, reasons FROM nmv
@@ -144,31 +200,41 @@ $fn$;
 REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_candidates_v1(uuid, text[]) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION public.gridex_set_customer_data_purge_policy_v1(
-  p_company_id uuid, p_actor_user_id uuid, p_category text, p_retention_months integer, p_decision_reference text)
+  p_company_id uuid, p_actor_user_id uuid, p_category text, p_actor_role text, p_retention_months integer, p_source text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $fn$
-DECLARE previous integer;
+DECLARE default_months integer; previous integer;
 BEGIN
   IF p_company_id IS NULL OR p_actor_user_id IS NULL
      OR NOT EXISTS (SELECT FROM public.company_memberships m WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id
                     AND m.status = 'active' AND m.is_active) THEN
     RAISE EXCEPTION 'customer_data_purge_actor_not_company_member' USING ERRCODE = '42501';
   END IF;
+  SELECT retention_months INTO default_months FROM public.customer_data_purge_policies
+  WHERE company_id IS NULL AND actor_role IS NULL AND category = p_category;
+  IF default_months IS NULL OR p_retention_months IS NULL OR p_retention_months < default_months THEN
+    RAISE EXCEPTION 'customer_data_purge_override_shorter_than_default' USING ERRCODE = '22023';
+  END IF;
   SELECT retention_months INTO previous FROM public.customer_data_purge_policies
-  WHERE company_id = p_company_id AND category = p_category FOR UPDATE;
-  INSERT INTO public.customer_data_purge_policies (company_id, category, retention_months, decision_reference, decided_by)
-  VALUES (p_company_id, p_category, p_retention_months, p_decision_reference, p_actor_user_id)
-  ON CONFLICT (company_id, category) DO UPDATE SET retention_months = excluded.retention_months,
-    decision_reference = excluded.decision_reference, decided_by = excluded.decided_by, decided_at = now();
+  WHERE company_id = p_company_id AND category = p_category AND actor_role IS NOT DISTINCT FROM p_actor_role FOR UPDATE;
+  IF previous IS NULL THEN
+    INSERT INTO public.customer_data_purge_policies (company_id, category, actor_role, retention_months, basis, source, decided_by)
+    SELECT p_company_id, p_category, p_actor_role, p_retention_months, d.basis, p_source, p_actor_user_id
+    FROM public.customer_data_purge_policies d WHERE d.company_id IS NULL AND d.actor_role IS NULL AND d.category = p_category;
+  ELSE
+    UPDATE public.customer_data_purge_policies SET retention_months = p_retention_months, source = p_source,
+      decided_by = p_actor_user_id, decided_at = now()
+    WHERE company_id = p_company_id AND category = p_category AND actor_role IS NOT DISTINCT FROM p_actor_role;
+  END IF;
   INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
   VALUES (p_company_id, p_actor_user_id, 'customer_data_purge_policy', p_company_id::text, 'customer_data.purge_policy_set',
-    jsonb_build_object('category', p_category, 'retention_months', p_retention_months,
-      'previous_retention_months', previous, 'decision_reference', p_decision_reference));
-  RETURN jsonb_build_object('category', p_category, 'retention_months', p_retention_months);
+    jsonb_build_object('category', p_category, 'actor_role', p_actor_role, 'retention_months', p_retention_months,
+      'previous_retention_months', previous, 'source', p_source));
+  RETURN jsonb_build_object('category', p_category, 'actor_role', p_actor_role, 'retention_months', p_retention_months);
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.gridex_set_customer_data_purge_policy_v1(uuid, uuid, text, integer, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_set_customer_data_purge_policy_v1(uuid, uuid, text, integer, text) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_set_customer_data_purge_policy_v1(uuid, uuid, text, text, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_set_customer_data_purge_policy_v1(uuid, uuid, text, text, integer, text) TO service_role;
 
 CREATE FUNCTION public.gridex_purge_customer_derived_data_v1(
   p_company_id uuid, p_actor_user_id uuid, p_categories text[], p_dry_run boolean)
@@ -178,7 +244,7 @@ DECLARE
   run_id uuid := gen_random_uuid();
   cat text;
   ids uuid[];
-  purged integer;
+  affected integer;
   summary jsonb := '[]'::jsonb;
   records jsonb;
 BEGIN
@@ -210,41 +276,148 @@ BEGIN
                     AND m.status = 'active' AND m.is_active) THEN
     RAISE EXCEPTION 'customer_data_purge_actor_not_company_member' USING ERRCODE = '42501';
   END IF;
-  -- En gallring per bolag åt gången; bedömningen görs om under låset.
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('customer_data_purge:' || p_company_id::text, 0));
 
   FOREACH cat IN ARRAY ARRAY['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments'] LOOP
     CONTINUE WHEN NOT cat = ANY (p_categories);
     SELECT coalesce(array_agg(x.record_id ORDER BY x.record_id), '{}') INTO ids
     FROM public.gridex_customer_data_purge_candidates_v1(p_company_id, ARRAY[cat]) x WHERE cardinality(x.reason_codes) = 0;
-    purged := 0;
-    IF cardinality(ids) > 0 THEN
-      IF cat = 'customer_monthly_metrics' THEN
-        DELETE FROM public.customer_monthly_metrics WHERE company_id = p_company_id AND id = ANY (ids);
-      ELSIF cat = 'normalized_metering_values' THEN
-        DELETE FROM public.normalized_metering_values WHERE company_id = p_company_id AND id = ANY (ids);
-      ELSE
-        INSERT INTO public.customer_data_purge_storage_queue (company_id, customer_id, run_id, source_table, source_id, bucket, storage_path, path_sha256)
-        SELECT a.company_id, a.customer_id, run_id, 'customer_case_attachments', a.id, 'support-case-attachments', a.storage_path,
-               encode(sha256(convert_to(a.storage_path, 'UTF8')), 'hex')
-        FROM public.customer_case_attachments a WHERE a.company_id = p_company_id AND a.id = ANY (ids)
-        ON CONFLICT (company_id, source_table, source_id) DO NOTHING;
-        DELETE FROM public.customer_case_attachments WHERE company_id = p_company_id AND id = ANY (ids);
-      END IF;
-      GET DIAGNOSTICS purged = ROW_COUNT;
-      INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
-      VALUES (p_company_id, p_actor_user_id, 'customer_data_purge_run', run_id::text, 'customer_data.purged',
-        jsonb_build_object('category', cat, 'purged_count', purged,
-          'record_ids_sha256', encode(sha256(convert_to(array_to_string(ids, ','), 'UTF8')), 'hex'),
-          'retention_months', (SELECT retention_months FROM public.customer_data_purge_policies WHERE company_id = p_company_id AND category = cat),
-          'decision_reference', (SELECT decision_reference FROM public.customer_data_purge_policies WHERE company_id = p_company_id AND category = cat)));
+    affected := 0;
+    IF cat = 'customer_monthly_metrics' AND cardinality(ids) > 0 THEN
+      DELETE FROM public.customer_monthly_metrics WHERE company_id = p_company_id AND id = ANY (ids);
+      GET DIAGNOSTICS affected = ROW_COUNT;
+    ELSIF cat = 'normalized_metering_values' AND cardinality(ids) > 0 THEN
+      DELETE FROM public.normalized_metering_values WHERE company_id = p_company_id AND id = ANY (ids);
+      GET DIAGNOSTICS affected = ROW_COUNT;
+    ELSIF cat = 'customer_case_attachments' AND cardinality(ids) > 0 THEN
+      -- Bilageraden behålls tills filjobbet verifierat att objektet är borta.
+      INSERT INTO public.customer_data_purge_storage_queue (company_id, customer_id, run_id, source_table, source_id, bucket, storage_path, path_sha256)
+      SELECT a.company_id, a.customer_id, run_id, 'customer_case_attachments', a.id, 'support-case-attachments', a.storage_path,
+             encode(sha256(convert_to(a.storage_path, 'UTF8')), 'hex')
+      FROM public.customer_case_attachments a WHERE a.company_id = p_company_id AND a.id = ANY (ids)
+      ON CONFLICT (company_id, source_table, source_id) DO NOTHING;
+      GET DIAGNOSTICS affected = ROW_COUNT;
     END IF;
-    summary := summary || jsonb_build_object('category', cat, 'purged', purged);
+    IF affected > 0 THEN
+      INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+      VALUES (p_company_id, p_actor_user_id, 'customer_data_purge_run', run_id::text,
+        CASE WHEN cat = 'customer_case_attachments' THEN 'customer_data.file_purge_queued' ELSE 'customer_data.purged' END,
+        jsonb_build_object('category', cat, 'count', affected,
+          'record_ids_sha256', encode(sha256(convert_to(array_to_string(ids, ','), 'UTF8')), 'hex'),
+          'retention_months', public.gridex_customer_data_purge_retention_months_v1(p_company_id, cat)));
+    END IF;
+    summary := summary || jsonb_build_object('category', cat,
+      CASE WHEN cat = 'customer_case_attachments' THEN 'queued' ELSE 'purged' END, affected);
   END LOOP;
   RETURN jsonb_build_object('mode', 'execute', 'company_id', p_company_id, 'run_id', run_id, 'summary', summary);
 END
 $fn$;
 REVOKE ALL ON FUNCTION public.gridex_purge_customer_derived_data_v1(uuid, uuid, text[], boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_purge_customer_derived_data_v1(uuid, uuid, text[], boolean) TO service_role;
+
+-- Filjobbet: kö per bolag (läser bara).
+CREATE FUNCTION public.gridex_customer_data_purge_file_queue_v1(p_company_id uuid, p_max_attempts integer)
+RETURNS TABLE (queue_id uuid, bucket text, storage_path text, path_sha256 text, attempts integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT q.id, q.bucket, q.storage_path, q.path_sha256, q.attempts FROM public.customer_data_purge_storage_queue q
+  WHERE q.company_id = p_company_id AND q.status IN ('pending', 'failed') AND q.attempts < greatest(p_max_attempts, 1)
+  ORDER BY q.created_at, q.id
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_queue_v1(uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_customer_data_purge_file_queue_v1(uuid, integer) TO service_role;
+
+-- Omprövning precis före borttagning (läser bara): alla gallringsregler för
+-- bilagan med aktuell policy + aktiva referenser till samma lagringsobjekt.
+CREATE FUNCTION public.gridex_customer_data_purge_file_recheck_v1(p_company_id uuid, p_queue_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE q public.customer_data_purge_storage_queue%rowtype; reasons text[];
+BEGIN
+  SELECT * INTO q FROM public.customer_data_purge_storage_queue WHERE id = p_queue_id AND company_id = p_company_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('decision', 'blocked', 'reason_codes', jsonb_build_array('queue_item_not_found')); END IF;
+  IF q.status = 'deleted' THEN RETURN jsonb_build_object('decision', 'already_deleted', 'reason_codes', '[]'::jsonb); END IF;
+  IF NOT EXISTS (SELECT FROM public.customer_case_attachments a WHERE a.id = q.source_id AND a.company_id = p_company_id
+                 AND a.storage_path = q.storage_path) THEN
+    reasons := ARRAY['source_record_changed_or_missing'];
+  ELSE
+    SELECT x.reason_codes INTO reasons FROM public.gridex_customer_data_purge_candidates_v1(p_company_id, ARRAY['customer_case_attachments']) x
+    WHERE x.record_id = q.source_id;
+  END IF;
+  IF EXISTS (SELECT FROM public.customer_case_attachments a WHERE a.storage_path = q.storage_path AND a.id <> q.source_id)
+     OR EXISTS (SELECT FROM public.customer_documents d WHERE coalesce(d.storage_bucket, q.bucket) = q.bucket
+                AND (d.file_path = q.storage_path OR d.storage_key = q.storage_path)) THEN
+    reasons := coalesce(reasons, '{}'::text[]) || 'active_reference'::text;
+  END IF;
+  reasons := coalesce(reasons, ARRAY['recheck_unavailable']);
+  RETURN jsonb_build_object('decision', CASE WHEN cardinality(reasons) = 0 THEN 'allowed' ELSE 'blocked' END,
+    'reason_codes', to_jsonb(reasons));
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_recheck_v1(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_customer_data_purge_file_recheck_v1(uuid, uuid) TO service_role;
+
+-- Utfall för ett köat objekt. 'deleted' kräver att storage.objects saknar
+-- objektet (Supabase Storage har ingen användarexponerad versionshistorik: en
+-- rad per bucket+namn) och att omprövningen fortfarande tillåter; först då tas
+-- bilageraden bort och kön markeras raderad. Audit innehåller id och sökvägshash,
+-- aldrig sökväg eller filinnehåll.
+CREATE FUNCTION public.gridex_customer_data_purge_file_outcome_v1(
+  p_company_id uuid, p_actor_user_id uuid, p_queue_id uuid, p_outcome text, p_error_code text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE q public.customer_data_purge_storage_queue%rowtype; recheck jsonb; status_after text; action text;
+BEGIN
+  IF p_outcome IS NULL OR p_outcome NOT IN ('deleted', 'blocked', 'transient_failure', 'failed')
+     OR (p_error_code IS NOT NULL AND p_error_code !~ '^[a-z0-9_]{1,64}$') THEN
+    RAISE EXCEPTION 'customer_data_purge_invalid_arguments' USING ERRCODE = '22023';
+  END IF;
+  IF p_actor_user_id IS NULL
+     OR NOT EXISTS (SELECT FROM public.company_memberships m WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id
+                    AND m.status = 'active' AND m.is_active) THEN
+    RAISE EXCEPTION 'customer_data_purge_actor_not_company_member' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO q FROM public.customer_data_purge_storage_queue WHERE id = p_queue_id AND company_id = p_company_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'customer_data_purge_queue_item_not_found' USING ERRCODE = '42501'; END IF;
+  IF q.status = 'deleted' THEN RETURN jsonb_build_object('status', 'deleted', 'idempotent', true); END IF;
+  recheck := public.gridex_customer_data_purge_file_recheck_v1(p_company_id, p_queue_id);
+
+  IF p_outcome = 'deleted' THEN
+    IF EXISTS (SELECT FROM storage.objects o WHERE o.bucket_id = q.bucket AND o.name = q.storage_path) THEN
+      RAISE EXCEPTION 'customer_data_purge_file_not_verified_deleted' USING ERRCODE = '55000';
+    END IF;
+    IF recheck->>'decision' <> 'allowed' THEN
+      -- Objektet är redan borta men regeln blockerar nu: registreras som avvikelse, raden behålls.
+      UPDATE public.customer_data_purge_storage_queue SET status = 'blocked', last_error_code = 'deleted_after_block',
+        blocked_reasons = ARRAY(SELECT jsonb_array_elements_text(recheck->'reason_codes')), updated_at = now() WHERE id = q.id;
+      status_after := 'blocked'; action := 'customer_data.file_purge_blocked';
+    ELSE
+      DELETE FROM public.customer_case_attachments WHERE id = q.source_id AND company_id = p_company_id;
+      UPDATE public.customer_data_purge_storage_queue SET status = 'deleted', deleted_at = now(), last_error_code = NULL,
+        updated_at = now() WHERE id = q.id;
+      status_after := 'deleted'; action := 'customer_data.file_deleted';
+    END IF;
+  ELSIF p_outcome = 'blocked' THEN
+    IF recheck->>'decision' = 'allowed' THEN
+      RAISE EXCEPTION 'customer_data_purge_block_not_confirmed' USING ERRCODE = '55000';
+    END IF;
+    UPDATE public.customer_data_purge_storage_queue SET status = 'blocked',
+      blocked_reasons = ARRAY(SELECT jsonb_array_elements_text(recheck->'reason_codes')), updated_at = now() WHERE id = q.id;
+    status_after := 'blocked'; action := 'customer_data.file_purge_blocked';
+  ELSE
+    UPDATE public.customer_data_purge_storage_queue SET status = 'failed', attempts = attempts + 1,
+      last_error_code = coalesce(p_error_code, p_outcome), updated_at = now() WHERE id = q.id;
+    status_after := 'failed'; action := 'customer_data.file_purge_failed';
+  END IF;
+
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, p_actor_user_id, 'customer_data_purge_file', q.id::text, action,
+    jsonb_build_object('queue_id', q.id, 'source_table', q.source_table, 'source_id', q.source_id, 'bucket', q.bucket,
+      'path_sha256', q.path_sha256, 'outcome', p_outcome, 'error_code', p_error_code, 'reason_codes', recheck->'reason_codes'));
+  RETURN jsonb_build_object('status', status_after, 'reason_codes', recheck->'reason_codes');
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_outcome_v1(uuid, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_customer_data_purge_file_outcome_v1(uuid, uuid, uuid, text, text) TO service_role;
 
 COMMIT;

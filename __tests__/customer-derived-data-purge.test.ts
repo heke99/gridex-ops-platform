@@ -14,9 +14,10 @@ const purgeMigration = readFileSync('supabase/migrations/20261205100000_customer
 const forward = readFileSync('supabase/migrations/20261205100100_audit19_qualify_customer_data_purge_consumers.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const purge = 'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)'
-const setter = 'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,integer,text)'
+const setter = 'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)'
+const outcome = 'public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)'
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
-const helperAfterHash = '25fdc80567f174b56f79e770df908601f99b1d89d98cca68293566fc2e6a1f06'
+const helperAfterHash = '3a4ab6818dba55a74e685365768dbe4c16de4f80340124d8b4c1b5240f720a4d'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
 
@@ -80,7 +81,7 @@ async function count(sql: string) {
 }
 async function fingerprint() {
   const tables = ['public.customer_monthly_metrics', 'public.normalized_metering_values', 'public.customer_case_attachments',
-    'public.audit_logs', 'public.customer_data_purge_storage_queue']
+    'public.audit_logs', 'public.customer_data_purge_storage_queue', 'storage.objects']
   const out: Record<string, string> = {}
   for (const t of tables) {
     out[t] = (await db.query<{ h: string }>(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h from ${t} x`)).rows[0].h
@@ -95,15 +96,21 @@ async function run(company: string, dryRun: boolean, categories = ['customer_mon
       `select public.gridex_purge_customer_derived_data_v1($1,$2,$3::text[],$4) r`, [company, actor, categories, dryRun])).rows[0].r
   } finally { await db.exec('reset role') }
 }
-async function setPolicy(company: string, category: string, months: number) {
+async function setPolicy(company: string, category: string, months: number, role: string | null = null) {
   await db.exec('set local role service_role')
-  try {
-    await db.query(`select public.gridex_set_customer_data_purge_policy_v1($1,$2,$3,$4,$5)`, [company, actor, category, months, 'TEST-DECISION-1'])
-  } finally { await db.exec('reset role') }
+  // On error the role is discarded with the rolled-back transaction/savepoint.
+  await db.query(`select public.gridex_set_customer_data_purge_policy_v1($1,$2,$3,$4,$5,$6)`, [company, actor, category, role, months, 'TEST-DECISION-1'])
+  await db.exec('reset role')
+}
+async function svc<T>(sql: string, params: unknown[] = []) {
+  await db.exec('set local role service_role')
+  const r = (await db.query<{ r: T }>(sql, params)).rows[0].r
+  await db.exec('reset role')
+  return r
 }
 const reasons = (r: Dry, id: string) => r.records.find(x => x.record_id === id)?.reason_codes
 
-describe('customer derived data purge (masterplan: gallring härledda kunddata)', () => {
+describe('customer derived data purge (owner decision 2026-12-04)', () => {
   beforeAll(async () => {
     expect(createHash('sha256').update(/\bAS\s+\$[^$]*\$([\s\S]*)\$[^$]*\$;\s*$/.exec(mainHelper())![1]).digest('hex')).toBe(helperMainHash)
     db = new PGlite()
@@ -111,9 +118,10 @@ describe('customer derived data purge (masterplan: gallring härledda kunddata)'
       create role gridex_ediel_retention_owner nologin noinherit bypassrls;
       create schema gridex_ediel_retention authorization gridex_ediel_retention_owner;
       create schema gridex_billing_source; create schema gridex_e66_intake; create schema gridex_e66_metering_stage;
+      create schema storage; create table storage.objects (bucket_id text not null, name text not null, primary key (bucket_id, name));
       grant usage on schema public to service_role;`)
     for (const name of ['public.companies', 'public.company_memberships', 'public.customers', 'public.customer_processing_restrictions',
-      'public.customer_invoices', 'public.customer_supply_periods', 'public.customer_monthly_metrics', 'public.normalized_metering_values',
+      'public.customer_invoices', 'public.customer_monthly_metrics', 'public.normalized_metering_values', 'public.customer_documents',
       'public.customer_cases', 'public.customer_case_attachments', 'public.billing_underlay_items', 'public.billing_adjustment_cases',
       'gridex_billing_source.correction_journal', 'gridex_e66_intake.mixed_billing_correction_holds', 'gridex_e66_metering_stage.effects',
       'public.audit_logs', 'gridex_ediel_retention.audit19_approvals_v1', 'gridex_ediel_retention.decision_evidence_policies']) {
@@ -123,8 +131,8 @@ describe('customer derived data purge (masterplan: gallring härledda kunddata)'
         where attrelid='${name}'::regclass and attnum>0 and not attisdropped and attnotnull and attname<>'id' loop
         execute format('alter table ${name} alter column %I drop not null',c);end loop;end$$`)
     }
-    for (const name of ['public.gridex_customer_retention_until_v1', 'public.gridex_normalize_audit_context_v1',
-      'public.gridex_guard_history_truncate_v1', 'gridex_ediel_retention.audit19_guard_v1', writer]) await db.exec(definition(schema, name))
+    for (const name of ['public.gridex_normalize_audit_context_v1', 'public.gridex_guard_history_truncate_v1',
+      'gridex_ediel_retention.audit19_guard_v1', writer]) await db.exec(definition(schema, name))
     await db.exec(mainHelper())
     await db.exec(`alter function ${helper} owner to gridex_ediel_retention_owner;
       revoke all on function ${helper} from public,anon,authenticated,service_role;`)
@@ -139,154 +147,165 @@ describe('customer derived data purge (masterplan: gallring härledda kunddata)'
     await db.exec(purgeMigration)
     await db.exec(`insert into public.companies (id, name) values ('${A}','A'),('${B}','B');
       insert into public.company_memberships (company_id, user_id, status, is_active) values ('${A}','${actor}','active',true),('${B}','${actor}','active',true);`)
-    const customers: [number, string, boolean, string][] = [
-      [1, A, false, '2010-01-01'], [2, A, true, '2010-01-01'], [3, A, false, '2010-01-01'], [4, A, false, '2010-01-01'], [5, B, false, '2010-01-01'],
-    ]
-    for (const [n, company, hold, created] of customers) {
-      await db.exec(`insert into public.customers (id, company_id, legal_hold, created_at) values ('${cust(n)}','${company}',${hold},'${created}')`)
+    for (const [n, company, hold] of [[1, A, false], [2, A, true], [3, A, false], [4, A, false], [5, B, false]] as const) {
+      await db.exec(`insert into public.customers (id, company_id, legal_hold) values ('${cust(n)}','${company}',${hold})`)
     }
-    // Kund 3: aktiv behandlingsbegränsning. Kund 4: faktura (räkenskapsinformation) som fortfarande lagras.
     await db.exec(`insert into public.customer_processing_restrictions (company_id, customer_id, reference, status, gridex_role, request_channel,
         reason_code, reason, categories, operations, effective_from, reassessment_responsible, reassessment_due, applied_by)
       values ('${A}','${cust(3)}','GDPR18-20261201-ABCDEF01','active','controller','customer','legal_claims_of_subject',
         'Kunden har aviserat rättsligt anspråk','{support_attachments}','{communications}',now(),'${actor}',current_date+30,'${actor}');
-      insert into public.customer_invoices (company_id, customer_id, status, period_start, period_end, issued_at)
-      values ('${A}','${cust(4)}','issued','2015-01-01','2015-01-31', now() - interval '1 year');`)
+      insert into public.customer_invoices (company_id, customer_id, status, period_start, period_end)
+      values ('${A}','${cust(4)}','draft','2015-01-01','2015-01-31');`)
     const metric = (id: number, c: number, company: string, month: string) =>
       `insert into public.customer_monthly_metrics (id, company_id, customer_id, month) values ('${rec(id)}','${company}','${cust(c)}','${month}');`
     await db.exec(metric(1, 1, A, '2014-01-01') + metric(2, 2, A, '2014-01-01') + metric(3, 3, A, '2014-01-01')
-      + metric(4, 4, A, '2015-01-01') + metric(5, 1, A, '2026-11-01') + metric(6, 5, B, '2014-01-01'))
-    const nmv = (id: number, c: number, company: string, status: string) =>
+      + metric(4, 4, A, '2015-01-01') + metric(5, 1, A, '2025-01-01') + metric(6, 5, B, '2014-01-01'))
+    const nmv = (id: number, c: number, company: string, status: string, end = '2014-01-02') =>
       `insert into public.normalized_metering_values (id, company_id, customer_id, metering_point_id, period_start, period_end, quantity_kwh, source_type, billing_status)
-       values ('${rec(id)}','${company}','${cust(c)}',gen_random_uuid(),'2014-01-01','2014-01-02',1,'test','${status}');`
+       values ('${rec(id)}','${company}','${cust(c)}',gen_random_uuid(),'2014-01-01','${end}',1,'test','${status}');`
+    const underlay = (id: number, reconstructable: boolean) =>
+      `insert into public.billing_underlay_items (company_id, billing_underlay_id, source_normalized_metering_value_id, quantity, snapshot_line_hash)
+       values ('${A}',gen_random_uuid(),'${rec(id)}',1,${reconstructable ? `'${'b'.repeat(64)}'` : 'null'});`
     await db.exec(nmv(11, 1, A, 'credited') + nmv(12, 1, A, 'pending_match') + nmv(13, 1, A, 'credited') + nmv(14, 1, A, 'credited')
-      + nmv(15, 1, A, 'credited') + nmv(16, 4, A, 'invoiced') + nmv(17, 5, B, 'credited'))
-    // Kund 1 har ingen faktura → bokföringsfristen räknas från 2010 och har löpt ut.
+      + nmv(15, 1, A, 'credited') + nmv(16, 4, A, 'invoiced') + nmv(17, 5, B, 'credited') + nmv(18, 1, A, 'credited', '2025-06-01')
+      + underlay(11, true) + underlay(13, true) + underlay(14, true) + underlay(15, false) + underlay(18, true))
     await db.exec(`insert into public.billing_adjustment_cases (company_id, environment, source_normalized_metering_value_id, reason, status)
         values ('${A}','production','${rec(13)}','rättelse','detected');
-      insert into gridex_e66_metering_stage.effects (normalized_id) values ('${rec(14)}');`).catch(async () => {
-      // Kolumnuppsättningen kommer från faktisk DDL; fyll endast nödvändiga NOT NULL-kolumner.
-      throw new Error('fixture insert failed')
-    })
-    await db.exec(`insert into public.billing_underlay_items (company_id, billing_underlay_id, source_normalized_metering_value_id)
-      values ('${A}',gen_random_uuid(),'${rec(15)}')`)
-    const kase = (n: number, c: number, company: string, type: string, contract: boolean) =>
+      insert into gridex_e66_metering_stage.effects (normalized_id) values ('${rec(14)}');`)
+    const kase = (n: number, c: number, company: string, type: string, closed: string | null, contract = false) =>
       `insert into public.customer_cases (id, company_id, customer_id, title, case_type, status, closed_at, customer_contract_id)
-       values ('${caseId(n)}','${company}','${cust(c)}','T','${type}','closed','2014-01-01',${contract ? 'gen_random_uuid()' : 'null'});`
-    await db.exec(kase(1, 1, A, 'other', false) + kase(2, 1, A, 'other', true) + kase(3, 1, A, 'withdrawal', false)
-      + kase(4, 1, A, 'dual_invoice_concern', false) + kase(5, 5, B, 'other', false))
-    await db.exec(`update public.customer_cases set status='open', closed_at=null where false`)
+       values ('${caseId(n)}','${company}','${cust(c)}','T','${type}','${closed ? 'closed' : 'open'}',${closed ? `'${closed}'` : 'null'},${contract ? 'gen_random_uuid()' : 'null'});`
+    await db.exec(kase(1, 1, A, 'other', '2014-01-01') + kase(2, 1, A, 'other', '2014-01-01', true) + kase(3, 1, A, 'withdrawal', '2014-01-01')
+      + kase(4, 1, A, 'dual_invoice_concern', '2024-06-01') + kase(5, 5, B, 'other', '2014-01-01') + kase(6, 1, A, 'missing_authorization', '2014-01-01')
+      + kase(7, 1, A, 'sales_misunderstanding', '2014-01-01') + kase(8, 1, A, 'other', null) + kase(9, 1, A, 'other', '2026-06-01'))
     const att = (id: number, c: number, company: string, k: number) =>
       `insert into public.customer_case_attachments (id, company_id, customer_id, customer_case_id, public_reference, file_name, byte_size, sha256,
         storage_path, visibility, uploaded_by_kind, created_at)
-       values ('${rec(id)}','${company}','${cust(c)}','${caseId(k)}','support_attachment_${'x'.repeat(14)}${id}','f.pdf',10,'${'a'.repeat(64)}',
-        '${company}/${id}.pdf','internal','staff','2014-01-01');`
-    await db.exec(att(21, 1, A, 1) + att(22, 1, A, 2) + att(23, 1, A, 3) + att(24, 1, A, 4) + att(25, 5, B, 5))
+       values ('${rec(id)}','${company}','${cust(c)}','${caseId(k)}','support_attachment_${'x'.repeat(14)}${id}','secret-name.pdf',10,'${'a'.repeat(64)}',
+        '${company}/${id}.pdf','internal','staff','2013-01-01');
+       insert into storage.objects values ('support-case-attachments','${company}/${id}.pdf');`
+    await db.exec(att(21, 1, A, 1) + att(22, 1, A, 2) + att(23, 1, A, 3) + att(24, 1, A, 4) + att(25, 5, B, 5)
+      + att(26, 1, A, 6) + att(27, 1, A, 7) + att(28, 1, A, 8) + att(29, 1, A, 9))
   }, 120_000)
   beforeEach(async () => { await db.exec('begin') })
   afterEach(async () => { await db.exec('rollback') })
   afterAll(async () => { await db.close() })
 
-  it('fails closed: without a decided retention period every record is blocked with no_decided_retention_period', async () => {
-    const r = await run(A, true)
-    expect(r.records.length).toBeGreaterThan(0)
-    for (const x of r.records) {
-      expect(x.decision).toBe('blocked')
-      expect(x.reason_codes[0]).toBe('no_decided_retention_period')
-    }
+  it('seeds the owner-decided defaults (24/36/12 months) with their source', async () => {
+    const rows = (await db.query<{ category: string; retention_months: number; source: string }>(
+      `select category, retention_months, source from public.customer_data_purge_policies where company_id is null order by category`)).rows
+    expect(rows.map(r => [r.category, r.retention_months])).toEqual([
+      ['customer_case_attachments', 12], ['customer_monthly_metrics', 24], ['normalized_metering_values', 36]])
+    expect(rows.every(r => r.source.startsWith('owner decision 2026-12-04'))).toBe(true)
   })
 
-  it('only the privileged path can set the policy; clients cannot read or write it', async () => {
-    for (const role of ['anon', 'authenticated']) {
-      await db.exec('savepoint s')
-      await db.exec(`set local role ${role}`)
-      await expect(db.query(`select public.gridex_set_customer_data_purge_policy_v1('${A}','${actor}','customer_monthly_metrics',12,'x')`)).rejects.toThrow(/permission denied/)
-      await db.exec('rollback to savepoint s')
-      await db.exec(`set local role ${role}`)
-      await expect(db.query(`select public.gridex_purge_customer_derived_data_v1('${A}','${actor}','{customer_monthly_metrics}',true)`)).rejects.toThrow(/permission denied/)
-      await db.exec('rollback to savepoint s')
-      await db.exec(`set local role ${role}`)
-      await expect(db.query('select * from public.customer_data_purge_policies')).rejects.toThrow(/permission denied/)
-      await db.exec('rollback to savepoint s')
-    }
-    await db.exec('set local role service_role')
-    await expect(db.query(`insert into public.customer_data_purge_policies values ('${A}','customer_monthly_metrics',1,'xyz','${actor}')`)).rejects.toThrow(/permission denied/)
+  it('fails closed with no_decided_retention_period when no policy row exists', async () => {
+    await db.exec('delete from public.customer_data_purge_policies')
+    const r = await run(A, true)
+    expect(r.records.every(x => x.reason_codes[0] === 'no_decided_retention_period')).toBe(true)
   })
 
   it('lists purgeable records and blocks each exception with its reason code', async () => {
-    for (const c of ['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) await setPolicy(A, c, 36)
     const r = await run(A, true)
     expect(reasons(r, rec(1))).toEqual([])
     expect(reasons(r, rec(2))).toEqual(['legal_hold'])
     expect(reasons(r, rec(3))).toEqual(['processing_restriction_active'])
-    expect(reasons(r, rec(4))).toEqual(['bookkeeping_retention'])
+    expect(reasons(r, rec(4))).toEqual(['pending_invoicing'])
     expect(reasons(r, rec(5))).toEqual(['within_retention_period'])
     expect(reasons(r, rec(11))).toEqual([])
     expect(reasons(r, rec(12))).toEqual(['pending_invoicing'])
     expect(reasons(r, rec(13))).toEqual(['correction_basis'])
     expect(reasons(r, rec(14))).toEqual(['statutory_reporting_basis'])
-    expect(reasons(r, rec(15))).toEqual(['invoice_basis'])
-    expect(reasons(r, rec(16))).toEqual(['bookkeeping_retention'])
+    expect(reasons(r, rec(15))).toEqual(['invoice_not_reconstructable'])
+    expect(reasons(r, rec(16))).toEqual(['invoice_not_reconstructable'])
+    expect(reasons(r, rec(18))).toEqual(['within_retention_period'])
     expect(reasons(r, rec(21))).toEqual([])
+    expect(reasons(r, rec(22))).toEqual(['contract_evidence'])
     expect(reasons(r, rec(23))).toEqual(['contract_evidence'])
-    expect(reasons(r, rec(24))).toEqual(['correction_or_dispute_case'])
-    expect(r.summary).toContainEqual({ category: 'customer_monthly_metrics', decision: 'would_purge', reason_code: 'eligible', records: 1 })
+    expect(reasons(r, rec(24))).toEqual(['accounting_information'])
+    expect(reasons(r, rec(26))).toEqual(['power_of_attorney_evidence'])
+    expect(reasons(r, rec(27))).toEqual(['dispute_evidence'])
+    expect(reasons(r, rec(28))).toEqual(['case_not_closed', 'within_retention_period'])
+    expect(reasons(r, rec(29))).toEqual(['within_retention_period'])
   })
 
   it('classifies a contract-evidence attachment in an ordinary case by function', async () => {
-    await setPolicy(A, 'customer_case_attachments', 36)
     const r = await run(A, true, ['customer_case_attachments'])
     expect(reasons(r, rec(22))).toEqual(['contract_evidence'])
   })
 
+  it('applies the BFL rule conservatively (fiscal year end at latest event + 18 months)', async () => {
+    const end = (e: string) => db.query<{ d: string }>(`select public.gridex_bookkeeping_retention_end_v1($1::timestamptz)::text d`, [e])
+    expect((await end('2020-03-15T12:00:00Z')).rows[0].d).toBe('2028-12-31')
+    expect((await end('2020-06-30T12:00:00Z')).rows[0].d).toBe('2028-12-31')
+    expect((await end('2020-07-15T12:00:00Z')).rows[0].d).toBe('2029-12-31')
+  })
+
+  it('longest applicable policy wins (company and actor role); shorter than default is rejected', async () => {
+    await expect(setPolicy(A, 'customer_case_attachments', 6)).rejects.toThrow(/customer_data_purge_override_shorter_than_default/)
+    await db.exec('rollback; begin')
+    await setPolicy(A, 'customer_case_attachments', 600, 'grid_owner')
+    expect(reasons(await run(A, true, ['customer_case_attachments']), rec(21))).toEqual([]) // role does not match
+    await db.exec(`update public.companies set actor_role='grid_owner' where id='${A}'`)
+    expect(reasons(await run(A, true, ['customer_case_attachments']), rec(21))).toEqual(['within_retention_period'])
+    await db.exec(`update public.companies set actor_role=null where id='${A}'`)
+    await setPolicy(A, 'customer_case_attachments', 600)
+    expect(reasons(await run(A, true, ['customer_case_attachments']), rec(21))).toEqual(['within_retention_period'])
+    expect(reasons(await run(B, true, ['customer_case_attachments']), rec(25))).toEqual([])
+  })
+
+  it('only the privileged path can set policy or run; clients cannot read or write', async () => {
+    for (const role of ['anon', 'authenticated']) {
+      for (const sql of [`select public.gridex_set_customer_data_purge_policy_v1('${A}','${actor}','customer_monthly_metrics',null,48,'x')`,
+        `select public.gridex_purge_customer_derived_data_v1('${A}','${actor}','{customer_monthly_metrics}',true)`,
+        `select public.gridex_customer_data_purge_file_outcome_v1('${A}','${actor}','${rec(1)}','deleted',null)`,
+        'select * from public.customer_data_purge_policies', 'select * from public.customer_data_purge_storage_queue']) {
+        await db.exec('savepoint s')
+        await db.exec(`set local role ${role}`)
+        await expect(db.query(sql)).rejects.toThrow(/permission denied/)
+        await db.exec('rollback to savepoint s')
+      }
+    }
+    await db.exec('set local role service_role')
+    await expect(db.query(`insert into public.customer_data_purge_policies (category, retention_months, basis, source)
+      values ('customer_monthly_metrics',1,'end_of_statistics_month','xyz')`)).rejects.toThrow(/permission denied/)
+  })
+
   it('never returns or touches another tenant', async () => {
-    for (const c of ['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) await setPolicy(A, c, 36)
     const dry = await run(A, true)
-    expect(dry.records.map(x => x.record_id)).not.toEqual(expect.arrayContaining([rec(6)]))
-    expect(dry.records.map(x => x.record_id)).not.toContain(rec(17))
-    expect(dry.records.map(x => x.record_id)).not.toContain(rec(25))
-    const beforeB = await count(`public.customer_monthly_metrics where company_id='${B}'`)
-      + await count(`public.normalized_metering_values where company_id='${B}'`) + await count(`public.customer_case_attachments where company_id='${B}'`)
+    for (const id of [6, 17, 25]) expect(dry.records.map(x => x.record_id)).not.toContain(rec(id))
+    const countB = async () => await count(`public.customer_monthly_metrics where company_id='${B}'`)
+      + await count(`public.normalized_metering_values where company_id='${B}'`) + await count(`public.customer_data_purge_storage_queue where company_id='${B}'`)
+    const before = await countB()
     await run(A, false)
-    expect(await count(`public.customer_monthly_metrics where company_id='${B}'`)
-      + await count(`public.normalized_metering_values where company_id='${B}'`) + await count(`public.customer_case_attachments where company_id='${B}'`)).toBe(beforeB)
-    // B har ingen policy → allt blockerat även om A har en.
-    const b = await run(B, true)
-    expect(b.records.every(x => x.reason_codes[0] === 'no_decided_retention_period')).toBe(true)
+    expect(await countB()).toBe(before)
   })
 
   it('dry-run changes nothing and writes no audit rows', async () => {
-    for (const c of ['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) await setPolicy(A, c, 36)
     const before = await fingerprint()
-    const r = await run(A, true)
-    expect(r.mode).toBe('dry_run')
+    expect((await run(A, true)).mode).toBe('dry_run')
     expect(await fingerprint()).toEqual(before)
   })
 
-  it('execute deletes only eligible rows, queues stored files, audits via audit_logs and is idempotent', async () => {
-    for (const c of ['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) await setPolicy(A, c, 36)
-    const auditBefore = await count(`public.audit_logs where action='customer_data.purged'`)
+  it('execute deletes eligible metrics/values, queues attachment files (row kept), audits and is idempotent', async () => {
     const r = await run(A, false)
     expect(r.summary).toEqual([
       { category: 'customer_monthly_metrics', purged: 1 },
       { category: 'normalized_metering_values', purged: 1 },
-      { category: 'customer_case_attachments', purged: 1 },
+      { category: 'customer_case_attachments', queued: 1 },
     ])
     expect(await count(`public.customer_monthly_metrics where id='${rec(1)}'`)).toBe(0)
     expect(await count(`public.normalized_metering_values where id='${rec(11)}'`)).toBe(0)
-    expect(await count(`public.customer_case_attachments where id='${rec(21)}'`)).toBe(0)
-    for (const kept of [2, 3, 4, 5, 12, 13, 14, 15, 16, 22, 23, 24]) {
-      expect(await count(`(select id from public.customer_monthly_metrics union all select id from public.normalized_metering_values
-        union all select id from public.customer_case_attachments) k where id='${rec(kept)}'`)).toBe(1)
-    }
-    expect(await count(`public.customer_data_purge_storage_queue where source_id='${rec(21)}' and bucket='support-case-attachments' and status='pending'`)).toBe(1)
-    const audit = (await db.query<{ company_id: string; actor_user_id: string; metadata: { category: string; purged_count: number } }>(
-      `select company_id, actor_user_id, metadata from public.audit_logs where action='customer_data.purged' order by metadata->>'category'`)).rows
-    expect(audit.length - auditBefore).toBe(3)
-    expect(audit.every(a => a.company_id === A && a.actor_user_id === actor)).toBe(true)
+    expect(await count(`public.customer_case_attachments where id='${rec(21)}'`)).toBe(1)
+    expect(await count(`public.customer_data_purge_storage_queue where source_id='${rec(21)}' and status='pending'`)).toBe(1)
+    expect(await count(`public.audit_logs where action in ('customer_data.purged','customer_data.file_purge_queued') and company_id='${A}'`)).toBe(3)
     const again = await run(A, false)
-    expect(again.summary.every(s => s.purged === 0)).toBe(true)
-    expect(await count(`public.audit_logs where action='customer_data.purged'`)).toBe(auditBefore + 3)
+    expect(again.summary).toEqual([
+      { category: 'customer_monthly_metrics', purged: 0 },
+      { category: 'normalized_metering_values', purged: 0 },
+      { category: 'customer_case_attachments', queued: 0 },
+    ])
+    expect(await count(`public.audit_logs where action in ('customer_data.purged','customer_data.file_purge_queued')`)).toBe(3)
   })
 
   it('execute rejects an actor that is not an active member of the company', async () => {
@@ -298,36 +317,89 @@ describe('customer derived data purge (masterplan: gallring härledda kunddata)'
 
   it('existing audit rows are preserved by a purge', async () => {
     await db.exec(`insert into public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action) values ('${A}','${actor}','x','1','existing.event')`)
-    for (const c of ['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) await setPolicy(A, c, 36)
     await run(A, false)
     expect(await count(`public.audit_logs where action='existing.event'`)).toBe(1)
+  })
+
+  describe('file deletion job (database side)', () => {
+    async function queued() {
+      await run(A, false, ['customer_case_attachments'])
+      return (await db.query<{ id: string }>(`select id from public.customer_data_purge_storage_queue where source_id='${rec(21)}'`)).rows[0].id
+    }
+    const recheck = (company: string, id: string) =>
+      svc<{ decision: string; reason_codes: string[] }>(`select public.gridex_customer_data_purge_file_recheck_v1($1,$2) r`, [company, id])
+    const mark = (company: string, id: string, o: string, code: string | null = null) =>
+      svc<{ status: string }>(`select public.gridex_customer_data_purge_file_outcome_v1($1,$2,$3,$4,$5) r`, [company, actor, id, o, code])
+
+    it('rechecks rules at delete time and blocks a newly held record', async () => {
+      const id = await queued()
+      expect((await recheck(A, id)).decision).toBe('allowed')
+      await db.exec(`update public.customers set legal_hold=true where id='${cust(1)}'`)
+      expect(await recheck(A, id)).toEqual({ decision: 'blocked', reason_codes: ['legal_hold'] })
+      expect((await mark(A, id, 'blocked')).status).toBe('blocked')
+      expect(await count(`public.customer_case_attachments where id='${rec(21)}'`)).toBe(1)
+    })
+    it('blocks when another record still references the same stored object', async () => {
+      const id = await queued()
+      await db.exec(`insert into public.customer_documents (company_id, storage_bucket, file_path) values ('${A}','support-case-attachments','${A}/21.pdf')`)
+      expect((await recheck(A, id)).reason_codes).toContain('active_reference')
+    })
+    it('never marks deleted while the object still exists in storage', async () => {
+      const id = await queued()
+      await db.exec('savepoint s')
+      await expect(mark(A, id, 'deleted')).rejects.toThrow(/customer_data_purge_file_not_verified_deleted/)
+      await db.exec('rollback to savepoint s')
+      expect(await count(`public.customer_data_purge_storage_queue where id='${id}' and status='pending'`)).toBe(1)
+      expect(await count(`public.customer_case_attachments where id='${rec(21)}'`)).toBe(1)
+    })
+    it('marks deleted after verified removal, deletes the row, audits without content, and is idempotent', async () => {
+      const id = await queued()
+      await db.exec(`delete from storage.objects where name='${A}/21.pdf'`)
+      expect((await mark(A, id, 'deleted')).status).toBe('deleted')
+      expect(await count(`public.customer_case_attachments where id='${rec(21)}'`)).toBe(0)
+      const audit = (await db.query<{ metadata: Record<string, unknown> }>(
+        `select metadata from public.audit_logs where action='customer_data.file_deleted' and entity_id='${id}'`)).rows
+      expect(audit).toHaveLength(1)
+      const text = JSON.stringify(audit[0].metadata)
+      expect(text).not.toContain(`${A}/21.pdf`)
+      expect(text).not.toContain('secret-name')
+      expect(audit[0].metadata.path_sha256).toBe(hash(`${A}/21.pdf`))
+      expect(await mark(A, id, 'deleted')).toMatchObject({ status: 'deleted' })
+      expect(await count(`public.audit_logs where action='customer_data.file_deleted'`)).toBe(1)
+    })
+    it('records transient failures as retryable with attempts and a sanitized code', async () => {
+      const id = await queued()
+      expect((await mark(A, id, 'transient_failure', 'storage_http_503')).status).toBe('failed')
+      expect(await count(`public.customer_data_purge_storage_queue where id='${id}' and attempts=1 and last_error_code='storage_http_503'`)).toBe(1)
+      await db.exec('savepoint s')
+      await expect(mark(A, id, 'transient_failure', 'Path A/21.pdf')).rejects.toThrow(/customer_data_purge_invalid_arguments/)
+      await db.exec('rollback to savepoint s')
+    })
+    it('is tenant scoped: another company cannot recheck or mark the item', async () => {
+      const id = await queued()
+      expect((await recheck(B, id)).reason_codes).toEqual(['queue_item_not_found'])
+      await expect(mark(B, id, 'deleted')).rejects.toThrow(/customer_data_purge_queue_item_not_found/)
+    })
   })
 
   describe('audit19 integrity covers the purge writers', () => {
     it('reproduces: before qualification the helper rejects the new audit writers', async () => {
       await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
     })
-    it('qualifies exactly the two new writers and keeps the retention writer contract', async () => {
+    it('qualifies exactly the three new writers and keeps the retention writer contract', async () => {
       await applyForward()
       expect(hash(await source(helper))).toBe(helperAfterHash)
       expect((await qualify()).writerFunction).toBe(writer)
     })
-    it('detects an unauthorized change to the purge function after qualification', async () => {
+    it.each([purge, setter, outcome])('detects an unauthorized change to %s after qualification', async signature => {
       await applyForward()
-      const old = await source(purge)
-      const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [purge])).rows[0].d
-      await db.exec(ddl.replace(old, old + '\n-- unauthorized change\n'))
+      const old = await source(signature)
+      const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [signature])).rows[0].d
+      await db.exec(ddl.replace(old, () => old + '\n-- unauthorized change\n'))
       await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
     })
-    it('detects an unauthorized change to the policy setter after qualification', async () => {
-      await applyForward()
-      const old = await source(setter)
-      const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [setter])).rows[0].d
-      await db.exec(ddl.replace(old, old.replace("'customer_data.purge_policy_set'", "'customer_data.other'")))
-      await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
-    })
-    it('refuses to install over a changed purge body or widened grant (fail closed, atomic)', async () => {
-      await db.exec(`grant execute on function ${purge} to authenticated`)
+    it('refuses to install over a widened grant (fail closed)', async () => {
+      await db.exec(`grant execute on function ${outcome} to authenticated`)
       await expect(db.exec(block('audit19_purge_preflight'))).rejects.toMatchObject({ code: '42501' })
     })
     it('refuses an already-qualified helper (no silent rebase)', async () => {
