@@ -1054,6 +1054,7 @@
     "20261203100600_invoice_consumer_due_day_documented_deviation.sql": "7d4e32c3a73757a5acc96c170664e2135fdd936578fc517423fd75d7dfca2f8b",
     "20261203110000_classify_restriction_erasure_and_due_day_tables.sql": "0e83e089da295a5b4426735351cc52dc6b256c878d3efb0fbcba2ed71e4e13f7",
     "20261203120000_restriction_sender_identity_due_date_consumer_followup.sql": "211afba78d610629a9a88567c20cf5bc6a4aece9ed728e13dd8ef72bf7c3930b",
+    "20261204090000_drop_legacy_received_sources_reject_trigger.sql": "636c0bad58b81655a6363a5484cc284592696ea4b6d04df5ced42d5d310fea51",
     "20261204163000_capture_active_legacy_tables_p11.sql": "44ba495db3e6bf4d637a64fc6ff3e4274b322aeca486dee61fc67a97f3e5a7ba",
     "20261204163100_masterdata_audit_log_read_only_history.sql": "14409e2580b9003c7436334e0daef34c22443c9f61480a788605660db4c9600e",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
