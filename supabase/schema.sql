@@ -239647,7 +239647,7 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.matched_request_ack_eligible_v1(p_sourc
 -- Name: TABLE meter_reading_series; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.meter_reading_series TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.meter_reading_series TO service_role;
 
 --
 -- Name: FUNCTION meter_source_probe_v1(p_company_id uuid, p_source_message_id uuid, p_transaction_id text, p_observation_ordinal integer); Type: ACL; Schema: gridex_e66_intake; Owner: -
@@ -245772,7 +245772,7 @@ REVOKE ALL ON FUNCTION gridex_transport_exception.stage_v1(i jsonb, r jsonb) FRO
 -- Name: TABLE inbound_email_attachments; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_email_attachments TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inbound_email_attachments TO service_role;
 
 --
 -- Name: FUNCTION attachment_hash_v1(a public.inbound_email_attachments); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
@@ -245857,7 +245857,7 @@ GRANT ALL ON FUNCTION gridex_unattributed_intake.is_birth_v1(m public.ediel_mess
 -- Name: TABLE inbound_ediel_parse_results; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_ediel_parse_results TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inbound_ediel_parse_results TO service_role;
 
 --
 -- Name: FUNCTION parse_hash_v1(p public.inbound_ediel_parse_results); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
@@ -257936,8 +257936,8 @@ GRANT ALL ON TABLE public.company_billing_period_summary_v TO service_role;
 -- Name: TABLE company_capabilities; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_capabilities TO authenticated;
-GRANT ALL ON TABLE public.company_capabilities TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.company_capabilities TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.company_capabilities TO service_role;
 
 --
 -- Name: TABLE company_customer_number_sequences; Type: ACL; Schema: public; Owner: -
@@ -258136,8 +258136,8 @@ GRANT ALL ON TABLE public.contract_publication_readiness_v TO service_role;
 -- Name: TABLE contract_publication_revisions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_publication_revisions TO authenticated;
-GRANT ALL ON TABLE public.contract_publication_revisions TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.contract_publication_revisions TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.contract_publication_revisions TO service_role;
 
 --
 -- Name: TABLE customer_addresses; Type: ACL; Schema: public; Owner: -
@@ -258231,15 +258231,15 @@ GRANT ALL ON TABLE public.customer_application_provisioning_steps TO service_rol
 -- Name: TABLE customer_application_workflow_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_application_workflow_events TO authenticated;
-GRANT ALL ON TABLE public.customer_application_workflow_events TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflow_events TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflow_events TO service_role;
 
 --
 -- Name: TABLE customer_application_workflows; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_application_workflows TO authenticated;
-GRANT ALL ON TABLE public.customer_application_workflows TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflows TO authenticated;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_workflows TO service_role;
 
 --
 -- Name: TABLE customer_authorization_documents; Type: ACL; Schema: public; Owner: -
@@ -258264,7 +258264,7 @@ GRANT ALL ON TABLE public.customer_case_attachments TO service_role;
 -- Name: TABLE customer_case_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_case_events TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_case_events TO service_role;
 
 --
 -- Name: TABLE customer_cases; Type: ACL; Schema: public; Owner: -
@@ -258467,7 +258467,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.customer_lifecycle_decisions T
 -- Name: TABLE customer_lifecycle_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_lifecycle_events TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_lifecycle_events TO service_role;
 
 --
 -- Name: TABLE customer_match_review_cases; Type: ACL; Schema: public; Owner: -
@@ -258761,7 +258761,7 @@ GRANT ALL ON TABLE public.ediel_active_actor_settings_v TO service_role;
 -- Name: TABLE ediel_agt_readiness; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_agt_readiness TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_agt_readiness TO service_role;
 
 --
 -- Name: TABLE ediel_ai_list_discrepancies; Type: ACL; Schema: public; Owner: -
@@ -258995,7 +258995,7 @@ GRANT ALL ON TABLE public.ediel_duplicate_ack_candidates_v TO service_role;
 -- Name: TABLE ediel_engine_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_engine_runs TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_engine_runs TO service_role;
 
 --
 -- Name: TABLE ediel_error_code_mappings; Type: ACL; Schema: public; Owner: -
@@ -259510,7 +259510,7 @@ GRANT ALL ON TABLE public.ediel_test_data_sets TO service_role;
 -- Name: TABLE ediel_test_run_locks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_run_locks TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_test_run_locks TO service_role;
 
 --
 -- Name: TABLE ediel_test_run_messages; Type: ACL; Schema: public; Owner: -
@@ -259579,7 +259579,7 @@ GRANT ALL ON TABLE public.ediel_transport_profiles TO service_role;
 -- Name: TABLE ediel_unlinked_test_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_unlinked_test_messages TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_unlinked_test_messages TO service_role;
 
 --
 -- Name: TABLE ediel_unresolved_items; Type: ACL; Schema: public; Owner: -
@@ -259683,7 +259683,7 @@ GRANT ALL ON TABLE public.grid_area_mappings TO service_role;
 -- Name: TABLE grid_owner_access_agreements; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_access_agreements TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.grid_owner_access_agreements TO service_role;
 
 --
 -- Name: TABLE grid_owner_contact_channels; Type: ACL; Schema: public; Owner: -
@@ -260371,7 +260371,7 @@ GRANT SELECT ON TABLE public.gridex_website_application_work_items_v TO authenti
 -- Name: TABLE inbound_ediel_match_attempts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_ediel_match_attempts TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inbound_ediel_match_attempts TO service_role;
 
 --
 -- Name: TABLE inbound_operation_events; Type: ACL; Schema: public; Owner: -
@@ -260547,7 +260547,7 @@ GRANT ALL ON TABLE public.market_process_policies TO service_role;
 -- Name: TABLE meter_reading_values; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.meter_reading_values TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.meter_reading_values TO service_role;
 
 --
 -- Name: TABLE metering_permission_sites; Type: ACL; Schema: public; Owner: -
@@ -260566,7 +260566,7 @@ GRANT ALL ON TABLE public.metering_point_monthly_consumption TO service_role;
 -- Name: TABLE metering_requirements; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_requirements TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.metering_requirements TO service_role;
 
 --
 -- Name: TABLE metering_value_batches; Type: ACL; Schema: public; Owner: -
@@ -261091,7 +261091,7 @@ GRANT ALL ON TABLE public.tenant_ediel_profiles TO service_role;
 -- Name: TABLE tenant_email_domains; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_email_domains TO service_role;
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.tenant_email_domains TO service_role;
 
 --
 -- Name: TABLE tenant_email_outbox_runs; Type: ACL; Schema: public; Owner: -
