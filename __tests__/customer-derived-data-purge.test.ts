@@ -16,9 +16,14 @@ const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const purge = 'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)'
 const setter = 'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)'
 const outcome = 'public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)'
-const classifier = 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text)'
+const classifier = 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)'
+const archiver = 'public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)'
+const erasureForward = readFileSync('supabase/migrations/20261205100200_erasure_support_attachments_shared_retention_check.sql', 'utf8')
+  .replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '')
+const erasureCases = readFileSync('supabase/migrations/20261203020020_customer_gdpr_erasure_cases.sql', 'utf8')
+const erasureFourEyes = readFileSync('supabase/migrations/20261203020030_customer_erasure_four_eyes.sql', 'utf8')
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
-const helperAfterHash = '677ad590b3ea6031906f4f57aada25b2ba2115485559040f820d6c28b237ad9b'
+const helperAfterHash = '54bb35889ff2c97566f6dafa8b6a667cd13b0e1cd7de518beb9ddc893bf3dbb1'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
 
@@ -109,6 +114,9 @@ async function svc<T>(sql: string, params: unknown[] = []) {
   await db.exec('reset role')
   return r
 }
+const classifyAttachment = (company: string, id: string, cls: string, event: string | null, fy: string | null, voucher: string | null) =>
+  svc<{ retention_class: string }>(`select public.gridex_set_case_attachment_retention_class_v1($1,$2,$3,$4,$5::date,$6::date,$7,null,$8) r`,
+    [company, actor, id, cls, event, fy, voucher, 'Granskad bilaga enligt ägarbeslut'])
 const reasons = (r: Dry, id: string) => r.records.find(x => x.record_id === id)?.reason_codes
 
 describe('customer derived data purge (owner decision 2026-12-04)', () => {
@@ -247,8 +255,7 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
 
   describe('per-attachment retention class', () => {
     const classify = (company: string, id: string, cls: string, event: string | null = null, fy: string | null = null) =>
-      svc<{ retention_class: string }>(`select public.gridex_set_case_attachment_retention_class_v1($1,$2,$3,$4,$5::date,$6::date,$7) r`,
-        [company, actor, id, cls, event, fy, 'Granskad bilaga enligt ägarbeslut'])
+      classifyAttachment(company, id, cls, event, fy, cls === 'accounting_information' ? 'V-TEST-1' : null)
     const attReasons = async (id: string) => reasons(await run(A, true, ['customer_case_attachments']), id)
 
     it.each([
@@ -295,7 +302,7 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       for (const role of ['anon', 'authenticated']) {
         await db.exec('savepoint s')
         await db.exec(`set local role ${role}`)
-        await expect(db.query(`select public.gridex_set_case_attachment_retention_class_v1('${A}','${actor}','${rec(21)}','ordinary_work',null,null,'xxxxxxxxxxxx')`)).rejects.toThrow(/permission denied/)
+        await expect(db.query(`select public.gridex_set_case_attachment_retention_class_v1('${A}','${actor}','${rec(21)}','ordinary_work',null,null,null,null,'xxxxxxxxxxxx')`)).rejects.toThrow(/permission denied/)
         await db.exec('rollback to savepoint s')
         await db.exec(`set local role ${role}`)
         await expect(db.query('select * from public.customer_case_attachment_retention_classes')).rejects.toThrow(/permission denied/)
@@ -307,6 +314,8 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       await expect(classify(A, rec(21), 'accounting_information', '2024-03-01', '2026-03-01')).rejects.toThrow(/fiscal_year/)
       await db.exec('rollback to savepoint s')
       await expect(classify(A, rec(21), 'ordinary_work', '2024-03-01')).rejects.toThrow(/dates_only_accounting/)
+      await db.exec('rollback to savepoint s')
+      await expect(classifyAttachment(A, rec(21), 'accounting_information', '2024-03-01', null, null)).rejects.toThrow(/accounting_voucher/)
       await db.exec('rollback to savepoint s')
       await classify(A, rec(21), 'accounting_information', '2024-03-01', '2024-06-30')
       const audit = (await db.query<{ company_id: string; metadata: Record<string, unknown> }>(
@@ -484,16 +493,201 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
     })
   })
 
+  describe('shared per-attachment retention check: purge job, GDPR erasure and re-apply after restore', () => {
+    // Closed case of type `other` (case 1): (a) rec(30) supports a booked refund (voucher V-2025-0042,
+    // fiscal year 2025 = calendar year), (b) rec(21) is an ordinary screenshot.
+    const refund = rec(30)
+    const screenshot = rec(21)
+    const erasureCase = 'e0000000-0000-4000-8000-000000000001'
+    async function scenario() {
+      await db.exec(`insert into public.customer_case_attachments (id, company_id, customer_id, customer_case_id, public_reference, file_name,
+          byte_size, sha256, storage_path, visibility, uploaded_by_kind, created_at)
+        values ('${refund}','${A}','${cust(1)}','${caseId(1)}','support_attachment_refundrefund0030','refund.pdf',10,'${'c'.repeat(64)}',
+          '${A}/30.pdf','internal','staff','2013-01-01');
+        insert into storage.objects values ('support-case-attachments','${A}/30.pdf');`)
+      await classifyAttachment(A, refund, 'accounting_information', '2025-03-10', '2025-12-31', 'V-2025-0042')
+    }
+    async function loadErasure() {
+      await db.exec(`create schema if not exists auth;
+        create or replace function auth.role() returns text language sql as $$ select 'service_role'::text $$;
+        create or replace function public.gridex_actor_has_company_permission(uuid, uuid, text) returns boolean language sql as $$ select true $$;`)
+      for (const name of ['public.customer_erasure_storage_objects', 'public.customer_erasure_ledger', 'public.customer_addresses',
+        'public.customer_contacts', 'public.customer_portal_accounts', 'public.customer_portal_identities', 'public.customer_internal_notes',
+        'public.customer_readiness_snapshots']) {
+        await db.exec(table(name))
+      }
+      for (const name of ['public.gridex_customer_erasure_assert_actor_v1', 'public.gridex_customer_erasure_audit_v1',
+        'public.gridex_customer_erasure_document_class_v1', 'public.gridex_customer_erasure_apply_v1',
+        'public.gridex_customer_erasure_violations_v1']) await db.exec(definition(erasureCases, name))
+      for (const name of ['public.gridex_customer_erasure_scope_v1', 'public.gridex_reapply_customer_erasure_v1']) {
+        await db.exec(definition(erasureFourEyes, name).replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION'))
+      }
+      await db.exec(`revoke all on function public.gridex_customer_erasure_apply_v1(uuid,uuid,uuid,uuid,text[]) from public,anon,authenticated,service_role;
+        revoke all on function public.gridex_customer_erasure_violations_v1(uuid,uuid) from public,anon,authenticated,service_role;
+        revoke all on function public.gridex_customer_erasure_scope_v1(uuid,uuid,jsonb,jsonb) from public,anon,authenticated,service_role;`)
+    }
+    const present = (id: string) => count(`public.customer_case_attachments where id='${id}'`)
+    const voucher = async () => (await db.query<{ attachment_id: string; retain_until: string; support_copy_present: boolean; archive_location_ref: string | null }>(
+      `select attachment_id, retain_until::text, support_copy_present, archive_location_ref from public.gridex_find_case_attachments_by_voucher_v1($1,'V-2025-0042')`, [A])).rows
+    const apply = () => db.query(`select public.gridex_customer_erasure_apply_v1($1,$2,$3,$4,'{support_attachments}')`, [A, cust(1), actor, erasureCase])
+    const archive = (sha: string) => svc(`select public.gridex_record_case_attachment_archive_copy_v1($1,$2,$3,'archive://bfl/2025/V-2025-0042',$4) r`, [A, actor, refund, sha])
+
+    it('reproduces the predecessor: the old erasure apply deletes the accounting attachment too', async () => {
+      await scenario()
+      await loadErasure()
+      await apply()
+      expect(await present(refund)).toBe(0)
+    })
+    it('purge job: (a) retained to the end of the correct fiscal year and findable via the voucher, (b) eligible', async () => {
+      await scenario()
+      const r = await run(A, true, ['customer_case_attachments'])
+      expect(reasons(r, refund)).toEqual(['accounting_information'])
+      expect(reasons(r, screenshot)).toEqual([])
+      expect(await voucher()).toEqual([{ attachment_id: refund, retain_until: '2032-12-31', support_copy_present: true, archive_location_ref: null }])
+      await run(A, false, ['customer_case_attachments'])
+      expect(await count(`public.customer_data_purge_storage_queue where source_id='${refund}'`)).toBe(0)
+      expect(await count(`public.customer_data_purge_storage_queue where source_id='${screenshot}'`)).toBe(1)
+    })
+    it('GDPR erasure: (a) retained with reason and retain_until on the case, (b) deleted and queued', async () => {
+      await scenario()
+      await loadErasure()
+      await db.exec(erasureForward)
+      await apply()
+      expect(await present(refund)).toBe(1)
+      expect(await present(screenshot)).toBe(0)
+      expect(await count(`public.customer_erasure_storage_objects where source_id='${screenshot}' and case_id='${erasureCase}'`)).toBe(1)
+      expect(await count(`public.customer_erasure_storage_objects where source_id='${refund}'`)).toBe(0)
+      const kept = (await db.query<{ reason_codes: string[]; retain_until: string }>(
+        `select reason_codes, retain_until::text from public.customer_erasure_attachment_retentions where case_id=$1 and attachment_id=$2`, [erasureCase, refund])).rows
+      expect(kept).toEqual([{ reason_codes: ['retained_accounting_information'], retain_until: '2032-12-31' }])
+      expect((await voucher())[0]).toMatchObject({ attachment_id: refund, support_copy_present: true })
+    })
+    it('re-apply after restore: (a) stays retained and is not a violation, (b) is erased again', async () => {
+      await scenario()
+      await loadErasure()
+      await db.exec(erasureForward)
+      await db.exec(`insert into public.customer_erasure_ledger (company_id, customer_id, case_id, case_reference, categories, executed_at, executed_by, source)
+        values ('${A}','${cust(1)}','${erasureCase}','GDPR-20261201-ABCDEF01','{support_attachments}',now(),'${actor}','execution')`)
+      const first = (await db.query<{ r: { reapplied: string[] } }>(`select public.gridex_reapply_customer_erasure_v1($1,$2,$3) r`, [A, cust(1), actor])).rows[0].r
+      expect(first.reapplied).toEqual(['support_attachments'])
+      expect(await present(refund)).toBe(1)
+      expect(await present(screenshot)).toBe(0)
+      const again = (await db.query<{ r: { reapplied: string[] } }>(`select public.gridex_reapply_customer_erasure_v1($1,$2,$3) r`, [A, cust(1), actor])).rows[0].r
+      expect(again.reapplied).toEqual([])
+      expect(await count(`public.customer_erasure_attachment_retentions where attachment_id='${refund}'
+        and reason_codes = '{retained_accounting_information}'`)).toBe(1)
+    })
+    it('unclassified attachment with a bookkeeping signal is retained by erasure pending classification', async () => {
+      await scenario()
+      await loadErasure()
+      await db.exec(erasureForward)
+      await db.exec(`update public.customer_cases set billing_manual_review=true where id='${caseId(1)}'`)
+      await apply()
+      expect(await present(screenshot)).toBe(1)
+      expect(await count(`public.customer_erasure_attachment_retentions where attachment_id='${screenshot}'
+        and reason_codes = '{retained_unclassified_possible_bookkeeping_link}'`)).toBe(1)
+    })
+    it('verified archive copy: the support copy may be removed by purge and erasure; the archive stays findable via the voucher', async () => {
+      await scenario()
+      await archive('c'.repeat(64))
+      expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual([])
+      await loadErasure()
+      await db.exec(erasureForward)
+      await apply()
+      expect(await present(refund)).toBe(0)
+      expect(await voucher()).toEqual([{ attachment_id: refund, retain_until: '2032-12-31', support_copy_present: false,
+        archive_location_ref: 'archive://bfl/2025/V-2025-0042' }])
+      const audit = (await db.query<{ metadata: Record<string, unknown> }>(
+        `select metadata from public.audit_logs where action='customer_data.attachment_archive_copy_verified' and entity_id='${refund}'`)).rows
+      expect(audit).toHaveLength(1)
+      expect(JSON.stringify(audit[0].metadata)).not.toContain('archive://')
+    })
+    it('mismatching archive copy is rejected and the support copy is kept', async () => {
+      await scenario()
+      await db.exec('savepoint s')
+      await expect(archive('d'.repeat(64))).rejects.toThrow(/customer_data_purge_archive_copy_hash_mismatch/)
+      await db.exec('rollback to savepoint s')
+      expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual(['accounting_information'])
+      await loadErasure()
+      await db.exec(erasureForward)
+      await apply()
+      expect(await present(refund)).toBe(1)
+    })
+    it('an archive copy recorded for a since-changed support file no longer counts as verified', async () => {
+      await scenario()
+      await archive('c'.repeat(64))
+      await db.exec(`update public.customer_case_attachments set sha256='${'e'.repeat(64)}' where id='${refund}'`)
+      expect(reasons(await run(A, true, ['customer_case_attachments']), refund)).toEqual(['accounting_information'])
+    })
+    it('is tenant scoped: another company cannot see, classify, archive or erase the attachment', async () => {
+      await scenario()
+      expect((await db.query<{ d: { reason_codes: string[] } }>(`select public.gridex_case_attachment_retention_decision_v1($1,$2,'erasure') d`,
+        [B, refund])).rows[0].d.reason_codes).toEqual(['attachment_not_found'])
+      expect((await db.query(`select * from public.gridex_find_case_attachments_by_voucher_v1($1,'V-2025-0042')`, [B])).rows).toEqual([])
+      await db.exec('savepoint s')
+      await expect(svc(`select public.gridex_record_case_attachment_archive_copy_v1($1,$2,$3,'archive://x',$4) r`, [B, actor, refund, 'c'.repeat(64)]))
+        .rejects.toThrow(/customer_data_purge_attachment_not_found/)
+      await db.exec('rollback to savepoint s')
+      await loadErasure()
+      await db.exec(erasureForward)
+      await db.query(`select public.gridex_customer_erasure_apply_v1($1,$2,$3,$4,'{support_attachments}')`, [B, cust(1), actor, erasureCase])
+      expect(await present(refund)).toBe(1)
+      expect(await present(screenshot)).toBe(1)
+    })
+    it('refuses to replace an erasure function whose body was changed without authorization', async () => {
+      await loadErasure()
+      const signature = 'public.gridex_customer_erasure_apply_v1(uuid,uuid,uuid,uuid,text[])'
+      const old = await source(signature)
+      const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [signature])).rows[0].d
+      await db.exec(ddl.replace(old, () => old + '\n-- unauthorized change\n'))
+      await expect(db.exec(erasureForward)).rejects.toThrow(/erasure_attachment_retention_exact_predecessor_required/)
+    })
+    it('detects an unauthorized change to the erasure functions after the forward (exact pinned bodies)', async () => {
+      await loadErasure()
+      await db.exec(erasureForward)
+      const signature = 'public.gridex_customer_erasure_apply_v1(uuid,uuid,uuid,uuid,text[])'
+      const old = await source(signature)
+      expect(hash(old)).toBe('0387c137c3d30bcbd69987a82d7403bfc6c4928c21a21e4611cdf12d0253a826')
+      const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [signature])).rows[0].d
+      await db.exec(ddl.replace(old, () => old.replace("->> 'decision' = 'eligible'", "->> 'decision' IS NOT NULL")))
+      expect(hash(await source(signature))).not.toBe('0387c137c3d30bcbd69987a82d7403bfc6c4928c21a21e4611cdf12d0253a826')
+      // Re-running the forward refuses to treat the tampered body as a qualified predecessor.
+      await expect(db.exec(erasureForward.replace(/CREATE TABLE public\.customer_erasure_attachment_retentions[\s\S]*?GRANT SELECT[^;]*;/, '')))
+        .rejects.toThrow(/erasure_attachment_retention_exact_predecessor_required/)
+    })
+    it('approval plan scope lists only what will be erased and shows retained attachments; unchanged when nothing is retained', async () => {
+      await loadErasure()
+      const scope = async (customer: string) => (await db.query<{ r: Record<string, Record<string, unknown>> }>(
+        `select public.gridex_customer_erasure_scope_v1($1,$2,'{"erasable":["support_attachments"]}'::jsonb,null) r`, [A, customer])).rows[0].r
+      const beforeNoRetained = await scope(cust(3)) // customer without attachments
+      await scenario()
+      await db.exec(erasureForward)
+      expect(await scope(cust(3))).toEqual(beforeNoRetained)
+      const after = ((await scope(cust(1))).objects as Record<string, unknown>).support_attachments as { customer_case_attachments: string[]; customer_case_attachments_retained: { id: string; reasonCodes: string[]; retainUntil: string }[] }
+      expect(after.customer_case_attachments).toContain(screenshot)
+      expect(after.customer_case_attachments).not.toContain(refund)
+      expect(after.customer_case_attachments_retained).toContainEqual({ id: refund, reasonCodes: ['accounting_information'], retainUntil: '2032-12-31' })
+    })
+    it('leaves erasure of other categories unchanged (only the support_attachments segment differs)', async () => {
+      await loadErasure()
+      const before = await source('public.gridex_customer_erasure_apply_v1(uuid,uuid,uuid,uuid,text[])')
+      await db.exec(erasureForward)
+      const after = await source('public.gridex_customer_erasure_apply_v1(uuid,uuid,uuid,uuid,text[])')
+      const strip = (b: string) => b.slice(0, b.indexOf("IF 'support_attachments'")) + b.slice(b.indexOf("IF 'supporting_documents'"))
+      expect(strip(after)).toBe(strip(before))
+    })
+  })
+
   describe('audit19 integrity covers the purge writers', () => {
     it('reproduces: before qualification the helper rejects the new audit writers', async () => {
       await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
     })
-    it('qualifies exactly the four new writers and keeps the retention writer contract', async () => {
+    it('qualifies exactly the five new writers and keeps the retention writer contract', async () => {
       await applyForward()
       expect(hash(await source(helper))).toBe(helperAfterHash)
       expect((await qualify()).writerFunction).toBe(writer)
     })
-    it.each([purge, setter, outcome, classifier])('detects an unauthorized change to %s after qualification', async signature => {
+    it.each([purge, setter, outcome, classifier, archiver])('detects an unauthorized change to %s after qualification', async signature => {
       await applyForward()
       const old = await source(signature)
       const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [signature])).rows[0].d

@@ -1,9 +1,9 @@
--- Qualify the four new audit_logs writers from 20261205100000 (customer derived
+-- Qualify the five new audit_logs writers from 20261205100000 (customer derived
 -- data purge: purge run, policy setter, file deletion outcome, attachment
--- retention class setter) as owned semantic
+-- retention class setter, verified archive copy setter) as owned semantic
 -- consumers in the audit19 source contract. Predecessor helper is 92049c39 (after
--- 20261202061100). Exactly four keys are appended to the contracts map and the
--- same four keys to the signatures map; all existing values, the owned-OID list,
+-- 20261202061100). Exactly five keys are appended to the contracts map and the
+-- same five keys to the signatures map; all existing values, the owned-OID list,
 -- writer CASE and sourceVersion persist. The writers are NOT audit19 retention
 -- writers. Unknown helper/writer bodies, owners, headers or ACLs fail closed and
 -- the whole transaction rolls back. Not live legal authority.
@@ -45,7 +45,8 @@ DECLARE expected record;actual record;BEGIN
  ('public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)','455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_categories','p_dry_run'],ARRAY['search_path=""'],true),
  ('public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)','c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_category','p_actor_role','p_retention_months','p_source'],ARRAY['search_path=""'],true),
  ('public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)','ac4a1ebc11ff0c51eef516bbab360dd070040d053af1623bc22a7ed941080cce','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_queue_id','p_outcome','p_error_code'],ARRAY['search_path=""'],true),
- ('public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text)','b44a3fa3c53a565e7e3c73d5735546d566c8743c7961be39384681513d749cc2','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_attachment_id','p_retention_class','p_bookkeeping_event_date','p_fiscal_year_end','p_rationale'],ARRAY['search_path=""'],true)
+ ('public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)','ed4463c5af0bf5c3c7f615bddf155c2d2438678f02addc304f3fb5909b185d00','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_attachment_id','p_retention_class','p_bookkeeping_event_date','p_fiscal_year_end','p_voucher_reference','p_voucher_id','p_rationale'],ARRAY['search_path=""'],true),
+ ('public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)','fbfc5671273e5e2ed71851c4ba88f4b354ed5e00eb5d67a0a7569a9233b07096','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_attachment_id','p_archive_location_ref','p_archive_content_sha256'],ARRAY['search_path=""'],true)
  ) AS v(signature,body_hash,owner_name,security_definer,argument_names,configuration,service_execute) LOOP
   SELECT p.* INTO actual FROM pg_proc p WHERE p.oid=to_regprocedure(expected.signature);
   IF NOT FOUND
@@ -79,24 +80,25 @@ CREATE TEMPORARY TABLE gridex_audit19_purge_function_scope ON COMMIT DROP AS
  'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)'::regprocedure::oid,
  'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)'::regprocedure::oid,
  'public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)'::regprocedure::oid,
- 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text)'::regprocedure::oid]);
+ 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)'::regprocedure::oid,
+ 'public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)'::regprocedure::oid]);
 
 DO $audit19_purge_slot$
 DECLARE old_body text;new_body text;
  contracts_end constant text:='"}$contracts$';
  signatures_end constant text:='"}$signatures$';
- contracts_add constant text:='","public.gridex_purge_customer_derived_data_v1":"455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79","public.gridex_set_customer_data_purge_policy_v1":"c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746","public.gridex_customer_data_purge_file_outcome_v1":"ac4a1ebc11ff0c51eef516bbab360dd070040d053af1623bc22a7ed941080cce","public.gridex_set_case_attachment_retention_class_v1":"b44a3fa3c53a565e7e3c73d5735546d566c8743c7961be39384681513d749cc2"}$contracts$';
- signatures_add constant text:='","public.gridex_purge_customer_derived_data_v1":"public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)","public.gridex_set_customer_data_purge_policy_v1":"public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)","public.gridex_customer_data_purge_file_outcome_v1":"public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)","public.gridex_set_case_attachment_retention_class_v1":"public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text)"}$signatures$';
+ contracts_add constant text:='","public.gridex_purge_customer_derived_data_v1":"455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79","public.gridex_set_customer_data_purge_policy_v1":"c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746","public.gridex_customer_data_purge_file_outcome_v1":"ac4a1ebc11ff0c51eef516bbab360dd070040d053af1623bc22a7ed941080cce","public.gridex_set_case_attachment_retention_class_v1":"ed4463c5af0bf5c3c7f615bddf155c2d2438678f02addc304f3fb5909b185d00","public.gridex_record_case_attachment_archive_copy_v1":"fbfc5671273e5e2ed71851c4ba88f4b354ed5e00eb5d67a0a7569a9233b07096"}$contracts$';
+ signatures_add constant text:='","public.gridex_purge_customer_derived_data_v1":"public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)","public.gridex_set_customer_data_purge_policy_v1":"public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)","public.gridex_customer_data_purge_file_outcome_v1":"public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)","public.gridex_set_case_attachment_retention_class_v1":"public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)","public.gridex_record_case_attachment_archive_copy_v1":"public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)"}$signatures$';
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
  IF encode(sha256(convert_to(old_body,'UTF8')),'hex')<>'92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
  OR length(old_body)-length(replace(old_body,contracts_end,''))<>length(contracts_end)
  OR length(old_body)-length(replace(old_body,signatures_end,''))<>length(signatures_end)
- OR strpos(old_body,'"public.gridex_purge_customer_derived_data_v1"')<>0 OR strpos(old_body,'"public.gridex_set_customer_data_purge_policy_v1"')<>0 OR strpos(old_body,'"public.gridex_customer_data_purge_file_outcome_v1"')<>0 OR strpos(old_body,'"public.gridex_set_case_attachment_retention_class_v1"')<>0
+ OR strpos(old_body,'"public.gridex_purge_customer_derived_data_v1"')<>0 OR strpos(old_body,'"public.gridex_set_customer_data_purge_policy_v1"')<>0 OR strpos(old_body,'"public.gridex_customer_data_purge_file_outcome_v1"')<>0 OR strpos(old_body,'"public.gridex_set_case_attachment_retention_class_v1"')<>0 OR strpos(old_body,'"public.gridex_record_case_attachment_archive_copy_v1"')<>0
  THEN RAISE EXCEPTION 'audit19_purge_exact_helper_anchor_required' USING ERRCODE='42501';END IF;
- -- Four new consumers only; no owned-OID exemption or eligible retirement writer.
+ -- Five new consumers only; no owned-OID exemption or eligible retirement writer.
  new_body:=replace(replace(old_body,contracts_end,contracts_add),signatures_end,signatures_add);
- IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'677ad590b3ea6031906f4f57aada25b2ba2115485559040f820d6c28b237ad9b'
+ IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'54bb35889ff2c97566f6dafa8b6a667cd13b0e1cd7de518beb9ddc893bf3dbb1'
  THEN RAISE EXCEPTION 'audit19_purge_unrelated_source_change_forbidden' USING ERRCODE='42501';END IF;
  EXECUTE format('CREATE OR REPLACE FUNCTION gridex_ediel_retention.audit19_source_contract_v1(action text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS %L',new_body);
 END $audit19_purge_slot$;
@@ -108,10 +110,11 @@ DECLARE after_profiles jsonb;BEGIN
  'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean)'::regprocedure::oid,
  'public.gridex_set_customer_data_purge_policy_v1(uuid,uuid,text,text,integer,text)'::regprocedure::oid,
  'public.gridex_customer_data_purge_file_outcome_v1(uuid,uuid,uuid,text,text)'::regprocedure::oid,
- 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text)'::regprocedure::oid]);
+ 'public.gridex_set_case_attachment_retention_class_v1(uuid,uuid,uuid,text,date,date,text,uuid,text)'::regprocedure::oid,
+ 'public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)'::regprocedure::oid]);
  IF after_profiles IS DISTINCT FROM (SELECT profiles FROM pg_temp.gridex_audit19_purge_function_scope)
  OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
- IS DISTINCT FROM '677ad590b3ea6031906f4f57aada25b2ba2115485559040f820d6c28b237ad9b'
+ IS DISTINCT FROM '54bb35889ff2c97566f6dafa8b6a667cd13b0e1cd7de518beb9ddc893bf3dbb1'
  THEN RAISE EXCEPTION 'audit19_purge_function_metadata_and_exact_bodies_must_preserve' USING ERRCODE='42501';END IF;
 END $audit19_purge_profiles_preserved$;
 

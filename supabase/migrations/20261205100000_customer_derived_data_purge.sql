@@ -119,6 +119,9 @@ CREATE TABLE public.customer_case_attachment_retention_classes (
     ('ordinary_work', 'accounting_information', 'contract_evidence', 'power_of_attorney', 'dispute_material', 'unclassified')),
   bookkeeping_event_date date,
   fiscal_year_end date,
+  -- Verifikation (BFL 5 kap.): bilagan ska kunna hittas via verifikationen.
+  voucher_reference text CHECK (voucher_reference IS NULL OR length(btrim(voucher_reference)) BETWEEN 1 AND 120),
+  voucher_id uuid,
   rationale text NOT NULL CHECK (length(btrim(rationale)) BETWEEN 10 AND 1000),
   classified_by uuid NOT NULL,
   classified_at timestamptz NOT NULL DEFAULT now(),
@@ -126,8 +129,28 @@ CREATE TABLE public.customer_case_attachment_retention_classes (
     fiscal_year_end IS NULL OR (bookkeeping_event_date IS NOT NULL AND fiscal_year_end >= bookkeeping_event_date
       AND fiscal_year_end < bookkeeping_event_date + interval '18 months')),
   CONSTRAINT attachment_retention_class_dates_only_accounting CHECK (
-    retention_class = 'accounting_information' OR (bookkeeping_event_date IS NULL AND fiscal_year_end IS NULL))
+    retention_class = 'accounting_information'
+    OR (bookkeeping_event_date IS NULL AND fiscal_year_end IS NULL AND voucher_reference IS NULL AND voucher_id IS NULL)),
+  CONSTRAINT attachment_retention_class_accounting_voucher CHECK (
+    retention_class <> 'accounting_information' OR voucher_reference IS NOT NULL)
 );
+CREATE INDEX customer_case_attachment_retention_classes_voucher
+  ON public.customer_case_attachment_retention_classes (company_id, voucher_reference) WHERE voucher_reference IS NOT NULL;
+
+-- Verifierad arkivkopia (BFL 7 kap. 6 §): finns en kopia vars innehållshash
+-- verifierats lika med bilagans sha256 får stödkopian (bilagan i ärendet) tas
+-- bort; arkivkopian kan fortfarande hittas via verifikationen.
+CREATE TABLE public.customer_case_attachment_archive_copies (
+  attachment_id uuid PRIMARY KEY,
+  company_id uuid NOT NULL,
+  archive_location_ref text NOT NULL CHECK (length(btrim(archive_location_ref)) BETWEEN 3 AND 500),
+  content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[a-f0-9]{64}$'),
+  verified_at timestamptz NOT NULL DEFAULT now(),
+  verified_by uuid NOT NULL
+);
+ALTER TABLE public.customer_case_attachment_archive_copies ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.customer_case_attachment_archive_copies FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.customer_case_attachment_archive_copies TO service_role;
 ALTER TABLE public.customer_case_attachment_retention_classes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_case_attachment_retention_classes FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.customer_case_attachment_retention_classes TO service_role;
@@ -148,6 +171,93 @@ AS $fn$
                    AND b.created_at BETWEEN cc.created_at AND coalesce(cc.closed_at, now()))))
 $fn$;
 REVOKE ALL ON FUNCTION public.gridex_case_possible_bookkeeping_link_v1(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- EN gemensam lagringsprövning per bilaga för gallringen (p_purpose 'purge'),
+-- GDPR-raderingen och återappliceringen efter återställning ('erasure').
+-- Radering väntar inte på lagringstider: tidsvillkoren (beslutad period,
+-- stängt ärende, 12 månader) gäller bara gallring. Lagringsplikter och
+-- rättsliga anspråk (räkenskapsinformation, avtals-/fullmakts-/tvistunderlag,
+-- legal hold, begränsning, oklassad med bokföringssignal) gäller båda.
+CREATE FUNCTION public.gridex_case_attachment_retention_decision_v1(p_company_id uuid, p_attachment_id uuid, p_purpose text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  a public.customer_case_attachments%rowtype;
+  cc public.customer_cases%rowtype;
+  rc public.customer_case_attachment_retention_classes%rowtype;
+  legal_hold boolean;
+  restricted boolean;
+  archived boolean;
+  cls text;
+  months integer;
+  reasons text[] := '{}';
+  retain_until date;
+  accounting_end date;
+BEGIN
+  IF p_purpose IS NULL OR p_purpose NOT IN ('purge', 'erasure') THEN
+    RAISE EXCEPTION 'customer_data_purge_invalid_arguments' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO a FROM public.customer_case_attachments WHERE id = p_attachment_id AND company_id = p_company_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('decision', 'keep', 'reason_codes', jsonb_build_array('attachment_not_found'), 'retain_until', NULL);
+  END IF;
+  SELECT * INTO cc FROM public.customer_cases WHERE id = a.customer_case_id AND company_id = p_company_id;
+  SELECT * INTO rc FROM public.customer_case_attachment_retention_classes WHERE attachment_id = a.id AND company_id = p_company_id;
+  cls := coalesce(rc.retention_class, 'unclassified');
+  SELECT c.legal_hold,
+    EXISTS (SELECT FROM public.customer_processing_restrictions r WHERE r.company_id = c.company_id AND r.customer_id = c.id
+            AND r.status IN ('active', 'lift_decided'))
+  INTO legal_hold, restricted FROM public.customers c WHERE c.id = a.customer_id AND c.company_id = p_company_id;
+  archived := EXISTS (SELECT FROM public.customer_case_attachment_archive_copies v
+                      WHERE v.attachment_id = a.id AND v.company_id = p_company_id AND v.content_sha256 = a.sha256);
+
+  IF legal_hold IS NULL OR cc.id IS NULL THEN reasons := reasons || 'customer_unresolved'::text; END IF;
+  IF legal_hold THEN reasons := reasons || 'legal_hold'::text; END IF;
+  IF restricted THEN reasons := reasons || 'processing_restriction_active'::text; END IF;
+
+  IF cls = 'contract_evidence' THEN reasons := reasons || 'contract_evidence'::text; END IF;
+  IF cls = 'power_of_attorney' THEN reasons := reasons || 'power_of_attorney_evidence'::text; END IF;
+  IF cls = 'dispute_material' THEN reasons := reasons || 'dispute_evidence'::text; END IF;
+  IF cls = 'accounting_information' AND NOT archived THEN
+    accounting_end := public.gridex_bookkeeping_retention_end_v1(rc.bookkeeping_event_date, rc.fiscal_year_end);
+    IF accounting_end IS NULL THEN reasons := reasons || 'accounting_information_missing_event_date'::text;
+    ELSIF current_date <= accounting_end THEN
+      reasons := reasons || 'accounting_information'::text;
+      retain_until := accounting_end;
+    END IF;
+  END IF;
+  IF cls = 'unclassified' THEN
+    IF cc.customer_contract_id IS NOT NULL OR cc.case_type = 'withdrawal'
+       OR coalesce(cc.cancellation_status, 'not_required') <> 'not_required'
+       OR cc.withdrawal_requested_at IS NOT NULL OR cc.agreement_created_at IS NOT NULL THEN
+      reasons := reasons || 'contract_evidence'::text;
+    END IF;
+    IF cc.case_type = 'missing_authorization' THEN reasons := reasons || 'power_of_attorney_evidence'::text; END IF;
+    IF cc.case_type IN ('sales_misunderstanding', 'binding_period_too_long') THEN reasons := reasons || 'dispute_evidence'::text; END IF;
+    IF cc.id IS NOT NULL AND public.gridex_case_possible_bookkeeping_link_v1(p_company_id, cc.id) THEN
+      reasons := reasons || 'unclassified_possible_bookkeeping_link'::text;
+    END IF;
+  END IF;
+
+  IF p_purpose = 'purge' THEN
+    months := public.gridex_customer_data_purge_retention_months_v1(p_company_id, 'customer_case_attachments');
+    IF months IS NULL THEN reasons := 'no_decided_retention_period'::text || reasons; END IF;
+    IF cc.id IS NOT NULL AND (cc.status NOT IN ('resolved', 'cancelled', 'closed') OR cc.closed_at IS NULL) THEN
+      reasons := reasons || 'case_not_closed'::text;
+    END IF;
+    IF months IS NOT NULL AND greatest(a.created_at, coalesce(cc.closed_at, 'infinity'::timestamptz)) + make_interval(months => months) > now() THEN
+      reasons := reasons || 'within_retention_period'::text;
+      IF cc.closed_at IS NOT NULL THEN
+        retain_until := greatest(retain_until, (greatest(a.created_at, cc.closed_at) + make_interval(months => months))::date);
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('decision', CASE WHEN cardinality(reasons) = 0 THEN 'eligible' ELSE 'keep' END,
+    'reason_codes', to_jsonb(reasons), 'retain_until', retain_until, 'retention_class', cls, 'archive_copy_verified', archived);
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_case_attachment_retention_decision_v1(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Per-post bedömning. Läser bara; inga skrivningar.
 CREATE FUNCTION public.gridex_customer_data_purge_candidates_v1(p_company_id uuid, p_categories text[])
@@ -213,45 +323,11 @@ WITH pol AS (
   CROSS JOIN pol WHERE pol.category = 'normalized_metering_values'
     AND n.company_id = p_company_id AND 'normalized_metering_values' = ANY (p_categories)
 ), att AS (
-  SELECT 'customer_case_attachments'::text AS category, a.id, a.customer_id, ARRAY_REMOVE(ARRAY[
-    CASE WHEN pol.months IS NULL THEN 'no_decided_retention_period' END,
-    CASE WHEN cu.id IS NULL OR cc.id IS NULL THEN 'customer_unresolved' END,
-    CASE WHEN cu.legal_hold THEN 'legal_hold' END,
-    CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
-    -- Klassad bilaga: klassen avgör.
-    CASE WHEN rc.retention_class = 'contract_evidence' THEN 'contract_evidence' END,
-    CASE WHEN rc.retention_class = 'power_of_attorney' THEN 'power_of_attorney_evidence' END,
-    CASE WHEN rc.retention_class = 'dispute_material' THEN 'dispute_evidence' END,
-    CASE WHEN rc.retention_class = 'accounting_information' AND rc.bookkeeping_event_date IS NULL
-         THEN 'accounting_information_missing_event_date' END,
-    CASE WHEN rc.retention_class = 'accounting_information'
-           AND current_date <= public.gridex_bookkeeping_retention_end_v1(rc.bookkeeping_event_date, rc.fiscal_year_end)
-         THEN 'accounting_information' END,
-    -- Oklassad bilaga: funktionssignaler från ärendet blockerar (fail closed).
-    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND (cc.customer_contract_id IS NOT NULL OR cc.case_type = 'withdrawal'
-           OR coalesce(cc.cancellation_status, 'not_required') <> 'not_required'
-           OR cc.withdrawal_requested_at IS NOT NULL OR cc.agreement_created_at IS NOT NULL)
-         THEN 'contract_evidence' END,
-    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND cc.case_type = 'missing_authorization'
-         THEN 'power_of_attorney_evidence' END,
-    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND cc.case_type IN ('sales_misunderstanding', 'binding_period_too_long')
-         THEN 'dispute_evidence' END,
-    CASE WHEN coalesce(rc.retention_class, 'unclassified') = 'unclassified' AND cc.id IS NOT NULL
-           AND public.gridex_case_possible_bookkeeping_link_v1(p_company_id, cc.id)
-         THEN 'unclassified_possible_bookkeeping_link' END,
-    -- Vanlig regel (ordinary_work och oklassad utan koppling): 12 mån från senaste stängning.
-    CASE WHEN cc.id IS NOT NULL AND (cc.status NOT IN ('resolved', 'cancelled', 'closed') OR cc.closed_at IS NULL)
-         THEN 'case_not_closed' END,
-    CASE WHEN pol.months IS NOT NULL
-           AND greatest(a.created_at, coalesce(cc.closed_at, 'infinity'::timestamptz)) + make_interval(months => pol.months) > now()
-         THEN 'within_retention_period' END
-  ]::text[], NULL) AS reasons
+  -- Samma gemensamma prövning som GDPR-raderingen använder.
+  SELECT 'customer_case_attachments'::text AS category, a.id, a.customer_id,
+    ARRAY(SELECT jsonb_array_elements_text(public.gridex_case_attachment_retention_decision_v1(p_company_id, a.id, 'purge')->'reason_codes')) AS reasons
   FROM public.customer_case_attachments a
-  LEFT JOIN public.customer_cases cc ON cc.id = a.customer_case_id AND cc.company_id = a.company_id
-  LEFT JOIN public.customer_case_attachment_retention_classes rc ON rc.attachment_id = a.id AND rc.company_id = a.company_id
-  LEFT JOIN cust cu ON cu.id = a.customer_id
-  CROSS JOIN pol WHERE pol.category = 'customer_case_attachments'
-    AND a.company_id = p_company_id AND 'customer_case_attachments' = ANY (p_categories)
+  WHERE a.company_id = p_company_id AND 'customer_case_attachments' = ANY (p_categories)
 )
 SELECT category, id, customer_id, reasons FROM mm
 UNION ALL SELECT category, id, customer_id, reasons FROM nmv
@@ -261,7 +337,7 @@ REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_candidates_v1(uuid, tex
 
 CREATE FUNCTION public.gridex_set_case_attachment_retention_class_v1(
   p_company_id uuid, p_actor_user_id uuid, p_attachment_id uuid, p_retention_class text,
-  p_bookkeeping_event_date date, p_fiscal_year_end date, p_rationale text)
+  p_bookkeeping_event_date date, p_fiscal_year_end date, p_voucher_reference text, p_voucher_id uuid, p_rationale text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE previous text;
@@ -276,21 +352,76 @@ BEGIN
   SELECT retention_class INTO previous FROM public.customer_case_attachment_retention_classes
   WHERE attachment_id = p_attachment_id AND company_id = p_company_id FOR UPDATE;
   INSERT INTO public.customer_case_attachment_retention_classes
-    (attachment_id, company_id, retention_class, bookkeeping_event_date, fiscal_year_end, rationale, classified_by)
-  VALUES (p_attachment_id, p_company_id, p_retention_class, p_bookkeeping_event_date, p_fiscal_year_end, p_rationale, p_actor_user_id)
+    (attachment_id, company_id, retention_class, bookkeeping_event_date, fiscal_year_end, voucher_reference, voucher_id, rationale, classified_by)
+  VALUES (p_attachment_id, p_company_id, p_retention_class, p_bookkeeping_event_date, p_fiscal_year_end, p_voucher_reference, p_voucher_id,
+    p_rationale, p_actor_user_id)
   ON CONFLICT (attachment_id) DO UPDATE SET retention_class = excluded.retention_class,
     bookkeeping_event_date = excluded.bookkeeping_event_date, fiscal_year_end = excluded.fiscal_year_end,
+    voucher_reference = excluded.voucher_reference, voucher_id = excluded.voucher_id,
     rationale = excluded.rationale, classified_by = excluded.classified_by, classified_at = now()
   WHERE public.customer_case_attachment_retention_classes.company_id = p_company_id;
   INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
   VALUES (p_company_id, p_actor_user_id, 'customer_case_attachment', p_attachment_id::text, 'customer_data.attachment_retention_classified',
     jsonb_build_object('retention_class', p_retention_class, 'previous_retention_class', previous,
-      'bookkeeping_event_date', p_bookkeeping_event_date, 'fiscal_year_end', p_fiscal_year_end));
+      'bookkeeping_event_date', p_bookkeeping_event_date, 'fiscal_year_end', p_fiscal_year_end,
+      'voucher_reference', p_voucher_reference, 'voucher_id', p_voucher_id));
   RETURN jsonb_build_object('attachment_id', p_attachment_id, 'retention_class', p_retention_class);
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text, uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_set_case_attachment_retention_class_v1(uuid, uuid, uuid, text, date, date, text, uuid, text) TO service_role;
+
+CREATE FUNCTION public.gridex_record_case_attachment_archive_copy_v1(
+  p_company_id uuid, p_actor_user_id uuid, p_attachment_id uuid, p_archive_location_ref text, p_archive_content_sha256 text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE support_sha text;
+BEGIN
+  IF p_company_id IS NULL OR p_actor_user_id IS NULL
+     OR NOT EXISTS (SELECT FROM public.company_memberships m WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id
+                    AND m.status = 'active' AND m.is_active) THEN
+    RAISE EXCEPTION 'customer_data_purge_actor_not_company_member' USING ERRCODE = '42501';
+  END IF;
+  SELECT a.sha256 INTO support_sha FROM public.customer_case_attachments a
+  WHERE a.id = p_attachment_id AND a.company_id = p_company_id FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'customer_data_purge_attachment_not_found' USING ERRCODE = '42501'; END IF;
+  -- Verifiering: arkivkopians innehållshash måste vara lika med stödkopians.
+  IF p_archive_content_sha256 IS NULL OR lower(p_archive_content_sha256) IS DISTINCT FROM lower(support_sha) THEN
+    RAISE EXCEPTION 'customer_data_purge_archive_copy_hash_mismatch' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO public.customer_case_attachment_archive_copies (attachment_id, company_id, archive_location_ref, content_sha256, verified_by)
+  VALUES (p_attachment_id, p_company_id, p_archive_location_ref, lower(p_archive_content_sha256), p_actor_user_id)
+  ON CONFLICT (attachment_id) DO UPDATE SET archive_location_ref = excluded.archive_location_ref,
+    content_sha256 = excluded.content_sha256, verified_by = excluded.verified_by, verified_at = now()
+  WHERE public.customer_case_attachment_archive_copies.company_id = p_company_id;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, p_actor_user_id, 'customer_case_attachment', p_attachment_id::text, 'customer_data.attachment_archive_copy_verified',
+    jsonb_build_object('content_sha256', lower(p_archive_content_sha256),
+      'archive_location_ref_sha256', encode(sha256(convert_to(p_archive_location_ref, 'UTF8')), 'hex')));
+  RETURN jsonb_build_object('attachment_id', p_attachment_id, 'verified', true);
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_record_case_attachment_archive_copy_v1(uuid, uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_record_case_attachment_archive_copy_v1(uuid, uuid, uuid, text, text) TO service_role;
+
+-- Hitta räkenskapsinformation via verifikationen: klass- och arkivraderna
+-- överlever att stödkopian tas bort.
+CREATE FUNCTION public.gridex_find_case_attachments_by_voucher_v1(p_company_id uuid, p_voucher_reference text)
+RETURNS TABLE (attachment_id uuid, voucher_reference text, voucher_id uuid, bookkeeping_event_date date, fiscal_year_end date,
+  retain_until date, support_copy_present boolean, archive_location_ref text, archive_verified_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT rc.attachment_id, rc.voucher_reference, rc.voucher_id, rc.bookkeeping_event_date, rc.fiscal_year_end,
+    public.gridex_bookkeeping_retention_end_v1(rc.bookkeeping_event_date, rc.fiscal_year_end),
+    EXISTS (SELECT FROM public.customer_case_attachments a WHERE a.id = rc.attachment_id AND a.company_id = p_company_id),
+    v.archive_location_ref, v.verified_at
+  FROM public.customer_case_attachment_retention_classes rc
+  LEFT JOIN public.customer_case_attachment_archive_copies v ON v.attachment_id = rc.attachment_id AND v.company_id = p_company_id
+  WHERE rc.company_id = p_company_id AND rc.retention_class = 'accounting_information' AND rc.voucher_reference = p_voucher_reference
+  ORDER BY rc.attachment_id
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_find_case_attachments_by_voucher_v1(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_find_case_attachments_by_voucher_v1(uuid, text) TO service_role;
 
 CREATE FUNCTION public.gridex_set_customer_data_purge_policy_v1(
   p_company_id uuid, p_actor_user_id uuid, p_category text, p_actor_role text, p_retention_months integer, p_source text)
