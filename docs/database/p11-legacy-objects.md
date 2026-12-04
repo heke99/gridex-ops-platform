@@ -107,7 +107,39 @@ Jobb: `pg_cron` saknas. Inga träffar i `vercel.json` eller edge functions. Skri
 
 `sites` behålls trots 0 rader: 15 funktioner har ordträffar på `sites`, troligen jsonb-nycklar. Det måste utredas innan den kan tas bort.
 
-**DROP-utkast:** `docs/database/p11-drop-dead-legacy-objects.draft.sql`. Det är inte registrerat och ligger utanför `supabase/migrations/`. Det omfattar 9 tabeller och 22 vyer, alla med `DROP … RESTRICT`. En förkontroll avbryter om någon tabell har rader. Utkastet är provat i en lokal återställning: det avbryter vid data och vid ett beroende, och körs rent när objekten saknas.
+**DROP-utkastet är ersatt** (raderat) av migrationen `20261205120000_drop_dead_legacy_objects_p11.sql`, se avsnitt 3a.
+
+### 3a. Borttagning: `20261205120000_drop_dead_legacy_objects_p11.sql` (godkänd 2026-12-04, backup tagen)
+Ny read-only-kontroll i produktionen 2026-12-04 (bara SELECT/katalog):
+- Rader: alla 9 tabeller 0. `pg_stat_user_tables` (statistik sedan serverstart 2026-10-20 23:01 UTC, ingen reset):
+  `n_tup_ins/upd/del` = 0 och `idx_scan` = 0 för alla; enda `seq_scan` är bevisfrågan 2026-12-04 11:44.
+- `pg_stat_statements` (reset 2026-10-20 23:01 UTC): bara `postgres` (bevisfrågorna), inga klientroller; vyerna har inga anrop.
+- `pg_depend`: inga beroenden utanför mängden (bara egna constraints/index/triggrar/policyer och
+  `gridex_db3_final_readiness_v` → de två gap-vyerna). Inga inkommande FK utifrån.
+- Funktioner: ingen `prosrc` nämner något objekt som eget ord (`gridex_merge_customers_v1` träffar bara
+  delsträngen i `customer_portal_api_access_logs`). `pg_cron` saknas; inga publikationer.
+- Repo (`git grep -w` utanför migrationer/docs): bara migrationstext-kontroller i regressionsskript och historiska
+  `artifacts/migration-inventory-*.json`, inga körningsanrop.
+
+**Tas bort (30):** tabellerna `access_logs`, `billing_disputes`, `customer_external_auth_links`, `customer_notes`,
+`data_quality_findings`, `document_parse_jobs`, `ediel_ai_list_jobs`, `ediel_file_exchange_runs`,
+`platform_session_revocations` samt 21 vyer: `gridex_db3_final_readiness_v` (först), `billing_readiness_flags`,
+`company_billing_volume_overview`, `customer_timeline_events`, `ediel_instruction_runtime_scope_v`,
+`ediel_retry_candidates_v`, `gridex_batch7a_foundation_readiness_v`, `gridex_batch_2b_rls_status_v`,
+`gridex_db3_rbac_snapshot_v`, `gridex_db3_tenant_data_gaps_v`, `gridex_db3_tenant_policy_gaps_v`,
+`gridex_db4b_customer_registry_visibility_v`, `gridex_debug_batch2_tenant_policy_gaps_v`,
+`gridex_debug_step1_2_schema_alignment_v`, `gridex_rbac_tenant_audit_summary`, `gridex_runtime_capabilities_v`,
+`gridex_sensitive_action_audit_coverage_v`, `gridex_tenant_runtime_readiness`, `gridex_user_auth_integrity_v`,
+`metering_billing_audit_overview`, `platform_grid_owner_readiness_v`. Klassificeringsraderna för de 9 tabellerna tas bort.
+
+**Undantas:** `platform_tenant_governance_overview`: refereras som läskälla i E2E-tenantkontraktet
+(`PROJECT_E2E_TENANTS.yaml`, `.agents/skills/gridex-tenant-e2e/SKILL.md`); ägaren beslutar separat. Alla objekt
+markerade "behålls" ovan, de tio tabellerna i `20261204163000`, `masterdata_audit_log` och masterdata-triggrarna (P4).
+
+Migrationen kontrollerar före varje DROP typ, ägare (`postgres`), exakt kolumnsignatur, 0 rader och att inga
+beroenden/funktioner utanför mängden finns, annars `RAISE EXCEPTION` utan att något tas bort. `DROP … RESTRICT`,
+ingen CASCADE, `lock_timeout` 5 s, egen transaktion; saknade objekt hoppas över (nyinstallation = no-op).
+Test: `__tests__/p11-drop-dead-legacy-objects.test.ts` (PGlite).
 
 ### Checklista före DROP (ägaren kör återställningen i Supabase-dashboarden)
 1. Ta en ny manuell backup, eller notera tidpunkten för PITR, precis före fönstret.
