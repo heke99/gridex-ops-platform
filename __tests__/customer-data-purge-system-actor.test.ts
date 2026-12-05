@@ -85,7 +85,7 @@ describe('customer data purge system actor (owner decision 2026-12-05)', () => {
     expect(u.encrypted_password).toBeNull()
     expect(u.email_confirmed_at).toBeNull()
     expect(u.phone).toBeNull()
-    expect((await rows<{ b: string }>("select banned_until::text b from auth.users where id=$1", [SYS]))[0].b).toBe('infinity')
+    expect((await rows<{ b: string }>("select banned_until::text b from auth.users where id=$1", [SYS]))[0].b).toBe('2126-12-31 00:00:00+00')
     expect(u.is_super_admin).toBe(false)
     expect(u.is_anonymous).toBe(false)
     expect(u.raw_app_meta_data).toMatchObject({ system_account: true, login_disabled: true, system_account_purpose: 'customer_data_purge' })

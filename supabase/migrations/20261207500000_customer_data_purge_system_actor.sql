@@ -7,7 +7,8 @@
 -- Gallringsfunktionerna i 20261205100000 kräver att p_actor_user_id har ett
 -- medlemskap med status = 'active' och is_active i bolaget. Kontot:
 --   * kan inte logga in: ingen lösenordshash, ingen bekräftad e-post/telefon,
---     banned_until = 'infinity', inga tokens (tomma strängar, inte NULL, så att
+--     banned_until = '2126-12-31' (ändligt, ~100 år som
+--     GoTrue ban_duration; GoTrue kan inte läsa 'infinity'), inga tokens (tomma strängar, inte NULL, så att
 --     GoTrue-adminlistning kan läsa raden), inte anonymt, inte superadmin;
 --   * markeras som systemkonto i raw_app_meta_data (system_account = true);
 --   * får minsta roll 'viewer' (funktionerna prövar inte roll) i varje bolag
@@ -29,7 +30,7 @@ BEGIN
     phone_change, phone_change_token, reauthentication_token)
   VALUES ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', 'system+purge@gridex.invalid', NULL, NULL,
     '{"system_account":true,"system_account_purpose":"customer_data_purge","login_disabled":true,"providers":[]}'::jsonb,
-    '{}'::jsonb, false, now(), now(), 'infinity', false, false,
+    '{}'::jsonb, false, now(), now(), '2126-12-31 00:00:00+00'::timestamptz, false, false,
     '', '', '', '', '', '', '', '')
   ON CONFLICT (id) DO NOTHING;
 END
