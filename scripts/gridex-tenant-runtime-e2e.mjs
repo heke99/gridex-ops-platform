@@ -144,6 +144,58 @@ async function transition(companyId, targetStatus, reason, suffix) {
   return after
 }
 
+// A freshly provisioned synthetic tenant has none of the production go-live
+// prerequisites (admin, website_sales API client, sales channel, legal profile,
+// published contracts, Ediel actors/routes/mailbox/BRP/eSett and PRODAT/UTILTS
+// evidence). Seeding those would mean fabricating production Ediel evidence, so
+// this E2E proves the readiness gate instead: activation must be refused with
+// exactly these blocking reasons and without any lifecycle change.
+const FRESH_TENANT_ACTIVATION_BLOCKERS = Object.freeze([
+  'tenant_applications_not_ready',
+  'tenant_ediel_go_live_not_ready',
+  'tenant_legal_profile_not_ready',
+  'tenant_missing_admin',
+  'tenant_missing_contract_channel',
+  'tenant_missing_required_scopes',
+  'tenant_website_not_ready',
+])
+
+async function expectActivationRefused(companyId, reason, suffix) {
+  const before = await company(companyId)
+  if (!before) throw new Error(`Tenant ${companyId} disappeared before readiness-gated activation probe.`)
+  const expected = Number(before.lifecycle_state_version)
+  if (!Number.isSafeInteger(expected) || expected < 0) throw new Error(`Invalid lifecycle_state_version for ${companyId}.`)
+  const payload = await rpc('canonical_transition_tenant_lifecycle', {
+    p_company_id: companyId,
+    p_target_status: 'active',
+    p_expected_state_version: expected,
+    p_reason: reason,
+    p_actor_user_id: actorUserId,
+    p_idempotency_key: `gridex-e2e:${companyId}:active-refused:v${expected}:${suffix}`,
+  })
+  const result = unwrapObject(payload)
+  if (result?.code !== 'tenant_not_operationally_ready' || result?.changed !== false) {
+    throw new Error(`Readiness gate did not refuse activation of unprepared tenant: ${JSON.stringify(payload)}`)
+  }
+  if (result?.readiness?.ready !== false) {
+    throw new Error(`Readiness refusal did not report ready=false: ${JSON.stringify(payload)}`)
+  }
+  const reasons = Array.isArray(result.blocking_reasons) ? result.blocking_reasons : []
+  const codes = [...new Set(reasons.map((item) => item?.code).filter(Boolean))].sort()
+  if (JSON.stringify(codes) !== JSON.stringify(FRESH_TENANT_ACTIVATION_BLOCKERS)) {
+    throw new Error(`Readiness blockers mismatch. Expected ${JSON.stringify(FRESH_TENANT_ACTIVATION_BLOCKERS)}, got ${JSON.stringify(codes)}.`)
+  }
+  const ediel = reasons.find((item) => item?.code === 'tenant_ediel_go_live_not_ready')
+  if (!Array.isArray(ediel?.details) || ediel.details.length === 0) {
+    throw new Error(`Ediel go-live blocker lacks concrete details: ${JSON.stringify(ediel)}`)
+  }
+  const after = await company(companyId)
+  if (!after || after.status !== before.status || Number(after.lifecycle_state_version) !== expected) {
+    throw new Error(`Refused activation mutated tenant lifecycle: ${JSON.stringify({ before, after })}`)
+  }
+  return { refused: true, status: after.status, blocking_codes: codes, ediel_details: ediel.details }
+}
+
 async function createInvitation(companyId, runId) {
   const email = `gridex-e2e-${runId}@example.invalid`
   const command = {
@@ -264,18 +316,16 @@ try {
   }))
   evidence.tenants.operational = { id: tenantA.id, initial_status: tenantA.status }
 
-  const activeA = tenantA.status === 'active'
-    ? tenantA
-    : await check('activate tenant A through canonical lifecycle', () => transition(tenantA.id, 'active', 'Gridex runtime E2E activates tenant', 'activate-a'))
-  evidence.tenants.operational.active_status = activeA.status
+  if (tenantA.status !== 'onboarding') throw new Error(`Fresh tenant A must start in onboarding, got ${tenantA.status}.`)
+  const refusedA = await check('readiness gate refuses activating unprepared tenant A', () => expectActivationRefused(tenantA.id, 'Gridex runtime E2E readiness-gated activation probe', 'activate-a'))
+  evidence.tenants.operational.activation_refused = refusedA
 
   await check('create tenant A durable admin invitation idempotently', () => createInvitation(tenantA.id, runId))
   await check('create/read/delete canonical contract for tenant A', () => runContractRoundtrip(tenantA.id))
 
   await check('pause tenant A', () => transition(tenantA.id, 'paused', 'Gridex runtime E2E pause guard', 'pause-a'))
   await check('paused tenant rejects new writes', () => expectInvitationBlocked(tenantA.id, runId))
-  await check('reactivate tenant A', () => transition(tenantA.id, 'active', 'Gridex runtime E2E reactivation', 'reactivate-a'))
-  await check('replayed invitation stays idempotent after reactivation', () => createInvitation(tenantA.id, runId))
+  await check('paused unprepared tenant A cannot bypass readiness by resuming', () => expectActivationRefused(tenantA.id, 'Gridex runtime E2E resume must stay readiness-gated', 'resume-a'))
   await check('close tenant A terminally', () => transition(tenantA.id, 'closed', 'Gridex runtime E2E terminal close', 'close-a'))
 
   await check('closed tenant A cannot reactivate', async () => {
@@ -304,7 +354,7 @@ try {
   evidence.status = 'passed'
   evidence.finished_at = new Date().toISOString()
   fs.writeFileSync(path.join(artifactDir, 'gridex-tenant-runtime-e2e.json'), `${JSON.stringify(evidence, null, 2)}\n`)
-  console.log('Gridex runtime tenant E2E passed: canonical provisioning -> idempotency -> invitation -> contract -> pause guard -> reactivation -> terminal lifecycle -> tombstone.')
+  console.log('Gridex runtime tenant E2E passed: canonical provisioning -> idempotency -> readiness-gated activation refusal -> invitation -> contract -> pause guard -> gated resume refusal -> terminal lifecycle -> tombstone.')
 } catch (error) {
   evidence.status = 'failed'
   evidence.finished_at = new Date().toISOString()
