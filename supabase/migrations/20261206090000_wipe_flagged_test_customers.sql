@@ -1,12 +1,15 @@
--- Radera testkunder (ägarbeslut 2026-12-04, backup tagen samma dag). Omfattning NU: endast kunder
--- med customers.is_test_data = true. De två oflaggade kunderna (b3ad operator intake, cc88 e2e_test)
--- ingår INTE och kan aldrig nås: målmängden väljs bara på flaggan, jämförs exakt mot den förväntade
--- id-listan och bolagsfördelningen nedan, och allt avbryts vid minsta avvikelse.
+-- Radera testkunder. Ägarbeslut 2026-12-04 (backup tagen samma dag) och 2026-12-05: ALLA kunder i
+-- produktion är testdata. Målmängden är den exakta listan nedan (8 kunder i bolagen b3ad, 1858, cc88).
+-- Finns någon kund utanför listan, saknas en listad kund eller stämmer inte bolaget avbryts allt.
+-- De två listade kunderna utan is_test_data märks först (revisionsrad: reason=owner_confirmed_test_data,
+-- confirmed=2026-12-05, systemaktör). Föräldralösa objekt i customer-contract-documents under målbolagens
+-- prefix köas också för radering (ägarbeslut 2026-12-05); ett objekt som inte kan knytas till ett
+-- målbolag ger avbrott.
 --
 -- Körs i EN transaktion (migrationens). Steg:
 --  1. Ägarkontroll: endast tabellägaren (postgres/supabase_admin) får köra; annars avbrott.
---  2. Målmängd = flaggade kunder. Inga flaggade och inga förväntade id kvar => no-op (idempotent).
---     Ett förväntat id som finns men inte är flaggat, fler/färre flaggade, eller fel bolag => avbrott.
+--  2. Målmängd = exakt lista (alla kunder). Inga kunder kvar => no-op (idempotent).
+--     Okänd kund, fel antal eller fel bolag => avbrott.
 --  3. Radmängd = FK-hölje (alla scheman, alla FK-åtgärder) från kunderna, plus namngivna icke-FK-
 --     referenser (polymorfa entity_id m.m.). Varje rad i mängden som pekar på en kund, anläggning
 --     eller mätpunkt UTANFÖR målmängden, eller har company_id utanför målbolagen, ger avbrott.
@@ -20,7 +23,7 @@
 --     identiska med före, och andra kunders radantal per tabell oförändrade.
 -- audit_logs bevaras (inga rader raderas). PII-maskning (personnummer, e-post, telefon, namn, adress) i
 -- audit_logs.old_values/new_values och masterdata_audit_log.old_data/new_data för exakt de raderade kund-,
--- anläggnings- och mätpunkts-id:na är AV (p_mask_audit_pii => false) i väntan på ägarbeslut. Körkvittot
+-- anläggnings- och mätpunkts-id:na är AV (p_mask_audit_pii => false; ägarbeslut 2026-12-05: ingen maskning). Blocket finns kvar som option. Körkvittot
 -- sparar id:na så att en senare migration kan maska utan att gissa.
 -- Revisionsrader skrivs av systemaktören migration:20261206090000_wipe_flagged_test_customers (ingen användare)
 -- med metadata reason=owner_approved_test_data_wipe, approved=2026-12-04.
@@ -136,11 +139,13 @@ $mask$;
 
 CREATE FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(
   p_expected_customers jsonb,          -- {"<customer id>": "<company id>", ...}
+  p_expected_count integer,           -- exakt antal kunder i listan och i databasen
   p_sanctioned_customer_ids uuid[],    -- körs via public.gridex_delete_test_customer_v1
   p_guard_triggers text[],             -- {"schema.table:trigger", ...}
   p_nonfk_refs text[],                 -- {"schema.table:column[:entity_type_column=value|value]", ...}
   p_storage_refs text[],               -- {"schema.table:bucket_column_or_'literal':path_column", ...}
   p_retained_tables text[],            -- bevaras och undantas från referenskontrollen
+  p_orphan_buckets text[],            -- buckets där orefererade objekt under målbolagens prefix köas
   p_mask_audit_pii boolean
 ) RETURNS jsonb
 LANGUAGE plpgsql
@@ -176,25 +181,41 @@ BEGIN
     RAISE EXCEPTION 'test_customer_wipe_owner_required' USING ERRCODE = '42501';
   END IF;
 
-  -- 2. Målmängd strikt på flaggan.
-  PERFORM 1 FROM public.customers WHERE id = ANY (v_expected) OR is_test_data FOR UPDATE;
-  SELECT coalesce(array_agg(id ORDER BY id), '{}') INTO v_targets FROM public.customers WHERE is_test_data IS TRUE;
-  IF EXISTS (SELECT 1 FROM public.customers WHERE id = ANY (v_expected) AND is_test_data IS NOT TRUE) THEN
-    RAISE EXCEPTION 'test_customer_wipe_target_not_flagged';
+  -- 2. Målmängd = exakt lista (ägarbeslut 2026-12-05: alla kunder i produktion är testdata).
+  --    Ingen annan kund får finnas i databasen; listan måste ha exakt p_expected_count kunder.
+  IF cardinality(v_expected) <> p_expected_count THEN
+    RAISE EXCEPTION 'test_customer_wipe_expected_list_invalid';
+  END IF;
+  PERFORM 1 FROM public.customers FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.customers WHERE id <> ALL (v_expected)) THEN
+    RAISE EXCEPTION 'test_customer_wipe_unlisted_customer_exists'
+      USING DETAIL = format('unlisted=%s', (SELECT count(*) FROM public.customers WHERE id <> ALL (v_expected)));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.customers) THEN
+    RETURN jsonb_build_object('noop', true, 'reason', 'no_customers');
+  END IF;
+  IF (SELECT count(*) FROM public.customers) <> p_expected_count THEN
+    RAISE EXCEPTION 'test_customer_wipe_target_count_mismatch'
+      USING DETAIL = format('present=%s expected=%s', (SELECT count(*) FROM public.customers), p_expected_count);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.customers c WHERE c.company_id IS DISTINCT FROM (p_expected_customers ->> c.id::text)::uuid) THEN
+    RAISE EXCEPTION 'test_customer_wipe_company_mismatch';
   END IF;
   IF EXISTS (SELECT 1 FROM unnest(p_sanctioned_customer_ids) s WHERE s <> ALL (v_expected)) THEN
     RAISE EXCEPTION 'test_customer_wipe_sanctioned_not_expected';
   END IF;
-  IF cardinality(v_targets) = 0 THEN
-    RETURN jsonb_build_object('noop', true, 'reason', 'no_flagged_customers');
-  END IF;
-  IF cardinality(v_targets) <> cardinality(v_expected)
-     OR EXISTS (SELECT 1 FROM unnest(v_targets) t WHERE t <> ALL (v_expected)) THEN
-    RAISE EXCEPTION 'test_customer_wipe_target_count_mismatch' USING DETAIL = format('flagged=%s expected=%s', cardinality(v_targets), cardinality(v_expected));
-  END IF;
-  IF EXISTS (SELECT 1 FROM public.customers c WHERE c.id = ANY (v_targets)
-             AND c.company_id IS DISTINCT FROM (p_expected_customers ->> c.id::text)::uuid) THEN
-    RAISE EXCEPTION 'test_customer_wipe_company_mismatch';
+  -- Ägarbekräftade testkunder som saknar flaggan märks först, med revisionsrad via systemaktören.
+  FOR r IN SELECT id, company_id FROM public.customers WHERE is_test_data IS NOT TRUE ORDER BY id LOOP
+    UPDATE public.customers SET is_test_data = true WHERE id = r.id;
+    INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action, old_values, new_values, metadata)
+    VALUES (NULL, 'system', 'migration:20261206090000_wipe_flagged_test_customers', r.company_id, 'customer', r.id::text,
+      'customer.test_data_confirmed', jsonb_build_object('is_test_data', false), jsonb_build_object('is_test_data', true),
+      jsonb_build_object('reason', 'owner_confirmed_test_data', 'confirmed', '2026-12-05',
+        'migration', '20261206090000_wipe_flagged_test_customers', 'run_id', v_run));
+  END LOOP;
+  SELECT coalesce(array_agg(id ORDER BY id), '{}') INTO v_targets FROM public.customers WHERE is_test_data IS TRUE;
+  IF cardinality(v_targets) <> p_expected_count THEN
+    RAISE EXCEPTION 'test_customer_wipe_target_not_flagged';
   END IF;
 
   -- Utgångsläge: triggertillstånd och andra kunders/bolags radantal.
@@ -408,6 +429,33 @@ BEGIN
     IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_reference_remaining %.%', r.rel, r.attname; END IF;
   END LOOP;
 
+  -- Föräldralösa lagringsobjekt (ägarbeslut 2026-12-05): objekt i p_orphan_buckets som ingen kvarvarande
+  -- rad refererar (någon sökvägskolumn i något användarschema) köas. Första sökvägssegmentet måste vara
+  -- ett av målbolagens id; annars avbrott. SQL läser bara storage.objects, raderar aldrig där.
+  IF cardinality(p_orphan_buckets) > 0 THEN
+    CREATE TEMP TABLE wipe_orphans ON COMMIT DROP AS
+      SELECT o.bucket_id AS bucket, o.name AS path FROM storage.objects o
+      WHERE o.bucket_id = ANY (p_orphan_buckets)
+        AND NOT EXISTS (SELECT 1 FROM gridex_private.customer_test_wipe_storage_queue_v1 q WHERE q.run_id = v_run AND q.bucket = o.bucket_id AND q.storage_path = o.name);
+    FOR r IN SELECT a.attrelid::regclass AS rel, a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+             WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND a.attnum > 0 AND NOT a.attisdropped
+               AND a.atttypid = 'text'::regtype AND a.attname ~ '(path|file_name|object_name|storage_key)$'
+               AND c.relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema', 'pg_toast', 'storage', 'auth', 'vault', 'supabase_migrations')
+               AND c.relpersistence = 'p' AND c.oid <> 'gridex_private.customer_test_wipe_storage_queue_v1'::regclass LOOP
+      EXECUTE format('DELETE FROM wipe_orphans w WHERE EXISTS (SELECT 1 FROM %s x WHERE x.%I = w.path)', r.rel, r.attname);
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM wipe_orphans WHERE split_part(path, '/', 1) <> ALL (v_companies::text[])) THEN
+      RAISE EXCEPTION 'test_customer_wipe_orphan_unattributed'
+        USING DETAIL = format('objects=%s', (SELECT count(*) FROM wipe_orphans WHERE split_part(path, '/', 1) <> ALL (v_companies::text[])));
+    END IF;
+    INSERT INTO gridex_private.customer_test_wipe_storage_queue_v1 (run_id, company_id, source_table, source_key, bucket, storage_path)
+    SELECT v_run, split_part(path, '/', 1)::uuid, 'storage.objects:orphan', jsonb_build_object('orphan', true), bucket, path
+    FROM wipe_orphans ON CONFLICT DO NOTHING;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('storage_orphans_queued', v_n);
+    DROP TABLE wipe_orphans;
+  END IF;
+
   -- Valfri PII-maskning i bevarade revisionsrader (AV tills ägaren beslutar).
   IF p_mask_audit_pii THEN
     UPDATE public.audit_logs
@@ -446,8 +494,11 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
     "c11b4314-df52-4cc0-a69c-cf15e177c9ff": "1858cc1f-0aac-4289-a2eb-6ec87bc9ddff",
     "423929a5-8ab5-468b-add4-8d107380ee29": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca",
     "69169d00-334e-41a5-aaf5-165bdd8a7fe8": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca",
-    "0afaf6aa-2680-490f-96de-13b5830bbbfd": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca"
+    "0afaf6aa-2680-490f-96de-13b5830bbbfd": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca",
+    "35a680a6-1e36-4a80-8dbb-7f1a730ef994": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca",
+    "ed7bcf3b-7406-4414-a42d-e87f5d7ac60d": "cc889956-e838-4e0b-9733-8ae58551160d"
   }'::jsonb,
+  p_expected_count => 8,
   p_sanctioned_customer_ids => ARRAY['0afaf6aa-2680-490f-96de-13b5830bbbfd']::uuid[],
   p_guard_triggers => ARRAY[
     'public.contract_price_snapshots:gridex_contract_price_snapshots_immutable_tg',
@@ -467,6 +518,8 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
     'public.customer_onboarding_legal_snapshots:zz_record_retention_target',
     'public.customer_portal_api_access_logs:zz_record_retention_target',
     'public.domain_events:zz_record_retention_target',
+    'public.customer_contract_signature_requests:zz_record_retention_target',
+    'gridex_utilts_issuer.source_admissions:immutable_update_delete',
     'public.grid_owner_information_requests:gridex_manual_request_provenance_v1'
   ]::text[],
   p_nonfk_refs => ARRAY[
@@ -497,8 +550,9 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
     'public.customer_invoice_documents:(coalesce(x.storage_bucket, x.metadata->>''bucket'')):file_path'
   ]::text[],
   p_retained_tables => ARRAY['public.audit_logs', 'public.masterdata_audit_log', 'public.canonical_audit_events', 'gridex_correction_process.facts']::text[],
+  p_orphan_buckets => ARRAY['customer-contract-documents']::text[],
   p_mask_audit_pii => false
 );
 
-DROP FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(jsonb, uuid[], text[], text[], text[], text[], boolean);
+DROP FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(jsonb, integer, uuid[], text[], text[], text[], text[], text[], boolean);
 DROP FUNCTION pg_temp.gridex_mask_pii_jsonb_v1(jsonb);

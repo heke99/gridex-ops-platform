@@ -18,12 +18,16 @@ const TARGETS: Record<string, string> = {
   '423929a5-8ab5-468b-add4-8d107380ee29': B3AD,
   '69169d00-334e-41a5-aaf5-165bdd8a7fe8': B3AD,
   '0afaf6aa-2680-490f-96de-13b5830bbbfd': B3AD,
+  // Owner decision 2026-12-05: confirmed test data although is_test_data = false.
+  '35a680a6-1e36-4a80-8dbb-7f1a730ef994': B3AD,
+  'ed7bcf3b-7406-4414-a42d-e87f5d7ac60d': CC88,
 }
 const SANCTIONED = '0afaf6aa-2680-490f-96de-13b5830bbbfd'
-const KEEP_B3AD = '35a680a6-1e36-4a80-8dbb-7f1a730ef994'
-const KEEP_CC88 = 'ed7bcf3b-7406-4414-a42d-e87f5d7ac60d'
-const KEEP_OTHER = 'aa120000-0000-4000-8000-0000000000c1'
-const GUARDS = [...MIGRATION.matchAll(/^ {4}'(public\.[a-z_]+:[a-z_0-9]+)',?$/gm)].map((m) => m[1])
+const UNFLAGGED = ['35a680a6-1e36-4a80-8dbb-7f1a730ef994', 'ed7bcf3b-7406-4414-a42d-e87f5d7ac60d']
+const OUTSIDE = 'aa120000-0000-4000-8000-0000000000c1'
+const OTHER_ENTITY = 'aa120000-0000-4000-8000-0000000000e1'
+const ORPHANS = [`${B3AD}/orphan-1.pdf`, `${B3AD}/orphan-2.pdf`]
+const GUARDS = [...MIGRATION.matchAll(/^ {4}'([a-z_]+\.[a-z_]+:[a-z_0-9]+)',?$/gm)].map((m) => m[1])
   .filter((entry) => MIGRATION.indexOf(entry) < MIGRATION.indexOf('p_nonfk_refs =>'))
 
 let uuidCounter = 0
@@ -93,6 +97,7 @@ async function customerGraph(db: PGlite, customer: string, company: string, flag
   await seed(db, 'public.data_quality_issues', { company_id: company, entity_id: customer })
   await seed(db, 'public.powers_of_attorney', { company_id: company, customer_id: customer, document_path: `poa/${customer}.pdf` })
   await seed(db, 'public.customer_contract_documents', { company_id: company, customer_contract_id: contract, storage_bucket: 'customer-contract-documents', storage_path: `${company}/${contract}.pdf`, document_sha256: 'a'.repeat(64) })
+  await db.query(`insert into storage.objects (bucket_id, name) values ('customer-contract-documents', $1)`, [`${company}/${contract}.pdf`])
   await seed(db, 'public.audit_logs', { company_id: company, entity_type: 'customer', entity_id: customer, action: 'customer.created', new_values: { email: `${customer}@example.test` }, system_actor: 'fixture', actor_type: 'system' })
   await seed(db, 'public.audit_logs', { company_id: company, entity_type: 'customer', entity_id: customer, action: 'customer.updated',
     old_values: { id: customer, company_id: company, first_name: 'Test', last_name: 'Person', personal_number: '199001019802', email: 'a@example.test',
@@ -121,16 +126,15 @@ async function freshFixture() {
   return db
 }
 
-describe('wipe flagged test customers migration', () => {
+describe('wipe test customers migration (all 8 listed customers)', () => {
   beforeAll(async () => {
     template = await createFullCanonicalDatabase()
     // Production registers every correction-process producer table; the ALWAYS capture trigger requires it.
     await template.exec(`insert into gridex_correction_process.epochs(table_name)
       select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
       where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
-    // Production retention catalog row for the correction-process fact journal.
+    // Production retention catalog rows (fact journal; legal acceptances, whose guard's own refusal is asserted below).
     await template.exec(`insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
-    // Production retention catalog row for legal acceptances (the guard's own refusal is asserted below).
     await template.exec(`insert into gridex_ediel_retention.record_class_catalog values ('legal_acceptance_personal_snapshot',
       'customer_legal_acceptances', 'ediel.retention.legal_history', 'redact_legal_acceptance_personal', '{}')`)
     // masterdata_audit_log exists only in production (no CREATE in the chain); its production definition.
@@ -140,10 +144,15 @@ describe('wipe flagged test customers migration', () => {
     for (const [id, name] of [[B3AD, 'b3ad'], [C1858, '1858 test'], [CC88, 'cc88'], [OTHER, 'other tenant']]) {
       await seed(template, 'public.companies', { id, name })
     }
-    for (const [id, company] of Object.entries(TARGETS)) await customerGraph(template, id, company, true)
-    await customerGraph(template, KEEP_B3AD, B3AD, false)
-    await customerGraph(template, KEEP_CC88, CC88, false)
-    await customerGraph(template, KEEP_OTHER, OTHER, false)
+    for (const [id, company] of Object.entries(TARGETS)) await customerGraph(template, id, company, !UNFLAGGED.includes(id))
+    // Other tenant: company-level rows (no customers) that must stay untouched.
+    await seed(template, 'public.data_quality_issues', { company_id: OTHER, entity_id: OTHER_ENTITY })
+    await seed(template, 'public.domain_events', { company_id: OTHER, aggregate_id: OTHER_ENTITY, event_type: 'company.updated', aggregate_type: 'company' })
+    await seed(template, 'public.audit_logs', { company_id: OTHER, entity_type: 'company', entity_id: OTHER_ENTITY, action: 'company.updated',
+      old_values: { email: 'other@example.test', phone: '+4671' }, system_actor: 'fixture', actor_type: 'system' })
+    await template.query(`insert into storage.objects (bucket_id, name) values ('customer-documents', $1)`, [`${OTHER}/keep.pdf`])
+    // Owner decision 2026-12-05: orphan contract files without a database row (test company prefix).
+    for (const path of ORPHANS) await template.query(`insert into storage.objects (bucket_id, name) values ('customer-contract-documents', $1)`, [path])
     await template.exec(`set session_replication_role = origin`)
   }, 600_000)
 
@@ -151,29 +160,44 @@ describe('wipe flagged test customers migration', () => {
     const db = await freshFixture()
     try { return await fn(db) } finally { await db.exec('rollback') }
   }
+  const ids = Object.keys(TARGETS)
+  const otherSnapshot = async (db: PGlite) => ({
+    dq: (await db.query(`select * from data_quality_issues where company_id = $1 order by id`, [OTHER])).rows,
+    de: (await db.query(`select * from domain_events where company_id = $1 order by id`, [OTHER])).rows,
+    audit: (await db.query(`select * from audit_logs where entity_id = $1 order by id`, [OTHER_ENTITY])).rows,
+    objects: (await db.query(`select * from storage.objects order by bucket_id, name`)).rows,
+  })
 
-  it('removes the six flagged customers with sites, metering points and children; keeps others and audit rows', async () => {
+  it('removes all 8 listed customers (6 flagged, 2 owner-confirmed) with sites, metering points and children', async () => {
     await inTransaction(async (db) => {
       const before = await triggerStates(db)
-      const keepCounts = await count(db, `select 1 from customer_contracts where customer_id = any($1)`, [[KEEP_B3AD, KEEP_CC88, KEEP_OTHER]])
+      const other = await otherSnapshot(db)
       const auditBefore = await count(db, `select 1 from audit_logs`)
       const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
-      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 6 } })
-      const ids = Object.keys(TARGETS)
-      expect(await count(db, `select 1 from customers where id = any($1)`, [ids])).toBe(0)
-      expect(await count(db, `select 1 from customers where is_test_data`)).toBe(0)
-      expect(await count(db, `select 1 from customer_sites where customer_id = any($1)`, [ids])).toBe(0)
-      expect(await count(db, `select 1 from metering_points where customer_id = any($1)`, [ids])).toBe(0)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8, deleted: { storage_orphans_queued: 2 } } })
+      expect(await count(db, `select 1 from customers`)).toBe(0)
+      expect(await count(db, `select 1 from customer_sites`)).toBe(0)
+      expect(await count(db, `select 1 from metering_points`)).toBe(0)
       for (const table of ['customer_contracts', 'customer_legal_acceptances', 'customer_addresses', 'customer_billing_profile_revisions',
-        'domain_events', 'normalized_metering_values', 'customer_portal_api_access_logs', 'platform_usage_events', 'powers_of_attorney']) {
-        const column = table === 'domain_events' ? 'subject_customer_id' : 'customer_id'
-        expect(await count(db, `select 1 from ${table} where ${column} = any($1)`, [ids]), table).toBe(0)
+        'normalized_metering_values', 'customer_portal_api_access_logs', 'platform_usage_events', 'powers_of_attorney', 'customer_invoices']) {
+        expect(await count(db, `select 1 from ${table} where customer_id = any($1)`, [ids]), table).toBe(0)
       }
+      expect(await count(db, `select 1 from domain_events where subject_customer_id = any($1) or aggregate_id = any($2)`, [ids, ids])).toBe(0)
       expect(await count(db, `select 1 from data_quality_issues where entity_id::text = any($1)`, [ids])).toBe(0)
-      // Untouched: unflagged b3ad customer, cc88 e2e customer, other tenant.
-      expect(await count(db, `select 1 from customers where id = any($1)`, [[KEEP_B3AD, KEEP_CC88, KEEP_OTHER]])).toBe(3)
-      expect(await count(db, `select 1 from customer_contracts where customer_id = any($1)`, [[KEEP_B3AD, KEEP_CC88, KEEP_OTHER]])).toBe(keepCounts)
-      expect(await count(db, `select 1 from customer_sites where customer_id = any($1)`, [[KEEP_B3AD, KEEP_CC88, KEEP_OTHER]])).toBe(3)
+      // Owner-confirmed unflagged customers were marked via the system actor first.
+      const confirmed = (await db.query<Record<string, unknown>>(`select entity_id, actor_user_id, actor_type, system_actor, metadata from audit_logs
+        where action = 'customer.test_data_confirmed' order by entity_id`)).rows
+      expect(confirmed.map((row) => row.entity_id)).toEqual([...UNFLAGGED].sort())
+      for (const row of confirmed) {
+        expect(row).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261206090000_wipe_flagged_test_customers',
+          metadata: { reason: 'owner_confirmed_test_data', confirmed: '2026-12-05' } })
+      }
+      // Other tenant untouched (rows and storage), companies kept.
+      const otherAfter = await otherSnapshot(db)
+      expect(otherAfter.dq).toEqual(other.dq)
+      expect(otherAfter.de).toEqual(other.de)
+      expect(otherAfter.audit).toEqual(other.audit)
+      expect(otherAfter.objects).toEqual(other.objects)
       expect(await count(db, `select 1 from companies`)).toBe(4)
       // Guards re-enabled, no trigger state changed.
       expect(await triggerStates(db)).toEqual(before)
@@ -181,63 +205,97 @@ describe('wipe flagged test customers migration', () => {
         const [table, name] = guard.split(':')
         expect(await count(db, `select 1 from pg_trigger where tgrelid = $1::regclass and tgname = $2 and tgenabled = 'O'`, [table, name]), guard).toBe(1)
       }
-      // Audit rows preserved (fixture rows untouched, unmasked) and new receipts added.
-      expect(await count(db, `select 1 from audit_logs where action = 'customer.created' and entity_id = any($1) and new_values ? 'email'`, [ids])).toBe(6)
+      // Audit kept and unmasked (owner decision: no masking); receipts via the system actor.
+      expect(await count(db, `select 1 from audit_logs where action = 'customer.created' and entity_id = any($1) and new_values ? 'email'`, [ids])).toBe(8)
+      expect(await count(db, `select 1 from audit_logs where entity_id = any($1) and old_values ->> 'personal_number' = '199001019802'`, [ids])).toBe(8)
+      expect(await count(db, `select 1 from masterdata_audit_log where old_data ->> 'address_line_1' = 'Gatan 1'`)).toBe(8)
       expect(await count(db, `select 1 from audit_logs`)).toBeGreaterThan(auditBefore)
-      // The sanctioned function's audit row is attributed to the labelled system actor, never a user.
       const sanctioned = (await db.query<Record<string, unknown>>(`select actor_user_id, actor_type, system_actor, metadata from audit_logs
         where action = 'customer.deleted_test' and entity_id = $1`, [SANCTIONED])).rows
       expect(sanctioned).toHaveLength(1)
       expect(sanctioned[0]).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261206090000_wipe_flagged_test_customers',
         metadata: { reason: 'owner_approved_test_data_wipe', approved: '2026-12-04', migration: '20261206090000_wipe_flagged_test_customers', actor_type: 'system' } })
+      expect(await count(db, `select 1 from audit_logs where action = 'customer.test_wipe_purged'`)).toBe(8)
       expect(await count(db, `select 1 from audit_logs where action like 'customer.test_wipe%' and (actor_user_id is not null or actor_type <> 'system'
         or metadata ->> 'reason' is distinct from 'owner_approved_test_data_wipe')`)).toBe(0)
-      expect(await count(db, `select 1 from audit_logs where action = 'customer.test_wipe_purged'`)).toBe(6)
-      // Storage queued, not deleted.
-      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where status = 'pending'`)).toBe(18)
-      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where bucket = 'customer-invoices' and storage_path like 'companies/%/invoices/%.pdf'`)).toBe(6)
-      // Masking is off: personal data in kept audit rows is unchanged.
-      expect(await count(db, `select 1 from audit_logs where entity_id = any($1) and old_values ->> 'personal_number' = '199001019802'`, [ids])).toBe(6)
-      expect(await count(db, `select 1 from masterdata_audit_log where old_data ->> 'address_line_1' = 'Gatan 1'`)).toBe(9)
+      // Storage queued (rows' objects + orphans), never deleted from SQL.
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where status = 'pending'`)).toBe(26)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where bucket = 'customer-invoices' and storage_path like 'companies/%/invoices/%.pdf'`)).toBe(8)
+      expect((await db.query<{ storage_path: string }>(`select storage_path from gridex_private.customer_test_wipe_storage_queue_v1
+        where source_table = 'storage.objects:orphan' order by 1`)).rows.map((row) => row.storage_path)).toEqual(ORPHANS)
+      expect(await count(db, `select 1 from storage.objects where bucket_id = 'customer-contract-documents'`)).toBe(10)
     })
   }, 600_000)
 
-  it('is idempotent: a rerun with no flagged customers is a no-op', async () => {
+  it('is idempotent: a rerun with no customers left is a no-op', async () => {
     await inTransaction(async (db) => {
       await db.exec(MIGRATION)
       const audit = await count(db, `select 1 from audit_logs`)
       const queue = await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1`)
-      await db.exec(MIGRATION)
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: true, reason: 'no_customers' } })
       expect(await count(db, `select 1 from audit_logs`)).toBe(audit)
       expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1`)).toBe(queue)
-      expect(await count(db, `select 1 from customers`)).toBe(3)
     })
   }, 600_000)
 
-  it('aborts when an expected target customer is not flagged', async () => {
+  it('aborts when any customer outside the list exists, before changing anything', async () => {
     await inTransaction(async (db) => {
-      await db.exec(`set session_replication_role = replica; update customers set is_test_data = false where id = '${SANCTIONED}'; set session_replication_role = origin`)
-      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_target_not_flagged/)
+      await db.exec(`set session_replication_role = replica`)
+      await seed(db, 'public.customers', { id: OUTSIDE, company_id: OTHER, is_test_data: true })
+      await db.exec(`set session_replication_role = origin; savepoint s`)
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_unlisted_customer_exists/)
+      await db.exec('rollback to savepoint s')
+      expect(await count(db, `select 1 from customers where is_test_data`)).toBe(7)
     })
   }, 600_000)
 
-  it('aborts when the flagged count differs from the expected six', async () => {
+  it('aborts when a listed customer is missing (count must be exactly 8)', async () => {
     await inTransaction(async (db) => {
-      await db.exec(`set session_replication_role = replica; update customers set is_test_data = true where id = '${KEEP_CC88}'; set session_replication_role = origin`)
+      await db.exec(`set session_replication_role = replica; delete from customers where id = '${UNFLAGGED[1]}'; set session_replication_role = origin`)
       await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_target_count_mismatch/)
     })
   }, 600_000)
 
-  it('aborts and restores every trigger when a deletion row belongs to another customer', async () => {
+  it('aborts when a listed customer is in another company', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`set session_replication_role = replica; update customers set company_id = '${CC88}' where id = '${SANCTIONED}'; set session_replication_role = origin`)
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_company_mismatch/)
+    })
+  }, 600_000)
+
+  it('aborts and restores every trigger when a row in the deletion set belongs to another company', async () => {
     await inTransaction(async (db) => {
       const before = await triggerStates(db)
       await db.exec(`set session_replication_role = replica;
-        update metering_points set customer_id = '${KEEP_B3AD}' where site_id in (select id from customer_sites where customer_id = '423929a5-8ab5-468b-add4-8d107380ee29');
+        update customer_addresses set company_id = '${OTHER}' where customer_id = '423929a5-8ab5-468b-add4-8d107380ee29';
         set session_replication_role = origin; savepoint s`)
-      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_foreign_owner_reference/)
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_foreign_(company_row|owner_reference)/)
       await db.exec('rollback to savepoint s')
       expect(await triggerStates(db)).toEqual(before)
-      expect(await count(db, `select 1 from customers where is_test_data`)).toBe(6)
+      expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
+  it('aborts when an orphan contract file cannot be attributed to a test company prefix', async () => {
+    await inTransaction(async (db) => {
+      await db.query(`insert into storage.objects (bucket_id, name) values ('customer-contract-documents', $1)`, [`${OTHER}/stray.pdf`])
+      await db.exec('savepoint s')
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_orphan_unattributed/)
+      await db.exec('rollback to savepoint s')
+      expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
+  it('does not queue contract files still referenced by a remaining row', async () => {
+    await inTransaction(async (db) => {
+      // A remaining (non-customer) row that references a path under a test company prefix keeps that object.
+      await db.query(`insert into storage.objects (bucket_id, name) values ('customer-contract-documents', $1)`, [`${B3AD}/kept.pdf`])
+      await db.exec(`create table public.zz_fixture_path_refs (id uuid primary key default gen_random_uuid(), storage_path text)`)
+      await db.query(`insert into public.zz_fixture_path_refs (storage_path) values ($1)`, [`${B3AD}/kept.pdf`])
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where storage_path = $1`, [`${B3AD}/kept.pdf`])).toBe(0)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where source_table = 'storage.objects:orphan'`)).toBe(2)
     })
   }, 600_000)
 
@@ -248,57 +306,49 @@ describe('wipe flagged test customers migration', () => {
     })
   }, 600_000)
 
-  it('PII masking (on): masks only the wiped ids, keeps rows, actions, timestamps and ids', async () => {
+  it('PII masking stays off; when switched on it masks only the wiped ids and keeps rows, actions, timestamps and ids', async () => {
+    expect(MIGRATION).toMatch(/p_mask_audit_pii => false\n\);/)
     await inTransaction(async (db) => {
-      const ids = Object.keys(TARGETS)
-      const keep = [KEEP_B3AD, KEEP_CC88, KEEP_OTHER]
       const before = (await db.query<{ id: string; action: string; created_at: string }>(`select id, action, created_at::text from audit_logs where entity_id = any($1) order by id`, [ids])).rows
-      const keepBefore = (await db.query(`select * from audit_logs where entity_id = any($1) order by id`, [keep])).rows
-      const keepMdBefore = (await db.query(`select * from masterdata_audit_log m where (old_data ->> 'customer_id') = any($1) order by id`, [keep])).rows
+      const other = await otherSnapshot(db)
       const on = MIGRATION.replace('p_mask_audit_pii => false\n);', 'p_mask_audit_pii => true\n);')
       expect(on).not.toBe(MIGRATION)
       await db.exec(on)
-      const after = (await db.query<{ id: string; action: string; created_at: string }>(`select id, action, created_at::text from audit_logs where entity_id = any($1) and action not like 'customer.test_wipe%' and action <> 'customer.deleted_test' order by id`, [ids])).rows
+      const after = (await db.query<{ id: string; action: string; created_at: string }>(`select id, action, created_at::text from audit_logs where entity_id = any($1) order by id`, [ids])).rows
       expect(after.filter((row) => before.some((b) => b.id === row.id))).toEqual(before)
       const updated = (await db.query<{ old_values: Record<string, unknown>; new_values: Record<string, unknown>; entity_id: string }>(
         `select entity_id, old_values, new_values from audit_logs where action = 'customer.updated' and entity_id = any($1)`, [ids])).rows
-      expect(updated).toHaveLength(6)
+      expect(updated).toHaveLength(8)
       for (const row of updated) {
         expect(row.old_values).toMatchObject({ id: row.entity_id, status: 'draft', first_name: '[maskerad]', last_name: '[maskerad]',
           personal_number: '[maskerad]', email: '[maskerad]', phone: '[maskerad]', contact: { phone: '[maskerad]', customer_id: row.entity_id } })
         expect(row.new_values).toMatchObject({ id: row.entity_id, status: 'active', billing_street: '[maskerad]', billing_postal_code: '[maskerad]', billing_city: '[maskerad]' })
       }
-      expect(await count(db, `select 1 from audit_logs where action = 'customer.created' and entity_id = any($1) and new_values ->> 'email' = '[maskerad]'`, [ids])).toBe(6)
-      // The sanctioned function's full-row copy is masked too.
       expect(await count(db, `select 1 from audit_logs where action = 'customer.deleted_test' and old_values ->> 'personal_number' = '[maskerad]' and old_values ->> 'id' = $1`, [SANCTIONED])).toBe(1)
-      const md = (await db.query<{ old_data: Record<string, unknown>; new_data: Record<string, unknown> }>(
-        `select old_data, new_data from masterdata_audit_log where (old_data ->> 'customer_id') = any($1)`, [ids])).rows
-      expect(md).toHaveLength(6)
+      const md = (await db.query<{ old_data: Record<string, unknown>; new_data: Record<string, unknown> }>(`select old_data, new_data from masterdata_audit_log`)).rows
+      expect(md).toHaveLength(8)
       for (const row of md) {
         expect(row.old_data).toMatchObject({ address_line_1: '[maskerad]', postal_code: '[maskerad]', city: '[maskerad]', contact_name: '[maskerad]', phone: '[maskerad]' })
         expect(row.new_data).toMatchObject({ address_line_1: '[maskerad]', grid_area_code: 'ABC' })
         expect(typeof row.old_data.id).toBe('string')
       }
-      // Other customers' audit history is untouched.
-      expect((await db.query(`select * from audit_logs where entity_id = any($1) order by id`, [keep])).rows).toEqual(keepBefore)
-      expect((await db.query(`select * from masterdata_audit_log m where (old_data ->> 'customer_id') = any($1) order by id`, [keep])).rows).toEqual(keepMdBefore)
+      expect((await otherSnapshot(db)).audit).toEqual(other.audit)
     })
-    expect(MIGRATION).toMatch(/p_mask_audit_pii => false\n\);/)
   }, 600_000)
 
-  it('needs the named guards: without one the delete is refused and nothing changes', async () => {
+  it('needs the named guards: without one the delete is refused with the guard\'s own error', async () => {
     await inTransaction(async (db) => {
       await db.exec('savepoint s')
       const without = MIGRATION.replace("    'public.customer_legal_acceptances:zz_record_retention_target',\n", '')
       expect(without).not.toBe(MIGRATION)
       await expect(db.exec(without)).rejects.toThrow(/customer_record_native_class_retention_required/)
       await db.exec('rollback to savepoint s')
-      expect(await count(db, `select 1 from customers where is_test_data`)).toBe(6)
+      expect(await count(db, `select 1 from customers`)).toBe(8)
     })
   }, 600_000)
 
   it('names only existing enabled BEFORE DELETE triggers as guards', async () => {
-    expect(GUARDS.length).toBe(18)
+    expect(GUARDS.length).toBe(20)
     for (const guard of GUARDS) {
       const [table, name] = guard.split(':')
       expect(await count(template, `select 1 from pg_trigger where tgrelid = $1::regclass and tgname = $2 and tgenabled = 'O'
@@ -312,20 +362,23 @@ describe('wipe flagged test customers migration', () => {
       await db.exec(`set local request.jwt.claims = '{"role":"service_role"}'; set local role service_role`)
       const claimed = (await db.query<{ c: Array<{ objectId: string; bucket: string; path: string }> }>(
         `select public.gridex_claim_customer_test_wipe_storage_v1(500) as c`)).rows[0].c
-      expect(claimed).toHaveLength(18)
+      expect(claimed).toHaveLength(26)
       expect(Object.keys(claimed[0]).sort()).toEqual(['bucket', 'objectId', 'path'])
       await db.exec('reset role')
-      // One object is still in storage although the remover reports it removed.
-      const present = claimed[0]
-      await db.query(`insert into storage.objects (bucket_id, name) values ($1, $2)`, [present.bucket, present.path])
+      // The orphans and contract files are still in storage.objects; pretend the remover deleted all but one.
+      const present = claimed.find((o) => o.bucket === 'customer-contract-documents')!
+      await db.query(`delete from storage.objects where not (bucket_id = $1 and name = $2) and bucket_id = 'customer-contract-documents'`, [present.bucket, present.path])
       await db.exec('set local role service_role')
-      const results = claimed.map((o, i) => ({ objectId: o.objectId, outcome: i === 1 ? 'failed' : i === 2 ? 'missing' : 'removed', ...(i === 1 ? { errorCode: 'storage_remove_failed' } : {}) }))
+      const failedId = claimed.find((o) => o.objectId !== present.objectId)!.objectId
+      const missingId = claimed.find((o) => o.objectId !== present.objectId && o.objectId !== failedId)!.objectId
+      const results = claimed.map((o) => ({ objectId: o.objectId, outcome: o.objectId === failedId ? 'failed' : o.objectId === missingId ? 'missing' : 'removed',
+        ...(o.objectId === failedId ? { errorCode: 'storage_remove_failed' } : {}) }))
       const first = (await db.query<{ r: Record<string, number> }>(`select public.gridex_confirm_customer_test_wipe_storage_v1($1::jsonb) as r`, [JSON.stringify(results)])).rows[0].r
-      expect(first).toMatchObject({ removed: 15, missing: 1, failed: 2, still_present: 1, skipped: 0 })
+      expect(first).toMatchObject({ removed: 23, missing: 1, failed: 2, still_present: 1, skipped: 0 })
       const again = (await db.query<{ r: Record<string, number> }>(`select public.gridex_confirm_customer_test_wipe_storage_v1($1::jsonb) as r`, [JSON.stringify(results)])).rows[0].r
-      expect(again).toMatchObject({ skipped: 16, failed: 2 })
+      expect(again).toMatchObject({ skipped: 24, failed: 2 })
       const retry = (await db.query<{ c: Array<{ objectId: string }> }>(`select public.gridex_claim_customer_test_wipe_storage_v1(500) as c`)).rows[0].c
-      expect(retry.map((o) => o.objectId).sort()).toEqual([claimed[0].objectId, claimed[1].objectId].sort())
+      expect(retry.map((o) => o.objectId).sort()).toEqual([present.objectId, failedId].sort())
       await db.exec('reset role')
       expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where id = $1 and status = 'failed' and last_error = 'storage_object_still_present' and attempts = 2`, [present.objectId])).toBe(1)
       await db.query(`update gridex_private.customer_test_wipe_storage_queue_v1 set attempts = 5 where id = $1`, [present.objectId])
