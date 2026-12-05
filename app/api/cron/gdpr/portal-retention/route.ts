@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
+import { listRetentionCronCompanyIds } from '@/lib/gdpr/retentionCronCompanies'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
@@ -17,28 +18,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-const COMPANY_PAGE_SIZE = 250
-const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-
-async function listCompanyIds(): Promise<string[]> {
-  const ids: string[] = []
-  let after: string | undefined
-  for (;;) {
-    let query = supabaseService.from('companies').select('id').neq('status', 'deleted_test_only').order('id').limit(COMPANY_PAGE_SIZE)
-    if (after !== undefined) query = query.gt('id', after)
-    const { data, error } = await query
-    if (error) throw error
-    if (!Array.isArray(data) || data.length === 0) return ids
-    for (const row of data) {
-      const id = row?.id
-      if (typeof id !== 'string' || !POSTGRES_UUID.test(id) || (after !== undefined && id <= after)) {
-        throw new Error('portal_retention_invalid_company_selection')
-      }
-      ids.push(id)
-      after = id
-    }
-  }
-}
+const listCompanyIds = () => listRetentionCronCompanyIds('portal_retention_invalid_company_selection')
 
 const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>) => {
   const { data, error } = await supabaseService.rpc(fn as never, args as never)
