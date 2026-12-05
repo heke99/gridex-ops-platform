@@ -1063,7 +1063,7 @@
     "20261205100200_erasure_support_attachments_shared_retention_check.sql": "39f5902b5ce13f45e361de7be56f6210052ce5fd94c2921f006293b67e926db0",
     "20261205100300_customer_data_purge_tenant_classification.sql": "e97fd80846f457b1d9018c66ab28fa6d8cfb78a8c436c422aa25929ce86a7760",
     "20261205120000_drop_dead_legacy_objects_p11.sql": "c04804d95ed38752c5cb7b2707790040e80bdea6f2f574c087f0e2cebf9c955b",
-    "20261206100000_portal_application_retention_model.sql": "350079406a37f64f5213bd5390265526cda2ad878df0e04417b5e3dabd5db8f1",
+    "20261206100000_portal_application_retention_model.sql": "06166838f2907726733e6208758433a4cfbf87d9d71a77f5c9896f3e75e84568",
     "20261206100100_audit19_qualify_portal_retention_consumers.sql": "3ee9f17e825575528c72f772a1da871744b0e0f75331d8676b96b5f791210471",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",

@@ -251,7 +251,7 @@ AS $fn$
     SELECT k.id, k.customer_id, coalesce(k.customer_site_id, k.site_id) AS site_id, k.metering_point_id,
       k.signed_at
     FROM public.customer_contracts k WHERE k.company_id = p_company_id
-      AND (k.signed_at IS NOT NULL OR k.status IN ('signed', 'active', 'terminated', 'expired') OR k.locked_at IS NOT NULL)
+      AND k.signed_at IS NOT NULL
   ), acc AS (
     SELECT 'customer_portal_accounts'::text AS source_table, a.id, a.customer_id, 'account_access'::text AS category, 'retain'::text AS decision,
       ARRAY['account_access_record',
@@ -300,6 +300,9 @@ AS $fn$
            WHEN a.contract_id IS NOT NULL AND EXISTS (SELECT FROM public.customer_onboarding_legal_snapshots s WHERE s.company_id = p_company_id
                         AND s.customer_id = a.customer_id AND s.contract_id = a.contract_id)
              THEN 'submitted_or_signed'
+           -- Endast rena onboarding-utkast är (c). Webbansökningar och övriga
+           -- onboardingstatusar är inskickade och behålls under ordinarie bevarande.
+           WHEN NOT a.pure_draft THEN 'submitted_or_signed'
            ELSE 'abandoned_draft' END AS category,
       -- Ersatt: ett rent utkast vars exakta subjekt (samma avtal, eller samma anläggning
       -- och mätpunkt med båda sidor ifyllda) har ett senare faktiskt signerat avtal.
@@ -311,15 +314,17 @@ AS $fn$
     FROM app_src a
   ), app_cls AS (
     SELECT a.source_table, a.id, a.customer_id, a.category,
-      CASE WHEN a.category = 'submitted_or_signed' THEN ARRAY['linked_signed_contract_evidence']
+      CASE WHEN a.category = 'submitted_or_signed' THEN
+        CASE WHEN a.pure_draft OR a.contract_id IN (SELECT id FROM signed_contract)
+               OR (a.contract_id IS NOT NULL AND EXISTS (SELECT FROM public.customer_onboarding_legal_snapshots s
+                   WHERE s.company_id = p_company_id AND s.customer_id = a.customer_id AND s.contract_id = a.contract_id))
+             THEN ARRAY['linked_signed_contract_evidence'] ELSE ARRAY['submitted_application'] END
       WHEN a.superseded THEN ARRAY_REMOVE(ARRAY[
         CASE WHEN cu.legal_hold THEN 'legal_hold' END,
         CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
         'superseded_by_signed']::text[], NULL)
       ELSE ARRAY_REMOVE(ARRAY[
         CASE WHEN pol.draft_months IS NULL THEN 'no_decided_retention_period' END,
-        CASE WHEN NOT a.terminal_without_start THEN
-          CASE WHEN a.progressed THEN 'application_progressed_without_signed_contract' ELSE 'application_in_progress' END END,
         CASE WHEN cu.legal_hold THEN 'legal_hold' END,
         CASE WHEN cu.restricted THEN 'processing_restriction_active' END,
         CASE WHEN pol.draft_months IS NOT NULL AND a.last_activity + make_interval(months => pol.draft_months) > now() THEN 'within_retention_period' END

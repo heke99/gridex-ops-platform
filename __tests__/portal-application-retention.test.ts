@@ -154,8 +154,9 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
         execute format('alter table ${name} alter column %I drop not null',c);end loop;end$$`)
     }
     await db.exec(`alter table public.website_customer_applications add primary key (id);
+      alter table public.customer_onboarding_applications add primary key (id);
       alter table public.platform_table_classification add primary key (table_name);
-      create table public.fixture_quote_ref (application_id uuid references public.website_customer_applications(id));`)
+      create table public.fixture_quote_ref (application_id uuid references public.customer_onboarding_applications(id));`)
     for (const name of ['public.gridex_normalize_audit_context_v1', 'public.gridex_guard_history_truncate_v1',
       'gridex_ediel_retention.audit19_guard_v1', 'public.gridex_customer_erasure_guard_v1',
       'public.gridex_guard_merged_portal_customer_write', writer]) await db.exec(definition(schema, name))
@@ -227,7 +228,10 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
         ('${rec(38)}','${A}','${cust(2)}',null,'needs_information', now() - interval '1 day', now() - interval '1 day');
       insert into public.customer_onboarding_applications (id, company_id, customer_id, contract_id, status, created_at, updated_at) values
         ('${rec(35)}','${A}','${cust(2)}','${rec(90)}','committed', now() - interval '3 years', now() - interval '3 years'),
-        ('${rec(36)}','${A}','${cust(1)}',null,'cancelled', now() - interval '3 years', now() - interval '3 years');
+        ('${rec(36)}','${A}','${cust(4)}',null,'abandoned', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(55)}','${A}','${cust(5)}',null,'started', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(56)}','${A}','${cust(4)}',null,'draft', now() - interval '1 month', now() - interval '1 month'),
+        ('${rec(57)}','${A}','${cust(4)}',null,'draft', now() - interval '3 years', now() - interval '3 years');
       insert into public.customer_onboarding_legal_snapshots (id, company_id, customer_id, contract_id, content_hash) values
         ('${rec(40)}','${A}','${cust(2)}','${rec(90)}','${'c'.repeat(64)}');
       insert into public.customer_contract_signature_requests (id, company_id, customer_id, customer_contract_id, expires_at, used_at, revoked_at) values
@@ -270,7 +274,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     await db.exec(`delete from public.portal_application_retention_policies where category <> 'submitted_or_signed'`)
     const r = await classify(A)
     expect(find(r, rec(20))?.reason_codes).toEqual(['no_decided_retention_period'])
-    expect(find(r, rec(30))?.reason_codes).toEqual(['no_decided_retention_period'])
+    expect(find(r, rec(36))?.reason_codes).toEqual(['no_decided_retention_period'])
     expect(find(r, rec(42))?.reason_codes).toEqual(['no_decided_retention_period'])
   })
 
@@ -283,11 +287,15 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     expect(find(r, rec(22))?.reason_codes).toEqual(['processing_restriction_active'])
     expect(find(r, rec(23))?.reason_codes).toEqual(['within_retention_period'])
     for (const id of [25, 26]) expect(find(r, rec(id))).toMatchObject({ category: 'login_history', decision: 'eligible' })
-    expect(find(r, rec(30))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: [] })
-    expect(find(r, rec(31))?.reason_codes).toEqual(['application_in_progress'])
-    expect(find(r, rec(33))?.reason_codes).toEqual(['legal_hold'])
-    expect(find(r, rec(34))?.reason_codes).toEqual(['within_retention_period'])
-    expect(find(r, rec(36))).toMatchObject({ decision: 'eligible' })
+    // Website applications are submitted, also when ended (cancelled/rejected): kept, never (c).
+    for (const id of [30, 31, 33, 34]) {
+      expect(find(r, rec(id))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['submitted_application'] })
+    }
+    // Pure onboarding drafts: 2 months from last activity; hold still blocks.
+    expect(find(r, rec(36))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: [] })
+    expect(find(r, rec(57))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: [] })
+    expect(find(r, rec(55))).toMatchObject({ decision: 'blocked', reason_codes: ['legal_hold'] })
+    expect(find(r, rec(56))).toMatchObject({ decision: 'blocked', reason_codes: ['within_retention_period'] })
     expect(find(r, rec(42))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible' })
     expect(find(r, rec(43))?.reason_codes).toEqual(['signature_request_open', 'within_retention_period'])
     expect(find(r, rec(32))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['linked_signed_contract_evidence'] })
@@ -304,12 +312,12 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     const site = '00000000-0000-4000-8000-0000000005a1', mp = '00000000-0000-4000-8000-0000000005b1'
     const site2 = '00000000-0000-4000-8000-0000000005a2', mp2 = '00000000-0000-4000-8000-0000000005b2'
     await db.exec(`insert into public.customer_contracts (id, company_id, customer_id, status, signed_at, customer_site_id, metering_point_id, updated_at) values
-        ('${rec(94)}','${A}','${cust(2)}','active', now() - interval '1 month', '${site}', '${mp}', now() - interval '1 month'),
+        ('${rec(94)}','${A}','${cust(2)}','active', now() - interval '1 day', '${site}', '${mp}', now() - interval '1 day'),
         ('${rec(95)}','${A}','${cust(2)}','active', now() - interval '3 years', '${site2}', '${mp2}', now());
       insert into public.customer_onboarding_applications (id, company_id, customer_id, contract_id, status, customer_site_id, metering_point_id, created_at, updated_at) values
-        ('${rec(50)}','${A}','${cust(2)}',null,'draft','${site}','${mp}', now() - interval '1 year', now() - interval '1 year'),
-        ('${rec(51)}','${A}','${cust(2)}',null,'draft',null,'${mp}', now() - interval '1 year', now() - interval '1 year'),
-        ('${rec(52)}','${A}','${cust(2)}',null,'draft','${site2}','${mp2}', now() - interval '1 year', now() - interval '1 year'),
+        ('${rec(50)}','${A}','${cust(2)}',null,'draft','${site}','${mp}', now() - interval '3 weeks', now() - interval '3 weeks'),
+        ('${rec(51)}','${A}','${cust(2)}',null,'draft',null,'${mp}', now() - interval '3 weeks', now() - interval '3 weeks'),
+        ('${rec(52)}','${A}','${cust(2)}',null,'draft','${site2}','${mp2}', now() - interval '3 weeks', now() - interval '3 weeks'),
         ('${rec(53)}','${A}','${cust(2)}',null,'committed','${site}','${mp}', now() - interval '1 year', now() - interval '1 year');
       insert into public.website_customer_applications (id, company_id, customer_id, contract_id, status, customer_site_id, metering_point_id, created_at, updated_at) values
         ('${rec(54)}','${A}','${cust(2)}',null,'received','${site}','${mp}', now() - interval '1 year', now() - interval '1 year');`)
@@ -317,15 +325,13 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     // Pure draft, same site AND metering point, later actual signature: eligible despite period.
     expect(find(r, rec(50))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: ['superseded_by_signed'] })
     // New facility without site_id: not the same subject, kept.
-    expect(find(r, rec(51))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
+    expect(find(r, rec(51))).toMatchObject({ decision: 'blocked', reason_codes: ['within_retention_period'] })
     // Old contract touched recently (updated_at new, signed_at old) supersedes nothing.
-    expect(find(r, rec(52))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
+    expect(find(r, rec(52))).toMatchObject({ decision: 'blocked', reason_codes: ['within_retention_period'] })
     // Submitted/progressed applications are never superseded, even for the exact subject.
-    expect(find(r, rec(53))).toMatchObject({ decision: 'blocked', reason_codes: ['application_progressed_without_signed_contract'] })
-    expect(find(r, rec(54))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
+    for (const id of [53, 54]) expect(find(r, rec(id))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['submitted_application'] })
     // Submitted website application for the same customer, another contract signed: kept.
-    expect(find(r, rec(37))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
-    expect(find(r, rec(38))?.reason_codes).toEqual(['application_in_progress', 'within_retention_period'])
+    for (const id of [37, 38]) expect(find(r, rec(id))).toMatchObject({ decision: 'retain', reason_codes: ['submitted_application'] })
     // Unused link of a signed contract: eligible once revoked; an unrevoked open link is blocked until invalidated.
     expect(find(r, rec(46))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: ['superseded_by_signed'] })
     expect(find(r, rec(47))).toMatchObject({ decision: 'blocked', reason_codes: ['signature_request_open', 'superseded_by_signed'] })
@@ -475,8 +481,8 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       const before = await fingerprint()
       const r = await purge(true, null)
       expect(r.mode).toBe('dry_run')
-      expect(outcome(r, 'website_customer_applications', 'would_delete')).toBe(1) // 30 cancelled; 37 is submitted and never superseded
-      expect(outcome(r, 'customer_onboarding_applications', 'would_delete')).toBe(1)
+      expect(outcome(r, 'website_customer_applications', 'would_delete')).toBe(0) // website applications are submitted, never (c)
+      expect(outcome(r, 'customer_onboarding_applications', 'would_delete')).toBe(2) // 36, 57 pure drafts
       expect(outcome(r, 'customer_portal_claims', 'would_delete')).toBe(1)
       expect(outcome(r, 'customer_portal_api_access_logs', 'native_class_retention_required')).toBe(1)
       expect(outcome(r, 'customer_contract_signature_requests', 'native_class_retention_required')).toBe(2)
@@ -484,11 +490,12 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     })
 
     it('executes: deletes only eligible (b)/(c) rows in unguarded tables, never (a)/(d), audited', async () => {
-      await db.exec(`insert into public.fixture_quote_ref values ('${rec(30)}')`)
+      await db.exec(`insert into public.fixture_quote_ref values ('${rec(57)}')`)
       const before = await fingerprint()
       const r = await purge(false)
       expect(outcome(r, 'website_customer_applications', 'deleted')).toBe(0)
-      expect(outcome(r, 'website_customer_applications', 'delete_blocked_by_reference')).toBe(1)
+      expect(outcome(r, 'customer_onboarding_applications', 'deleted')).toBe(1)
+      expect(outcome(r, 'customer_onboarding_applications', 'delete_blocked_by_reference')).toBe(1)
       const ids = (await db.query<{ id: string }>('select id from public.website_customer_applications order by id')).rows.map(x => x.id)
       expect(ids).toEqual([rec(30), rec(31), rec(32), rec(33), rec(34), rec(37), rec(38)])
       expect((await db.query<{ n: number }>(`select count(*)::int n from public.customer_onboarding_applications where id='${rec(36)}'`)).rows[0].n).toBe(0)
