@@ -107472,10 +107472,6 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      gridex_grant_customer_data_purge_system_actor_v1: {
-        Args: { p_company_id: string }
-        Returns: boolean
-      }
       gridex_grant_portfolio_settlement_permission: {
         Args: {
           p_actor_user_id: string
