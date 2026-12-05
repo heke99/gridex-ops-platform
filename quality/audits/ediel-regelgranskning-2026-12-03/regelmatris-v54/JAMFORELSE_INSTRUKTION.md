@@ -8,8 +8,8 @@ Den här instruktionen är för en agent som ska jämföra koden i Gridex OPS mo
 |---|---|---|
 | `regler_v54.jsonl.gz` och `regler_v54_meta.json` | gzip med JSON Lines: en post per rad. Metadata (antal, fält, antal per säkerhetsnivå) står i `regler_v54_meta.json`. En post per regel och fält (53 264 poster): 6 630 fältrader ur fliken **Fältkatalog DDQ DGI** och 46 634 regelrader ur 474 byggflikar. Varje post har alla kolumner från sin flikrad i `kolumner`. | Maskinell jämförelse. Huvudfilen. |
 | `regler_v54.csv.gz` | Samma poster och gemensamma fält, men utan `kolumner`. | Filtrering i kalkylark. Slå upp `flik` och `rad` för hela raden. |
-| `Ediel_regelmatris_Gridex_OPS_v54.xlsx` | Byggflikarna med kolumnerna Regel-ID v54, Säkerhet, Säkerhetsgrund, Förväntat beteende och Testfall längst till höger i varje tabell. Fältkatalogen har samma uppgifter. | Läsning av en enskild regel i sitt sammanhang. |
-| `LUCKLISTA.md` (och fliken **Lucklista**) | Luckor med tillfälligt val (L-…), rättelseposter (K-…) och L-V54-01–L-V54-04 för byggrader som inte är källbelagda. | Uppslag när en post har Säkerhet `LUCKA` eller en K-post. |
+| `Ediel_regelmatris_Gridex_OPS_v54.xlsx` | Byggflikarna med kolumnerna Regel-ID v54, Säkerhet, Säkerhetsgrund, Förväntat beteende, Testfall, Källdokument, Källsida, Källcitat och Prövar regel längst till höger i varje tabell (de fyra sista från omgång 8). Fältkatalogen har samma uppgifter. | Läsning av en enskild regel i sitt sammanhang. |
+| `LUCKLISTA.md` (och fliken **Lucklista**) | Luckor med tillfälligt val (L-…), rättelseposter (K-…) och ämnesposter L-V54-… för byggrader som inte är källbelagda. | Uppslag när en post har Säkerhet `LUCKA` eller en K-post. |
 | `bygghandbok/` | Handboken med EDIFACT-exempel per meddelande. `bygghandbok/BESLUT.md` är beslutsloggen. | Exempel på hela meddelanden och beslut. |
 | `../beslut/BESLUTSTABELL_v54.tsv` | Beslutstabellen (169 poster). Regler med Säkerhet `BESLUT` hänvisar hit med ID. | Uppslag av ägarbeslut. |
 
@@ -20,7 +20,7 @@ Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppsla
 | Fält | Betydelse |
 |---|---|
 | `id` | Radens befintliga ID när det är unikt i matrisen (till exempel `FK-PF-Z01L-311`, `Z04L-LK-TIME`, `E42`); de är stabila mellan versioner. Annars `R-<meddelande>-<fält>-<nr>`, till exempel `R-Z03C-X-004` (`X` = inget fältnummer i raden). R-ID numreras i flik- och radordning och är **inte** stabila mellan versioner (S5-15): använd `flik` och `rad` eller `befintligt_id` för att följa en sådan rad. |
-| `sakerhet` | `KÄLLA`, `HÄRLEDD`, `BESLUT`, `LUCKA` eller `INFO`. Se avsnitt 3. |
+| `sakerhet` | `KÄLLA`, `HÄRLEDD`, `BESLUT`, `GRIDEX`, `PROV`, `INFO` eller `LUCKA`. Se avsnitt 3. |
 | `sakerhet_grund` | Fullständig (inte avkortad). KÄLLA: vilka sidor eller celler regeln kontrollerades mot och vilka nyckeltermer som stod där, följt av radens källkolumner. HÄRLEDD: källorna som läses samman. BESLUT: beslutets ID. LUCKA: varför raden inte är källbelagd. INFO: varför raden inte är en byggregel. |
 | `lucka` | ID i lucklistan. På en rad med Säkerhet LUCKA är det luckan som gör raden öppen. På en rad med annan säkerhet anger det ett öppet gränsfall (till exempel L-Svk9 vid upprepad kvalificerare) eller en rättelsepost (K-…); själva regeln har då säkerheten i `sakerhet`. Inga dubbletter. |
 | `typ`, `flik`, `rad` | `fält` (Fältkatalog DDQ DGI) eller `regel` (byggflik), samt fliken och Excelraden. |
@@ -30,21 +30,25 @@ Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppsla
 | `regel` | Regeln, hämtad ur radens byggregel- eller mottagningskolumn (eller ur Källtext när regelcellen bara var en URL eller "Föreskrift"). För fältrader med KÄLLA är det fältets status, väg och format. |
 | `forvantat_beteende` | En testbar mening om vad Gridex OPS ska göra. |
 | `testfall` | Indata och förväntat utfall. Fältraderna har TF1 (fältet saknas), TF2 (otillåtet värde) och TF3 (Gridex bygger meddelandet). Hänvisningar till VF-, GF-, VT- och VD-fall står efter "Se". |
+| `kalla_dokument`, `kalla_sida`, `kalla_citat` | Källdokument, sida (eller cell) och ordagrant citat ur källan (omgång 8). Alltid ifyllda för KÄLLA och HÄRLEDD. Citatet är antingen granskarens citat ur läs- eller kontrollbeslutet eller ett utdrag ur källtexten på angiven sida där regelns nyckeltermer står (blanksteg normaliserade). Sidan är bara ändrad där beslutet anger att den är manuellt kontrollerad. |
+| `provar_regel` | Bara för PROV: ID för regeln som testfallet prövar, eller `okopplad`. |
 | `kolumner` | Alla övriga kolumner i flikraden. Det är underlaget när meningarna ovan är för korta. |
 
 ## 3. Säkerhetsnivåer och hur en avvikelse rapporteras
 
-Från omgång 6 bygger säkerheten på innehållet i varje rad, inte på att raden har en hänvisning. Klassningen är gjord maskinellt och kontrollerad med ett stratifierat stickprov på 300 KÄLLA-rader som lästs mot källan (`kontroll/STICKPROV_omg6.tsv`, se `KONTROLL_v54.md`).
+Från omgång 6 bygger säkerheten på innehållet i varje rad. I omgång 8 är läs- och kontrollbesluten införda (manuell läsning av LUCKA-rader och en kontrollrunda av KÄLLA- och HÄRLEDD-grupper), och nivåerna GRIDEX och PROV är nya.
 
 | Säkerhet | Antal | Betydelse | Om koden avviker |
 |---|---|---|---|
-| `KÄLLA` | 28 039 | Byggbar regel med sid- eller cellhänvisning, där regelns nyckeltermer (fältnummer, koder, segment) och ordalydelse står på angiven plats i gällande källa (P 26.A r4, P 27.A r1, U 25.A-5, T 24.A r7, EIFS 2025:1, Elmarknadshandboken, TGT/AGT, AI, Uppgifter i PRODAT, Tidsserieprodukter m.fl.). För PRODAT-fält är den tryckta statusen dessutom kontrollerad mot cellen i §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
-| `HÄRLEDD` | 4 426 | Entydig sammanläsning av angivna källställen: tillämpad status som skiljer sig från tryckt status (till exempel D→R), kombinationsrader, källbeslut och krav sammanställda ur flera källor, rättelseposter K-03 och K-04. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
+| `KÄLLA` | 31 946 | Byggbar regel. Ordagrant citat, dokument och sida står i `kalla_citat`, `kalla_dokument` och `kalla_sida`. För PRODAT-fält är den tryckta statusen kontrollerad mot §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
+| `HÄRLEDD` | 6 942 | Entydig sammanläsning av angivna källställen, med citat och sida. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
 | `BESLUT` | 1 274 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
-| `LUCKA` | 14 325 | Allt annat: tillfälligt val (L-…), intern process- eller provtext, syntetiska fall och öppna frågor (L-V54-02), regel som bara är en URL, "Föreskrift" eller tom (L-V54-03), källhänvisning där regeln inte återfinns på platsen (L-V54-04) och rader utan prövbar hänvisning (L-V54-01). | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
-| `INFO` | 5 200 | Förklaring, rubrik, navigering, exempelkatalog eller testdata ur publicerad testbilaga. Ingen byggregel. | Jämför inte. |
+| `GRIDEX` | 420 | Gridex eget design- eller implementationskrav, inte en Ediel-källregel. | Rapportera som **AVVIKELSE MOT GRIDEX-KRAV**, aldrig som FEL mot Ediel. |
+| `PROV` | 5 043 | Testfall i en provflik (prov, gränsfall, acceptans, kvittenser). `provar_regel` anger regeln som prövas (1 655 är `okopplad`). | Kör testfallet; ett fel rapporteras mot regeln i `provar_regel` med den regelns säkerhet. Ett okopplat prov är aldrig ensam grund för FEL. |
+| `INFO` | 5 429 | Förklaring, rubrik, navigering, exempelkatalog eller testdata. Ingen byggregel. | Jämför inte. |
+| `LUCKA` | 2 210 | Allt annat. Luckans post står först i `lucka` och i LUCKLISTA.md. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
 
-**Varning.** En rad med LUCKA eller INFO är aldrig ensam grund för FEL. L-V54-04 (7 210 rader) betyder inte att regeln är fel, bara att den inte kunde beläggas maskinellt; leta efter en KÄLLA-, HÄRLEDD- eller BESLUT-rad för samma meddelande och fält. Om ingen sådan finns, rapportera som LUCKA. En maskinell kontroll av nyckeltermer kan inte se gråmarkering (Bilaga 4) eller källor utanför underlaget (EU 2023/1162, eSett, UN-katalogerna); sådana rader är inte KÄLLA.
+**Varning.** En rad med LUCKA eller INFO är aldrig ensam grund för FEL. En LUCKA betyder inte att regeln är fel, bara att den inte kunde beläggas; leta efter en KÄLLA-, HÄRLEDD- eller BESLUT-rad för samma meddelande och fält. Om ingen sådan finns, rapportera som LUCKA. En maskinell kontroll av nyckeltermer kan inte se gråmarkering (Bilaga 4) eller källor utanför underlaget (EU 2023/1162, eSett, UN-katalogerna); sådana rader är inte KÄLLA.
 
 En fältrad har Säkerhet efter fältregeln även när ett gränsfall vid mottagning är öppet. Luckans ID står då i `lucka` och i kolumnen Lucka. Exempel: L-Svk9 (251 rader) gäller bara upprepad CCI++Z13 (fält 223) och upprepad RFF+LI (fält 226) i PRODAT. Pröva fältregeln enligt `sakerhet` och upprepningen som LUCKA. UNA har samma nivå i CONTRL och i kuvertet (KÄLLA, T §4.1.1 s. 23); L-Svk33 gäller bara mottagning av saknad eller avvikande UNA.
 

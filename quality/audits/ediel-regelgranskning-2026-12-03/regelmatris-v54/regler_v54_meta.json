@@ -1,5 +1,5 @@
 {
- "version": "regelmatris v54, omgång 7",
+ "version": "regelmatris v54, omgång 8",
  "skapad": "2026-12-05",
  "antal": 53264,
  "fil": "regler_v54.jsonl.gz",
@@ -23,22 +23,30 @@
   "regel",
   "forvantat_beteende",
   "testfall",
+  "kalla_dokument",
+  "kalla_sida",
+  "kalla_citat",
+  "provar_regel",
   "kolumner"
  ],
  "sakerhet": {
   "BESLUT": 1274,
-  "KÄLLA": 30579,
-  "HÄRLEDD": 4734,
-  "LUCKA": 11462,
-  "INFO": 5215
+  "KÄLLA": 31946,
+  "HÄRLEDD": 6942,
+  "INFO": 5429,
+  "GRIDEX": 420,
+  "LUCKA": 2210,
+  "PROV": 5043
  },
  "sakerhet_per_typ": {
   "regel": {
-   "LUCKA": 11462,
-   "KÄLLA": 24617,
-   "INFO": 5215,
-   "HÄRLEDD": 4578,
-   "BESLUT": 762
+   "HÄRLEDD": 6786,
+   "KÄLLA": 25984,
+   "INFO": 5429,
+   "GRIDEX": 420,
+   "BESLUT": 762,
+   "LUCKA": 2210,
+   "PROV": 5043
   },
   "fält": {
    "BESLUT": 512,
@@ -47,11 +55,14 @@
   }
  },
  "nivaer": {
-  "KÄLLA": "byggbar regel med sid- eller cellhänvisning; nyckeltermer och ordalydelse står på angiven plats i gällande källa",
-  "HÄRLEDD": "entydig sammanläsning av angivna källor",
+  "KÄLLA": "byggbar regel; ordagrant citat, dokument och sida i kalla_citat, kalla_dokument och kalla_sida",
+  "HÄRLEDD": "entydig sammanläsning av angivna källor; citat, dokument och sida anges",
   "BESLUT": "ägarbeslut i Beslut 2026-12-05",
-  "LUCKA": "allt annat; ID i lucka och i LUCKLISTA.md",
-  "INFO": "förklaring eller navigering, ingen byggregel"
+  "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel (omgång 8)",
+  "PROV": "testfall i provflik, kopplat till regeln det prövar i provar_regel (\"okopplad\" om ingen regel kunde knytas) (omgång 8)",
+  "INFO": "förklaring eller navigering, ingen byggregel",
+  "LUCKA": "allt annat; ID i lucka och i LUCKLISTA.md"
  },
- "luckor": 44
+ "prov_okopplad": 1655,
+ "luckor": 43
 }
