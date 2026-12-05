@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
 import {
@@ -44,12 +45,18 @@ const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>) =>
   return { data: (data ?? null) as T | null, error: error ? { message: error.message, code: error.code } : null }
 }
 
+type CustomerLookup = {
+  eq: (column: string, value: string) => {
+    maybeSingle: () => Promise<{ data: Record<string, unknown> | null; error: unknown }>
+  }
+}
+
 // Aviseringsmejl via befintlig tenant-mejlkedja (mall, avsändarprofil, outbox).
 const sendNotice: SendClosureNotice = async ({ companyId, customerId, accessClosureDate, idempotencyKey }) => {
+  const db = tenantDb(companyId)
   const [{ data: customer, error: customerError }, { data: company, error: companyError }] = await Promise.all([
-    supabaseService.from('customers').select('id,email,first_name,full_name,name,customer_number')
-      .eq('company_id', companyId).eq('id', customerId).maybeSingle(),
-    supabaseService.from('companies').select('id,name,support_email').eq('id', companyId).maybeSingle(),
+    (db.from('customers').select('id,email,first_name,full_name,name,customer_number') as CustomerLookup).eq('id', customerId).maybeSingle(),
+    db.unscoped().from('companies').select('id,name,support_email').eq('id', companyId).maybeSingle(),
   ])
   if (customerError || companyError || !customer || !company) return { ok: false, errorCode: 'portal_retention_notice_lookup_failed' }
   const to = typeof customer.email === 'string' ? customer.email.trim() : ''
