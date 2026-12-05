@@ -32,7 +32,9 @@ const capturedP11LegacyTablesSchema = 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f
 // bb341dfbe (P11 merged over P9): 4a4a4050 plus the same ten tables; writer closure, ACLs and CONTRL unchanged.
 const capturedP11OnP9Schema = '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff'
 // PR #1289 retention purge (20261205100000..100200) over 52401c3f: purge tables/functions and four non-writer erasure/audit19 bodies.
-const capturedRetentionPurgeSchema = '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6'
+const capturedRetentionPurgeC30Schema = '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6'
+// PR #1289 head 37871bb5b: 74b1c3fd plus the company-scoped erasure retention key (20261205100300).
+const capturedRetentionPurgeSchema = 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -236,7 +238,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -270,7 +272,7 @@ describe('DB01 closed current write API source projection', () => {
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
-  it.each([capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeSchema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
+  it.each([capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
     const result = installProbe({ schema, sessionActorAcl: 'reviewed' })
     expect(result.error).toBeNull()
     expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
@@ -713,7 +715,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1088,13 +1090,13 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     p11WriterUnchanged: true,
     p11ContrlUnchanged: true,
     p11WriterProfile: true,
-    // 74b1c3fd (PR #1289 retention purge over 52401c3f) adds the purge tables, queue, archive/retention
+    // f4b6432f (PR #1289 retention purge 20261205100000..100300 over 52401c3f) adds the purge tables, queue, archive/retention
     // tables, their functions, keys, indexes, RLS and ACLs; it modifies only four existing function bodies
     // (erasure apply/scope/violations and audit19_source_contract_v1), none in the writer closure.
     // Writer names, definitions, function ACLs and CONTRL are byte-identical to 52401c3f.
     p12Schema: capturedRetentionPurgeSchema,
     p12ChangedCount: 55,
-    p12ChangedListSha256: '2b33d8f5a0658aa2d334eaddac0405d24eba32eb2d4d83dfd7f527598943f01c',
+    p12ChangedListSha256: '057ddf82a8940ec353d76a93ac8208fcaed6b289bd1ecbd43a6a2d29822ba33d',
     p12ModifiedExisting: [
       ['gridex_ediel_retention', 'FUNCTION', 'audit19_source_contract_v1(text)'],
       ['public', 'FUNCTION', 'gridex_customer_erasure_apply_v1(uuid, uuid, uuid, uuid, text[])'],
