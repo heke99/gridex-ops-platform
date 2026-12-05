@@ -291,18 +291,38 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     expect(r.some(x => [rec(6), rec(7), rec(24)].includes(x.record_id))).toBe(false) // tenant B not visible
   })
 
-  it('supersession: a later signature makes older unsigned drafts/links for the same subject eligible immediately', async () => {
+  it('supersession: a later signature makes older unsigned links and pure drafts for the exact subject eligible immediately', async () => {
+    const site = '00000000-0000-4000-8000-0000000005a1', mp = '00000000-0000-4000-8000-0000000005b1'
+    const site2 = '00000000-0000-4000-8000-0000000005a2', mp2 = '00000000-0000-4000-8000-0000000005b2'
+    await db.exec(`insert into public.customer_contracts (id, company_id, customer_id, status, signed_at, customer_site_id, metering_point_id, updated_at) values
+        ('${rec(94)}','${A}','${cust(2)}','active', now() - interval '1 month', '${site}', '${mp}', now() - interval '1 month'),
+        ('${rec(95)}','${A}','${cust(2)}','active', now() - interval '3 years', '${site2}', '${mp2}', now());
+      insert into public.customer_onboarding_applications (id, company_id, customer_id, contract_id, status, customer_site_id, metering_point_id, created_at, updated_at) values
+        ('${rec(50)}','${A}','${cust(2)}',null,'draft','${site}','${mp}', now() - interval '1 year', now() - interval '1 year'),
+        ('${rec(51)}','${A}','${cust(2)}',null,'draft',null,'${mp}', now() - interval '1 year', now() - interval '1 year'),
+        ('${rec(52)}','${A}','${cust(2)}',null,'draft','${site2}','${mp2}', now() - interval '1 year', now() - interval '1 year'),
+        ('${rec(53)}','${A}','${cust(2)}',null,'committed','${site}','${mp}', now() - interval '1 year', now() - interval '1 year');
+      insert into public.website_customer_applications (id, company_id, customer_id, contract_id, status, customer_site_id, metering_point_id, created_at, updated_at) values
+        ('${rec(54)}','${A}','${cust(2)}',null,'received','${site}','${mp}', now() - interval '1 year', now() - interval '1 year');`)
     const r = await classify(A)
-    // In-progress draft older than the customer's signed contract: eligible despite status/period.
-    expect(find(r, rec(37))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: ['superseded_by_signed'] })
-    // Draft newer than the signature is not superseded.
+    // Pure draft, same site AND metering point, later actual signature: eligible despite period.
+    expect(find(r, rec(50))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: ['superseded_by_signed'] })
+    // New facility without site_id: not the same subject, kept.
+    expect(find(r, rec(51))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
+    // Old contract touched recently (updated_at new, signed_at old) supersedes nothing.
+    expect(find(r, rec(52))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
+    // Submitted/progressed applications are never superseded, even for the exact subject.
+    expect(find(r, rec(53))).toMatchObject({ decision: 'blocked', reason_codes: ['application_progressed_without_signed_contract'] })
+    expect(find(r, rec(54))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
+    // Submitted website application for the same customer, another contract signed: kept.
+    expect(find(r, rec(37))).toMatchObject({ decision: 'blocked', reason_codes: ['application_in_progress'] })
     expect(find(r, rec(38))?.reason_codes).toEqual(['application_in_progress', 'within_retention_period'])
     // Unused link of a signed contract: eligible once revoked; an unrevoked open link is blocked until invalidated.
     expect(find(r, rec(46))).toMatchObject({ category: 'abandoned_draft', decision: 'eligible', reason_codes: ['superseded_by_signed'] })
     expect(find(r, rec(47))).toMatchObject({ decision: 'blocked', reason_codes: ['signature_request_open', 'superseded_by_signed'] })
     // Legal hold still wins over supersession.
     await db.exec(`update public.customers set legal_hold=true where id='${cust(2)}'`)
-    expect(find(await classify(A), rec(37))?.reason_codes).toEqual(['legal_hold', 'superseded_by_signed'])
+    expect(find(await classify(A), rec(50))?.reason_codes).toEqual(['legal_hold', 'superseded_by_signed'])
   })
 
   it('invalidates unsigned links at signing commit, never the link that was used', async () => {
@@ -338,8 +358,9 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     expect(r.retention_months).toEqual({ login_history: 12, abandoned_draft: 2, submitted_or_signed: null })
     expect(r.summary).toContainEqual({ category: 'login_history', source_table: 'customer_portal_api_access_logs', decision: 'eligible',
       reason_code: 'eligible', records: 1 })
-    expect(r.summary).toContainEqual({ category: 'abandoned_draft', source_table: 'website_customer_applications', decision: 'eligible',
+    expect(r.summary).toContainEqual({ category: 'abandoned_draft', source_table: 'customer_contract_signature_requests', decision: 'eligible',
       reason_code: 'superseded_by_signed', records: 1 })
+    expect(r.summary.some(x => x.source_table === 'website_customer_applications' && x.reason_code === 'superseded_by_signed')).toBe(false)
     expect(r.access_closure_stages).toMatchObject({ notice_due: 1, grace_period: 1 })
     expect(JSON.stringify(r)).not.toContain(cust(1))
     expect(await fingerprint()).toEqual(before)
@@ -445,7 +466,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       const before = await fingerprint()
       const r = await purge(true, null)
       expect(r.mode).toBe('dry_run')
-      expect(outcome(r, 'website_customer_applications', 'would_delete')).toBe(2) // 30 cancelled + 37 superseded
+      expect(outcome(r, 'website_customer_applications', 'would_delete')).toBe(1) // 30 cancelled; 37 is submitted and never superseded
       expect(outcome(r, 'customer_onboarding_applications', 'would_delete')).toBe(1)
       expect(outcome(r, 'customer_portal_claims', 'would_delete')).toBe(1)
       expect(outcome(r, 'customer_portal_api_access_logs', 'native_class_retention_required')).toBe(1)
@@ -457,10 +478,10 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       await db.exec(`insert into public.fixture_quote_ref values ('${rec(30)}')`)
       const before = await fingerprint()
       const r = await purge(false)
-      expect(outcome(r, 'website_customer_applications', 'deleted')).toBe(1)
+      expect(outcome(r, 'website_customer_applications', 'deleted')).toBe(0)
       expect(outcome(r, 'website_customer_applications', 'delete_blocked_by_reference')).toBe(1)
       const ids = (await db.query<{ id: string }>('select id from public.website_customer_applications order by id')).rows.map(x => x.id)
-      expect(ids).toEqual([rec(30), rec(31), rec(32), rec(33), rec(34), rec(38)])
+      expect(ids).toEqual([rec(30), rec(31), rec(32), rec(33), rec(34), rec(37), rec(38)])
       expect((await db.query<{ n: number }>(`select count(*)::int n from public.customer_onboarding_applications where id='${rec(36)}'`)).rows[0].n).toBe(0)
       expect((await db.query<{ n: number }>(`select count(*)::int n from public.customer_onboarding_applications where id='${rec(35)}'`)).rows[0].n).toBe(1)
       const after = await fingerprint()
@@ -469,7 +490,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
         'public.customer_contract_documents', 'storage.objects']) expect(after[t]).toBe(before[t])
       const audit = (await db.query<{ action: string; metadata: { deleted: number } }>(
         `select action, metadata from public.audit_logs where entity_type='portal_application_purge_run'`)).rows
-      expect(audit).toEqual([{ action: 'portal_retention.purged', metadata: expect.objectContaining({ deleted: 3 }) }])
+      expect(audit).toEqual([{ action: 'portal_retention.purged', metadata: expect.objectContaining({ deleted: 2 }) }])
       expect((await purge(false)).summary.every(x => x.outcome !== 'deleted')).toBe(true) // idempotent
     })
 

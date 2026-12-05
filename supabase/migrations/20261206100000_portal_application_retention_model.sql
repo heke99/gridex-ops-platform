@@ -229,8 +229,10 @@ GRANT EXECUTE ON FUNCTION public.gridex_portal_access_closure_status_v1(uuid) TO
 
 -- 1. Klassning per post. decision: retain (a/d, gallras aldrig här), eligible eller
 --    blocked (b/c). reason_codes[1] är huvudorsak. superseded_by_signed gör en
---    (c)-post gallringsbar direkt (period och pågående-status ersätts), men legal_hold
---    och behandlingsbegränsning blockerar fortfarande.
+--    (c)-post gallringsbar direkt (perioden ersätts), men bara för rena, aldrig inskickade
+--    utkast med exakt samma subjekt (samma avtal, eller samma anläggning OCH mätpunkt med
+--    båda sidor ifyllda) och bara mot ett avtal med faktiskt signed_at. Webbansökningar är
+--    alltid inskickade och ersätts aldrig. legal_hold och behandlingsbegränsning blockerar.
 CREATE FUNCTION public.gridex_portal_application_retention_classify_v1(p_company_id uuid)
 RETURNS TABLE (source_table text, record_id uuid, customer_id uuid, category text, decision text, reason_codes text[])
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
@@ -247,7 +249,7 @@ AS $fn$
     SELECT r.customer_id, r.ceased FROM public.gridex_portal_relationship_state_v1(p_company_id) r
   ), signed_contract AS (
     SELECT k.id, k.customer_id, coalesce(k.customer_site_id, k.site_id) AS site_id, k.metering_point_id,
-      coalesce(k.signed_at, k.locked_at, k.updated_at) AS signed_at
+      k.signed_at
     FROM public.customer_contracts k WHERE k.company_id = p_company_id
       AND (k.signed_at IS NOT NULL OR k.status IN ('signed', 'active', 'terminated', 'expired') OR k.locked_at IS NOT NULL)
   ), acc AS (
@@ -280,7 +282,7 @@ AS $fn$
     ]::text[], NULL) AS reasons
     FROM hist_src h LEFT JOIN cust cu ON cu.id = h.customer_id CROSS JOIN pol
   ), app_src AS (
-    SELECT 'website_customer_applications'::text AS source_table, w.id, w.customer_id, w.contract_id,
+    SELECT 'website_customer_applications'::text AS source_table, w.id, w.customer_id, w.contract_id, false AS pure_draft,
       coalesce(w.customer_site_id, NULL::uuid) AS site_id, w.metering_point_id,
       greatest(w.updated_at, w.created_at) AS last_activity,
       w.status IN ('rejected', 'failed', 'cancelled', 'switch_rejected', 'grid_owner_rejected_request') AS terminal_without_start,
@@ -288,7 +290,8 @@ AS $fn$
                    'confirmation_sent', 'cooling_off_sent') AS progressed
     FROM public.website_customer_applications w WHERE w.company_id = p_company_id
     UNION ALL
-    SELECT 'customer_onboarding_applications', o.id, o.customer_id, o.contract_id, o.customer_site_id, o.metering_point_id,
+    SELECT 'customer_onboarding_applications', o.id, o.customer_id, o.contract_id,
+      o.status IN ('draft', 'started', 'in_progress', 'abandoned'), o.customer_site_id, o.metering_point_id,
       greatest(o.updated_at, o.created_at), o.status IN ('rejected', 'failed', 'cancelled'), o.status IN ('committed', 'completed')
     FROM public.customer_onboarding_applications o WHERE o.company_id = p_company_id
   ), app AS (
@@ -298,12 +301,13 @@ AS $fn$
                         AND s.customer_id = a.customer_id AND s.contract_id = a.contract_id)
              THEN 'submitted_or_signed'
            ELSE 'abandoned_draft' END AS category,
-      -- Ersatt: samma kund har ett senare signerat avtal för samma anläggning (eller
-      -- där anläggning saknas på någon sida), eller utkastets eget avtal har signerats
-      -- via en annan väg.
-      EXISTS (SELECT FROM signed_contract k WHERE k.customer_id = a.customer_id AND k.signed_at > a.last_activity
-              AND (a.site_id IS NULL OR k.site_id IS NULL OR k.site_id = a.site_id)
-              AND (a.metering_point_id IS NULL OR k.metering_point_id IS NULL OR k.metering_point_id = a.metering_point_id)) AS superseded
+      -- Ersatt: ett rent utkast vars exakta subjekt (samma avtal, eller samma anläggning
+      -- och mätpunkt med båda sidor ifyllda) har ett senare faktiskt signerat avtal.
+      a.pure_draft AND NOT a.progressed AND EXISTS (SELECT FROM signed_contract k
+        WHERE k.customer_id = a.customer_id AND k.signed_at IS NOT NULL AND k.signed_at > a.last_activity
+          AND (k.id = a.contract_id
+               OR (a.site_id IS NOT NULL AND a.metering_point_id IS NOT NULL
+                   AND k.site_id = a.site_id AND k.metering_point_id = a.metering_point_id))) AS superseded
     FROM app_src a
   ), app_cls AS (
     SELECT a.source_table, a.id, a.customer_id, a.category,

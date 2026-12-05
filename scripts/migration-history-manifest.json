@@ -1059,7 +1059,7 @@
     "20261204163000_capture_active_legacy_tables_p11.sql": "44ba495db3e6bf4d637a64fc6ff3e4274b322aeca486dee61fc67a97f3e5a7ba",
     "20261204163100_masterdata_audit_log_read_only_history.sql": "14409e2580b9003c7436334e0daef34c22443c9f61480a788605660db4c9600e",
     "20261205120000_drop_dead_legacy_objects_p11.sql": "c04804d95ed38752c5cb7b2707790040e80bdea6f2f574c087f0e2cebf9c955b",
-    "20261206100000_portal_application_retention_model.sql": "05273dca6587566c9015f13ad00d10f1da962fad04315e2e7b946ad0f3d929a1",
+    "20261206100000_portal_application_retention_model.sql": "9c9e192152c4ea4b2fcad993c3aea7cdebd3321fb9410c89ffc8b459abd59ece",
     "20261206100100_audit19_qualify_portal_retention_consumers.sql": "835e81e389745c69935d8ea0319f05969fa6f6bd2cdf16239d98eb6a2d321847",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
