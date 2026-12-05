@@ -14,6 +14,7 @@ import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 
 const MONTH = '2026-11'
 const A_START = '2026-11-01', SWITCH_DAY = '2026-11-16'
@@ -87,8 +88,12 @@ describe.sequential('TERM03.05 / OPS-1811B-15: two-company supplier switch on on
       must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
       await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
       sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+      // Each company saves its own payment terms and invoice profile through the OPS writer before preparing.
+      const settings = await seedCompanyBillingSettingsNative(f.companyId)
       const prepared = await prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
       expect([prepared.created, prepared.failed, prepared.errors], JSON.stringify(prepared)).toEqual([1, 0, []])
+      // The underlay froze exactly this company's own profile, never the other supplier's.
+      expect(sql<string>(`SELECT to_jsonb(billing_configuration_snapshot#>>'{invoice_profile,profileId}') FROM public.billing_underlays WHERE company_id=${literal(f.companyId)} AND id=${literal(underlayId)}`)).toBe(settings.profileId)
       const base = sql<{ kwh: number }>(`SELECT json_build_object('kwh',sum(quantity)) FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(priced.pricingRunId)} AND line_type='base_price'`)
       expect(Number(base.kwh)).toBe(f === a ? 360 : 720)
     }
