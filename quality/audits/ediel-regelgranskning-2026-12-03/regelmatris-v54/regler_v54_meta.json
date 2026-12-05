@@ -1,0 +1,32 @@
+{
+ "version": "regelmatris v54, omgång 5",
+ "skapad": "2026-12-05",
+ "antal": 53264,
+ "falt": [
+  "id",
+  "sakerhet",
+  "sakerhet_grund",
+  "lucka",
+  "typ",
+  "flik",
+  "rad",
+  "befintligt_id",
+  "meddelande",
+  "variant",
+  "falt",
+  "giltig_fran",
+  "giltig_till",
+  "roll",
+  "riktning",
+  "regel",
+  "forvantat_beteende",
+  "testfall",
+  "kolumner"
+ ],
+ "sakerhet": {
+  "BESLUT": 1268,
+  "KÄLLA": 48236,
+  "HÄRLEDD": 419,
+  "LUCKA": 3341
+ }
+}

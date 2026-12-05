@@ -1,0 +1,94 @@
+# Jämförelse av Gridex OPS mot regelmatris v54
+
+Den här instruktionen är för en agent som ska jämföra koden i Gridex OPS mot regelmatris v54, regel för regel. Matrisen beskriver hur rollerna DDQ (elhandelsföretag) och DGI (energitjänsteföretag) ska skicka, ta emot och kvittera PRODAT, UTILTS, APERAK och CONTRL. Instruktionen ändrar ingen kod och säger inget om hur koden ser ut i dag. Kodställena nedan är startpunkter för sökningen.
+
+## 1. Filer
+
+| Fil | Innehåll | Används till |
+|---|---|---|
+| `regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json)` | Cirka 100 MB. En post per regel och fält (53 264 poster): 6 630 fältrader ur fliken **Fältkatalog DDQ DGI** och 46 634 regelrader ur 474 byggflikar. Varje post har alla kolumner från sin flikrad i `kolumner`. | Maskinell jämförelse. Huvudfilen. |
+| `regler_v54.csv.gz` | Samma poster och gemensamma fält, men utan `kolumner`. | Filtrering i kalkylark. Slå upp `flik` och `rad` för hela raden. |
+| `Ediel_regelmatris_Gridex_OPS_v54.xlsx` | Byggflikarna med kolumnerna Regel-ID v54, Säkerhet, Säkerhetsgrund, Förväntat beteende och Testfall längst till höger i varje tabell. Fältkatalogen har samma uppgifter. | Läsning av en enskild regel i sitt sammanhang. |
+| `LUCKLISTA.md` (och fliken **Lucklista**) | Luckor med tillfälligt val (L-…), rättelseposter (K-…) och L-V54-01 för rader utan sid- eller cellhänvisning. | Uppslag när en post har Säkerhet `LUCKA` eller en K-post. |
+| `bygghandbok/` | Handboken med EDIFACT-exempel per meddelande. `bygghandbok/BESLUT.md` är beslutsloggen. | Exempel på hela meddelanden och beslut. |
+| `../beslut/BESLUTSTABELL_v54.tsv` | Beslutstabellen (169 poster). Regler med Säkerhet `BESLUT` hänvisar hit med ID. | Uppslag av ägarbeslut. |
+
+Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppslag och Lucklista har inga regelrader och finns inte i JSON. Fältuppslag är ett uppslag där varje rad pekar på en fältrad i en byggflik, och den fältraden finns i JSON.
+
+## 2. Fälten i en post
+
+| Fält | Betydelse |
+|---|---|
+| `id` | Stabilt ID. Radens befintliga ID när det är unikt i matrisen (till exempel `FK-PF-Z01L-311`, `Z04L-LK-TIME`, `E42`). Annars `R-<meddelande>-<fält>-<nr>`, till exempel `R-Z03C-X-004` (`X` = inget fältnummer i raden). |
+| `sakerhet` | `KÄLLA`, `HÄRLEDD`, `BESLUT` eller `LUCKA`. Se avsnitt 3. |
+| `sakerhet_grund` | Källhänvisningen med sida, paragraf, bilaga, rad eller cell (KÄLLA och HÄRLEDD), beslutets ID (BESLUT) eller luckans ID (LUCKA). |
+| `lucka` | ID i lucklistan som raden beror på. K-ID är rättelseposter och gör inte raden till LUCKA. |
+| `typ`, `flik`, `rad` | `fält` (Fältkatalog DDQ DGI) eller `regel` (byggflik), samt fliken och Excelraden. |
+| `befintligt_id`, `meddelande`, `variant`, `falt` | Radens egna ID, meddelande eller undertyp (till exempel `PRODAT Z04`, `Z04L`, `E66`) och fältnummer enligt Ediel (till exempel `209`, `UNB/0031`). |
+| `giltig_fran`, `giltig_till` | Giltighet. PRODAT 26.A r4 gäller till och med 2027-03-31 och 27.A r1 från 2027-04-01. Tomt betyder att raden inte anger något datum. |
+| `roll`, `riktning` | DDQ eller DGI och om Gridex `skickar`, `tar emot` eller båda. `ej angiven` betyder att raden inte anger riktning. |
+| `regel` | Regeln i en mening. |
+| `forvantat_beteende` | En testbar mening om vad Gridex OPS ska göra. |
+| `testfall` | Indata och förväntat utfall. Fältraderna har TF1 (fältet saknas), TF2 (otillåtet värde) och TF3 (Gridex bygger meddelandet). Hänvisningar till VF-, GF-, VT- och VD-fall står efter "Se". |
+| `kolumner` | Alla övriga kolumner i flikraden. Det är underlaget när meningarna ovan är för korta. |
+
+## 3. Säkerhetsnivåer och hur en avvikelse rapporteras
+
+| Säkerhet | Antal | Betydelse | Om koden avviker |
+|---|---|---|---|
+| `KÄLLA` | 48 236 | Uttryckligt i Ediel-källan eller annan publicerad källa, med sida eller cell i `sakerhet_grund`. | Rapportera som **FEL**. Citera källan. |
+| `HÄRLEDD` | 419 | Entydig sammanläsning av flera källställen, eller en K-rättelse. Källorna står i `sakerhet_grund`. | Rapportera som **FEL** och ange att regeln är härledd. |
+| `BESLUT` | 1 268 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
+| `LUCKA` | 3 341 | Tillfälligt val. Luckans ID står i `lucka`. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, inte som fel. |
+
+L-V54-01 (1 058 rader) är rader som saknar sid- eller cellhänvisning, till exempel provdata och översikter. En avvikelse mot en sådan rad är aldrig ensam ett fel. Kontrollera i stället mot en rad med KÄLLA, HÄRLEDD eller BESLUT för samma meddelande och fält.
+
+L-Svk9 (upprepad kvalificerare, NAD-roll eller DTM i SG8) gäller bara utfallet vid upprepning. Själva fältregeln i samma rad är källbelagd. Pröva därför fältregeln som KÄLLA och upprepningen som LUCKA.
+
+## 4. Arbetsgång
+
+1. **Välj omfång.** Filtrera på `meddelande`, `variant`, `falt`, `riktning` och giltighet. Exempel: alla fält som DDQ tar emot i Z04L och som gäller 2026:
+
+   ```python
+   import json
+   P = json.load(open('regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json)'))['poster']
+   sel = [p for p in P if p['typ'] == 'fält' and p['variant'] == 'Z04L'
+          and 'tar emot' in p['riktning'] and p['giltig_till'] in ('', '2027-03-31')]
+   ```
+
+2. **Hitta koden.** Börja i tabellen i avsnitt 5. Sök sedan med `git grep` på fältnummer, segment och kod (till exempel `git grep -n "A903" -- lib/ediel`).
+3. **Jämför regel för regel.** Läs `forvantat_beteende` och kontrollera i koden:
+   - att sändningen bygger fältet med rätt segment, element, kvalificerare och format;
+   - att mottagningen gör den kontroll som står i kolumnen Kontroll vid mottagning;
+   - att kvittensen har rätt ERC, A903, A904 och A905 (PRODAT), A902 och A904 eller UTILTS-ERR-kod (UTILTS) och UCI/0083 (CONTRL).
+4. **Pröva med testfallet.** Kör ett befintligt test eller skriv ett nytt med indata och utfall från `testfall`. Ett test ska anropa koden och inte jämföra källtext.
+5. **Rapportera.** En rad per post: `id`, `sakerhet`, utfall (`OK`, `FEL`, `FEL MOT BESLUT`, `LUCKA`, `SAKNAS I KODEN` eller `EJ PRÖVAD`), kodställe (fil och rad), test som visar utfallet och kort motivering. Ange posternas `id` exakt, så att rapporten kan slås ihop med JSON-filen.
+
+## 5. Var i koden man letar
+
+Sökvägarna nedan finns i repot. De kontrollerades med `git ls-files` och `git grep` 2026-12-05 på commit `7a31c780`. Kontrollera dem igen om koden har ändrats.
+
+| Del av regelmatrisen | Flikar och poster | Kodställen att börja i |
+|---|---|---|
+| Kuvert och syntax (UNA, UNB, UNH, UNT, UNZ) | Fältkatalog, `meddelande` = Kuvert; EDIFACT-kuvert; Segmentstruktur; UNSM-flikarna | `lib/ediel/core/edifactTokenizer.ts`, `lib/ediel/core/edifactParser.ts`, `lib/ediel/core/una.ts`, `lib/ediel/core/unb.ts`, `lib/ediel/core/unh.ts`, `lib/ediel/core/unt.ts`, `lib/ediel/core/unz.ts`, `lib/ediel/core/unsmGrammar.ts`, `lib/ediel/core/syntaxValidator.ts`, `lib/ediel/core/edifactValidation.ts` |
+| CONTRL (sändning och mottagning) | Fältkatalog, `meddelande` = CONTRL; fliken CONTRL; beslut D2, D12, E11 | `lib/ediel/contrlEngine.ts`, `lib/ediel/ack/buildContrl.ts`, `lib/ediel/ack/technicalSyntaxAuthority.ts`, `lib/ediel/rulebook/contrlRulebook.ts` |
+| Dubbletter (UNB/0020, BGM/1004, IDE+24) | Beslut D12, E11, U-DUBB-01; fält 203 och 505 | `lib/ediel/core/dedupe.ts`, `lib/ediel/inbound/duplicateResponses.ts`, `lib/ediel/ack/ackCorrelation.ts`, `lib/ediel/core/receivedUtiltsHeaderValidation.ts`, `lib/ediel/core/receivedUtiltsTransactionValidation.ts` |
+| PRODAT: tolkning och fältkontroll | Fältkatalog, `meddelande` = PRODAT Zxx; PRODAT per undertyp; PRODAT 27A per undertyp; flikarna per undertyp | `lib/ediel/prodat/parseProdat.ts`, `lib/ediel/prodat/parser.ts`, `lib/ediel/prodat/validateProdat.ts`, `lib/ediel/prodat/prodat26AFieldMatrix.ts`, `lib/ediel/prodat/prodatFieldRules.ts`, `lib/ediel/prodat/prodatSubtypeRequirement.ts`, `lib/ediel/core/receivedProdatObjectValidation.ts`, `lib/ediel/rulebook/prodatRulebook.ts`, `lib/ediel/rulebook/fieldMatrix.ts` |
+| PRODAT: byggande per undertyp | Byggregel vid sändning; flikarna Z01–Z18 | `lib/ediel/prodat/buildProdat.ts`, `lib/ediel/prodat/z03.ts`, `lib/ediel/prodat/z04.ts`, `lib/ediel/prodat/z05.ts`, `lib/ediel/prodat/z06.ts`, `lib/ediel/prodat/z09.ts`, `lib/ediel/prodat/z10.ts`, `lib/ediel/prodat/z13.ts`, `lib/ediel/prodat/z14.ts`, `lib/ediel/prodat/z15.ts`, `lib/ediel/prodat/z18.ts` |
+| APERAK för PRODAT (ERC, A903, A904, A905, BGM/1225) | Fältkatalog, `meddelande` = APERAK för PRODAT; kolumnen Felkod i PRODAT-raderna; APERAK fält | `lib/ediel/aperakEngine.ts`, `lib/ediel/ack/buildAperak.ts`, `lib/ediel/ack/errorCodeMapper.ts`, `lib/ediel/prodat/prodatAperak.ts`, `lib/ediel/prodat/prodatAperakText.ts`, `lib/ediel/rulebook/ackGuidePolicy.ts`, `lib/ediel/rulebook/aperakRulebook.ts` |
+| UTILTS: tolkning, fältkontroll och paketering | Fältkatalog, `meddelande` = UTILTS E66, S07, E31, S05, S02, S03, E73, E74; Fält per meddelande; beslut E42 | `lib/ediel/utilts/parseUtilts.ts`, `lib/ediel/utilts/validateUtilts.ts`, `lib/ediel/utilts/packagingGuide.ts`, `lib/ediel/utilts/resolution.ts`, `lib/ediel/utilts/e66.ts`, `lib/ediel/utilts/e31.ts`, `lib/ediel/utilts/s02.ts`, `lib/ediel/utilts/s03.ts`, `lib/ediel/core/receivedUtiltsFunctionalValidation.ts`, `lib/ediel/rulebook/utiltsRulebook.ts`, `lib/ediel/rulebook/utiltsFieldMatrix.ts`, `lib/ediel/rulebook/utilts25A5.ts` |
+| UTILTS-ERR och APERAK för UTILTS | Fältkatalog, `meddelande` = UTILTS ERR och APERAK för UTILTS; beslut E41, U-APERAK-01 | `lib/ediel/ack/buildUtiltsErr.ts`, `lib/ediel/utilts/utiltsErrorReason.ts`, `lib/ediel/utilts/utiltsAperak.ts`, `lib/ediel/rulebook/utiltsAckPolicy.ts` |
+| Version och giltighet (26.A, 27.A, 25.A-5) | `giltig_fran`, `giltig_till`; PRODAT 27A per undertyp; PRODAT 27A övergång | `lib/ediel/rulebook/versionSelector.ts`, `lib/ediel/core/versionRegistry.ts`, `lib/ediel/core/edifactReferenceConstraints.ts` |
+| Certifikat, kryptering och spärrkontroll | Certifikat och kryptering; beslut E53 och Svk34 (L-Svk34) | `lib/ediel/transport/smime.ts`, `lib/ediel/transport/encryption.ts`, `lib/ediel/transport/exception/previousCrl.ts`, `lib/ediel/certificates/actorCertificateRefresh.ts` |
+| Tillstånd och energidelning (Z13–Z18, syfte B71–B76) | Flikarna för Z13, Z14, Z15 och Z18; L-Ei1 | `lib/ediel/prodat/prodatReportingPermissionTypes.ts`, `lib/ediel/prodat/prodatIncomingReportingPurpose.ts`, `lib/ediel/prodat/receivedZ14ReportingContext.ts`, `lib/ediel/permissions/z15HandleTermination.ts` |
+| Befintliga tester och godkända regler | – | `__tests__/ediel-ack-01-contrl.test.ts`, `__tests__/ediel-ack-02-prodat-aperak.test.ts`, `__tests__/ediel-ack-04-05-utilts-ack.test.ts`, `quality/audits/ediel-masterplan-v2/coverage.json`, `docs/ediel/acknowledgements.md` |
+
+Observation när instruktionen skrevs (ingen granskning): `git grep -n "E2SE7A" -- lib/ediel` gav inga träffar. Profilen för 27.A från 2027-04-01 bör därför sökas särskilt när posterna med `giltig_fran` = `2027-04-01` jämförs.
+
+## 6. Regler för jämförelsen
+
+- Jämför bara mot poster med rätt giltighet. Under två veckor efter 2027-04-01 hanteras även den föregående versionen (T 24.A r7 §1.4; beslut Svk19).
+- R/D/O i kolumnen "R/D/O i undertypen" gäller undertypen. "R/D/O i källan (huvudtyp)" är tryckt status i P §2.2 och har kontrollerats mot källan för alla PRODAT-, UTILTS-, APERAK- och CONTRL-rader.
+- Ett fält som inte används i undertypen (–) får inte ge negativ APERAK eller negativt CONTRL om det skickas med (T 24.A r7 §7.5).
+- Ändra inte matrisen för att den ska stämma med koden. Avvikelser rapporteras. Om matrisen är fel mot källan rapporteras det separat med källhänvisning.
+- Lucklistans tillfälliga val gäller tills den som kan svara har svarat. Rapportera inte en lucka som stängd utan svar.

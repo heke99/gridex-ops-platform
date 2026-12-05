@@ -2,7 +2,7 @@
 
 Källa: `../regelmatris-v53/Ediel_regelmatris_Gridex_OPS_v53.xlsx` (oförändrad, SHA-256 51822f9be14fabf8290ad57ff45325cb8ed5bb1e705ca270cc41b228b7622aaf).
 
-v54 är byggd i fyra omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`. Båda filerna byggs om från v53 med samma skript (build54r3.py), så omgång 1–3 ligger i samma resultat. Omgång 4 läggs till av omg4.py ovanpå utdata från build54r3.py (441 poster i Ändringar v54). Fliken **Ändringar v54** har kolumnen Omgång (14 778 poster, varav 1 169 i omgång 2 och 7 869 i omgång 3).
+v54 är byggd i fem omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`. Båda filerna byggs om från v53 med samma skript (build54r3.py), så omgång 1–3 ligger i samma resultat. Omgång 4 läggs till av omg4.py ovanpå utdata från build54r3.py (441 poster i Ändringar v54). Omgång 5 läggs till av omg5.py ovanpå utdata från omg4.py (630 poster i Ändringar v54). Fliken **Ändringar v54** har kolumnen Omgång (14 778 poster, varav 1 169 i omgång 2 och 7 869 i omgång 3).
 
 ## Flikar före och efter
 
@@ -130,6 +130,77 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 | NOT-8 | Start här rad 54: UTILTS S05 länkar till Fält i S01 S05 och S06. |
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
+
+## Omgång 5: granskningen av omgång 4, samlade svar, säkerhet och jämförelseunderlag
+
+Underlag: `kontroll/GRANSKNING_v54_omg4.md` (4 FEL, 5 SAKNAS, 4 MOTSÄGELSE, 3 OSÄKER, 7 NOT) och `../beslut/kontroll_samlade_svar.md` (8 regler). Bygget är build54r3.py och omg4.py följt av omg5.py, som läser utdata från omg4.py. Arkivet är inte ändrat. Alla ändringar har Omgång 5 i Ändringar v54 (630 poster: OMSKRIVEN CELL 148, NY RAD 3, NYA KOLUMNER 477, OMSKRIVEN FLIK 2).
+
+### A. Fynden i GRANSKNING_v54_omg4.md
+
+| Fynd | Rättning |
+|---|---|
+| G4-01 SAKNAS | 27.A-rader för alla undertyper: katalogen har nu 6 630 rader, varav 2 926 för 26.A r4 (till och med 2027-03-31, 38 undertyper) och 3 234 för 27.A r1 (från 2027-04-01, 42 undertyper, källa P 27.A och fliken PRODAT 27A per undertyp). Kolumnerna Giltig från och Giltig till är nya. |
+| G4-02 FEL | Fält 508 i UTILTS: UTILTS-ERR E50 (U Bilaga 2 s. 130–131). E14 bara som sista utväg (s. 133). |
+| G4-03 FEL | A903 hänvisar till P §3.3 s. 94, och intervallet för §3.3 är s. 93–96 (A905 på s. 96). Gäller katalogen, byggflikarna och handboken. |
+| G4-04 FEL | E14 hänvisar till U Bilaga 2 s. 133, och Bilaga 2 anges som s. 130–133. |
+| G4-05 FEL | Fält 312: kodkolumnen anger E2SE6A (26.A) och E2SE7A (27.A) och rättelsepost K-02 (80 rader). |
+| G4-06 MOTSÄGELSE | Fält 235/236: ERC 41 borttagen; saknat fält avvisas aldrig (0 rader med ERC 41 kvar). |
+| G4-07 MOTSÄGELSE | Fält 313: "Saknas: ERC 41" borttagen; utelämnad 313 avvisas inte (T §2.2 s. 18), K-01 kopplad (80 rader), 27.A-raderna har regeln i kontrollkolumnen. |
+| G4-08 och G4-12 | L-Svk9 sitter bara på fält som används i undertypen (0 rader med – eller X) och omfattar NAD-roller i SG17 och DTM i SG8 (1 230 rader). |
+| G4-09 och G4-10 SAKNAS | Nya rättelseposter K-05 (Z34/E34, 4 rader) och K-06 (mikroproduktion, 80 rader, med rättelse i kolumnen Villkor). |
+| G4-11 SAKNAS | L-Svk22 kopplad till 208, UNH/0062, UNZ/0036. |
+| G4-13 MOTSÄGELSE | CONTRL UNB/0031: källkolumnen förklarar att D är den generella UNB-tabellen och att fältet utelämnas i CONTRL (T §4.2.1 s. 25). |
+| G4-14 OSÄKER | "Okänd anläggning ger … 105" ersatt med "Anläggning som inte kan identifieras ger … 105", märkt härledd ur TGT 3.2.1. |
+| G4-15 OSÄKER | Z18 fält 324: B77–B80 märkt härledd (P 27.A Bilaga 4 s. 125 tillåter även E37, som nätet anger i Z15). |
+| G4-16 OSÄKER | Inte rättat: CONTRL- och kuvertraderna är fortfarande kontrollerade i stickprov och mot T:s tabeller för R/D/O (75 lika), inte rad för rad i alla kolumner. |
+| G4-18 och G4-19 NOT | L-Svk10 stängd (ej tillämplig för Gridex mottagning) och L-Q-D-03 avgränsad (gäller nätföretaget). Beslutstabellen, matrisen och handboken säger samma sak. |
+| G4-20 NOT | L27-01 räknas som egen kombination (Ei och Svenska kraftnät). |
+| G4-21 NOT | Fält 262: kodkolumnen anger Giltigt Ediel-id för balansansvarig; 160 och SVK är kvalificerare. |
+| G4-17, G4-22, G4-23 NOT | Ingen åtgärd utöver G4-08, G4-10 och G4-16. |
+
+### B. kontroll_samlade_svar.md
+
+`../beslut/BESLUTSTABELL_v54.tsv` har 169 poster (BESLUTAT 143, TILLFÄLLIGT DRIFTVAL – ÖPPEN 26). Ändrat: E42 (hänvisning till §3.9:s segmenttabeller och §3.6.20, 99 999 för SG8 i UTILTS och SG4 i APERAK), D2 (CONTRL sänds alltid, UNB/0031 utelämnas, 0083 är 1 eller 4), D12 och E11 (återanvänt UNB/0020, aktiva meddelanden i EDI-loggen), D6 och E54 (TGT sänder och validerar inte 0035), E53 och Svk34 (EDIEL CA v2 och v3, CP-SVK OID), E2 och Svk2 (bruten LIN-sekvens ger 27). Nya: U-DUBB-01 (42/203 och 42/505) och U-APERAK-01 (BGM/1001 312 och 313). Lucklistan: L-Svk9, L-Svk22 och L-Svk34 är avsmalnade. Brevets numrering och posterna står i `LUCKLISTA.md`. Fliken Beslut 2026-12-05 och `bygghandbok/BESLUT.md` är uppdaterade.
+
+### C och D. Säkerhet och jämförelseunderlag
+
+Varje regelrad i 477 byggflikar har fem nya kolumner: Regel-ID v54, Säkerhet, Säkerhetsgrund, Förväntat beteende och Testfall. Där en flik redan hade kolumnen Testfall heter den nya "Testfall (jämförelse)". Fältkatalogen har samma uppgifter samt Giltig från, Giltig till och Riktning. Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppslag och Lucklista har inga regelrader.
+
+| Säkerhet | Byggflikar | Fältkatalog | Summa |
+|---|---|---|---|
+| KÄLLA | 44 212 | 4 024 | 48 236 |
+| HÄRLEDD | 297 | 122 | 419 |
+| BESLUT | 762 | 506 | 1 268 |
+| LUCKA | 1 363 | 1 978 | 3 341 |
+| Summa | 46 634 | 6 630 | 53 264 |
+
+Regler för klassningen: LUCKA om raden hänvisar till lucklistan (L-…) eller är ett tillfälligt driftval; annars BESLUT om raden bygger på Beslut 2026-12-05 (ID); annars HÄRLEDD om raden är märkt härledd och har källhänvisning; annars KÄLLA om raden har sida, paragraf, bilaga, rad eller cell. Rader utan sådan hänvisning är LUCKA med L-V54-01 (1 058 rader). En dokumentlänk utan sida räknas inte som källhänvisning. Rättelseposter (K-…) gör en rad HÄRLEDD, inte LUCKA. Klassningen är mekanisk: den visar att det finns en hänvisning, inte att varje cell har lästs om mot källan i omgång 5.
+
+Stabilt ID: radens befintliga ID när det är unikt i hela matrisen, annars R-<meddelande>-<fält>-<nr>. Export: `regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json)` (53 264 poster, alla kolumner, cirka 100 MB), `regler_v54.csv.gz` (samma poster utan kolumnen `kolumner`) och `JAMFORELSE_INSTRUKTION.md`. Sökvägarna i instruktionen är kontrollerade med `git ls-files` och `git grep`.
+
+### Kontrollutfall omgång 5
+
+| Kontroll | Utfall |
+|---|---|
+| Interna länkar till flik som saknas eller rad utanför fliken | **0** av 24 299 |
+| Tabeller: kolumnlista, autofilter, ingen data efter tabellen, unika namn | 481 tabeller, **0** fel |
+| ID-token efter omgång 4 (utom Ändringar v54, Fältkatalog och Lucklista) som saknas efter omgång 5 | 1 av 41 008: L-Q-D-03 (stängd lucka, avsiktligt) |
+| R/D/O-celler i befintliga flikar som ändrats | **0** av 36 499 |
+| Ändrade celler som inte står i Ändringar v54 | **0** flikar |
+| R/D/O 26.A mot Uppgifter i PRODAT 26-A | 2926 lika, **0** olika |
+| R/D/O 27.A mot fliken PRODAT 27A per undertyp (tryckt status) och mot Uppgifter i PRODAT | 3150 lika och 0 olika; 3234 lika och 0 olika |
+| R/D/O UTILTS mot U 25.A-5 §3.7 | 358 lika, **0** olika |
+| R/D/O CONTRL, kuvert och PRODAT-APERAK mot T och P §3.3 | 75 lika, **0** olika |
+| Rader utan Säkerhet (byggflikar och katalog) | **0** av 53 264 |
+| KÄLLA utan sid-, paragraf-, bilaga-, rad- eller cellhänvisning | **0** |
+| HÄRLEDD utan källor, BESLUT utan beslutets ID | **0**, **0** |
+| LUCKA utan post i lucklistan | **0** |
+| JSON: validerar, antal poster = rader med Säkerhet i arbetsboken, unika ID, tomma jämförelsefält | ja, ja (53 264), 0 dubbletter, 0 tomma |
+| ÖPPEN FRÅGA i matrisen, handboken och lathunden utan post i lucklistan | **0** (319 med post); Svk10 och Q-D-03 kvar som öppna: 0 |
+| Poster med tillfälligt driftval utan post i lucklistan | **0** |
+| Fältkatalogens nio uppgifter: tomma | **0** |
+| check_hb.py mot v54-handboken | **0** fel, 14 info (samma som i omgång 4) |
+| check_v53_regler.py mot v54-handboken | **0** fel |
 
 ## Omgång 4: beslut, 2027, fältkatalog och lucklista
 
@@ -337,20 +408,27 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 5: patch_katalog.py (skapar katalog54r5.py ur katalog54.py), omg5_katalog.py, beslut54r5.py, luck5.py, sak5.py (säkerhet, ID, förväntat beteende och testfall), omg5.py (enda skrivaren av v54 i omgång 5 och av regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json)/.csv), hb5.py, kontroll54r5.py och doc5.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 4: beslut54.py (beslutstabellen), kallor.py (läser källtexterna), katalog54.py (fältkatalogen), luck54.py (lucklistan), omg4.py (enda skrivaren av v54 i omgång 4), hb54.py (handbok och lathund), kontroll54r4.py och doc54r4.py. Skripten ligger utanför repot och är inte incheckade.
 
 Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skrivaren av v54 och arkivet, alla tre omgångarna), krav3.py (Krav från kodflikar i omgång 3), kontroll54r3.py, doc54r3.py, check_hb.py och check_v53_regler.py. Beslut per kolumn, flikar, kravrader och arkiverade rader står i Ändringar v54 och `flyttlista_v54.tsv` (rader per typ och omgång: flik omg 1: 444, flik omg 2: 97, kolumn omg 1: 267, kolumn omg 2: 3, kolumn omg 3: 47, kolumn återställd omg 2: 88, rad omg 1: 29, rad omg 3: 1 501, rad arkiverad omg 2: 681, rad arkiverad omg 3: 7 804). Typen "kolumn återställd" omg 2 omfattar 3 Bevisgräns-kolumner i Z09D/Z09FG/Z09B lokala byggprov som togs bort igen i omgång 3.
 
 ## SHA-256
 
+KONTROLL_v54.md har ingen egen rad (filen kan inte innehålla sin egen kontrollsumma). README.md räknas efter att README uppdaterats i omgång 5.
+
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | aa0d331cab6e59a0ecb48fe3c77bc125ccd75193e45a8008f0ec5dd0f282a476 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | e19acfb34a7b565c965442cc834cce9c9d7720a0a6588b35f0c5240b1b278de4 |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | bf0cc02ba00cf8f1048acb6451acca9e288a494b5c00ec817e5e841f9b189ff7 |
+| regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json) | 4325cb69f8f2e6c536c6c1a30a5a378d73ac50013cd7f6ffff330c985d0fe487 |
+| regler_v54.csv.gz | 12b56f5f3ebd1ffb359bba974414284d53f9653a222ca690ae5e5d41620f2b19 |
+| JAMFORELSE_INSTRUKTION.md | 901e95670f3f10e949a07a467d8f85f6fc76e7e65e815448d5e51e6b10acd531 |
 | flyttlista_v54.tsv | 79ea3e0ac01c2f3b5427334898a90162fbad6c711ca09ee9eee67a07fd4381fc |
-| LUCKLISTA.md | c412a4e0c32b6fb8cf2694e40b011fe26e81871c7d464748226e35626fe3d4d6 |
+| LUCKLISTA.md | 998d4c16734fc3017042d4f5a4c68c576ac3bb4a6f9df34759906e64f888146f |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | e86235f3f218fc75885e13353f8c5cfe426f123673faed5eff7fc87053b75be1 |
+| README.md | cd68d87e070344a381728099fe16b0f38a3a3d4e0889774f7574f8e012ddb454 |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -360,7 +438,7 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 | bygghandbok/14_Z05.md | 48ad74d60c8f61734c0192a857c709055a134548a3f0d16341a736fb5417d774 |
 | bygghandbok/15_Z06.md | d83b7632425897610aabeb11cc09888d76a1e729594f7980371bef8221b14e8c |
 | bygghandbok/16_Z08.md | 528b6a953ecbc3fd2b2763265210ab9ed9d14c8abb8cc799bd3651f4e95ad472 |
-| bygghandbok/17_Z09.md | 125dd59e8049eb86117192480f75189a237c37554bc6df3ac33cddcf157da4d6 |
+| bygghandbok/17_Z09.md | 9ff8e4778dd73ed73377be3e70756e89e83a3d8d373a502498a0103de765b1b1 |
 | bygghandbok/18_Z10.md | dcc91386de57575c5f1e3591bd6c4b1b18c41a3269bdb52a230f488f7abb4c49 |
 | bygghandbok/20_Z13.md | d8d6e421080a2bfbb30d345a8ed1e489c7f42050d42e4cf0b5ece75a6030c8ec |
 | bygghandbok/21_Z14.md | 112f4ddece6a722f55c9c36ba04463dba3e96d4acbb74f5eefb53018b7c20fba |
@@ -379,14 +457,15 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 | bygghandbok/50_APERAK_UTILTS.md | 81c454571c64257b3963c49ea4e93394cce51eb18d39d1ac1fc82ddb0cc8b983 |
 | bygghandbok/60_AI_BI_lista.md | 3559777728657cccfd490a8ae9afd5e97174a1f4f9d13837dd4468cd0bc14e56 |
 | bygghandbok/90_kodlistor.md | bacc9601ed094fa9b8733c25fc355896a01550a74445b1594ccec3f4dc6c5517 |
-| bygghandbok/95_frister_och_bevakningar.md | c1533362806f8d106d62415ecb4ff53b833bfe408b30c91d96adc13bf798181e |
+| bygghandbok/95_frister_och_bevakningar.md | cb2ae81e0569eecc8741cd84c3a6a656115b5e6801ccdc14125dc353100ad56e |
 | bygghandbok/96_verifieringsfall.md | 02cef5be6de985e3ed09cb08a8a97f95a56d12ebf60402d0e68ea4725baa6aba |
 | bygghandbok/99_andringar_2027.md | 5558d032211a698cff3be39d8409ba083a38660c0980b7acc3b92654c27eb443 |
-| bygghandbok/BESLUT.md | 4818d5e26e0e26c809f85efa14b82ad62a1eef86405274ead454f7f117cc0d93 |
+| bygghandbok/BESLUT.md | 8460dc7941f868ac7a101c0174164776c8ec43f5d7e9bbe2f0b47933d0e75890 |
 | bygghandbok/KONTROLL_HANDBOK.md | f805faec4a179b92d2d19699db4a0e7d78154ec5694e68117eaa6a9b16f9fc5b |
 | bygghandbok/README.md | efddd444c66e180f82f7cebbf5d2d1dacd3d9ab68f7da39478f03a6a4874c21b |
 | bygghandbok/kontroll_fynd.tsv | 6b68b680f1901dd5c09df0cac2509f7a199d91cadd06e79db6139e4873ffaf96 |
 | kontroll/GRANSKNING_v54.md | 390d28f62a5326805cba9178512bd4626044793c1fe07cafe290da1b9c211239 |
 | kontroll/GRANSKNING_v54_omg2.md | 76afa655cfba1db020a7ed352350631c9af83dedd10db05d19f4e06ae72241f9 |
+| kontroll/GRANSKNING_v54_omg4.md | 31344b02f6bea6f602117ae1984fd78322d4d361c8290702b894cdfd65cf748c |
 | ../beslut/BESLUTSTABELL_v53.tsv | 3773d6a477e8498ecb8e033855974441f2b3f0c73358a979e82ca716a3c3a163 |
-| ../beslut/BESLUTSTABELL_v54.tsv | 3773d6a477e8498ecb8e033855974441f2b3f0c73358a979e82ca716a3c3a163 |
+| ../beslut/BESLUTSTABELL_v54.tsv | 23eaf236a79a5a0c5fa3e752fc5526e77728b07037e46e6f8f03f9f9c210452e |

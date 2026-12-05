@@ -138,7 +138,7 @@ Status följer [BESLUT.md](BESLUT.md). Gränsfallen testas enligt [96_verifierin
 | 7 | NULL-värde före eller efter femte vardagen | Bevaka E:s frist; NULL efterlyses efter nästa rapporttillfälle | VT-28 |
 | 8 | Lagringstider för råfiler, kvittenser och ärenden | Öppen fråga (J2, till ägaren; lucklistan L-J2). Tills vidare: inget gallras förrän tiderna är fastställda; utväxlingsloggen minst 30 dagar; räkenskapsinformation enligt bokföringslagen | J2 |
 | 9 | Z04L 24 timmar: helger, årsskifte och Z05L | Daterad regel med källa (Svk38, se BESLUT.md); det som källan inte anger för 2027 står i lucklistan L27-02 (`../LUCKLISTA.md`) och tas inte med nu. Tillfälligt val: se rad 18–19 | E23, Svk38 |
-| 10 | Nätföretagets underrättelser till Svenska kraftnät enligt EIFS 11 kap. 14–16 §§ | Öppen fråga (Q-D-03, till Svenska kraftnät; lucklistan L-Q-D-03). Tills vidare: inget sändningsflöde byggs för 11 kap. 14–16 §§; raderna märks som ej tillämpliga för DDQ/DGI. Enligt källa (Q-D-03): för 17 § görs anmälan i eSett Online Service (H §7.2.3–7.2.4 s. 152) | Q-D-03 |
+| 10 | Nätföretagets underrättelser till Svenska kraftnät enligt EIFS 11 kap. 14–16 §§ | Avgränsning (Q-D-03, omgång 5): gäller nätföretaget, inte DDQ/DGI; se BESLUT.md. Tidigare driftval: inget sändningsflöde byggs för 11 kap. 14–16 §§; raderna märks som ej tillämpliga för DDQ/DGI. Enligt källa (Q-D-03): för 17 § görs anmälan i eSett Online Service (H §7.2.3–7.2.4 s. 152) | Q-D-03 |
 | 11 | EIFS efter lagbytet 2027-01-01 | Enligt källa (Ei6): EIFS 2025:1 gäller oförändrad och versionsstyrs när Ei ändrar den; paragrafhänvisningar mappas inte automatiskt | Ei6 |
 
 ## Omgång 4 (v54): bevarande, återkallelse och självfakturering
