@@ -11,6 +11,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const capture = readFileSync('__tests__/fixtures/audit19-move-out-pre-api60.sql', 'utf8')
 const model = readFileSync('supabase/migrations/20261206100000_portal_application_retention_model.sql', 'utf8')
+  // DB05 install-owner scope (role membership) is exercised by CI's clean replay, not pglite.
+  .replace(/-- DB05_INSTALL_OWNER_SCOPE_BEGIN[\s\S]*?-- DB05_INSTALL_OWNER_SCOPE_END\n/, '')
+  .replace(/-- DB05_INSTALL_OWNER_RESTORE_BEGIN[\s\S]*?-- DB05_INSTALL_OWNER_RESTORE_END\n/, '')
 const forward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const setter = 'public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)'
