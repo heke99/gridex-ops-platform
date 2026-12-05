@@ -622,13 +622,57 @@ $fn$;
 REVOKE ALL ON FUNCTION public.gridex_reopen_portal_access_v1(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_reopen_portal_access_v1(uuid, uuid, uuid, text) TO service_role;
 
+-- 6. Smalt undantag i postskyddet (ägarbeslut): gridex_ediel_retention.record_target_guard_v1
+--    tillåter DELETE i customer_portal_api_access_logs, customer_portal_events och
+--    customer_contract_signature_requests endast när
+--    - transaktionen har gridex.portal_retention_actor = systemkontot (sätts av
+--      gridex_purge_portal_application_records_v1 och nollställs innan den returnerar), och
+--    - raden själv är äldre än beslutad bevarandetid (12 mån inloggning/händelser, 2 mån
+--      för oanvända länkar efter återkallelse/utgång; använda länkar aldrig), och
+--    - kunden inte har legal hold eller aktiv behandlingsbegränsning.
+--    Allt annat skydd (tombstones, övriga tabeller, INSERT/UPDATE) är oförändrat. Kontrollen
+--    upprepar villkoren på raden, så även en förfalskad GUC kan bara radera redan gallringsbara rader.
+CREATE FUNCTION public.gridex_portal_retention_guarded_row_eligible_v1(p_table text, p_row jsonb)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT coalesce(
+    p_table IN ('customer_portal_api_access_logs', 'customer_portal_events', 'customer_contract_signature_requests')
+    AND NOT EXISTS (SELECT FROM public.customers c WHERE c.company_id = (p_row->>'company_id')::uuid
+                    AND c.id = (p_row->>'customer_id')::uuid AND c.legal_hold)
+    AND NOT EXISTS (SELECT FROM public.customer_processing_restrictions x WHERE x.company_id = (p_row->>'company_id')::uuid
+                    AND x.customer_id = (p_row->>'customer_id')::uuid AND x.status IN ('active', 'lift_decided'))
+    AND CASE WHEN p_table = 'customer_contract_signature_requests' THEN
+          p_row->>'used_at' IS NULL
+          AND ((p_row->>'revoked_at') IS NOT NULL OR (p_row->>'expires_at')::timestamptz <= now())
+          AND least((p_row->>'revoked_at')::timestamptz, (p_row->>'expires_at')::timestamptz)
+              + make_interval(months => public.gridex_portal_application_retention_months_v1((p_row->>'company_id')::uuid, 'abandoned_draft')) <= now()
+        ELSE (p_row->>'created_at')::timestamptz
+              + make_interval(months => public.gridex_portal_application_retention_months_v1((p_row->>'company_id')::uuid, 'login_history')) <= now()
+        END, false)
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_portal_retention_guarded_row_eligible_v1(text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION public.gridex_portal_retention_guarded_delete_allowed_v1(p_table text, p_row jsonb)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT coalesce(pg_catalog.current_setting('gridex.portal_retention_actor', true) = '7e5e0000-0000-4000-8000-00000000d0a1', false)
+    AND public.gridex_portal_retention_guarded_row_eligible_v1(p_table, p_row)
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_portal_retention_guarded_delete_allowed_v1(text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_portal_retention_guarded_delete_allowed_v1(text, jsonb) TO gridex_ediel_retention_owner;
+
 -- 5. Gallring (b)/(c). Dry-run ändrar ingenting och skriver ingen audit-rad. Skarpt
---    läge raderar endast eligible poster i tabeller utan inbyggd skyddsklass; varje
---    post i egen subtransaktion så att en referensblockerad post inte stoppar andra.
+--    läge raderar eligible poster; varje post i egen subtransaktion så att en
+--    referensblockerad post inte stoppar andra. Skyddade tabeller
+--    (customer_portal_api_access_logs, customer_portal_events,
+--    customer_contract_signature_requests) raderas endast när aktören är
+--    systemkontot (ägarbeslut "smalt undantag"); skyddet prövar då själv åldern,
+--    legal hold och behandlingsbegränsning igen. Annars native_class_retention_required.
 CREATE FUNCTION public.gridex_purge_portal_application_records_v1(p_company_id uuid, p_actor_user_id uuid, p_dry_run boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE run_id uuid := gen_random_uuid(); r record; v_outcome text; summary jsonb; deleted_ids uuid[] := '{}'; n integer;
+  v_system boolean := p_actor_user_id IS NOT DISTINCT FROM '7e5e0000-0000-4000-8000-00000000d0a1'::uuid;
 BEGIN
   IF p_company_id IS NULL OR p_dry_run IS NULL THEN
     RAISE EXCEPTION 'portal_retention_invalid_arguments' USING ERRCODE = '22023';
@@ -646,10 +690,21 @@ BEGIN
   END IF;
   CREATE TEMPORARY TABLE IF NOT EXISTS gridex_portal_purge_outcomes (source_table text, record_id uuid, outcome text) ON COMMIT DROP;
   TRUNCATE pg_temp.gridex_portal_purge_outcomes;
+  IF v_system AND NOT p_dry_run THEN
+    PERFORM pg_catalog.set_config('gridex.portal_retention_actor', p_actor_user_id::text, true);
+  END IF;
   FOR r IN SELECT c.source_table, c.record_id FROM public.gridex_portal_application_retention_classify_v1(p_company_id) c
            WHERE c.decision = 'eligible' AND c.category IN ('login_history', 'abandoned_draft') ORDER BY 1, 2 LOOP
-    IF r.source_table IN ('customer_portal_api_access_logs', 'customer_portal_events', 'customer_contract_signature_requests') THEN
+    IF r.source_table IN ('customer_portal_api_access_logs', 'customer_portal_events', 'customer_contract_signature_requests')
+       AND NOT v_system THEN
       v_outcome := 'native_class_retention_required';
+    ELSIF r.source_table IN ('customer_portal_api_access_logs', 'customer_portal_events', 'customer_contract_signature_requests')
+       AND NOT public.gridex_portal_retention_guarded_row_eligible_v1(r.source_table, CASE r.source_table
+         WHEN 'customer_portal_api_access_logs' THEN (SELECT to_jsonb(x) FROM public.customer_portal_api_access_logs x WHERE x.id = r.record_id AND x.company_id = p_company_id)
+         WHEN 'customer_portal_events' THEN (SELECT to_jsonb(x) FROM public.customer_portal_events x WHERE x.id = r.record_id AND x.company_id = p_company_id)
+         ELSE (SELECT to_jsonb(x) FROM public.customer_contract_signature_requests x WHERE x.id = r.record_id AND x.company_id = p_company_id) END) THEN
+      -- Ersatt länk som ännu inte nått 2 månader: skyddet släpper den först efter bevarandetiden.
+      v_outcome := 'protected_retention_period_pending';
     ELSIF p_dry_run THEN
       v_outcome := 'would_delete';
     ELSE
@@ -660,12 +715,21 @@ BEGIN
           DELETE FROM public.website_customer_applications WHERE id = r.record_id AND company_id = p_company_id;
         ELSIF r.source_table = 'customer_onboarding_applications' THEN
           DELETE FROM public.customer_onboarding_applications WHERE id = r.record_id AND company_id = p_company_id;
+        ELSIF r.source_table = 'customer_portal_api_access_logs' THEN
+          DELETE FROM public.customer_portal_api_access_logs WHERE id = r.record_id AND company_id = p_company_id;
+        ELSIF r.source_table = 'customer_portal_events' THEN
+          DELETE FROM public.customer_portal_events WHERE id = r.record_id AND company_id = p_company_id;
+        ELSIF r.source_table = 'customer_contract_signature_requests' THEN
+          DELETE FROM public.customer_contract_signature_requests WHERE id = r.record_id AND company_id = p_company_id AND used_at IS NULL;
         END IF;
         GET DIAGNOSTICS n = ROW_COUNT;
         v_outcome := CASE WHEN n = 1 THEN 'deleted' ELSE 'not_found' END;
         IF n = 1 THEN deleted_ids := deleted_ids || r.record_id; END IF;
       EXCEPTION WHEN foreign_key_violation OR restrict_violation THEN
         v_outcome := 'delete_blocked_by_reference';
+      WHEN raise_exception THEN
+        IF SQLERRM NOT IN ('customer_record_native_class_retention_required', 'customer_record_retention_tombstoned') THEN RAISE; END IF;
+        v_outcome := 'protected_by_retention_guard';
       END;
     END IF;
     INSERT INTO pg_temp.gridex_portal_purge_outcomes VALUES (r.source_table, r.record_id, v_outcome);
@@ -680,6 +744,9 @@ BEGIN
         'record_ids_sha256', encode(sha256(convert_to(array_to_string(deleted_ids, ','), 'UTF8')), 'hex'),
         'login_history_months', public.gridex_portal_application_retention_months_v1(p_company_id, 'login_history'),
         'abandoned_draft_months', public.gridex_portal_application_retention_months_v1(p_company_id, 'abandoned_draft')));
+  END IF;
+  IF v_system AND NOT p_dry_run THEN
+    PERFORM pg_catalog.set_config('gridex.portal_retention_actor', '', true);
   END IF;
   RETURN jsonb_build_object('mode', CASE WHEN p_dry_run THEN 'dry_run' ELSE 'execute' END, 'company_id', p_company_id,
     'run_id', CASE WHEN p_dry_run THEN NULL ELSE run_id END, 'summary', summary);
@@ -713,5 +780,22 @@ CREATE CONSTRAINT TRIGGER zz_revoke_superseded_signature_links
 -- triggers, ediel-poa-contract-trigger-profile). Ett avtal som signerats på annat sätt gör
 -- ändå alla övriga länkar oanvändbara: signeringsfinaliseringen kräver status
 -- pending_signature och signed_at IS NULL (contract_not_pending_signature).
+
+DO $portal_retention_guard_exception$
+DECLARE b text; nb text;
+BEGIN
+  SELECT prosrc INTO STRICT b FROM pg_catalog.pg_proc WHERE oid = 'gridex_ediel_retention.record_target_guard_v1()'::regprocedure;
+  IF encode(sha256(convert_to(b, 'UTF8')), 'hex') <> 'da092a2c2b5003d44e83a5bf24317899bb947ec93fb3db4b2e61424fe59a0f3e'
+     OR length(b) - length(replace(b, $o$ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'customer_record_native_class_retention_required';$o$, '')) <> length($o$ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'customer_record_native_class_retention_required';$o$) THEN
+    RAISE EXCEPTION 'portal_retention_guard_anchor_required' USING ERRCODE = '42501';
+  END IF;
+  nb := replace(b, $o$ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'customer_record_native_class_retention_required';$o$,
+    $n$ IF TG_OP='DELETE' THEN IF public.gridex_portal_retention_guarded_delete_allowed_v1(TG_TABLE_NAME,to_jsonb(old)) THEN RETURN old;END IF;RAISE EXCEPTION 'customer_record_native_class_retention_required';$n$);
+  IF encode(sha256(convert_to(nb, 'UTF8')), 'hex') <> '26b5907aaa4e9150d53ad8d9164e65bd4f75369dcd82f8b8818aa7de7bd1703b' THEN
+    RAISE EXCEPTION 'portal_retention_guard_unrelated_change_forbidden' USING ERRCODE = '42501';
+  END IF;
+  EXECUTE format('CREATE OR REPLACE FUNCTION gridex_ediel_retention.record_target_guard_v1() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS %L', nb);
+END
+$portal_retention_guard_exception$;
 
 COMMIT;

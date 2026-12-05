@@ -103,10 +103,10 @@ function beforePurgeForward(captured: string) {
   }
   return restored
 }
-// The capture also contains the later portal retention forward 20261206100100 (helper 981e62a3) over
+// The capture also contains the later portal retention forward 20261206100100 (helper 49f1974d) over
 // 41ae39d2, which only appends five more consumer keys; reverse it first the same way.
 const portalForward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
-const portalHelperHash = '981e62a3be4b472a0c526f6f97b4de4754f8988f50d254a01572723732643de5'
+const portalHelperHash = '49f1974d366466c08eeed9d2348d558438f9eff04f58687a40e3285928d73a02'
 function portalConstant(name: string) {
   const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(portalForward)
   if (!match) throw new Error('Missing portal forward constant: ' + name)

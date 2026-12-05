@@ -21,10 +21,11 @@
 //    Aktören måste vara aktiv medlem i varje bolag; saknas den avbryts varje bolag med
 //    portal_retention_actor_not_configured innan något raderas, skickas eller stängs.
 //
-// Begränsning: customer_portal_api_access_logs, customer_portal_events och
-// customer_contract_signature_requests skyddas av gridex_ediel_retention.record_target_guard_v1
-// (DELETE nekas alltid). Gallringsbara rader där rapporteras som native_class_retention_required
-// och tas bort endast via det befintliga native-flödet (beslut, oberoende granskning, purge).
+// PORTAL_RETENTION_ACTOR_USER_ID ska vara systemkontot 7e5e0000-0000-4000-8000-00000000d0a1
+// (#1298). Endast det får det smala undantaget i gridex_ediel_retention.record_target_guard_v1:
+// customer_portal_api_access_logs/customer_portal_events äldre än 12 mån och oanvända,
+// återkallade/utgångna signeringslänkar äldre än 2 mån raderas, utom vid legal hold eller
+// behandlingsbegränsning. Annan aktör får native_class_retention_required för de tabellerna.
 export type Rpc = <T = unknown>(
   fn: string,
   args: Record<string, unknown>,

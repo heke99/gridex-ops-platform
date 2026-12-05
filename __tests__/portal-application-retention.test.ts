@@ -146,7 +146,8 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       'public.website_customer_applications', 'public.customer_onboarding_applications', 'public.customer_onboarding_legal_snapshots',
       'public.customer_contract_signature_requests', 'public.customer_contract_documents', 'public.tenant_email_outbox',
       'public.platform_table_classification',
-      'public.audit_logs', 'gridex_ediel_retention.audit19_approvals_v1', 'gridex_ediel_retention.decision_evidence_policies']) {
+      'public.audit_logs', 'gridex_ediel_retention.audit19_approvals_v1', 'gridex_ediel_retention.decision_evidence_policies',
+      'gridex_ediel_retention.record_class_catalog', 'gridex_ediel_retention.record_tombstones']) {
       await db.exec(table(name))
       // Fixture-only: unrelated NOT NULL columns of supporting tables are relaxed.
       if (!checked.has(name)) await db.exec(`do $$declare c text;begin for c in select attname from pg_attribute
@@ -159,7 +160,20 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       create table public.fixture_quote_ref (application_id uuid references public.customer_onboarding_applications(id));`)
     for (const name of ['public.gridex_normalize_audit_context_v1', 'public.gridex_guard_history_truncate_v1',
       'gridex_ediel_retention.audit19_guard_v1', 'public.gridex_customer_erasure_guard_v1',
-      'public.gridex_guard_merged_portal_customer_write', writer]) await db.exec(definition(schema, name))
+      'public.gridex_guard_merged_portal_customer_write', 'gridex_ediel_retention.record_target_guard_v1', writer]) await db.exec(definition(schema, name))
+    // Actual record-class guard on the three protected portal tables, owned as in production.
+    await db.exec(`alter table gridex_ediel_retention.record_class_catalog owner to gridex_ediel_retention_owner;
+      alter table gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner;
+      alter function gridex_ediel_retention.record_target_guard_v1() owner to gridex_ediel_retention_owner;
+      insert into gridex_ediel_retention.record_class_catalog (retention_class, source_table, permission_key, operation, redaction) values
+        ('portal_api_access_log','customer_portal_api_access_logs','k','redact','{}'),
+        ('portal_event','customer_portal_events','k','redact','{}'),
+        ('contract_signature_request','customer_contract_signature_requests','k','redact','{}');`)
+    for (const t of ['customer_portal_api_access_logs', 'customer_portal_events', 'customer_contract_signature_requests']) {
+      const trigger = new RegExp(`^CREATE TRIGGER zz_record_retention_target .* ON public\\.${t} .*;$`, 'm').exec(schema)
+      if (!trigger) throw new Error('Missing actual guard trigger on ' + t)
+      await db.exec(trigger[0])
+    }
     await db.exec(mainHelper())
     await db.exec(`alter function ${helper} owner to gridex_ediel_retention_owner;
       revoke all on function ${helper} from public,anon,authenticated,service_role;`)
@@ -521,6 +535,69 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
         `select action, metadata from public.audit_logs where entity_type='portal_application_purge_run'`)).rows
       expect(audit).toEqual([{ action: 'portal_retention.purged', metadata: expect.objectContaining({ deleted: 2 }) }])
       expect((await purge(false)).summary.every(x => x.outcome !== 'deleted')).toBe(true) // idempotent
+    })
+
+    describe('narrow guard exception for the system account (owner decision)', () => {
+      const SYSTEM = '7e5e0000-0000-4000-8000-00000000d0a1'
+      const exists = async (t: string, n: number) =>
+        (await db.query<{ n: number }>(`select count(*)::int n from public.${t} where id='${rec(n)}'`)).rows[0].n === 1
+      const directDelete = (t: string, n: number) => db.exec(`savepoint d; delete from public.${t} where id='${rec(n)}'`)
+        .then(() => db.exec('release savepoint d'), async (e) => { await db.exec('rollback to savepoint d'); throw e })
+      beforeEach(async () => {
+        await db.exec(`insert into public.company_memberships (company_id, user_id, status, is_active) values ('${A}','${SYSTEM}','active',true)`)
+      })
+
+      it('the purge run by the system account deletes only aged, unheld rows in the protected tables and audits counts', async () => {
+        const r = await purge(false, SYSTEM)
+        expect(outcome(r, 'customer_portal_api_access_logs', 'deleted')).toBe(1)
+        expect(outcome(r, 'customer_portal_events', 'deleted')).toBe(1)
+        expect(outcome(r, 'customer_contract_signature_requests', 'deleted')).toBe(1) // 42: unused, expired > 2 months
+        expect(outcome(r, 'customer_contract_signature_requests', 'protected_retention_period_pending')).toBe(1) // 46: revoked yesterday
+        expect(await exists('customer_portal_api_access_logs', 20)).toBe(false)
+        expect(await exists('customer_portal_events', 25)).toBe(false)
+        expect(await exists('customer_contract_signature_requests', 42)).toBe(false)
+        for (const n of [21, 22, 23]) expect(await exists('customer_portal_api_access_logs', n)).toBe(true) // hold, restriction, 11 months
+        for (const n of [41, 46]) expect(await exists('customer_contract_signature_requests', n)).toBe(true) // used, too recent
+        const audit = (await db.query<{ actor_user_id: string; metadata: { summary: unknown; deleted: number } }>(
+          `select actor_user_id, metadata from public.audit_logs where entity_type='portal_application_purge_run'`)).rows
+        expect(audit).toHaveLength(1)
+        expect(audit[0].actor_user_id).toBe(SYSTEM)
+        expect(audit[0].metadata.summary).toContainEqual({ source_table: 'customer_portal_api_access_logs', outcome: 'deleted', records: 1 })
+        expect(JSON.stringify(audit[0].metadata)).not.toContain(cust(1))
+        expect((await db.query<{ v: string }>(`select current_setting('gridex.portal_retention_actor', true) v`)).rows[0].v || '').toBe('')
+      })
+
+      it('any other actor still gets native_class_retention_required and deletes nothing protected', async () => {
+        const before = await fingerprint()
+        const r = await purge(false, actor)
+        expect(outcome(r, 'customer_portal_api_access_logs', 'native_class_retention_required')).toBe(1)
+        const after = await fingerprint()
+        for (const t of ['public.customer_portal_api_access_logs', 'public.customer_portal_events', 'public.customer_contract_signature_requests'])
+          expect(after[t]).toBe(before[t])
+      })
+
+      it('direct deletes stay refused: without the exception, within the period, under legal hold or restriction, used links', async () => {
+        // Without the transaction-local setting (any role, even the owner of the data).
+        await expect(directDelete('customer_portal_api_access_logs', 20)).rejects.toThrow(/native_class_retention_required/)
+        await expect(svc(`delete from public.customer_portal_api_access_logs where id='${rec(20)}' returning 1 r`)).rejects.toThrow()
+        // A forged setting still only releases rows that are themselves past retention and unheld.
+        await db.exec(`select set_config('gridex.portal_retention_actor','${SYSTEM}',true)`)
+        await expect(directDelete('customer_portal_api_access_logs', 23)).rejects.toThrow(/native_class_retention_required/) // 11 months
+        await expect(directDelete('customer_portal_api_access_logs', 21)).rejects.toThrow(/native_class_retention_required/) // legal hold
+        await expect(directDelete('customer_portal_api_access_logs', 22)).rejects.toThrow(/native_class_retention_required/) // restriction
+        await expect(directDelete('customer_contract_signature_requests', 41)).rejects.toThrow(/native_class_retention_required/) // used
+        await expect(directDelete('customer_contract_signature_requests', 46)).rejects.toThrow(/native_class_retention_required/) // too recent
+        await db.exec(`select set_config('gridex.portal_retention_actor','${actor}',true)`)
+        await expect(directDelete('customer_portal_api_access_logs', 20)).rejects.toThrow(/native_class_retention_required/) // not the system account
+      })
+
+      it('the guard keeps the exact predecessor body except the one DELETE branch', async () => {
+        const body = (await db.query<{ prosrc: string }>(`select prosrc from pg_proc where oid='gridex_ediel_retention.record_target_guard_v1()'::regprocedure`)).rows[0].prosrc
+        const original = /\bAS\s+\$\$([\s\S]*?)\$\$;/.exec(definition(schema, 'gridex_ediel_retention.record_target_guard_v1'))![1]
+        expect(body).toBe(original.replace(" IF TG_OP='DELETE' THEN RAISE", " IF TG_OP='DELETE' THEN IF public.gridex_portal_retention_guarded_delete_allowed_v1(TG_TABLE_NAME,to_jsonb(old)) THEN RETURN old;END IF;RAISE"))
+        const owner = (await db.query<{ o: string }>(`select pg_get_userbyid(proowner) o from pg_proc where oid='gridex_ediel_retention.record_target_guard_v1()'::regprocedure`)).rows[0].o
+        expect(owner).toBe('gridex_ediel_retention_owner')
+      })
     })
 
     it('rejects a non-member in execute mode', async () => {
