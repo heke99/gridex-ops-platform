@@ -2,13 +2,12 @@ import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, describe, expect, it } from 'vitest'
 
-// Fångst av objekt som bara fanns i produktionen: public.admin_users (platform_shared) och triggern
-// gridex_audit_company_memberships. Funktionskropparna nedan är produktionens prosrc byte för byte
-// (sha256 a1e15b67… respektive c83228b7…), eftersom migrationen jämför kroppens hash.
-const capture = readFileSync('supabase/migrations/20261207410000_capture_admin_users_and_membership_audit_trigger.sql', 'utf8')
+// Fångst av public.admin_users (platform_shared), som bara fanns i produktionen. Funktionskroppen nedan är
+// produktionens prosrc byte för byte (sha256 a1e15b67…), eftersom migrationen jämför kroppens hash.
+// Membership-granskningstriggern ägs av #1294 och ska inte röras här.
+const capture = readFileSync('supabase/migrations/20261207410000_capture_admin_users.sql', 'utf8')
 
 const ADMIN_USERS_AUDIT_SRC = "\nbegin\n  insert into public.admin_users_audit_events(admin_user_id, action, actor_user_id, old_row, new_row)\n  values (\n    case\n      when tg_op = 'INSERT' then coalesce(to_jsonb(new)->>'id', to_jsonb(new)->>'user_id')\n      when tg_op = 'UPDATE' then coalesce(to_jsonb(new)->>'id', to_jsonb(old)->>'id', to_jsonb(new)->>'user_id', to_jsonb(old)->>'user_id')\n      else coalesce(to_jsonb(old)->>'id', to_jsonb(old)->>'user_id')\n    end,\n    tg_op,\n    auth.uid(),\n    case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) else null end,\n    case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) else null end\n  );\n\n  if tg_op = 'DELETE' then\n    return old;\n  end if;\n  return new;\nend;\n"
-const CRITICAL_ROW_SRC = "\n      declare\n        v_old jsonb := case when TG_OP in ('UPDATE','DELETE') then to_jsonb(OLD) else null end;\n        v_new jsonb := case when TG_OP in ('INSERT','UPDATE') then to_jsonb(NEW) else null end;\n        v_company_id uuid := null;\n        v_actor uuid := null;\n        v_entity_id text := null;\n      begin\n        if TG_TABLE_NAME = 'audit_logs' then\n          return coalesce(NEW, OLD);\n        end if;\n\n        v_company_id := nullif(coalesce(v_new ->> 'company_id', v_old ->> 'company_id'), '')::uuid;\n        if v_company_id is null and TG_TABLE_NAME = 'companies' then\n          v_company_id := nullif(coalesce(v_new ->> 'id', v_old ->> 'id'), '')::uuid;\n        end if;\n\n        v_actor := nullif(coalesce(\n          v_new ->> 'updated_by',\n          v_new ->> 'created_by',\n          v_new ->> 'actor_user_id',\n          v_new ->> 'invited_by',\n          v_new ->> 'paused_by',\n          v_old ->> 'updated_by',\n          v_old ->> 'created_by',\n          v_old ->> 'actor_user_id',\n          v_old ->> 'invited_by',\n          v_old ->> 'paused_by'\n        ), '')::uuid;\n\n        v_entity_id := coalesce(v_new ->> 'id', v_old ->> 'id');\n\n        insert into public.audit_logs (\n          company_id,\n          actor_user_id,\n          entity_type,\n          entity_id,\n          action,\n          old_values,\n          new_values,\n          metadata\n        ) values (\n          v_company_id,\n          v_actor,\n          TG_TABLE_NAME,\n          v_entity_id,\n          lower(TG_TABLE_NAME || '_' || TG_OP),\n          v_old,\n          v_new,\n          jsonb_build_object(\n            'source', 'gridex_audit_critical_row_change',\n            'operation', TG_OP,\n            'table', TG_TABLE_NAME\n          )\n        );\n\n        return coalesce(NEW, OLD);\n      end;\n      "
 const REPLAY_SELECT_QUAL = "((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) OR (user_id = ( SELECT auth.uid() AS uid)))"
 const FRESH_ACL = '{postgres=arwdDxtm/postgres,authenticated=r/postgres,service_role=arwdDxtm/postgres}'
 const PROD_ACL = '{postgres=arwdDxtm/postgres,authenticated=rm/postgres,service_role=arwdDxtm/postgres}'
@@ -39,12 +38,6 @@ grant execute on function public.gridex_audit_admin_users_change() to service_ro
 grant usage on schema public, auth to anon, authenticated, service_role;
 grant execute on function auth.uid(), auth.role(), public.gridex_user_is_platform_admin() to anon, authenticated, service_role;
 grant select, insert, update, delete on public.company_memberships to authenticated;
-`
-const criticalRowFunction = `
-create function public.gridex_audit_critical_row_change() returns trigger language plpgsql security definer
-  set search_path to 'public', 'auth', 'extensions' as $fn$${CRITICAL_ROW_SRC}$fn$;
-revoke all on function public.gridex_audit_critical_row_change() from public;
-grant execute on function public.gridex_audit_critical_row_change() to service_role;
 `
 
 const open: PGlite[] = []
@@ -88,23 +81,14 @@ async function as<T>(pg: PGlite, role: 'authenticated' | 'anon', uid: string, sq
   }
 }
 
-describe('admin_users and membership audit trigger capture', { timeout: 60_000 }, () => {
-  it('fresh install creates admin_users, classification and both audit triggers and is idempotent', async () => {
-    const pg = await db(criticalRowFunction)
-    await pg.exec(capture)
-    expect(await acl(pg)).toBe(FRESH_ACL)
-    expect(await triggers(pg)).toEqual(['gridex_audit_company_memberships', 'trg_admin_users_audit_events'])
-    const cls = await pg.query(`select table_name, kind from public.platform_table_classification`)
-    expect(cls.rows).toEqual([{ table_name: 'admin_users', kind: 'platform_shared' }])
-    const before = await catalog(pg)
-    await pg.exec(capture)
-    expect(await catalog(pg)).toEqual(before)
-  })
-
-  it('skips the membership audit trigger when gridex_audit_critical_row_change() is absent (current chain)', async () => {
+describe('admin_users capture', { timeout: 60_000 }, () => {
+  it('fresh install creates admin_users, classification and its audit trigger and is idempotent', async () => {
     const pg = await db()
     await pg.exec(capture)
+    expect(await acl(pg)).toBe(FRESH_ACL)
     expect(await triggers(pg)).toEqual(['trg_admin_users_audit_events'])
+    const cls = await pg.query(`select table_name, kind from public.platform_table_classification`)
+    expect(cls.rows).toEqual([{ table_name: 'admin_users', kind: 'platform_shared' }])
     const before = await catalog(pg)
     await pg.exec(capture)
     expect(await catalog(pg)).toEqual(before)
@@ -122,8 +106,15 @@ describe('admin_users and membership audit trigger capture', { timeout: 60_000 }
     expect((after.cls as Array<{ kind: string }>).map(r => r.kind)).toEqual(['platform_shared'])
   })
 
+  it('leaves company_memberships triggers untouched (owned by #1294)', async () => {
+    const pg = await db()
+    await pg.exec(capture)
+    const rows = await pg.query(`select 1 from pg_trigger where tgrelid = 'public.company_memberships'::regclass and not tgisinternal`)
+    expect(rows.rows).toHaveLength(0)
+  })
+
   it('is a catalog no-op on a production-shaped database', async () => {
-    const pg = await db(criticalRowFunction)
+    const pg = await db()
     await pg.exec(capture)
     await pg.exec('grant maintain on public.admin_users to authenticated')
     expect(await acl(pg)).toBe(PROD_ACL)
@@ -143,26 +134,15 @@ describe('admin_users and membership audit trigger capture', { timeout: 60_000 }
     ['alter table public.admin_users disable trigger trg_admin_users_audit_events', /admin_capture_trigger_mismatch/],
     ['grant execute on function public.gridex_audit_admin_users_change() to authenticated', /admin_capture_audit_function_mismatch/],
     [`update public.platform_table_classification set kind = 'tenant_scoped' where table_name = 'admin_users'`, /admin_capture_classification_mismatch/],
-    ['alter table public.company_memberships disable trigger gridex_audit_company_memberships', /admin_capture_membership_trigger_mismatch/],
-    [`create or replace function public.gridex_audit_critical_row_change() returns trigger language plpgsql security definer
-       set search_path to 'public', 'auth', 'extensions' as $fn$ begin return coalesce(new, old); end $fn$`, /admin_capture_audit_function_mismatch/],
-    ['grant execute on function public.gridex_audit_critical_row_change() to anon', /admin_capture_audit_function_mismatch/],
   ])('aborts instead of overwriting drift: %s', async (drift, error) => {
-    const pg = await db(criticalRowFunction)
+    const pg = await db()
     await pg.exec(capture)
     await pg.exec(drift)
     await expect(pg.exec(capture)).rejects.toThrow(error)
   })
 
-  it('aborts when an existing membership trigger points elsewhere', async () => {
-    const pg = await db(criticalRowFunction)
-    await pg.exec(`create function public.other_audit() returns trigger language plpgsql as $$ begin return new; end $$;
-      create trigger gridex_audit_company_memberships after insert on public.company_memberships for each row execute function public.other_audit()`)
-    await expect(pg.exec(capture)).rejects.toThrow(/admin_capture_membership_trigger_mismatch/)
-  })
-
   it('keeps admin_users platform-only: own row, platform admin read, no client writes, anon denied', async () => {
-    const pg = await db(criticalRowFunction)
+    const pg = await db()
     await pg.exec(capture)
     await pg.exec(`insert into public.admin_users (user_id, role) values ('${adminUser}', 'platform_admin'), ('${plainUser}', 'admin')`)
     const own = await as<{ user_id: string }>(pg, 'authenticated', plainUser, 'select user_id from public.admin_users')
@@ -178,23 +158,8 @@ describe('admin_users and membership audit trigger capture', { timeout: 60_000 }
     expect(audit.rows[0].n).toBe(2)
   })
 
-  it('audits membership changes against the membership company only', async () => {
-    const pg = await db(criticalRowFunction)
-    await pg.exec(capture)
-    await pg.exec(`insert into public.company_memberships (company_id, user_id, created_by) values ('${companyA}', '${plainUser}', '${adminUser}');
-      update public.company_memberships set membership_role = 'admin';
-      delete from public.company_memberships`)
-    const rows = await pg.query<{ company_id: string; actor_user_id: string; entity_type: string; action: string }>(
-      `select company_id, actor_user_id, entity_type, action from public.audit_logs order by id`)
-    expect(rows.rows).toEqual(['insert', 'update', 'delete'].map(op => ({
-      company_id: companyA, actor_user_id: adminUser, entity_type: 'company_memberships', action: `company_memberships_${op}`,
-    })))
-    expect(rows.rows.some(r => r.company_id === companyB)).toBe(false)
-  })
-
   it.each([
     'drop table public.platform_table_classification',
-    'drop table public.company_memberships',
     'drop function auth.role()',
     'drop function public.gridex_user_is_platform_admin() cascade',
   ])('fails closed when a prerequisite is missing: %s', async missing => {

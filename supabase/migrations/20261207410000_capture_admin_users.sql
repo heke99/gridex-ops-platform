@@ -1,12 +1,9 @@
--- Fångar databasobjekt som finns i produktionen men saknas i supabase/migrations (uppföljning av P11 och
+-- Fångar public.admin_users, som finns i produktionen men saknas i supabase/migrations (uppföljning av P11 och
 -- 20261207400000_capture_white_label_tables.sql).
 --
--- 1. public.admin_users (plattformsadministratörer, platform_shared). Tabellen skapas i dag bara av
+-- public.admin_users (plattformsadministratörer, platform_shared). Tabellen skapas i dag bara av
 --    supabase/bootstrap/20260522_admin_users_foundation.sql (replay-förutsättning), aldrig av en migration,
 --    och klassningsraden i platform_table_classification finns bara i produktionen.
--- 2. Triggern gridex_audit_company_memberships på public.company_memberships. 20260520/20260522 skapar den
---    dynamiskt bara när public.audit_logs redan finns; i kedjan (staging, schema.sql) saknas därför både
---    gridex_audit_critical_row_change() och triggern, medan produktionen har båda.
 --
 -- Produktion: no-op (kontrollerat read-only 2026-12-05). Varje objekt skapas bara när det saknas; finns det
 -- krävs exakt produktionens katalogdefinition (kolumner, constraints, index, RLS, policyer, ACL, ägare,
@@ -15,15 +12,14 @@
 -- OR-led (user_id = auth.uid() OR plattformsadmin) som bootstrap-kedjan saknar; uttrycken är logiskt
 -- ekvivalenta. ACL för authenticated är SELECT (+MAINTAIN i produktion/kedja); nyinstallation får bara
 -- SELECT. authenticated får aldrig INSERT/UPDATE/DELETE/TRUNCATE; anon och PUBLIC inget.
--- Granskningstriggern på company_memberships skapas bara när gridex_audit_critical_row_change() finns
--- (samma mönster som P11). Funktionen själv och de övriga 39 gridex_audit_*-triggrarna ingår inte här.
+-- Granskningstriggern gridex_audit_company_memberships och gridex_audit_critical_row_change() ägs av #1294
+-- (20261207100000/20261207100300) och ingår inte här.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
 
 DO $au_prerequisites$
 BEGIN
-  IF to_regclass('public.company_memberships') IS NULL
-     OR to_regclass('public.platform_table_classification') IS NULL
+  IF to_regclass('public.platform_table_classification') IS NULL
      OR to_regprocedure('public.gridex_user_is_platform_admin()') IS NULL
      OR to_regprocedure('auth.uid()') IS NULL OR to_regprocedure('auth.role()') IS NULL THEN
     RAISE EXCEPTION 'admin_capture_prerequisites_missing';
@@ -83,12 +79,6 @@ BEGIN
       FOR EACH ROW EXECUTE FUNCTION gridex_audit_admin_users_change();
   END IF;
 
-  IF to_regprocedure('public.gridex_audit_critical_row_change()') IS NOT NULL
-     AND NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'public.company_memberships'::regclass
-                      AND tgname = 'gridex_audit_company_memberships') THEN
-    CREATE TRIGGER gridex_audit_company_memberships AFTER INSERT OR DELETE OR UPDATE ON public.company_memberships
-      FOR EACH ROW EXECUTE FUNCTION gridex_audit_critical_row_change();
-  END IF;
 END
 $au_create$;
 
@@ -147,22 +137,5 @@ BEGIN
     RAISE EXCEPTION 'admin_capture_classification_mismatch: admin_users';
   END IF;
 
-  IF to_regprocedure('public.gridex_audit_critical_row_change()') IS NOT NULL THEN
-    IF NOT EXISTS (
-         SELECT FROM pg_proc p WHERE p.oid = to_regprocedure('public.gridex_audit_critical_row_change()')
-            AND p.prosecdef AND pg_get_userbyid(p.proowner) = 'postgres'
-            AND p.proconfig = ARRAY['search_path=public, auth, extensions']
-            AND encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') = 'c83228b7722adb500cb341597f174afeaf88e97cc5511acaf2e190a8c8ec812c'
-            AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.privilege_type = 'EXECUTE'
-                             AND a.grantee NOT IN (p.proowner, 'service_role'::regrole))) THEN
-      RAISE EXCEPTION 'admin_capture_audit_function_mismatch: gridex_audit_critical_row_change';
-    END IF;
-    IF NOT EXISTS (
-         SELECT FROM pg_trigger g WHERE g.tgrelid = 'public.company_memberships'::regclass
-            AND g.tgname = 'gridex_audit_company_memberships' AND g.tgenabled = 'O'
-            AND pg_get_triggerdef(g.oid) = 'CREATE TRIGGER gridex_audit_company_memberships AFTER INSERT OR DELETE OR UPDATE ON public.company_memberships FOR EACH ROW EXECUTE FUNCTION gridex_audit_critical_row_change()') THEN
-      RAISE EXCEPTION 'admin_capture_membership_trigger_mismatch';
-    END IF;
-  END IF;
 END
 $au_verify$;
