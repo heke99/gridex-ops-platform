@@ -252,6 +252,11 @@ AS $fn$
       k.signed_at
     FROM public.customer_contracts k WHERE k.company_id = p_company_id
       AND k.signed_at IS NOT NULL
+  ), bound_contract AS (
+    -- Försiktighet: ett avtal som är signerat, aktivt, avslutat eller låst räknas som
+    -- bindande underlag för kopplade ansökningar även om signed_at saknas.
+    SELECT k.id FROM public.customer_contracts k WHERE k.company_id = p_company_id
+      AND (k.signed_at IS NOT NULL OR k.status IN ('signed', 'active', 'terminated', 'expired') OR k.locked_at IS NOT NULL)
   ), acc AS (
     SELECT 'customer_portal_accounts'::text AS source_table, a.id, a.customer_id, 'account_access'::text AS category, 'retain'::text AS decision,
       ARRAY['account_access_record',
@@ -296,7 +301,7 @@ AS $fn$
     FROM public.customer_onboarding_applications o WHERE o.company_id = p_company_id
   ), app AS (
     SELECT a.*,
-      CASE WHEN a.contract_id IN (SELECT id FROM signed_contract) THEN 'submitted_or_signed'
+      CASE WHEN a.contract_id IN (SELECT id FROM bound_contract) THEN 'submitted_or_signed'
            WHEN a.contract_id IS NOT NULL AND EXISTS (SELECT FROM public.customer_onboarding_legal_snapshots s WHERE s.company_id = p_company_id
                         AND s.customer_id = a.customer_id AND s.contract_id = a.contract_id)
              THEN 'submitted_or_signed'
@@ -315,7 +320,7 @@ AS $fn$
   ), app_cls AS (
     SELECT a.source_table, a.id, a.customer_id, a.category,
       CASE WHEN a.category = 'submitted_or_signed' THEN
-        CASE WHEN a.pure_draft OR a.contract_id IN (SELECT id FROM signed_contract)
+        CASE WHEN a.pure_draft OR a.contract_id IN (SELECT id FROM bound_contract)
                OR (a.contract_id IS NOT NULL AND EXISTS (SELECT FROM public.customer_onboarding_legal_snapshots s
                    WHERE s.company_id = p_company_id AND s.customer_id = a.customer_id AND s.contract_id = a.contract_id))
              THEN ARRAY['linked_signed_contract_evidence'] ELSE ARRAY['submitted_application'] END

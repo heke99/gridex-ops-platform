@@ -270,6 +270,19 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     expect(keys.every(k => /\(company_id,/.test(k.def))).toBe(true)
   })
 
+  it('a pure draft linked to an active/signed or locked contract without signed_at is kept as (d)', async () => {
+    await db.exec(`insert into public.customer_contracts (id, company_id, customer_id, status, signed_at, locked_at) values
+        ('${rec(96)}','${A}','${cust(4)}','active', null, null),
+        ('${rec(97)}','${A}','${cust(4)}','draft', null, now() - interval '1 year');
+      insert into public.customer_onboarding_applications (id, company_id, customer_id, contract_id, status, created_at, updated_at) values
+        ('${rec(58)}','${A}','${cust(4)}','${rec(96)}','draft', now() - interval '3 years', now() - interval '3 years'),
+        ('${rec(59)}','${A}','${cust(4)}','${rec(97)}','draft', now() - interval '3 years', now() - interval '3 years');`)
+    const r = await classify(A)
+    for (const id of [58, 59]) {
+      expect(find(r, rec(id))).toMatchObject({ category: 'submitted_or_signed', decision: 'retain', reason_codes: ['linked_signed_contract_evidence'] })
+    }
+  })
+
   it('fails closed with no_decided_retention_period when the policy rows are missing', async () => {
     await db.exec(`delete from public.portal_application_retention_policies where category <> 'submitted_or_signed'`)
     const r = await classify(A)
