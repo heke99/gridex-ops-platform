@@ -6,11 +6,34 @@ const MAX_WEBHOOK_RESPONSE_BYTES = 64 * 1024
 
 type PublicAddress = { address: string; family: 4 | 6 }
 
+/**
+ * `target_not_public`: the guard rejected the target itself (scheme, host name,
+ * literal or resolved non-public address). Retrying cannot succeed without a
+ * configuration change, so dispatch dead-letters at once.
+ * `target_dns_unresolved`: the DNS lookup itself failed or returned nothing;
+ * this can be transient and stays retryable.
+ */
+export type PublicWebhookTargetErrorCode = 'target_not_public' | 'target_dns_unresolved'
+
 export class PublicWebhookTargetError extends Error {
-  constructor(message = 'Webhook target must be a publicly routable HTTPS endpoint.') {
+  readonly code: PublicWebhookTargetErrorCode
+  readonly permanent: boolean
+  constructor(
+    message = 'Webhook target must be a publicly routable HTTPS endpoint.',
+    code: PublicWebhookTargetErrorCode = 'target_not_public',
+  ) {
     super(message)
     this.name = 'PublicWebhookTargetError'
+    this.code = code
+    this.permanent = code === 'target_not_public'
   }
+}
+
+/** Structural check so callers work across module boundaries and test doubles. */
+export function isPermanentWebhookTargetRejection(error: unknown): error is PublicWebhookTargetError {
+  return error instanceof Error
+    && error.name === 'PublicWebhookTargetError'
+    && (error as Partial<PublicWebhookTargetError>).code === 'target_not_public'
 }
 
 function normalizeHost(hostname: string): string {
@@ -113,10 +136,13 @@ async function resolvePublicAddresses(url: URL): Promise<PublicAddress[]> {
   try {
     addresses = await lookup(hostname, { all: true, verbatim: true }) as PublicAddress[]
   } catch {
-    throw new PublicWebhookTargetError('Webhook target hostname could not be resolved.')
+    throw new PublicWebhookTargetError('Webhook target hostname could not be resolved.', 'target_dns_unresolved')
   }
 
-  if (!addresses.length || addresses.some((item) => isDisallowedWebhookAddress(item.address))) {
+  if (!addresses.length) {
+    throw new PublicWebhookTargetError('Webhook target hostname could not be resolved.', 'target_dns_unresolved')
+  }
+  if (addresses.some((item) => isDisallowedWebhookAddress(item.address))) {
     throw new PublicWebhookTargetError()
   }
   return addresses
