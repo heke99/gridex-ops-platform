@@ -1,0 +1,380 @@
+-- Radera testkunder (ägarbeslut 2026-12-04, backup tagen samma dag). Omfattning NU: endast kunder
+-- med customers.is_test_data = true. De två oflaggade kunderna (b3ad operator intake, cc88 e2e_test)
+-- ingår INTE och kan aldrig nås: målmängden väljs bara på flaggan, jämförs exakt mot den förväntade
+-- id-listan och bolagsfördelningen nedan, och allt avbryts vid minsta avvikelse.
+--
+-- Körs i EN transaktion (migrationens). Steg:
+--  1. Ägarkontroll: endast tabellägaren (postgres/supabase_admin) får köra; annars avbrott.
+--  2. Målmängd = flaggade kunder. Inga flaggade och inga förväntade id kvar => no-op (idempotent).
+--     Ett förväntat id som finns men inte är flaggat, fler/färre flaggade, eller fel bolag => avbrott.
+--  3. Radmängd = FK-hölje (alla scheman, alla FK-åtgärder) från kunderna, plus namngivna icke-FK-
+--     referenser (polymorfa entity_id m.m.). Varje rad i mängden som pekar på en kund, anläggning
+--     eller mätpunkt UTANFÖR målmängden, eller har company_id utanför målbolagen, ger avbrott.
+--  4. Lagringsobjekt (bucket+path) för raderade rader köas i gridex_private.customer_test_wipe_storage_queue_v1.
+--     Själva lagringsraderingen görs efter commit av ett app-jobb; SQL anropar aldrig storage.
+--  5. Endast uttryckligen namngivna raderingsspärrar stängs av med ALTER TABLE ... DISABLE TRIGGER <namn>
+--     och slås på igen i samma transaktion. session_replication_role används ALDRIG.
+--  6. Kunden som gridex_delete_test_customer_v1 godtar raderas via den funktionen (rötterna).
+--  7. Verifiering: inga kvarvarande referenser till raderade kund-/anläggnings-/mätpunkts-id i någon
+--     uuid- eller textkolumn (katalogdrivet, utom bevarade revisionstabeller), triggertillstånd
+--     identiska med före, och andra kunders radantal per tabell oförändrade.
+-- audit_logs bevaras (inga rader raderas). PII-maskning i revisionsrader är ett separat, AVSTÄNGT
+-- block (p_mask_audit_pii => false) i väntan på ägarbeslut.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '300s';
+
+CREATE TABLE IF NOT EXISTS gridex_private.customer_test_wipe_storage_queue_v1 (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  run_id uuid NOT NULL,
+  company_id uuid,
+  source_table text NOT NULL,
+  source_key jsonb NOT NULL,
+  bucket text NOT NULL,
+  storage_path text NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'removed', 'missing', 'failed')),
+  queued_at timestamptz NOT NULL DEFAULT now(),
+  processed_at timestamptz,
+  UNIQUE (run_id, bucket, storage_path)
+);
+ALTER TABLE gridex_private.customer_test_wipe_storage_queue_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_private.customer_test_wipe_storage_queue_v1 FROM PUBLIC, anon, authenticated;
+GRANT SELECT, UPDATE ON gridex_private.customer_test_wipe_storage_queue_v1 TO service_role;
+
+CREATE FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(
+  p_expected_customers jsonb,          -- {"<customer id>": "<company id>", ...}
+  p_sanctioned_customer_ids uuid[],    -- körs via public.gridex_delete_test_customer_v1
+  p_guard_triggers text[],             -- {"schema.table:trigger", ...}
+  p_nonfk_refs text[],                 -- {"schema.table:column[:entity_type_column=value|value]", ...}
+  p_storage_refs text[],               -- {"schema.table:bucket_column_or_'literal':path_column", ...}
+  p_retained_tables text[],            -- bevaras och undantas från referenskontrollen
+  p_mask_audit_pii boolean
+) RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $wipe$
+DECLARE
+  v_run uuid := gen_random_uuid();
+  v_targets uuid[];
+  v_expected uuid[] := ARRAY(SELECT k::uuid FROM jsonb_object_keys(p_expected_customers) k);
+  v_companies uuid[] := ARRAY(SELECT DISTINCT v::uuid FROM jsonb_each_text(p_expected_customers) e(k, v));
+  v_sites uuid[];
+  v_points uuid[];
+  v_root_ids uuid[];
+  r record;
+  v_sql text;
+  v_n bigint;
+  v_added bigint;
+  v_depth int := 0;
+  v_pass int;
+  v_left bigint;
+  v_progress boolean;
+  v_counts jsonb := '{}';
+  v_entry text[];
+  v_saved_claims text;
+  v_result jsonb;
+BEGIN
+  -- 1. Ägarkontroll.
+  IF current_user NOT IN ('postgres', 'supabase_admin')
+     AND NOT coalesce((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) THEN
+    RAISE EXCEPTION 'test_customer_wipe_owner_required' USING ERRCODE = '42501';
+  END IF;
+
+  -- 2. Målmängd strikt på flaggan.
+  PERFORM 1 FROM public.customers WHERE id = ANY (v_expected) OR is_test_data FOR UPDATE;
+  SELECT coalesce(array_agg(id ORDER BY id), '{}') INTO v_targets FROM public.customers WHERE is_test_data IS TRUE;
+  IF EXISTS (SELECT 1 FROM public.customers WHERE id = ANY (v_expected) AND is_test_data IS NOT TRUE) THEN
+    RAISE EXCEPTION 'test_customer_wipe_target_not_flagged';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(p_sanctioned_customer_ids) s WHERE s <> ALL (v_expected)) THEN
+    RAISE EXCEPTION 'test_customer_wipe_sanctioned_not_expected';
+  END IF;
+  IF cardinality(v_targets) = 0 THEN
+    RETURN jsonb_build_object('noop', true, 'reason', 'no_flagged_customers');
+  END IF;
+  IF cardinality(v_targets) <> cardinality(v_expected)
+     OR EXISTS (SELECT 1 FROM unnest(v_targets) t WHERE t <> ALL (v_expected)) THEN
+    RAISE EXCEPTION 'test_customer_wipe_target_count_mismatch' USING DETAIL = format('flagged=%s expected=%s', cardinality(v_targets), cardinality(v_expected));
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.customers c WHERE c.id = ANY (v_targets)
+             AND c.company_id IS DISTINCT FROM (p_expected_customers ->> c.id::text)::uuid) THEN
+    RAISE EXCEPTION 'test_customer_wipe_company_mismatch';
+  END IF;
+
+  -- Utgångsläge: triggertillstånd och andra kunders/bolags radantal.
+  CREATE TEMP TABLE wipe_trigger_before ON COMMIT DROP AS
+    SELECT tgrelid, tgname, tgenabled FROM pg_trigger WHERE NOT tgisinternal;
+
+  -- 3. Radmängd.
+  CREATE TEMP TABLE wipe_rows (rel regclass, k jsonb, depth int, PRIMARY KEY (rel, k)) ON COMMIT DROP;
+  CREATE TEMP TABLE wipe_fk ON COMMIT DROP AS
+    SELECT c.oid, c.conrelid AS child, c.confrelid AS parent,
+      (SELECT string_agg(format('x.%I', a.attname), ',' ORDER BY k.o) FROM unnest(c.conkey) WITH ORDINALITY k(n, o)
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.n) AS ccols,
+      (SELECT string_agg(format('y.%I', a.attname), ',' ORDER BY k.o) FROM unnest(c.confkey) WITH ORDINALITY k(n, o)
+         JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.n) AS pcols,
+      cardinality(c.conkey) AS ncols
+    FROM pg_constraint c JOIN pg_class cc ON cc.oid = c.conrelid
+    WHERE c.contype = 'f' AND c.conparentid = 0 AND cc.relkind IN ('r', 'p');
+  CREATE TEMP TABLE wipe_key ON COMMIT DROP AS
+    SELECT c.oid AS rel,
+      coalesce((SELECT 'jsonb_build_object(' || string_agg(format('%L, %%1$s.%I', a.attname, a.attname), ', ' ORDER BY k.o) || ')'
+         FROM pg_index i, unnest(i.indkey) WITH ORDINALITY k(n, o) JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.n
+         WHERE i.indrelid = c.oid AND i.indisprimary), 'jsonb_build_object(''ctid'', %1$s.ctid::text)') AS expr
+    FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace);
+
+  INSERT INTO wipe_rows SELECT 'public.customers'::regclass, jsonb_build_object('id', id), 0 FROM unnest(v_targets) id;
+
+  LOOP
+    -- FK-hölje till fixpunkt.
+    LOOP
+      v_added := 0;
+      FOR r IN SELECT f.*, kc.expr AS ckey, kp.expr AS pkey FROM wipe_fk f
+               JOIN wipe_key kc ON kc.rel = f.child JOIN wipe_key kp ON kp.rel = f.parent
+               WHERE f.parent IN (SELECT DISTINCT rel FROM wipe_rows) LOOP
+        EXECUTE format('INSERT INTO wipe_rows SELECT %s, %s, %s FROM %s x WHERE (%s) IN (SELECT %s FROM %s y WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s)) ON CONFLICT DO NOTHING',
+          r.child::oid, format(r.ckey, 'x'), v_depth + 1, r.child::regclass, r.ccols, r.pcols, r.parent::regclass, format(r.pkey, 'y'), r.parent::oid);
+        GET DIAGNOSTICS v_n = ROW_COUNT; v_added := v_added + v_n;
+      END LOOP;
+      v_depth := v_depth + 1;
+      EXIT WHEN v_added = 0;
+      IF v_depth > 64 THEN RAISE EXCEPTION 'test_customer_wipe_closure_unbounded'; END IF;
+    END LOOP;
+    v_sites := ARRAY(SELECT (k ->> 'id')::uuid FROM wipe_rows WHERE rel = 'public.customer_sites'::regclass);
+    v_points := ARRAY(SELECT (k ->> 'id')::uuid FROM wipe_rows WHERE rel = 'public.metering_points'::regclass);
+    v_root_ids := v_targets || v_sites || v_points;
+    -- Namngivna icke-FK-referenser till rot-id.
+    v_added := 0;
+    FOREACH v_sql IN ARRAY p_nonfk_refs LOOP
+      v_entry := string_to_array(v_sql, ':');
+      IF to_regclass(v_entry[1]) IS NULL THEN RAISE EXCEPTION 'test_customer_wipe_nonfk_table_missing %', v_entry[1]; END IF;
+      EXECUTE format('INSERT INTO wipe_rows SELECT %s, %s, %s FROM %s x WHERE x.%I::text = ANY ($1::text[]) %s ON CONFLICT DO NOTHING',
+        v_entry[1]::regclass::oid, format((SELECT expr FROM wipe_key WHERE rel = v_entry[1]::regclass), 'x'), v_depth,
+        v_entry[1]::regclass, v_entry[2],
+        CASE WHEN v_entry[3] IS NULL THEN '' ELSE format('AND x.%I = ANY (%L::text[])', split_part(v_entry[3], '=', 1),
+          '{' || replace(split_part(v_entry[3], '=', 2), '|', ',') || '}') END)
+        USING v_root_ids;
+      GET DIAGNOSTICS v_n = ROW_COUNT; v_added := v_added + v_n;
+    END LOOP;
+    EXIT WHEN v_added = 0;
+  END LOOP;
+
+  -- Ägarskap: ingen rad i mängden får peka på kund/anläggning/mätpunkt utanför mängden.
+  FOR r IN SELECT f.*, kc.expr AS ckey FROM wipe_fk f JOIN wipe_key kc ON kc.rel = f.child
+           WHERE f.parent IN ('public.customers'::regclass, 'public.customer_sites'::regclass, 'public.metering_points'::regclass)
+             AND f.child IN (SELECT DISTINCT rel FROM wipe_rows) LOOP
+    EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s) AND num_nonnulls(%s) = %s
+                    AND (%s) NOT IN (SELECT %s FROM %s y WHERE y.id = ANY ($1))',
+      r.child::regclass, format(r.ckey, 'x'), r.child::oid, r.ccols, r.ncols, r.ccols, r.pcols, r.parent::regclass, r.parent::regclass)
+      INTO v_n USING v_root_ids;
+    IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_foreign_owner_reference %', r.child::regclass; END IF;
+  END LOOP;
+  FOR r IN SELECT DISTINCT w.rel, kc.expr FROM wipe_rows w JOIN wipe_key kc ON kc.rel = w.rel
+           JOIN pg_attribute a ON a.attrelid = w.rel AND a.attname = 'company_id' AND NOT a.attisdropped LOOP
+    EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s) AND x.company_id IS NOT NULL AND x.company_id::uuid <> ALL ($1)',
+      r.rel, format(r.expr, 'x'), r.rel::oid) INTO v_n USING v_companies;
+    IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_foreign_company_row %', r.rel; END IF;
+  END LOOP;
+
+  -- Retained tables may never be in the deletion set.
+  IF EXISTS (SELECT 1 FROM wipe_rows WHERE rel::text = ANY (p_retained_tables) OR rel = ANY (ARRAY(SELECT to_regclass(t) FROM unnest(p_retained_tables) t))) THEN
+    RAISE EXCEPTION 'test_customer_wipe_retained_table_in_set';
+  END IF;
+
+  -- Andra kunders radantal per tabell (alla FK till rötterna), före.
+  CREATE TEMP TABLE wipe_other_counts (fk oid PRIMARY KEY, before bigint, after bigint) ON COMMIT DROP;
+  FOR r IN SELECT * FROM wipe_fk WHERE parent IN ('public.customers'::regclass, 'public.customer_sites'::regclass, 'public.metering_points'::regclass) LOOP
+    EXECUTE format('SELECT count(*) FROM %s x WHERE num_nonnulls(%s) = %s AND (%s) NOT IN (SELECT %s FROM %s y WHERE y.id = ANY ($1))',
+      r.child::regclass, r.ccols, r.ncols, r.ccols, r.pcols, r.parent::regclass) INTO v_n USING v_root_ids;
+    INSERT INTO wipe_other_counts VALUES (r.oid, v_n, NULL);
+  END LOOP;
+
+  -- 4. Köa lagringsobjekt.
+  FOREACH v_sql IN ARRAY p_storage_refs LOOP
+    v_entry := string_to_array(v_sql, ':');
+    IF NOT EXISTS (SELECT 1 FROM wipe_rows WHERE rel = to_regclass(v_entry[1])) THEN CONTINUE; END IF;
+    EXECUTE format('INSERT INTO gridex_private.customer_test_wipe_storage_queue_v1 (run_id, company_id, source_table, source_key, bucket, storage_path)
+                    SELECT $1, %s, %L, %s, %s, x.%I FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s)
+                    AND nullif(x.%I, %L) IS NOT NULL AND %s IS NOT NULL ON CONFLICT DO NOTHING',
+      CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = v_entry[1]::regclass AND attname = 'company_id') THEN 'x.company_id::uuid' ELSE 'NULL::uuid' END,
+      v_entry[1], format((SELECT expr FROM wipe_key WHERE rel = v_entry[1]::regclass), 'x'),
+      CASE WHEN left(v_entry[2], 1) = '''' THEN v_entry[2] ELSE format('x.%I', v_entry[2]) END,
+      v_entry[3], v_entry[1]::regclass, format((SELECT expr FROM wipe_key WHERE rel = v_entry[1]::regclass), 'x'), v_entry[1]::regclass::oid,
+      v_entry[3], '', CASE WHEN left(v_entry[2], 1) = '''' THEN v_entry[2] ELSE format('x.%I', v_entry[2]) END)
+      USING v_run;
+  END LOOP;
+
+  -- Revisionsrad per kund (bara id och antal; ingen radkopia).
+  INSERT INTO public.audit_logs (company_id, entity_type, entity_id, action, metadata, system_actor)
+  SELECT c.company_id, 'customer', c.id::text, 'customer.test_wipe_purged',
+    jsonb_build_object('run_id', v_run, 'source', '20261206090000_wipe_flagged_test_customers',
+      'sanctioned', c.id = ANY (p_sanctioned_customer_ids), 'rows_in_scope', (SELECT count(*) FROM wipe_rows)),
+    'migration:20261206090000_wipe_flagged_test_customers'
+  FROM public.customers c WHERE c.id = ANY (v_targets);
+
+  -- 5. Lyft namngivna spärrar.
+  FOREACH v_sql IN ARRAY p_guard_triggers LOOP
+    v_entry := string_to_array(v_sql, ':');
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass(v_entry[1]) AND tgname = v_entry[2] AND tgenabled = 'O' AND NOT tgisinternal) THEN
+      RAISE EXCEPTION 'test_customer_wipe_guard_trigger_not_enabled %', v_sql;
+    END IF;
+    EXECUTE format('ALTER TABLE %s DISABLE TRIGGER %I', v_entry[1]::regclass, v_entry[2]);
+  END LOOP;
+
+  -- Radera löv först (djupast först); FK-ordning löses genom upprepning, aldrig genom CASCADE-DDL.
+  SELECT count(*) INTO v_left FROM wipe_rows;
+  FOR v_pass IN 1..64 LOOP
+    v_progress := false;
+    FOR r IN SELECT w.rel, max(w.depth) AS d, kc.expr FROM wipe_rows w JOIN wipe_key kc ON kc.rel = w.rel
+             WHERE NOT (w.rel = 'public.customers'::regclass AND (w.k ->> 'id')::uuid = ANY (p_sanctioned_customer_ids))
+             GROUP BY w.rel, kc.expr ORDER BY 2 DESC, 1 LOOP
+      BEGIN
+        EXECUTE format('DELETE FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s AND NOT (rel = %s AND (k ->> %L)::uuid = ANY ($1)))',
+          r.rel, format(r.expr, 'x'), r.rel::oid, 'public.customers'::regclass::oid, 'id') USING p_sanctioned_customer_ids;
+        GET DIAGNOSTICS v_n = ROW_COUNT;
+        IF v_n > 0 THEN
+          v_progress := true;
+          v_counts := jsonb_set(v_counts, ARRAY[r.rel::text], to_jsonb(coalesce((v_counts ->> r.rel::text)::bigint, 0) + v_n));
+        END IF;
+      EXCEPTION WHEN foreign_key_violation THEN NULL;
+      END;
+    END LOOP;
+    -- Rader som fortfarande finns.
+    v_left := 0;
+    FOR r IN SELECT DISTINCT w.rel, kc.expr FROM wipe_rows w JOIN wipe_key kc ON kc.rel = w.rel LOOP
+      EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s)', r.rel, format(r.expr, 'x'), r.rel::oid) INTO v_n;
+      v_left := v_left + v_n;
+    END LOOP;
+    EXIT WHEN v_left <= cardinality(p_sanctioned_customer_ids) OR NOT v_progress;
+  END LOOP;
+
+  -- 6. Sanktionerad väg för kvarvarande rotrad(er).
+  IF cardinality(p_sanctioned_customer_ids) > 0 THEN
+    v_saved_claims := current_setting('request.jwt.claims', true);
+    PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    FOR r IN SELECT id, company_id FROM public.customers WHERE id = ANY (p_sanctioned_customer_ids) LOOP
+      PERFORM public.gridex_delete_test_customer_v1(r.company_id, r.id, '00000000-0000-0000-0000-000000000000'::uuid);
+      v_counts := jsonb_set(v_counts, '{public.customers}', to_jsonb(coalesce((v_counts ->> 'public.customers')::bigint, 0) + 1));
+    END LOOP;
+    PERFORM set_config('request.jwt.claims', coalesce(v_saved_claims, ''), true);
+  END IF;
+
+  -- Slå på spärrarna igen.
+  FOREACH v_sql IN ARRAY p_guard_triggers LOOP
+    v_entry := string_to_array(v_sql, ':');
+    EXECUTE format('ALTER TABLE %s ENABLE TRIGGER %I', v_entry[1]::regclass, v_entry[2]);
+  END LOOP;
+
+  -- 7. Verifiering.
+  FOR r IN SELECT DISTINCT w.rel, kc.expr FROM wipe_rows w JOIN wipe_key kc ON kc.rel = w.rel LOOP
+    EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s)', r.rel, format(r.expr, 'x'), r.rel::oid) INTO v_n;
+    IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_rows_remaining % %', r.rel, v_n; END IF;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM unnest(p_guard_triggers) g
+             WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass(split_part(g, ':', 1)) AND t.tgname = split_part(g, ':', 2) AND t.tgenabled = 'O')) THEN
+    RAISE EXCEPTION 'test_customer_wipe_guard_not_reenabled';
+  END IF;
+  IF EXISTS (SELECT 1 FROM wipe_trigger_before b JOIN pg_trigger t ON t.tgrelid = b.tgrelid AND t.tgname = b.tgname WHERE t.tgenabled <> b.tgenabled)
+     OR EXISTS (SELECT 1 FROM wipe_trigger_before b WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = b.tgrelid AND t.tgname = b.tgname))
+     OR (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal) <> (SELECT count(*) FROM wipe_trigger_before) THEN
+    RAISE EXCEPTION 'test_customer_wipe_trigger_state_changed';
+  END IF;
+  FOR r IN SELECT o.*, f.child, f.parent, f.ccols, f.pcols, f.ncols FROM wipe_other_counts o JOIN wipe_fk f ON f.oid = o.fk LOOP
+    EXECUTE format('SELECT count(*) FROM %s x WHERE num_nonnulls(%s) = %s AND (%s) NOT IN (SELECT %s FROM %s y WHERE y.id = ANY ($1))',
+      r.child::regclass, r.ccols, r.ncols, r.ccols, r.pcols, r.parent::regclass) INTO v_n USING v_root_ids;
+    IF v_n <> r.before THEN RAISE EXCEPTION 'test_customer_wipe_other_customer_rows_changed %', r.child::regclass; END IF;
+  END LOOP;
+  -- Katalogdriven referenskontroll: varje uuid-kolumn och textkolumn som heter *id i alla användartabeller.
+  FOR r IN SELECT a.attrelid::regclass AS rel, a.attname, a.atttypid
+           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+           WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+             AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace, 'pg_toast'::regnamespace)
+             AND c.relnamespace::regnamespace::text NOT IN ('auth', 'storage', 'vault', 'supabase_migrations', 'realtime', 'net', 'cron', 'extensions', 'graphql', 'pgsodium', 'supabase_functions')
+             AND c.relpersistence = 'p' AND NOT c.relispartition
+             AND (a.atttypid = 'uuid'::regtype OR (a.atttypid = 'text'::regtype AND a.attname ~ 'id$'))
+             AND NOT (c.oid = ANY (ARRAY(SELECT to_regclass(t) FROM unnest(p_retained_tables) t)))
+             AND c.oid <> 'gridex_private.customer_test_wipe_storage_queue_v1'::regclass LOOP
+    EXECUTE format('SELECT count(*) FROM %s WHERE %I%s = ANY ($1)', r.rel, r.attname, CASE WHEN r.atttypid = 'uuid'::regtype THEN '' ELSE '::text' END)
+      INTO v_n USING CASE WHEN r.atttypid = 'uuid'::regtype THEN v_root_ids::text[] ELSE v_root_ids::text[] END;
+    IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_reference_remaining %.%', r.rel, r.attname; END IF;
+  END LOOP;
+
+  -- Valfri PII-maskning i bevarade revisionsrader (AV tills ägaren beslutar).
+  IF p_mask_audit_pii THEN
+    UPDATE public.audit_logs SET
+      old_values = old_values - ARRAY['personal_number', 'personal_number_normalized', 'org_number', 'email', 'email_normalized', 'phone', 'phone_normalized', 'first_name', 'last_name', 'full_name', 'name', 'birth_date', 'address', 'street', 'postal_code', 'city'],
+      new_values = new_values - ARRAY['personal_number', 'personal_number_normalized', 'org_number', 'email', 'email_normalized', 'phone', 'phone_normalized', 'first_name', 'last_name', 'full_name', 'name', 'birth_date', 'address', 'street', 'postal_code', 'city']
+    WHERE entity_id = ANY (v_root_ids::text[]);
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('audit_logs_masked', v_n);
+  END IF;
+
+  v_result := jsonb_build_object('noop', false, 'run_id', v_run, 'customers', cardinality(v_targets),
+    'sites', cardinality(v_sites), 'metering_points', cardinality(v_points), 'deleted', v_counts,
+    'storage_queued', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE run_id = v_run));
+  INSERT INTO public.audit_logs (entity_type, entity_id, action, metadata, system_actor)
+  VALUES ('customer_test_wipe', v_run::text, 'customer.test_wipe_completed', v_result, 'migration:20261206090000_wipe_flagged_test_customers');
+  DROP TABLE wipe_rows, wipe_fk, wipe_key, wipe_other_counts, wipe_trigger_before;
+  RETURN v_result;
+END
+$wipe$;
+
+SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
+  p_expected_customers => '{
+    "b5daaa10-35a9-4158-b6e9-c0de9de1d4ae": "1858cc1f-0aac-4289-a2eb-6ec87bc9ddff",
+    "e78a0182-c367-4f09-b80d-0943dc67a8f8": "1858cc1f-0aac-4289-a2eb-6ec87bc9ddff",
+    "c11b4314-df52-4cc0-a69c-cf15e177c9ff": "1858cc1f-0aac-4289-a2eb-6ec87bc9ddff",
+    "423929a5-8ab5-468b-add4-8d107380ee29": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca",
+    "69169d00-334e-41a5-aaf5-165bdd8a7fe8": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca",
+    "0afaf6aa-2680-490f-96de-13b5830bbbfd": "b3ad1bf6-fa45-41a6-8054-2e0862e82aca"
+  }'::jsonb,
+  p_sanctioned_customer_ids => ARRAY['0afaf6aa-2680-490f-96de-13b5830bbbfd']::uuid[],
+  p_guard_triggers => ARRAY[
+    'public.contract_price_snapshots:gridex_contract_price_snapshots_immutable_tg',
+    'public.customer_addresses:zz_record_retention_target',
+    'public.customer_billing_profile_revisions:customer_billing_profile_revisions_no_update',
+    'public.customer_contract_documents:customer_contract_documents_immutable',
+    'public.customer_contract_documents:zz_record_retention_target',
+    'public.customer_contracts:customer_contracts_lock_signed',
+    'public.customer_contracts:zz_record_retention_target',
+    'public.customer_invoices:invoice_file_capture_ref_guard',
+    'public.customer_invoices:invoice_group_draft_write_guard',
+    'public.customer_invoices:price_series_draft_write_guard',
+    'public.customer_invoices:zz_finance_retention_target',
+    'public.customer_legal_acceptances:customer_legal_acceptances_immutable_update',
+    'public.customer_legal_acceptances:zz_record_retention_target',
+    'public.customer_onboarding_legal_snapshots:customer_onboarding_legal_snapshots_immutable_tg',
+    'public.customer_onboarding_legal_snapshots:zz_record_retention_target',
+    'public.customer_portal_api_access_logs:zz_record_retention_target',
+    'public.domain_events:zz_record_retention_target',
+    'public.grid_owner_information_requests:gridex_manual_request_provenance_v1'
+  ]::text[],
+  p_nonfk_refs => ARRAY[
+    'public.platform_usage_events:customer_id',
+    'public.customer_consumption_cache_revisions:customer_id',
+    'public.customer_portal_write_idempotency:customer_id',
+    'public.platform_reconciliation_findings:entity_id',
+    'public.data_quality_issues:entity_id',
+    'public.customer_portal_api_access_logs:external_customer_id',
+    'public.customer_portal_identities:external_customer_id',
+    'public.domain_events:aggregate_id',
+    'public.communication_logs:site_id',
+    'public.customer_authorization_documents:site_id',
+    'public.customer_info_requests:site_id',
+    'public.customer_operation_tasks:site_id',
+    'public.power_of_attorney_scopes:site_id',
+    'public.powers_of_attorney:site_id',
+    'public.customer_contracts:site_id',
+    'public.canonical_energy_flow_events:site_id',
+    'public.normalized_metering_values:site_id',
+    'public.metering_points:customer_site_id'
+  ]::text[],
+  p_storage_refs => ARRAY[
+    'public.customer_authorization_documents:storage_bucket:file_path',
+    'public.customer_contract_documents:storage_bucket:storage_path',
+    'public.powers_of_attorney:''customer-documents'':document_path'
+  ]::text[],
+  p_retained_tables => ARRAY['public.audit_logs', 'public.masterdata_audit_log', 'public.canonical_audit_events', 'gridex_correction_process.facts']::text[],
+  p_mask_audit_pii => false
+);
+
+DROP FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(jsonb, uuid[], text[], text[], text[], text[], boolean);

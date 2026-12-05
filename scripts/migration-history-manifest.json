@@ -1058,6 +1058,7 @@
     "20261204100000_revoke_client_role_direct_grants_internal_tables.sql": "7d875065d030aebb26bea908284e3bd27ab8576fa25d48b5edf50925ddba1943",
     "20261204163000_capture_active_legacy_tables_p11.sql": "44ba495db3e6bf4d637a64fc6ff3e4274b322aeca486dee61fc67a97f3e5a7ba",
     "20261204163100_masterdata_audit_log_read_only_history.sql": "14409e2580b9003c7436334e0daef34c22443c9f61480a788605660db4c9600e",
+    "20261206090000_wipe_flagged_test_customers.sql": "2f3ed857d739003bfa36f72d44ce2d3deff08fb539bae81e0b9d7e3291b4d3ee",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
     "batch 4+5+6.sql": "006dffa68ba360e9d3d731a10bb5e6bd5fa24475e2c7f0e12e709f9d5f73663d",
