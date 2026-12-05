@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 
 // COMPONENT: real audit19 helper and real writer sources from the CI capture
 // (supabase/schema.sql), not native replay. The forward's DO blocks run verbatim;
@@ -109,7 +110,9 @@ function stripMaps(source: string) {
   return source.replace(/\$contracts\$[\s\S]*?\$contracts\$/, '<HASH_MAP>')
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
-const mainHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')
+// schema.sql is the CI capture after both forwards (a6cde9c6); start from the reversed 41ae39d2 main helper.
+const capturedHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')
+const mainHelper = beforeAudit19UnregForwards(capturedHelper)
 // Superseded pre-#1289 helper: rebuilt by removing #1289's exact five-key append.
 const purge = [
   ['public.gridex_purge_customer_derived_data_v1', '455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79', '(uuid,uuid,text[],boolean)'],
@@ -190,6 +193,7 @@ async function dropHeld() {
 
 describe('audit19 registers the 33 repo-defined audit_logs writers that were never qualified', () => {
   beforeAll(async () => {
+    expect(hash(body(capturedHelper))).toBe(helperFinalMainHash)
     expect(hash(body(mainHelper))).toBe(helperMainHash)
     expect(hash(body(helperPre1289(mainHelper)))).toBe(helperPre1289Hash)
     db = new PGlite()
