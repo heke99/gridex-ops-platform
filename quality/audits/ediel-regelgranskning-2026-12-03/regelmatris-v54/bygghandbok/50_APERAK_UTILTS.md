@@ -242,7 +242,7 @@ UNZ+1+GX2612070816'
 
 ### Negativt APERAK – huvudfel, roll stämmer inte med BPI
 
-E66 har BPI 23-DDQ-E66-T men `NAD+DGI'`. Korskontrollen 311 mot 509 är uttrycklig i T §5.2.3; vilket fält som ska anges är Öppen fråga (Svk24, till Svenska kraftnät). Tills vidare: ingen affärseffekt, hela meddelandet avvisas med 42/509 (härledd); ingen ACW. A509 återger originalets roll, eftersom koden är giltig.
+E66 har BPI 23-DDQ-E66-T men `NAD+DGI'`. Korskontrollen 311 mot 509 är uttrycklig i T §5.2.3; vilket fält som ska anges är Öppen fråga (Svk24, till Svenska kraftnät; lucklistan L-Svk24). Tills vidare: ingen affärseffekt, hela meddelandet avvisas med 42/509 (härledd); ingen ACW. A509 återger originalets roll, eftersom koden är giltig.
 
 ```
 UNA:+.? '
@@ -291,11 +291,11 @@ Status följer [BESLUT.md](BESLUT.md).
 | Fråga | Regel / tills vidare | ID |
 |---|---|---|
 | Fältnummer för enhet | Enligt källa (Svk23): sänd 264; ta emot 264 och 264a | Svk23 |
-| BPI (311) och 509 motsäger varandra | Öppen fråga (Svk24, till Svenska kraftnät). Tills vidare: 313/42/509 för hela meddelandet, ingen affärseffekt | Svk24 |
+| BPI (311) och 509 motsäger varandra | Öppen fråga (Svk24, till Svenska kraftnät; lucklistan L-Svk24). Tills vidare: 313/42/509 för hela meddelandet, ingen affärseffekt | Svk24 |
 | Saknad 509 | 313/41/509 utan RFF+ACW (aggregatexempel 4 s. 37) | Svk24 |
 | A311 när UNB/0026 saknas | Inget gissat värde; svaret obestämt, handläggning | v52 AP-UTILTS-A311 |
 | Negativt huvudfel när juridisk avsändare inte kan fastställas | Ingen affärskvittens; avvisning dokumenteras, CONTRL hålls separat | v52 AP-UTILTS-A207/A208 |
 | Otillåten rollkod (t.ex. BY) i 509 | Beslut 2026-12-05 (E38): 313/42/509 `INCORRECT DATA BY`; felvärdet återges bara som tillåtet citat, A509 utelämnas så att ett ogiltigt kodvärde aldrig står i svarshuvudet | E38 |
-| Utbyte med flera UNH eller flera NAD+MR | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
+| Utbyte med flera UNH eller flera NAD+MR | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet; lucklistan L-Svk22). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
 | Återanvänt 203 eller 505 | Beslut 2026-12-05 (D12): 313/42/203 för hela meddelandet respektive 313/42/505 för transaktionen (se 96, VF-10) | D12 |
 | Kvittensbegäran i UTILTS | Beslut 2026-12-05 (Svk4, UTILTS), U §3.9 s.72: Gridex sänder 1225 = 9 och 4343 = AB i UTILTS och tar emot 5 respektive NA utan avvisning; saknad 4343 avvisas inte och kvittens sänds (T §2.2 s. 18). Brevfrågan Svk4 gäller bara PRODAT | Svk4 |

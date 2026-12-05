@@ -2,12 +2,13 @@
 
 v54 är v53 rensad till byggflikar. Flikar med historik, kodobservationer och innehåll utanför scope ligger i en separat arkivfil, liksom sammanslagna navigeringsflikar, borttagna kolumner och borttagna rader. v53 är inte ändrad.
 
-v54 är byggd i tre omgångar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`: kolumner med krav är återställda, kodflikar och 681 rader utanför DDQ/DGI är arkiverade och Start här pekar på byggflikar i v54. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`: Krav från kodflikar har ett krav per rad med utfall och utan masterplan och kodlänkar, ytterligare 448 rader för S01/S04/S06/S08 och 7 356 naturgasrader (senare etapp) är arkiverade, och 47 kolumner med kodutfall är flyttade till arkivet.
+v54 är byggd i fyra omgångar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`: kolumner med krav är återställda, kodflikar och 681 rader utanför DDQ/DGI är arkiverade och Start här pekar på byggflikar i v54. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`: Krav från kodflikar har ett krav per rad med utfall och utan masterplan och kodlänkar, ytterligare 448 rader för S01/S04/S06/S08 och 7 356 naturgasrader (senare etapp) är arkiverade, och 47 kolumner med kodutfall är flyttade till arkivet. Omgång 4 för in besluten och källkontrollerna 2026-12-05 (beslutstabellen v54), tar bort ÖPPEN FRÅGA för frågor om 2027 utan svar (daterad regel kvar, lucka L27-01–L27-04) och lägger till flikarna **Fältkatalog DDQ DGI** och **Lucklista**.
 
 | Fil | Innehåll |
 |---|---|
-| `Ediel_regelmatris_Gridex_OPS_v54.xlsx` | 481 byggflikar i byggordning, bland dem **Krav från kodflikar** med krav ur arkiverade kodflikar (ett krav per rad, med utfall, källa och länk till byggflik). Fliken **Ändringar v54** loggar varje ändring med omgång. Länkar till arkivet står som text: "Arkiv: <flik>". |
+| `Ediel_regelmatris_Gridex_OPS_v54.xlsx` | 483 byggflikar i byggordning, bland dem **Fältkatalog DDQ DGI** (alla fält som DDQ och DGI skickar eller tar emot, nio uppgifter per fält) och **Lucklista** (omgång 4) samt **Krav från kodflikar** med krav ur arkiverade kodflikar (ett krav per rad, med utfall, källa och länk till byggflik). Fliken **Ändringar v54** loggar varje ändring med omgång. Länkar till arkivet står som text: "Arkiv: <flik>". |
 | `Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx` | 539 flikar som inte är byggflikar. **Arkivregister** visar klass, omgång, skäl och var raderna hamnat. **Borttagna kolumner** innehåller kolumner utan krav (kodutfall, kodbevis, SHA-256, provgränser). **Borttagna rader** innehåller rader som bara gäller S01, S04, S06, S08, stödtjänster, nätägarens egna sändningar eller naturgas (senare etapp), samt de gamla raderna på Start här. |
+| `LUCKLISTA.md` | Lucklistan: luckor som återstår, tillfälligt val, vem som kan svara och om luckan gäller 2027. Tas upp med ägaren sist. |
 | `flyttlista_v54.tsv` | Varje arkiverad flik, flyttad eller arkiverad rad och borttagen eller återställd kolumn, med omgång. |
 | `bygghandbok/` | Kopia av v53-handboken. Hänvisningar till arkiverade flikar har prefixet "Arkiv: ". |
 | `Cheat_sheet_Ediel_Gridex_OPS_v54.md` | Lathunden, med samma rättning. |
@@ -15,4 +16,4 @@ v54 är byggd i tre omgångar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v
 | `kontroll/GRANSKNING_v54.md` | Den oberoende granskningen av omgång 1. |
 | `kontroll/GRANSKNING_v54_omg2.md` | Den oberoende granskningen av omgång 2. |
 
-Märkningarna i cellerna ("Beslut 2026-12-05 (ID)", "Enligt källa (ID)", "ÖPPEN FRÅGA …") är desamma som i v53. Se `../regelmatris-v53/README.md`.
+Märkningarna i cellerna ("Beslut 2026-12-05 (ID)", "Enligt källa (ID)", "ÖPPEN FRÅGA …") är desamma som i v53. Från omgång 4 har varje ÖPPEN FRÅGA luckans ID ("…; lucklistan L-ID"), och frågor om 2027 utan svar står som "Daterad regel med källa (ID)". Se `../regelmatris-v53/README.md`.

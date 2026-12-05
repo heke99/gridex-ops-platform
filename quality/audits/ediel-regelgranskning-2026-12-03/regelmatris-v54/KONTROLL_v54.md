@@ -2,14 +2,14 @@
 
 Källa: `../regelmatris-v53/Ediel_regelmatris_Gridex_OPS_v53.xlsx` (oförändrad, SHA-256 51822f9be14fabf8290ad57ff45325cb8ed5bb1e705ca270cc41b228b7622aaf).
 
-v54 är byggd i tre omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`. Båda filerna byggs om från v53 med samma skript (build54r3.py), så alla tre omgångarna ligger i samma resultat. Fliken **Ändringar v54** har kolumnen Omgång (14 778 poster, varav 1 169 i omgång 2 och 7 869 i omgång 3).
+v54 är byggd i fyra omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`. Båda filerna byggs om från v53 med samma skript (build54r3.py), så omgång 1–3 ligger i samma resultat. Omgång 4 läggs till av omg4.py ovanpå utdata från build54r3.py (441 poster i Ändringar v54). Fliken **Ändringar v54** har kolumnen Omgång (14 778 poster, varav 1 169 i omgång 2 och 7 869 i omgång 3).
 
 ## Flikar före och efter
 
 | Fil | Antal flikar |
 |---|---|
 | v53 | 1 019 |
-| v54 | 482 (481 byggflikar, varav den nya Krav från kodflikar, och Ändringar v54) |
+| v54 | 484 (483 byggflikar, varav Krav från kodflikar och, i omgång 4, Fältkatalog DDQ DGI och Lucklista, samt Ändringar v54) |
 | v54_arkiv | 542 (539 flikar, Arkivregister, Borttagna kolumner och Borttagna rader) |
 
 | Klass | Flikar i v53 | Hamnar i |
@@ -131,7 +131,107 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
-## Kontrollutfall
+## Omgång 4: beslut, 2027, fältkatalog och lucklista
+
+Underlag: `../beslut/kontroll_svarsmatris_granskad.md`, `../beslut/sokning_oppna_fragor_i_edielfiler.md`, `../beslut/sokning2_oppna_fragor.md`, `../beslut/kontroll_slutsvar_2027.md` och `../beslut/jamforelse_kravspec_regelregister.md`. Källan går före svaret. Bygget är build54r3.py (omgång 1–3, från v53) följt av omg4.py, som läser utdata från build54r3.py och lägger till omgång 4. Arkivet är inte ändrat i omgång 4. Alla ändringar har Omgång 4 i Ändringar v54 (441 poster: OMSKRIVEN CELL 413, NY RAD 17, NY FLIK 2, NY LÄNK 9).
+
+### A. Kontrollerade resultat införda
+
+`../beslut/BESLUTSTABELL_v53.tsv` är uppdaterad och kopierad till `../beslut/BESLUTSTABELL_v54.tsv` (filerna är byte för byte lika). Fliken **Beslut 2026-12-05** är omskriven från v54-tabellen: 167 poster (BESLUTAT 139, TILLFÄLLIGT DRIFTVAL – ÖPPEN 28), 37 ändrade och 14 nya. Inga ID är borttagna.
+
+| Underlag | Infört |
+|---|---|
+| kontroll_svarsmatris_granskad.md, 17 stängda frågor | Svk4 (Svk 2: T §2.2 går före P Bilaga 4), Svk15 (Svk 7), Svk16 (Svk 8: strikt > 50 MW), Svk32 (Svk 17), Svk-TD24 (Svk 24), J3 (Jurist 3) och Q16 är BESLUTAT. Svk25 är BESLUTAT ur U §3.6.18 (E50). Svk30 (Svk 15) och Svk33 (Svk 18) har delsvar men kvarvarande delar i lucklistan. J1 och J2 (Jurist 1 och 2) går till ägaren som bolagsbeslut. Svk 25, Ei 4, Q13, Q14, Dok 217/242/254 och Dok Z03 stämde redan med v53 (E30/Svk6, Ei2, Q13, Q14, Svk8 och Svk20). |
+| Rättelse Svk 19 | Svarsmatrisens "larma och vänta" förs inte in. T 24.A r7 A.3.2.1 gäller (Svk34 och E53 oförändrade i sak, rättelsen noterad). |
+| Rättelse Ei 2 | Återkallelse står i EDI-avtalet §7.5, inte §7.3. Ny regel EDI-D-075; Ei3 hänvisar dit. Ingen cell i v54 eller handboken hänvisade till §7.3 i EDI-avtalet. |
+| Nya regler (svarsmatrisen och jämförelsen) | EDI-D-043 (§4.3 feladressering), EDI-D-075 (§7.5 återkallelse), EDI-avtalet §1 (utväxlingslogg) och §14.3 i J2, BFNAR-53 (punkt 5.3), EIFS26-8-05 (EIFS 2026:8 5 kap. 1–2 §§ från 2027-01-01). WD-07 hänvisar redan till T r7 (två års giltighet från 2027-01-07). |
+| P-DE-085-39 | Ny rad i Elementstruktur: förklaringsraden till DE 3207 i NAD+Z02 (P 26.A r4 s. 85), status X, samma element som P-DE-085-36. |
+| sokning_oppna_fragor_i_edielfiler.md och sokning2_oppna_fragor.md | Svk 13 (E50) införd i Svk25. Delsvar ur källan införda i Svk1, Svk9, Svk22, Svk27, Svk31, Svk36 och Q-D-03. |
+| kontroll_slutsvar_2027.md, 17 nya regler | Nya ID N27-01, N27-04, N27-05, N27-07, N27-08, N27-11, N27-14, N27-15, N27-16 och N27-17. Regel 2, 3, 12 och 13 finns i Svk38/E23, Svk37/Ei5, Svk19/Q16 och Svk5; regel 6 i ED-ANM-01–04; regel 9 i Svk21 (nytt lagstöd, inget formkrav); regel 10 i WD-07. Inga ID är dubblerade. |
+| kontroll_slutsvar_2027.md, 4 avsmalnade frågor | Samma-dagsanmälan: mottagaren (den systemansvariga) och Ei:s bemyndigande bekräftade. Bevisform: inget formkrav. 24 h: startpunkt mottagen Z03L, gäller från 2027-01-01, helgfrågan har två motstridiga källor. Z04A: lagliga utlösare bekräftade. |
+| Avvikelse mellan underlagen | kontroll_svarsmatris_granskad.md markerar Q16 som stängd med en motivering om tidszon som gäller en annan fråga. Q16 är stängd för den del som har källstöd (P 27.A §2.3); påbörjade S17-ärenden står i lucklistan (L27-03). |
+
+### B. 2027
+
+Märkningen ÖPPEN FRÅGA är borttagen för de fyra frågorna om 2027 utan svar: samma-dagsanmälan (Svk37, Ei5), Z04L 24 h med helg, årsskifte och Z05L (Svk38, E23), S17→S19 för påbörjade ärenden (Svk19, Q16) och felkod och styrkande för Z04A från 2027-07-01 (Svk5). Cellerna och handboken säger nu "Daterad regel med källa (ID) … lucklistan L27-0n … tas inte med nu", och den daterade regeln med källa står kvar. Matrisen: 24 märkningar. Handboken: 26 märkningar. Luckorna är L27-01–L27-04.
+
+### C. Fältkatalog DDQ DGI
+
+Ny byggflik **Fältkatalog DDQ DGI** (efter Fältuppslag) med 3 704 rader, ett fält per undertyp. Katalogen bygger på de befintliga fältflikarna och länkar varje rad till sin detaljrad (kolumnen Detaljrad), så texten finns på ett ställe och katalogen samlar de nio uppgifterna. De befintliga fältflikarna (PRODAT per undertyp, PRODAT 27A per undertyp, Fält per meddelande, APERAK fält, CONTRL, EDIFACT-kuvert och Fältuppslag) har en länk till katalogen.
+
+| Meddelande | Fält (rader) | Undertyper |
+|---|---|---|
+| APERAK för PRODAT | 14 | – |
+| APERAK för UTILTS | 17 | – |
+| CONTRL | 44 | – |
+| Kuvert (UNA/UNB/UNH/UNT/UNZ) | 37 | – |
+| PRODAT Z01 | 154 | Z01L, Z01LK |
+| PRODAT Z02 | 154 | Z02L, Z02LK |
+| PRODAT Z03 | 308 | Z03-Z25, Z03C, Z03L, Z03LK |
+| PRODAT Z04 | 462 | Z04-Z25, Z04A, Z04C, Z04D, Z04L, Z04LK |
+| PRODAT Z05 | 308 | Z05-Z25, Z05C, Z05L, Z05LK |
+| PRODAT Z06 | 231 | Z06E, Z06F, Z06G |
+| PRODAT Z08 | 154 | Z08H, Z08LK |
+| PRODAT Z09 | 385 | Z09B, Z09D, Z09E, Z09F, Z09G |
+| PRODAT Z10 | 77 | Z10M |
+| PRODAT Z13 | 231 | Z13S, Z13V, Z13VH |
+| PRODAT Z14 | 308 | Z14N, Z14S, Z14V, Z14VH |
+| PRODAT Z15 | 308 | Z15C, Z15S, Z15V, Z15VH |
+| PRODAT Z18 | 154 | Z18S, Z18V |
+| UTILTS E31 | 46 | – |
+| UTILTS E66 | 53 | – |
+| UTILTS E73 | 31 | – |
+| UTILTS E74 | 31 | – |
+| UTILTS ERR | 32 | – |
+| UTILTS S02 | 33 | – |
+| UTILTS S03 | 33 | – |
+| UTILTS S05 | 46 | – |
+| UTILTS S07 | 53 | – |
+| **Summa** | **3 704** | |
+
+E30 och E72 finns inte i katalogen: de sänds mellan mätvärdesinsamlare (DDE) och nätägare (MDR) och har inte rollerna DDQ eller DGI (Meddelanden och undertyper). UNB/UNH-kuvertet för alla meddelanden står under Kuvert, med UNH-profilen per familj i EDIFACT-kuvert.
+
+Uppgifter som fyllts i ur källan:
+
+| Uppgift | Ifyllt i omgång 4 |
+|---|---|
+| Fältnr, segment, element och kvalificerare | Vägen delad i segment (med segmentgrupp), element och kvalificerare för alla 3 704 rader. 84 rader för fält 240 och 320 (bara naturgas, "–" i el) saknades per undertyp och är tillagda. |
+| R/D/O per undertyp | Undertypens status och källans huvudtypsstatus i två kolumner för alla rader. |
+| Villkor | Källans notering (Uppgifter i PRODAT, U §3.7, P §3.3, T §2.1.3 och §4.2.1) i alla rader. |
+| Tillåtna kodvärden | 1 394 ur P Bilaga 4, 312 ur U Bilaga 1; 1 650 rader har ingen kodlista i källan, och det står så med källan och formatet; 348 fanns redan. |
+| Kontroll vid mottagning | 1 899 PRODAT-rader kompletterade med Bilaga 4-villkoret, 358 UTILTS-rader med U Bilaga 1 och Bilaga 2. |
+| Felkod | Ny för alla 3 704 rader: PRODAT ERC 40/41/42 med A903/A904/A905 (P §3.3 s. 92–95, Bilaga 4), UTILTS-APERAK A902 41/42 med A904 (U Bilaga 1) och UTILTS-ERR-kod i fält 531 (U Bilaga 2 s. 130–132), CONTRL UCI/0083=4 (T §2.1). Fält som inte används eller vars villkor inte är uppfyllt får inte ge negativ kvittens (T §7.5 s. 37). |
+| Källa | Dokument och sida i alla rader. |
+
+Totalt 33 336 uppgifter (9 per rad); 0 är tomma. 1 191 rader har en hänvisning till lucklistan i kolumnen Lucka, eftersom felkoden eller utfallet beror på en öppen fråga.
+
+### D. Lucklista
+
+Ny flik **Lucklista** (efter Beslut 2026-12-05) och `LUCKLISTA.md` med 28 luckor: 2027, tas inte med nu 4, Rättelse av källan att begära 4, Ägarens beslut 4, Öppen fråga till motpart 16. Vem kan svara: Svenska kraftnät 20, Ägaren 4, Energimarknadsinspektionen 2, Ei 1, Svenska kraftnät och Elmarknadsutveckling 1. 5 luckor gäller 2027. Varje kvarvarande ÖPPEN FRÅGA i matrisen och handboken har nu luckans ID i parentesen ("…; lucklistan L-ID").
+
+### Kontrollutfall omgång 4
+
+| Kontroll | Utfall |
+|---|---|
+| Interna länkar i v54 till flik som saknas eller rad utanför fliken | **0** av 20 350 |
+| Tabeller: kolumnlista = rubrikrad, autofilter = tabellområde, ingen data efter tabellen, unika namn | 481 tabeller, **0** fel |
+| ID-token i v54 efter omgång 3 (utom Ändringar v54) som saknas efter omgång 4 | **0** av 37 483 (efter omgång 3 saknades 0 av v53:s ID i v54 och arkivet) |
+| ID i beslutstabellen v53 som saknas i v54 | **0** |
+| R/D/O-celler i befintliga flikar som ändrats i omgång 4 | **0** av 36 496 |
+| Ändrade celler i befintliga flikar som inte står i Ändringar v54 | **0** flikar |
+| R/D/O i katalogen mot Uppgifter i PRODAT 26-A (xlsx), alla 26.A-rader | 2926 lika, **0** olika; ingen undertyp har R/D/O där huvudtypen har "–" |
+| R/D/O för Z13S–Z18S (27.A) mot Uppgifter i PRODAT 26-A | 296 lika, 0 olika |
+| R/D/O för UTILTS mot tabellerna i U 25.A-5 §3.7 (läst per sida och kolumn) | 358 lika, **0** olika |
+| R/D/O för CONTRL, kuvertets UNB/UNZ och PRODAT-APERAK mot T 24.A r7 och P §3.3 | 75 lika, **0** olika (UNB/0031 i CONTRL: tryckt D, utelämnas i CONTRL enligt T s. 25) |
+| ÖPPEN FRÅGA eller Öppen fråga i matrisen, handboken och lathunden utan post i lucklistan | **0** (373 med post) |
+| ÖPPEN FRÅGA kvar för frågorna om 2027 | **0** |
+| Poster med tillfälligt driftval i beslutstabellen utan post i lucklistan | **0** |
+| Fältkatalogens nio uppgifter: tomma | **0** av 33 336 |
+| Lucka i katalogen utan post i lucklistan | **0** |
+| check_hb.py mot v54-handboken | **0** fel, 14 info (samma som i omgång 3) |
+| check_v53_regler.py mot v54-handboken | **0** fel |
+
+## Kontrollutfall (omgång 1–3)
 
 | Kontroll | Utfall |
 |---|---|
@@ -237,51 +337,56 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 4: beslut54.py (beslutstabellen), kallor.py (läser källtexterna), katalog54.py (fältkatalogen), luck54.py (lucklistan), omg4.py (enda skrivaren av v54 i omgång 4), hb54.py (handbok och lathund), kontroll54r4.py och doc54r4.py. Skripten ligger utanför repot och är inte incheckade.
+
 Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skrivaren av v54 och arkivet, alla tre omgångarna), krav3.py (Krav från kodflikar i omgång 3), kontroll54r3.py, doc54r3.py, check_hb.py och check_v53_regler.py. Beslut per kolumn, flikar, kravrader och arkiverade rader står i Ändringar v54 och `flyttlista_v54.tsv` (rader per typ och omgång: flik omg 1: 444, flik omg 2: 97, kolumn omg 1: 267, kolumn omg 2: 3, kolumn omg 3: 47, kolumn återställd omg 2: 88, rad omg 1: 29, rad omg 3: 1 501, rad arkiverad omg 2: 681, rad arkiverad omg 3: 7 804). Typen "kolumn återställd" omg 2 omfattar 3 Bevisgräns-kolumner i Z09D/Z09FG/Z09B lokala byggprov som togs bort igen i omgång 3.
 
 ## SHA-256
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 5b661c1118a29b04cc7ccb557d4921875aee967acbb8e743349b8ebd088f787b |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | aa0d331cab6e59a0ecb48fe3c77bc125ccd75193e45a8008f0ec5dd0f282a476 |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | bf0cc02ba00cf8f1048acb6451acca9e288a494b5c00ec817e5e841f9b189ff7 |
-| flyttlista_v54.tsv | 3b022aefe7b7fb2ad517c5a5784b65aaa03ca5e943590402c910bdd003f3104b |
-| Cheat_sheet_Ediel_Gridex_OPS_v54.md | 273b01a55cb735009de072b01f0752c146b89061d21650f1fb0b3500b2c354aa |
-| README.md | af53c47d04763ad58d7e1890e93ad9e8c1ea981b3b3ec6dacb3ee0129e19319a |
-| bygghandbok/00_kuvert_och_transport.md | 891c395b42f446451a6eec68c2a630fa5a307a7ebc74fdc143c3e0c28fe217c5 |
-| bygghandbok/01_CONTRL.md | 3dca42e637a7687b3c4ee4e02125420694647967a1283c1196d971cf6326772a |
-| bygghandbok/10_PRODAT_gemensamt.md | 397da0ac697dc7901505488b55b7e5817cdf9db9bc33b81621b67f80979a1c30 |
+| flyttlista_v54.tsv | 79ea3e0ac01c2f3b5427334898a90162fbad6c711ca09ee9eee67a07fd4381fc |
+| LUCKLISTA.md | c412a4e0c32b6fb8cf2694e40b011fe26e81871c7d464748226e35626fe3d4d6 |
+| Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
+| README.md | e86235f3f218fc75885e13353f8c5cfe426f123673faed5eff7fc87053b75be1 |
+| bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
+| bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
+| bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
 | bygghandbok/11_Z01_Z02.md | ab8b16311491bf1e120ef09ab91a824c9b92c253d74e693083eb20a81e661113 |
-| bygghandbok/12_Z03.md | 628b1dcc974cd37380f35be06a6a77d71a6d38b6fc987db11d02276ef9079d0a |
-| bygghandbok/13_Z04.md | ea771c4937dc8462680d81086458a69aa10dce9e9d86716e72e85307adfe609d |
-| bygghandbok/14_Z05.md | f8867149b7f75c1014273fd6d4087a03470efff6d0251ab99fe695f4566e4bbd |
+| bygghandbok/12_Z03.md | 99872e4414b928aa8cf7ddad2898b7bef9a8c958ffd09263a36f904871762ca0 |
+| bygghandbok/13_Z04.md | 7c755fe6bcbb64cf343624489ec598c21c796cf9f3e98154863c639e95c6c9a4 |
+| bygghandbok/14_Z05.md | 48ad74d60c8f61734c0192a857c709055a134548a3f0d16341a736fb5417d774 |
 | bygghandbok/15_Z06.md | d83b7632425897610aabeb11cc09888d76a1e729594f7980371bef8221b14e8c |
-| bygghandbok/16_Z08.md | 86b862a4d0240e019fb13f657cdf7b6bf0dbd4a241d5de7df8a2dd2ea9b63f82 |
-| bygghandbok/17_Z09.md | aab91789fbaed395c2a26ea567c8f6e33523cfa54a27275d3fad59530b3bd0e9 |
+| bygghandbok/16_Z08.md | 528b6a953ecbc3fd2b2763265210ab9ed9d14c8abb8cc799bd3651f4e95ad472 |
+| bygghandbok/17_Z09.md | 125dd59e8049eb86117192480f75189a237c37554bc6df3ac33cddcf157da4d6 |
 | bygghandbok/18_Z10.md | dcc91386de57575c5f1e3591bd6c4b1b18c41a3269bdb52a230f488f7abb4c49 |
-| bygghandbok/20_Z13.md | 1d0a9d9d0e26daa24ec080dc46b816f226abcb4e8f215fcf88dc4f577ee51b10 |
-| bygghandbok/21_Z14.md | 40e6f065bc0383b9793aad8a2aa0974bbfe32230561f9a77da1e29411ac0a8d0 |
-| bygghandbok/22_Z15.md | 73faf7469e6cbeb0d3f26b4b526199cc3c68c7953a5210012db10a63e49c0f3e |
-| bygghandbok/23_Z18.md | b2a8726bffd91ed58121a4d78747b1372781b32b99f0ecc845d0b084254d6e39 |
-| bygghandbok/24_tillstand_och_energidelning.md | 2828dddaa302233a065314e48d08cd204ed4d0117f70866c626a1c52564b68f2 |
-| bygghandbok/30_APERAK_PRODAT.md | 8144669d8ecdf1c237c1a1db9dd12506a293d0eda7c2102f17d588e6563a6a93 |
-| bygghandbok/40_UTILTS_gemensamt.md | 89adf7d33d43958c918b63701e873304c607b9da99ca2b79119d6233cb3b0b5b |
-| bygghandbok/41_E66.md | 53bf5112fcebab92f34d9d3148a7be5ae472a2b5cd309bb9e2d113de6536079c |
-| bygghandbok/42_S02.md | 6e2bbaaf812b83cd3d53e96a8d06b2523096918e836e300e203f4c68e5e05042 |
+| bygghandbok/20_Z13.md | d8d6e421080a2bfbb30d345a8ed1e489c7f42050d42e4cf0b5ece75a6030c8ec |
+| bygghandbok/21_Z14.md | 112f4ddece6a722f55c9c36ba04463dba3e96d4acbb74f5eefb53018b7c20fba |
+| bygghandbok/22_Z15.md | d076334e92ab1bd6150e43d1a1cf4cc34c7c29548435af8f113be1d864ac4e45 |
+| bygghandbok/23_Z18.md | d3efee092c7c5b151b5bc3dc0fb768dad56e8362071eafdd1446e1cc3d2651fb |
+| bygghandbok/24_tillstand_och_energidelning.md | 0faf3166829de238b0e0264969c6f1016ebc7ee565affd96c6df197f1f7b4dea |
+| bygghandbok/30_APERAK_PRODAT.md | dccf2625f76b04030c1ba036643909cd94395468fa1f248df6b98583952b8fb5 |
+| bygghandbok/40_UTILTS_gemensamt.md | 8c26df2cd8b0f14299b925fbba4c6b4b42de1abe9b7ab3ffbeedbe7aa3ae5eca |
+| bygghandbok/41_E66.md | 5fff224e9a6936edebd8540e276ed2f221e3cf5990b047cad9314a26a570f1b5 |
+| bygghandbok/42_S02.md | 6fdce03829c1ecd65f20f998f601c701d27ae169671b41b3c7e47b36dc38391b |
 | bygghandbok/43_S03.md | 1f6a90733c8d15ed8f89fabd86f8df7fa654c4fd199bff29200436f2e4584fea |
 | bygghandbok/44_E31.md | 8dfe1b65fd685880aa1d7b18fe25401a086d47933c0b58ff3cfd2038f85572b5 |
 | bygghandbok/45_S05_S07.md | a0c56f6fac996b65b49e4279eab3dc63af4a52dc951db021837cbabdb80e6c82 |
 | bygghandbok/46_E73_E74_begaran.md | 35d9bfff396ad8ac475812c89d411b9a648b1b157649f31b27cfea8bad559b48 |
 | bygghandbok/47_UTILTS_ERR.md | 0d5c9ef159652d84e2f7dd1f60eac64dc16d9f08f1d5fc979d9e227bf70092fa |
-| bygghandbok/50_APERAK_UTILTS.md | 563de4327892f4091953979cb08c83c11d01d4007c1859f3c34887f47c0efacf |
+| bygghandbok/50_APERAK_UTILTS.md | 81c454571c64257b3963c49ea4e93394cce51eb18d39d1ac1fc82ddb0cc8b983 |
 | bygghandbok/60_AI_BI_lista.md | 3559777728657cccfd490a8ae9afd5e97174a1f4f9d13837dd4468cd0bc14e56 |
-| bygghandbok/90_kodlistor.md | 481d20e0aaffffcefdccb94939dd6e773b66eb373a680b8d1ed7b81ee7bacc20 |
-| bygghandbok/95_frister_och_bevakningar.md | 8b9d971a965539fcb0698f87b370b9b33ab372ceb95a3383cadc61b3f40f9687 |
-| bygghandbok/96_verifieringsfall.md | 174828a612c98f7ea079558f6f0cd20b9c8b118a415145592f90533562462a3e |
-| bygghandbok/99_andringar_2027.md | c1a6dc5e847573d43bfa2ad4342a137efb27a915159a69b5052c9ea9ba56b1e7 |
-| bygghandbok/BESLUT.md | f833af44fce42352ea2eb86e35ece9d5a17665226e93f16f8f3a8bb6b660f22f |
-| bygghandbok/KONTROLL_HANDBOK.md | 32b6180a096fd3936a76de677a7e3514082c961adee579b4f1d40e4a9da871b9 |
-| bygghandbok/README.md | 02f88ee1935e7027f8e7f263d4a8f9a5bdb3ce364d10b1eefd23319d4f6779d9 |
+| bygghandbok/90_kodlistor.md | bacc9601ed094fa9b8733c25fc355896a01550a74445b1594ccec3f4dc6c5517 |
+| bygghandbok/95_frister_och_bevakningar.md | c1533362806f8d106d62415ecb4ff53b833bfe408b30c91d96adc13bf798181e |
+| bygghandbok/96_verifieringsfall.md | 02cef5be6de985e3ed09cb08a8a97f95a56d12ebf60402d0e68ea4725baa6aba |
+| bygghandbok/99_andringar_2027.md | 5558d032211a698cff3be39d8409ba083a38660c0980b7acc3b92654c27eb443 |
+| bygghandbok/BESLUT.md | 4818d5e26e0e26c809f85efa14b82ad62a1eef86405274ead454f7f117cc0d93 |
+| bygghandbok/KONTROLL_HANDBOK.md | f805faec4a179b92d2d19699db4a0e7d78154ec5694e68117eaa6a9b16f9fc5b |
+| bygghandbok/README.md | efddd444c66e180f82f7cebbf5d2d1dacd3d9ab68f7da39478f03a6a4874c21b |
 | bygghandbok/kontroll_fynd.tsv | 6b68b680f1901dd5c09df0cac2509f7a199d91cadd06e79db6139e4873ffaf96 |
 | kontroll/GRANSKNING_v54.md | 390d28f62a5326805cba9178512bd4626044793c1fe07cafe290da1b9c211239 |
 | kontroll/GRANSKNING_v54_omg2.md | 76afa655cfba1db020a7ed352350631c9af83dedd10db05d19f4e06ae72241f9 |
+| ../beslut/BESLUTSTABELL_v53.tsv | 3773d6a477e8498ecb8e033855974441f2b3f0c73358a979e82ca716a3c3a163 |
+| ../beslut/BESLUTSTABELL_v54.tsv | 3773d6a477e8498ecb8e033855974441f2b3f0c73358a979e82ca716a3c3a163 |

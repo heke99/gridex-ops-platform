@@ -33,7 +33,7 @@ E31 TIM (dygnsavräkning) sänds inte till svenska DDQ/DDK sedan 2017-08-01 (U �
 
 **BPI (fält 311, UNB/0026).** Formatet är `23-<roll>-<typ>-<klass>` där 23 är el, roll är den underordnade rollen, typ är BGM/1001 och klass är `S` (månadsvärden/schablon) eller `T` (tim- eller kvartsvärden). Dygnsvärden använder `T` om inget annat avtalats (U §3.6.18 s.48). I S01 och S05 kan klassen ersättas av en processtyp ur TS kolumn C (U §3.5.2 s.33). En Request bär BPI för den *begärda* typen (U §3.7.3 s.62; v52 ENV-UNB-0026). Ett ERR och ett APERAK återger originalets BPI (U §3.7.4 s.66, §5.3 s.108).
 
-**311 mot 509.** Rollen i Application Reference (311) ska stämma med rollkoden i NAD/3035 (509) enligt T §5.2.3 s. 27; vid Request avser båda den begärda rapportens roll. Felaktig 311 ensam ger 42/311, ogiltig 509 ensam 42/509, och saknad 509 ger negativt APERAK 313 med ERC 41 och A904 509 utan RFF+ACW (aggregatexempel 4 s. 37). A509 i APERAK hämtas från originalets NAD (U §5.3 s. 108–109). Två var för sig giltiga men oförenliga koder: Öppen fråga (Svk24, till Svenska kraftnät: vilket fält A904 anger). Tills vidare: ingen affärseffekt och negativt APERAK 313 med ERC 42 och A904 509 (härledd, ej uttrycklig).
+**311 mot 509.** Rollen i Application Reference (311) ska stämma med rollkoden i NAD/3035 (509) enligt T §5.2.3 s. 27; vid Request avser båda den begärda rapportens roll. Felaktig 311 ensam ger 42/311, ogiltig 509 ensam 42/509, och saknad 509 ger negativt APERAK 313 med ERC 41 och A904 509 utan RFF+ACW (aggregatexempel 4 s. 37). A509 i APERAK hämtas från originalets NAD (U §5.3 s. 108–109). Två var för sig giltiga men oförenliga koder: Öppen fråga (Svk24, till Svenska kraftnät: vilket fält A904 anger; lucklistan L-Svk24). Tills vidare: ingen affärseffekt och negativt APERAK 313 med ERC 42 och A904 509 (härledd, ej uttrycklig).
 
 Tillåtna BPI som berör Gridex (U §3.7.1 s.50, §3.7.2 s.53):
 
@@ -287,7 +287,7 @@ Regler (U §3.6.18 s.47–48; Bilaga 2 s.131; v52 U-F-056-1-11):
 - Leveransperiod (245) sänds när transaktionen har mer än en observation. I E66 med energivolym sänds 245 och 508 alltid, även för en enda månadsobservation.
 - En upplösning per transaktion. Kvarts- och månadsupplösning får inte blandas i samma meddelande (U §3.6.19 s.48).
 - Avräkningsmetod månad och period en månad: upplösning får vara månad, dygn, timme eller kortare (t.ex. månadsavräknad kvartsserie som sänds månadsvis, BPI -T).
-- Annan avräkningsmetod: upplösning timme eller kortare → högst ett dygn per transaktion. Upplösningen styrs av avräkningsmetoden: dygnsavräknad ger en transaktion per dygn; med mätarställningar omfattar transaktionen tiden mellan dem; Bilaga 2:s "högst en kalendermånad" gäller som ytterram. Gridex sänder ett dygn per transaktion vid dygnsupplösning när inget undantag gäller. Mottagen dygnsavräknad transaktion utan mätarställningar med längre period än ett dygn: Öppen fråga (Svk25, till Svenska kraftnät). Tills vidare: isoleras för klarläggande (Svk25).
+- Annan avräkningsmetod: upplösning timme eller kortare → högst ett dygn per transaktion. Upplösningen styrs av avräkningsmetoden: dygnsavräknad ger en transaktion per dygn; med mätarställningar omfattar transaktionen tiden mellan dem; Bilaga 2:s "högst en kalendermånad" gäller som ytterram. Gridex sänder ett dygn per transaktion vid dygnsupplösning när inget undantag gäller. Mottagen dygnsavräknad transaktion utan mätarställningar med längre period än ett dygn: Beslut 2026-12-05 (Svk25, stängd i omgång 4; se BESLUT.md). Ersatt driftval: isoleras för klarläggande (Svk25).
 - Upplösning månad → högst en kalendermånad. Kortare än en månad bara vid flytt, leverantörsbyte, mätarbyte, avläsning efter Z06F eller annan avläsning mitt i månaden.
 - Upplösning år → valfritt antal dagar. Bara efter överenskommelse.
 - 60:806 (timme) efter 2023-11-01 bara efter överenskommelse. 801 och 804 bara efter överenskommelse (U Bilaga 1 s.125); 804 utan registrerad överenskommelse sänds inte (Svk25).
@@ -480,9 +480,9 @@ Från 2012-10-01: alla transaktioner som vid en viss tidpunkt ska till en viss j
 
 Storleksgräns (rekommendation): högst 1 Mb per utbyte och högst 999 transaktioner (SG5) per meddelande. Gridex delar större leveranser på flera utbyten.
 
-Mottagning av ett utbyte med flera UNH eller flera NAD+MR: CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29).
+Mottagning av ett utbyte med flera UNH eller flera NAD+MR: CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet; lucklistan L-Svk22). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29).
 
-Tre paketeringsfel (blandade intervall, BPI-suffix mot upplösning, blandade anledningar): Öppen fråga (Svk30, till Svenska kraftnät: referens, kvittensnivå och fält). Tills vidare: blandade intervall kontrolleras på meddelandenivå, BPI-suffix mot upplösning på profil- och transaktionsnivå och blandade anledningar enligt paketeringsregeln; hela meddelandet avgränsas när paketet är fel, och egna meddelanden delas enligt U §3.6.
+Tre paketeringsfel (blandade intervall, BPI-suffix mot upplösning, blandade anledningar): Öppen fråga (Svk30, till Svenska kraftnät: referens, kvittensnivå och fält; lucklistan L-Svk30). Tills vidare: blandade intervall kontrolleras på meddelandenivå, BPI-suffix mot upplösning på profil- och transaktionsnivå och blandade anledningar enligt paketeringsregeln; hela meddelandet avgränsas när paketet är fel, och egna meddelanden delas enligt U §3.6.
 
 ## 21. Tidsserieprodukter
 
@@ -518,11 +518,11 @@ Status följer [BESLUT.md](BESLUT.md).
 
 | Fråga | Regel / tills vidare | ID |
 |---|---|---|
-| Kvittens på utbyte med flera UNH eller flera NAD+MR | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
-| Tre paketeringsfel | Öppen fråga (Svk30, till Svenska kraftnät). Tills vidare: se §20 | Svk30 |
-| UTILTS som kommit till fel aktör (fel NAD+MR) | Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: hålls för handläggning utan affärskvittens | Svk1 |
-| BPI-roll (311) och 509 stämmer inte överens | Öppen fråga (Svk24, till Svenska kraftnät). Tills vidare: negativt APERAK 313, 42/509, ingen affärseffekt | Svk24 |
-| Upplösning dygn: ett dygn eller upp till en månad | Öppen fråga (Svk25, till Svenska kraftnät). Tills vidare: se §8 | Svk25 |
+| Kvittens på utbyte med flera UNH eller flera NAD+MR | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet; lucklistan L-Svk22). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
+| Tre paketeringsfel | Öppen fråga (Svk30, till Svenska kraftnät; lucklistan L-Svk30). Tills vidare: se §20 | Svk30 |
+| UTILTS som kommit till fel aktör (fel NAD+MR) | Öppen fråga (Svk1, till Svenska kraftnät; lucklistan L-Svk1). Tills vidare: hålls för handläggning utan affärskvittens | Svk1 |
+| BPI-roll (311) och 509 stämmer inte överens | Öppen fråga (Svk24, till Svenska kraftnät; lucklistan L-Svk24). Tills vidare: negativt APERAK 313, 42/509, ingen affärseffekt | Svk24 |
+| Upplösning dygn: ett dygn eller upp till en månad | Beslut 2026-12-05 (Svk25, stängd i omgång 4; se BESLUT.md). Ersatt driftval: se §8 | Svk25 |
 | SG8 max 999 eller 99 999 | Enligt källa (Svk26), Beslut 2026-12-05 (E42): 99 999 SG8 per SG5, 999 SG5 per meddelande | Svk26, E42 |
 | Fältnummer för enhet i APERAK: 264 eller 264a | Enligt källa (Svk23): sänd 264, ta emot båda | Svk23 |
 | E50 eller E87 vid fel antal observationer | Enligt källa (Svk29): period först (E50), därefter antal (E87); båda godtas vid mottagning | Svk29 |

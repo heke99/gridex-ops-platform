@@ -319,7 +319,7 @@ NAD+Z02: utelämna 3207 och alla namn- och adresselement (REV5-P-08, REV7-STR-02
 | SG14 | Varje CCI följs direkt av sin CAV. Ordningen mellan egenskaperna är inte föreskriven; Bilaga 5 visar olika ordning. Gridex sänder i stigande kodordning: Z02, Z03, Z04, Z05, Z06, Z07, Z08, Z09, Z12, Z13, Z14, Z15, Z16, Z17, Z22, Z23, Z24, Z25 (alla 18 koder i v52 Elementstruktur SG14/CCI 6313; de som inte används i undertypen utelämnas). Gridex tar emot valfri ordning så länge EDIFACT-grammatiken för grupp, segment, position och upprepning följs. | P bilaga 5 s. 128–142; P27 Bilaga 5 s. 139–141; Beslut 2026-12-05 (E1) |
 | SG16 | Ordningen mellan RFF är inte föreskriven. Gridex sänder MG, Z02, VC, Z05, Z06, Z07, Z08, ANJ, LI, Z09 (alla tio kvalificerare i v52 Elementstruktur SG16/RFF 1153). Gridex tar emot valfri ordning. | P §2.6 s. 78–80; Beslut 2026-12-05 (E1) |
 | SG17 | Ordningen mellan NAD är inte föreskriven. Gridex sänder UD, IT, IV, Z02 (alla fyra roller i v52 Elementstruktur SG17/NAD 3035). Gridex tar emot valfri ordning. | P §2.6 s. 81–85; Beslut 2026-12-05 (E1) |
-| Upprepning | Samma CCI, RFF-kvalificerare eller NAD-roll får bara förekomma en gång per SG8; DTM i SG8 högst 5 gånger. Överskriden UNSM-gräns ger negativt CONTRL. En upprepning som UNSM tillåter men anvisningen inte tillåter prövas i APERAK: Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 med A904 för fältet (härledd, ej uttrycklig). | T §2.1.2 s. 12–13; E25, Svk9 |
+| Upprepning | Samma CCI, RFF-kvalificerare eller NAD-roll får bara förekomma en gång per SG8; DTM i SG8 högst 5 gånger. Överskriden UNSM-gräns ger negativt CONTRL. En upprepning som UNSM tillåter men anvisningen inte tillåter prövas i APERAK: Öppen fråga (Svk9, till Svenska kraftnät; lucklistan L-Svk9). Tills vidare: ERC 42 med A904 för fältet (härledd, ej uttrycklig). | T §2.1.2 s. 12–13; E25, Svk9 |
 | Fel grupp | En placering som bryter UNSM-strukturen ger negativt CONTRL. Är filen syntaktiskt giltig men saknar ett fält som anvisningen kräver i gruppen ges negativt APERAK med ERC 41, A904 = fältnummer och A905 `<Fältnamn> saknas`. Om ett segmentexempel bryter UNSM avgörs av UNSM-diagrammet för PRODAT D.97A. Gridex sänder aldrig så. | Enligt källa (Svk11); T §2.1.2 s. 12–13; P §3.3 s. 95–96 |
 
 ## 8. Flera register (räkneverk)
@@ -477,7 +477,7 @@ Källa: P §2.6 s. 81–82, 84, bilaga 4 s. 126; H §4.1.4 s. 77; v52 REV4-P-04,
 |---|---|---|---|---|
 | CONTRL | Mottagaren av varje EDIFACT-utbyte, även APERAK | Normalt inom 3 minuter, senast 30 minuter | `UCI/0083=1` godkänt, `4` avvisat. Aldrig CONTRL på CONTRL. | T §2.1 s. 12; EIFS-D-01-04-002 |
 | APERAK | Mottagaren av PRODAT | Inom 30 minuter från att filen kom mottagarens EDI-system tillhanda | Positivt eller negativt per anläggning, se fil 30 | P §3.2 s. 89; EIFS 1 kap. 4 § 2 st.; EIFS-D-11-05 |
-| Larm | Avsändaren | Direkt vid negativt CONTRL eller negativt APERAK; efter 30 minuter utan kvittens | Automatiskt larm; påtala för mottagaren senast inom tre vardagar räknat från att kvittensen uteblev (Gridex sändtid + 30 minuter). Öppen fråga (Ei3, till Ei) om startpunkten | T §2.1 s. 12; EIFS 1 kap. 4 § 3 st.; H §10.1.10; D14, Ei3 |
+| Larm | Avsändaren | Direkt vid negativt CONTRL eller negativt APERAK; efter 30 minuter utan kvittens | Automatiskt larm; påtala för mottagaren senast inom tre vardagar räknat från att kvittensen uteblev (Gridex sändtid + 30 minuter). Öppen fråga (Ei3, till Ei; lucklistan L-Ei3) om startpunkten | T §2.1 s. 12; EIFS 1 kap. 4 § 3 st.; H §10.1.10; D14, Ei3 |
 | Affärssvar | Se respektive typfil | Typberoende | Z02, Z04, Z05 … | typfilerna |
 
 Z04 kan komma före det positiva APERAK som besvarar Z03; Z04 räknas då som kvittens och det sena APERAK ska inte ge fel (P §3.2 s. 90; SF-03, P-34).
@@ -493,13 +493,13 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 202 | Meddelandenamn | Z01–Z06, Z08–Z10, Z13–Z15, Z18; typen implementerad hos mottagaren | Ogiltig kod: ERC 42/202. Giltig men ej implementerad typ: ERC 40/A903 100 | M | P-K-122-1-04 |
 | 203 | Meddelandeidentifikation | Ej blankt; inte tidigare mottaget från samma avsändare | Dubblett: ERC 40/A903 103. Saknas: ingen APERAK kan byggas (SF-02) | M | P-K-122-1-05, SF-02 |
 | 204 | Meddelandefunktion | grå | ingen kontroll | – | P-K-122-1-07 |
-| 313 | Kvittensbegäran | `AB` eller `NA` | Saknas: avvisas inte, APERAK sänds (T §2.2 s. 18); för Z01 beslutat, eftersom tabellen i P §2.2 går före Bilaga 4 (P s. 16), och för Z02–Z18 Öppen fråga (Svk4, till Svenska kraftnät). Annan kod: tills vidare ERC 42/A904 313 (härledd) | M | P-K-122-1-06, VP-07; Svk4 |
+| 313 | Kvittensbegäran | `AB` eller `NA` | Saknas: avvisas inte, APERAK sänds (T §2.2 s. 18); för Z01 beslutat, eftersom tabellen i P §2.2 går före Bilaga 4 (P s. 16), och för Z02–Z18 Beslut 2026-12-05 (Svk4, stängd i omgång 4; se BESLUT.md).. Annan kod: tills vidare ERC 42/A904 313 (härledd) | M | P-K-122-1-06, VP-07; Svk4 |
 | 205 | Meddelandedatum | Format 203, verkligt datum, ej framåt i tiden | 41/42 | M | P-K-122-1-08, REV4-P-02 |
 | 206 | Tidszon | `1` med 805 | 41/42 | M | P-K-122-1-09 |
 | 301 | Fritext (huvud) | grå | ingen kontroll | – | P-K-122-1-10 |
 | 207 | Avsändare (Ediel-ID) | Giltigt Ediel-id för godkänd aktör | Ogiltig eller okänd avsändare i NAD+FR: BGM 27 med ERC 40/A903 110 | M | P-K-122-1-11; Svk14 |
 | 315 | Avsändarens org.nr | grå | ingen kontroll | – | P-K-122-1-12 |
-| 208 | Mottagare (Ediel-ID) | Mottagarens eget Ediel-id | Fel mottagare: negativt APERAK (applikationsfel), aldrig negativt CONTRL. Härlett för PRODAT (Svk1): BGM 27, ERC 42/A904 208 `Felaktigt Mottagare (Ediel-ID) <värde>` (P s. 122 och s. 100); 40/107 och 40/110 används inte. Öppen fråga (Svk1, till Svenska kraftnät) gäller bara UTILTS | M | P-K-122-1-13; Svk1, D1 |
+| 208 | Mottagare (Ediel-ID) | Mottagarens eget Ediel-id | Fel mottagare: negativt APERAK (applikationsfel), aldrig negativt CONTRL. Härlett för PRODAT (Svk1): BGM 27, ERC 42/A904 208 `Felaktigt Mottagare (Ediel-ID) <värde>` (P s. 122 och s. 100); 40/107 och 40/110 används inte. Öppen fråga (Svk1, till Svenska kraftnät; lucklistan L-Svk1) gäller bara UTILTS | M | P-K-122-1-13; Svk1, D1 |
 | 314 | Sekvensnummer | Börjar på 1, +1 per LIN, ingen lucka, rätt ordning | Hela meddelandet avvisas med BGM 27. Beslut 2026-12-05 (Svk3, härlett): ERC 42/314 `Felaktigt Sekvensnummer <värde>` vid lucka, fel ordning eller annat startvärde än 1, eller ERC 41/314 `Sekvensnummer saknas`, utan A903 (P s. 122, 95–96, 100, 105; VF-14) | M | P-K-122-1-14, REV4-P-08; D10, Svk3 |
 | 209 | Anläggnings-id | Typberoende, se typfilerna; kodlisteansvarig stämmer med id | Okänd: ERC 40/A903 105; 41/42 | A | P-K-122-1-15 |
 | 258 | Sekvensnummer | grå | ingen kontroll | – | P-K-123-1-03 |
@@ -557,11 +557,11 @@ Status följer [BESLUT.md](BESLUT.md). Öppna frågor står i `../oppna_fragor_v
 | ID | Fråga | Regel / tills vidare |
 |---|---|---|
 | Ei2 | Räknas "tredje dagen" i kalenderdagar, flyttas den vid helg? | Beslut 2026-12-05 (Ei2, härlett): kalenderdagar från dagen efter händelsen; sista dag på lördag, söndag eller helgdag flyttas till nästa vardag (lag 1930:173 2 §) |
-| Svk1 (D1) | Fel mottagare trots korrekt NAD+DO | PRODAT härlett: BGM 27, ERC 42/208 från den adresserade identiteten. Öppen fråga (Svk1, till Svenska kraftnät) gäller bara UTILTS (fel NAD+MR). Tills vidare för UTILTS: handläggning utan affärskvittens; oklar bindning läggs i handläggningskö utan affärseffekt |
+| Svk1 (D1) | Fel mottagare trots korrekt NAD+DO | PRODAT härlett: BGM 27, ERC 42/208 från den adresserade identiteten. Öppen fråga (Svk1, till Svenska kraftnät; lucklistan L-Svk1) gäller bara UTILTS (fel NAD+MR). Tills vidare för UTILTS: handläggning utan affärskvittens; oklar bindning läggs i handläggningskö utan affärseffekt |
 | Svk2 (E2) | BGM 27 eller 34 vid huvudfel | Enligt källa (Svk2): 27 bara när ingen anläggning kan läsas in, annars 34 |
 | Svk3 (D10) | Felkod vid sekvensfel 314 | Beslut 2026-12-05 (Svk3, härlett): BGM 27, ERC 42/314 eller 41/314, utan A903 |
-| Svk4 | Saknad eller ogiltig kvittensbegäran 313 | Z01 utan 313 avvisas inte (beslutat, P s. 16). Öppen fråga (Svk4, till Svenska kraftnät) för Z02–Z18. Tills vidare: saknad 313 avvisas inte; ogiltigt värde 42/313 |
-| Svk9 (E25) | Samma CCI/RFF/NAD två gånger i en SG8 | Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 för fältet |
+| Svk4 | Saknad eller ogiltig kvittensbegäran 313 | Z01 utan 313 avvisas inte (beslutat, P s. 16). Beslut 2026-12-05 (Svk4, stängd i omgång 4; se BESLUT.md). för Z02–Z18. Tills vidare: saknad 313 avvisas inte; ogiltigt värde 42/313 |
+| Svk9 (E25) | Samma CCI/RFF/NAD två gånger i en SG8 | Öppen fråga (Svk9, till Svenska kraftnät; lucklistan L-Svk9). Tills vidare: ERC 42 för fältet |
 | Svk11 | Segment i fel grupp | Enligt källa (Svk11): UNSM-brott ger CONTRL, saknat anvisningsfält ger ERC 41 |
 | Svk13 | Version utanför fönstret | Beslut 2026-12-05 (Svk13, härlett): BGM 27, ERC 42/312; `E2SE6A` godtas 2027-04-01–2027-04-14 |
 | E1 | Ordning SG14/SG16/SG17 | Beslut 2026-12-05 (E1): fast sändordning enligt §7, valfri ordning vid mottagning |

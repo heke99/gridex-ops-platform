@@ -59,7 +59,7 @@ Där utfallet bygger på en öppen fråga står "tills vidare"; provet ska då k
 | | |
 |---|---|
 | Indata | (a) E66 till 11111 för ett normaltidsdygn med `15:806`, period ett dygn och värden för 22 timmar: 88 energikvartar och två mätarställningar, alltså 90 observationer. (b) Ett fullt dygn med två ställningar (98 observationer). (c) Fullt normaltidsdygn 2027-03-28 och 2027-10-31 (96 kvartar). (d) Mottaget ERR från motpart med E50 respektive E87 för fall (a). |
-| Förväntat utfall | (a) Perioden är giltig, antalet fel: Gridex sänder ERR `STS+E01::260+41+E87::260`. (b) och (c) godkänns; övergångsdygnen ger inte E87. (d) Både E50 och E87 godtas. Timnumreringen i TGT-testdatan (sista sekvensnummer 24, 26 och 24 trots kvartsupplösning) är Öppen fråga (Svk-TD24, till Svenska kraftnät; brevfråga Svk 24, ej blockerande). Tills vidare: lokalt prov med 88 energikvartar och två mätarställningar, alltså 90 observationer; regeln för E50/E87 är beslutad (Svk29). |
+| Förväntat utfall | (a) Perioden är giltig, antalet fel: Gridex sänder ERR `STS+E01::260+41+E87::260`. (b) och (c) godkänns; övergångsdygnen ger inte E87. (d) Både E50 och E87 godtas. Timnumreringen i TGT-testdatan (sista sekvensnummer 24, 26 och 24 trots kvartsupplösning) är Beslut 2026-12-05 (Svk-TD24, stängd i omgång 4; se BESLUT.md). Ersatt driftval: lokalt prov med 88 energikvartar och två mätarställningar, alltså 90 observationer; regeln för E50/E87 är beslutad (Svk29). |
 | Källa | TGT 6.0.6 s. 96 (U2.2.4, U2.2.4b) och s. 103 (U3.2.2); TGT UTILTS Bilaga 1 testdata el 3-1-0-v2026 C513, C543, C114 samt C534, C567, C135; U 25-A-5 §3.7.2 fält 514 |
 
 ### VF-07 – Sen rättelse och tid (D13, E13)
