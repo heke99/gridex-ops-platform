@@ -296,6 +296,6 @@ Status följer [BESLUT.md](BESLUT.md).
 | A311 när UNB/0026 saknas | Inget gissat värde; svaret obestämt, handläggning | v52 AP-UTILTS-A311 |
 | Negativt huvudfel när juridisk avsändare inte kan fastställas | Ingen affärskvittens; avvisning dokumenteras, CONTRL hålls separat | v52 AP-UTILTS-A207/A208 |
 | Otillåten rollkod (t.ex. BY) i 509 | Beslut 2026-12-05 (E38): 313/42/509 `INCORRECT DATA BY`; felvärdet återges bara som tillåtet citat, A509 utelämnas så att ett ogiltigt kodvärde aldrig står i svarshuvudet | E38 |
-| Utbyte med flera UNH eller flera NAD+MR | Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL, ingen import, handläggning | Svk22 |
+| Utbyte med flera UNH eller flera NAD+MR | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
 | Återanvänt 203 eller 505 | Beslut 2026-12-05 (D12): 313/42/203 för hela meddelandet respektive 313/42/505 för transaktionen (se 96, VF-10) | D12 |
 | Kvittensbegäran i UTILTS | U §3.9 s.72: Gridex sänder 1225 = 9 och 4343 = AB i UTILTS och tar emot 5 respektive NA utan avvisning | Svk4 |

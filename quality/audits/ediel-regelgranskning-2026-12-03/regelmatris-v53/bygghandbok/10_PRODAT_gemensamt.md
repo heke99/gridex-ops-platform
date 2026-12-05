@@ -32,7 +32,7 @@ Källa: P §2.1 s. 14–15, §2.6 s. 66–67; v52 Meddelanden och undertyper rad
 | från 2027-04-01 (27.A r1) | `PRODAT:D:97A:UN:E2SE7A` | `APERAK:D:96A:UN:E2SE7A` | `23-DDQ-PRODAT` | P27 §2.6 s. 42, §3.5 s. 99; v52 PV-001, P27-AP-UNH0057 |
 | 2027-04-01 – 2027-04-14 | Mottagning: även närmast föregående `E2SE6A` ska tas emot och tolkas med sin egen kodlista. Utgående trafik använder alltid `E2SE7A`. | | | T §1.4 s. 4; v52 PV-002, REV4-FLOW-06, BD-01 |
 
-- Bilaga 4 s. 122 trycker `E2SE5A` som giltig elkod. Det är en kvarvarande äldre version som inte är underhållen; kontrollera `E2SE6A` (v52 MC-01, P-K-122-1-03). `E2SE5A` och annan version utanför fönstret är ogiltig och ger BGM 27 enligt Svk2. Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: ERC 42 med A904 312 (härledd, ej uttrycklig).
+- Bilaga 4 s. 122 trycker `E2SE5A` som giltig elkod. Det är en kvarvarande äldre version som inte är underhållen; kontrollera `E2SE6A` (v52 MC-01, P-K-122-1-03). `E2SE5A` och annan utgången version utanför fönstret är ogiltig: Beslut 2026-12-05 (Svk13, härlett): BGM 27 med ERC 42, A904 312 och A905 `Felaktigt Version <värde>`; `E2SE6A` godtas 2027-04-01–2027-04-14 (T §1.4 s. 4).
 - Omsändning efter profilbytet använder version vid sändtid och ny 203 (v52 PV-003; Beslut 2026-12-05 (D9)).
 - `23-DGI-PRODAT` gäller bara energitjänsteföretagets Z13/Z14/Z15/Z18 och hör inte till elhandelsföretagets flöden (P bilaga 4 s. 122; v52 BD-04).
 - Affärsregler har egna datum, oberoende av filprofilen: Z04L inom 24 timmar från nätets mottagning av Z03L från 2027-01-01 (E23, Svk38), Z04A (`Z26`) är ordinarie anvisning till och med 2027-06-30 och används från 2027-07-01 bara när elhandlaren förlorat sitt balansansvar och det inte återställts (Svk5; v52 PV-008, VP-12).
@@ -426,7 +426,7 @@ Källa: P §2.6 s. 81–82, 84, bilaga 4 s. 126; H §4.1.4 s. 77; v52 REV4-P-04,
 | Bytesögonblick | Leverans byts kl. 00.00 normaltid på bytesdagen: `DTM+92:CCYYMMDD0000:203`. Under sommartid motsvarar det kl. 01.00 lokal tid. Frånträdande debiterar strikt före brytpunkten, tillträdande från och med. | H §4.1 s. 69; P-06, RS-07 |
 | Giltighetsdatum | Mätarbyte och strukturändring anges kl. 00.00 den aktuella dagen (DTM+157). | P bilaga 1 s. 112; KRAV-43CC6AC |
 | Kvittensklocka | 30 minuter räknas från att filen kom mottagarens EDI-system tillhanda, inte från avsändarens DTM. | P §3.2 s. 89; EIFS 1 kap. 4 §; FT-14 |
-| Frister i dagar | Kalenderdagar från dagen efter den utlösande händelsen (utlösande dag är dag 0; Z03L som inkommer den 1:a ger tidigast leveransstart den 15:e). Flytt till vardag bara där källan uttryckligen säger det. Öppen fråga (Ei2, till Ei). Tills vidare: ingen helgflytt enligt lag 1930:173 för övriga EIFS-frister; där tolkningen är öppen sätts en tidigare intern deadline. | H §4.1 s. 68; Ei2 |
+| Frister i dagar | Kalenderdagar från dagen efter den utlösande händelsen (utlösande dag är dag 0; Z03L som inkommer den 1:a ger tidigast leveransstart den 15:e). Beslut 2026-12-05 (Ei2, härlett): lag 1930:173 gäller fristerna i EIFS 2025:1; infaller sista dagen för en åtgärd på lördag, söndag, annan allmän helgdag, midsommarafton, julafton eller nyårsafton får åtgärden vidtas nästa vardag (2 §), och motpartens åtgärd godtas då nästa vardag; Gridex planerar egna sändningar till den oflyttade dagen. | H §4.1 s. 68; Ei2 |
 
 ## 12. Referenser, ärende och kancellering
 
@@ -489,18 +489,18 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | Fält | Fältnamn (A905) | Kontroll | Fel → svar | Nivå | v52-ID |
 |---|---|---|---|---|---|
 | 311 | Application Reference | `23-DDQ-PRODAT` för elhandelns typer | Svar med förväntad BPI i APERAK:s UNB; ingen egen ERC-kod i källan | M | P-K-122-1-02, MC-05, AP-PRODAT-UNB0026 |
-| 312 | Version | `E2SE6A` (`E2SE7A` från 2027-04-01; `E2SE6A` tas emot t.o.m. 2027-04-14) | Saknas: 41/312. Utanför giltigt fönster (t.ex. `E2SE5A`): BGM 27; Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: ERC 42/A904 312 | M | P-K-122-1-03, MC-01; Svk13 |
+| 312 | Version | `E2SE6A` (`E2SE7A` från 2027-04-01; `E2SE6A` tas emot t.o.m. 2027-04-14) | Saknas: 41/312. Utanför giltigt fönster (t.ex. `E2SE5A`): BGM 27 med ERC 42/A904 312 (Beslut 2026-12-05 (Svk13, härlett)) | M | P-K-122-1-03, MC-01; Svk13 |
 | 202 | Meddelandenamn | Z01–Z06, Z08–Z10, Z13–Z15, Z18; typen implementerad hos mottagaren | Ogiltig kod: ERC 42/202. Giltig men ej implementerad typ: ERC 40/A903 100 | M | P-K-122-1-04 |
 | 203 | Meddelandeidentifikation | Ej blankt; inte tidigare mottaget från samma avsändare | Dubblett: ERC 40/A903 103. Saknas: ingen APERAK kan byggas (SF-02) | M | P-K-122-1-05, SF-02 |
 | 204 | Meddelandefunktion | grå | ingen kontroll | – | P-K-122-1-07 |
-| 313 | Kvittensbegäran | `AB` eller `NA` | Saknas: avvisas inte, APERAK sänds (T §2.2 s. 18). Annan kod: Öppen fråga (Svk4, till Svenska kraftnät). Tills vidare: ERC 42/A904 313 (härledd) | M | P-K-122-1-06, VP-07; Svk4 |
+| 313 | Kvittensbegäran | `AB` eller `NA` | Saknas: avvisas inte, APERAK sänds (T §2.2 s. 18); för Z01 beslutat, eftersom tabellen i P §2.2 går före Bilaga 4 (P s. 16), och för Z02–Z18 Öppen fråga (Svk4, till Svenska kraftnät). Annan kod: tills vidare ERC 42/A904 313 (härledd) | M | P-K-122-1-06, VP-07; Svk4 |
 | 205 | Meddelandedatum | Format 203, verkligt datum, ej framåt i tiden | 41/42 | M | P-K-122-1-08, REV4-P-02 |
 | 206 | Tidszon | `1` med 805 | 41/42 | M | P-K-122-1-09 |
 | 301 | Fritext (huvud) | grå | ingen kontroll | – | P-K-122-1-10 |
 | 207 | Avsändare (Ediel-ID) | Giltigt Ediel-id för godkänd aktör | Ogiltig eller okänd avsändare i NAD+FR: BGM 27 med ERC 40/A903 110 | M | P-K-122-1-11; Svk14 |
 | 315 | Avsändarens org.nr | grå | ingen kontroll | – | P-K-122-1-12 |
-| 208 | Mottagare (Ediel-ID) | Mottagarens eget Ediel-id | Fel mottagare: negativt APERAK (applikationsfel), aldrig negativt CONTRL. Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: ERC 42/A904 208 `Felaktigt Mottagare (Ediel-ID) <värde>` (härledd); 40/107 och 40/110 används inte | M | P-K-122-1-13; Svk1, D1 |
-| 314 | Sekvensnummer | Börjar på 1, +1 per LIN, ingen lucka, rätt ordning | Hela meddelandet avvisas med BGM 27. Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: ERC 42/314 `Felaktigt Sekvensnummer <värde>`, eller ERC 41 `Sekvensnummer saknas`, utan A903 | M | P-K-122-1-14, REV4-P-08; D10, Svk3 |
+| 208 | Mottagare (Ediel-ID) | Mottagarens eget Ediel-id | Fel mottagare: negativt APERAK (applikationsfel), aldrig negativt CONTRL. Härlett för PRODAT (Svk1): BGM 27, ERC 42/A904 208 `Felaktigt Mottagare (Ediel-ID) <värde>` (P s. 122 och s. 100); 40/107 och 40/110 används inte. Öppen fråga (Svk1, till Svenska kraftnät) gäller bara UTILTS | M | P-K-122-1-13; Svk1, D1 |
+| 314 | Sekvensnummer | Börjar på 1, +1 per LIN, ingen lucka, rätt ordning | Hela meddelandet avvisas med BGM 27. Beslut 2026-12-05 (Svk3, härlett): ERC 42/314 `Felaktigt Sekvensnummer <värde>` vid lucka, fel ordning eller annat startvärde än 1, eller ERC 41/314 `Sekvensnummer saknas`, utan A903 (P s. 122, 95–96, 100, 105; VF-14) | M | P-K-122-1-14, REV4-P-08; D10, Svk3 |
 | 209 | Anläggnings-id | Typberoende, se typfilerna; kodlisteansvarig stämmer med id | Okänd: ERC 40/A903 105; 41/42 | A | P-K-122-1-15 |
 | 258 | Sekvensnummer | grå | ingen kontroll | – | P-K-123-1-03 |
 | 210 | Avtal, startdatum | Giltigt datum; Z01/Z03 högst 14 månader framåt | 41/42 | A | P-K-123-1-04, REV4-P-03 |
@@ -523,7 +523,7 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 223 | Transaktionstyp (undertyp) | Kod tillåten för huvudtypen (Z22: Z01–Z05; Z23: Z01–Z05, Z08; Z24: Z03–Z05, Z15; Z25: Z03–Z05, Z08; Z26: Z04; Z70: Z04, Z09; Z27: Z09; E34/E32/E64: Z06, Z09; E58: Z10; Z96: Z14; S17: Z13, Z14, Z15, Z18; S18: Z13, Z14, Z15; från 2027-04-01 i E2SE7A även S19: Z13, Z14, Z15, Z18) | 41/42 | A | P-K-124-1-06 (P26 Bil. 4 s. 124; P27 Bil. 4 s. 124) |
 | 259 | Mätare, tidsintervall (räkneverkskod) | Svenska kraftnäts kodlista | 41/42 | A | P-K-124-1-07 |
 | 254 | Avräkningsmetod | `Z31`, `Z32` | 41/42 | A | P-K-124-1-08 |
-| 242 | Produktkod | Kod i P:s tabell, förenlig med 217/254 | 41/42. Giltiga men oförenliga 217/242/254: Öppen fråga (Svk8, till Svenska kraftnät). Tills vidare: 42/242 `Felaktigt Produktkod <värde>` och handläggning | A | P-K-124-1-09, REV5-P-01; E27, Svk8 |
+| 242 | Produktkod | Kod i P:s tabell, förenlig med 217/254 | 41/42. Giltiga men oförenliga 217/242/254: Beslut 2026-12-05 (Svk8, härlett): 42/242 `Felaktigt Produktkod <värde>` och handläggning | A | P-K-124-1-09, REV5-P-01; E27, Svk8 |
 | 310 | Kundstatus | `Z41` | 41/42 | A | P-K-124-1-11 |
 | 224 | Mätarnummer | Ej blankt; Z10: ≠ 225 | 41/42 | A | P-K-125-1-05, REV4-P-07 |
 | 225 | Gammalt mätarnummer | grå | ingen kontroll | – | P-K-125-1-06 |
@@ -533,7 +533,7 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 261 | Referens till avtal/fullmakt | Ej blankt | 41/42 | A | P-K-125-1-12 |
 | 226 | Ärendereferens | Se §12; övriga: ej blankt | 41/42; dubblett 40/104 | A | P-K-125-1-13 |
 | UD | Elanvändare (grupp) | Ska finnas i Z01–Z05, Z06E, Z08, Z09E | 41 på fält 227 | A | P-K-125-1-15 |
-| 227 | Kund-id | Ej blankt; format och kontrollsiffra enligt §10; knuten till anläggningen i förekommande fall | 41/42. Korrekt men inte knuten till anläggningen: Öppen fråga (Svk7, till Svenska kraftnät). Tills vidare: 42/227 `Felaktigt Kund-id <värde>`; 10 mot 12 siffror ger aldrig avvisning; Z03LK vid inflytt bevakas av nätet i stället för att avvisas | A | P-K-126-1-02; E28, Svk7 |
+| 227 | Kund-id | Ej blankt; format och kontrollsiffra enligt §10; knuten till anläggningen i förekommande fall | 41/42. Korrekt men inte knuten till anläggningen: Beslut 2026-12-05 (Svk7, härlett): 42/227 `Felaktigt kund-id <värde>` i samma form som TGT 4.3.5 s. 63; 10 mot 12 siffror ger aldrig avvisning; Z03LK vid inflytt bevakas av nätet i stället för att avvisas | A | P-K-126-1-02; E28, Svk7 |
 | 228 | Namn-elanvändare | Ej blankt (namn 1) | 41/42 | A | P-K-126-1-03 |
 | 229 | Adress-elanvändare | grå | ingen kontroll | – | P-K-126-1-04 |
 | 231 | Postnr-elanvändare | Ej blankt | 41/42 | A | P-K-126-1-06 |
@@ -556,14 +556,14 @@ Status följer [BESLUT.md](BESLUT.md). Öppna frågor står i `../oppna_fragor_v
 
 | ID | Fråga | Regel / tills vidare |
 |---|---|---|
-| Ei2 | Räknas "tredje dagen" i kalenderdagar, flyttas den vid helg? | Öppen fråga (Ei2, till Ei). Tills vidare: kalenderdagar från dagen efter händelsen; helgflytt bara där källan säger det |
-| Svk1 (D1) | Fel mottagare trots korrekt NAD+DO | Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: ERC 42/208 från den adresserade identiteten; oklar bindning läggs i handläggningskö utan affärseffekt |
+| Ei2 | Räknas "tredje dagen" i kalenderdagar, flyttas den vid helg? | Beslut 2026-12-05 (Ei2, härlett): kalenderdagar från dagen efter händelsen; sista dag på lördag, söndag eller helgdag flyttas till nästa vardag (lag 1930:173 2 §) |
+| Svk1 (D1) | Fel mottagare trots korrekt NAD+DO | PRODAT härlett: BGM 27, ERC 42/208 från den adresserade identiteten. Öppen fråga (Svk1, till Svenska kraftnät) gäller bara UTILTS (fel NAD+MR). Tills vidare för UTILTS: handläggning utan affärskvittens; oklar bindning läggs i handläggningskö utan affärseffekt |
 | Svk2 (E2) | BGM 27 eller 34 vid huvudfel | Enligt källa (Svk2): 27 bara när ingen anläggning kan läsas in, annars 34 |
-| Svk3 (D10) | Felkod vid sekvensfel 314 | Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/314 eller 41, utan A903 |
-| Svk4 | Saknad eller ogiltig kvittensbegäran 313 | Öppen fråga (Svk4, till Svenska kraftnät). Tills vidare: saknad 313 avvisas inte; ogiltigt värde 42/313 |
+| Svk3 (D10) | Felkod vid sekvensfel 314 | Beslut 2026-12-05 (Svk3, härlett): BGM 27, ERC 42/314 eller 41/314, utan A903 |
+| Svk4 | Saknad eller ogiltig kvittensbegäran 313 | Z01 utan 313 avvisas inte (beslutat, P s. 16). Öppen fråga (Svk4, till Svenska kraftnät) för Z02–Z18. Tills vidare: saknad 313 avvisas inte; ogiltigt värde 42/313 |
 | Svk9 (E25) | Samma CCI/RFF/NAD två gånger i en SG8 | Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 för fältet |
 | Svk11 | Segment i fel grupp | Enligt källa (Svk11): UNSM-brott ger CONTRL, saknat anvisningsfält ger ERC 41 |
-| Svk13 | Version utanför fönstret | Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/312 |
+| Svk13 | Version utanför fönstret | Beslut 2026-12-05 (Svk13, härlett): BGM 27, ERC 42/312; `E2SE6A` godtas 2027-04-01–2027-04-14 |
 | E1 | Ordning SG14/SG16/SG17 | Beslut 2026-12-05 (E1): fast sändordning enligt §7, valfri ordning vid mottagning |
 | E9 | Återtag före original | Beslut 2026-12-05 (E9): tidsbegränsad korrelationskö; utan original 42/226 |
 | E10, E11, D12 | Rättelse och omsändning | Beslut 2026-12-05 (E10, E11, D12), se §13 |

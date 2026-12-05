@@ -34,7 +34,7 @@ Kodens uppbyggnad: position 1–2 `E2` = Ediel version 2, 3–4 `SE` = Sverige, 
 | `E2SE6A` | PRODAT D.97A och PRODAT-APERAK D.96A, svensk el 26.A | Sänds t.o.m. 2027-03-31; tas emot t.o.m. 2027-04-14 | båda | V02, PV-001 |
 | `E2SE7A` | PRODAT och PRODAT-APERAK, svensk el 27.A | Sänds från 2027-04-01 | båda | V03, PV-001 |
 | `E2SE6B` | PRODAT och APERAK naturgas 16.B | Gas – inte Gridex | tas emot som felprofil i el | V06 |
-| `E2SE5A` | Äldre PRODAT-elkod; står kvar i P bilaga 4 s. 121 | Ogiltig i dag (utanför övergång) | tas emot → BGM 27, tills vidare 42/312 (Svk13) | MC-01, PV-001; Svk13 |
+| `E2SE5A` | Äldre PRODAT-elkod; står kvar i P bilaga 4 s. 121 | Ogiltig i dag (utanför övergång) | tas emot → BGM 27, 42/312 (Svk13, härlett) | MC-01, PV-001; Svk13 |
 | `E5SE5A` | UTILTS D.02B och UTILTS-APERAK D.04A, 25.A r3/r4/r5 | Från 2025; r5 från 2026-10-01 | båda | V07, V08 |
 | `EDIEL2` | CONTRL 2:2; även MSCONS-TIM, DELFOR | Alltid | båda | ENV-UNH-S009-0057 |
 | `E2SE5B` | MSCONS-SCH och APERAK på MSCONS | Kvarvarande avtalad trafik | tas emot | T7-EDIFACT-LEGACY-KOD |
@@ -467,8 +467,8 @@ Status följer [BESLUT.md](BESLUT.md).
 
 | # | Fråga | Regel / tills vidare | ID |
 |---|---|---|---|
-| 1 | `E2SE5A` i P bilaga 4 | Ogiltig (Bilaga 4 är inte underhållen); Gridex kontrollerar E2SE6A (och E2SE7A från 2027-04-01). Öppen fråga (Svk13, till Svenska kraftnät) om felkod; tills vidare BGM 27, 42/312 | Svk13 |
-| 2 | `Z03` eller `Z04` i fält 217 vid energidelning | Öppen fråga (Svk20, till Svenska kraftnät). Tills vidare: Gridex sänder `Z04`; mottaget Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
+| 1 | `E2SE5A` i P bilaga 4 | Ogiltig (Bilaga 4 är inte underhållen); Gridex kontrollerar E2SE6A (och E2SE7A från 2027-04-01). Felkoden: Beslut 2026-12-05 (Svk13, härlett): BGM 27, 42/312. Svenska kraftnät ombeds rätta Bilaga 4 (inte blockerande) | Svk13 |
+| 2 | `Z03` eller `Z04` i fält 217 vid energidelning | Beslut 2026-12-05 (Svk20, härlett): Gridex sänder `Z04`; Z03 i mottagen Z13S är tillåten; positivt Z14S kräver `Z04` och 15:806, och Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
 | 3 | `E37` i Z18 och Z15 | Beslut 2026-12-05 (E30): Gridex sänder aldrig E37 i Z18 (B77–B80); E37 i Z15 tillämpas som upphörande vid utflytt; mottagen Z18 hanteras som fel mottagare | E30, Svk6 |
 | 4 | Syftet "Giltigt tillstånd saknas" (EIFS 12 kap. 8 §) saknar kod | Öppen fråga (Ei1, till Ei). Tills vidare: bara `B71`–`B76`; avsaknaden hanteras internt | Ei1, Q14 |
 | 5 | Fältnummer `264` eller `264a` i UTILTS-APERAK | Enligt källa (Svk23): sänd `264`, ta emot båda | Svk23 |

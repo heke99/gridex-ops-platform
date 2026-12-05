@@ -1,8 +1,8 @@
-Källa: `../../beslut/BESLUTSTABELL_v53.tsv` (raderna VF-01–VF-11 och kolumnen Testkrav), `../../beslut/granskning_svar_v2.md` och `../../beslut/svar_2026-12-05_v2.md`. Läge 2026-12-05.
+Källa: `../../beslut/BESLUTSTABELL_v53.tsv` (raderna VF-01–VF-14 och kolumnen Testkrav), `../../beslut/granskning_svar_v2.md`, `../../beslut/svar_2026-12-05_v2.md`, `../../beslut/kontroll_svar_38.tsv` och `../../beslut/kontroll_svar_v4_38v2.md`. Läge 2026-12-05.
 
 # 96 Verifieringsfall och gränsfall
 
-Den här filen samlar de prov som visar att bygget följer beslutstabellen. Del A är verifieringsfallen VF-01–VF-11 från svaren version 2. Del B är gränsfallen (GF) som beslutstabellens testkrav kräver: värden under, på och över en gräns, och datum och klockslag runt sommartid, vintertid och årsskiftet. Varje fall har indata, förväntat utfall och källa. Status och fullständig regel står i [BESLUT.md](BESLUT.md).
+Den här filen samlar de prov som visar att bygget följer beslutstabellen. Del A är verifieringsfallen VF-01–VF-11 från svaren version 2 och VF-12–VF-14 från svaren på de 38 frågorna (omgång 7). Del B är gränsfallen (GF) som beslutstabellens testkrav kräver: värden under, på och över en gräns, och datum och klockslag runt sommartid, vintertid och årsskiftet. Varje fall har indata, förväntat utfall och källa. Status och fullständig regel står i [BESLUT.md](BESLUT.md).
 
 Syntetiska identiteter som i resten av handboken (README §2.5): `11111` Gridex-bolaget som elhandelsföretag (DDQ), `33333` Gridex-bolaget som energitjänsteföretag (DGI), `22222` nätföretaget, `44444` balansansvarig, `55555` annan aktör. GSRN `735999000000000013`, `…0020`, `…0037`, `…0044`; org.nr `5560000001`. Ett ombud betecknas "ombud O" och får sitt id ur testprofilen.
 
@@ -12,7 +12,7 @@ Där utfallet bygger på en öppen fråga står "tills vidare"; provet ska då k
 
 ---
 
-## Del A. Verifieringsfall VF-01–VF-11
+## Del A. Verifieringsfall VF-01–VF-14
 
 ### VF-01 – Ombud och två bolag (1a2, Svk35, D7)
 
@@ -102,6 +102,30 @@ Där utfallet bygger på en öppen fråga står "tills vidare"; provet ska då k
 | Förväntat utfall | (a) Gridex sänder ERR: `BGM+ERR::260+<eget id>+9+AB'`, originalets meddelandetyp och BGM-id i SG6/RFF (503, 504), originalets IDE-id i `RFF+TN` (529), `STS+E01::260+41+E50::260'` (528 = 41, 531), eget unikt 505 i `IDE+24`, samma originalmeddelande i alla transaktioner. (b) Gridex sänder CONTRL och APERAK som refererar till ERR-meddelandets dokument- och transaktions-id, aldrig ERR på ERR; transaktionen läggs i handläggning utan automatisk omsändning. |
 | Källa | U 25-A-5 §3.4 s. 29, §3.7.4 s. 66–68, §3.9 s. 72, kap. 4 s. 103; TGT 6.0.6 (`STS+E01::260+41+E87::260`) |
 
+### VF-12 – S03 med fel skede (E17)
+
+| | |
+|---|---|
+| Indata | Mottaget S03 från 22222 till 11111 med `BGM+S03::260+<id>+9'`, BPI `23-DDQ-S03-S`, `NAD+DDQ` och läsbart huvud, men (a) `MKS+23+E02::260'` och (b) `MKS+23+E03::260'` i stället för `E04`. Övriga fält är korrekta. |
+| Förväntat utfall | Positivt CONTRL. Negativt APERAK för hela meddelandet före transaktionskontroll: `BGM+313+<nytt unikt APERAK-id>+9'`, `ERC+42::260'`, `FTX+AAO++502::260+INCORRECT DATA E02'` i (a) och `…E03'` i (b), `DOC+S03:SVK:260+<originalets BGM/1004>'`, A509 = `DDQ` hämtad från originalets NAD och eget `RFF+DM`. BGM/4343 och `RFF+ACW` finns inte med, och inget ERR E29 sänds. Ingen prognos lagras. |
+| Källa | U 25-A-5 §3.7.1 s. 51, §3.9 s. 74, §5.3 s. 108–109, §5.5 s. 113–118; Beslut 2026-12-05 (E17) |
+
+### VF-13 – UNA saknas (Svk33, E43)
+
+| | |
+|---|---|
+| Indata | (a) Mottaget PRODAT-utbyte med `UNB+UNOC:3+…` utan UNA, där Ediels tryckbara tecken `: + . ? '` används. (b) Samma utbyte med `UNA:+.? '`. (c) UNA med avvikande men läsbara tecken. (d) Utbyte utan UNA som använder syntaxversionens egna standardavgränsare. |
+| Förväntat utfall | (a) Negativt CONTRL med 0083 = 4, eftersom UNOC utan UNA använder samma separatorer som UNOB; ingen import. (b) Positivt CONTRL och normal APERAK-kontroll. (c) och (d) tills vidare enligt driftvalet i Svk33: tecknen läses enligt UNA respektive standarden, och negativt CONTRL sänds bara när en syntaxregel träffar och giltig returväg finns; provet körs om när Svk33 besvarats. |
+| Källa | ISO 9735:1988/Amd.1:1992 bilaga D not 1; T 24.A rev 7 §2.1.2 s. 13, §4.1.1 s. 23; Beslut 2026-12-05 (Svk33, delvis) |
+
+### VF-14 – Löpnummer i LIN (Svk3, D10)
+
+| | |
+|---|---|
+| Indata | Mottaget Z04L från 22222 med tre anläggningar och LIN-löpnummer (a) `2, 3, 4`, (b) `1, 3, 4`, (c) `1, 3, 2` och (d) ett LIN utan löpnummer (DE1082 saknas). |
+| Förväntat utfall | (a)–(c) Negativt APERAK för hela meddelandet: BGM 27, `ERC+42::260'`, `FTX+AAO++314::260+Felaktigt Sekvensnummer <värde>'` (A904 314). (d) BGM 27, `ERC+41::260'` med A904 314 och `Sekvensnummer saknas`. Ingen A903 i något fall, och ingen anläggning tillämpas. |
+| Källa | P 26.A rev 4 Bilaga 4 s. 122 (fält 314), §3.3 s. 95–96, §3.5 s. 100 och 105; Beslut 2026-12-05 (Svk3, härlett) |
+
 ---
 
 ## Del B. Gränsfall ur beslutstabellens testkrav
@@ -137,19 +161,21 @@ Där utfallet bygger på en öppen fråga står "tills vidare"; provet ska då k
 
 ### GF-04 – 21-dagarsgränsen (D11, E12, Svk18)
 
-Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid används som uppskattad startpunkt när nätets mottagningstid saknas). Tills vidare räknas dagen då Z13 inkom som dag 0 (Svk18, öppen).
+Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid används som uppskattad startpunkt när nätets mottagningstid saknas). Dagen då Z13 inkom är dag 0, och fristen löper ut samma veckodag tre veckor senare, måndag 2027-02-22 (lag 1930:173 1 §; Beslut 2026-12-05 (Svk18, härlett)). Slutdagen räknas hela dagen.
 
 | Indata | Förväntat utfall | Källa |
 |---|---|---|
 | Positivt Z14 med F326 = 2027-02-22 kl. 10.00 (exakt tre veckor) | Tillstånd skapas | E 12 kap. 10 § tredje st. s. 31 |
-| Positivt Z14 med F326 = 2027-02-22 kl. 10.01 (en minut efter) | Positiv APERAK, inget giltigt tillstånd, handläggning, ny begäran krävs | E 12 kap. 10 § tredje st.; H §11.3.5 s. 202 |
+| Positivt Z14 med F326 = 2027-02-22 kl. 23.59 (slutdagen) | Tillstånd skapas | E 12 kap. 10 § tredje st.; lag 1930:173 1 § |
+| Positivt Z14 med F326 = 2027-02-23 kl. 00.00 (dagen efter slutdagen) | Positiv APERAK, inget giltigt tillstånd, handläggning, ny begäran krävs | E 12 kap. 10 § tredje st.; H §11.3.5 s. 202 |
 | Positivt Z14 som kommer 2027-02-24 men med F326 = 2027-02-20 | Tillstånd skapas (godkännandetiden tas från F326, inte ankomsttiden) | P 26.A rev 4 fält 326; D11 |
 | Ny Z13 för samma omfattning dag 20 (2027-02-21) | Byggaren spärrar; om den ändå sänds svarar nätet Z14N A13, som tolkas som pågående period | H §11.3.6 s. 202 |
-| Ny Z13 dag 21 (2027-02-22) | Tills vidare spärrad till sändtid + 21 dygn (Svk18) | H §11.3.2 s. 202 |
+| Ny Z13 dag 21 (2027-02-22) | Spärrad: dag 21 är fristens slutdag; om den ändå sänds svarar nätet Z14N A13 (Svk18) | H §11.3.2 och §11.3.6 s. 202 |
+| Ny Z13 dag 5 efter ett aktivt Z14N A13 | Spärrad till 2027-02-23; ett aktivt nekande avslutar inte perioden (Svk18) | H §11.3.6 s. 202 |
 | Ny Z13 dag 22 (2027-02-23) | Tillåten | H §11.3.6 s. 202 |
 | Ny Z13 med tillkommande anläggning dag 5 | Tillåten direkt | H §11.3.6 s. 202 |
-| Z13 inkom 2027-03-20 kl. 10.00; perioden passerar övergången till sommartid | Slutet räknas i kalenderdagar: 2027-04-10 kl. 10.00 lokal tid | Ei2; E 12 kap. 10 § |
-| Z13 inkom 2027-10-20 kl. 10.00; perioden passerar övergången till vintertid | 2027-11-10 kl. 10.00 lokal tid | Ei2 |
+| Z13 inkom lördag 2027-03-20 kl. 10.00; perioden passerar övergången till sommartid | Slutdag lördag 2027-04-10 (samma veckodag), som flyttas till måndag 2027-04-12 eftersom sista dagen infaller på en lördag (lag 1930:173 1–2 §§) | Ei2, Svk18; E 12 kap. 10 § |
+| Z13 inkom onsdag 2027-10-20 kl. 10.00; perioden passerar övergången till vintertid | Slutdag onsdag 2027-11-10, hela dagen i lokal tid | Ei2, Svk18 |
 
 ### GF-05 – Z04L inom 24 timmar (E23, Svk38)
 
@@ -185,8 +211,8 @@ Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid a
 | Indata | Förväntat utfall | Källa |
 |---|---|---|
 | Mottaget PRODAT i `E2SE6A` 2027-04-14 | Tas emot | T §1.4 s. 4 |
-| Mottaget PRODAT i `E2SE6A` 2027-04-15 | BGM 27; tills vidare ERC 42 med A904 312 (Svk13, öppen) | T §1.4 s. 4; P §3.5 s. 100 |
-| Mottaget PRODAT i `E2SE5A` | BGM 27; tills vidare 42/312 | P Bilaga 4 s. 122 (inte underhållen) |
+| Mottaget PRODAT i `E2SE6A` 2027-04-15 | BGM 27, ERC 42 med A904 312 och `Felaktigt Version E2SE6A` (Svk13, härlett) | T §1.4 s. 4; P §3.5 s. 100 |
+| Mottaget PRODAT i `E2SE5A` | BGM 27, 42/312 (Svk13, härlett) | P Bilaga 4 s. 122 (inte underhållen) |
 | Z13 sänd 2027-03-31 i `E2SE6A`, Z14 mottagen 2027-04-02 i `E2SE7A` | Korreleras på aktörer, miljö, LI, punkt och period och godtas | E21 |
 | Egen omsändning 2027-04-01 av ett meddelande som först byggdes 2027-03-31 | Byggs i `E2SE7A` (versionen vid sändning) | T §1.4 s. 4 |
 
@@ -220,7 +246,7 @@ Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid a
 |---|---|---|
 | Z03L för start 2027-02-15 | Extern gräns: nätet tillhanda senast 2027-02-01. Intern gräns (en kalenderdag marginal): 2027-01-31. Båda visas | H §4.1 s. 68, §1.2.3 s. 69 |
 | Z03C för start 2027-02-15 | Extern gräns: 2027-02-11 (4 kalenderdagar före). Intern gräns: 2027-02-10 | E 10 kap. 3 §; H §10.2.1 s. 192 |
-| Extern gräns som infaller på en lördag | Ingen helgflytt tills vidare (Ei2, öppen) | Ei2 |
+| Extern gräns som infaller på en lördag | Den externa gränsen flyttas till måndagen (lag 1930:173 2 §); Gridex intern gräns ligger kvar en kalenderdag före den oflyttade dagen | Ei2 (beslutat, härlett) |
 
 ### GF-13 – Dygnets längd vid tidsomställning (D3)
 

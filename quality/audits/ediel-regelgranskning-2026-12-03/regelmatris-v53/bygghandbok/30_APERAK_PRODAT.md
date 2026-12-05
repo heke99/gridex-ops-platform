@@ -22,7 +22,7 @@ Kvittensnivåerna är skilda: CONTRL för syntax (hela utbytet), APERAK för app
 
 | Nr | Regel | Källa | v52-ID |
 |---|---|---|---|
-| A1 | APERAK sänds alltid. Gridex sänder alltid 313 (`AB`); fältet är R i alla PRODAT utom Z01, där det är O. Saknas begäran avvisas meddelandet inte och APERAK sänds ändå. Ogiltigt värde (annat än AB/NA): Öppen fråga (Svk4, till Svenska kraftnät), tills vidare 42/313. | P §3.2 s. 89, bilaga 4 s. 122; T §2.2 s. 18 | VP-07; Svk4 |
+| A1 | APERAK sänds alltid. Gridex sänder alltid 313 (`AB`); fältet är R i alla PRODAT utom Z01, där det är O. Saknas begäran avvisas meddelandet inte och APERAK sänds ändå; för Z01 är det beslutat (tabellen i P §2.2 går före Bilaga 4, P s. 16), och för Z02–Z18 är det tillfälligt driftval (Svk4). Ogiltigt värde (annat än AB/NA): Öppen fråga (Svk4, till Svenska kraftnät), tills vidare 42/313. | P §3.2 s. 89, bilaga 4 s. 122; T §2.2 s. 18 | VP-07; Svk4 |
 | A2 | Frist: 30 minuter från att PRODAT-filen kom mottagarens EDI-system tillhanda (kvitterad med CONTRL). APERAK ska kunna genereras automatiskt. | P §3.2 s. 89; EIFS 1 kap. 4 § | EIFS-D-01-04-002 |
 | A3 | Vänteköer används inte: inget "mottaget men ej behandlat"-APERAK. | P §3.1 s. 88 | – |
 | A4 | Är en anläggning fel avvisas bara den; övriga korrekta godkänns. Hela meddelandet avvisas inte. | P §3.2 s. 90 | P-31, SF-01 |
@@ -33,7 +33,7 @@ Kvittensnivåerna är skilda: CONTRL för syntax (hela utbytet), APERAK för app
 | A9 | Nätet får inte sända Z04 på en anläggning som avvisats i negativt APERAK på Z03. Z04 som kommer före positivt APERAK på Z03 räknas som kvittens. | P §3.2 s. 90 | SF-03, P-34 |
 | A10 | Rättat PRODAT efter negativt APERAK är en ny affärstransaktion med nytt UNB-id och nytt 203 (BGM/1004). RFF+LI följer profilens regel; där profilen inte anger annat får Z03 och Z18 nytt LI. | P §3.2 s. 89–90 | P-33, PV-003; E10 |
 | A11 | Rapportera om möjligt alla fel för en anläggning, varje fel i eget ERC och FTX. | P §3.2 s. 90 | REV4-P-09 |
-| A12 | PRODAT till fel mottagare (giltigt NAD+DO för annan aktör) ger negativt APERAK som applikationsfel, aldrig negativt CONTRL, när filen nått applikationen. Kvittensen sänds från den SMTP-adress filen kom till, adresseras från den aktör originalet var adresserat till och bara från en identitet Gridex är behörigt att företräda. En fil som inte kan bindas till en sådan returväg isoleras (D1, D2). Felkod: Öppen fråga (Svk1, till Svenska kraftnät), tills vidare 42/208 (40/107 och 40/110 används inte). | P §3.2 s. 90; T §5.4.4 s. 30 | P-35, TK-05; Svk1, D1 |
+| A12 | PRODAT till fel mottagare (giltigt NAD+DO för annan aktör) ger negativt APERAK som applikationsfel, aldrig negativt CONTRL, när filen nått applikationen. Kvittensen sänds från den SMTP-adress filen kom till, adresseras från den aktör originalet var adresserat till och bara från en identitet Gridex är behörigt att företräda. En fil som inte kan bindas till en sådan returväg isoleras (D1, D2). Felkod: BGM 27 med 42/208, härlett ur P s. 122 och s. 100 (40/107 och 40/110 används inte); Öppen fråga (Svk1, till Svenska kraftnät) gäller bara UTILTS. | P §3.2 s. 90; T §5.4.4 s. 30 | P-35, TK-05; Svk1, D1 |
 | A13 | CONTRL sänds även på APERAK. APERAK sänds aldrig på APERAK eller CONTRL. | P §3.2 s. 90; T §2.1 | P-34, TK-04 |
 | A14 | Kontrollera helavvisningsgrunder (huvud, 314-sekvens) före objektutfall. | P §3.5 s. 100 | REV4-P-08 |
 | A15 | Juridisk svarsavsändare i NAD+FR och verifierad juridisk originalavsändare i NAD+DO. Kan rätt juridisk avsändare inte styrkas sänds inget kundinnehållande negativt APERAK; felet hålls i behörig driftväg. | P §3.5 s. 103–104 | REV4-P-14, AP-PRODAT-A207, AP-PRODAT-A208 |
@@ -148,7 +148,7 @@ Kod 101 finns inte. Bilagans exempel skriver "Liknande meddelande mottaget tidig
 - Specialregel: saknas 209 och/eller 226 läggs kundid till: `Anläggnings-id saknas, kundid = <227>` respektive `Ärendereferens saknas, kundid = <227>` (P §3.3 s. 96). Kundid återges bara när rätt svarsmottagare är styrkt (AP-PRODAT-A905).
 - Fältnamnet är det svenska namnet i P §2.2 (AP-PRODAT-A905).
 - FTX med A905 sänds alltid (fältet är R). A905 är högst 70 tecken (an..70). Om det felaktiga värdet gör texten längre kortar Gridex det citerade värdet så att texten ryms; tecknen `'`, `+`, `:` och `?` i värdet föregås av `?`. Saknas ett säkert representativt citat utelämnas bara själva citatet, och originalet bevaras i skyddat arkiv (Beslut 2026-12-05 (E6)).
-- Vid sekvensfel 314: BGM 27 och Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: ERC 42, A904 `314`, A905 `Felaktigt Sekvensnummer <värde>`, eller ERC 41 `Sekvensnummer saknas`, utan A903 (D10).
+- Vid sekvensfel 314: BGM 27 och, enligt Beslut 2026-12-05 (Svk3, härlett), ERC 42, A904 `314`, A905 `Felaktigt Sekvensnummer <värde>` vid lucka, fel ordning eller annat startvärde än 1, eller ERC 41 med A904 `314` och `Sekvensnummer saknas` när värdet saknas, utan A903 (D10; P s. 122, 95–96, 100, 105; VF-14).
 
 | A904 | A905 vid 41 | A905 vid 42 |
 |---|---|---|
@@ -335,10 +335,10 @@ Status följer [BESLUT.md](BESLUT.md).
 
 | Fråga | Regel / tills vidare | ID |
 |---|---|---|
-| Felkod vid sekvensfel 314 | Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/314 `Felaktigt Sekvensnummer <värde>` eller 41 `Sekvensnummer saknas`, utan A903 | Svk3, D10 |
+| Felkod vid sekvensfel 314 | Beslut 2026-12-05 (Svk3, härlett): BGM 27, ERC 42/314 `Felaktigt Sekvensnummer <värde>` eller 41/314 `Sekvensnummer saknas`, utan A903 | Svk3, D10 |
 | BGM 27 eller 34 vid fel i 207, 208, 312 | Enligt källa (Svk2), Beslut 2026-12-05 (E2): 27 bara när ingen anläggning kan läsas in, annars 34 | Svk2, E2 |
 | BGM vid 40/103 och 40/110 | 27 (hela meddelandet obearbetbart); vid mottagning godtas 27 och 34 (E3) | Svk14, E3 |
-| Fel mottagare trots rätt NAD+DO | Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: ERC 42/208 från adresserad identitet; oklar bindning till handläggningskö | Svk1, D1 |
+| Fel mottagare trots rätt NAD+DO | PRODAT härlett: BGM 27, ERC 42/208 från adresserad identitet. Öppen fråga (Svk1, till Svenska kraftnät) gäller bara UTILTS; oklar bindning till handläggningskö | Svk1, D1 |
 | Ordning RFF+Z07 / RFF+LI | Sänd Z07 före LI; ta emot båda; prova mot exakt profil (27.A) | AP-PRODAT-A209 (avvikelsekolumn) |
 | A209 längre än 25 tecken i originalet | Ingen avkortning; utred | REV4-P-10 |
 | A905 längre än 70 tecken | Beslut 2026-12-05 (E6): korta det citerade värdet; FTX sänds alltid | E6 |
@@ -347,5 +347,5 @@ Status följer [BESLUT.md](BESLUT.md).
 | Ett ERC per anläggning när anläggningen har flera register (flera LIN) | Beslut 2026-12-05 (E5): en SG3 per anläggning (209 och 226); alla fel för anläggningen rapporteras om möjligt med ett ERC per fel och sparas även internt | E5 |
 | Två APERAK med motsatt utfall för samma objekt | Beslut 2026-12-05 (E24): det först sända korrekta gäller | E24 |
 | Dubblerat fält som UNSM tillåter | Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 med A904 för fältet | Svk9, E25 |
-| Version utanför fönstret (fält 312) | Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/312 | Svk13 |
+| Version utanför fönstret (fält 312) | Beslut 2026-12-05 (Svk13, härlett): BGM 27, ERC 42/312; `E2SE6A` godtas 2027-04-01–2027-04-14 | Svk13 |
 | Z13–Z18 med gasprofil | Öppen fråga (Svk15, till Svenska kraftnät). Tills vidare: BGM 27, ERC 40/A903 100 | Svk15 |

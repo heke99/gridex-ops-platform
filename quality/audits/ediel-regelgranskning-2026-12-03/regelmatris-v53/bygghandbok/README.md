@@ -1,8 +1,8 @@
-Källa: beslutstabellen v53 (`../../beslut/BESLUTSTABELL_v53.tsv`, 149 poster, återgiven i [BESLUT.md](BESLUT.md)), öppna frågor v53 (`../oppna_fragor_v53.csv`) och regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Start här, Flikregister, Byggordning Ediel, Meddelanden och undertyper, Versionsval, Källregister.
+Källa: beslutstabellen v53 (`../../beslut/BESLUTSTABELL_v53.tsv`, 152 poster efter omgång 7, återgiven i [BESLUT.md](BESLUT.md)), öppna frågor v53 (`../oppna_fragor_v53.csv`, samma 30 frågor som `../../beslut/BREV_slutliga_fragor.md`) och regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Start här, Flikregister, Byggordning Ediel, Meddelanden och undertyper, Versionsval, Källregister.
 
 # Bygghandbok Ediel för Gridex OPS – elhandelsföretag (DDQ) och energitjänsteföretag (DGI) – version v53
 
-Handboken är skriven för utvecklingsteamet som bygger Ediel-delen av Gridex OPS. För varje meddelande står när och varför det sänds, hur det byggs tecken för tecken, vad mottagaren kontrollerar och vilket svar varje fel ger. Version **v53** bygger in den slutliga beslutstabellen från 2026-12-05. Normerande är i första hand **beslutstabellen v53** ([BESLUT.md](BESLUT.md)) och, för allt den inte ändrar, **regelmatrisen v52** (`Ediel_regelmatris_Gridex_OPS_v52.xlsx`, SHA-256 `a65892201fd983d3532c9ab99b8056533be6faa0ba6de23a9828665eab5d9b76`). Där ett fel i v52 har hittats följer handboken källdokumentet och felet står i `avvikelser_<bokstav>.tsv` och i en not i berörd fil. Varje regel som bygger på en post i beslutstabellen bär postens ID: **Beslut 2026-12-05 (<ID>)**, **Enligt källa (<ID>)** eller **Öppen fråga (<ID>, till …). Tills vidare: …**. Ingen text "eget beslut" finns kvar utan ID.
+Handboken är skriven för utvecklingsteamet som bygger Ediel-delen av Gridex OPS. För varje meddelande står när och varför det sänds, hur det byggs tecken för tecken, vad mottagaren kontrollerar och vilket svar varje fel ger. Version **v53** bygger in den slutliga beslutstabellen från 2026-12-05, i omgång 7 kompletterad med det som stängts genom svaren på de 38 frågorna. Normerande är i första hand **beslutstabellen v53** ([BESLUT.md](BESLUT.md)) och, för allt den inte ändrar, **regelmatrisen v52** (`Ediel_regelmatris_Gridex_OPS_v52.xlsx`, SHA-256 `a65892201fd983d3532c9ab99b8056533be6faa0ba6de23a9828665eab5d9b76`). Där ett fel i v52 har hittats följer handboken källdokumentet och felet står i `avvikelser_<bokstav>.tsv` och i en not i berörd fil. Varje regel som bygger på en post i beslutstabellen bär postens ID: **Beslut 2026-12-05 (<ID>)**, **Beslut 2026-12-05 (<ID>, härlett)** (härlett ur källan i omgång 7), **Enligt källa (<ID>)** eller **Öppen fråga (<ID>, till …). Tills vidare: …**. Ingen text "eget beslut" finns kvar utan ID.
 
 Läge: 2026-12-05 (v53). Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A rev 1 (`E2SE7A`, från 2027-04-01), UTILTS 25.A rev 5 (`E5SE5A`), tekniska regler 24.A rev 7, AI-listan 14.A rev 3, EIFS 2025:1.
 
@@ -47,7 +47,7 @@ Läge: 2026-12-05 (v53). Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A re
 | [60_AI_BI_lista.md](60_AI_BI_lista.md) | AI- och BI-listan | DDQ |
 | [90_kodlistor.md](90_kodlistor.md) | Alla koder DDQ/DGI möter, med betydelse och användning | – |
 | [95_frister_och_bevakningar.md](95_frister_och_bevakningar.md) | Alla frister systemet ska hålla eller bevaka, i en tabell | – |
-| [96_verifieringsfall.md](96_verifieringsfall.md) | Verifieringsfallen VF-01–VF-11 och gränsfallen (L654Q vid 50 MW, SG8/SG5-gränser, DTM+164 sommar och vinter, 21-dagarsgränsen, Z04L 24 h m.fl.) med indata, förväntat utfall och källa | – |
+| [96_verifieringsfall.md](96_verifieringsfall.md) | Verifieringsfallen VF-01–VF-14 (VF-12 S03 med fel skede, VF-13 UNA saknas, VF-14 löpnummer 314) och gränsfallen (L654Q vid 50 MW, SG8/SG5-gränser, DTM+164 sommar och vinter, 21-dagarsgränsen, Z04L 24 h m.fl.) med indata, förväntat utfall och källa | – |
 | [99_andringar_2027.md](99_andringar_2027.md) | Lagbytet 2027-01-01, EU 2026/855, energidelning, PRODAT 27.A, sistahandsleverantör, certifikat | – |
 | `avvikelser_*.tsv` | Fel som hittats i v52, med källa (H1–H5) | – |
 | [BESLUT.md](BESLUT.md) | Beslutslogg v53: en rad per post i beslutstabellen (ID, gamla nummer, status, regel, källa, testkrav) och vilka poster som ersätter numren i v52:s egna beslut | – |
@@ -113,7 +113,7 @@ Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna
 | AT / UT / GT | Aktörstest PRODAT 5.0.2 / UTILTS 5.0.0 / systemtesthandledning 6.0.6 |
 | L / IL / F | Elmarknadslagen 2026:1281 / införandelag 2026:1282 / elsystemförordningen 2026:1522 |
 | EU | Förordning (EU) 2026/855 om leverantörsbyte; (EU) 2023/1162 om mätdata |
-| 1a1–1a6, ED-ANM-01–04, D1–D15, E1–E54, Svk1–Svk40, Ei1–Ei6, J1–J3, VF-01–VF-11 | Poster i beslutstabellen v53, se [BESLUT.md](BESLUT.md); öppna frågor i `../oppna_fragor_v53.csv` |
+| 1a1–1a6, ED-ANM-01–04, D1–D15, E1–E54, Svk1–Svk40, Ei1–Ei6, J1–J3, VF-01–VF-14 | Poster i beslutstabellen v53, se [BESLUT.md](BESLUT.md); öppna frågor i `../oppna_fragor_v53.csv` |
 | GF-01–GF-15 | Gränsfall i [96_verifieringsfall.md](96_verifieringsfall.md) |
 | Q1–Q30, U1–U6, Q-D-01–05 | Äldre nummer (`../../OPPNA_FRAGOR.md`); kolumnen Gamla nummer i BESLUT.md anger vilken post som ersätter dem |
 | oppna_A … oppna2_R3 | Öppna frågor i `regelmatris-v52/oppna_fragor_v52.csv` |

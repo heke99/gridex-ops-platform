@@ -2,7 +2,29 @@ Källa: kontrollens fynd `hbkontroll/fynd.tsv` (111 rader) och `hbkontroll/rappo
 
 # Kontroll av bygghandboken
 
-## 0. Version v53 (2026-12-05): ändringar och kontroll
+## 0. Omgång 7 (2026-12-05): svaren på de 38 frågorna
+
+### 0.1 Vad som ändrats
+
+Underlag: `../../beslut/kontroll_svar_38.tsv`, `../../beslut/granskning_svar_38.md`, `../../beslut/kontroll_svar_v4_38v2.md`, svaren `../../beslut/svar_38_fragor_2026-12-05_v2.md` och `../../beslut/svar_2026-12-05_v4.md`, och de slutliga frågorna i `../../beslut/BREV_slutliga_fragor.md`. Beslutstabellen har nu 152 poster: 111 beslutade och 41 tillfälliga driftval med öppen fråga. Ingen post har längre statusen "uppgift saknas".
+
+* **Stängt genom härledning (status Beslutat, märkt "härlett"):** Svk3 och D10 (314: BGM 27 med 42/314 vid lucka, fel ordning eller annat startvärde än 1, och 41/314 när värdet saknas), Svk7 och E28 (42/227 i samma form som TGT 4.3.5, utom Z03LK vid inflytt), Svk8 och E27 (42/242), Svk13 och R2-VERSION (BGM 27 med 42/312; `E2SE6A` godtas 2027-04-01–14), Svk18 (tre veckor till samma veckodag enligt lag 1930:173 1 §; ny Z13 först efter fristen, även efter Z14N A13), Svk20 (Z04 i Z13S, Z04 och 15:806 krävs i Z14S, Z03 tillåten i mottagen begäran), Svk35 (ett certifikat för ombudets adress; certifikat från 2027-01-07 gäller två år) och Ei2 (lag 1930:173 2 § gäller EIFS-frister).
+* **Stängt eller smalare genom svaren:** E17 (exakt APERAK för S03 med fel skede), Svk33 och E43 (saknad UNA med Ediels tecken ger 0083=4), Svk22 (CONTRL-nivån), Svk24 (A509 från originalet), Svk4 (Z01 utan 313 avvisas inte), Svk1 (PRODAT-koden härledd, frågan gäller bara UTILTS), Ei6 (EIFS 2025:1 gäller oförändrad) och Q-D-03 (Online Service för 11 kap. 17 §, frågan gäller 14–16 §§).
+* **Kapitel:** 00, 01, 10–13, 15, 20, 21, 24, 30, 40, 43, 50, 90, 95, 96 och 99. I 95 är kolumnen Helg nu `ja (Ei2)` för de 24 dagfristerna; Gridex planerar ändå egna sändningar till den oflyttade dagen.
+* **96:** nya VF-12 (S03 med fel skede), VF-13 (UNA saknas) och VF-14 (löpnummer 314). GF-04 och GF-08 följer de härledda reglerna. Slutdagen i 21-dagarsgränsen räknas nu hela dagen, och en slutdag på lördag flyttas till måndag.
+* **BESLUT.md** är genererad från tabellen. Status "Beslutat (härlett ur källan 2026-12-05)" visar de åtta härledda posterna, och öppna frågor anger brevfrågans nummer.
+
+### 0.2 Kontroll
+
+| Kontroll | Verktyg | Utfall |
+|---|---|---|
+| EDIFACT-exemplen (UNT/UNZ, referenser, kontrollsiffror, identiteter, sändordning) | `v52work/hbfix/check_hb.py` | 108 utbyten, 3 197 segment; 0 fel före och efter |
+| Segmentavslut, UNT/UNZ och v53-regler (E19, E29, E30, E48) | `check_v53_regler.py` | 108 block; 0 fel |
+| "Öppen fråga (ID" för en post med status Beslutat, eller för ett ID som saknas i `../oppna_fragor_v53.csv` | sökning i kapitlen | 0 |
+
+Nya exempel i 43 och 96 står som segmentfragment i löptext och tabeller, inte som fullständiga utbyten, och påverkar därför inte räkningarna.
+
+## 0b. Version v53 (2026-12-05): ändringar och kontroll (omgång 6)
 
 ### 0.1 Vad som ändrats i v53
 
@@ -36,7 +58,7 @@ Kapitel 96 innehåller bara segmentfragment i tabeller, inga fullständiga utbyt
 
 * U §3.8 figur 24 visar SG8 med 999 och SG5 med 99 999 repetitioner enligt EDIFACT-standarden, medan den svenska profilen i §3.9 har det omvända. Beslutet (E42/Svk26) följer den svenska profilen; om en konverterare som kontrollerar mot UNSM-standarden ger negativt CONTRL vid 1 000 SG8 avgörs i systemtestet (96 VF-05, GF-02). Kvittensnivån vid 100 000 SG8 anges inte i källan.
 * Dygnsgräns i andra DTM än F327: beslutstabellen avgör uttryckligen bara DTM+164 (E19). Handboken tillämpar samma skrivsätt på DTM+90 (D3: lokala datum behålls som datum); det står som tolkning i 20 §4.1.
-* Dag 21 i 21-dagarsgränsen beror på Svk18 (öppen); handboken spärrar tills vidare till sändtid + 21 dygn.
+* Dag 21 i 21-dagarsgränsen är avgjord i omgång 7 (Svk18, härlett): fristen löper ut samma veckodag tre veckor efter mottagningsdagen, och slutdagen räknas hela dagen.
 
 ---
 

@@ -224,7 +224,7 @@ Gridex: tillstånd skapas inte; larm; rätta till `S17` (januari–mars) eller v
 
 | Fält / ändring | 26.A r4 | 27.A r1 | Gridex-åtgärd | v52-ID | Källa |
 |---|---|---|---|---|---|
-| 312 / UNH/0057 PRODAT | `E2SE6A` | `E2SE7A` | Sänd `E2SE7A` från 2027-04-01 00:00 (sändtid); ta emot `E2SE6A` t.o.m. 2027-04-14; från 2027-04-15 ger `E2SE6A` BGM 27 och tills vidare 42/312 (Öppen fråga (Svk13, till Svenska kraftnät)) | PV-001, PV-002, V23-GUIDE-11; D9, Svk13 | P27 s. 42; T §1.4 s. 4 |
+| 312 / UNH/0057 PRODAT | `E2SE6A` | `E2SE7A` | Sänd `E2SE7A` från 2027-04-01 00:00 (sändtid); ta emot `E2SE6A` t.o.m. 2027-04-14; från 2027-04-15 ger `E2SE6A` BGM 27 och 42/312 (Beslut 2026-12-05 (Svk13, härlett)) | PV-001, PV-002, V23-GUIDE-11; D9, Svk13 | P27 s. 42; T §1.4 s. 4 |
 | A312 / APERAK UNH/0057 | `E2SE6A` | `E2SE7A` | Svar på mottaget original: använd den då aktuella profilen; korrelation över gränsen enligt E21 (aktörer, miljö, LI, punkt och period) | P27-AP-UNH0057; E21 | P27 s. 99 |
 | Omsändning | – | Sändtidens version | Bevara originalets profil; ny 203 efter negativ APERAK (E10) | PV-003; D9 | T §1.4 |
 | 223 | – | `S19` (Z13/Z14/Z15/Z18) | se 3.3 | PV-004 | P27 bilaga 4 s. 124 |
@@ -279,8 +279,8 @@ Status följer [BESLUT.md](BESLUT.md). Datumgränserna testas enligt [96_verifie
 | 3 | Avslut av energidelningstillstånd skapat med `S17` före 2027-04-01 | Öppen fråga (Svk19, till Svenska kraftnät). Tills vidare: S19 utan undantag; eget Z18 från 2027-04-01 är Z18S med `S19` och känt 325; Z24 aldrig för avslut | Svk19, Q16 |
 | 4 | Begäran och svar på var sin sida av 2027-04-01 | Beslut 2026-12-05 (E21): svar i då aktuell profil; korrelation på aktörer, miljö, LI, punkt och period | E21 |
 | 5 | Z04L 24 timmar: helger, ärenden över årsskiftet och Z05L | Öppen fråga (Svk38, till Svenska kraftnät). Tills vidare: E23 (se 2.2) | E23, Svk38 |
-| 6 | `Z03` eller `Z04` i fält 217 vid energidelning | Öppen fråga (Svk20, till Svenska kraftnät). Tills vidare: Gridex sänder `Z04`; mottaget Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
+| 6 | `Z03` eller `Z04` i fält 217 vid energidelning | Beslut 2026-12-05 (Svk20, härlett): Gridex sänder `Z04`; Z03 i mottagen Z13S är tillåten; positivt Z14S kräver `Z04` och 15:806, och Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
 | 7 | Avrundning och rättelse av energidelningsavdrag | Beslut 2026-12-05 (ED-ANM-04) för taket och överskottet; avrundning dokumenteras per kund | ED-ANM-04, V48-B11 |
 | 8 | Kommersiell start av energidelning | Öppen fråga till ägaren (1a3). Skyldigheterna enligt ED-ANM-01–04 gäller ändå från 2027-01-01 | 1a3 |
 | 9 | EIFS efter lagbytet | Enligt källa (Ei6): gäller oförändrad; versionsstyrs | Ei6 |
-| 10 | Certifikat från 2027-01-07 | Nya systemcertifikat har 2 års giltighet; certifikatets omfattning för ombudsadressen är Öppen fråga (Svk35, till Svenska kraftnät) | Svk35 |
+| 10 | Certifikat från 2027-01-07 | Nya systemcertifikat har 2 års giltighet (T §1.6, Bilaga A.3.3 s. 45, A.4.8 s. 54) och förnyas vartannat år; ett certifikat räcker för ombudsadressen (Beslut 2026-12-05 (Svk35, härlett)) | Svk35 |

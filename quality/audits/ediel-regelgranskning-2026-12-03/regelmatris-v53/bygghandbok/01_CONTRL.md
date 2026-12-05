@@ -194,7 +194,7 @@ Utförs mot aktuell UNSM-katalog (PRODAT D.97A, APERAK D.96A/D.04A, UTILTS D.02B
 | Inte fler element/komponenter än tillåtet | Sex komponenter i S009 | T-27 | T s. 13 |
 | UNT/0074 = antal segment UNH–UNT | `UNT+17` när det är 18 | ENV-UNT-0074 | T s. 13 |
 | UNZ/0036 = antal meddelanden | `UNZ+2` med ett UNH | ENV-UNZ-0036 | T s. 13 |
-| Separatorer enligt UNA | Annat elementtecken utan UNA. Utfallet när UNA saknas eller avviker: Öppen fråga (Svk33, till Svenska kraftnät). Tills vidare: standardtecken när UNA saknas; negativt CONTRL bara när en syntaxregel träffar och giltig returväg finns (E43) | T-27; Svk33, E43 | T §2.1.2 s. 13, §4.1.1 s. 23 |
+| Separatorer enligt UNA | Annat elementtecken utan UNA. UNOC:3 utan UNA men med Ediels tryckbara tecken ger negativt CONTRL med 0083=4 (beslutat: ISO 9735 Amd.1 bilaga D not 1; T §2.1.2; VF-13). Öppen fråga (Svk33, till Svenska kraftnät) för UNA med avvikande men läsbara tecken och för saknad UNA med syntaxversionens standardavgränsare. Tills vidare: tecknen läses enligt UNA respektive standarden; negativt CONTRL bara när en syntaxregel träffar och giltig returväg finns (E43) | T-27; Svk33, E43 | T §2.1.2 s. 13, §4.1.1 s. 23 |
 | UNB/0020 = UNZ/0020 | Olika | ENV-UNZ-0020 | T s. 13 |
 | UNH/0062 = UNT/0062 | Olika | ENV-UNT-0062 | T s. 13 |
 | UNB/0020 unikt från avsändaren (teknisk dubblettkontroll i minst 30 dagar, E47) | Samma utbyte sänt två gånger | T-05, WD-09, RU-01; E47, D12 | T s. 13 |
@@ -345,9 +345,9 @@ Status följer [BESLUT.md](BESLUT.md).
 | 1 | Ska CONTRL på testmeddelande (`0035=1`) bära flaggan? | Öppen fråga (Svk32, till Svenska kraftnät). Tills vidare: CONTRL speglar originalets 0035; portalens AGT-filer saknar flagga | Svk32 |
 | 2 | Startpunkt för avsändarens tre vardagar vid saknad kvittens | Öppen fråga (Ei3, till Ei). Tills vidare: från att kvittensen uteblev, Gridex sändtid + 30 minuter; gäller även egna Z13/Z18 som intern bevakning | Ei3, D14, E39 |
 | 3 | CONTRL vid obunden överföring | Beslut 2026-12-05 (D2): CONTRL sänds på alla Ediel-meddelanden utom CONTRL, men bara när transportavsändare, mottagande teknisk identitet och returväg kan fastställas; annars isolering och larm | D2 |
-| 4 | Inkommande UTILTS-kuvert med flera meddelanden eller olika `NAD+MR` | Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL om syntaxen är riktig; ingen import; larm och handläggning | Svk22 |
+| 4 | Inkommande UTILTS-kuvert med flera meddelanden eller olika `NAD+MR` | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
 | 5 | Svarets egen subadress (UNB/S002/0008) | Utelämnas av Gridex | CONTRL-UNB-S002-0008 |
 | 6 | Hur länge dubbletter av UNB/0020 känns igen | Beslut 2026-12-05 (E47): minst 30 dagar; affärsdeduplicering separat | E47 |
 | 7 | BGM-id vid omsändning efter negativt CONTRL | Beslut 2026-12-05 (E11): ny UNB-referens; BGM följer flödets profil (inget generellt krav på samma BGM-id) | E11, D12 |
 | 8 | Segment i fel grupp | Enligt källa (Svk11): brott mot UNSM ger negativt CONTRL; saknat anvisningsfält ger APERAK ERC 41 | Svk11 |
-| 9 | UNA saknas eller avviker | Öppen fråga (Svk33, till Svenska kraftnät). Tills vidare: se §6.1 | Svk33, E43 |
+| 9 | UNA saknas eller avviker | Saknad UNA med Ediels tecken: 0083=4 (beslutat). Öppen fråga (Svk33, till Svenska kraftnät) för avvikande men läsbar UNA och för saknad UNA med standardavgränsare. Tills vidare: se §6.1 | Svk33, E43 |
