@@ -11,12 +11,14 @@ Bekräftade av ägaren i chatten 2026-12-05. De ersätter frågorna U1–U6 i `.
 | 5 | Begäran om mätvärden finns. Stöd byggs för alla uppräknade bilaterala alternativ och testas. Varje alternativ aktiveras skarpt bara för det bolag och den nätägare där överenskommelsen finns dokumenterad. |
 | 6 | Ägaren är kontaktperson för Gridex EL AB. Övriga bolag har egna kontaktpersoner. 92xxx gäller Gridex-systemets systemtest (TGT). Faktiskt tilldelat id, portalbehörigheter, certifikatansvarig och mottagare av nyhetsbrevet ska dokumenteras. |
 
+## Kompletterat av ägaren 2026-12-05
+
+- Gridex-systemet är godkänt i systemtestet (TGT).
+- Ägaren är kontaktperson för Gridex EL AB, har behörigheten i Edielportalen, är certifikatansvarig och tar emot nyhetsbrevet om tekniska ändringar. Alla roller har samma e-postadress. Den finns hos ägaren och förs inte in i repot.
+
 ## Kvar att dokumentera
 
-- Tilldelat 92xxx-id och status för ansökan
-- Vem som har behörighet i Edielportalen
-- Certifikatansvarig
-- Mottagare av nyhetsbrevet för tekniska ändringar
+- Systemets tilldelade 92xxx-id (behövs bara som referens i testprofilen)
 
 ## Regel för avvikelser i svaren
 
