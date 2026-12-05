@@ -33,6 +33,10 @@ READER_SCOPE_BY_SCHEMA = {
     # ten P11 fresh-install legacy tables; same reader scope.
     '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 31a161bf (run 47501557705, head 2c3d989fe) = 52401c3f plus the portal
+    # application retention model (20261206100000/100100); same reader scope.
+    '31a161bf698fbe15e95d98793c22b8e9740dc4d54220ebe278c142e2bb613a34':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
