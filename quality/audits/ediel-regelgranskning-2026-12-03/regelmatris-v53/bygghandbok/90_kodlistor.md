@@ -34,7 +34,7 @@ Kodens uppbyggnad: position 1–2 `E2` = Ediel version 2, 3–4 `SE` = Sverige, 
 | `E2SE6A` | PRODAT D.97A och PRODAT-APERAK D.96A, svensk el 26.A | Sänds t.o.m. 2027-03-31; tas emot t.o.m. 2027-04-14 | båda | V02, PV-001 |
 | `E2SE7A` | PRODAT och PRODAT-APERAK, svensk el 27.A | Sänds från 2027-04-01 | båda | V03, PV-001 |
 | `E2SE6B` | PRODAT och APERAK naturgas 16.B | Gas – inte Gridex | tas emot som felprofil i el | V06 |
-| `E2SE5A` | Äldre PRODAT-elkod; står kvar i P bilaga 4 s. 121 | Ogiltig i dag (utanför övergång) | tas emot → fel 312 | MC-01, PV-001, Q2 |
+| `E2SE5A` | Äldre PRODAT-elkod; står kvar i P bilaga 4 s. 121 | Ogiltig i dag (utanför övergång) | tas emot → BGM 27, tills vidare 42/312 (Svk13) | MC-01, PV-001; Svk13 |
 | `E5SE5A` | UTILTS D.02B och UTILTS-APERAK D.04A, 25.A r3/r4/r5 | Från 2025; r5 från 2026-10-01 | båda | V07, V08 |
 | `EDIEL2` | CONTRL 2:2; även MSCONS-TIM, DELFOR | Alltid | båda | ENV-UNH-S009-0057 |
 | `E2SE5B` | MSCONS-SCH och APERAK på MSCONS | Kvarvarande avtalad trafik | tas emot | T7-EDIFACT-LEGACY-KOD |
@@ -112,7 +112,7 @@ Ediel-id i NAD: `C082/1131=160`, `3055=SVK`, landkod `SE` i 3207: `NAD+FR+11111:
 | `DDX` | Imbalance Settlement Responsible (eSett för SvK) | 509 | motpart |
 | `DEA` | Meter Data Aggregator (nätägare, aggregerade värden) | 509 | motpart |
 | `MDR` | Metered data responsible (nätägare, enskilda värden) | 509 | motpart |
-| `DEC` | Party connected to grid (elanvändare/producent) | 509 | motpart (avvecklas för producentrapportering, se Q20) |
+| `DEC` | Party connected to grid (elanvändare/producent) | 509 | motpart (avvecklas för producentrapportering, se Svk21) |
 | `DER` | Market information aggregator (statistik) | 509 | – |
 | `DGG` | Balancing Service Provider | 509 | – |
 | `EZ` | Systemansvarig | 509; 526 | motpart |
@@ -151,7 +151,7 @@ Källa: P §2.1 s. 14; MSG-P-*. Z13, Z14, Z15 och Z18 används inte på gasmarkn
 |---|---|---|---|---|---|
 | `Z22` | L | Leverantörsbyte | Z01–Z05 | | MSG-P-Z01L … |
 | `Z23` | LK | Leverantörs- och kundbyte | Z01–Z05; Z08 bara bilateralt | | MSG-P-Z08LK |
-| `Z24` | C | Annullering | Z03, Z04, Z05, Z15 | | MSG-P-Z03C, MSG-P-Z15C |
+| `Z24` | C | Annullering | Z03, Z04, Z05, Z15 (aldrig för att avsluta tillstånd eller för Z13, Z14, Z18; Svk19) | | MSG-P-Z03C, MSG-P-Z15C |
 | `Z25` | H | Hävning (Z08H); ospecificerad anledning (Z03/Z04/Z05 bara bilateralt) | Z03, Z04, Z05, Z08 | | MSG-P-Z08H, MSG-P-Z03-Z25 |
 | `Z26` | A | Anvisad leverantör; från 2027-07-01 även sistahandsleverantör | Z04 | text ändrad i 27.A | MSG-P-Z04A, PV-008 |
 | `Z27` | B | Byte av balansansvarig | Z09 | | MSG-P-Z09B |
@@ -206,8 +206,8 @@ Källa: P bilaga 4 s. 124; P27 §2.1 s. 15, bilaga 4 s. 124.
 | 324 Orsak till upphörande | CCI++Z25 | `B77` | Syftet uppnått | Z15, Z18 | P s. 77 |
 | | | `B78` | Sluttidpunkten nådd | | |
 | | | `B79` | Kunden har återkallat | | |
-| | | `B80` | Tillståndet uppsagt (ESCO:s avslut; Z18 och svarande Z15) | | Q15 |
-| | | `E37` | Ej giltigt nätavtal (Z15 dagen efter utflytt; sänds inte av Gridex i Z18) | | oppna_A |
+| | | `B80` | Tillståndet uppsagt (ESCO:s avslut; Z18 och svarande Z15) | | Svk6 |
+| | | `E37` | Ej giltigt nätavtal: nätföretagets kod i Z15 dagen efter utflytt; tillämpas som upphörande vid F327. Sänds aldrig av Gridex i Z18 | | E30, Svk6 |
 | 227 Kund-id, kodlista | NAD+UD C082/1131 | `SE2` | Svenskt personnummer (12 siffror) | | P s. 81 |
 | | | `SE1` | Svenskt organisationsnummer (10 siffror) | | |
 | | | `1` | Födelsedatum (inte i Z13) | | |
@@ -340,9 +340,9 @@ A905 vid 41: `<<Fältnamn>> saknas` (om 209 eller 226 saknas: lägg till `, kund
 | Kod | Betydelse | Kontroll |
 |---|---|---|
 | `E10` | Metering point not identifiable | Anläggning (209) eller reglerobjekt (533) okänt/ogiltigt för nätområdet |
-| `E14` | Other reason | Annat funktionellt fel vid inläggning |
+| `E14` | Other reason | Annat funktionellt fel vid inläggning; undviks, och används aldrig för inkommande E73/E74 (E36) |
 | `E16` | Unauthorised balance supplier | Avsändaren (leverantör) inte behörig, t.ex. i Request |
-| `E18` | Unauthorised balance responsible party | Avsändaren (BRP) inte behörig |
+| `E18` | Unauthorised balance responsible party | Felaktig eller obehörig BRP enligt avsändarkontrollen; avsaknad av avtal ensam räcker inte (E15) |
 | `E29` | Product code unknown or not related to metering point | Produkt id (506) / tidsserieprodukt (511) mot masterdata |
 | `E47` | No ongoing switch for metering point | Inget leverantörsbyte på angivet datum |
 | `E49` | Metering grid area not identifiable | Nätområde (260) mot masterdata |
@@ -388,7 +388,7 @@ Produkter som Gridex möter i rollerna DDQ och DGI (urval ur v52 Tidsserieproduk
 | `L641Q` / `L642Q` | Sol- / vågkraftproduktion | E31 | E44 | E02 | PRODAT 242 |
 | `L651Q` | Havsbaserad vindkraft (från 2025-06-01) | E31 | E44 | E02 | PRODAT 242 |
 | `L652Q` / `L653Q` | Energilager produktion / förbrukning (från 2025-06-01) | E31 | E44 | E02 | PRODAT 242 |
-| `L654Q` | Uppmätt industriförbrukning > 50 MW (från 2026-10-01) | E31 | E44 | E02 | PRODAT 242; exakt 50 MW = öppen fråga |
+| `L654Q` | Uppmätt industriförbrukning > 50 MW (från 2026-10-01) | E31 | E44 | E02 | PRODAT 242; exakt 50,000 MW = öppen fråga Svk16 (konfigurationsgranskning) |
 | `L915` / `L916` | Preliminära andelstal per BR, SU och NA / förluster | S03 1:802 | Z01 | E04 | Till DDQ |
 | `L917` / `L918` | Slutliga andelstal per BR, SU och NA / förluster | E31 1:802 | E43 | E02 | Till DDQ |
 | `L920Q` | Schablonleverans förluster per SU och NA | E31 15:806 | E44 | E03 | |
@@ -461,15 +461,18 @@ Källa: AI §3 s. 8–10; se 60_AI_BI_lista.md.
 
 ---
 
-## 11. Öppna frågor om koder
+## 11. Öppna frågor och beslut om koder
 
-| # | Fråga | Tills vidare | Hänvisning |
+Status följer [BESLUT.md](BESLUT.md).
+
+| # | Fråga | Regel / tills vidare | ID |
 |---|---|---|---|
-| 1 | `E2SE5A` i P bilaga 4 | Ogiltig; Gridex kontrollerar E2SE6A (och E2SE7A från 2027-04-01) | Q2, MC-01, oppna2_R3 (312) |
-| 2 | `Z03` eller `Z04` i fält 217 i Z13S | Båda godtas; Gridex sänder `Z04` | PV-005, FT-16 |
-| 3 | `E37` i mottaget Z18 | Gridex sänder aldrig E37 i Z18; mottaget hanteras utan avvisning tills besked | oppna_A (324) |
-| 4 | Syftet "Giltigt tillstånd saknas" (EIFS 12 kap. 8 §) saknar kod | Bara `B71`–`B76` kan väljas | Q14 |
-| 5 | Fältnummer `264` eller `264a` i UTILTS-APERAK | Sänd `264`, ta emot båda | Q25 |
-| 6 | `S17` eller `S19` vid avslut av energidelning skapad före 2027-04-01 | Ta emot båda i Z15; eget Z18 sänt från 2027-04-01 är Z18S med `S19` och samma F325 (som 22, 23, 24 och 99) | Q16, PV-011, BD-05 |
+| 1 | `E2SE5A` i P bilaga 4 | Ogiltig (Bilaga 4 är inte underhållen); Gridex kontrollerar E2SE6A (och E2SE7A från 2027-04-01). Öppen fråga (Svk13, till Svenska kraftnät) om felkod; tills vidare BGM 27, 42/312 | Svk13 |
+| 2 | `Z03` eller `Z04` i fält 217 vid energidelning | Öppen fråga (Svk20, till Svenska kraftnät). Tills vidare: Gridex sänder `Z04`; mottaget Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
+| 3 | `E37` i Z18 och Z15 | Beslut 2026-12-05 (E30): Gridex sänder aldrig E37 i Z18 (B77–B80); E37 i Z15 tillämpas som upphörande vid utflytt; mottagen Z18 hanteras som fel mottagare | E30, Svk6 |
+| 4 | Syftet "Giltigt tillstånd saknas" (EIFS 12 kap. 8 §) saknar kod | Öppen fråga (Ei1, till Ei). Tills vidare: bara `B71`–`B76`; avsaknaden hanteras internt | Ei1, Q14 |
+| 5 | Fältnummer `264` eller `264a` i UTILTS-APERAK | Enligt källa (Svk23): sänd `264`, ta emot båda | Svk23 |
+| 6 | `S17` eller `S19` vid avslut av energidelning skapad före 2027-04-01 | Öppen fråga (Svk19, till Svenska kraftnät). Tills vidare: ta emot båda i Z15 (S17 i E2SE6A under två veckor); eget Z18 sänt från 2027-04-01 är Z18S med `S19` och samma F325 | Svk19, Q16 |
 | 7 | Räkneverkskod 632/633 dubbelt i v52 | Kontrollera mot SvK:s lista | avsnitt 8 |
-| 8 | L654Q vid exakt 50 MW | Följ P 26.A (> 50 MW) | oppna2_R2, RT-05 |
+| 8 | L654Q vid exakt 50 MW | Öppen fråga (Svk16, till Svenska kraftnät: > 50 MW enligt P, P27 och produktlistan eller ≥ 50 MW enligt H §7.1.7). Tills vidare: exakt 50,000 MW klassificeras inte automatiskt utan läggs i konfigurationsgranskning; testas under, på och över (se 96, GF-01) | Svk16 |
+| 9 | 262/510 för U108Q, UT304Q och UT305Q | Beslut 2026-12-05 (E51): skapas aldrig av Gridex; mottagning valideras mot produktlistan. Öppen fråga (Svk27, till Svenska kraftnät) | E51, Svk27 |

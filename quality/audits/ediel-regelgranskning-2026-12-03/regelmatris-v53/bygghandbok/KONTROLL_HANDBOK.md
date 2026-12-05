@@ -1,8 +1,46 @@
 Källa: kontrollens fynd `hbkontroll/fynd.tsv` (111 rader) och `hbkontroll/rapport.md`; regelmatris v52 (v52d); P 26.A rev 4, P 27.A rev 1, U 25.A rev 5, EIFS 2025:1, Elmarknadshandboken 26B, tidsserieproduktlistan 2026-09-28. Läge 2026-12-05.
 
-# Kontroll av bygghandboken efter rättelserna
+# Kontroll av bygghandboken
 
-## 1. Exempelkontroll (sista körningen)
+## 0. Version v53 (2026-12-05): ändringar och kontroll
+
+### 0.1 Vad som ändrats i v53
+
+Underlag: den slutliga beslutstabellen `../../beslut/BESLUTSTABELL_v53.tsv` (149 poster: 96 beslutade, 52 tillfälliga driftval med öppen fråga, 1 där uppgift saknas), `../oppna_fragor_v53.csv` och svaren version 2 (ED-ANM-01–04, VF-01–VF-11).
+
+* **BESLUT.md ersätter EGNA_BESLUT.md.** En rad per post med ID, gamla nummer, status, regel, källa och testkrav. D14 och E39 respektive D11 och E12 har gemensamt krav-id. `EGNA_BESLUT.md` är borttagen med `git rm`, och alla länkar pekar nu på BESLUT.md. Avsnittet "Öppna frågor och egna beslut" i varje kapitel heter nu "Öppna frågor och beslut" och anger ID per rad. Ingen text "eget beslut" finns kvar utan ID; öppna frågor skrivs "Öppen fråga (<ID>, till …). Tills vidare: …" och stängda "Beslut 2026-12-05 (<ID>)" eller "Enligt källa (<ID>)".
+* **Nytt kapitel [96_verifieringsfall.md](96_verifieringsfall.md):** VF-01–VF-11 och gränsfallen GF-01–GF-15 (L654Q 49,999/50,000/50,001 MW; SG8 999/1 000/99 999/100 000 och SG5 999/1 000; DTM+164 sommar och vinter; 21-dagarsgränsen; Z04L 24 h runt årsskiftet, helg och tidsomställning; 30 minuter; UNB-dubblett dag 29–31; versionsövergången; avdrag vid energidelning; 14 dagar för rättelse; tre vardagar; Z03-marginal; dygnets längd; Z04A 2027-07-01; uppsägning samma dag).
+* **Ändrade regler per kapitel (urval):**
+  * 00: klartext över TLS och föregående CRL med larm (E53/Svk34, öppen); D12 omsändning; E43/Svk33 UNA; E47 30 dagar; E48 filnamn utan siffror (exemplens filnamn ändrade); 1a2/Svk35 och T Bilaga A.1.4; Svk36 Å/Ä/Ö; Svk15 gasprofil; D6/E54 testväg.
+  * 01: D2 CONTRL bara med fastställbar returväg; Svk11 fel grupp; Svk32 testflagga speglas; Svk33 UNA; E11 BGM vid omsändning.
+  * 10–18: E1, E2/Svk2 (27 bara när ingen anläggning kan läsas in), E9 korrelationskö och 42/226, E10, D12, Svk3/D10, Svk4, Svk7/E28, Svk8/E27, Svk9, Svk13, Svk5 (Z04A t.o.m. 2027-06-30), E23/Svk38, E46, E49, Svk10, Svk12, Svk40, 1a4, 1a5.
+  * 20–24: D11/E12/Svk18 (21 dagar från att Z13 inkom, Z14N A13, F326 avgör), E18–E22, E19 (DTM+164 0000 i normaltid; exemplen i 22 och 23 rättade från `202704302300` till `202705010000`, och DTM+90 i 20 och 21 från `202704112300` till `202704120000`), E29/Svk17 (ERC 41 vid saknad NAD+UD/IT), E30/Svk6, E50 (födelsedatum i Z18), Svk19 (Z24 avslutar inte tillstånd), Svk20, Svk21, nytt avsnitt 24 §5.6 med ED-ANM-01–04 och räkneexemplet.
+  * 30: E2–E6, E24 (först sända gäller), D10/Svk3, Svk4, Svk1.
+  * 40–47, 50: E7, E8, E13–E17, E33–E38, E40–E42, E44, Svk22–Svk31, SG5 999 / SG8 99 999, 530a i E30/E66/S07, E50/E87 båda godtas, S02 alltid månad och inga negativa värden, 264 sänds och 264a godtas, E36 (E73/E74 till Gridex är fel mottagare, ingen E14).
+  * 60: Svk39 (AI-listan kvitteras inte).
+  * 90: koder och öppna frågor med ID.
+  * 95: Ei2–Ei4, E23, E44, E45, E46, Svk37, J2; nya rader 86–90 för interna bevakningar.
+  * 99: Svk37/Ei5, Svk38, Ei6, Svk5, 1a3, 1a4, ED-ANM; datumen 2026-12-31, 2027-01-01, 2027-01-07, 2027-04-01 och 2027-07-01.
+  * README: version v53, länkar till BESLUT.md och 96, nya ID-serier i §2.4.
+
+### 0.2 Exempelkontroll v53
+
+| Kontroll | Verktyg | Omfång | Utfall |
+|---|---|---|---|
+| UNT-räknare, UNZ-räknare, referenser UNH/UNT och UNB/UNZ, UNA, UNOC:3, släpptecken, kontrollsiffror, identiteter, roll och riktning, sändordning SG14/16/17, DTM+178 | `v52work/hbfix/check_hb.py` (samma skript som i v52) | 108 utbyten, 108 meddelanden, 3 197 segment, 102 GSRN, 41 pnr/orgnr, 470 Ediel-id | 0 fel (före ändringarna också 0 fel) |
+| Segmentavslut per rad, UNT- och UNZ-räkning (oberoende omräkning) samt v53-regler: dygnsgräns i DTM+164/90/91/92/93 aldrig `2300` (E19, D3), NAD+UD och NAD+IT per LIN i positivt Z14 (E29), ingen E37 i Z18 (E30), filnamn utan siffror (E48) | ny kontroll `check_v53_regler.py` i arbetsytan | 108 block, 39 DTM vid dygnsgräns, 5 positiva Z14-LIN | 0 fel. Mot kopian före ändringarna gav den 6 träffar (2 filnamn, 4 DTM med `2300`), alltså just de exempel som rättats |
+
+Kapitel 96 innehåller bara segmentfragment i tabeller, inga fullständiga utbyten, och påverkar därför inte räkningarna.
+
+### 0.3 Kvar att avgöra
+
+* U §3.8 figur 24 visar SG8 med 999 och SG5 med 99 999 repetitioner enligt EDIFACT-standarden, medan den svenska profilen i §3.9 har det omvända. Beslutet (E42/Svk26) följer den svenska profilen; om en konverterare som kontrollerar mot UNSM-standarden ger negativt CONTRL vid 1 000 SG8 avgörs i systemtestet (96 VF-05, GF-02). Kvittensnivån vid 100 000 SG8 anges inte i källan.
+* Dygnsgräns i andra DTM än F327: beslutstabellen avgör uttryckligen bara DTM+164 (E19). Handboken tillämpar samma skrivsätt på DTM+90 (D3: lokala datum behålls som datum); det står som tolkning i 20 §4.1.
+* Dag 21 i 21-dagarsgränsen beror på Svk18 (öppen); handboken spärrar tills vidare till sändtid + 21 dygn.
+
+---
+
+## 1. Exempelkontroll v52 (historik)
 
 Skript: `v52work/hbfix/check_hb.py` (läser alla `hb/*.md`). Det använder `order.py` för sändordningen. Kommando: `python3 check_hb.py ../hb`. Utfallet sparas i `hbfix/check_out.json`.
 
@@ -46,19 +84,19 @@ Kontroll av själva skriptet:
 | 11 | OSÄKER | 95 rad 38: 10 vardagar till E 3:4 | Rättat: fristen anges med källa H §10.2.1 s. 194. E 3 kap. 4 § s. 6 står kvar bara för avläsningen på bytesdagen. |
 | 12 | OSÄKER | 95 rad 11 och 12 §2: 14 dagar/14 månader till E 10:1 | Rättat i båda filerna. Värdena anges med källa H §10.2.1 s. 192 och P bilaga 4 s. 123. E 10 kap. 1 § s. 18–19 står kvar bara för "omedelbart" och uttryckligen "anger ingen dagsfrist". |
 | 13 | MOTSÄGELSE | 95: räkneregeln Minuter mot rad 2 | Räkneregeln skiljer nu två klockor. EIFS-kvittensen (rad 3) räknas från tillhandatid. CONTRL-gränsen enligt T (rad 2) räknas från avsändarens sändning. Båda bevakas, och den som går ut först styr larmet. |
-| 14 | MOTSÄGELSE | 13/95: helg för Z04L 24 h | En helgregel i 12, 13, 95 och 99: löpande timmar, ingen helgflytt och ingen bryttid. Frågan är öppen i v52 (V46-SV-HELG-OCH-CUT-OFF), så larmet räknas bokstavligt tills besked finns. Se EGNA_BESLUT nr 23. |
+| 14 | MOTSÄGELSE | 13/95: helg för Z04L 24 h | En helgregel i 12, 13, 95 och 99: löpande timmar, ingen helgflytt och ingen bryttid. Frågan är öppen i v52 (V46-SV-HELG-OCH-CUT-OFF), så larmet räknas bokstavligt tills besked finns. Se EGNA_BESLUT nr 23 (i v53: E23 och Svk38 i BESLUT.md). |
 | 105 | MOTSÄGELSE | UTILTS-filerna har omvända id | Rättat i 40–47 och 50: 11111 ↔ 22222 (Gridex DDQ = 11111, nät = 22222), i UNB, NAD+MS/MR, UCI och prosa. I 43 är "annat bolag" 55555 i stället för 33333. Räknarna påverkas inte. Exempelkontrollen visar 0 fel i id och riktning. |
 | 106 | FEL | 10 §15: 223-listan ofullständig | Kompletterat med Z96: Z14; S17: Z13, Z14, Z15, Z18; S18: Z13, Z14, Z15; från 2027-04-01 i E2SE7A även S19: Z13, Z14, Z15, Z18 (P26 och P27 bilaga 4 s. 124). Listan stämmer nu med 90 §4.2. |
 | 107 | MOTSÄGELSE | 10 §7 sändordning ofullständig och inte följd | 10 §7 har nu alla 18 SG14-koder, alla 10 SG16-kvalificerare och alla 4 SG17-roller i v52 Elementstruktur. Exemplen är omordnade: 00 (3 st.), 20 (4), 99 (1). Texten i 20 §7.1 om var Z24 läggs in är rättad. 0 avvikelser i alla exempel. |
 | 108 | MOTSÄGELSE | 21/22: DTM+178 saknas i Gridex APERAK | DTM+178 (originalets tillhandatid) är tillagt i alla fyra exemplen. UNT är omräknad: 15 → 16, 11 → 12, 11 → 12 och 11 → 12. |
 | 109 | MOTSÄGELSE | README: "åtta avsnitt" | README §2.2 beskriver nu faktisk indelning: 8 avsnitt i 20–23, 41–44, 46, 47, 60; 9 avsnitt i 11–18 och i 30/50; Del A/B i 45; egen indelning i de gemensamma filerna. |
 | 110 | OSÄKER | 41: 533 "–" mot v52 D | 533 = D enligt v52 (U-F-054-1-16/E66), med villkoret D10: sänds bara för reglerobjekt, produkterna U1009Q/U1010Q/V1009Q/V1010Q (U4-F-E66-TS-533; U §3.7.2 s. 54). Verifierat mot tidsserieproduktlistan 2026-09-28 (TILL_SVK = J för just de fyra) och U §3.1 s. 32 (Svenska kraftnät tar emot reglerobjekt i rollen EZ). Villkoret uppfylls därför aldrig i E66 till DDQ/DGI. |
-| 111 | MOTSÄGELSE | 99/13/95: ankare för Z04L 24 h | En startpunkt i 12, 13, 95 och 99: fristen löper från nätets mottagning, och Gridex bevakar från egen sändtid för Z03L. Samma årsskiftesregel i alla fyra. Se EGNA_BESLUT nr 23. |
+| 111 | MOTSÄGELSE | 99/13/95: ankare för Z04L 24 h | En startpunkt i 12, 13, 95 och 99: fristen löper från nätets mottagning, och Gridex bevakar från egen sändtid för Z03L. Samma årsskiftesregel i alla fyra. Se EGNA_BESLUT nr 23 (i v53: E23 och Svk38 i BESLUT.md). |
 | 112 | OSÄKER | 21 §6.1: 222 utan ID och källa | Kompletterat: "Positivt: finns", `PF-Z14V-222`, `P26-E2SE6A-Z14V-222-SG8-1`, P26 Bil. 4 s. 124. |
 
 ### 2.2 EGET_BESLUT (90 rader)
 
-Alla 90 rader står i `EGNA_BESLUT.md`, sammanslagna till 51 beslut, plus ett nytt (nr 23, Z04L 24 h). Två omärkta beslut har märkts "eget beslut" i texten: 10 §15 (BGM 27 för 207/208/312) och 12 §9 (en dags marginal).
+Alla 90 rader stod i v52:s `EGNA_BESLUT.md` (i v53 ersatt av [BESLUT.md](BESLUT.md), se BESLUT.md §2), sammanslagna till 51 beslut, plus ett nytt (nr 23, Z04L 24 h). Två omärkta beslut har märkts "eget beslut" i texten: 10 §15 (BGM 27 för 207/208/312) och 12 §9 (en dags marginal).
 
 | fynd.tsv-rad → beslut nr |
 |---|
@@ -74,9 +112,9 @@ Alla 90 rader står i `EGNA_BESLUT.md`, sammanslagna till 51 beslut, plus ett ny
 ## 4. Rättelser utöver fynden
 
 * **90 §11 nr 6 och 99 §6 nr 3:** "eget Z18 med den kod tillståndet skapades med" motsade 22, 23 och 24 (Z18S med `S19` och samma F325 från 2027-04-01). Ändrat till den linje som de flesta filerna har.
-* **README §1:** EGNA_BESLUT.md, KONTROLL_HANDBOK.md och avvikelser H1–H5 är införda. I §2.5 står nu tabellen med testidentiteter (inklusive 55555 för en andra BRP och ett annat elhandelsföretag) och var varje id används.
+* **README §1 (v52):** EGNA_BESLUT.md (i v53 ersatt av BESLUT.md), KONTROLL_HANDBOK.md och avvikelser H1–H5 är införda. I §2.5 står nu tabellen med testidentiteter (inklusive 55555 för en andra BRP och ett annat elhandelsföretag) och var varje id används.
 * **Kvar att avgöra (ingen ändring gjord):** prefixformerna `U-F-…` utan `/meddelande`, `EIFS-D-11-05` och `S07-S` (se §1). De fanns före rättelsen och omfattas inte av fynden.
 
 ## 5. Ändrade och nya filer
 
-Ändrade: README, 00, 10, 12–18, 20–23, 40–47, 50, 90, 95, 99. Nya: `EGNA_BESLUT.md`, `KONTROLL_HANDBOK.md`, `avvikelser_H5.tsv`, `../andringar5/G6_01.tsv`. Kopian före rättelserna finns i `../hbfix/hb_orig_backup/`. Repot är inte ändrat.
+Ändrade: README, 00, 10, 12–18, 20–23, 40–47, 50, 90, 95, 99. Nya (v52): `EGNA_BESLUT.md` (borttagen i v53), `KONTROLL_HANDBOK.md`, `avvikelser_H5.tsv`, `../andringar5/G6_01.tsv`. Kopian före rättelserna finns i `../hbfix/hb_orig_backup/`. Repot är inte ändrat.

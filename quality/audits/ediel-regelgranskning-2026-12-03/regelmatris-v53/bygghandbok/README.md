@@ -1,10 +1,10 @@
-Källa: regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Start här, Flikregister, Byggordning Ediel, Meddelanden och undertyper, Versionsval, Källregister.
+Källa: beslutstabellen v53 (`../../beslut/BESLUTSTABELL_v53.tsv`, 149 poster, återgiven i [BESLUT.md](BESLUT.md)), öppna frågor v53 (`../oppna_fragor_v53.csv`) och regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Start här, Flikregister, Byggordning Ediel, Meddelanden och undertyper, Versionsval, Källregister.
 
-# Bygghandbok Ediel för Gridex OPS – elhandelsföretag (DDQ) och energitjänsteföretag (DGI)
+# Bygghandbok Ediel för Gridex OPS – elhandelsföretag (DDQ) och energitjänsteföretag (DGI) – version v53
 
-Handboken är skriven för utvecklingsteamet som bygger Ediel-delen av Gridex OPS. För varje meddelande står när och varför det sänds, hur det byggs tecken för tecken, vad mottagaren kontrollerar och vilket svar varje fel ger. Den normerande källan är **regelmatrisen v52** (`Ediel_regelmatris_Gridex_OPS_v52.xlsx`, SHA-256 `a65892201fd983d3532c9ab99b8056533be6faa0ba6de23a9828665eab5d9b76`). Handboken säger inget annat än v52; där ett fel i v52 har hittats följer handboken källdokumentet och felet står i `avvikelser_<bokstav>.tsv` och i en not i berörd fil.
+Handboken är skriven för utvecklingsteamet som bygger Ediel-delen av Gridex OPS. För varje meddelande står när och varför det sänds, hur det byggs tecken för tecken, vad mottagaren kontrollerar och vilket svar varje fel ger. Version **v53** bygger in den slutliga beslutstabellen från 2026-12-05. Normerande är i första hand **beslutstabellen v53** ([BESLUT.md](BESLUT.md)) och, för allt den inte ändrar, **regelmatrisen v52** (`Ediel_regelmatris_Gridex_OPS_v52.xlsx`, SHA-256 `a65892201fd983d3532c9ab99b8056533be6faa0ba6de23a9828665eab5d9b76`). Där ett fel i v52 har hittats följer handboken källdokumentet och felet står i `avvikelser_<bokstav>.tsv` och i en not i berörd fil. Varje regel som bygger på en post i beslutstabellen bär postens ID: **Beslut 2026-12-05 (<ID>)**, **Enligt källa (<ID>)** eller **Öppen fråga (<ID>, till …). Tills vidare: …**. Ingen text "eget beslut" finns kvar utan ID.
 
-Läge: 2026-12-05. Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A rev 1 (`E2SE7A`, från 2027-04-01), UTILTS 25.A rev 5 (`E5SE5A`), tekniska regler 24.A rev 7, AI-listan 14.A rev 3, EIFS 2025:1.
+Läge: 2026-12-05 (v53). Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A rev 1 (`E2SE7A`, från 2027-04-01), UTILTS 25.A rev 5 (`E5SE5A`), tekniska regler 24.A rev 7, AI-listan 14.A rev 3, EIFS 2025:1.
 
 ---
 
@@ -30,7 +30,7 @@ Läge: 2026-12-05. Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A rev 1 (`
 | [21_Z14.md](21_Z14.md) | Nätets besked om tillgång (V, VH, N, S) | DGI tar emot |
 | [22_Z15.md](22_Z15.md) | Tillstånd upphör (V, VH, C, S) | DGI tar emot |
 | [23_Z18.md](23_Z18.md) | Begäran om att tillstånd ska upphöra (V, S) | DGI sänder |
-| [24_tillstand_och_energidelning.md](24_tillstand_och_energidelning.md) | Tillståndets livscykel, mätvärden under tillstånd, energidelning 2027 | DGI |
+| [24_tillstand_och_energidelning.md](24_tillstand_och_energidelning.md) | Tillståndets livscykel, mätvärden under tillstånd, energidelning 2027; elhandelsbolagets anmälningar, register och avdrag per kvart från 2027-01-01 (ED-ANM-01–04, §5.6) | DGI, DDQ |
 | **PRODAT-APERAK** | | |
 | [30_APERAK_PRODAT.md](30_APERAK_PRODAT.md) | Applikationskvittens på PRODAT: BGM 27/34, ERC 40/41/42/100, A903-koder | DDQ, DGI |
 | **UTILTS** | | |
@@ -47,10 +47,11 @@ Läge: 2026-12-05. Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A rev 1 (`
 | [60_AI_BI_lista.md](60_AI_BI_lista.md) | AI- och BI-listan | DDQ |
 | [90_kodlistor.md](90_kodlistor.md) | Alla koder DDQ/DGI möter, med betydelse och användning | – |
 | [95_frister_och_bevakningar.md](95_frister_och_bevakningar.md) | Alla frister systemet ska hålla eller bevaka, i en tabell | – |
+| [96_verifieringsfall.md](96_verifieringsfall.md) | Verifieringsfallen VF-01–VF-11 och gränsfallen (L654Q vid 50 MW, SG8/SG5-gränser, DTM+164 sommar och vinter, 21-dagarsgränsen, Z04L 24 h m.fl.) med indata, förväntat utfall och källa | – |
 | [99_andringar_2027.md](99_andringar_2027.md) | Lagbytet 2027-01-01, EU 2026/855, energidelning, PRODAT 27.A, sistahandsleverantör, certifikat | – |
 | `avvikelser_*.tsv` | Fel som hittats i v52, med källa (H1–H5) | – |
-| [EGNA_BESLUT.md](EGNA_BESLUT.md) | Alla egna beslut som handboken inför och som inte står i v52, sorterade efter påverkan; listan ska godkännas | – |
-| [KONTROLL_HANDBOK.md](KONTROLL_HANDBOK.md) | Senaste maskinella exempelkontroll och hur varje kontrollfynd hanterades | – |
+| [BESLUT.md](BESLUT.md) | Beslutslogg v53: en rad per post i beslutstabellen (ID, gamla nummer, status, regel, källa, testkrav) och vilka poster som ersätter numren i v52:s egna beslut | – |
+| [KONTROLL_HANDBOK.md](KONTROLL_HANDBOK.md) | Vad som ändrats i v53, senaste maskinella exempelkontroll och hur varje kontrollfynd hanterades | – |
 
 ---
 
@@ -70,7 +71,7 @@ Följ v52:s byggordning (flik Byggordning Ediel):
 
 ### 2.2 Avsnitt i meddelandefilerna
 
-Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna 11–18 har dessutom avsnitt 8 "Ärendets tillstånd och ändringsregler", så att "Öppna frågor och egna beslut" blir avsnitt 9. 30 och 50 har nio avsnitt med egna rubriker för APERAK (bl.a. BGM, ERC och matchning) men samma ordning: syfte, regler, uppbyggnad, exempel, öppna frågor. 45 är uppdelad i Del A (S05) och Del B (S07), med avsnitten A1–A8 och B1–B8. De gemensamma filerna 00, 01, 10, 24, 40, 90, 95 och 99 har egen indelning (se innehållsförteckningen i respektive fil).
+Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna 11–18 har dessutom avsnitt 8 "Ärendets tillstånd och ändringsregler", så att "Öppna frågor och beslut" blir avsnitt 9. 30 och 50 har nio avsnitt med egna rubriker för APERAK (bl.a. BGM, ERC och matchning) men samma ordning: syfte, regler, uppbyggnad, exempel, öppna frågor. 45 är uppdelad i Del A (S05) och Del B (S07), med avsnitten A1–A8 och B1–B8. De gemensamma filerna 00, 01, 10, 24, 40, 90, 95 och 99 har egen indelning (se innehållsförteckningen i respektive fil).
 
 1. **Syfte och roll** – vem sänder till vem, i vilken roll, Application Reference, UNH-kod, giltighet.
 2. **När det sänds** – utlösande händelse, frist, startpunkt, räknesätt, helg, följd av missad frist; källa och v52-ID per rad.
@@ -79,7 +80,7 @@ Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna
 5. **Fälttabell per undertyp** – R/D/O/– per undertyp; villkoren skrivna så att de kan programmeras.
 6. **Mottagarens kontroller och svar** – kontroll, felkod och exakt text, nivå.
 7. **Kompletta syntetiska exempel** – hela filen; ett negativt exempel för vanligaste felet.
-8. **Öppna frågor och egna beslut.**
+8. **Öppna frågor och beslut** – med ID ur [BESLUT.md](BESLUT.md).
 
 ### 2.3 Statusbeteckningar
 
@@ -112,7 +113,9 @@ Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna
 | AT / UT / GT | Aktörstest PRODAT 5.0.2 / UTILTS 5.0.0 / systemtesthandledning 6.0.6 |
 | L / IL / F | Elmarknadslagen 2026:1281 / införandelag 2026:1282 / elsystemförordningen 2026:1522 |
 | EU | Förordning (EU) 2026/855 om leverantörsbyte; (EU) 2023/1162 om mätdata |
-| Q1–Q30, D1–D15, U1–U6 | Öppna frågor och egna beslut i `quality/audits/ediel-regelgranskning-2026-12-03/OPPNA_FRAGOR.md` |
+| 1a1–1a6, ED-ANM-01–04, D1–D15, E1–E54, Svk1–Svk40, Ei1–Ei6, J1–J3, VF-01–VF-11 | Poster i beslutstabellen v53, se [BESLUT.md](BESLUT.md); öppna frågor i `../oppna_fragor_v53.csv` |
+| GF-01–GF-15 | Gränsfall i [96_verifieringsfall.md](96_verifieringsfall.md) |
+| Q1–Q30, U1–U6, Q-D-01–05 | Äldre nummer (`../../OPPNA_FRAGOR.md`); kolumnen Gamla nummer i BESLUT.md anger vilken post som ersätter dem |
 | oppna_A … oppna2_R3 | Öppna frågor i `regelmatris-v52/oppna_fragor_v52.csv` |
 
 ### 2.5 Exempel
@@ -177,7 +180,7 @@ Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna
 | **Request** | UTILTS E72, E73, E74 (S06 ej i bruk): begäran om saknade tidsserier, bilateralt. |
 | **S/MIME** | Kryptering av PRODAT-nyttolasten (CMS EnvelopedData, 3DES, RSA). |
 | **Sistahandsleverantör** | Ersätter anvisad leverantör på elmarknaden från 2027-07-01; PRODAT Z04A (`Z26`). |
-| **SMTP-adress** | Registrerad e-postadress; en för all PRODAT och en för all UTILTS per aktör och marknad. |
+| **SMTP-adress** | Registrerad e-postadress; en för all PRODAT och en för all UTILTS per aktör och marknad. Ett ombud får använda en registrerad adress för all trafik (T Bilaga A.1.4; 1a2). |
 | **Subadress** | UNB S002/0008 eller S003/0014; bara för PRODAT (inte UTILTS); versaler utan Å/Ä/Ö. |
 | **TGT** | Systemtest i Edielportalen med systemleverantörens test-id 92xxx. |
 | **Tidsserieprodukt** | Kod för hur en serie aggregeras/rapporteras, t.ex. `L639Q`, `UT305Q`; PRODAT fält 242, UTILTS fält 511. |

@@ -253,7 +253,7 @@ Produktkoder enligt P s. 70–71 (v52 REV5-P-01, Tidsserieprodukter):
 | L917 | Månadsavräknad förbrukning | Z01 eller Z04 | Z31 |
 | L639Q | Vanlig kvartsmätt förbrukning | Z04 | Z32 |
 | L640Q | Avkopplingsbar last | Z04 | Z32 |
-| L654Q | Industriförbrukning > 50 MW | Z04 | Z32 |
+| L654Q | Industriförbrukning > 50 MW (exakt 50 MW: öppen fråga Svk16) | Z04 | Z32 |
 | L633Q | Ospecificerad produktion | Z04 | Z32 |
 | L634Q | Vattenkraft | Z04 | Z32 |
 | L635Q | Landbaserad vindkraft | Z04 | Z32 |
