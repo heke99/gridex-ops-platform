@@ -1,8 +1,9 @@
--- Qualify the three new audit_logs writers from 20261206100000 (portal/application
--- retention model: policy setter, ceased-access closer, access reopener) as owned
+-- Qualify the five new audit_logs writers from 20261206100000 (portal/application
+-- retention model: policy setter, closure-notice recorder, ceased-access closer,
+-- access reopener, (b)/(c) purge) as owned
 -- semantic consumers in the audit19 source contract. Predecessor helper is
--- 92049c39 (actual main after 20261202061100). Exactly three keys are appended to
--- the contracts map and the same three keys to the signatures map; all existing
+-- 92049c39 (actual main after 20261202061100). Exactly five keys are appended to
+-- the contracts map and the same five keys to the signatures map; all existing
 -- values, the owned-OID list, writer CASE and sourceVersion persist. The writers
 -- are NOT audit19 retention writers. Unknown helper/writer bodies, owners, headers
 -- or ACLs fail closed and the whole transaction rolls back.
@@ -44,9 +45,11 @@ DO $audit19_portal_retention_preflight$
 DECLARE expected record;actual record;BEGIN
  FOR expected IN SELECT * FROM (VALUES
  ('gridex_ediel_retention.audit19_source_contract_v1(text)','92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca','gridex_ediel_retention_owner',false,ARRAY['action'],ARRAY['search_path=pg_catalog'],false),
- ('public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)','31f87327af651c3f29d27212179d9277d5cbab7488ebb87175db7e1037deeb0b','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_category','p_retention_months','p_source'],ARRAY['search_path=""'],true),
- ('public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)','1803e95c47420dc18928d3ebe4cbe8612bf56e3af2f26be21cad50b177832103','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_dry_run'],ARRAY['search_path=""'],true),
- ('public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)','ff963dc624243d995888936141b26e68be6da3f6e81fe47bbe30b4d2dcad8c29','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_closure_id','p_reason'],ARRAY['search_path=""'],true)
+ ('public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)','920ad136422522fb78054e1cca6485e17d4d4a94f7bc32dc2b49a502f6e8343e','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_category','p_retention_months','p_source'],ARRAY['search_path=""'],true),
+ ('public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)','edb8cbe1e6a0ddd7620593278ba0ab9cee5a16632ee3e1391cfc02aaed8897d4','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_customer_id','p_communication_log_id'],ARRAY['search_path=""'],true),
+ ('public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)','d24edf804fb161b960f9be5fa92a5b8f80d02f33ec8a224cb28156c334fe461c','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_dry_run'],ARRAY['search_path=""'],true),
+ ('public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)','ff963dc624243d995888936141b26e68be6da3f6e81fe47bbe30b4d2dcad8c29','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_closure_id','p_reason'],ARRAY['search_path=""'],true),
+ ('public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)','8b6d05e9d70767ec0899a487f0874242ac03ac5a994e3e1d794a544828ba3db9','postgres',true,ARRAY['p_company_id','p_actor_user_id','p_dry_run'],ARRAY['search_path=""'],true)
  ) AS v(signature,body_hash,owner_name,security_definer,argument_names,configuration,service_execute) LOOP
   SELECT p.* INTO actual FROM pg_proc p WHERE p.oid=to_regprocedure(expected.signature);
   IF NOT FOUND
@@ -78,25 +81,27 @@ CREATE TEMPORARY TABLE gridex_audit19_portal_retention_function_scope ON COMMIT 
  SELECT jsonb_agg(to_jsonb(p)-'prosrc' ORDER BY p.oid) AS profiles FROM pg_proc p
  WHERE p.oid=ANY(ARRAY['gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure::oid,
  'public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)'::regprocedure::oid,
+ 'public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)'::regprocedure::oid,
  'public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)'::regprocedure::oid,
- 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'::regprocedure::oid]);
+ 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'::regprocedure::oid,
+ 'public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)'::regprocedure::oid]);
 
 DO $audit19_portal_retention_slot$
 DECLARE old_body text;new_body text;
  contracts_end constant text:='"}$contracts$';
  signatures_end constant text:='"}$signatures$';
- contracts_add constant text:='","public.gridex_set_portal_application_retention_policy_v1":"31f87327af651c3f29d27212179d9277d5cbab7488ebb87175db7e1037deeb0b","public.gridex_close_ceased_portal_access_v1":"1803e95c47420dc18928d3ebe4cbe8612bf56e3af2f26be21cad50b177832103","public.gridex_reopen_portal_access_v1":"ff963dc624243d995888936141b26e68be6da3f6e81fe47bbe30b4d2dcad8c29"}$contracts$';
- signatures_add constant text:='","public.gridex_set_portal_application_retention_policy_v1":"public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)","public.gridex_close_ceased_portal_access_v1":"public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)","public.gridex_reopen_portal_access_v1":"public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)"}$signatures$';
+ contracts_add constant text:='","public.gridex_set_portal_application_retention_policy_v1":"920ad136422522fb78054e1cca6485e17d4d4a94f7bc32dc2b49a502f6e8343e","public.gridex_record_portal_access_closure_notice_v1":"edb8cbe1e6a0ddd7620593278ba0ab9cee5a16632ee3e1391cfc02aaed8897d4","public.gridex_close_ceased_portal_access_v1":"d24edf804fb161b960f9be5fa92a5b8f80d02f33ec8a224cb28156c334fe461c","public.gridex_reopen_portal_access_v1":"ff963dc624243d995888936141b26e68be6da3f6e81fe47bbe30b4d2dcad8c29","public.gridex_purge_portal_application_records_v1":"8b6d05e9d70767ec0899a487f0874242ac03ac5a994e3e1d794a544828ba3db9"}$contracts$';
+ signatures_add constant text:='","public.gridex_set_portal_application_retention_policy_v1":"public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)","public.gridex_record_portal_access_closure_notice_v1":"public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)","public.gridex_close_ceased_portal_access_v1":"public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)","public.gridex_reopen_portal_access_v1":"public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)","public.gridex_purge_portal_application_records_v1":"public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)"}$signatures$';
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
  IF encode(sha256(convert_to(old_body,'UTF8')),'hex')<>'92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
  OR length(old_body)-length(replace(old_body,contracts_end,''))<>length(contracts_end)
  OR length(old_body)-length(replace(old_body,signatures_end,''))<>length(signatures_end)
- OR strpos(old_body,'"public.gridex_set_portal_application_retention_policy_v1"')<>0 OR strpos(old_body,'"public.gridex_close_ceased_portal_access_v1"')<>0 OR strpos(old_body,'"public.gridex_reopen_portal_access_v1"')<>0
+ OR strpos(old_body,'"public.gridex_set_portal_application_retention_policy_v1"')<>0 OR strpos(old_body,'"public.gridex_record_portal_access_closure_notice_v1"')<>0 OR strpos(old_body,'"public.gridex_close_ceased_portal_access_v1"')<>0 OR strpos(old_body,'"public.gridex_reopen_portal_access_v1"')<>0 OR strpos(old_body,'"public.gridex_purge_portal_application_records_v1"')<>0
  THEN RAISE EXCEPTION 'audit19_portal_retention_exact_helper_anchor_required' USING ERRCODE='42501';END IF;
- -- Three new consumers only; no owned-OID exemption or eligible retirement writer.
+ -- Five new consumers only; no owned-OID exemption or eligible retirement writer.
  new_body:=replace(replace(old_body,contracts_end,contracts_add),signatures_end,signatures_add);
- IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'f02e0fa100453d647d06eb1136ca5dc31d4d1209b74174107004aad204463b33'
+ IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'2be992e096b2cb67be226684b76e367bd122f36694c88f44fe0b8443a789b86d'
  THEN RAISE EXCEPTION 'audit19_portal_retention_unrelated_source_change_forbidden' USING ERRCODE='42501';END IF;
  EXECUTE format('CREATE OR REPLACE FUNCTION gridex_ediel_retention.audit19_source_contract_v1(action text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS %L',new_body);
 END $audit19_portal_retention_slot$;
@@ -106,11 +111,13 @@ DECLARE after_profiles jsonb;BEGIN
  SELECT jsonb_agg(to_jsonb(p)-'prosrc' ORDER BY p.oid) INTO after_profiles FROM pg_proc p
  WHERE p.oid=ANY(ARRAY['gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure::oid,
  'public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)'::regprocedure::oid,
+ 'public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)'::regprocedure::oid,
  'public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)'::regprocedure::oid,
- 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'::regprocedure::oid]);
+ 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'::regprocedure::oid,
+ 'public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)'::regprocedure::oid]);
  IF after_profiles IS DISTINCT FROM (SELECT profiles FROM pg_temp.gridex_audit19_portal_retention_function_scope)
  OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
- IS DISTINCT FROM 'f02e0fa100453d647d06eb1136ca5dc31d4d1209b74174107004aad204463b33'
+ IS DISTINCT FROM '2be992e096b2cb67be226684b76e367bd122f36694c88f44fe0b8443a789b86d'
  THEN RAISE EXCEPTION 'audit19_portal_retention_function_metadata_and_exact_bodies_must_preserve' USING ERRCODE='42501';END IF;
 END $audit19_portal_retention_profiles_preserved$;
 

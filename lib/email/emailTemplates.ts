@@ -120,6 +120,13 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_text: 'Hej {{customer_name}}, din ansökan om {{contract_name}} hos {{company_name}} behöver granskas manuellt. Orsak: {{review_reason}}. Vi återkommer när granskningen är klar.',
   },
   {
+    template_key: 'portal.access_closure_notice',
+    name: 'Avisering om stängd kundportal',
+    subject: 'Din åtkomst till kundportalen hos {{company_name}} stängs',
+    body_html: '<p>Hej {{customer_name}},</p><p>Ditt kundförhållande hos {{company_name}} har upphört och slutfakturan är hanterad. Din åtkomst till kundportalen stängs därför den {{access_closure_date}}.</p><p>Vill du spara fakturor eller andra uppgifter gör du det i kundportalen före det datumet: {{portal_url}}</p><p>Har du frågor eller behöver åtkomsten längre, kontakta oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, ditt kundförhållande hos {{company_name}} har upphört och din åtkomst till kundportalen stängs den {{access_closure_date}}. Spara det du behöver före dess: {{portal_url}}. Frågor: {{support_email}}.',
+  },
+  {
     template_key: 'customer.welcome_active',
     name: 'Välkommen som aktiv kund',
     subject: 'Välkommen som kund hos {{company_name}}',

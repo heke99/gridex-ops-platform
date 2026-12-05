@@ -56,6 +56,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/data-quality/scan` | `25 3 * * *` |  |  |
 | `/api/cron/reconciliation/daily` | `10 5 * * *` |  |  |
 | `/api/cron/reconciliation/end-to-end` | `30 5 * * *` |  |  |
+| `/api/cron/gdpr/portal-retention` | `50 1 * * *` | automation lock `gdpr:portal-retention:daily`; per-company advisory locks in DB; notice idempotent per customer and grace anchor | per company: (b)/(c) purge, closure notices, then close ceased portal access (90 days after final invoice, 14 days after a sent notice); kill switch `PORTAL_RETENTION_ENABLED=1`, `PORTAL_RETENTION_DRY_RUN=1`, actor `PORTAL_RETENTION_ACTOR_USER_ID` |
 | `/api/internal/tenant-provisioning/cron` | `7-57/10 * * * *` |  |  |
 
 Auth: all cron routes validate `Authorization: Bearer <CRON_SECRET>` (Vercel
