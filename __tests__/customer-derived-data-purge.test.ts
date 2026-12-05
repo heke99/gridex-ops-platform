@@ -20,6 +20,8 @@ const classifier = 'public.gridex_set_case_attachment_retention_class_v1(uuid,uu
 const archiver = 'public.gridex_record_case_attachment_archive_copy_v1(uuid,uuid,uuid,text,text)'
 const erasureForward = readFileSync('supabase/migrations/20261205100200_erasure_support_attachments_shared_retention_check.sql', 'utf8')
   .replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '')
+const classificationForward = readFileSync('supabase/migrations/20261205100300_customer_data_purge_tenant_classification.sql', 'utf8')
+  .replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '')
 const erasureCases = readFileSync('supabase/migrations/20261203020020_customer_gdpr_erasure_cases.sql', 'utf8')
 const erasureFourEyes = readFileSync('supabase/migrations/20261203020030_customer_erasure_four_eyes.sql', 'utf8')
 const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
@@ -581,6 +583,34 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
         `select reason_codes, retain_until::text from public.customer_erasure_attachment_retentions where case_id=$1 and attachment_id=$2`, [erasureCase, refund])).rows
       expect(kept).toEqual([{ reason_codes: ['retained_accounting_information'], retain_until: '2032-12-31' }])
       expect((await voucher())[0]).toMatchObject({ attachment_id: refund, support_copy_present: true })
+    })
+    it('classification forward: five tables classified, retention key scoped by company, erasure re-apply still upserts one row', async () => {
+      await scenario()
+      await loadErasure()
+      await db.exec(erasureForward)
+      if ((await db.query<{ r: string | null }>("select to_regclass('public.platform_table_classification')::text r")).rows[0].r === null) {
+        await db.exec(table('public.platform_table_classification'))
+        // pg_dump emits the primary key separately; it is the ON CONFLICT target of the forward.
+        await db.exec('alter table public.platform_table_classification add primary key (table_name)')
+      }
+      await db.exec(classificationForward)
+      const kinds = (await db.query<{ table_name: string; kind: string; null_company_meaning: string | null }>(
+        `select table_name, kind, null_company_meaning from public.platform_table_classification where classified_by='migration:customer_data_purge' order by table_name`)).rows
+      expect(kinds.map(k => [k.table_name, k.kind])).toEqual([
+        ['customer_case_attachment_archive_copies', 'tenant'], ['customer_case_attachment_retention_classes', 'tenant'],
+        ['customer_data_purge_policies', 'mixed'], ['customer_data_purge_storage_queue', 'tenant'], ['customer_erasure_attachment_retentions', 'tenant']])
+      expect(kinds.find(k => k.kind === 'mixed')?.null_company_meaning).toMatch(/platform default/)
+      const keys = (await db.query<{ d: string }>(`select pg_get_constraintdef(oid) d from pg_constraint
+        where conrelid='public.customer_erasure_attachment_retentions'::regclass and contype='u'`)).rows.map(r => r.d)
+      expect(keys).toEqual(['UNIQUE (company_id, case_id, attachment_id)'])
+      expect(hash(await source('public.gridex_customer_erasure_apply_v1(uuid,uuid,uuid,uuid,text[])')))
+        .toBe('5b111c7e07e9f18bb77efb4500aa341018fc6e8283d8ce2acadce3591c087f00')
+      await apply()
+      await apply()
+      expect(await count(`public.customer_erasure_attachment_retentions where attachment_id='${refund}' and company_id='${A}'`)).toBe(1)
+      expect(await present(screenshot)).toBe(0)
+      // Re-running refuses: the predecessor body and key no longer match (fail closed).
+      await expect(db.exec(classificationForward)).rejects.toThrow(/purge_classification_exact_predecessor_required/)
     })
     it('re-apply after restore: (a) stays retained and is not a violation, (b) is erased again', async () => {
       await scenario()
