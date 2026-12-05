@@ -27,6 +27,10 @@ jobs:
   native-proofs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
       PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -43,6 +47,8 @@ jobs:
         with:
           version: 2.101.0
       - name: Run native proof suites after disposable clean replay
+        id: native
+        timeout-minutes: 95
         shell: bash
         env:
           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
@@ -50,7 +56,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$PROOF_SHA"
           mkdir -p native-proofs-working
-          started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          date -u +%Y-%m-%dT%H:%M:%SZ > native-proofs-working/started-at
           # The replay owner keeps its EXIT cleanup trap. Replay/status output
           # can contain disposable credentials and is never uploaded.
           source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/native-proofs-replay.log" 2>&1
@@ -59,10 +65,23 @@ jobs:
           native_exit=0
           npx vitest run \
             --config scripts/native-proofs.config.ts \
+            --shard=${{ matrix.shard }}/8 \
             --reporter=default --reporter=junit --reporter=json \
             --outputFile.junit=native-proofs-working/native-junit.xml \
             --outputFile.json=native-proofs-working/native-results.json \
             > native-proofs-working/native.log 2>&1 || native_exit=$?
+          echo "$native_exit" > native-proofs-working/vitest-exit
+          exit "$native_exit"
+      - name: Build and redact receipt
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p native-proofs-working
+          started_at="$(cat native-proofs-working/started-at 2>/dev/null || echo unknown)"
+          export SHARD='${{ matrix.shard }}'
+          GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/native-proofs-status.json"
+          native_exit="$(cat native-proofs-working/vitest-exit 2>/dev/null || echo timeout_or_cancelled)"
           finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           python3 - "$PROOF_SHA" "$started_at" "$finished_at" "$native_exit" <<'PY'
           import json, os, sys
@@ -86,28 +105,29 @@ jobs:
           suites.sort(key=lambda s: s['file'])
           receipt = {
               'sha': sha, 'config': 'scripts/native-proofs.config.ts',
-              'started_at': started, 'finished_at': finished, 'vitest_exit': int(code),
+              'started_at': started, 'finished_at': finished, 'vitest_exit': code, 'shard': os.environ.get('SHARD'),
               'totals': {k: data.get(k) for k in ('numTotalTestSuites', 'numPassedTestSuites', 'numFailedTestSuites', 'numTotalTests', 'numPassedTests', 'numFailedTests', 'numPendingTests')},
               'suites': suites,
           }
           if 'error' in data: receipt['error'] = data['error']
           json.dump(receipt, open('native-proofs-working/receipt.json', 'w'), indent=2)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as s:
-              s.write(f'## Native proofs @ {sha}\n\nvitest exit {code}\n\n| suite | status | pass | fail | skip |\n|---|---|---|---|---|\n')
+              s.write(f'## Native proofs shard {os.environ.get("SHARD")} @ {sha}\n\nvitest exit {code}\n\n| suite | status | pass | fail | skip |\n|---|---|---|---|---|\n')
               for x in suites:
                   s.write(f"| {x['file']} | {x['status']} | {x['passed']} | {x['failed']} | {x['skipped']} |\n")
           PY
-          python3 scripts/gridex-redact-native-evidence.py \
-            --local-secrets "$GRIDEX_NATIVE_STATUS" --root native-proofs-working
+          if [ -f "$GRIDEX_NATIVE_STATUS" ]; then
+            python3 scripts/gridex-redact-native-evidence.py \
+              --local-secrets "$GRIDEX_NATIVE_STATUS" --root native-proofs-working
+          fi
           mv native-proofs-working native-proofs-evidence
-          cat native-proofs-evidence/native.log
+          grep -E 'Test Files|Tests |FAIL|✓|❯|×' native-proofs-evidence/native.log | tail -200 || true
           rm -f "$GRIDEX_NATIVE_STATUS"
-          exit "$native_exit"
       - name: Upload redacted native proof receipt
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-proofs-${{ env.PROOF_SHA }}
+          name: native-proofs-${{ env.PROOF_SHA }}-shard-${{ matrix.shard }}
           path: native-proofs-evidence/
           if-no-files-found: warn
           retention-days: 30
