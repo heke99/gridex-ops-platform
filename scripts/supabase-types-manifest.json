@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T19:06:37.187147+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554400012",
+  "generated_at": "2026-12-05T19:01:34.285444+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554405896",
   "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261206090100_audit19_requalify_changed_customer_writers.sql",
-  "latest_migration_schema_effect": "Adds contract-scoped DETAIL to the price-basis refusal in gridex_store_billing_underlay (20261205160000, TERM01.05), on top of main f229ff609 (Registers the 33 unregistered audit_logs writers in the AUDIT19 source contract (20261206090000, helper 41ae39d2 -> c7b52c76) and requalifies the anonymize/merge customer writer pins (20261206090100, -> a6cde9c6); function-body-only change on top of PR #1289 main 7e1421591; captured from PR #1291 head e457f7cf9); captured from PR #1305 head 3f4308177.",
+  "latest_migration": "20261207100300_audit19_requalify_p4_critical_row_change.sql",
+  "latest_migration_schema_effect": "P4 critical-row audit capture (20261207100000), session actor and shared-masterdata scope in gridex_audit_critical_row_change (20261207100100), audit triggers on grid_owners/customer_internal_notes (20261207100200) and AUDIT19 pin requalification a6cde9c6 -> 7075868e (20261207100300), on top of #1291 main f229ff609; captured from PR #1294 head 17cc58f90.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "3f43081772f894f7adb6269735deb924fdf7f93a",
-    "source_tree": "4b5d3286cd9b3d85e05ed0e0232eb1f5995a6f85",
+    "source_head": "17cc58f904f317a7943aa3f26db3d201a4f9d06a",
+    "source_tree": "61a1f6358bc72c897ae3db8a88430d8cb3669acb",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47554400012,
-    "workflow_job_id": 145781201542,
+    "workflow_run_id": 47554405896,
+    "workflow_job_id": 145781218728,
     "attempt": 1,
-    "artifact_id": 15948094082,
-    "artifact_name": "staff-schema-capture-3f43081772f894f7adb6269735deb924fdf7f93a",
-    "artifact_archive_sha256": "3e6b5a16c93cf810d34bf0d98a05f411ca8a5e78b318b38e3824300c67b0f76b",
-    "artifact_archive_bytes": 2316870,
-    "capture_receipt_sha256": "67c1504807f4a978148ce1370f8e4e1398e1a0eae4048fb37b9766429700fd35",
+    "artifact_id": 15947543475,
+    "artifact_name": "staff-schema-capture-17cc58f904f317a7943aa3f26db3d201a4f9d06a",
+    "artifact_archive_sha256": "66820499ffa2ab16939011d0acadf40d05352607450c1cbf29f326ea61eca6d3",
+    "artifact_archive_bytes": 2318401,
+    "capture_receipt_sha256": "0a30b3a5e190fe18e12fce7e6af337d07249690d960d49ab1c899dd1836405db",
     "raw_output_sha256": {
       "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-      "schema.sql": "bdec48bb750e970cac8f3db7d7b1e5a109728d8b736d6e58ba21047bc966e853",
-      "schema.fingerprint.json": "3cc0976d9785f68d61bfcb499f9b269c51729d7adbff1aa0b9530f217a86801c"
+      "schema.sql": "57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f",
+      "schema.fingerprint.json": "e30bd194bf1c6f16330b3a2c0a76392bf340291b83442ac2497e917d5480684d"
     },
-    "schema_fingerprint": "1e2f17342d83b81cbbd8a16bf282443315f41ca96f7c5e30b518dbbd6a38cfe1",
-    "actual_capture_completed_at": "2026-12-05T19:06:37.187147+00:00",
+    "schema_fingerprint": "fd1d291f3caf4e4aa3a6aab43b67f73d478ae1f05e97219ee9b606837df83f00",
+    "actual_capture_completed_at": "2026-12-05T19:01:34.285444+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,11 +2300,10 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1791,
-      "sha256": "9b2f34fb81addc0762815bb3bbec9d981287d7205e839c8f1e0e7126a10f40ff"
+      "count": 1794,
+      "sha256": "a41a53c95c9104c7f16baa0fae6004b349c8c085728bdbb5ef0536e2d1830eb8"
     }
-  },
-  "pre_20261206_term0105_audit19_main_active_generated_outputs_origin": {
+  },  "pre_20261207_p4_masterdata_audit_e457f_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e457f7cf9bda6ead4b3a8c67aded3010dda1380b",
     "source_tree": "c8cc2ac3a2ff61e673b92ffd1400a0f9fe1fdd63",

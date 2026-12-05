@@ -37,8 +37,9 @@ const capturedRetentionPurgeC30Schema = '74b1c3fda9f01c45936cb352a645fe5a4441924
 const capturedRetentionPurgeSchema = 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55'
 // PR #1291 head e457f7cf9 (20261206090000/090100 over main 7e1421591): f4b6432f with only the audit19_source_contract_v1 body changed.
 const capturedAudit19UnregSchema = 'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add'
-// PR #1305 head 3f4308177 (20261205160000 over main f229ff609): c7756e00 with only the gridex_store_billing_underlay body changed.
-const capturedTerm0105Schema = 'bdec48bb750e970cac8f3db7d7b1e5a109728d8b736d6e58ba21047bc966e853'
+// PR #1294 head 17cc58f90 (P4 critical-row audit 20261207100000..100300 over c7756e00): audit trigger body/triggers,
+// one restrictive audit_logs policy and the AUDIT19 pin; writer closure, ACLs and CONTRL unchanged.
+const capturedP4AuditSchema = '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -242,7 +243,7 @@ describe('DB01 closed current write API source projection', () => {
   it.each(['fileDrift', 'manifestDrift'])('refuses %s before executing any DDL', key => {
     expect(installProbe({ builder: true, [key]: true }).error).toBe('db01_current_write_api_donor_changed')
   })
-  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedTerm0105Schema])('qualifies the after-state and preserves the receipt schema %s', schema => {
+  it.each([previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema])('qualifies the after-state and preserves the receipt schema %s', schema => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.runs).toBe(1)
@@ -274,11 +275,11 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedP11OnP9Schema, observedSchema: capturedP9GrantRevocationSchema },
     { schema: capturedRetentionPurgeSchema, observedSchema: capturedP11OnP9Schema },
     { schema: capturedAudit19UnregSchema, observedSchema: capturedRetentionPurgeSchema },
-    { schema: capturedTerm0105Schema, observedSchema: capturedAudit19UnregSchema },
+    { schema: capturedP4AuditSchema, observedSchema: capturedRetentionPurgeSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
-  it.each([capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedTerm0105Schema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
+  it.each([capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema])('accepts only the reviewed missing price-series reader grant on the session actor ACL for %s', schema => {
     const result = installProbe({ schema, sessionActorAcl: 'reviewed' })
     expect(result.error).toBeNull()
     expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
@@ -295,8 +296,8 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedRetentionPurgeSchema, sessionActorAcl: 'unrelatedGrant' },
     { schema: capturedAudit19UnregSchema, sessionActorAcl: 'extraLoss' },
     { schema: capturedAudit19UnregSchema, sessionActorAcl: 'unrelatedGrant' },
-    { schema: capturedTerm0105Schema, sessionActorAcl: 'extraLoss' },
-    { schema: capturedTerm0105Schema, sessionActorAcl: 'unrelatedGrant' },
+    { schema: capturedP4AuditSchema, sessionActorAcl: 'extraLoss' },
+    { schema: capturedP4AuditSchema, sessionActorAcl: 'unrelatedGrant' },
   ])('refuses any other session actor ACL difference: %j', input => {
     const result = installProbe(input)
     expect(result.error).toBe('db01_current_write_api_catalog_mismatch');expect(result.runs).toBe(1)
@@ -474,7 +475,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedTerm0105Schema)
+    expect(schemaSha256).toBe(capturedP4AuditSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -724,7 +725,10 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    'p13WriterUnchanged':p13['names']==p12['names'] and p13['definitions']==p12['definitions'] and p13['acl']==p12['acl'],
    'p13ContrlUnchanged':all(p13['catalog'][key]==p12['catalog'][key] for key in (contrl,contrl_acl)),
    'p13WriterProfile':namespace['current_write_api_schema_profile'](p13['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
-   'p14Schema':p14['schema'],'p14Changed':changed_objects(p13,p14),
+   'p14Schema':p14['schema'],'p14ChangedCount':len(changed_objects(p13,p14)),
+   'p14ChangedListSha256':sha(json.dumps(changed_objects(p13,p14),separators=(',',':'))),
+   'p14ModifiedExisting':[key for key in changed_objects(p13,p14) if tuple(key) in p13['catalog']],
+   'p14ChangedKinds':sorted({key[1] for key in changed_objects(p13,p14)}),
    'p14WriterUnchanged':p14['names']==p13['names'] and p14['definitions']==p13['definitions'] and p14['acl']==p13['acl'],
    'p14ContrlUnchanged':all(p14['catalog'][key]==p13['catalog'][key] for key in (contrl,contrl_acl)),
    'p14WriterProfile':namespace['current_write_api_schema_profile'](p14['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
@@ -735,7 +739,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 35_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedTerm0105Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1134,10 +1138,14 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     p13WriterUnchanged: true,
     p13ContrlUnchanged: true,
     p13WriterProfile: true,
-    // bdec48bb (PR #1305, 20261205160000 over c7756e00) adds only DETAIL to the price-basis refusal in
-    // gridex_store_billing_underlay, outside the writer closure; writer, ACLs and CONTRL byte-identical.
-    p14Schema: capturedTerm0105Schema,
-    p14Changed: [['public', 'FUNCTION', 'gridex_store_billing_underlay(uuid, jsonb, jsonb, uuid)']],
+    // 57f286d3 (PR #1294 P4 critical-row audit 20261207100000..100300 over c7756e00) adds audit triggers, the
+    // restrictive company-less audit_logs read policy and changes the audit trigger body; of the c7756e00 catalog
+    // only the AUDIT19 contract body is modified. Writer names, definitions, function ACLs and CONTRL are unchanged.
+    p14Schema: capturedP4AuditSchema,
+    p14ChangedCount: 46,
+    p14ChangedListSha256: '169c5f36c5daf667b02b19c577af7819403d3420861ba220638abaebdc90dede',
+    p14ModifiedExisting: [['gridex_ediel_retention', 'FUNCTION', 'audit19_source_contract_v1(text)']],
+    p14ChangedKinds: ['ACL', 'FUNCTION', 'POLICY', 'TRIGGER'],
     p14WriterUnchanged: true,
     p14ContrlUnchanged: true,
     p14WriterProfile: true,
