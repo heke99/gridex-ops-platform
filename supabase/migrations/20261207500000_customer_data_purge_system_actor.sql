@@ -18,7 +18,9 @@
 --     postgres och SECURITY DEFINER-kommandon som canonical_change_tenant_user_access),
 --     så att ett bolag inte kan stänga av gallringen; enda undantaget är en
 --     transaktionslokal underhållsflagga gridex.system_actor_maintenance =
---     pg_current_xact_id() som bara migrationer och plattformsfunktioner sätter.
+--     pg_current_xact_id() som bara migrationer och plattformsfunktioner sätter;
+--   * även INSERT av systemkontot nekas utanför den vägen (grant-funktionen sätter
+--     flaggan kring sin insättning och återställer den), och kräver roll viewer.
 -- Idempotent: befintliga rader lämnas orörda.
 
 BEGIN;
@@ -47,18 +49,21 @@ AS $fn$
 DECLARE
   v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
   v_membership uuid;
+  v_previous text := current_setting('gridex.system_actor_maintenance', true);
 BEGIN
   IF p_company_id IS NULL
      OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id AND c.status IS DISTINCT FROM 'deleted_test_only')
      OR NOT EXISTS (SELECT FROM auth.users u WHERE u.id = v_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb) THEN
     RETURN false;
   END IF;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', pg_catalog.pg_current_xact_id()::text, true);
   INSERT INTO public.company_memberships (company_id, user_id, role, role_key, membership_role, status, is_active,
     joined_at, accepted_at, created_by, updated_by, status_reason, metadata)
   VALUES (p_company_id, v_actor, 'viewer', 'viewer', 'viewer', 'active', true, now(), now(), v_actor, v_actor,
     'system_account:customer_data_purge', '{"system_account":true,"purpose":"customer_data_purge"}'::jsonb)
   ON CONFLICT (company_id, user_id) WHERE company_id IS NOT NULL AND user_id IS NOT NULL DO NOTHING
   RETURNING id INTO v_membership;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', coalesce(v_previous, ''), true);
   IF v_membership IS NULL THEN RETURN false; END IF;
   INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
   VALUES (p_company_id, v_actor, 'company_membership', v_membership::text, 'company_membership.system_actor_granted',
@@ -93,6 +98,14 @@ BEGIN
   -- set_config('gridex.system_actor_maintenance', pg_current_xact_id()::text, true).
   -- Gäller alla roller, även service_role, postgres och SECURITY DEFINER-kommandon
   -- som canonical_change_tenant_user_access.
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.user_id IS DISTINCT FROM v_actor THEN RETURN NEW; END IF;
+    IF coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text
+       OR NEW.membership_role IS DISTINCT FROM 'viewer' OR NEW.role IS DISTINCT FROM 'viewer' OR NEW.role_key IS DISTINCT FROM 'viewer' THEN
+      RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
      AND coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text THEN
     RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
@@ -104,7 +117,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TRIGGER gridex_company_memberships_protect_purge_system_actor
-  BEFORE UPDATE OR DELETE ON public.company_memberships FOR EACH ROW
+  BEFORE INSERT OR UPDATE OR DELETE ON public.company_memberships FOR EACH ROW
   EXECUTE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1();
 
 SELECT public.gridex_grant_customer_data_purge_system_actor_v1(c.id)

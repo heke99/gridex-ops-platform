@@ -126,7 +126,7 @@ describe('customer data purge system actor (owner decision 2026-12-05)', () => {
       values ('${A}','${human}','company_admin','company_admin','company_admin','active',true) on conflict do nothing`)
     const as = async (role: 'authenticated' | 'service_role' | null, sql: string) => {
       if (role) await db.exec(`set role ${role}; select set_config('request.jwt.claims', '{"role":"${role}","sub":"${human}"}', false)`)
-      try { await db.exec(sql); return 'ok' } catch (e) { return (e as Error).message } finally {
+      try { await db.exec(sql); return 'ok' } catch (e) { await db.exec('rollback').catch(() => undefined); return (e as Error).message } finally {
         await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`)
       }
     }
@@ -160,6 +160,40 @@ describe('customer data purge system actor (owner decision 2026-12-05)', () => {
     expect((await rows<{ g: boolean }>(`select public.gridex_grant_customer_data_purge_system_actor_v1($1) g`, [A]))[0].g).toBe(false)
     expect((await rows<{ g: boolean }>(`select public.gridex_grant_customer_data_purge_system_actor_v1($1) g`, [B]))[0].g).toBe(true)
     expect(await classify(B, SYS)).toBe('customer_data_purge_attachment_not_found')
+  })
+
+  it('refuses inserting the system account into a company outside the grant path, and requires viewer even then', async () => {
+    const as = async (role: 'authenticated' | 'service_role' | null, sql: string) => {
+      if (role) await db.exec(`set role ${role}; select set_config('request.jwt.claims', '{"role":"${role}","sub":"${human}"}', false)`)
+      try { await db.exec(sql); return 'ok' } catch (e) { await db.exec('rollback').catch(() => undefined); return (e as Error).message } finally {
+        await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`)
+      }
+    }
+    const denied = 'customer_data_purge_system_actor_membership_protected'
+    const C = '77777777-7777-4777-8777-777777777777'
+    await db.exec('grant select, insert on public.companies to service_role')
+    await db.exec(`insert into public.companies (id, name, status) values ('${C}','C','active')`)
+    // Remove C's automatic membership through the maintenance path so C lacks it.
+    expect(await as(null, `begin; select set_config('gridex.system_actor_maintenance', pg_current_xact_id()::text, true);
+      delete from public.company_memberships where user_id='${SYS}' and company_id='${C}'; commit;`)).toBe('ok')
+    const ins = (role: string) => `insert into public.company_memberships (company_id, user_id, role, role_key, membership_role, status, is_active)
+      values ('${C}','${SYS}','${role}','${role}','${role}','active',true)`
+    for (const role of ['authenticated', 'service_role', null] as const) {
+      expect(await as(role, ins('company_admin'))).toContain(denied)
+      expect(await as(role, ins('viewer'))).toContain(denied)
+      expect(await as(role, ins('viewer') + ' on conflict do nothing')).toContain(denied)
+    }
+    expect(await as(null, `begin; select set_config('gridex.system_actor_maintenance', pg_current_xact_id()::text, true); ${ins('company_admin')}; commit;`)).toContain(denied)
+    expect(await rows('select 1 from public.company_memberships where user_id=$1 and company_id=$2', [SYS, C])).toHaveLength(0)
+    // The grant function restores it as viewer and does not leave the maintenance path open afterwards.
+    expect(await as(null, `begin; select public.gridex_grant_customer_data_purge_system_actor_v1('${C}');
+      update public.company_memberships set membership_role='company_admin' where user_id='${SYS}' and company_id='${C}'; commit;`)).toContain(denied)
+    expect((await rows<{ g: boolean }>(`select public.gridex_grant_customer_data_purge_system_actor_v1($1) g`, [C]))[0].g).toBe(true)
+    expect(await rows(`select 1 from public.company_memberships where user_id=$1 and company_id=$2 and membership_role='viewer'`, [SYS, C])).toHaveLength(1)
+    // The new-company trigger still grants under the insert guard.
+    const D = '88888888-8888-4888-8888-888888888888'
+    expect(await as('service_role', `insert into public.companies (id, name, status) values ('${D}','D','active')`)).toBe('ok')
+    expect(await classify(D, SYS)).toBe('customer_data_purge_attachment_not_found')
   })
 
   it('cannot be executed by API roles and refuses a foreign user already holding the id', async () => {
