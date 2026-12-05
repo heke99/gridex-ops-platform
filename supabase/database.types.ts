@@ -17101,6 +17101,81 @@ export type Database = {
           },
         ]
       }
+      customer_case_attachment_archive_copies: {
+        Row: {
+          archive_bucket: string
+          archive_path: string
+          attachment_id: string
+          company_id: string
+          content_sha256: string
+          object_updated_at: string
+          storage_object_id: string
+          verified_at: string
+          verified_by: string
+        }
+        Insert: {
+          archive_bucket: string
+          archive_path: string
+          attachment_id: string
+          company_id: string
+          content_sha256: string
+          object_updated_at: string
+          storage_object_id: string
+          verified_at?: string
+          verified_by: string
+        }
+        Update: {
+          archive_bucket?: string
+          archive_path?: string
+          attachment_id?: string
+          company_id?: string
+          content_sha256?: string
+          object_updated_at?: string
+          storage_object_id?: string
+          verified_at?: string
+          verified_by?: string
+        }
+        Relationships: []
+      }
+      customer_case_attachment_retention_classes: {
+        Row: {
+          attachment_id: string
+          bookkeeping_event_date: string | null
+          classified_at: string
+          classified_by: string
+          company_id: string
+          fiscal_year_end: string | null
+          rationale: string
+          retention_class: string
+          voucher_id: string | null
+          voucher_reference: string | null
+        }
+        Insert: {
+          attachment_id: string
+          bookkeeping_event_date?: string | null
+          classified_at?: string
+          classified_by: string
+          company_id: string
+          fiscal_year_end?: string | null
+          rationale: string
+          retention_class: string
+          voucher_id?: string | null
+          voucher_reference?: string | null
+        }
+        Update: {
+          attachment_id?: string
+          bookkeeping_event_date?: string | null
+          classified_at?: string
+          classified_by?: string
+          company_id?: string
+          fiscal_year_end?: string | null
+          rationale?: string
+          retention_class?: string
+          voucher_id?: string | null
+          voucher_reference?: string | null
+        }
+        Relationships: []
+      }
       customer_case_attachments: {
         Row: {
           api_client_id: string | null
@@ -20704,6 +20779,102 @@ export type Database = {
           },
         ]
       }
+      customer_data_purge_policies: {
+        Row: {
+          actor_role: string | null
+          basis: string
+          category: string
+          company_id: string | null
+          decided_at: string
+          decided_by: string | null
+          id: string
+          retention_months: number
+          source: string
+        }
+        Insert: {
+          actor_role?: string | null
+          basis: string
+          category: string
+          company_id?: string | null
+          decided_at?: string
+          decided_by?: string | null
+          id?: string
+          retention_months: number
+          source: string
+        }
+        Update: {
+          actor_role?: string | null
+          basis?: string
+          category?: string
+          company_id?: string | null
+          decided_at?: string
+          decided_by?: string | null
+          id?: string
+          retention_months?: number
+          source?: string
+        }
+        Relationships: []
+      }
+      customer_data_purge_storage_queue: {
+        Row: {
+          attempts: number
+          blocked_reasons: string[] | null
+          bucket: string
+          company_id: string
+          created_at: string
+          customer_id: string
+          deleted_at: string | null
+          id: string
+          last_error_code: string | null
+          lease_expires_at: string | null
+          path_sha256: string
+          run_id: string
+          source_id: string
+          source_table: string
+          status: string
+          storage_path: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          blocked_reasons?: string[] | null
+          bucket: string
+          company_id: string
+          created_at?: string
+          customer_id: string
+          deleted_at?: string | null
+          id?: string
+          last_error_code?: string | null
+          lease_expires_at?: string | null
+          path_sha256: string
+          run_id: string
+          source_id: string
+          source_table: string
+          status?: string
+          storage_path: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          blocked_reasons?: string[] | null
+          bucket?: string
+          company_id?: string
+          created_at?: string
+          customer_id?: string
+          deleted_at?: string | null
+          id?: string
+          last_error_code?: string | null
+          lease_expires_at?: string | null
+          path_sha256?: string
+          run_id?: string
+          source_id?: string
+          source_table?: string
+          status?: string
+          storage_path?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       customer_data_tasks: {
         Row: {
           assigned_to: string | null
@@ -21361,6 +21532,39 @@ export type Database = {
             referencedColumns: ["customer_id", "company_id"]
           },
         ]
+      }
+      customer_erasure_attachment_retentions: {
+        Row: {
+          attachment_id: string
+          case_id: string
+          company_id: string
+          customer_id: string
+          id: string
+          reason_codes: string[]
+          recorded_at: string
+          retain_until: string | null
+        }
+        Insert: {
+          attachment_id: string
+          case_id: string
+          company_id: string
+          customer_id: string
+          id?: string
+          reason_codes: string[]
+          recorded_at?: string
+          retain_until?: string | null
+        }
+        Update: {
+          attachment_id?: string
+          case_id?: string
+          company_id?: string
+          customer_id?: string
+          id?: string
+          reason_codes?: string[]
+          recorded_at?: string
+          retain_until?: string | null
+        }
+        Relationships: []
       }
       customer_erasure_cases: {
         Row: {
@@ -27643,87 +27847,6 @@ export type Database = {
             referencedColumns: ["customer_id", "company_id"]
           },
         ]
-      }
-      customer_portal_access_closure_notices: {
-        Row: {
-          communication_log_id: string
-          company_id: string
-          customer_id: string
-          grace_anchor_at: string
-          id: string
-          recorded_at: string
-          recorded_by: string
-        }
-        Insert: {
-          communication_log_id: string
-          company_id: string
-          customer_id: string
-          grace_anchor_at: string
-          id?: string
-          recorded_at?: string
-          recorded_by: string
-        }
-        Update: {
-          communication_log_id?: string
-          company_id?: string
-          customer_id?: string
-          grace_anchor_at?: string
-          id?: string
-          recorded_at?: string
-          recorded_by?: string
-        }
-        Relationships: []
-      }
-      customer_portal_access_closures: {
-        Row: {
-          closed_at: string
-          closed_by: string
-          company_id: string
-          customer_id: string
-          id: string
-          notice_id: string
-          previous_is_active: boolean | null
-          previous_status: string | null
-          reason_codes: string[]
-          reopened_at: string | null
-          reopened_by: string | null
-          run_id: string
-          source_id: string
-          source_table: string
-        }
-        Insert: {
-          closed_at?: string
-          closed_by: string
-          company_id: string
-          customer_id: string
-          id?: string
-          notice_id: string
-          previous_is_active?: boolean | null
-          previous_status?: string | null
-          reason_codes: string[]
-          reopened_at?: string | null
-          reopened_by?: string | null
-          run_id: string
-          source_id: string
-          source_table: string
-        }
-        Update: {
-          closed_at?: string
-          closed_by?: string
-          company_id?: string
-          customer_id?: string
-          id?: string
-          notice_id?: string
-          previous_is_active?: boolean | null
-          previous_status?: string | null
-          reason_codes?: string[]
-          reopened_at?: string | null
-          reopened_by?: string | null
-          run_id?: string
-          source_id?: string
-          source_table?: string
-        }
-        Relationships: []
       }
       customer_portal_accounts: {
         Row: {
@@ -71936,39 +72059,6 @@ export type Database = {
         }
         Relationships: []
       }
-      portal_application_retention_policies: {
-        Row: {
-          basis: string
-          category: string
-          company_id: string | null
-          decided_at: string
-          decided_by: string | null
-          id: string
-          retention_months: number | null
-          source: string
-        }
-        Insert: {
-          basis: string
-          category: string
-          company_id?: string | null
-          decided_at?: string
-          decided_by?: string | null
-          id?: string
-          retention_months?: number | null
-          source: string
-        }
-        Update: {
-          basis?: string
-          category?: string
-          company_id?: string | null
-          decided_at?: string
-          decided_by?: string | null
-          id?: string
-          retention_months?: number | null
-          source?: string
-        }
-        Relationships: []
-      }
       portfolio_monthly_price_history: {
         Row: {
           action: string
@@ -104787,6 +104877,10 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_bookkeeping_retention_end_v1: {
+        Args: { p_event: string; p_fiscal_year_end: string }
+        Returns: string
+      }
       gridex_build_canonical_address: {
         Args: {
           p_address_line_1: string
@@ -104850,6 +104944,18 @@ export type Database = {
           p_source_message_id: string
         }
         Returns: Json
+      }
+      gridex_case_attachment_retention_decision_v1: {
+        Args: {
+          p_attachment_id: string
+          p_company_id: string
+          p_purpose: string
+        }
+        Returns: Json
+      }
+      gridex_case_possible_bookkeeping_link_v1: {
+        Args: { p_case_id: string; p_company_id: string }
+        Returns: boolean
       }
       gridex_check_customer_email_resend_transport_v1: {
         Args: { p_company: string; p_lock_token: string; p_outbox: string }
@@ -105124,14 +105230,6 @@ export type Database = {
           p_actor_user_id: string
           p_apply?: boolean
           p_company_id: string
-        }
-        Returns: Json
-      }
-      gridex_close_ceased_portal_access_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_company_id: string
-          p_dry_run: boolean
         }
         Returns: Json
       }
@@ -105940,6 +106038,51 @@ export type Database = {
           p_portal_identity_id: string
         }
         Returns: Json
+      }
+      gridex_customer_data_purge_candidates_v1: {
+        Args: { p_categories: string[]; p_company_id: string }
+        Returns: {
+          category: string
+          customer_id: string
+          reason_codes: string[]
+          record_id: string
+        }[]
+      }
+      gridex_customer_data_purge_file_claim_v1: {
+        Args: {
+          p_company_id: string
+          p_lease_seconds: number
+          p_queue_id: string
+        }
+        Returns: Json
+      }
+      gridex_customer_data_purge_file_outcome_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_error_code: string
+          p_outcome: string
+          p_queue_id: string
+        }
+        Returns: Json
+      }
+      gridex_customer_data_purge_file_queue_v1: {
+        Args: { p_company_id: string; p_max_attempts: number }
+        Returns: {
+          attempts: number
+          bucket: string
+          path_sha256: string
+          queue_id: string
+          storage_path: string
+        }[]
+      }
+      gridex_customer_data_purge_file_recheck_v1: {
+        Args: { p_company_id: string; p_queue_id: string }
+        Returns: Json
+      }
+      gridex_customer_data_purge_retention_months_v1: {
+        Args: { p_category: string; p_company_id: string }
+        Returns: number
       }
       gridex_customer_erasure_apply_v1: {
         Args: {
@@ -107034,6 +107177,22 @@ export type Database = {
       gridex_find_auth_user_id_by_email_v1: {
         Args: { p_email: string }
         Returns: string
+      }
+      gridex_find_case_attachments_by_voucher_v1: {
+        Args: { p_company_id: string; p_voucher_reference: string }
+        Returns: {
+          archive_bucket: string
+          archive_path: string
+          archive_present: boolean
+          archive_verified_at: string
+          attachment_id: string
+          bookkeeping_event_date: string
+          fiscal_year_end: string
+          retain_until: string
+          support_copy_present: boolean
+          voucher_id: string
+          voucher_reference: string
+        }[]
       }
       gridex_find_customer_identity_change_by_token_v1: {
         Args: { p_token_hash: string }
@@ -108391,38 +108550,6 @@ export type Database = {
           source: string
         }[]
       }
-      gridex_portal_access_closure_status_v1: {
-        Args: { p_company_id: string }
-        Returns: {
-          closes_at: string
-          customer_id: string
-          grace_anchor_at: string
-          grace_ends_at: string
-          notice_id: string
-          notice_sent_at: string
-          reason_codes: string[]
-          stage: string
-        }[]
-      }
-      gridex_portal_application_retention_classify_v1: {
-        Args: { p_company_id: string }
-        Returns: {
-          category: string
-          customer_id: string
-          decision: string
-          reason_codes: string[]
-          record_id: string
-          source_table: string
-        }[]
-      }
-      gridex_portal_application_retention_dry_run_v1: {
-        Args: { p_company_id: string }
-        Returns: Json
-      }
-      gridex_portal_application_retention_months_v1: {
-        Args: { p_category: string; p_company_id: string }
-        Returns: number
-      }
       gridex_portal_consumption_authority_v1: {
         Args: {
           p_company_id: string
@@ -108486,15 +108613,6 @@ export type Database = {
           reason_codes: string[]
           total_kwh: number
           value_count: number
-        }[]
-      }
-      gridex_portal_relationship_state_v1: {
-        Args: { p_company_id: string }
-        Returns: {
-          ceased: boolean
-          customer_id: string
-          grace_anchor_at: string
-          reason_codes: string[]
         }[]
       }
       gridex_portal_verified_supply_ends_v1: {
@@ -108901,17 +109019,18 @@ export type Database = {
         Args: { p_company_id: string }
         Returns: Json
       }
-      gridex_purge_expired_energy_lookup_cache_v1: {
-        Args: { p_limit: number }
-        Returns: number
-      }
-      gridex_purge_portal_application_records_v1: {
+      gridex_purge_customer_derived_data_v1: {
         Args: {
           p_actor_user_id: string
+          p_categories: string[]
           p_company_id: string
           p_dry_run: boolean
         }
         Returns: Json
+      }
+      gridex_purge_expired_energy_lookup_cache_v1: {
+        Args: { p_limit: number }
+        Returns: number
       }
       gridex_quality_lock_company_v1: {
         Args: { p_company: string }
@@ -109528,6 +109647,16 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_record_case_attachment_archive_copy_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_archive_path: string
+          p_attachment_id: string
+          p_company_id: string
+          p_computed_sha256: string
+        }
+        Returns: Json
+      }
       gridex_record_contract_backfill_issue: {
         Args: {
           p_company_id: string
@@ -109683,15 +109812,6 @@ export type Database = {
       gridex_record_legacy_api_key_use_v1: {
         Args: { p_api_client_id: string; p_route: string }
         Returns: undefined
-      }
-      gridex_record_portal_access_closure_notice_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_communication_log_id: string
-          p_company_id: string
-          p_customer_id: string
-        }
-        Returns: Json
       }
       gridex_record_prodat_object_validation_v1: {
         Args: {
@@ -110111,15 +110231,6 @@ export type Database = {
       gridex_render_legal_document: {
         Args: { p_body: string; p_company: Json; p_profile: Json }
         Returns: string
-      }
-      gridex_reopen_portal_access_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_closure_id: string
-          p_company_id: string
-          p_reason: string
-        }
-        Returns: Json
       }
       gridex_repair_contract_publication_links: {
         Args: {
@@ -110714,6 +110825,20 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_set_case_attachment_retention_class_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_attachment_id: string
+          p_bookkeeping_event_date: string
+          p_company_id: string
+          p_fiscal_year_end: string
+          p_rationale: string
+          p_retention_class: string
+          p_voucher_id: string
+          p_voucher_reference: string
+        }
+        Returns: Json
+      }
       gridex_set_contract_channel_permission: {
         Args: {
           p_actor_user_id: string
@@ -110722,6 +110847,17 @@ export type Database = {
           p_channel: string
           p_company_id: string
           p_reason?: string
+        }
+        Returns: Json
+      }
+      gridex_set_customer_data_purge_policy_v1: {
+        Args: {
+          p_actor_role: string
+          p_actor_user_id: string
+          p_category: string
+          p_company_id: string
+          p_retention_months: number
+          p_source: string
         }
         Returns: Json
       }
@@ -110739,16 +110875,6 @@ export type Database = {
           p_gate: Json
           p_metering_value_id: string
           p_normalized_value_id: string
-        }
-        Returns: Json
-      }
-      gridex_set_portal_application_retention_policy_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_category: string
-          p_company_id: string
-          p_retention_months: number
-          p_source: string
         }
         Returns: Json
       }

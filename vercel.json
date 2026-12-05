@@ -98,6 +98,10 @@
       "schedule": "30 5 * * *"
     },
     {
+      "path": "/api/cron/gdpr/customer-data-purge",
+      "schedule": "40 1 * * *"
+    },
+    {
       "path": "/api/cron/gdpr/portal-retention",
       "schedule": "50 1 * * *"
     },

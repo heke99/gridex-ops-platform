@@ -1,8 +1,8 @@
 // Lagringsmodell för portalinloggningar och webb-/onboardingansökningar (ägarbeslut
 // steg 3, 2026-12-04; perioder/karens/avisering/ersättning 2026-12-05): kör de riktiga migrationerna 20261206100000 och 20261206100100
 // i PGlite över faktisk DDL från supabase/schema.sql och den faktiska
-// audit19-hjälparen på main (92049c39, rekonstruerad från fixture +
-// 20261201160200 + 20261202061100).
+// audit19-hjälparen på main (41ae39d2, rekonstruerad från fixture +
+// 20261201160200 + 20261202061100 + #1289:s 20261205100100).
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -19,7 +19,7 @@ const reopener = 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'
 const notifier = 'public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)'
 const purger = 'public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)'
 const writers = [setter, notifier, closer, reopener, purger]
-const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
+const helperMainHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
 const helperAfterHash = /IS DISTINCT FROM '([a-f0-9]{64})'\n THEN RAISE EXCEPTION 'audit19_portal_retention_function_metadata/.exec(forward)![1]
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
@@ -59,12 +59,21 @@ function block(tag: string) {
   if (start < 0 || end < 0) throw new Error('Missing forward block ' + tag)
   return forward.slice(start, end + tag.length + 3)
 }
+const purgeForward = readFileSync('supabase/migrations/20261205100100_audit19_qualify_customer_data_purge_consumers.sql', 'utf8')
+function purgeConstant(name: string) {
+  const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(purgeForward)
+  if (!match) throw new Error('Missing purge forward constant: ' + name)
+  return match[1].replace(/''/g, "'")
+}
 function mainHelper() {
   return definition(capture, 'gridex_ediel_retention.audit19_source_contract_v1')
     .replace('"public.gridex_submit_customer_move_out_v1":"73d3c38f0cc53a4e8b11ccdae2d676666dcff528f83c5129cbdb5c07058078e8"',
       '"public.gridex_submit_customer_move_out_v1":"15cdf0d450a75302953e13f09f792b7bae989d9fa2ca34a51593a48c5c2d8568"')
     .replace('"public.gridex_publish_contract_channel":"e06f4b770cda17e95553f2297c0db310419022a3e817df01931b6359bfd36c47"',
       '"public.gridex_publish_contract_channel":"07d53d270bceab612c0acf5b3b722e85302b660703a843143b8ce6687c7ea049"')
+    // #1289's merged forward 20261205100100 (92049c39 -> 41ae39d2): append exactly its constants.
+    .replace(purgeConstant('contracts_end'), () => purgeConstant('contracts_add'))
+    .replace(purgeConstant('signatures_end'), () => purgeConstant('signatures_add'))
 }
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc

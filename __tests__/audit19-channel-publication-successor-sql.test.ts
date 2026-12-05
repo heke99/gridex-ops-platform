@@ -84,11 +84,29 @@ function helperPredecessor(captured: string) {
   if (!captured.includes(moveOutPin) || captured.includes(moveOutOldPin)) throw new Error('captured audit19 move-out pin missing')
   return captured.replace(publisherPin, () => publisherOldPin)
 }
-// The capture also contains the portal retention forward 20261206100100 (helper 2be992e0), which only
+// The capture also contains the later purge forward 20261205100100 (helper 41ae39d2), which only
 // appends five consumer keys to each map. Reverse exactly those appended constants (read from the
 // actual migration) and require both exact hashes, so this test still starts from the 92049c39 post-image.
+const purgeForward = readFileSync('supabase/migrations/20261205100100_audit19_qualify_customer_data_purge_consumers.sql', 'utf8')
+const purgeHelperHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
+function purgeConstant(name: string) {
+  const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(purgeForward)
+  if (!match) throw new Error('Missing purge forward constant: ' + name)
+  return match[1].replace(/''/g, "'")
+}
+function beforePurgeForward(captured: string) {
+  if (hash(body(captured)) !== purgeHelperHash) return captured
+  let restored = captured
+  for (const [added, end] of [[purgeConstant('contracts_add'), purgeConstant('contracts_end')], [purgeConstant('signatures_add'), purgeConstant('signatures_end')]]) {
+    if (restored.split(added).length !== 2) throw new Error('purge forward addition not unique')
+    restored = restored.replace(added, () => end)
+  }
+  return restored
+}
+// The capture also contains the later portal retention forward 20261206100100 (helper 981e62a3) over
+// 41ae39d2, which only appends five more consumer keys; reverse it first the same way.
 const portalForward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
-const portalHelperHash = '2be992e096b2cb67be226684b76e367bd122f36694c88f44fe0b8443a789b86d'
+const portalHelperHash = '981e62a3be4b472a0c526f6f97b4de4754f8988f50d254a01572723732643de5'
 function portalConstant(name: string) {
   const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(portalForward)
   if (!match) throw new Error('Missing portal forward constant: ' + name)
@@ -103,7 +121,7 @@ function beforePortalForward(captured: string) {
   }
   return restored
 }
-const mainHelper = helperPredecessor(beforePortalForward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')))
+const mainHelper = helperPredecessor(beforePurgeForward(beforePortalForward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))))
 const mainCore = rebuildPublishPrePr972(definition(schema, coreName))
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
