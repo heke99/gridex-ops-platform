@@ -35,8 +35,8 @@ const capturedP11OnP9Schema = '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73b
 const capturedRetentionPurgeC30Schema = '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6'
 // PR #1289 head 37871bb5b: 74b1c3fd plus the company-scoped erasure retention key (20261205100300).
 const capturedRetentionPurgeSchema = 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55'
-// PR #1292 head 3f325aed1: f4b6432f plus the portal application retention model (20261206100000/100100).
-const capturedPortalRetentionSchema = '9f454a46ff692376436d047f1a20135adf08f3e8e1fe6a334a3f405ffb801347'
+// PR #1292 head 4efb3a965: f4b6432f plus the portal application retention model (20261206100000/100100).
+const capturedPortalRetentionSchema = 'ee8a035e78b9a60ef39ecc89a5fe7359ad27e606edcffbeca818f87a3a16632f'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -1120,7 +1120,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     p12WriterUnchanged: true,
     p12ContrlUnchanged: true,
     p12WriterProfile: true,
-    // 9f454a46 (PR #1292 portal application retention 20261206100000/100100 over f4b6432f) adds only the
+    // ee8a035e (PR #1292 portal application retention 20261206100000/100100 over f4b6432f) adds only the
     // retention tables, functions and trigger; the single existing object it changes is the audit19
     // source-contract helper. Writer closure, ACLs and CONTRL are byte-identical to f4b6432f.
     portalSchema: capturedPortalRetentionSchema,

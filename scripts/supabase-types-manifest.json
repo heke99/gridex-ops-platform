@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T14:20:36.964248+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47527174898",
+  "generated_at": "2026-12-05T14:50:17.877588+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47530979690",
   "sha256": "47b5f09c69075a902e730818b216a1c282931a32f4c328f6e86623cce3e356f4",
   "latest_migration": "20261206100100_audit19_qualify_portal_retention_consumers.sql",
-  "latest_migration_schema_effect": "Adds the portal/application retention model (20261206100000: policy, closure and closure-notice tables, classification/dry-run/status functions, audited writers, superseded-link revocation trigger) and qualifies its five audited writers in the audit19 source contract over #1289's 41ae39d2 (20261206100100); captured from 3f325aed1.",
+  "latest_migration_schema_effect": "Adds the portal/application retention model (20261206100000: policy, closure and closure-notice tables, classification/dry-run/status functions, audited writers, superseded-link revocation trigger) and qualifies its five audited writers in the audit19 source contract over #1289's 41ae39d2 (20261206100100); captured from 4efb3a965.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "3f325aed1957130cf88dc1dd156946dabac90b85",
-    "source_tree": "5da2334a3602c3e963218ed2155074d10687c61b",
+    "source_head": "4efb3a96507f21c36670a7cbfdf5985361f8c27b",
+    "source_tree": "fc6447ca751e1a85652089c86a33a4515001b11d",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47527174898,
-    "workflow_job_id": 145696202681,
+    "workflow_run_id": 47530979690,
+    "workflow_job_id": 145707870220,
     "attempt": 1,
-    "artifact_id": 15936857822,
-    "artifact_name": "staff-schema-capture-3f325aed1957130cf88dc1dd156946dabac90b85",
-    "artifact_archive_sha256": "968aadf565ab191127dcaf297f8ffec89fc64cedc7f04c120c60cd810ad016fb",
-    "artifact_archive_bytes": 2323216,
-    "capture_receipt_sha256": "c53e0f60f111ba027f0ac8f9c16f812056eae65f6c3d769fd44a6d5251f3bbbc",
+    "artifact_id": 15937388435,
+    "artifact_name": "staff-schema-capture-4efb3a96507f21c36670a7cbfdf5985361f8c27b",
+    "artifact_archive_sha256": "ed7bf4802b87377952fb29d5b9d87b963297caa3269e75a1a9cfd59caf056aaa",
+    "artifact_archive_bytes": 2323338,
+    "capture_receipt_sha256": "2931b39ce2b4c72d0e86bd69edda236ef8200823f23261d809847458e7ee6fe1",
     "raw_output_sha256": {
       "database.types.ts": "47b5f09c69075a902e730818b216a1c282931a32f4c328f6e86623cce3e356f4",
-      "schema.sql": "9f454a46ff692376436d047f1a20135adf08f3e8e1fe6a334a3f405ffb801347",
-      "schema.fingerprint.json": "ec4f628c6a975b5352ca0f49d8bb791b2dec1cd34f1ce82700b577860fd56fe3"
+      "schema.sql": "ee8a035e78b9a60ef39ecc89a5fe7359ad27e606edcffbeca818f87a3a16632f",
+      "schema.fingerprint.json": "0a2458842d327fa32380af34d1abea00ac171db3347add4b0e2dbc2d356d4947"
     },
-    "schema_fingerprint": "738f513303a1a49b3ed734183b41e87c2726cd862c9c2be369728e38f0eff637",
-    "actual_capture_completed_at": "2026-12-05T14:20:36.964248+00:00",
+    "schema_fingerprint": "1e87eedbfa7ca1834165d574e379fa43ae9efc027b5be10c1a0f560ab56f3f4d",
+    "actual_capture_completed_at": "2026-12-05T14:50:17.877588+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2301,7 +2301,7 @@
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
       "count": 1790,
-      "sha256": "b0196178a935d084ca16051931cc70dac9fa652f503a25163c88faecfbb3d00a"
+      "sha256": "704cd958446e042635a19ad7d72f00fd3b4b3d5c2703da45dc980b76e0ff4bd0"
     }
   },
   "pre_20261206_portal_retention_main_1289_active_generated_outputs_origin": {
