@@ -1,4 +1,4 @@
-// masterplan: BILLNEG01.04
+// finding: BILLNEG01.04
 import { NextRequest, NextResponse } from 'next/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { POST } from '@/app/api/internal/invoices/[id]/credit/route'

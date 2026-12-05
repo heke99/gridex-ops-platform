@@ -1,4 +1,4 @@
-// masterplan: BILLNEG01.04
+// finding: BILLNEG01.04
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
