@@ -5,10 +5,12 @@ on:
     paths:
       - 'scripts/**/*native*.test.ts'
       - 'scripts/native-proofs.config.ts'
+      - 'scripts/native-proofs-ci-*'
       - 'scripts/ediel-source-owner-native.config.ts'
       - 'scripts/helpers/**'
       - 'lib/**'
       - 'supabase/migrations/**'
+      - '.github/native-proofs-ci.json'
       - '.github/workflows/native-proofs.yml'
   workflow_dispatch:
 
@@ -19,12 +21,38 @@ concurrency:
   group: native-proofs-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-# Runs every suite selected by scripts/native-proofs.config.ts on the exact
-# PR head SHA against a disposable local Supabase stack (same clean-replay
-# owner as the other native jobs). No secrets, no hosted/staging/production
-# project. Uploads a redacted receipt: SHA, config, test list, results, time.
+# Runs every suite selected by scripts/native-proofs.config.ts on the exact PR
+# head SHA against disposable local Supabase stacks (same clean-replay owner as
+# the other native jobs) plus a loopback GreenMail. No secrets, no hosted,
+# staging or production project. Classification in .github/native-proofs-ci.json:
+# shard suites, isolated suites (own fresh stack) and not-applicable suites
+# (with reason, never counted as passed). The merged receipt covers every file.
+env:
+  PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
-  native-proofs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      isolated: ${{ steps.plan.outputs.isolated }}
+      exclude: ${{ steps.plan.outputs.exclude }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - id: plan
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open('.github/native-proofs-ci.json'))
+          iso = [{'file': i['file'], 'config': i.get('config', 'scripts/native-proofs.config.ts'),
+                  'name': i['file'].split('/')[-1].removesuffix('.test.ts')} for i in c['isolated']]
+          print('isolated=' + json.dumps(iso))
+          print('exclude=' + ' '.join('--exclude=' + f for f in [i['file'] for i in iso] + list(c['not_applicable'])))
+          PY
+
+  shard:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -33,8 +61,7 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
-      PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
+    steps: &steps
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.PROOF_SHA }}
@@ -46,88 +73,80 @@ jobs:
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (branch snapshot)
         with:
           version: 2.101.0
-      - name: Run native proof suites after disposable clean replay
-        id: native
+      - name: Run native suites after disposable clean replay
         timeout-minutes: 95
         shell: bash
         env:
           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+          ISOLATED_FILE: ${{ matrix.suite.file }}
+          ISOLATED_CONFIG: ${{ matrix.suite.config }}
+          SHARD: ${{ matrix.shard }}
+          EXCLUDE: ${{ needs.plan.outputs.exclude }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$PROOF_SHA"
-          mkdir -p native-proofs-working
-          date -u +%Y-%m-%dT%H:%M:%SZ > native-proofs-working/started-at
-          # The replay owner keeps its EXIT cleanup trap. Replay/status output
-          # can contain disposable credentials and is never uploaded.
-          source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/native-proofs-replay.log" 2>&1
-          export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/native-proofs-status.json"
-          supabase status -o json > "$GRIDEX_NATIVE_STATUS"
-          native_exit=0
-          npx vitest run \
-            --config scripts/native-proofs.config.ts \
-            --shard=${{ matrix.shard }}/8 \
-            --reporter=default --reporter=junit --reporter=json \
-            --outputFile.junit=native-proofs-working/native-junit.xml \
-            --outputFile.json=native-proofs-working/native-results.json \
-            > native-proofs-working/native.log 2>&1 || native_exit=$?
-          echo "$native_exit" > native-proofs-working/vitest-exit
-          exit "$native_exit"
+          if [[ -n "${ISOLATED_FILE:-}" ]]; then
+            bash scripts/native-proofs-ci-run.sh native-proofs-working "$ISOLATED_CONFIG" "$ISOLATED_FILE"
+          else
+            # shellcheck disable=SC2086
+            bash scripts/native-proofs-ci-run.sh native-proofs-working scripts/native-proofs.config.ts --shard="$SHARD/8" $EXCLUDE
+          fi
       - name: Build and redact receipt
         if: always()
         shell: bash
+        env:
+          LABEL: ${{ matrix.suite.name && format('isolated-{0}', matrix.suite.name) || format('shard-{0}', matrix.shard) }}
         run: |
           set -uo pipefail
           mkdir -p native-proofs-working
-          started_at="$(cat native-proofs-working/started-at 2>/dev/null || echo unknown)"
-          export SHARD='${{ matrix.shard }}'
-          GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/native-proofs-status.json"
-          native_exit="$(cat native-proofs-working/vitest-exit 2>/dev/null || echo timeout_or_cancelled)"
-          finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          python3 - "$PROOF_SHA" "$started_at" "$finished_at" "$native_exit" <<'PY'
-          import json, os, sys
-          sha, started, finished, code = sys.argv[1:5]
-          root = os.getcwd() + '/'
-          try:
-              data = json.load(open('native-proofs-working/native-results.json'))
-          except Exception as exc:
-              data = {'testResults': [], 'error': f'no_json_results:{type(exc).__name__}'}
-          suites = []
-          for f in data.get('testResults', []):
-              tests = [{'name': a.get('fullName'), 'status': a.get('status')} for a in f.get('assertionResults', [])]
-              suites.append({
-                  'file': f.get('name', '').replace(root, ''),
-                  'status': f.get('status'),
-                  'passed': sum(t['status'] == 'passed' for t in tests),
-                  'failed': sum(t['status'] == 'failed' for t in tests),
-                  'skipped': sum(t['status'] in ('skipped', 'pending', 'todo') for t in tests),
-                  'tests': tests,
-              })
-          suites.sort(key=lambda s: s['file'])
-          receipt = {
-              'sha': sha, 'config': 'scripts/native-proofs.config.ts',
-              'started_at': started, 'finished_at': finished, 'vitest_exit': code, 'shard': os.environ.get('SHARD'),
-              'totals': {k: data.get(k) for k in ('numTotalTestSuites', 'numPassedTestSuites', 'numFailedTestSuites', 'numTotalTests', 'numPassedTests', 'numFailedTests', 'numPendingTests')},
-              'suites': suites,
-          }
-          if 'error' in data: receipt['error'] = data['error']
-          json.dump(receipt, open('native-proofs-working/receipt.json', 'w'), indent=2)
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as s:
-              s.write(f'## Native proofs shard {os.environ.get("SHARD")} @ {sha}\n\nvitest exit {code}\n\n| suite | status | pass | fail | skip |\n|---|---|---|---|---|\n')
-              for x in suites:
-                  s.write(f"| {x['file']} | {x['status']} | {x['passed']} | {x['failed']} | {x['skipped']} |\n")
-          PY
-          if [ -f "$GRIDEX_NATIVE_STATUS" ]; then
+          code=0; python3 scripts/native-proofs-ci-receipt.py job native-proofs-working "$PROOF_SHA" "$LABEL" || code=$?
+          if [[ -f "$RUNNER_TEMP/native-proofs-status.json" ]]; then
             python3 scripts/gridex-redact-native-evidence.py \
-              --local-secrets "$GRIDEX_NATIVE_STATUS" --root native-proofs-working
+              --local-secrets "$RUNNER_TEMP/native-proofs-status.json" --root native-proofs-working
           fi
-          mv native-proofs-working native-proofs-evidence
-          grep -E 'Test Files|Tests |FAIL|✓|❯|×' native-proofs-evidence/native.log | tail -200 || true
-          rm -f "$GRIDEX_NATIVE_STATUS"
+          rm -f "$RUNNER_TEMP/native-proofs-status.json"
+          mv native-proofs-working "native-proofs-$LABEL"
+          echo "LABEL=$LABEL" >> "$GITHUB_ENV"
+          exit "$code"
       - name: Upload redacted native proof receipt
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-proofs-${{ env.PROOF_SHA }}-shard-${{ matrix.shard }}
-          path: native-proofs-evidence/
+          name: native-proofs-${{ env.PROOF_SHA }}-${{ env.LABEL }}
+          path: native-proofs-${{ env.LABEL }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+  isolated:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJson(needs.plan.outputs.isolated) }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps: *steps
+
+  receipt:
+    needs: [shard, isolated]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-proofs-${{ env.PROOF_SHA }}-*
+          path: native-proofs-artifacts
+      - name: Merge receipts (fails on any failed or missing suite)
+        run: python3 scripts/native-proofs-ci-receipt.py merge native-proofs-artifacts "$PROOF_SHA" native-proofs-receipt.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-proofs-${{ env.PROOF_SHA }}-receipt
+          path: native-proofs-receipt.json
           if-no-files-found: warn
           retention-days: 30
