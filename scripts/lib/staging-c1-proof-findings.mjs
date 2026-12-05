@@ -33,7 +33,11 @@ const NO_INDEPENDENT_PRICE_ORACLE = 'Kriteriet kräver ett oberoende facit (lås
 export const FINDINGS = Object.freeze({
   'MAIN03.01': { title: 'Full månad med alla intervall', steps: ['e66_import_all_days', 'underlay_full_month'] },
   'MAIN03.02': { title: 'Alla källors koppling kontrollerad', steps: ['e66_import_all_days', 'source_linkage_all'] },
-  'MAIN03.03': { title: 'Tre vanliga källäsningar före sparande', steps: ['source_reads_three_identical'] },
+  'MAIN03.03': {
+    title: 'Tre vanliga källäsningar före sparande',
+    steps: [],
+    notProvable: 'Kriteriet kräver tre native källäsningar före varje sparande. Test Center-importen läser och sparar i samma produktanrop; scenariot kan bara läsa efter att importen redan har sparat. Tre läsningar efteråt bevisar stabil läsning, inte läsning före sparande.',
+  },
   'MAIN03.04': {
     title: 'Sparat underlag med förväntat käll- och pristotal',
     steps: [],
@@ -59,7 +63,11 @@ export const FINDINGS = Object.freeze({
   'EDIEL01.01': { title: '28 CONTRL sänds och tas emot med rätt referenser', steps: [], notProvable: NO_COUNTERPARTY },
   'EDIEL01.02': { title: 'Positiva APERAK köas native utan nya svarskopior', steps: ['ack_queue_observed', 'ack_queue_repeat_unchanged'] },
   'EDIEL01.03': { title: '28 APERAK sänds och tas emot', steps: [], notProvable: NO_COUNTERPARTY },
-  'EDIEL01.06': { title: 'Äldre MIME och köposter förblir oförändrade (egen kohort)', steps: ['older_inbound_unchanged'] },
+  'EDIEL01.06': {
+    title: 'Äldre MIME och köposter förblir oförändrade (egen kohort)',
+    steps: [],
+    notProvable: 'Kriteriet kräver att även äldre köposter (utgående APERAK/CONTRL-kö och inkommande kö) för dag 1–14 förblir oförändrade. Scenariot jämför bara inbound_email_messages; köposterna för kohorten är inte snapshottade och jämförda, så kriteriet är inte bevisat.',
+  },
   'CUSTODY01.01': { title: 'Alla fakturakällor återfinns via frysta referenser', steps: ['custody_frozen_refs'] },
   'CUSTODY01.02': { title: 'Fysisk originaldata bevaras', steps: ['custody_original_bytes'] },
   'CUSTODY01.03': { title: 'Otillåten radering av låst källa nekas', steps: ['custody_locked_delete_refused'] },
@@ -81,7 +89,8 @@ export function sha256(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
-const PRODUCTION_APP_HOSTS = new Set(['gridex.se', 'www.gridex.se', 'app.gridex.se'])
+// Allowlist: only staging deployments. Anything else (including app.gridex.se) is refused.
+const STAGING_APP_HOST = /^(staging\.gridex\.se|[a-z0-9-]*staging[a-z0-9-]*\.vercel\.app)$/
 
 /** Guard for the optional deployed-app URL. Returns null when allowed (or unset), else a reason. */
 export function appBaseUrlError(value) {
@@ -91,7 +100,8 @@ export function appBaseUrlError(value) {
   try { url = new URL(raw) } catch { return 'app_base_url_malformed' }
   if (url.protocol !== 'https:') return 'app_base_url_must_be_https'
   const host = url.hostname.toLowerCase().replace(/\.$/, '')
-  if (PRODUCTION_APP_HOSTS.has(host)) return 'app_base_url_production'
+  if (!STAGING_APP_HOST.test(host)) return 'app_base_url_not_staging'
+  if (url.username || url.password) return 'app_base_url_has_credentials'
   return null
 }
 

@@ -29,8 +29,8 @@ describe('C1 staging proof guards', () => {
   it('only PASSED steps make a PASSED receipt; fixed not-provable findings never pass', () => {
     const passed = Object.values(FINDINGS as Record<string, { steps: string[] }>).flatMap(f => f.steps).map(name => ({ name, status: 'passed', observed: {} }))
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed, artifacts: [] })
-    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.NOT_PROVABLE).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'EDIEL01.01', 'EDIEL01.03', 'TERM03.02', 'SITE01.05'])
-    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED)).toHaveLength(15)
+    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.NOT_PROVABLE).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'EDIEL01.01', 'EDIEL01.03', 'EDIEL01.06', 'TERM03.02', 'SITE01.05'])
+    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED)).toHaveLength(13)
     const failed = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed.map(s => s.name === 'prepare_repeat' ? { ...s, status: 'failed', reason: 'x' } : s), artifacts: [] })
     expect(failed.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02').verdict).toBe(VERDICT.FAILED)
     expect(buildReceipts({ commit: 'c', target: 'plan', runId: 'r', steps: [], artifacts: [] }).every((r: { verdict: string }) => r.verdict !== VERDICT.PASSED)).toBe(true)
@@ -42,7 +42,7 @@ describe('C1 review BLOCK regressions', () => {
   const passedSteps = () => Object.values(FINDINGS as Record<string, { steps: string[] }>).flatMap(f => f.steps).map(name => ({ name, status: 'passed', observed: {} }))
   it('self-comparing or re-call-only findings can never be PASSED, even when every step passes', () => {
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passedSteps(), artifacts: [] })
-    for (const id of ['MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04']) {
+    for (const id of ['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'EDIEL01.06']) {
       const receipt = all.find((r: { finding_id: string }) => r.finding_id === id)
       expect(receipt.verdict).toBe(VERDICT.NOT_PROVABLE)
       expect(receipt.reason).toBeTruthy()
@@ -57,11 +57,14 @@ describe('C1 review BLOCK regressions', () => {
     expect(receipt.working_tree_clean).toBe(false)
   })
   it('refuses production app base URLs', () => {
-    expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://app.gridex.se' })).toBe('app_base_url_production')
-    expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://APP.gridex.se./' })).toBe('app_base_url_production')
+    expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://app.gridex.se' })).toBe('app_base_url_not_staging')
+    expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://APP.gridex.se./' })).toBe('app_base_url_not_staging')
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'http://staging.example.test' })).toBe('app_base_url_must_be_https')
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://gridex-staging.vercel.app' })).toBeNull()
     expect(appBaseUrlError('http://127.0.0.1:3000')).toBe('app_base_url_must_be_https')
+    expect(appBaseUrlError('https://example.com')).toBe('app_base_url_not_staging')
+    expect(appBaseUrlError('https://gridex-ops-platform.vercel.app')).toBe('app_base_url_not_staging')
+    expect(appBaseUrlError('https://staging.gridex.se')).toBeNull()
     expect(appBaseUrlError('')).toBeNull()
   })
 })
