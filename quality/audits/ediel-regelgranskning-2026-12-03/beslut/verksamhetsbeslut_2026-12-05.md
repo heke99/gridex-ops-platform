@@ -20,4 +20,4 @@ Bekräftade av ägaren i chatten 2026-12-05. De ersätter frågorna U1–U6 i `.
 
 ## Regel för avvikelser i svaren
 
-Ägaren 2026-12-05: där ett svar i `svar_2026-12-05.md` avviker från källan (anvisning, handbok, föreskrift) gäller källan. Avvikelserna och hur de lösts redovisas i `avvikelser_i_svaren.md`.
+Ägaren 2026-12-05: alla ägarens svar dubbelkollas alltid mot Ediel-källan (anvisningar, elmarknadshandboken, testanvisningar; vid tvekan ediel.se). Där ett svar i `svar_2026-12-05.md` avviker från källan (anvisning, handbok, föreskrift) gäller källan. Avvikelserna och hur de lösts redovisas i `avvikelser_i_svaren.md`.
