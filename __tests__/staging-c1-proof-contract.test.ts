@@ -1,8 +1,8 @@
 // simulation: C1 staging proof harness (guards, receipts, workflow shape) — not a proof of MAIN03-05 itself
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error js-yaml ships no type declarations in this repo
 import yaml from 'js-yaml'
-// @ts-expect-error plain ESM helper without declarations
 import { FINDINGS, FINDING_IDS, VERDICT, appBaseUrlError, buildReceipts, sha256Manifest, targetError } from '../scripts/lib/staging-c1-proof-findings.mjs'
 
 const staging = {
@@ -33,7 +33,7 @@ describe('C1 staging proof guards', () => {
     // Real-run ceiling: exactly these 7 can become PASSED; every other finding is fixed NOT_PROVABLE.
     expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.01', 'MAIN03.02', 'MAIN04.01', 'MAIN04.02', 'MAIN04.05', 'MAIN05.01', 'CUSTODY01.03'])
     const failed = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed.map(s => s.name === 'prepare_repeat' ? { ...s, status: 'failed', reason: 'x' } : s), artifacts: [] })
-    expect(failed.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02').verdict).toBe(VERDICT.FAILED)
+    expect(failed.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02')!.verdict).toBe(VERDICT.FAILED)
     expect(buildReceipts({ commit: 'c', target: 'plan', runId: 'r', steps: [], artifacts: [] }).every((r: { verdict: string }) => r.verdict !== VERDICT.PASSED)).toBe(true)
     expect(sha256Manifest([{ path: 'b', sha256: '2' }, { path: 'a', sha256: '1' }])).toBe('1  a\n2  b\n')
   })
@@ -44,7 +44,7 @@ describe('C1 review BLOCK regressions', () => {
   it('self-comparing or re-call-only findings can never be PASSED, even when every step passes', () => {
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passedSteps(), artifacts: [] })
     for (const id of ['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.04', 'MAIN05.05', 'EDIEL01.02', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02']) {
-      const receipt = all.find((r: { finding_id: string }) => r.finding_id === id)
+      const receipt = all.find((r: { finding_id: string }) => r.finding_id === id)!
       expect(receipt.verdict).toBe(VERDICT.NOT_PROVABLE)
       expect(receipt.reason).toBeTruthy()
     }
@@ -52,7 +52,7 @@ describe('C1 review BLOCK regressions', () => {
   it('a dirty working tree blocks PASSED', () => {
     const dirty = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passedSteps(), artifacts: [], workingTreeClean: false })
     expect(dirty.some((r: { verdict: string }) => r.verdict === VERDICT.PASSED)).toBe(false)
-    const receipt = dirty.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02')
+    const receipt = dirty.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02')!
     expect(receipt.verdict).toBe(VERDICT.FAILED)
     expect(receipt.reason).toBe('working_tree_not_clean')
     expect(receipt.working_tree_clean).toBe(false)

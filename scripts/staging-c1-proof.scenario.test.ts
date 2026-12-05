@@ -426,8 +426,9 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const attempt = await db.from('ediel_messages').delete().eq('id', victim).select('id')
     const still = await db.from('ediel_messages').select('id').eq('id', victim)
     must(still.data?.length === 1, 'locked_source_deleted')
-    must(attempt.error, `locked_source_delete_not_refused:${attempt.data?.length ?? 0}`)
-    return { refused: Boolean(attempt.error), code: attempt.error?.code ?? null, deleted_rows: attempt.data?.length ?? 0 }
+    const deletedRows = attempt.data?.length ?? 0
+    must(attempt.error, `locked_source_delete_not_refused:${deletedRows}`)
+    return { refused: true, code: attempt.error.code ?? null, deleted_rows: deletedRows }
   })
 
   ctx.refusedOutbound = refusedOutbound

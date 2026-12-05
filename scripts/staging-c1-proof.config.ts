@@ -1,6 +1,5 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
-// @ts-expect-error plain ESM helper without declarations
 import { targetError } from './lib/staging-c1-proof-findings.mjs'
 
 // C1 staging proof only (scripts/staging-c1-proof.mjs). Refuses anything but the
