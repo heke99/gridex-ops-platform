@@ -1,4 +1,4 @@
-# Regelmatris v52 — arbetsversion 1
+# Regelmatris v52 — arbetsversion 2
 
 Rättad version av användarens `Ediel_regelmatris_Gridex_OPS_v51.xlsx` (v51 är orörd). Underlag: granskningen i [../granskning-regelmatris-v51/](../granskning-regelmatris-v51/).
 
@@ -9,6 +9,6 @@ Rättad version av användarens `Ediel_regelmatris_Gridex_OPS_v51.xlsx` (v51 är
 | `oppna_fragor_v52.csv` | frågor som källorna inte besvarar, med fält, scenario och källversion; står också i de berörda cellerna som "ÖPPEN FRÅGA" |
 | `Cheat_sheet_Ediel_Gridex_OPS_v52.md` | rättad lathund |
 
-**Läge:** 12 823 loggade ändringar i fem delar (fel och motsägelser; PRODAT; kuvert, CONTRL och kanaler; frister; UTILTS). Kontroll efter körning: alla ändrade celler finns i loggen, inga länkar förlorade, alla nya rader inom tabellområdena.
+**Läge:** 28 839 loggade ändringar i två omgångar. Omgång 1 (12 823): fel och motsägelser; PRODAT; kuvert, CONTRL och kanaler; frister; UTILTS. Omgång 2 (16 016): provflikarna för Z01–Z10 och för energitjänsteföretag, energidelning och S02; mottagarkontroller med exakta villkor och felkoder; AI/BI-prov; kvittenskorrelation; Fältuppslag synkroniserad med basen; SG16; alla 22 grå fält; fristkolumner i ytterligare 11 flikar; tidsserieprodukt i 12 UTILTS-flikar. Kontroll efter körning: alla ändrade celler finns i loggen (kolumnen Omgång anger vilken), inga länkar förlorade. Täckningen per omgång 2-del står i `tackning2_*.tsv`.
 
-**Kvar innan v52 räknas som klar:** kontroll av de rader som inte granskats (provflikar, mottagarkontroller, AI/BI-prov), några lösa trådar (fliken Fältuppslag, segmentgrupp SG16, grå fält 250/252/253, fristkolumner i kodkvittoflikarna), oberoende kontroll av varje ändring mot källan, och därefter bygghandboken.
+**Kvar innan v52 räknas som klar:** mottagarkontrollerna i UTILTS-flikarna (76 texter) och de stora UTILTS-fältflikarna för S01–S08/E31/E74 rad för rad; en ny synkronisering av Fältuppslag efter omgång 2; oberoende kontroll av varje ändring mot källan; därefter bygghandboken.
