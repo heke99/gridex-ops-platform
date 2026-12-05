@@ -21,7 +21,7 @@
 
 - **Källans regel gäller rätt profil.** Läs flikens kodlista och villkor för samma utgåva och scenario. Arkiv: Källavvikelser visar var ett tryckt exempel skiljer sig från uttryckligt fältkrav. Markera en cell och läs hela texten i formelfältet om texten är längre än radhöjden.
 - **Koppla rätt identitet.** I PRODAT är kuvertets `0020`, meddelandets `0062`, dokument-ID, `RFF+LI` och `RFF+Z09` egna referenser. I UTILTS har APERAK eget `A203`. `DOC` kopplar till originaldokumentet och `ACW` till den aktuella originaltransaktionen när den ska återges. [PRODAT referenser](https://www.ediel.se/Portal/Document/3338#page=80) · [UTILTS APERAK](https://www.ediel.se/Portal/Document/3364#page=119)
-- **Hantera källfrågor per fall.** Använd dokumenterad felkod, fältreferens och regel för fortsatt behandling. Exakt svarsformat eller kanalprofil prövas för det enskilda fall där källan lämnar en uppgift öppen. **Underlag för intyg v43** och **Arkiv: Bevis per driftfall** anger underlaget för prov och verifierad drift.
+- **Hantera källfrågor per fall.** Använd dokumenterad felkod, fältreferens och regel för fortsatt behandling. Exakt svarsformat eller kanalprofil prövas för det enskilda fall där källan lämnar en uppgift öppen. **Underlag för intyg v43** och **Öppna driftbevis** och **Kvalificering per driftfall** anger underlaget för prov och verifierad drift.
 
 ## Beslut 2026-12-05 som ändrar byggandet
 

@@ -1,4 +1,4 @@
-Källa: beslutstabellen v53 (`../../beslut/BESLUTSTABELL_v53.tsv`, 152 poster efter omgång 7, återgiven i [BESLUT.md](BESLUT.md)), öppna frågor v53 (`../oppna_fragor_v53.csv`, samma 30 frågor som `../../beslut/BREV_slutliga_fragor.md`) och regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Start här, Flikregister, Arkiv: Byggordning Ediel, Meddelanden och undertyper, Versionsval, Arkiv: Källregister.
+Källa: beslutstabellen v53 (`../../beslut/BESLUTSTABELL_v53.tsv`, 152 poster efter omgång 7, återgiven i [BESLUT.md](BESLUT.md)), öppna frågor v53 (`../oppna_fragor_v53.csv`, samma 30 frågor som `../../beslut/BREV_slutliga_fragor.md`) och regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Start här, Flikregister, Byggordning, Meddelanden och undertyper, Versionsval, Arkiv: Källregister.
 
 # Bygghandbok Ediel för Gridex OPS – elhandelsföretag (DDQ) och energitjänsteföretag (DGI) – version v53
 
@@ -59,7 +59,7 @@ Läge: 2026-12-05 (v53). Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A re
 
 ### 2.1 Byggordning
 
-Följ v52:s byggordning (flik Arkiv: Byggordning Ediel):
+Följ byggordningen i v54 (flik Byggordning):
 
 1. **Välj profil** – marknad, ärende, avsändar- och mottagarroll, datum → meddelande, undertyp och utgåva (99, Versionsval i 10 och 40).
 2. **Kuvert** – 00 (gäller alla EDIFACT-meddelanden).

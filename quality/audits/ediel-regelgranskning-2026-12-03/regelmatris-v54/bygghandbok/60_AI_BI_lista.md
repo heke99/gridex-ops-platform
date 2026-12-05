@@ -1,4 +1,4 @@
-Källa: regelmatris v52 (SHA-256 a65892201fd983d3…), flikar AI och BI, AI och BI per filriktning, AI BI positionsfacit, AI BI filfacit, Versionsval (V16), Flöden och byggregler (BD-13, P-40–P-42, GA7-01–GA7-06, PR-12, ST-03, FS-07, KRAV-E389334, KRAV-7707528, TF-28), Avräkning och rapportering (H-7.5.1-09, H-7.5.4-04), Kanaler och ECP (T7-SMTP-TLS-OMFÅNG).
+Källa: regelmatris v52 (SHA-256 a65892201fd983d3…), flikar AI och BI, AI och BI per filriktning, AI BI positionsfacit, Arkiv: AI BI filfacit, Versionsval (V16), Flöden och byggregler (BD-13, P-40–P-42, GA7-01–GA7-06, PR-12, ST-03, FS-07, KRAV-E389334, KRAV-7707528, TF-28), Avräkning och rapportering (H-7.5.1-09, H-7.5.4-04), Kanaler och ECP (T7-SMTP-TLS-OMFÅNG).
 
 # 60 AI- och BI-listan
 
@@ -147,7 +147,7 @@ En ny detaljrad för samma anläggning skapas när något av följande ändras i
 
 ## 6. Mottagarens kontroller och svar
 
-Det finns inga felkoder och inget svarsmeddelande. Utfallet är en avstämningsrapport (avvikelselista) för handläggare. Interna diagnoskoder nedan är Gridex egna (AI BI filfacit).
+Det finns inga felkoder och inget svarsmeddelande. Utfallet är en avstämningsrapport (avvikelselista) för handläggare. Interna diagnoskoder nedan är Gridex egna (Arkiv: AI BI filfacit).
 
 | Kontroll | Nivå | Utfall vid fel | v52-ID |
 |---|---|---|---|

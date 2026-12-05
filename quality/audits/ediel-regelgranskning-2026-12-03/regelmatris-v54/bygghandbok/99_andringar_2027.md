@@ -1,4 +1,4 @@
-Källa: regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Versionsval (V03, V04, V11–V15, V46-EDIEL, V48-EDIEL), PRODAT 27A varianter, PRODAT 27A övergång (PV-001–PV-012), PRODAT 27A APERAK, PRODAT 27A per undertyp, Arkiv: Leverantörsbyte över årsskiftet, Källbesked för byte v46 (V46-B01–V46-B10), Arkiv: Energidelning januari och april, Källbesked energidelning v48 (V48-B01–V48-B13), Versionsskifte energidelning (V29-ÖVERGÅNG-01–06), Z03L LK profiler 2027 (V23-GUIDE-*), Certifikat och kryptering (CERT-NYUTFÄRDANDE), Flöden och byggregler (BD-01, BD-03, FT-01–FT-17, GT7-01–GT7-11, RT-14, T-39, VT-26), Meddelanden och undertyper (MSG-P-DELNING-26/27).
+Källa: regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Versionsval (V03, V04, V11–V15, V46-EDIEL, V48-EDIEL), PRODAT 27A varianter, PRODAT 27A övergång (PV-001–PV-012), PRODAT 27A APERAK, PRODAT 27A per undertyp, Arkiv: Leverantörsbyte över årsskiftet, Källbesked för byte v46 (V46-B01–V46-B10), Arkiv: Energidelning januari och april, Källbesked energidelning v48 (V48-B01–V48-B13), Versionsskifte energidelning (V29-ÖVERGÅNG-01–06), Arkiv: Z03L LK profiler 2027 (V23-GUIDE-*), Certifikat och kryptering (CERT-NYUTFÄRDANDE), Flöden och byggregler (BD-01, BD-03, FT-01–FT-17, GT7-01–GT7-11, RT-14, T-39, VT-26), Meddelanden och undertyper (MSG-P-DELNING-26/27).
 
 # 99 Ändringar 2027
 
@@ -235,7 +235,7 @@ Gridex: tillstånd skapas inte; larm; rätta till `S17` (januari–mars) eller v
 | Övriga fält och APERAK-koder | – | Oförändrade | – | PV-012 | P27 §§3.1–3.5 |
 | Gas (`E2SE6B`) | – | Oförändrad | – | V06 | |
 
-Gridex nuläge enligt v52: kodvalet för `E2SE7A` saknas (ediel_guide_resolution_missing för 2027-04-01 och utgående 2027-04-01 ger fortfarande `E2SE6A`) och måste byggas före 2027-04-01 (V23-GUIDE-05, -07).
+Byggkrav: kodvalet för `E2SE7A` ska finnas före 2027-04-01, så att mottagning och utgående sändning från och med 2027-04-01 använder `E2SE7A` och inte `E2SE6A` (V23-GUIDE-05, -07). Gridex kodläge står i Arkiv: Gridex nuläge och är ingen byggregel.
 
 Prov: dag före (2027-03-31), dag 1 (2027-04-01), dag 14 (2027-04-14), dag 15 (2027-04-15) för både sändning och mottagning (V04, V23-GUIDE-*, V29-ÖVERGÅNG-*). S19-specifika prov i Edielportalen hör till apriländringen för deltagande aktörer (V48-B13).
 
