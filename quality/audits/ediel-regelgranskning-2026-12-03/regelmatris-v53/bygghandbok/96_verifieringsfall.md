@@ -222,7 +222,7 @@ Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid a
 |---|---|---|
 | Uttag 10 kWh, inmatning 8 kWh, andel 25 % | Tilldelning 2 kWh, avdrag 2 kWh, kvar att fakturera 8 kWh | ESF 13 kap. 11 § (andel); Energiföretagens vägledning s. 5–6 (taket, härlett); EML 14 kap. 6 § |
 | Uttag 1 kWh, inmatning 8 kWh, andel 25 % | Tilldelning 2 kWh, avdrag 1 kWh, kvar 0 kWh; 1 kWh ger inget avdrag och förs inte till nästa kvart | ED-ANM-04; Energiföretagens vägledning s. 5–6 |
-| Inmatningsanläggning i SE3 och uttagspunkt i SE4, andel 25 % | Anmälan registreras; inget avdrag (olika elområden) | EML 14 kap. 3 § och 6 § andra st. 1; ED-ANM-02 |
+| Inmatningsanläggning i SE3 och uttagspunkt i SE4, andel 25 % | Anmälan registreras; inget avdrag och handläggning (olika elområden; Gridex driftval, avdrag behöver inte göras) | EML 14 kap. 3 § och 6 § andra st. 1; ED-ANM-02 |
 | Inmatning 10 kWh i kvart k, uttag 10 kWh i kvart k+1, andel 100 % | Inget avdrag; värden från olika kvartar blandas aldrig | ED-ANM-04; `V48-K11` |
 | Bolaget saknar egen energidelningstjänst, kunden har anmält mottagande | Avdrag görs ändå från 2027-01-01 | 1a3 |
 

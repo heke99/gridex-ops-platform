@@ -1,13 +1,47 @@
 # Kontroll av regelmatris v53
 
-**Fil:** `Ediel_regelmatris_Gridex_OPS_v53.xlsx` efter omgång 8, SHA-256 `e248eaa1a157f1fd9a035b220c5e30b4751bfdfcc6165711f414ed2f50578ce3`.
+**Fil:** `Ediel_regelmatris_Gridex_OPS_v53.xlsx` efter omgång 9, SHA-256 `51822f9be14fabf8290ad57ff45325cb8ed5bb1e705ca270cc41b228b7622aaf`.
+**Efter omgång 8:** SHA-256 `e248eaa1a157f1fd9a035b220c5e30b4751bfdfcc6165711f414ed2f50578ce3`.
 **Efter omgång 7:** SHA-256 `ac0e15c329fbc86add0d81b5a1720b95de8bb3d8c7007a325c5333da3bf86650`.
 **Efter omgång 6:** SHA-256 `dc892a83ae885ff286803d5fd44f5bcd6affb99723861999cc1bfba966654a5c`.
 **Bygger på** v52, SHA-256 `20f48be68c703704ade80b60f722ef7ee8712818fbf4cdb715f50dda89fac250`. v52 är inte ändrad.
 
-Övriga filer efter omgång 8: `rattningar_v53.csv` `b0e63527ca607f9cf7e4fe23e376fe23e69eba6067a84291d8eca97cffd21e6a`, `oppna_fragor_v53.csv` `8aaa118de50f378f6fd6e5400c0d840cfff9ff964a74acb86d3d31edb4c56f1f`, `../beslut/BESLUTSTABELL_v53.tsv` `e3af6364191c8c36393e9b0f24b5bacc1bc5383abf8706630107b4062e86525e`, `../beslut/BREV_slutliga_fragor.md` `d0a0b52eb4b37d0c946387f0afe629fd77623c1425cee7e7aefe7c0dee8e53b6`, `../beslut/BREV_att_skicka_2026-12-05.md` `01cb2a475abd3e4e35b0185f411c37a040c03ada6e0e9200ef73d38d232691c8`.
+Övriga filer efter omgång 9: `rattningar_v53.csv` `8335e88e215a179e0ef7d80447eed72e127798f5dcc4ebd1617291d22a4a85d8`, `oppna_fragor_v53.csv` `8aaa118de50f378f6fd6e5400c0d840cfff9ff964a74acb86d3d31edb4c56f1f` (oförändrad), `../beslut/BESLUTSTABELL_v53.tsv` `436b781aa3bf1967652ee8423cf0ad6132003a73e6e0e041f397227b627d76ed`, `bygghandbok/BESLUT.md` `f833af44fce42352ea2eb86e35ece9d5a17665226e93f16f8f3a8bb6b660f22f`. Breven är oförändrade.
+
+Efter omgång 8 var: `rattningar_v53.csv` `b0e63527ca607f9cf7e4fe23e376fe23e69eba6067a84291d8eca97cffd21e6a`, `oppna_fragor_v53.csv` `8aaa118de50f378f6fd6e5400c0d840cfff9ff964a74acb86d3d31edb4c56f1f`, `../beslut/BESLUTSTABELL_v53.tsv` `e3af6364191c8c36393e9b0f24b5bacc1bc5383abf8706630107b4062e86525e`, `../beslut/BREV_slutliga_fragor.md` `d0a0b52eb4b37d0c946387f0afe629fd77623c1425cee7e7aefe7c0dee8e53b6`, `../beslut/BREV_att_skicka_2026-12-05.md` `01cb2a475abd3e4e35b0185f411c37a040c03ada6e0e9200ef73d38d232691c8`.
 
 Efter omgång 7 var: `rattningar_v53.csv` `b33db6c6148553aac92301ac2a2d641c56ea94a3332602b3c0edcbf7e3e4395f`, `oppna_fragor_v53.csv` `9f6410a6d46874953e48b98f2dac443cabae5257e57c07e22403239322d5ed35`, `../beslut/BESLUTSTABELL_v53.tsv` `757ef9405b23178079d67ecbb313136b2847a6cd61c6b5d26994e2a1a47635b0`.
+
+## Granskning av omgång 8
+
+Den oberoende granskningen av omgång 8 finns i [`kontroll/GRANSKNING_v53_omg8.md`](kontroll/GRANSKNING_v53_omg8.md). Resultat: 0 FEL, 0 MOTSÄGELSE, 1 OSÄKER och 3 NOT. Alla 18 fynd G53-01–18 är rättade. 145 av 149 loggrader stämmer tecken för tecken; övriga fyra är tomma värden och en hel ny rad som JSON (NOT-3, formatfråga). OSÄKER-1 och NOT-1 (ED-ANM-02) rättas i omgång 9. NOT-2 (gamla formuleringar i loggfliken) är avsiktligt. NOT-3 kräver ingen rättning.
+
+## Omgång 9 (2026-12-05): ED-ANM-02 efter granskningen av omgång 8
+
+Underlag: `kontroll/GRANSKNING_v53_omg8.md` (OSÄKER-1 och NOT-1) och SFS 2026:1281 14 kap. 4 och 6 §§.
+
+| Fynd | Ändring | Matris | Tabell och handbok |
+|---|---|---:|---|
+| OSÄKER-1 | Avdrag vid olika elområden eller brott mot 14 kap. 1–2 §§: "inget avdrag görs" är ersatt med "elhandlaren behöver inte göra avdrag (elmarknadslagen 14 kap. 6 §). Gridex driftval: inget avdrag, handläggning". Testkravet anger driftvalet. | Beslut 2026-12-05!C14 och E14 | ED-ANM-02 (Regel, Testkrav och kolumnen Ändrat), BESLUT.md (ombyggd från tabellen), 24 §5.6 (två celler), 96 GF-raden för SE3/SE4 och cheat sheet. |
+| NOT-1 | "egen uttagspunkt" är ändrat till "uttagspunkt", som i 14 kap. 4 §. | samma celler | ED-ANM-02, BESLUT.md, 24 §5.6 och cheat sheet. |
+
+Ändringsloggen för omgång 9 har 2 rader (Omgång = 9, Fynd-ID B53-9-ED-ANM-02). Totalt har `rattningar_v53.csv` och fliken Rättningar v53 36 865 rader för omgång 1–9, och omgång 1–8 är oförändrade. Bygghandboken: 4 ersättningar i 24, 96 och cheat sheet, och BESLUT.md är ombyggd (153 poster: 111 beslutade, 41 tillfälliga driftval, 1 öppen).
+
+### Maskinella kontroller efter omgång 9 (jämfört med v53 efter omgång 8)
+
+| Kontroll | Utfall |
+|---|---|
+| Ändrade celler som saknas i ändringsloggen | 0 av 2 |
+| Förlorade hyperlänkar | 0 |
+| Interna länkar till en flik som inte finns | 0 av 21 477 |
+| Rader utanför sin Excel-tabell | 0 |
+| Nya dubbla ID | 0 |
+| Ändrad tryckt R/D/O-status | 0 |
+| "ÖPPEN FRÅGA" utan ID, eller för en fråga med status BESLUTAT | 0 |
+| ID i matrisen mot `oppna_fragor_v53.csv` | 0 och 0 (oförändrat) |
+| slutkontroll.py | Samma utfall som efter omgång 8 |
+| `check_hb.py` | 108 block, **0 fel** (samma utfall som efter omgång 8) |
+| `check_v53_regler.py` | **0 fel** (samma utfall som efter omgång 8) |
 
 ## Omgång 8 (2026-12-05): rättning av den oberoende granskningen
 
