@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T13:52:00.163672+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47525802230",
-  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261206090100_audit19_requalify_changed_customer_writers.sql",
-  "latest_migration_schema_effect": "Registers the 33 unregistered audit_logs writers in the AUDIT19 source contract (20261206090000, helper 41ae39d2 -> c7b52c76) and requalifies the anonymize/merge customer writer pins (20261206090100, -> a6cde9c6); function-body-only change on top of PR #1289 main 7e1421591; captured from PR #1291 head e457f7cf9.",
+  "generated_at": "2026-12-05T18:40:28.702156+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554323279",
+  "sha256": "8059d1cb4dcbe9edabb0a78d315d0a34d511e25bb39a4a0c2e5e389afd616ee0",
+  "latest_migration": "20261206100000_single_invoice_credit_notes.sql",
+  "latest_migration_schema_effect": "Single-invoice credit notes (20261206100000, BILLNEG01.04): four private gridex_invoice_groups tables, their guard/receipt functions and the service-role issuer public.gridex_issue_single_invoice_credit_v1, on top of the AUDIT19 writer qualification (20261206090000/090100); captured from PR #1304 head 3ec4e2d2e.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "3ec4e2d2e4c0609d4e1e2f95eb6be01ec247620d",
+    "source_tree": "ff9d665482ee53fef6cea28a11742c7fa45d82d0",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47554323279,
+    "workflow_job_id": 145780962100,
+    "attempt": 1,
+    "artifact_id": 15947596762,
+    "artifact_name": "staff-schema-capture-3ec4e2d2e4c0609d4e1e2f95eb6be01ec247620d",
+    "artifact_archive_sha256": "c502ae8466b8fc5c6a26c837cc67aaf1945225ed71276bf1df1fa1d44f2f6493",
+    "artifact_archive_bytes": 2321196,
+    "capture_receipt_sha256": "bc08bb3babd9e708797cd94d99e17757ded7578806473364c0c00b6bb366a49a",
+    "raw_output_sha256": {
+      "database.types.ts": "8059d1cb4dcbe9edabb0a78d315d0a34d511e25bb39a4a0c2e5e389afd616ee0",
+      "schema.sql": "9b86fbf9448dfbdd1a329cd505c2b4b3d796c82726d67b120e5de64ee2559f87",
+      "schema.fingerprint.json": "c0543ecbb4b40ba263f611cc13b4c828a169544e59ededc3b44acc4e03173c7c"
+    },
+    "schema_fingerprint": "6c65820a9163325245bf7e4f11088dd43966c58836f523a24977fac6695927ff",
+    "actual_capture_completed_at": "2026-12-05T18:40:28.702156+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1791,
+      "sha256": "2bdae8123f2b16161ff360280fdb0dbff42873a9af687039aa71342063fc33b6"
+    }
+  },
+  "pre_20261206_billneg0104_main_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e457f7cf9bda6ead4b3a8c67aded3010dda1380b",
     "source_tree": "c8cc2ac3a2ff61e673b92ffd1400a0f9fe1fdd63",
