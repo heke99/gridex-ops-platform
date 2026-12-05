@@ -94,6 +94,15 @@ async function customerGraph(db: PGlite, customer: string, company: string, flag
   await seed(db, 'public.powers_of_attorney', { company_id: company, customer_id: customer, document_path: `poa/${customer}.pdf` })
   await seed(db, 'public.customer_contract_documents', { company_id: company, customer_contract_id: contract, storage_bucket: 'customer-contract-documents', storage_path: `${company}/${contract}.pdf`, document_sha256: 'a'.repeat(64) })
   await seed(db, 'public.audit_logs', { company_id: company, entity_type: 'customer', entity_id: customer, action: 'customer.created', new_values: { email: `${customer}@example.test` }, system_actor: 'fixture', actor_type: 'system' })
+  await seed(db, 'public.audit_logs', { company_id: company, entity_type: 'customer', entity_id: customer, action: 'customer.updated',
+    old_values: { id: customer, company_id: company, first_name: 'Test', last_name: 'Person', personal_number: '199001019802', email: 'a@example.test',
+      phone: '+46700000000', status: 'draft', contact: { phone: '+46700000001', customer_id: customer } },
+    new_values: { id: customer, status: 'active', billing_street: 'Gatan 1', billing_postal_code: '11122', billing_city: 'Stad' }, system_actor: 'fixture', actor_type: 'system' })
+  await db.query(`insert into public.masterdata_audit_log (entity_type, entity_id, action, old_data, new_data)
+    values ('customer_site', $1, 'update', $2, $3)`, [site,
+    JSON.stringify({ id: site, customer_id: customer, address_line_1: 'Gatan 1', postal_code: '11122', city: 'Stad', contact_name: 'Test Person', phone: '+4670' }),
+    JSON.stringify({ id: site, customer_id: customer, address_line_1: 'Gatan 2', grid_area_code: 'ABC' })])
+  await seed(db, 'public.customer_invoices', { company_id: company, customer_id: customer, pdf_path: `companies/${company}/invoices/${customer}.pdf`, metadata: { bucket: 'customer-invoices' }, invoice_reference: `INV-${customer}` })
   return { site, point, contract }
 }
 
@@ -121,6 +130,12 @@ describe('wipe flagged test customers migration', () => {
       where p.proname = 'capture_v1' and p.pronamespace = 'gridex_correction_process'::regnamespace`)
     // Production retention catalog row for the correction-process fact journal.
     await template.exec(`insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
+    // Production retention catalog row for legal acceptances (the guard's own refusal is asserted below).
+    await template.exec(`insert into gridex_ediel_retention.record_class_catalog values ('legal_acceptance_personal_snapshot',
+      'customer_legal_acceptances', 'ediel.retention.legal_history', 'redact_legal_acceptance_personal', '{}')`)
+    // masterdata_audit_log exists only in production (no CREATE in the chain); its production definition.
+    await template.exec(`create table public.masterdata_audit_log (id uuid primary key default gen_random_uuid(), entity_type text,
+      entity_id uuid, action text, performed_by uuid, old_data jsonb, new_data jsonb, created_at timestamptz default now())`)
     await template.exec(`set session_replication_role = replica`)
     for (const [id, name] of [[B3AD, 'b3ad'], [C1858, '1858 test'], [CC88, 'cc88'], [OTHER, 'other tenant']]) {
       await seed(template, 'public.companies', { id, name })
@@ -169,10 +184,21 @@ describe('wipe flagged test customers migration', () => {
       // Audit rows preserved (fixture rows untouched, unmasked) and new receipts added.
       expect(await count(db, `select 1 from audit_logs where action = 'customer.created' and entity_id = any($1) and new_values ? 'email'`, [ids])).toBe(6)
       expect(await count(db, `select 1 from audit_logs`)).toBeGreaterThan(auditBefore)
-      expect(await count(db, `select 1 from audit_logs where action = 'customer.deleted_test' and entity_id = $1`, [SANCTIONED])).toBe(1)
+      // The sanctioned function's audit row is attributed to the labelled system actor, never a user.
+      const sanctioned = (await db.query<Record<string, unknown>>(`select actor_user_id, actor_type, system_actor, metadata from audit_logs
+        where action = 'customer.deleted_test' and entity_id = $1`, [SANCTIONED])).rows
+      expect(sanctioned).toHaveLength(1)
+      expect(sanctioned[0]).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261206090000_wipe_flagged_test_customers',
+        metadata: { reason: 'owner_approved_test_data_wipe', approved: '2026-12-04', migration: '20261206090000_wipe_flagged_test_customers', actor_type: 'system' } })
+      expect(await count(db, `select 1 from audit_logs where action like 'customer.test_wipe%' and (actor_user_id is not null or actor_type <> 'system'
+        or metadata ->> 'reason' is distinct from 'owner_approved_test_data_wipe')`)).toBe(0)
       expect(await count(db, `select 1 from audit_logs where action = 'customer.test_wipe_purged'`)).toBe(6)
       // Storage queued, not deleted.
-      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where status = 'pending'`)).toBe(12)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where status = 'pending'`)).toBe(18)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where bucket = 'customer-invoices' and storage_path like 'companies/%/invoices/%.pdf'`)).toBe(6)
+      // Masking is off: personal data in kept audit rows is unchanged.
+      expect(await count(db, `select 1 from audit_logs where entity_id = any($1) and old_values ->> 'personal_number' = '199001019802'`, [ids])).toBe(6)
+      expect(await count(db, `select 1 from masterdata_audit_log where old_data ->> 'address_line_1' = 'Gatan 1'`)).toBe(9)
     })
   }, 600_000)
 
@@ -222,11 +248,40 @@ describe('wipe flagged test customers migration', () => {
     })
   }, 600_000)
 
-  it('optional audit PII masking stays off in the migration and works when enabled', async () => {
+  it('PII masking (on): masks only the wiped ids, keeps rows, actions, timestamps and ids', async () => {
     await inTransaction(async (db) => {
-      await db.exec(MIGRATION.replace('p_mask_audit_pii => false\n);', 'p_mask_audit_pii => true\n);'))
-      expect(await count(db, `select 1 from audit_logs where entity_id = any($1) and (new_values ? 'email' or old_values ? 'email' or old_values ? 'personal_number')`, [Object.keys(TARGETS)])).toBe(0)
-      expect(await count(db, `select 1 from audit_logs where entity_id = any($1) and action = 'customer.created'`, [Object.keys(TARGETS)])).toBe(6)
+      const ids = Object.keys(TARGETS)
+      const keep = [KEEP_B3AD, KEEP_CC88, KEEP_OTHER]
+      const before = (await db.query<{ id: string; action: string; created_at: string }>(`select id, action, created_at::text from audit_logs where entity_id = any($1) order by id`, [ids])).rows
+      const keepBefore = (await db.query(`select * from audit_logs where entity_id = any($1) order by id`, [keep])).rows
+      const keepMdBefore = (await db.query(`select * from masterdata_audit_log m where (old_data ->> 'customer_id') = any($1) order by id`, [keep])).rows
+      const on = MIGRATION.replace('p_mask_audit_pii => false\n);', 'p_mask_audit_pii => true\n);')
+      expect(on).not.toBe(MIGRATION)
+      await db.exec(on)
+      const after = (await db.query<{ id: string; action: string; created_at: string }>(`select id, action, created_at::text from audit_logs where entity_id = any($1) and action not like 'customer.test_wipe%' and action <> 'customer.deleted_test' order by id`, [ids])).rows
+      expect(after.filter((row) => before.some((b) => b.id === row.id))).toEqual(before)
+      const updated = (await db.query<{ old_values: Record<string, unknown>; new_values: Record<string, unknown>; entity_id: string }>(
+        `select entity_id, old_values, new_values from audit_logs where action = 'customer.updated' and entity_id = any($1)`, [ids])).rows
+      expect(updated).toHaveLength(6)
+      for (const row of updated) {
+        expect(row.old_values).toMatchObject({ id: row.entity_id, status: 'draft', first_name: '[maskerad]', last_name: '[maskerad]',
+          personal_number: '[maskerad]', email: '[maskerad]', phone: '[maskerad]', contact: { phone: '[maskerad]', customer_id: row.entity_id } })
+        expect(row.new_values).toMatchObject({ id: row.entity_id, status: 'active', billing_street: '[maskerad]', billing_postal_code: '[maskerad]', billing_city: '[maskerad]' })
+      }
+      expect(await count(db, `select 1 from audit_logs where action = 'customer.created' and entity_id = any($1) and new_values ->> 'email' = '[maskerad]'`, [ids])).toBe(6)
+      // The sanctioned function's full-row copy is masked too.
+      expect(await count(db, `select 1 from audit_logs where action = 'customer.deleted_test' and old_values ->> 'personal_number' = '[maskerad]' and old_values ->> 'id' = $1`, [SANCTIONED])).toBe(1)
+      const md = (await db.query<{ old_data: Record<string, unknown>; new_data: Record<string, unknown> }>(
+        `select old_data, new_data from masterdata_audit_log where (old_data ->> 'customer_id') = any($1)`, [ids])).rows
+      expect(md).toHaveLength(6)
+      for (const row of md) {
+        expect(row.old_data).toMatchObject({ address_line_1: '[maskerad]', postal_code: '[maskerad]', city: '[maskerad]', contact_name: '[maskerad]', phone: '[maskerad]' })
+        expect(row.new_data).toMatchObject({ address_line_1: '[maskerad]', grid_area_code: 'ABC' })
+        expect(typeof row.old_data.id).toBe('string')
+      }
+      // Other customers' audit history is untouched.
+      expect((await db.query(`select * from audit_logs where entity_id = any($1) order by id`, [keep])).rows).toEqual(keepBefore)
+      expect((await db.query(`select * from masterdata_audit_log m where (old_data ->> 'customer_id') = any($1) order by id`, [keep])).rows).toEqual(keepMdBefore)
     })
     expect(MIGRATION).toMatch(/p_mask_audit_pii => false\n\);/)
   }, 600_000)
@@ -236,7 +291,7 @@ describe('wipe flagged test customers migration', () => {
       await db.exec('savepoint s')
       const without = MIGRATION.replace("    'public.customer_legal_acceptances:zz_record_retention_target',\n", '')
       expect(without).not.toBe(MIGRATION)
-      await expect(db.exec(without)).rejects.toThrow()
+      await expect(db.exec(without)).rejects.toThrow(/customer_record_native_class_retention_required/)
       await db.exec('rollback to savepoint s')
       expect(await count(db, `select 1 from customers where is_test_data`)).toBe(6)
     })
@@ -250,6 +305,38 @@ describe('wipe flagged test customers migration', () => {
         and (tgtype & 2) <> 0 and (tgtype & 8) <> 0`, [table, name]), guard).toBe(1)
     }
   })
+
+  it('storage job functions: verify before mark, retries, idempotent, system-actor audit, service role only', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(MIGRATION)
+      await db.exec(`set local request.jwt.claims = '{"role":"service_role"}'; set local role service_role`)
+      const claimed = (await db.query<{ c: Array<{ objectId: string; bucket: string; path: string }> }>(
+        `select public.gridex_claim_customer_test_wipe_storage_v1(500) as c`)).rows[0].c
+      expect(claimed).toHaveLength(18)
+      expect(Object.keys(claimed[0]).sort()).toEqual(['bucket', 'objectId', 'path'])
+      await db.exec('reset role')
+      // One object is still in storage although the remover reports it removed.
+      const present = claimed[0]
+      await db.query(`insert into storage.objects (bucket_id, name) values ($1, $2)`, [present.bucket, present.path])
+      await db.exec('set local role service_role')
+      const results = claimed.map((o, i) => ({ objectId: o.objectId, outcome: i === 1 ? 'failed' : i === 2 ? 'missing' : 'removed', ...(i === 1 ? { errorCode: 'storage_remove_failed' } : {}) }))
+      const first = (await db.query<{ r: Record<string, number> }>(`select public.gridex_confirm_customer_test_wipe_storage_v1($1::jsonb) as r`, [JSON.stringify(results)])).rows[0].r
+      expect(first).toMatchObject({ removed: 15, missing: 1, failed: 2, still_present: 1, skipped: 0 })
+      const again = (await db.query<{ r: Record<string, number> }>(`select public.gridex_confirm_customer_test_wipe_storage_v1($1::jsonb) as r`, [JSON.stringify(results)])).rows[0].r
+      expect(again).toMatchObject({ skipped: 16, failed: 2 })
+      const retry = (await db.query<{ c: Array<{ objectId: string }> }>(`select public.gridex_claim_customer_test_wipe_storage_v1(500) as c`)).rows[0].c
+      expect(retry.map((o) => o.objectId).sort()).toEqual([claimed[0].objectId, claimed[1].objectId].sort())
+      await db.exec('reset role')
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where id = $1 and status = 'failed' and last_error = 'storage_object_still_present' and attempts = 2`, [present.objectId])).toBe(1)
+      await db.query(`update gridex_private.customer_test_wipe_storage_queue_v1 set attempts = 5 where id = $1`, [present.objectId])
+      expect((await db.query<{ c: unknown[] }>(`select public.gridex_claim_customer_test_wipe_storage_v1(500) as c`)).rows[0].c).toHaveLength(1)
+      expect(await count(db, `select 1 from audit_logs where action = 'customer_test_wipe.storage_confirmed' and actor_user_id is null and actor_type = 'system'
+        and system_actor = 'gridex_customer_test_wipe_storage_job' and not (metadata ? 'path') and not (metadata ? 'bucket')`)).toBe(2)
+      await db.exec(`savepoint s; set local request.jwt.claims = '{"role":"authenticated"}'; set local role authenticated`)
+      await expect(db.query(`select public.gridex_claim_customer_test_wipe_storage_v1(10)`)).rejects.toThrow(/permission denied/)
+      await db.exec('rollback to savepoint s')
+    })
+  }, 600_000)
 
   it('never uses session_replication_role or CASCADE DDL', () => {
     const code = MIGRATION.replace(/--.*$/gm, '')

@@ -18,8 +18,12 @@
 --  7. Verifiering: inga kvarvarande referenser till raderade kund-/anläggnings-/mätpunkts-id i någon
 --     uuid- eller textkolumn (katalogdrivet, utom bevarade revisionstabeller), triggertillstånd
 --     identiska med före, och andra kunders radantal per tabell oförändrade.
--- audit_logs bevaras (inga rader raderas). PII-maskning i revisionsrader är ett separat, AVSTÄNGT
--- block (p_mask_audit_pii => false) i väntan på ägarbeslut.
+-- audit_logs bevaras (inga rader raderas). PII-maskning (personnummer, e-post, telefon, namn, adress) i
+-- audit_logs.old_values/new_values och masterdata_audit_log.old_data/new_data för exakt de raderade kund-,
+-- anläggnings- och mätpunkts-id:na är AV (p_mask_audit_pii => false) i väntan på ägarbeslut. Körkvittot
+-- sparar id:na så att en senare migration kan maska utan att gissa.
+-- Revisionsrader skrivs av systemaktören migration:20261206090000_wipe_flagged_test_customers (ingen användare)
+-- med metadata reason=owner_approved_test_data_wipe, approved=2026-12-04.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '300s';
 
@@ -34,11 +38,101 @@ CREATE TABLE IF NOT EXISTS gridex_private.customer_test_wipe_storage_queue_v1 (
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'removed', 'missing', 'failed')),
   queued_at timestamptz NOT NULL DEFAULT now(),
   processed_at timestamptz,
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  last_error text CHECK (last_error IS NULL OR length(last_error) <= 200),
   UNIQUE (run_id, bucket, storage_path)
 );
 ALTER TABLE gridex_private.customer_test_wipe_storage_queue_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON gridex_private.customer_test_wipe_storage_queue_v1 FROM PUBLIC, anon, authenticated;
-GRANT SELECT, UPDATE ON gridex_private.customer_test_wipe_storage_queue_v1 TO service_role;
+-- Ingen direkt åtkomst; app-jobbet går bara via de två SECURITY DEFINER-funktionerna nedan.
+REVOKE ALL ON gridex_private.customer_test_wipe_storage_queue_v1 FROM PUBLIC, anon, authenticated, service_role;
+
+-- Lagringsjobbet (lib/gdpr/testCustomerWipeStorageJob.ts): hämtar köade objekt (pending/failed, < 5 försök).
+CREATE OR REPLACE FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  IF coalesce(auth.role(), '') <> 'service_role' AND current_user NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_test_wipe_storage_service_role_required';
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_limit_invalid';
+  END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('objectId', q.id, 'bucket', q.bucket, 'path', q.storage_path) ORDER BY q.queued_at, q.id)
+    FROM (SELECT * FROM gridex_private.customer_test_wipe_storage_queue_v1
+          WHERE status IN ('pending', 'failed') AND attempts < 5 ORDER BY queued_at, id LIMIT p_limit) q), '[]'::jsonb);
+END $$;
+
+-- Verifiera före markering: removed/missing godtas bara när objektet inte finns i storage.objects.
+-- Idempotent: redan bekräftade objekt hoppas över. Revision via audit_logs med systemaktör, bara antal.
+CREATE OR REPLACE FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  r jsonb;
+  v_row gridex_private.customer_test_wipe_storage_queue_v1%rowtype;
+  v_outcome text;
+  v_counts jsonb := jsonb_build_object('removed', 0, 'missing', 0, 'failed', 0, 'still_present', 0, 'skipped', 0);
+BEGIN
+  IF coalesce(auth.role(), '') <> 'service_role' AND current_user NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_test_wipe_storage_service_role_required';
+  END IF;
+  IF jsonb_typeof(p_results) IS DISTINCT FROM 'array' OR jsonb_array_length(p_results) NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_results_invalid';
+  END IF;
+  FOR r IN SELECT value FROM jsonb_array_elements(p_results) LOOP
+    v_outcome := r ->> 'outcome';
+    IF jsonb_typeof(r) IS DISTINCT FROM 'object' OR v_outcome IS NULL OR v_outcome NOT IN ('removed', 'missing', 'failed')
+       OR coalesce(r ->> 'objectId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_results_invalid';
+    END IF;
+    SELECT * INTO v_row FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE id = (r ->> 'objectId')::uuid FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'customer_test_wipe_storage_object_not_found';
+    END IF;
+    IF v_row.status IN ('removed', 'missing') THEN
+      v_counts := jsonb_set(v_counts, '{skipped}', to_jsonb((v_counts ->> 'skipped')::int + 1));
+      CONTINUE;
+    END IF;
+    IF v_outcome <> 'failed' AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = v_row.bucket AND o.name = v_row.storage_path) THEN
+      v_outcome := 'failed';
+      r := r || jsonb_build_object('errorCode', 'storage_object_still_present');
+      v_counts := jsonb_set(v_counts, '{still_present}', to_jsonb((v_counts ->> 'still_present')::int + 1));
+    END IF;
+    UPDATE gridex_private.customer_test_wipe_storage_queue_v1
+    SET status = v_outcome, attempts = attempts + 1, processed_at = now(),
+        last_error = CASE WHEN v_outcome = 'failed' THEN left(coalesce(r ->> 'errorCode', 'storage_remove_failed'), 200) END
+    WHERE id = v_row.id;
+    v_counts := jsonb_set(v_counts, ARRAY[v_outcome], to_jsonb((v_counts ->> v_outcome)::int + 1));
+  END LOOP;
+  INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, entity_type, entity_id, action, metadata)
+  VALUES (NULL, 'system', 'gridex_customer_test_wipe_storage_job', 'customer_test_wipe_storage', 'batch',
+    'customer_test_wipe.storage_confirmed', v_counts || jsonb_build_object(
+      'pending', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE status IN ('pending', 'failed'))));
+  RETURN v_counts;
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(jsonb) TO service_role;
+
+-- PII-maskning (rekursivt i jsonb): ersätter värden för personnummer, e-post, telefon, namn och
+-- adressfält med '[maskerad]'. Nycklar, id, åtgärder och tidsstämplar lämnas orörda.
+CREATE FUNCTION pg_temp.gridex_mask_pii_jsonb_v1(p jsonb) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $mask$
+DECLARE v jsonb;
+BEGIN
+  IF jsonb_typeof(p) = 'object' THEN
+    SELECT coalesce(jsonb_object_agg(e.key,
+        CASE WHEN e.key !~ '(_id|_ids|^id)$' AND e.value <> 'null'::jsonb
+               AND e.key ~ '(personal_number|identity_number|org_number|organization_number|personnummer|email|phone|mobile|first_name|last_name|full_name|^name$|contact_name|company_name|care_of|birth|address|street|postal|zip|city|apartment|sweref99|latitude|longitude)'
+             THEN to_jsonb('[maskerad]'::text) ELSE pg_temp.gridex_mask_pii_jsonb_v1(e.value) END), '{}'::jsonb)
+      INTO v FROM jsonb_each(p) e;
+    RETURN v;
+  ELSIF jsonb_typeof(p) = 'array' THEN
+    SELECT coalesce(jsonb_agg(pg_temp.gridex_mask_pii_jsonb_v1(a.value) ORDER BY a.o), '[]'::jsonb)
+      INTO v FROM jsonb_array_elements(p) WITH ORDINALITY a(value, o);
+    RETURN v;
+  END IF;
+  RETURN p;
+END
+$mask$;
 
 CREATE FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(
   p_expected_customers jsonb,          -- {"<customer id>": "<company id>", ...}
@@ -72,6 +166,9 @@ DECLARE
   v_entry text[];
   v_saved_claims text;
   v_result jsonb;
+  v_placeholder uuid;
+  v_approval jsonb := jsonb_build_object('reason', 'owner_approved_test_data_wipe', 'approved', '2026-12-04',
+    'migration', '20261206090000_wipe_flagged_test_customers');
 BEGIN
   -- 1. Ägarkontroll.
   IF current_user NOT IN ('postgres', 'supabase_admin')
@@ -197,18 +294,17 @@ BEGIN
                     AND nullif(x.%I, %L) IS NOT NULL AND %s IS NOT NULL ON CONFLICT DO NOTHING',
       CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = v_entry[1]::regclass AND attname = 'company_id') THEN 'x.company_id::uuid' ELSE 'NULL::uuid' END,
       v_entry[1], format((SELECT expr FROM wipe_key WHERE rel = v_entry[1]::regclass), 'x'),
-      CASE WHEN left(v_entry[2], 1) = '''' THEN v_entry[2] ELSE format('x.%I', v_entry[2]) END,
+      CASE WHEN left(v_entry[2], 1) IN ('''', '(') THEN v_entry[2] ELSE format('x.%I', v_entry[2]) END,
       v_entry[3], v_entry[1]::regclass, format((SELECT expr FROM wipe_key WHERE rel = v_entry[1]::regclass), 'x'), v_entry[1]::regclass::oid,
-      v_entry[3], '', CASE WHEN left(v_entry[2], 1) = '''' THEN v_entry[2] ELSE format('x.%I', v_entry[2]) END)
+      v_entry[3], '', CASE WHEN left(v_entry[2], 1) IN ('''', '(') THEN v_entry[2] ELSE format('x.%I', v_entry[2]) END)
       USING v_run;
   END LOOP;
 
   -- Revisionsrad per kund (bara id och antal; ingen radkopia).
-  INSERT INTO public.audit_logs (company_id, entity_type, entity_id, action, metadata, system_actor)
-  SELECT c.company_id, 'customer', c.id::text, 'customer.test_wipe_purged',
-    jsonb_build_object('run_id', v_run, 'source', '20261206090000_wipe_flagged_test_customers',
-      'sanctioned', c.id = ANY (p_sanctioned_customer_ids), 'rows_in_scope', (SELECT count(*) FROM wipe_rows)),
-    'migration:20261206090000_wipe_flagged_test_customers'
+  INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action, metadata)
+  SELECT NULL, 'system', 'migration:20261206090000_wipe_flagged_test_customers', c.company_id, 'customer', c.id::text, 'customer.test_wipe_purged',
+    v_approval || jsonb_build_object('run_id', v_run,
+      'sanctioned', c.id = ANY (p_sanctioned_customer_ids), 'rows_in_scope', (SELECT count(*) FROM wipe_rows))
   FROM public.customers c WHERE c.id = ANY (v_targets);
 
   -- 5. Lyft namngivna spärrar.
@@ -252,7 +348,22 @@ BEGIN
     v_saved_claims := current_setting('request.jwt.claims', true);
     PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
     FOR r IN SELECT id, company_id FROM public.customers WHERE id = ANY (p_sanctioned_customer_ids) LOOP
-      PERFORM public.gridex_delete_test_customer_v1(r.company_id, r.id, '00000000-0000-0000-0000-000000000000'::uuid);
+      -- Funktionen kräver ett aktörs-uuid. Ingen användare utför åtgärden: ett slumpat uuid som inte
+      -- finns i auth.users skickas och funktionens revisionsrad skrivs om i samma transaktion till
+      -- systemaktören (actor_user_id NULL). Uuid:t blir aldrig synligt efter commit.
+      LOOP
+        v_placeholder := gen_random_uuid();
+        EXIT WHEN NOT EXISTS (SELECT 1 FROM auth.users WHERE id = v_placeholder);
+      END LOOP;
+      PERFORM public.gridex_delete_test_customer_v1(r.company_id, r.id, v_placeholder);
+      UPDATE public.audit_logs
+      SET actor_user_id = NULL, actor_type = 'system', system_actor = 'migration:20261206090000_wipe_flagged_test_customers',
+          metadata = coalesce(metadata, '{}'::jsonb) || v_approval || jsonb_build_object('run_id', v_run)
+      WHERE actor_user_id = v_placeholder AND entity_id = r.id::text AND action = 'customer.deleted_test';
+      GET DIAGNOSTICS v_n = ROW_COUNT;
+      IF v_n <> 1 OR EXISTS (SELECT 1 FROM public.audit_logs WHERE actor_user_id = v_placeholder) THEN
+        RAISE EXCEPTION 'test_customer_wipe_sanctioned_audit_actor_unresolved';
+      END IF;
       v_counts := jsonb_set(v_counts, '{public.customers}', to_jsonb(coalesce((v_counts ->> 'public.customers')::bigint, 0) + 1));
     END LOOP;
     PERFORM set_config('request.jwt.claims', coalesce(v_saved_claims, ''), true);
@@ -293,26 +404,36 @@ BEGIN
              AND (a.atttypid = 'uuid'::regtype OR (a.atttypid = 'text'::regtype AND a.attname ~ 'id$'))
              AND NOT (c.oid = ANY (ARRAY(SELECT to_regclass(t) FROM unnest(p_retained_tables) t)))
              AND c.oid <> 'gridex_private.customer_test_wipe_storage_queue_v1'::regclass LOOP
-    EXECUTE format('SELECT count(*) FROM %s WHERE %I%s = ANY ($1)', r.rel, r.attname, CASE WHEN r.atttypid = 'uuid'::regtype THEN '' ELSE '::text' END)
-      INTO v_n USING CASE WHEN r.atttypid = 'uuid'::regtype THEN v_root_ids::text[] ELSE v_root_ids::text[] END;
+    EXECUTE format('SELECT count(*) FROM %s WHERE %I::text = ANY ($1::text[])', r.rel, r.attname) INTO v_n USING v_root_ids::text[];
     IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_reference_remaining %.%', r.rel, r.attname; END IF;
   END LOOP;
 
   -- Valfri PII-maskning i bevarade revisionsrader (AV tills ägaren beslutar).
   IF p_mask_audit_pii THEN
-    UPDATE public.audit_logs SET
-      old_values = old_values - ARRAY['personal_number', 'personal_number_normalized', 'org_number', 'email', 'email_normalized', 'phone', 'phone_normalized', 'first_name', 'last_name', 'full_name', 'name', 'birth_date', 'address', 'street', 'postal_code', 'city'],
-      new_values = new_values - ARRAY['personal_number', 'personal_number_normalized', 'org_number', 'email', 'email_normalized', 'phone', 'phone_normalized', 'first_name', 'last_name', 'full_name', 'name', 'birth_date', 'address', 'street', 'postal_code', 'city']
-    WHERE entity_id = ANY (v_root_ids::text[]);
+    UPDATE public.audit_logs
+    SET old_values = pg_temp.gridex_mask_pii_jsonb_v1(old_values), new_values = pg_temp.gridex_mask_pii_jsonb_v1(new_values)
+    WHERE (entity_id = ANY (v_root_ids::text[]) OR resource_id = ANY (v_root_ids::text[]))
+      AND (old_values IS DISTINCT FROM pg_temp.gridex_mask_pii_jsonb_v1(old_values)
+        OR new_values IS DISTINCT FROM pg_temp.gridex_mask_pii_jsonb_v1(new_values));
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_counts := v_counts || jsonb_build_object('audit_logs_masked', v_n);
+    IF to_regclass('public.masterdata_audit_log') IS NOT NULL THEN
+      EXECUTE 'UPDATE public.masterdata_audit_log SET old_data = pg_temp.gridex_mask_pii_jsonb_v1(old_data),
+          new_data = pg_temp.gridex_mask_pii_jsonb_v1(new_data)
+        WHERE entity_id = ANY ($1) AND (old_data IS DISTINCT FROM pg_temp.gridex_mask_pii_jsonb_v1(old_data)
+          OR new_data IS DISTINCT FROM pg_temp.gridex_mask_pii_jsonb_v1(new_data))' USING v_root_ids;
+      GET DIAGNOSTICS v_n = ROW_COUNT;
+      v_counts := v_counts || jsonb_build_object('masterdata_audit_log_masked', v_n);
+    END IF;
   END IF;
 
-  v_result := jsonb_build_object('noop', false, 'run_id', v_run, 'customers', cardinality(v_targets),
+  v_result := v_approval || jsonb_build_object('noop', false, 'run_id', v_run, 'customers', cardinality(v_targets),
+    'customer_ids', to_jsonb(v_targets), 'site_ids', to_jsonb(v_sites), 'metering_point_ids', to_jsonb(v_points),
+    'audit_pii_masked', p_mask_audit_pii,
     'sites', cardinality(v_sites), 'metering_points', cardinality(v_points), 'deleted', v_counts,
     'storage_queued', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE run_id = v_run));
-  INSERT INTO public.audit_logs (entity_type, entity_id, action, metadata, system_actor)
-  VALUES ('customer_test_wipe', v_run::text, 'customer.test_wipe_completed', v_result, 'migration:20261206090000_wipe_flagged_test_customers');
+  INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, entity_type, entity_id, action, metadata)
+  VALUES (NULL, 'system', 'migration:20261206090000_wipe_flagged_test_customers', 'customer_test_wipe', v_run::text, 'customer.test_wipe_completed', v_result);
   DROP TABLE wipe_rows, wipe_fk, wipe_key, wipe_other_counts, wipe_trigger_before;
   RETURN v_result;
 END
@@ -371,10 +492,13 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
   p_storage_refs => ARRAY[
     'public.customer_authorization_documents:storage_bucket:file_path',
     'public.customer_contract_documents:storage_bucket:storage_path',
-    'public.powers_of_attorney:''customer-documents'':document_path'
+    'public.powers_of_attorney:''customer-documents'':document_path',
+    'public.customer_invoices:(x.metadata->>''bucket''):pdf_path',
+    'public.customer_invoice_documents:(coalesce(x.storage_bucket, x.metadata->>''bucket'')):file_path'
   ]::text[],
   p_retained_tables => ARRAY['public.audit_logs', 'public.masterdata_audit_log', 'public.canonical_audit_events', 'gridex_correction_process.facts']::text[],
   p_mask_audit_pii => false
 );
 
 DROP FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(jsonb, uuid[], text[], text[], text[], text[], boolean);
+DROP FUNCTION pg_temp.gridex_mask_pii_jsonb_v1(jsonb);

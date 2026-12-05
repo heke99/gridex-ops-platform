@@ -1,0 +1,33 @@
+import { randomUUID } from 'node:crypto'
+import { NextRequest, NextResponse } from 'next/server'
+import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
+import { withAutomationLock } from '@/lib/automation/locks'
+import { runTestCustomerWipeStorageJob } from '@/lib/gdpr/testCustomerWipeStorageJob'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+// Manual, one-off trigger (not scheduled in vercel.json): run after the wipe migration has committed.
+async function run(request: NextRequest) {
+  if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'TEST_CUSTOMER_WIPE_STORAGE_SECRET', allowVercelCron: false })) {
+    return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
+  }
+  try {
+    const result = await withAutomationLock({
+      lockKey: 'maintenance:test-customer-wipe-storage',
+      companyId: null,
+      ttlSeconds: 600,
+      metadata: { source: 'test_customer_wipe_storage' },
+      run: () => runTestCustomerWipeStorageJob({ limit: 100 }),
+    })
+    return NextResponse.json({ ok: true, result })
+  } catch (error) {
+    const traceId = randomUUID()
+    console.error('[test-customer-wipe-storage] failed', { traceId, error })
+    return NextResponse.json({ ok: false, error: 'Lagringsrensningen kunde inte köras.', code: 'test_customer_wipe_storage_failed', trace_id: traceId }, { status: 500 })
+  }
+}
+
+export async function POST(request: NextRequest) {
+  return run(request)
+}
