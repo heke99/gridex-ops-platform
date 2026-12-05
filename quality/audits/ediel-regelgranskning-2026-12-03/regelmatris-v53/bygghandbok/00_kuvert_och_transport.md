@@ -88,7 +88,7 @@ Sänd alltid exakt `UNA:+.? '` (nio tecken) som första bytes i filen. Läs tjä
 | 5 | Reserverad | M | an1 | blanksteg | ENV-UNA-5 |
 | 6 | Segmentavslut | M | an1 | `'` | ENV-UNA-6 |
 
-Källa: T §4.1.1 s. 23 (UNA ska alltid skickas) och §2.1.2 s. 13 (CONTRL kontrollerar att korrekta separatorer används enligt UNA). Gridex sänder alltid UNA med de fasta tecknen. Mottagning: Öppen fråga (Svk33/E43, till Svenska kraftnät: exakt CONTRL-utfall när UNA saknas eller avviker). Tills vidare: tjänstetecknen läses enligt UNA och kuvertets syntaxversion; saknas UNA tolkas utbytet med standardtecknen; negativt CONTRL sänds bara när en syntaxregel träffar och giltig returväg finns.
+Källa: T §4.1.1 s. 23 (UNA ska alltid skickas) och §2.1.2 s. 13 (CONTRL kontrollerar att korrekta separatorer används enligt UNA). Gridex sänder alltid UNA med de fasta tecknen. Mottagning: UNOC:3 utan UNA men med Ediels tryckbara tecken ger negativt CONTRL med 0083=4 (beslutat: ISO 9735 Amd.1 bilaga D not 1; T §2.1.2; VF-13). Öppen fråga (Svk33, till Svenska kraftnät) för UNA med avvikande men läsbara tecken och för saknad UNA med syntaxversionens standardavgränsare. Tills vidare: tecknen läses enligt UNA respektive standarden; negativt CONTRL sänds bara när en syntaxregel träffar och giltig returväg finns.
 
 ---
 
@@ -293,7 +293,7 @@ Källa: T A.3.7 s. 49–51; CERT-MIME-OUTER, CERT-MIME-INNER.
 
 * **Alla PRODAT** krypteras med S/MIME. Tillhörande kvittenser (APERAK, CONTRL) krypteras inte. Andra meddelanden (t.ex. UTILTS) bara efter bilateral överenskommelse. TLS gäller alltid (T §3.1 s. 20–21; T-21, T7-EDI-SMIME).
 * TLS krävs alltid; utan TLS sänds inget.
-* Undantag vid tillfälligt fel (T §3.1 s. 20; T A.3.2.1 s. 44): har inget certifikat kunnat erhållas för mottagaren sänds PRODAT **i klartext över TLS**, och larm går. I normalfall sänds PRODAT aldrig i klartext. Öppen fråga (Svk34/E53, till Svenska kraftnät: gäller T Bilaga A.3.2.1 före CP-SVK §4.4.7 c). Tills vidare: T följs, med larm; ett strängare driftval (paus) får införas bara som eget motiverat beslut med ID. v52 T-21 och RW-04 (håll inne meddelandet) är strängare än T och följs inte (avvikelse H1-02).
+* Har inget certifikat erhållits för mottagaren (T A.3.2.1 s. 44) sänds PRODAT **i klartext över TLS**, och larm går; T ställer här inget villkor om tillfälligt fel. Kan PRODAT inte krypteras på grund av tillfälligt fel sänds meddelandet okrypterat med TLS kvar, endast undantagsvis (T §3.1 s. 20). I övrigt sänds PRODAT aldrig i klartext. Öppen fråga (Svk34/E53, till Svenska kraftnät: gäller T Bilaga A.3.2.1 före CP-SVK §4.4.7 c). Tills vidare: T följs, med larm; ett strängare driftval (paus) får införas bara som eget motiverat beslut med ID. v52 T-21 och RW-04 (håll inne meddelandet) är strängare än T och följs inte (avvikelse H1-02).
 
 ### 10.2 Kryptering vid sändning (T A.3.2.1 s. 43–44, A.3.7 s. 49–51)
 
@@ -337,7 +337,7 @@ Sökregler (T A.3.2.1–A.3.2.2 s. 44–45; T-23, VW-11):
 * Generering: periodicitet 1 timme, marginaltid 23 timmar, giltighet 24 timmar (A.3.5). Publicering 1 gång per dygn (A.3.4). Processöversikt: 1 dygn, marginal 3 minuter (A.4.8). Styr på den signerade listans `thisUpdate/nextUpdate`, inte på dessa siffror (CERT-CRL-PUBLICERING).
 * Hämta ny CRL när giltig saknas; valfritt inom marginaltiden; inte annars (A.3.2.2).
 * Forcerad CRL kan publiceras mellan ordinarie körningar; en tidigare hämtad lista kan vara giltig men sakna den nya spärren (A.3.6; RW-07).
-* **Kan ny CRL inte hämtas från någon CDP:** använd närmast föregående CRL även om den gått ut, och larma administratören (T A.3.2.1 s. 44, A.4.5 s. 53; T-24, CERT-CRL-FEL). Det gäller bara som undantag vid tillfälligt fel. Öppen fråga (Svk34/E53, till Svenska kraftnät: gäller T före CP-SVK ver 5 §4.4.7 c, där användning då sker på förlitande parts egen risk). Tills vidare: föregående CRL och larm enligt T.
+* **Kan ny CRL inte hämtas från någon CDP:** använd närmast föregående CRL även om den gått ut, och larma administratören (T A.3.2.1 s. 44, A.4.5 s. 53; T-24, CERT-CRL-FEL). Det är ett undantag som bara gäller när ingen CDP kan nås. Öppen fråga (Svk34/E53, till Svenska kraftnät: gäller T före CP-SVK ver 5 §4.4.7 c, där användning då sker på förlitande parts egen risk). Tills vidare: föregående CRL och larm enligt T.
   *Not:* v52 WD-07, VW-12 och RW-04 (blockera automatisk sändning när aktuell spärrkontroll saknas) följs inte; de motsäger T-24 (avvikelse H1-01). Ett certifikat som **är spärrat** i en giltig lista används aldrig.
 
 ### 10.6 Livslängd och förnyelse

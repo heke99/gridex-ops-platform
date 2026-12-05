@@ -1,10 +1,59 @@
 # Kontroll av regelmatris v53
 
-**Fil:** `Ediel_regelmatris_Gridex_OPS_v53.xlsx` efter omgång 7, SHA-256 `ac0e15c329fbc86add0d81b5a1720b95de8bb3d8c7007a325c5333da3bf86650`.
+**Fil:** `Ediel_regelmatris_Gridex_OPS_v53.xlsx` efter omgång 8, SHA-256 `e248eaa1a157f1fd9a035b220c5e30b4751bfdfcc6165711f414ed2f50578ce3`.
+**Efter omgång 7:** SHA-256 `ac0e15c329fbc86add0d81b5a1720b95de8bb3d8c7007a325c5333da3bf86650`.
 **Efter omgång 6:** SHA-256 `dc892a83ae885ff286803d5fd44f5bcd6affb99723861999cc1bfba966654a5c`.
 **Bygger på** v52, SHA-256 `20f48be68c703704ade80b60f722ef7ee8712818fbf4cdb715f50dda89fac250`. v52 är inte ändrad.
 
-Övriga filer efter omgång 7: `rattningar_v53.csv` `b33db6c6148553aac92301ac2a2d641c56ea94a3332602b3c0edcbf7e3e4395f`, `oppna_fragor_v53.csv` `9f6410a6d46874953e48b98f2dac443cabae5257e57c07e22403239322d5ed35`, `../beslut/BESLUTSTABELL_v53.tsv` `757ef9405b23178079d67ecbb313136b2847a6cd61c6b5d26994e2a1a47635b0`.
+Övriga filer efter omgång 8: `rattningar_v53.csv` `b0e63527ca607f9cf7e4fe23e376fe23e69eba6067a84291d8eca97cffd21e6a`, `oppna_fragor_v53.csv` `8aaa118de50f378f6fd6e5400c0d840cfff9ff964a74acb86d3d31edb4c56f1f`, `../beslut/BESLUTSTABELL_v53.tsv` `e3af6364191c8c36393e9b0f24b5bacc1bc5383abf8706630107b4062e86525e`, `../beslut/BREV_slutliga_fragor.md` `d0a0b52eb4b37d0c946387f0afe629fd77623c1425cee7e7aefe7c0dee8e53b6`, `../beslut/BREV_att_skicka_2026-12-05.md` `01cb2a475abd3e4e35b0185f411c37a040c03ada6e0e9200ef73d38d232691c8`.
+
+Efter omgång 7 var: `rattningar_v53.csv` `b33db6c6148553aac92301ac2a2d641c56ea94a3332602b3c0edcbf7e3e4395f`, `oppna_fragor_v53.csv` `9f6410a6d46874953e48b98f2dac443cabae5257e57c07e22403239322d5ed35`, `../beslut/BESLUTSTABELL_v53.tsv` `757ef9405b23178079d67ecbb313136b2847a6cd61c6b5d26994e2a1a47635b0`.
+
+## Omgång 8 (2026-12-05): rättning av den oberoende granskningen
+
+Underlag: `kontroll/GRANSKNING_v53.md` och `kontroll/granskning_v53_fynd.tsv` (18 fynd), `../beslut/kontroll_energidelning_forklaring.md` och `../beslut/verksamhetsbeslut_2026-12-05.md`. Beslutstabellen har 153 poster: 111 beslutade, 41 tillfälliga driftval och 1 öppen (Svk-TD24).
+
+Ändringsloggen för omgång 8 har 149 rader (kolumnen Omgång = 8). Totalt har `rattningar_v53.csv` och fliken Rättningar v53 36 863 rader för omgång 1–8, och omgång 1–7 är oförändrade.
+
+| Fynd | Ändring | Matris | Tabell, handbok och brev |
+|---|---|---:|---|
+| G53-01, G53-17 | Facit i Tidsprov Ediel D13–D16, D18–D21 och D23–D26 är `DTM+164:202703290000:203` respektive `DTM+164:202607150000:203` (E19; P s. 141; P27 s. 142–143). Bedömningen i F är "Avviker" och pekar på komponenten som länkas i H. Länkarna i H är orörda. Datumprov PRODAT-avslut F8, F10, F11, F14 och F15 har noten "inte trådvärde". | 29 | – |
+| G53-02, G53-03 | De 27 UTILTS-cellerna märkta Svk4 och de fyra kvittenscellerna med PRODAT-driftval säger nu "Beslut 2026-12-05 (Svk4, UTILTS)": utelämnad BGM/4343 avvisas inte och kvittens sänds (T §2.2 s. 18; U §3.9 s. 72), ogiltigt värde ger 42/313. Kvittenscellerna har en enda status. | 31 | Svk4 i tabellen och `oppna_fragor_v53.csv`; handboken 40, 41 och 50; brevens interna anteckning. Brevfråga 2 gäller bara PRODAT. |
+| G53-04 | Testdatafrågan har eget ID, Svk-TD24 (status ÖPPEN, mottagare Svk, brevfråga 24). Svk29 är BESLUTAT och har tom "Kvar att fråga". UTILTS E66 fältfacit!M10 är märkt "ÖPPEN FRÅGA (Svk-TD24, till Svk)". | 1 + beslutsflik | Tabellen (ny post), `oppna_fragor_v53.csv`, handboken 96 VF-06, BESLUT.md och breven. |
+| G53-05 | Sexårsmeningarna i Flöden och byggregler F863, F977, F1086 och F1173 är borttagna eller villkorade till nätföretagets underlag, och den felaktiga "Beslut 2026-12-05 (J2)" är borttagen. Märkningen är "ÖPPEN FRÅGA (J2, till jurist)". | 4 | – |
+| G53-06, punkt 5 | Sex celler (och fem till med samma text) säger "ÖPPEN FRÅGA (Svk5, till Svk)" i stället för ovillkorlig avvisning. Från 2027-07-01 kontrolleras fält 260 i Z04A: giltigt nätområde där mottagaren är sistahandsleverantör (P27 Bilaga 4 s. 125). Samma tillägg i Fältuppslag och PRODAT 27A per undertyp. | 14 | Svk5 i tabellen och csv; handboken 13, 96 GF-14 och 99. |
+| G53-07 | – | – | Handboken 00 rad 91 följer omgång 7 (0083=4 beslutat för saknad UNA med Ediels tecken). |
+| G53-08, G53-09, G53-10 | – (ED-ANM finns bara i beslutsfliken) | beslutsflik | ED-ANM-01–04 i tabellen, BESLUT.md, handboken 24 §5.4 och §5.6, 96 GF-09 och 99. "Båda elområdena" är ersatt med elområdet för respektive anläggning (13 kap. 5 § a–b) och kravet på samma elområde (14 kap. 3 §). Taket har källan Energiföretagens vägledning s. 5–6 (härlett). Andelen avtalas. Villkoren förnybar el, huvudsaklig verksamhet, storföretag över 6 MW, egen uttagspunkt och energilager, de fyra undantagen i 14 kap. 6 § och organisatören (14 kap. 9–10 §§) är införda. |
+| G53-11, G53-16 | – | – | Handboken 20, 24, 90 och 99: "Z03 i Z13S avvisas inte av nätet; Gridex tar aldrig emot Z13". 99 rad 102 strider inte längre mot Svk20. |
+| G53-12 | Svk17 i beslutsfliken: Z14 sänds bara av nätet; båda grupperna byggs bara som testmotpart. | beslutsflik | Tabellen och BESLUT.md. |
+| G53-13 | Svk34-driftvalet i sex celler: klartext över TLS när inget mottagarcertifikat erhållits, utan villkor om tillfälligt fel (T A.3.2.1 s. 44). | 6 | E53 och Svk34 i tabellen, csv och handboken 00. |
+| G53-14 | Svk10, Svk15, Svk19, Svk24, Svk25, Svk37, Svk38, Ei1, Ei5, J1 och J3 är märkta med "ÖPPEN FRÅGA (ID, till …). Tills vidare: …" i 15 celler (Flöden och byggregler F9, F72, F152, F190, F458, F461, F486, F500, F541, F1094, F1177, F1206; Z09D svensk elprocess G22; Profiler vid energidelning K8; Fält per meddelande N1685). | 15 | – |
+| G53-15 | – | – | Handboken 95 §3 rad 10: Q-D-03 öppen för 11 kap. 14–16 §§. |
+| G53-18 | A905 sänds som "Felaktigt kund-id <värde>" (TGT 4.3.5 s. 63), och båda formerna godtas vid mottagning. | 18 | Handboken 30 rad 189. |
+| Verksamhetsbeslut | 1a1 (Ediel-id 21660 i DDQ och DGI, T §5.1; samma SMTP-adress för alla roller, T §5.4.1), 1a4 (Bixia balansansvarig för Gridex EL AB, inställning per bolag; gas i senare etapp) och 1a5 (begäran om mätvärden med alla nätägare) i Byggansvar i Gridex F19, F21, F22 och EDI avtal och aktörsbevis D18. | 4 + beslutsflik | Tabellen 1a1, 1a4 och 1a5; "Kvar att fråga" för 1a4 och 1a5 är tom. |
+| Beslutsflik och Flikregister | 25 ändrade celler och en ny rad (Svk-TD24); Datarader 153. | 27 | – |
+
+Bygghandboken: 32 ersättningar i 12 kapitel, och BESLUT.md är ombyggd från tabellen (153 poster). `check_hb.py`: 108 block, 3 197 segment, **0 fel** (14 info om fiktiva original). `check_v53_regler.py`: 108 block, 39 DTM vid dygnsgräns, **0 fel**.
+
+### Maskinella kontroller efter omgång 8 (jämfört med v53 efter omgång 7)
+
+| Kontroll | Utfall |
+|---|---|
+| Ändrade celler som saknas i ändringsloggen | 0 av 154 (148 loggade celländringar och den nya radens 6 celler) |
+| Förlorade hyperlänkar | 0 |
+| Interna länkar till en flik som inte finns | 0 av 21 477 |
+| Rader utanför sin Excel-tabell | 0 |
+| Nya dubbla ID | 0 |
+| Ändrad tryckt R/D/O-status | 0 |
+| "ÖPPEN FRÅGA" utan ID, eller för en fråga med status BESLUTAT | 0 |
+| ID i matrisen som saknas i `oppna_fragor_v53.csv`, och tvärtom | 0 och 0. Alla 30 öppna ID har minst en märkt cell. |
+| "2300" i elhandelns egna regler | 0. Undantagna är kolumner med observerat utfall, indata, fysiska byggprov och rena codec-prov (316 celler, bland annat Tidsprov Ediel kolumn E, Lokala fältprov energidelning, E tidsankare H17 och Z09D tidsprov) och celler märkta "inte trådvärde". |
+| "båda elområdena" och "minst sex år" i elhandelns egna regler | 0 och 0. Kvar finns bara FCR-bud fel- och gränsfall F12 (två elområden i ett FCR-bud) och EIFS-källtexten i EIFS krav per paragraf J24. |
+| Gamla mönster i slutkontroll.py | "E2SE5A som giltig": 2 (källcitat). "313 avvisas": 104 mot 105 efter omgång 7. |
+
+### Kvarvarande ÖPPEN FRÅGA efter omgång 8 (celler per ID)
+
+Svk31 92 · Svk9 88 · Q-D-03 51 · Svk33 18 · Svk1 15 · Svk5 14 · Svk14 9 · Svk34 6 · J2 6 · Svk27 6 · Svk4 5 · Svk38 4 · Svk30 4 · Svk16 3 · Svk21 3 · Svk36 2 · Ei1 2 · Svk19 2 · Svk32 2 · J1 1 · J3 1 · Svk24 1 · Svk25 1 · Svk37 1 · Ei5 1 · Ei3 1 · Svk-TD24 1 · Svk22 1 · Svk10 1 · Svk15 1. Summa 343 celler. Svk4 har bara PRODAT-celler kvar.
 
 ## Omgång 7 (2026-12-05): svaren på de 38 frågorna
 

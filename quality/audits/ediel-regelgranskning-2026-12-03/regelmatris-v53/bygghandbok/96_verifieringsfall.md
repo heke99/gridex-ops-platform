@@ -59,7 +59,7 @@ Där utfallet bygger på en öppen fråga står "tills vidare"; provet ska då k
 | | |
 |---|---|
 | Indata | (a) E66 till 11111 för ett normaltidsdygn med `15:806`, period ett dygn och värden för 22 timmar: 88 energikvartar och två mätarställningar, alltså 90 observationer. (b) Ett fullt dygn med två ställningar (98 observationer). (c) Fullt normaltidsdygn 2027-03-28 och 2027-10-31 (96 kvartar). (d) Mottaget ERR från motpart med E50 respektive E87 för fall (a). |
-| Förväntat utfall | (a) Perioden är giltig, antalet fel: Gridex sänder ERR `STS+E01::260+41+E87::260`. (b) och (c) godkänns; övergångsdygnen ger inte E87. (d) Både E50 och E87 godtas. Timnumreringen i TGT-testdatan (sista sekvensnummer 24, 26 och 24 trots kvartsupplösning) anmäls enligt Svk29. |
+| Förväntat utfall | (a) Perioden är giltig, antalet fel: Gridex sänder ERR `STS+E01::260+41+E87::260`. (b) och (c) godkänns; övergångsdygnen ger inte E87. (d) Både E50 och E87 godtas. Timnumreringen i TGT-testdatan (sista sekvensnummer 24, 26 och 24 trots kvartsupplösning) är Öppen fråga (Svk-TD24, till Svenska kraftnät; brevfråga Svk 24, ej blockerande). Tills vidare: lokalt prov med 88 energikvartar och två mätarställningar, alltså 90 observationer; regeln för E50/E87 är beslutad (Svk29). |
 | Källa | TGT 6.0.6 s. 96 (U2.2.4, U2.2.4b) och s. 103 (U3.2.2); TGT UTILTS Bilaga 1 testdata el 3-1-0-v2026 C513, C543, C114 samt C534, C567, C135; U 25-A-5 §3.7.2 fält 514 |
 
 ### VF-07 – Sen rättelse och tid (D13, E13)
@@ -220,8 +220,9 @@ Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid a
 
 | Indata (en kvart) | Förväntat utfall | Källa |
 |---|---|---|
-| Uttag 10 kWh, inmatning 8 kWh, andel 25 % | Tilldelning 2 kWh, avdrag 2 kWh, kvar att fakturera 8 kWh | ESF 13 kap. 11 §; EML 14 kap. 6 § |
-| Uttag 1 kWh, inmatning 8 kWh, andel 25 % | Tilldelning 2 kWh, avdrag 1 kWh, kvar 0 kWh; 1 kWh ger inget avdrag och förs inte till nästa kvart | ED-ANM-04 |
+| Uttag 10 kWh, inmatning 8 kWh, andel 25 % | Tilldelning 2 kWh, avdrag 2 kWh, kvar att fakturera 8 kWh | ESF 13 kap. 11 § (andel); Energiföretagens vägledning s. 5–6 (taket, härlett); EML 14 kap. 6 § |
+| Uttag 1 kWh, inmatning 8 kWh, andel 25 % | Tilldelning 2 kWh, avdrag 1 kWh, kvar 0 kWh; 1 kWh ger inget avdrag och förs inte till nästa kvart | ED-ANM-04; Energiföretagens vägledning s. 5–6 |
+| Inmatningsanläggning i SE3 och uttagspunkt i SE4, andel 25 % | Anmälan registreras; inget avdrag (olika elområden) | EML 14 kap. 3 § och 6 § andra st. 1; ED-ANM-02 |
 | Inmatning 10 kWh i kvart k, uttag 10 kWh i kvart k+1, andel 100 % | Inget avdrag; värden från olika kvartar blandas aldrig | ED-ANM-04; `V48-K11` |
 | Bolaget saknar egen energidelningstjänst, kunden har anmält mottagande | Avdrag görs ändå från 2027-01-01 | 1a3 |
 
@@ -265,6 +266,8 @@ Exemplet antar att Z13 inkom till nätet 2027-02-01 kl. 10.00 (Gridex sändtid a
 | Z04A mottagen 2027-07-01 när elhandlaren förlorat sitt balansansvar och det inte återställts | Tas emot (sistahandsleverantör) | EML 11 kap. 22–28 §§ |
 | Z04A mottagen 2027-07-01 när Gridex kan konstatera att förutsättningarna saknas | Tills vidare negativt APERAK 42/223 (härledd, Svk5 öppen) | P27 §2.1 s. 15 |
 | Z04A mottagen 2027-07-01 där enda skälet är konkurs | Utlöser inte godkänd Z04A; handläggning | EML 11 kap. 23 § |
+| Z04A mottagen 2027-07-01 med fält 260 för ett nätområde där Gridex-bolaget inte är sistahandsleverantör | Fält 260 underkänns; tills vidare negativt APERAK 42/223 när förutsättningarna uppenbart saknas, annars handläggning (Svk5 öppen) | P27 Bilaga 4 s. 125 |
+| Samma Z04A mottagen 2027-06-30 | Tas emot och handläggs | H 26B §4.1.2 s. 74 |
 
 ### GF-15 – Uppsägning samma dag (Svk37, Ei5)
 

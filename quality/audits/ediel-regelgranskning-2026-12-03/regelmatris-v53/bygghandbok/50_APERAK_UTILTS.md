@@ -134,7 +134,7 @@ Anvisningskontroller i huvudet (U Bilaga 1 s.121–123):
 | 202 | E30, E31, E66, E72, E73, E74, S01–S07, ERR; 1131 SVK om S01–S07; 3055 260 | 41/42 |
 | 203 | Ej blankt; unikt över tid. Nytt kuvert med återanvänt dokument-id från samma avsändare: 42/203 för hela meddelandet utan transaktionskontroller (D12) | 41/42 |
 | 204 | 5, 9 | 42 |
-| 313 | AB, NA (saknat fält avvisas inte, T §2.2 s.18) | 42 |
+| 313 | AB, NA (saknat fält avvisas inte, T §2.2 s.18; Beslut 2026-12-05 (Svk4, UTILTS), U §3.9 s. 72) | 42 |
 | 205 | 203-format, ej framtid; 2005 = 137 | 41/42 |
 | 206 | +0100 (annan offset från utländsk avsändare tillåten); 2379 = 406 | 42 |
 | 501 | 23, 27 | 42 |
@@ -298,4 +298,4 @@ Status följer [BESLUT.md](BESLUT.md).
 | Otillåten rollkod (t.ex. BY) i 509 | Beslut 2026-12-05 (E38): 313/42/509 `INCORRECT DATA BY`; felvärdet återges bara som tillåtet citat, A509 utelämnas så att ett ogiltigt kodvärde aldrig står i svarshuvudet | E38 |
 | Utbyte med flera UNH eller flera NAD+MR | CONTRL: 0083=1 när UNZ-räknaren stämmer och 0083=4 när den inte stämmer (beslutat, T §2.1.2 s. 13). Öppen fråga (Svk22, till Svenska kraftnät: applikationsutfallet). Tills vidare: ingen import, larm och handläggning; ett ERR refererar högst ett original (U §3.4 s. 29) | Svk22 |
 | Återanvänt 203 eller 505 | Beslut 2026-12-05 (D12): 313/42/203 för hela meddelandet respektive 313/42/505 för transaktionen (se 96, VF-10) | D12 |
-| Kvittensbegäran i UTILTS | U §3.9 s.72: Gridex sänder 1225 = 9 och 4343 = AB i UTILTS och tar emot 5 respektive NA utan avvisning | Svk4 |
+| Kvittensbegäran i UTILTS | Beslut 2026-12-05 (Svk4, UTILTS), U §3.9 s.72: Gridex sänder 1225 = 9 och 4343 = AB i UTILTS och tar emot 5 respektive NA utan avvisning; saknad 4343 avvisas inte och kvittens sänds (T §2.2 s. 18). Brevfrågan Svk4 gäller bara PRODAT | Svk4 |

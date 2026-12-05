@@ -1,6 +1,6 @@
 # Slutliga frågor att skicka (2026-12-05)
 
-Frågorna återstår efter att ägarens svar (v1–v4, 38-svaren v1–v2) har prövats mot Ediel-källorna. Kontrollen finns i `kontroll_av_svaren.tsv`, `granskning_svar_v2.md`, `kontroll_svar_38.tsv` och `kontroll_svar_v4_38v2.md`.
+Frågorna återstår efter att ägarens svar (v1–v4, 38-svaren v1–v2) har prövats mot Ediel-källorna. Kontrollen finns i `kontroll_av_svaren.tsv`, `granskning_svar_v2.md`, `kontroll_svar_38.tsv` och `kontroll_svar_v4_38v2.md`. Efter den oberoende granskningen av v53 (omgång 8) har fråga 24 eget ID, Svk-TD24, i `../regelmatris-v53/oppna_fragor_v53.csv`, och fråga 2 avser bara PRODAT eftersom UTILTS-fallet är avgjort i U §3.9 s. 72.
 
 ---
 
@@ -13,7 +13,7 @@ Hej,
 Vi bygger stöd för rollerna elhandelsföretag och energitjänsteföretag. Vi har gått igenom PRODAT/APERAK 26.A rev 4 och 27.A rev 1, UTILTS/APERAK 25-A-5, Generella tekniska regler 24.A rev 7, Svensk Elmarknadshandbok 26B och TGT 6.0.6. Följande frågor går inte att besvara ur dem:
 
 1. **UTILTS med fel NAD+MR.** Vilken kvittens och kod gäller när NAD+MR är en korrekt formaterad identitet för en annan aktör? U Bilaga 1 s. 122 kontrollerar bara formatet.
-2. **Fält 313 i PRODAT.** När 313 saknas i ett meddelande där fältet är obligatoriskt: gäller T §2.2 s. 18 (inget fel) före P Bilaga 4 s. 122 (får avvisas)?
+2. **Fält 313 i PRODAT.** När 313 saknas i ett meddelande där fältet är obligatoriskt: gäller T §2.2 s. 18 (inget fel) före P Bilaga 4 s. 122 (får avvisas)? Frågan gäller bara PRODAT; för UTILTS följer vi U §3.9 s. 72.
 3. **Z04A från 2027-07-01.** Vilken ERC och A904 gäller när förutsättningarna för sistahandsleverantör saknas? Vilka uppgifter har mottagaren för att pröva dem?
 4. **Dubblerad kvalificerare.** Vilken ERC, A903/A904 och omfattning gäller för upprepad CCI++Z13 respektive upprepad RFF+LI, med identiska och med olika värden?
 5. **Z09D.** Vilken kod och vilket fält gäller för två DTM+92 eller två DTM+93?
@@ -35,7 +35,7 @@ Vi bygger stöd för rollerna elhandelsföretag och energitjänsteföretag. Vi h
 21. **Samma-dagsanmälan av uppsägning.** Med vilket meddelande, vilken undertyp och vilka fält görs anmälan enligt elmarknadslagen 12 kap. 12 §, och vad gäller tills formatet är publicerat?
 22. **Z04L inom 24 timmar.** Påverkar helger fristen? Vilken frist gäller för Z03L som mottagits före 2027-01-01? Motsvarar steg 1.17 i EU 2026/855 Z05L?
 23. **Nätföretagets underrättelser enligt EIFS 11 kap. 14–16 §§.** Online Service för 17 § framgår av H §7.2. Hur förhåller sig underrättelserna enligt 14–16 §§ till Ediel-kravet i EIFS 1 kap. 4 §? (Kopia till Ei.)
-24. **TGT UTILTS Bilaga 1 el 3-1-0-v2026.** Testfall U2.2.4 och U3.2.2 har 806/15 (C513, C543, C114) men timnumrering (C534 = 24, C567 = 26, C135 = 24). Kan testdatan rättas, eller avser provet timupplösning?
+24. **TGT UTILTS Bilaga 1 el 3-1-0-v2026.** Testfall U2.2.4 och U3.2.2 har 806/15 (C513, C543, C114) men timnumrering (C534 = 24, C567 = 26, C135 = 24). Kan testdatan rättas, eller avser provet timupplösning? Frågan gäller bara testdatan; regeln för E50 och E87 påverkas inte.
 
 Dessa punkter hindrar inte vårt arbete, men vi vill gärna att de rättas eller förtydligas:
 - E2SE5A står kvar i P och P27 Bilaga 4 s. 122.

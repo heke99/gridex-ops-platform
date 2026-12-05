@@ -186,7 +186,7 @@ Kod 101 finns inte. Bilagans exempel skriver "Liknande meddelande mottaget tidig
 | 319 | Referens till anläggning saknas | Felaktigt Referens till anläggning <värde> |
 | 261 | Referens till avtal/fullmakt saknas | Felaktigt Referens till avtal/fullmakt <värde> |
 | 226 | Ärendereferens saknas, kundid = <227> | Felaktigt Ärendereferens <värde> |
-| 227 | Kund-id saknas | Felaktigt Kund-id <värde> |
+| 227 | Kund-id saknas | Felaktigt Kund-id <värde> (fältnamnet enligt P §3.3); Gridex sänder `Felaktigt kund-id <värde>` som TGT 4.3.5 s. 63 och godtar båda formerna vid mottagning (Svk7) |
 | 228 | Namn-elanvändare saknas | Felaktigt Namn-elanvändare <värde> |
 | 231 | Postnr-elanvändare saknas | Felaktigt Postnr-elanvändare <värde> |
 | 232 | Postort-elanvändare saknas | Felaktigt Postort-elanvändare <värde> |

@@ -71,7 +71,7 @@ Från 2027-01-01 ska en elleverantör som säger upp ett leveransavtal samma dag
 
 * Energidelning av förnybar el inom samma elområde; deltagarvillkor, leveransavtal vid uttag och balansansvar vid inmatning prövas (L 14 kap.; V48-B02).
 * Elleverantör som behöver mätvärden för energidelning ska ha **rollen energitjänsteföretag** och använder Z13, Z14, Z15 och Z18 (P27 §2.3 s. 36).
-* Elleverantören tar emot anmälningar (mottagare, hushållsfallet, överlåtare, upphörande), för register över dem och gör **avdrag kvart för kvart** i debiteringen: avdrag = min(inmatning × andel, uttag i samma kvart); överskott förs inte till annan kvart (F 13 kap.; L 14 kap. 6 §; V48-B04, V48-B11, GT7-09; Beslut 2026-12-05 (ED-ANM-01–04), se 24 §5.6). Skyldigheten gäller oberoende av om bolaget själv erbjuder energidelning (1a3).
+* Elleverantören tar emot anmälningar (mottagare, hushållsfallet, överlåtare, upphörande), för register över dem och gör **avdrag kvart för kvart** i debiteringen: avdrag = min(inmatning × andel, uttag i samma kvart), där andelen avtalas och taket kommer från Energiföretagens vägledning 2026-09-21 s. 5–6 (härlett); överskott regleras inte mot förvärvaren (F 13 kap. 11 §; L 14 kap. 6 §; V48-B04, V48-B11, GT7-09; Beslut 2026-12-05 (ED-ANM-01–04), se 24 §5.6). Skyldigheten gäller oberoende av om bolaget själv erbjuder energidelning (1a3).
 * Mottagningsplikten för produktion (L 12 kap. 13 §) gäller från 2027-01-01, med undantag för egen förbrukning inom energidelning och el som någon annan avtalat att ta emot (1a3).
 * Särskilda regler för organisatör med faktureringsuppdrag (L 14 kap. 11–23 §§; GT7-10, V48-B05).
 * 6 MW-gränsen och "stor elanvändare" (V48-B03).
@@ -99,7 +99,7 @@ Nya varianter: Z13S, Z14S, Z15S, Z18S (`S19`). Ordinarie mätvärdesåtkomst beh
 | 311 BPI | UNB/0026 | `23-DGI-PRODAT` | samma | samma | samma | Oförändrad | MSG-P27-* |
 | 202 Funktion | BGM/1001 | `Z13` | `Z14` | `Z15` | `Z18` | – | |
 | 223 Transaktionstyp | CCI++Z13 / CAV | `S19` | `S19` | `S19` | `S19` | **Ny kod S19**; S17/S18 används inte vid energidelning | PV-004 |
-| 217 Mätmetod | CCI++Z04 / CAV | R. **Gridex sänder `Z04`** (P27 §2.3: bara mätmetod 15 minuter vid energidelning) | R: `Z04` väntas. Mottaget Z14S med `Z03`: ingen avvisning, ingen tillståndseffekt förrän handlagt (Svk20) | – | – | Kvart krävs vid delning; exemplet med `Z03` i P27 Bilaga 5 s. 139 strider mot §2.3 | PV-005, FT-16, V12; Svk20 |
+| 217 Mätmetod | CCI++Z04 / CAV | R. **Gridex sänder `Z04`** (P27 §2.3: bara mätmetod 15 minuter vid energidelning) | R: `Z04` väntas. Mottaget Z14S med `Z03`: ingen avvisning, ingen tillståndseffekt förrän handlagt (Svk20) | – | – | `Z03` i Z13S är tillåten (Svk20: modellen s. 33, §2.2 s. 20, Bilaga 5 s. 139–141); kravet i §2.3 gäller utfallet i positivt Z14S (`Z04` och 15:806) | PV-005, FT-16, V12; Svk20 |
 | 508 Tidslängd | DTM+354 | utelämnas | R: `DTM+354:15:806` | – | – | Bara 15 minuter | PV-005 |
 | 222 Rapporteringsfrekvens | CCI++Z12 / `CAV+:::D` | R (önskad) | R | – | – | Oförändrad | PV-005 |
 | 513 Riktning | CCI++Z22 / CAV | `E18` delande produktion; `E17` mottagande förbrukning (vid behov); `E19` kombination/ej spec. (t.ex. delar med sig själv) | bekräftat objekts riktning | – | – | Förtydligat i 27.A.1 | PV-006 |
@@ -275,11 +275,11 @@ Status följer [BESLUT.md](BESLUT.md). Datumgränserna testas enligt [96_verifie
 | # | Fråga | Regel / tills vidare | ID |
 |---|---|---|---|
 | 1 | Meddelande för uppsägning samma dag (L 12 kap. 12 §) | Öppen fråga (Svk37, till Svenska kraftnät; Ei5, till Ei). Tills vidare: registrera dag, mottagarbindning, svarslogg och bevakning; inget meddelande | Svk37, Ei5 |
-| 2 | Förutsättningar och felkod för att avvisa Z04A för sistahandsleverantör | Öppen fråga (Svk5, till Svenska kraftnät). Tills vidare: till och med 2027-06-30 tas Z04A alltid emot; från 2027-07-01 42/223 när förutsättningarna uppenbart saknas, annars handläggning | Svk5 |
+| 2 | Förutsättningar och felkod för att avvisa Z04A för sistahandsleverantör | Öppen fråga (Svk5, till Svenska kraftnät). Tills vidare: till och med 2027-06-30 tas Z04A alltid emot; från 2027-07-01 kontrolleras fält 260 (giltigt nätområde där mottagaren är sistahandsleverantör, P27 Bilaga 4 s. 125), och 42/223 sänds när förutsättningarna uppenbart saknas, annars handläggning | Svk5 |
 | 3 | Avslut av energidelningstillstånd skapat med `S17` före 2027-04-01 | Öppen fråga (Svk19, till Svenska kraftnät). Tills vidare: S19 utan undantag; eget Z18 från 2027-04-01 är Z18S med `S19` och känt 325; Z24 aldrig för avslut | Svk19, Q16 |
 | 4 | Begäran och svar på var sin sida av 2027-04-01 | Beslut 2026-12-05 (E21): svar i då aktuell profil; korrelation på aktörer, miljö, LI, punkt och period | E21 |
 | 5 | Z04L 24 timmar: helger, ärenden över årsskiftet och Z05L | Öppen fråga (Svk38, till Svenska kraftnät). Tills vidare: E23 (se 2.2) | E23, Svk38 |
-| 6 | `Z03` eller `Z04` i fält 217 vid energidelning | Beslut 2026-12-05 (Svk20, härlett): Gridex sänder `Z04`; Z03 i mottagen Z13S är tillåten; positivt Z14S kräver `Z04` och 15:806, och Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
+| 6 | `Z03` eller `Z04` i fält 217 vid energidelning | Beslut 2026-12-05 (Svk20, härlett): Gridex sänder `Z04`; Z03 i Z13S avvisas inte av nätet (Gridex tar aldrig emot Z13); positivt Z14S kräver `Z04` och 15:806, och Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
 | 7 | Avrundning och rättelse av energidelningsavdrag | Beslut 2026-12-05 (ED-ANM-04) för taket och överskottet; avrundning dokumenteras per kund | ED-ANM-04, V48-B11 |
 | 8 | Kommersiell start av energidelning | Öppen fråga till ägaren (1a3). Skyldigheterna enligt ED-ANM-01–04 gäller ändå från 2027-01-01 | 1a3 |
 | 9 | EIFS efter lagbytet | Enligt källa (Ei6): gäller oförändrad; versionsstyrs | Ei6 |

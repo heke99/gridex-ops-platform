@@ -468,7 +468,7 @@ Status följer [BESLUT.md](BESLUT.md).
 | # | Fråga | Regel / tills vidare | ID |
 |---|---|---|---|
 | 1 | `E2SE5A` i P bilaga 4 | Ogiltig (Bilaga 4 är inte underhållen); Gridex kontrollerar E2SE6A (och E2SE7A från 2027-04-01). Felkoden: Beslut 2026-12-05 (Svk13, härlett): BGM 27, 42/312. Svenska kraftnät ombeds rätta Bilaga 4 (inte blockerande) | Svk13 |
-| 2 | `Z03` eller `Z04` i fält 217 vid energidelning | Beslut 2026-12-05 (Svk20, härlett): Gridex sänder `Z04`; Z03 i mottagen Z13S är tillåten; positivt Z14S kräver `Z04` och 15:806, och Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
+| 2 | `Z03` eller `Z04` i fält 217 vid energidelning | Beslut 2026-12-05 (Svk20, härlett): Gridex sänder `Z04`; Z03 i Z13S avvisas inte av nätet (Gridex tar aldrig emot Z13); positivt Z14S kräver `Z04` och 15:806, och Z14S med `Z03` ger ingen tillståndseffekt förrän handlagt | Svk20 |
 | 3 | `E37` i Z18 och Z15 | Beslut 2026-12-05 (E30): Gridex sänder aldrig E37 i Z18 (B77–B80); E37 i Z15 tillämpas som upphörande vid utflytt; mottagen Z18 hanteras som fel mottagare | E30, Svk6 |
 | 4 | Syftet "Giltigt tillstånd saknas" (EIFS 12 kap. 8 §) saknar kod | Öppen fråga (Ei1, till Ei). Tills vidare: bara `B71`–`B76`; avsaknaden hanteras internt | Ei1, Q14 |
 | 5 | Fältnummer `264` eller `264a` i UTILTS-APERAK | Enligt källa (Svk23): sänd `264`, ta emot båda | Svk23 |

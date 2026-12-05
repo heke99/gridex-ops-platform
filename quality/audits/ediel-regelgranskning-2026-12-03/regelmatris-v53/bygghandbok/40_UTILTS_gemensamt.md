@@ -179,7 +179,7 @@ Fältnummer i kolumnen Fält är U §3.7. Format an = alfanumeriskt, n = numeris
 | C002/3055 | an..3 | `260` | 202 | |
 | C106/1004 | an..35 | eget dokument-id | 203 | Unikt över tid för avsändarens alla UTILTS-applikationer. Nytt kuvert med återanvänt dokument-id från samma avsändare ger negativt APERAK 313/42/203 för hela meddelandet utan transaktionskontroller (D12) |
 | 1225 | an..3 | `9` | 204 | Sänd alltid 9. Kod 5 tas emot utan avvisning (U §3.9 s.72; Svk4) |
-| 4343 | an..3 | `AB` | 313 | Sänd alltid AB. NA tas emot utan avvisning; saknat fält avvisas inte (U §3.9 s.72; Svk4) |
+| 4343 | an..3 | `AB` | 313 | Sänd alltid AB. NA tas emot utan avvisning; saknat fält avvisas inte och kvittens sänds. Beslut 2026-12-05 (Svk4, UTILTS): U §3.9 s.72 och T §2.2 s. 18; brevfrågan Svk4 gäller bara PRODAT |
 
 ### DTM i huvudet (U §3.9 s.73)
 `DTM+137:<CCYYMMDDHHMM>:203'` (fält 205, skapandetid, aldrig i framtiden) och `DTM+735:?+0100:406'` (fält 206).
