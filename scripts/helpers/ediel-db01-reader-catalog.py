@@ -33,6 +33,14 @@ READER_SCOPE_BY_SCHEMA = {
     # ten P11 fresh-install legacy tables; same reader scope.
     '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 74b1c3fd (retention purge PR #1289) = 52401c3f plus the customer data purge
+    # tables/functions (20261205100000..100200); same reader scope.
+    '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture f4b6432f (PR #1289 head 37871bb5b) = 74b1c3fd plus the company-scoped erasure
+    # retention key (20261205100300); same reader scope.
+    'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
