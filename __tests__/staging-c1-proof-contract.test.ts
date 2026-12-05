@@ -61,6 +61,7 @@ describe('C1 review BLOCK regressions', () => {
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://APP.gridex.se./' })).toBe('app_base_url_production')
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'http://staging.example.test' })).toBe('app_base_url_must_be_https')
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://gridex-staging.vercel.app' })).toBeNull()
+    expect(appBaseUrlError('http://127.0.0.1:3000')).toBe('app_base_url_must_be_https')
     expect(appBaseUrlError('')).toBeNull()
   })
 })
@@ -75,5 +76,11 @@ describe('staging-c1-proof workflow', () => {
     expect(job.environment).toBe('staging-e2e')
     expect(job.env.GRIDEX_E2E_ALLOW_OUTBOUND).toBe('NO')
     expect(job.env.GRIDEX_C1_EXPECTED_SHA).toBe('${{ github.sha }}')
+    const secretNames = ['GRIDEX_E2E_SUPABASE_URL', 'GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY', 'GRIDEX_E2E_ACTOR_USER_ID']
+    for (const name of secretNames) expect(job.env[name]).toBeUndefined()
+    const steps = (job as unknown as { steps: Array<{ run?: string; env?: Record<string, string> }> }).steps
+    const withSecrets = steps.filter(s => s.env && secretNames.some(n => n in s.env!)).map(s => s.run?.split('\n')[0])
+    expect(withSecrets).toEqual(['for name in GRIDEX_E2E_SUPABASE_URL GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY GRIDEX_E2E_ACTOR_USER_ID GRIDEX_E2E_STAGING_PROJECT_REF; do', 'node scripts/staging-c1-proof.mjs'])
+    expect(steps.find(s => s.run === 'npm ci')?.env).toBeUndefined()
   })
 })

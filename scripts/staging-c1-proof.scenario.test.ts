@@ -169,7 +169,7 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const { createCustomerGraph } = await import('@/app/admin/customers/actions.part-2')
     const customer = await createCustomerGraph({
       actorUserId, companyId: String(ctx.companyId), customerType: 'private', intakeFlowType: null, firstName: 'Syntet', lastName: `C1${suffix}`,
-      email: `c1-${suffix}@example.invalid`, phone: '0701234567', siteName: 'C1 anläggning', facilityId: null, meterPointId: null, siteType: 'consumption',
+      email: `c1-${suffix}@example.invalid`, phone: '0701740605' /* PTS-reserverat fiktivt nummer */, siteName: 'C1 anläggning', facilityId: null, meterPointId: null, siteType: 'consumption',
       contractOfferId: String(ctx.offerId), contractStartDate: `${PROOF_MONTH}-01`, contractStatus: 'pending_signature', street: 'Syntetgatan 1', postalCode: '11122', city: 'Teststad', country: 'SE',
       expectedStartDate: `${PROOF_MONTH}-01`, confirmedStartDate: `${PROOF_MONTH}-01`, startDateSource: 'manual_admin', customerConfirmationStatus: 'confirmed',
       invoiceEmail: `c1-invoice-${suffix}@example.invalid`, invoiceReference: 'GRIDEX-C1-PROOF', billingLevel: 'customer', consolidatedInvoice: false, billingAddressSameAsSite: true,

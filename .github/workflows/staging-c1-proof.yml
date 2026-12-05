@@ -1,6 +1,7 @@
 name: Gridex staging C1 proof
 
 # Separate C1 proof scenario (MAIN03-05, EDIEL01, CUSTODY01, TERM03.02, SITE01.05).
+# Secrets are scoped to the two steps that need them (never visible to npm ci).
 # Manual only, main only, one fresh test_only tenant on staging, no outbound traffic.
 # Does not replace or change full-e2e.yml / ops-hardening.yml.
 on:
@@ -26,9 +27,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
-      GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
-      GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
       GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF }}
       GRIDEX_E2E_TARGET: staging
       GRIDEX_E2E_CONFIRM_STAGING: 'YES'
@@ -50,11 +48,19 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Require staging configuration (presence only)
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
         run: |
           for name in GRIDEX_E2E_SUPABASE_URL GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY GRIDEX_E2E_ACTOR_USER_ID GRIDEX_E2E_STAGING_PROJECT_REF; do
             [[ -n "${!name}" ]] || { echo "$name is required in the staging-e2e environment." >&2; exit 1; }
           done
       - name: Run C1 proof scenario and write receipts
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
         run: node scripts/staging-c1-proof.mjs
       - name: Upload C1 receipts
         if: always()

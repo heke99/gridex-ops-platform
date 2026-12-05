@@ -89,7 +89,7 @@ export function appBaseUrlError(value) {
   if (!raw) return null
   let url
   try { url = new URL(raw) } catch { return 'app_base_url_malformed' }
-  if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) return 'app_base_url_must_be_https'
+  if (url.protocol !== 'https:') return 'app_base_url_must_be_https'
   const host = url.hostname.toLowerCase().replace(/\.$/, '')
   if (PRODUCTION_APP_HOSTS.has(host)) return 'app_base_url_production'
   return null

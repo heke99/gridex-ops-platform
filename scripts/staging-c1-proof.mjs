@@ -31,7 +31,7 @@ if (target === 'staging' && (!/^[0-9a-f]{40}$/.test(expected) || expected !== co
   console.error(`C1 proof refused: checked-out commit ${commit} is not the expected exact commit ${expected || '(missing)'}`)
   process.exit(2)
 }
-const dirty = git('status', '--porcelain', '--untracked-files=no')
+const dirty = git('status', '--porcelain', '--untracked-files=all')
 
 fs.rmSync(outDir, { recursive: true, force: true })
 fs.mkdirSync(outDir, { recursive: true })
