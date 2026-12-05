@@ -5,6 +5,7 @@
 // 2. gridex_customer_erasure_plan_v1 (20261207200100): supportbilagor redovisas
 //    som erase/retain enligt gridex_case_attachment_retention_decision_v1 när den
 //    finns (PR #1289), annars oförändrad plan.
+import { createHash } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ERASURE_FORWARDS, asServiceRole, createGdprDatabase, migration } from './helpers/gdprErasureDatabase'
@@ -93,6 +94,26 @@ describe('GDPR-RET-FY-01: lagringstid enligt räkenskapsårets slut', () => {
 
   it('kräver exakt föregångare', async () => {
     await expect(after.exec(migration(RETENTION_FIX))).rejects.toThrow(/retention_until_fiscal_year_exact_predecessor_required/)
+  })
+
+  it('godtar produktionens föregångare (samma kropp utan kommentarrader), men ingen annan ändring', async () => {
+    const prod = await withDb(ERASURE_FORWARDS)
+    try {
+      const { rows } = await prod.query<{ src: string }>(`select prosrc as src from pg_proc where proname = 'gridex_customer_retention_until_v1'`)
+      const stripped = rows[0].src.split('\n').filter(line => !line.trim().startsWith('--')).join('\n')
+      expect(stripped).not.toBe(rows[0].src)
+      expect(createHash('sha256').update(stripped).digest('hex')).toBe('228e23dcf2dfa699ae4581eed35a0955fe7c064c68ac18c0c584d65b4cff052d')
+      const recreate = (body: string) => `create or replace function public.gridex_customer_retention_until_v1(p_customer_id uuid) returns date
+        language sql stable security definer set search_path = public, pg_catalog, pg_temp as $body$${body}$body$`
+      await prod.exec(recreate(stripped.replace('last_activity', 'last_activity ')))
+      await expect(prod.exec(migration(RETENTION_FIX))).rejects.toThrow(/retention_until_fiscal_year_exact_predecessor_required/)
+      await prod.exec('rollback')
+      await prod.exec(recreate(stripped))
+      await prod.exec(migration(RETENTION_FIX))
+      expect(await retentionFor(prod, '2020-09-01T12:00:00Z')).toBe('2030-01-01')
+    } finally {
+      await prod.close()
+    }
   })
 })
 

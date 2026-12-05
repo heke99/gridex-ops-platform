@@ -1063,7 +1063,7 @@
     "20261205100200_erasure_support_attachments_shared_retention_check.sql": "39f5902b5ce13f45e361de7be56f6210052ce5fd94c2921f006293b67e926db0",
     "20261205100300_customer_data_purge_tenant_classification.sql": "e97fd80846f457b1d9018c66ab28fa6d8cfb78a8c436c422aa25929ce86a7760",
     "20261205120000_drop_dead_legacy_objects_p11.sql": "c04804d95ed38752c5cb7b2707790040e80bdea6f2f574c087f0e2cebf9c955b",
-    "20261207200000_customer_retention_until_fiscal_year_end.sql": "6bb28c3f104b05ee264b18233b81538e8c79591664725971960700b9662265ba",
+    "20261207200000_customer_retention_until_fiscal_year_end.sql": "9b8a37b66d2c63c847513721a23620f6c7c39d77004a8938fc7305c3b490a9c2",
     "20261207200100_customer_erasure_plan_attachment_retention_decision.sql": "08be18157578573311a0fc253e6f89b8830d5293fd1ee020e617b75944c664bd",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",

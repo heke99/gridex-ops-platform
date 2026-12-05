@@ -23,6 +23,9 @@
 -- omfattningen; ett godkänt raderingsförslag vars retainUntil flyttas får
 -- customer_erasure_scope_changed och kräver nytt förslag + godkännande.
 -- Exakt föregångare (hash, ägare, säkerhetsattribut, search_path) krävs.
+-- Två föregångarhashar godtas: repokroppen (65621e2a…, med tre kommentarrader)
+-- och produktionens kropp 228e23dc…, som är samma kropp med de tre
+-- kommentarraderna borttagna (verifierat 2026-12-05 mot main 7e1421591).
 BEGIN;
 
 DO $retention_until_fiscal_year_preflight$
@@ -33,7 +36,8 @@ BEGIN
     RAISE EXCEPTION 'retention_until_fiscal_year_exact_predecessor_required: overloads' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO STRICT p FROM pg_proc WHERE oid = 'public.gridex_customer_retention_until_v1(uuid)'::regprocedure;
-  IF encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') IS DISTINCT FROM '65621e2a1382faf6702b821732c03835afa688a7c74fdb93cff6a892a7a4ef93'
+  IF encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') NOT IN ('65621e2a1382faf6702b821732c03835afa688a7c74fdb93cff6a892a7a4ef93',
+                                                          '228e23dcf2dfa699ae4581eed35a0955fe7c064c68ac18c0c584d65b4cff052d')
      OR p.proowner IS DISTINCT FROM 'postgres'::regrole::oid
      OR NOT p.prosecdef OR p.provolatile <> 's'
      OR p.proconfig IS DISTINCT FROM ARRAY['search_path=public, pg_catalog, pg_temp']
