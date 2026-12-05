@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 
 export type CompanyStatisticsRangeKey =
   | 'current_month'
@@ -315,14 +316,14 @@ async function getRoleBreakdown(companyId: string): Promise<CompanyRoleStatistic
   try {
     const { data, error } = await supabaseService
       .from('company_memberships')
-      .select('membership_role,status')
+      .select('user_id,membership_role,status')
       .eq('company_id', companyId)
       .eq('status', 'active')
 
     if (error) return []
 
     const counts = new Map<string, number>()
-    for (const row of ((data ?? []) as Array<Record<string, unknown>>)) {
+    for (const row of withoutSystemAccounts((data ?? []) as Array<Record<string, unknown> & { user_id?: string | null }>)) {
       const role = typeof row.membership_role === 'string' ? row.membership_role : 'member'
       counts.set(role, (counts.get(role) ?? 0) + 1)
     }
