@@ -1,0 +1,19 @@
+# Verksamhetsbeslut 2026-12-05
+
+Bekräftade av ägaren i chatten 2026-12-05. De ersätter frågorna U1–U6 i `../OPPNA_FRAGOR.md`. Fullständiga svar och rekommendationer finns i [svar_2026-12-05.md](svar_2026-12-05.md).
+
+| Nr | Beslut |
+|---|---|
+| 1 | Plattformen stöder elhandelsföretag (DDQ) och energitjänsteföretag (DGI), även båda rollerna inom samma bolag. Elhandel prioriteras i första införandet. Första bolag är Gridex EL AB. |
+| 2 | Gridex är Ediel-ombud med gemensam teknisk Ediel-adress. Varje bolag behåller sin egen Ediel-identitet, sina roller och sitt ombudsmandat. Certifikatets täckning bekräftas inför drift. |
+| 3 | Alla elhandelsbolag ska kunna hantera mikroproduktion. Superadmin väljer vid onboarding om produktion är aktiv och kan ändra det i bolagets inställningar. Pågående avtal och eventuell mottagningsplikt måste fortfarande hanteras. Kommersiell start för energidelning är öppen. |
+| 4 | Inget bolag är egen balansansvarig part ännu. Systemet använder en konfigurerad extern balansansvarig. Gas ligger utanför första etappen (planeringsantagande). |
+| 5 | Begäran om mätvärden finns. Stöd byggs för alla uppräknade bilaterala alternativ och testas. Varje alternativ aktiveras skarpt bara för det bolag och den nätägare där överenskommelsen finns dokumenterad. |
+| 6 | Ägaren är kontaktperson för Gridex EL AB. Övriga bolag har egna kontaktpersoner. 92xxx gäller Gridex-systemets systemtest (TGT). Faktiskt tilldelat id, portalbehörigheter, certifikatansvarig och mottagare av nyhetsbrevet ska dokumenteras. |
+
+## Kvar att dokumentera
+
+- Tilldelat 92xxx-id och status för ansökan
+- Vem som har behörighet i Edielportalen
+- Certifikatansvarig
+- Mottagare av nyhetsbrevet för tekniska ändringar
