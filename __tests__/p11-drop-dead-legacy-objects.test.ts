@@ -16,7 +16,9 @@ const VIEWS = EXPECTED.filter((e) => e.kind === 'v').map((e) => e.name)
 
 function columns(cols: string) {
   return cols.split(/,(?=[a-z_0-9]+:)/).map((c) => {
-    const [name, rawType] = c.split(/:(.*)/s)
+    const sep = c.indexOf(':')
+    const name = c.slice(0, sep)
+    const rawType = c.slice(sep + 1)
     const notNull = rawType.endsWith('!')
     return { name, type: notNull ? rawType.slice(0, -1) : rawType, notNull }
   })
