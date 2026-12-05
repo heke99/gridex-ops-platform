@@ -1,10 +1,10 @@
 -- P4 steg 2b: audit19-kontraktets pin för public.gridex_audit_critical_row_change() följer den nya kroppen
 -- från 20261207100100 (c83228b7… -> e774480f…). Samma konsument (inget nytt audit_logs-skrivande objekt, ingen
 -- ny ägd OID, ingen ny signatur); endast ett befintligt värde i kartan ändras.
--- Föregångare: kontrakt 92049c39… (efter 20261202061100, = produktionen 2026-12-05). Efterträdare: b0b2aa48….
--- Sammanslagningsordning: PR #1289, #1291 och #1292 ändrar också kontraktets fingeravtryck. Den PR som slås
--- samman sist måste rebasas och byta sin föregångarhash (och sitt förväntade nya hash); denna migration avbryter
--- hellre än att skriva över ett annat kontrakt.
+-- Föregångare: kontrakt 41ae39d2… (efter 20261205100100 från #1289, = produktionen 2026-12-05, verifierat SELECT-only).
+-- Efterträdare: c91704b9…. Sammanslagningsordning: #1291 (och #1292) ändrar också kontraktets fingeravtryck. Den PR
+-- som slås samman sist måste rebasas och byta sin föregångarhash (och sitt förväntade nya hash); denna migration
+-- avbryter hellre än att skriva över ett annat kontrakt.
 BEGIN;
 -- DB05_INSTALL_OWNER_SCOPE_BEGIN
 -- Same guarded atomic install capability as existing OPS part03/part11.
@@ -39,7 +39,7 @@ END $db05_install_capability$;
 DO $audit19_p4_actor_preflight$
 DECLARE expected record;actual record;BEGIN
  FOR expected IN SELECT * FROM (VALUES
- ('gridex_ediel_retention.audit19_source_contract_v1(text)','92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca','gridex_ediel_retention_owner',false,ARRAY['action'],ARRAY['search_path=pg_catalog'],false,'jsonb'::regtype::oid),
+ ('gridex_ediel_retention.audit19_source_contract_v1(text)','41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029','gridex_ediel_retention_owner',false,ARRAY['action'],ARRAY['search_path=pg_catalog'],false,'jsonb'::regtype::oid),
  ('public.gridex_audit_critical_row_change()','e774480f42c5a51e20e7cfcff6c5e63f9b3471caee214a1a5b0096f52cae9bf0','postgres',true,NULL::text[],ARRAY['search_path=public, auth, extensions'],true,'trigger'::regtype::oid)
  ) AS v(signature,body_hash,owner_name,security_definer,argument_names,configuration,service_execute,return_type) LOOP
   SELECT p.* INTO actual FROM pg_proc p WHERE p.oid=to_regprocedure(expected.signature);
@@ -69,17 +69,17 @@ DECLARE old_body text;new_body text;
  new_pin constant text:='"public.gridex_audit_critical_row_change":"e774480f42c5a51e20e7cfcff6c5e63f9b3471caee214a1a5b0096f52cae9bf0"';
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
- IF encode(sha256(convert_to(old_body,'UTF8')),'hex')<>'92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
+ IF encode(sha256(convert_to(old_body,'UTF8')),'hex')<>'41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
  OR length(old_body)-length(replace(old_body,old_pin,''))<>length(old_pin)
  OR strpos(old_body,new_pin)<>0
  THEN RAISE EXCEPTION 'audit19_p4_actor_exact_source_anchor_required' USING ERRCODE='42501';END IF;
  -- Exactly one existing value changes; same consumer, no new writer, owned-OID exemption or signature.
  new_body:=replace(old_body,old_pin,new_pin);
- IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'b0b2aa4879d539856df7b6b63a873d1fa2cd8ddabd7b0e3e0cb87eeee4319513'
+ IF encode(sha256(convert_to(new_body,'UTF8')),'hex')<>'c91704b980402e2d2afef9b16d28710aec84e089fd5f7d7707379e903b405a83'
  THEN RAISE EXCEPTION 'audit19_p4_actor_unrelated_source_change_forbidden' USING ERRCODE='42501';END IF;
  EXECUTE format('CREATE OR REPLACE FUNCTION gridex_ediel_retention.audit19_source_contract_v1(action text) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS %L',new_body);
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
- IS DISTINCT FROM 'b0b2aa4879d539856df7b6b63a873d1fa2cd8ddabd7b0e3e0cb87eeee4319513'
+ IS DISTINCT FROM 'c91704b980402e2d2afef9b16d28710aec84e089fd5f7d7707379e903b405a83'
  THEN RAISE EXCEPTION 'audit19_p4_actor_contract_must_match' USING ERRCODE='42501';END IF;
 END $audit19_p4_actor_slot$;
 

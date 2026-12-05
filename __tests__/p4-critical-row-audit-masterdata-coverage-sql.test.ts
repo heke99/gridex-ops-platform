@@ -262,7 +262,7 @@ describe('P4 critical-row audit: capture, actor/scope, masterdata coverage', { t
   })
 
   it('audit19 pin migration swaps exactly the P4 pin against the exact predecessor contract', () => {
-    expect(audit19Pin).toContain("'92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'")
+    expect(audit19Pin).toContain("'41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'")
     expect(audit19Pin).toContain('"public.gridex_audit_critical_row_change":"c83228b7722adb500cb341597f174afeaf88e97cc5511acaf2e190a8c8ec812c"')
     expect(audit19Pin).toContain('"public.gridex_audit_critical_row_change":"e774480f42c5a51e20e7cfcff6c5e63f9b3471caee214a1a5b0096f52cae9bf0"')
     expect(actorScope).toContain("'e774480f42c5a51e20e7cfcff6c5e63f9b3471caee214a1a5b0096f52cae9bf0'")
