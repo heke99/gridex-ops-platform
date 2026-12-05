@@ -3,7 +3,7 @@ import 'server-only'
 import { supabaseService } from '@/lib/supabase/service'
 import { removeErasureStorageObjects, type ErasureStorageObject, type ErasureStorageResult } from '@/lib/gdpr/erasure'
 
-// Removes the storage objects queued by migration 20261206090000_wipe_flagged_test_customers.
+// Removes the storage objects queued by migration 20261206120000_wipe_flagged_test_customers.
 // Reuses the erasure flow's storage removal; the database confirms each outcome only after
 // verifying that the object is gone (gridex_confirm_customer_test_wipe_storage_v1), counts the
 // attempt (max 5) and writes the audit row as the system actor. No object content is read.

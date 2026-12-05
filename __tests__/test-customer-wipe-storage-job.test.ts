@@ -1,4 +1,4 @@
-// Storage job for migration 20261206090000_wipe_flagged_test_customers: claims queued objects,
+// Storage job for migration 20261206120000_wipe_flagged_test_customers: claims queued objects,
 // removes them through the erasure flow's remover and confirms every outcome in the database.
 import { describe, expect, it, vi } from 'vitest'
 
