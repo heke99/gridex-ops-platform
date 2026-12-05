@@ -1,0 +1,979 @@
+typ	v53_flik	v53_rad	mål	mål_rad	ID	skäl
+flik	Rättningar v53		Arkiv			HISTORIK: Ändringslogg v52→v53 (36 867 rader)
+flik	Gridex nuläge		Arkiv			KOD-OBSERVATION: Ledgerstatus för gamla main
+flik	Källregister		Arkiv			HISTORIK: Källindex
+flik	Rättningar i basen		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Kontroll av underlag		Arkiv			HISTORIK: Källgranskning
+flik	Källavvikelser		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källgranskning v4		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källgranskning v5		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källgranskning v6		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källgranskning v7		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källtäckning		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källor		Arkiv			HISTORIK: Källindex
+flik	Gridex bevisvägar		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	PRODAT 26A och 27A källceller		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	PRODAT källjämförelse		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Tidsserieproduktens referenser		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Tidsserieprodukter historik		Arkiv			HISTORIK: Utgångna tidsserieprodukter
+flik	Elmarknadshandbok index		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Prov och marknad källavvikelser		Arkiv			HISTORIK: Källavvikelser i prov
+flik	TGT och AGT källavstämning		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Provdata cellindex		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	NBS godkännandefall		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS provsteg		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS provfält		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS testdataindex		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS XML attributvillkor		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS XML villkorskombinationer		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS XML regler		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS XML scheman		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	NBS XML fältstruktur		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	PRODAT 16B gas särregler		Arkiv			UTANFÖR: Gas – senare etapp
+flik	NBS XML schemakontroll		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	Fördjupad verifiering		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Rättningar efter v8		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Lokala kodprov		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	NBS XML exempelprov		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	Bevis per driftfall		Arkiv			KOD-OBSERVATION: Kodbevis
+flik	Fortsatt verifiering		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Tidigare kvitton		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v9		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Meddelandestruktur och utfall		Arkiv			HISTORIK: Navigations-/sammanställningsflik
+flik	PRODAT gasprofilprov		Arkiv			UTANFÖR: Gas – senare etapp
+flik	NBS historiskt omprov		Arkiv			UTANFÖR: NBS XML-avräkning (eSett/BRP) – Gridex har extern BA (Bixia)
+flik	Käll- och körkvitton		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v10		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Beviskedja per steg		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Verifierade avvikelser v12		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v12		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v11		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Verifierade avvikelser v13		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v13		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v12		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Drift och versionsunderlag		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Bevarade driftbevis		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Käll- och registergrindar		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v14		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v13		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Körkvitton v15		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v14		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Z06 gas fältkombinationer		Arkiv			UTANFÖR: Gas – senare etapp
+flik	PRODAT revisionsspår v16		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Körkvitton v16		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v15		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Bevarade PRODAT körbevis v17		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	PRODAT källjämförelse v17		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Marknadens källindex v17		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Körkvitton v17		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v16		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Marknadens källindex v18		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	TGT Z04L LK utgångna		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z04L LK bevarade körfall		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z04L LK Git filjämförelse		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v18		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v17		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Z05L äldre gasexempel		Arkiv			UTANFÖR: Gas – senare etapp
+flik	Marknadens källindex v19		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z05L LK bevarade körfall		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z05L LK Git filjämförelse		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z05L LK tidigare komponentprov		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v19		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v18		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Läsrättelse för v18 JSON		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Marknadens källindex v20		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z05C bevarade körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z05C bevarade testfall		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z05C Git filjämförelse		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v20		Arkiv			HISTORIK: Kvitton
+flik	Ändringar efter v19		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Läsrättelse för v17 till v19		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Marknadens källindex v21		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z08 historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z08 PR och leveransrevision		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z08 historisk källjämförelse		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z08 historiska källfiler		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z08 bevarade testfall		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v21		Arkiv			HISTORIK: Kvitton
+flik	Marknadens källindex v22		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	C historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	C PR och leveransrevision		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	C bevarade arkiv		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	C bevarade testfall		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	C historisk källjämförelse		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	C historiska källfiler		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	C skyddad kodrevision		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v22		Arkiv			HISTORIK: Kvitton
+flik	Z03L LK gasprovdata		Arkiv			UTANFÖR: Gas – senare etapp
+flik	Marknadens källindex v23		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z03L LK historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z03L LK attesterade testfall		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z03L LK PR och merge		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z03L LK jämförda revisioner		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z03L LK jämförda kodfiler		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z03L LK historiska attester		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v23		Arkiv			HISTORIK: Kvitton
+flik	Marknadens källindex v24		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z09D tidigare komponentprov		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09D bevarade JUnit-rader		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09D historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09D native testnamn		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09D PR och revisioner		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09D jämförda Git-träd		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09D jämförda kodfiler		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09D tidigare schemaarkiv		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09D historiska attester		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v24		Arkiv			HISTORIK: Kvitton
+flik	Marknadens källindex v25		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z09FG historiska PR		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09FG historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09FG historiska attester		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09FG historiska testnamn		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09FG jämförda Git-träd		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09FG jämförda kodfiler		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z06F kontrollerad klockkedja		Arkiv			KOD-OBSERVATION: Kodens klockkedja
+flik	Z06F klockkedjans källor		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Körkvitton v25		Arkiv			HISTORIK: Kvitton
+flik	Marknadens källindex v26		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z09B historiska PR		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B bevarade köromförsök		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B historiska attester		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B tidigare komponentprov		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B bevarade JUnit-rader		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B historiska testnamn		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Z09B jämförda Git-träd		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09B jämförda kodfiler		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09B native kontraktsprov		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Z09B historiska bevisgränser		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v26		Arkiv			HISTORIK: Kvitton
+flik	Marknadens källindex v27		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	E katalog och parse		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	E historiska PR		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	E historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	E historiska attester		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	E tidigare original och attest		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	E arkivmedlemmar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	E bevarade JUnit-rader		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	E jämförda Git-träd		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	E jämförda kodfiler		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	E historiska bevisgränser		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v27		Arkiv			HISTORIK: Kvitton
+flik	Marknadens källindex v28		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	TGT gas Z01 och Z02		Arkiv			UTANFÖR: Gas – senare etapp
+flik	Provkällor Z01 och Z02		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Historiska PR v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Historiska körningar v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Historiska jobb v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Historiska attester v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Original och attester v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Arkivmedlemmar v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Bevarade Z02-prov v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Jämförda Git-träd v28		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Jämförda kodfiler v28		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Registerförändringar v28		Arkiv			HISTORIK: Ändringslogg mot äldre version
+flik	Historiska bevisgränser v28		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v28		Arkiv			HISTORIK: Kvitton
+flik	Modellbilder energidelning		Arkiv			HISTORIK: Diagramhashar
+flik	Marknadens källindex v29		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Provkällor energidelning		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Historiska PR v29		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Historiska körningar v29		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Bevarade körbevis v29		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Arkivmedlemmar v29		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Bevarade ESCO-prov v29		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Jämförda Git-källor v29		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	Historiska bevisgränser v29		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v29		Arkiv			HISTORIK: Kvitton
+flik	DGI källor och tillämpning		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Modellbilder Z13 och Z14		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Marknadens källindex v30		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	DGI källästa skyddsvillkor		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	DGI historiska PR v30		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	DGI historiska registerbeslut		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	DGI historiska körningar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	DGI bevarade original		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	DGI bevarade arkivdelar		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	DGI tidigare provutfall		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	DGI jämförda Git-källor		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	DGI historiska bevisgränser		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Körkvitton v30		Arkiv			HISTORIK: Kvitton
+flik	Källor för PRODAT-avslut		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källankare PRODAT-avslut		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källskillnader PRODAT-avslut		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källnoter för Z15 och Z18		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Modellbilder Z15 och Z18		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Marknadens källindex v31		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Avslut källskillnader i prov		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Avslut exempel per utgåva		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Avslut exempelomfång		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källankare för avslutsexempel		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v31		Arkiv			HISTORIK: Kvitton
+flik	Källor till Z04A och Z25		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källankare Z04A och Z25		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källnoter för Z04A och Z25		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Tidslinje för svenska Z04A		Arkiv			HISTORIK: Tidslinje
+flik	Marknadens källindex v32		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Marknadens källskillnader v32		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Z04A och Z25 i provkällor		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Exempelankare Z04A och Z25		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v32		Arkiv			HISTORIK: Kvitton
+flik	Källor till E30 E66 E72 E73		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källankare UTILTS objekt		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Modellbilder för UTILTS objekt		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Tidslinje för UTILTS-guider		Arkiv			HISTORIK: Tidslinje
+flik	Marknadens källskillnader v33		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Marknadens källindex v33		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	UTILTS-varianter i provkällor		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Exempelankare UTILTS objekt		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v33		Arkiv			HISTORIK: Kvitton
+flik	Källor till UTILTS aggregat		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källankare UTILTS aggregat		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Utgångna aggregatprodukter		Arkiv			HISTORIK: Historiska/bevarade poster
+flik	Modellbilder UTILTS aggregat		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Tidslinje för svenska aggregat		Arkiv			HISTORIK: Tidslinje
+flik	Öppna källfrågor för aggregat		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Marknadens källindex v34		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Aggregat i provkällor		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Provankare för aggregat		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v34		Arkiv			HISTORIK: Kvitton
+flik	Källor till UTILTS avräkning		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Källankare UTILTS avräkning		Arkiv			HISTORIK: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	S01-värdeposter i katalogen		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Avräkningsprodukter S01		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Utgångna avräkningsprodukter		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Identitetstyper för avräkning		Arkiv			UTANFÖR: S01
+flik	Enhetstyper i S01-katalogen		Arkiv			UTANFÖR: S01
+flik	S01 värdeslag per produkt		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Modellbilder för avräkning		Arkiv			HISTORIK: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Kvantitet, effekt och frekvens		Arkiv			UTANFÖR: S01/S05
+flik	Tidslinje för avräkningsguider		Arkiv			HISTORIK: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Marknadens källskillnader v35		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Öppna källfrågor för avräkning		Arkiv			HISTORIK: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Marknadens källindex v35		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Avräkning i provkällor		Arkiv			HISTORIK: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	UTILTS-avräkning i TGT		Arkiv			UTANFÖR: S01-prov för avräkningsroll
+flik	UTILTS-avräkning i AGT		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Provdataceller för avräkning		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Tryckta avräkningsramar		Arkiv			UTANFÖR: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Publicerade S01-provreferenser		Arkiv			UTANFÖR: S01
+flik	Syntetiska S01-originalband		Arkiv			UTANFÖR: S01
+flik	Tillämpningsreferenser i TGT		Arkiv			UTANFÖR: S01-TGT
+flik	Provankare för avräkning		Arkiv			HISTORIK: UTILTS S01/S05/S06 avräkning och eSett-rapportering (DDX→BRP/DDK/BSP); Gridex tar inte emot
+flik	Källkvitton v35		Arkiv			HISTORIK: Kvitton
+flik	Öppna källfrågor för UTILTS		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källor till prognos och bud		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källankare prognos och bud		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Historiska S08-kombinationer		Arkiv			HISTORIK: Historiska S08-bud
+flik	S08 i produktlistans huvudblad		Arkiv			UTANFÖR: S08 bud (BRP)
+flik	S08 i produktarkivet		Arkiv			UTANFÖR: S08 bud (BRP)
+flik	Modellbilder prognos och bud		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Versionsgränser för S08		Arkiv			UTANFÖR: S08 bud (BRP)
+flik	Historiska budgrenar i S08		Arkiv			HISTORIK: Historiska S08-bud
+flik	Tidslinje prognos och bud		Arkiv			HISTORIK: Tidslinje
+flik	Marknadens källindex v36		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Prognos och bud i provkällor		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Provankare för prognos och bud		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v36		Arkiv			HISTORIK: Kvitton
+flik	Källbeslut och FCR v37		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR dokumentprofiler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR A38 fält och struktur		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR A38 bygg- och felregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR XSD-prov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR leveransdygn i UTC		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR B34 och XML-kvittens		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR B34 och kvittensregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Schemafält B34 och kvittens		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källankare efter v36		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v37		Arkiv			HISTORIK: Kvitton
+flik	Krav och bud för FCR v38		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR val av krav och bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Reservkrav B21 fält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Reservkrav B21 regler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Reservkrav enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR-bud B40 fält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR-bud fält och källskillnad		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR-bud enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	ReserveBid 7.1 till 7.4		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Kodtyper för FCR-bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Ändra och återta FCR-bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	FCR-bud fel- och gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska FCR-villkor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska FCR-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	ReserveBid XSD-prov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Öppna frågor för FCR-bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källankare för FCR-bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källkvitton v38		Arkiv			HISTORIK: Kvitton
+flik	aFRR kapacitet v39		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR dokument och kanal		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Krav och budfält för aFRR		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR krav och budregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR ReserveBid enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Resultatfält för aFRR		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR resultat och återtag		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR resultat enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR resultat mellan XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR XML-kvittensfält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR kvittens enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Ändra och återta aFRR-bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR fel- och gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska aFRR-villkor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska aFRR-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Publicerade aFRR XML-exempel		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR ACK-original i arkivet		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR syntetiska XSD-prov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Öppna frågor för aFRR		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR källankare		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källkvitton v39		Arkiv			HISTORIK: Kvitton
+flik	mFRR kapacitet v40		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR dokument och kanal		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Krav och budfält för mFRR		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR krav och budregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR ReserveBid enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Resultatfält för mFRR		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR resultat och återtag		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR resultat enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR resultat mellan XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR XML-kvittensfält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR kvittens enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Ändra och återta mFRR-bud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR fel- och gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska mFRR-villkor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska mFRR-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Publicerade mFRR XML-exempel		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR ACK-original i arkivet		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR A38-original i arkivet		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR syntetiska XSD-prov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Öppna frågor för mFRR		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR källankare		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källkvitton v40		Arkiv			HISTORIK: Kvitton
+flik	mFRR energiaktivering v41		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR EAM dokument och kanal		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR EAM energibud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	mFRR EAM budregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM ReserveBid enligt XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM budversionsskillnader		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM aktivering och B45 fält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM aktiverings- och B45-regler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM aktivering och B45 XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM A38 och ACK fält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM A38 och ACK regler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM A38 och ACK XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM schemafältens betydelse		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM hjärtslag och kommunikation		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM hjärtslag och tidsprov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska mFRR EAM-villkor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska mFRR EAM-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM resultat- och ACK-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM publicerade XML-exempel		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM ACK-original i arkivet		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM A41-original i arkivet		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM syntetiska XSD-prov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM använda XSD-utgåvor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Öppna frågor för mFRR EAM		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	EAM källankare		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källkvitton v41		Arkiv			HISTORIK: Kvitton
+flik	aFRR energiaktivering v42		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Täckning i v42		Arkiv			KOD-OBSERVATION: Gamla Gridex-kodens utfall, kodlänkar eller interna bevis
+flik	aFRR EAM dokument och kanal		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM energibud		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM budregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM ReserveBid XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM tillgänglighet fält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM tillgänglighetsregler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM BidAvailability XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR ICCP-signal för signal		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR ICCP regler och reservväg		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM A38 och ACK fält		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM A38 och ACK regler		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM A38 och ACK XSD		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM schemafältens villkor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM A38 versionsskillnad		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska aFRR EAM-villkor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Svenska aFRR EAM-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR A38 och ACK-gränsfall		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM publicerade XML		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM exempelreferenser		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM syntetiska XSD-prov		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM använda XSD-utgåvor		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Öppna frågor för aFRR EAM		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	aFRR EAM källankare		Arkiv			UTANFÖR: Stödtjänster (FCR/aFRR/mFRR/EAM) – ej DDQ/DGI
+flik	Källkvitton v42		Arkiv			HISTORIK: Kvitton
+flik	Källbesked v43		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v43		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v43		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v44		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v44		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v45		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v45		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v46		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v46		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v47		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v47		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v48		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v48		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+flik	Källkvitton v49		Arkiv			HISTORIK: Kvitton
+flik	Källhänvisningar v49		Arkiv			HISTORIK: Källindex/källgranskning/källankare – spårbarhet, ej byggkrav
+rad	Källavvikelser	41	Flöden och byggregler	rad 1216	REV3-FLOW-01	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	42	Flöden och byggregler	rad 1217	REV3-FLOW-02	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	43	Flöden och byggregler	rad 1218	REV3-FLOW-03	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	44	Flöden och byggregler	rad 1219	REV3-FLOW-04	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	45	Flöden och byggregler	rad 1220	REV3-FLOW-05	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	46	Flöden och byggregler	rad 1221	REV3-FLOW-06	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	47	Flöden och byggregler	rad 1222	REV3-FLOW-07	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	48	Flöden och byggregler	rad 1223	REV3-FLOW-08	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Källavvikelser	49	Flöden och byggregler	rad 1224	REV3-FLOW-09	Granskningsfynd (flöde/kuvert/struktur) vars ID saknas i BYGG – kontrollera att byggregeln är införd
+rad	Tidsserieproduktens referenser	894	Tidsserieprodukter	rad 140	TS2026-06-291	PC/PT ingår i produkt som DDQ tar emot (L919Q E31, L916 S03); saknas i BYGG
+rad	Tidsserieproduktens referenser	901	Tidsserieprodukter	rad 141	TS2026-06-298	PC/PT ingår i produkt som DDQ tar emot (L919Q E31, L916 S03); saknas i BYGG
+rad	Källavvikelser	37	Flöden och byggregler	rad 1225	WIRE3-09	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	Källgranskning v4	39	Flöden och byggregler	rad 1226	REV4-FLOW-08	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	Källgranskning v5	26	Flöden och byggregler	rad 1227	REV5-FLOW-04	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	7	Flöden och byggregler	rad 1228	P26P27-Z01-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	8	Flöden och byggregler	rad 1229	P26P27-Z02-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	9	Flöden och byggregler	rad 1230	P26P27-Z03-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	10	Flöden och byggregler	rad 1231	P26P27-Z04-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	11	Flöden och byggregler	rad 1232	P26P27-Z05-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	12	Flöden och byggregler	rad 1233	P26P27-Z06-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	13	Flöden och byggregler	rad 1234	P26P27-Z08-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	14	Flöden och byggregler	rad 1235	P26P27-Z09-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	15	Flöden och byggregler	rad 1236	P26P27-Z10-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	16	Flöden och byggregler	rad 1237	P26P27-Z13-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	17	Flöden och byggregler	rad 1238	P26P27-Z14-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	18	Flöden och byggregler	rad 1239	P26P27-Z15-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	PRODAT 26A och 27A källceller	19	Flöden och byggregler	rad 1240	P26P27-Z18-311	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	Källnoter för Z15 och Z18	10	Flöden och byggregler	rad 1241	Z1518-N-PROFILE	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+rad	Avslut källskillnader i prov	15	Flöden och byggregler	rad 1242	Z18-F324-MODEL	DDQ/DGI-byggregel som annars bara fanns i arkivet (HISTORIK)
+flik	Fältfacit och felgrenar		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z04D och Z10M		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z04L och Z04LK		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z05L och Z05LK		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z05C		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z08H och Z08LK		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z03C och Z04C		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z03L och Z03LK		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z09D		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z09F och Z09G		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z09B		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z09E och Z06E		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z01 och Z02		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT energidelning		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT DGI Z13 och Z14		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT avslut och återtag		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	PRODAT Z04A och bilateral Z25		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	UTILTS E30 E66 E72 och E73		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Byggfacit E31 S03 S04 och E74		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Byggfacit S02 S07 och S08		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Månadsavräknad kvart v44		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Period och rapportprofil v45		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Leverantörsbyte över årsskiftet		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	UTILTS fält och svar v47		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Energidelning januari och april		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Byggordning Ediel		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Åtkomst till mätdata v49		Arkiv			SLÅ IHOP: alla innehållsrader är navigering till flikar som listas i Flikregister; inga unika rader
+flik	Välj meddelande		Välj meddelande			SLÅ IHOP→BYGG. Radkontroll: 72 innehållsrader (ärende → meddelande) finns inte i någon BYGG-flik; behålls som BYGG-flik
+flik	Fältuppslag		Fältuppslag			SLÅ IHOP→BYGG. Radkontroll: 13 370 fältrader finns inte cell för cell i någon BYGG-flik; behålls som BYGG-flik
+kolumn	Byggansvar i Gridex	E	Arkiv: Borttagna kolumner		Masterplan-område	16 värden
+kolumn	Byggansvar i Gridex	F	Arkiv: Borttagna kolumner		Implementation eller avvikelse	16 värden
+kolumn	Byggansvar i Gridex	G	Arkiv: Borttagna kolumner		Kontroll att binda till bevis	16 värden
+kolumn	Meddelanden och undertyper	L	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Meddelanden och undertyper	M	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Meddelanden och undertyper	N	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Bygg varje meddelande	L	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Bygg varje meddelande	M	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Bygg varje meddelande	N	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	EDIFACT-kuvert	K	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	EDIFACT-kuvert	L	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	EDIFACT-kuvert	M	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	9 värden
+kolumn	Flöden och byggregler	J	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Flöden och byggregler	K	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Flöden och byggregler	L	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Fält per meddelande	S	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Fält per meddelande	T	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Fält per meddelande	U	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	PRODAT per undertyp	T	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	PRODAT per undertyp	U	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	PRODAT per undertyp	V	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	PRODAT register 2+	K	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	PRODAT register 2+	L	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	PRODAT register 2+	M	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	UTILTS tillämpningsfall	G	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	UTILTS tillämpningsfall	H	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	UTILTS tillämpningsfall	I	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Segmentstruktur	O	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Segmentstruktur	P	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Segmentstruktur	Q	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Elementstruktur	Q	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Elementstruktur	R	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Elementstruktur	S	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	CONTRL	L	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	CONTRL	M	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	CONTRL	N	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	2 värden
+kolumn	APERAK fält	J	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	APERAK fält	K	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	APERAK fält	L	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	4 värden
+kolumn	Kvittens och fel	N	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Kvittens och fel	O	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Kvittens och fel	P	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	AI och BI	J	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	AI och BI	K	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	AI och BI	L	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Tidsserieprodukter	R	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Tidsserieprodukter	S	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Tidsserieprodukter	T	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Öppna driftbevis	D	Arkiv: Borttagna kolumner		Status i källunderlaget	16 värden
+kolumn	Öppna driftbevis	G	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Öppna driftbevis	H	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Öppna driftbevis	I	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Acceptans och gränsfall	I	Arkiv: Borttagna kolumner		Gridex OPS – status	0 värden
+kolumn	Acceptans och gränsfall	J	Arkiv: Borttagna kolumner		Gridex OPS – kod eller bevis	0 värden
+kolumn	Acceptans och gränsfall	K	Arkiv: Borttagna kolumner		Gridex OPS – avvikelse eller åtgärd	0 värden
+kolumn	Gridex regler	M	Arkiv: Borttagna kolumner		Ledgerstatus	121 värden
+kolumn	Gridex regler	P	Arkiv: Borttagna kolumner		Ledger i main	121 värden
+kolumn	Gridex acceptans	I	Arkiv: Borttagna kolumner		Ledgerstatus	231 värden
+kolumn	Gridex acceptans	L	Arkiv: Borttagna kolumner		Ledger i main	231 värden
+kolumn	Återstående verifieringsbehov	C	Arkiv: Borttagna kolumner		Bevisnivå	10 värden
+kolumn	PRODAT provgrenar	H	Arkiv: Borttagna kolumner		Observerat motpartsutfall	30 värden
+kolumn	Tekniska gränsfall	B	Arkiv: Borttagna kolumner		Bedömning	18 värden
+kolumn	Tekniska gränsfall	E	Arkiv: Borttagna kolumner		Observerat offline	18 värden
+kolumn	PRODAT fältprov	P	Arkiv: Borttagna kolumner		Observerat kodutfall	1169 värden
+kolumn	PRODAT fältprov	S	Arkiv: Borttagna kolumner		Bedömning	1169 värden
+kolumn	PRODAT fältprov	Z	Arkiv: Borttagna kolumner		Bevisnivå	1169 värden
+kolumn	UTILTS kvittensprov	H	Arkiv: Borttagna kolumner		Faktiskt kodutfall	99 värden
+kolumn	UTILTS kvittensprov	I	Arkiv: Borttagna kolumner		Bedömning	99 värden
+kolumn	Tidsprov Ediel	E	Arkiv: Borttagna kolumner		Observerat i komponent	38 värden
+kolumn	Tidsprov Ediel	F	Arkiv: Borttagna kolumner		Bedömning	38 värden
+kolumn	Svensk bytesmappning	D	Arkiv: Borttagna kolumner		Bedömning	10 värden
+kolumn	Bytesfristens gränsprov	J	Arkiv: Borttagna kolumner		Bevisstatus	8 värden
+kolumn	UNSM kodprov	K	Arkiv: Borttagna kolumner		Observerat katalogval	1774 värden
+kolumn	UNSM kodprov	N	Arkiv: Borttagna kolumner		Bedömning	1774 värden
+kolumn	UNSM kodprov	P	Arkiv: Borttagna kolumner		Indata SHA-256	1774 värden
+kolumn	PRODAT originalexempel	AK	Arkiv: Borttagna kolumner		Gridex diagnos	11 värden
+kolumn	PRODAT originalexempel	AO	Arkiv: Borttagna kolumner		Bedömning	42 värden
+kolumn	PRODAT originalexempel	AT	Arkiv: Borttagna kolumner		SHA-256 för rekonstruerad indata	42 värden
+kolumn	PRODAT strukturmotprov	V	Arkiv: Borttagna kolumner		Bedömning	28 värden
+kolumn	PRODAT strukturmotprov	Y	Arkiv: Borttagna kolumner		SHA-256 för kontrollindata	28 värden
+kolumn	UTILTS EDIFACT-exempel	K	Arkiv: Borttagna kolumner		Räknat av Gridex	79 värden
+kolumn	UTILTS EDIFACT-exempel	S	Arkiv: Borttagna kolumner		Bedömning	158 värden
+kolumn	Kuvert och CONTRL prov	K	Arkiv: Borttagna kolumner		Observerat utfall	60 värden
+kolumn	Kuvert och CONTRL prov	T	Arkiv: Borttagna kolumner		Indata SHA-256	60 värden
+kolumn	Kuvert och CONTRL prov	W	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Kanoniska beslut	D	Arkiv: Borttagna kolumner		Bedömning	80 värden
+kolumn	Kanoniska beslut	F	Arkiv: Borttagna kolumner		Observerat utfall	80 värden
+kolumn	Kanoniska beslut	S	Arkiv: Borttagna kolumner		Bevisgräns	23 värden
+kolumn	Kanoniska beslut	T	Arkiv: Borttagna kolumner		Indata SHA-256	65 värden
+kolumn	PRODAT beslutsprov	U	Arkiv: Borttagna kolumner		Bedömning	136 värden
+kolumn	PRODAT beslutsprov	Z	Arkiv: Borttagna kolumner		SHA-256 för syntetisk indata	133 värden
+kolumn	UTILTS beslutsprov	H	Arkiv: Borttagna kolumner		Faktiskt beslut eller utkast	34 värden
+kolumn	Kvittensråd och spärrar	C	Arkiv: Borttagna kolumner		Bedömning	57 värden
+kolumn	Kvittensråd och spärrar	N	Arkiv: Borttagna kolumner		Observerat utfall	57 värden
+kolumn	Kvittensråd och spärrar	AB	Arkiv: Borttagna kolumner		Bevisgräns	57 värden
+kolumn	Kvittensråd och spärrar	AC	Arkiv: Borttagna kolumner		Syntetisk indata SHA-256	57 värden
+kolumn	ACK korrelation och status	F	Arkiv: Borttagna kolumner		Observerat utfall	94 värden
+kolumn	ACK korrelation och status	G	Arkiv: Borttagna kolumner		Bedömning	94 värden
+kolumn	Kuvert före utskick	G	Arkiv: Borttagna kolumner		Bedömning	76 värden
+kolumn	Kuvert före utskick	T	Arkiv: Borttagna kolumner		Bevisgräns	76 värden
+kolumn	Kuvert före utskick	U	Arkiv: Borttagna kolumner		Indata SHA-256	76 värden
+kolumn	UTILTS utgående prov	F	Arkiv: Borttagna kolumner		Observerat utfall	29 värden
+kolumn	UTILTS utgående prov	G	Arkiv: Borttagna kolumner		Bedömning	29 värden
+kolumn	EDIFACT byteprov	C	Arkiv: Borttagna kolumner		Byte	256 värden
+kolumn	Riktade byteprov	E	Arkiv: Borttagna kolumner		Observerat utfall	66 värden
+kolumn	Riktade byteprov	F	Arkiv: Borttagna kolumner		Bedömning	66 värden
+kolumn	AI BI filprov	H	Arkiv: Borttagna kolumner		Observerat utfall	153 värden
+kolumn	AI BI filprov	J	Arkiv: Borttagna kolumner		Bedömning	153 värden
+kolumn	Sändgrindar och bevis	F	Arkiv: Borttagna kolumner		Observerat och återstående	7 värden
+kolumn	UTILTS U3 U5 fältceller	E	Arkiv: Borttagna kolumner		Status i U3	623 värden
+kolumn	UTILTS U3 U5 fältceller	F	Arkiv: Borttagna kolumner		Status i U5	569 värden
+kolumn	UTILTS daterade fältspärrar	G	Arkiv: Borttagna kolumner		Observerat	12 värden
+kolumn	CONTRL sändgränser	G	Arkiv: Borttagna kolumner		Bedömning	158 värden
+kolumn	CONTRL sändgränser	K	Arkiv: Borttagna kolumner		Bytekodning	158 värden
+kolumn	PRODAT 217 fältfacit	G	Arkiv: Borttagna kolumner		Observerat utfall	266 värden
+kolumn	PRODAT 217 fältfacit	H	Arkiv: Borttagna kolumner		Bedömning	266 värden
+kolumn	UTILTS E66 fältfacit	G	Arkiv: Borttagna kolumner		Observerat utfall	20 värden
+kolumn	UTILTS E66 fältfacit	H	Arkiv: Borttagna kolumner		Bedömning	20 värden
+kolumn	AI BI filfacit	G	Arkiv: Borttagna kolumner		Observerat utfall	23 värden
+kolumn	AI BI filfacit	H	Arkiv: Borttagna kolumner		Bedömning	23 värden
+kolumn	APERAK originalfacit	G	Arkiv: Borttagna kolumner		Observerat utfall	27 värden
+kolumn	APERAK originalfacit	H	Arkiv: Borttagna kolumner		Bedömning	27 värden
+kolumn	Z06 fältprover	K	Arkiv: Borttagna kolumner		Bedömning	245 värden
+kolumn	Z06 fältprover	T	Arkiv: Borttagna kolumner		SHA-256 för indata	245 värden
+kolumn	Z06 fältprover	U	Arkiv: Borttagna kolumner		Bevisgräns	245 värden
+kolumn	Z06 byggprov	J	Arkiv: Borttagna kolumner		Bevisgräns	8 värden
+kolumn	Z06 bygg- och felvillkor	E	Arkiv: Borttagna kolumner		Observerat lokalt	11 värden
+kolumn	Z06 bygg- och felvillkor	I	Arkiv: Borttagna kolumner		Bevisgräns	11 värden
+kolumn	PRODAT SG14 antal	L	Arkiv: Borttagna kolumner		Indata SHA-256	8 värden
+kolumn	PRODAT SG14 antal	P	Arkiv: Borttagna kolumner		Bevisgräns	8 värden
+kolumn	PRODAT valda exempelfält	P	Arkiv: Borttagna kolumner		Bedömning	38 värden
+kolumn	Z06 publicerat TGT-facit	M	Arkiv: Borttagna kolumner		TGT PDF SHA-256	4 värden
+kolumn	Z06 publicerat TGT-facit	N	Arkiv: Borttagna kolumner		Testdata SHA-256	4 värden
+kolumn	Z04D och Z10M byggvillkor	G	Arkiv: Borttagna kolumner		Observerat lokalt och påverkan	15 värden
+kolumn	Z04D och Z10M byggvillkor	I	Arkiv: Borttagna kolumner		Bevisgräns	28 värden
+kolumn	Z04D Z10M förväntade kontroller	K	Arkiv: Borttagna kolumner		Bevisnivå	33 värden
+kolumn	Z04D fältprov och beslut	F	Arkiv: Borttagna kolumner		Lokalt utfall	82 värden
+kolumn	Z04D fältprov och beslut	G	Arkiv: Borttagna kolumner		Bedömning	82 värden
+kolumn	Z04D fältprov och beslut	H	Arkiv: Borttagna kolumner		Indata SHA-256	82 värden
+kolumn	Z04D fältprov och beslut	I	Arkiv: Borttagna kolumner		Bevisgräns	82 värden
+kolumn	Z04D utkast och byggstopp	E	Arkiv: Borttagna kolumner		Bevisgräns	3 värden
+kolumn	Z10M fältprov och beslut	G	Arkiv: Borttagna kolumner		Lokalt utfall	38 värden
+kolumn	Z10M fältprov och beslut	H	Arkiv: Borttagna kolumner		Bedömning	38 värden
+kolumn	Z10M fältprov och beslut	L	Arkiv: Borttagna kolumner		Bevisgräns	38 värden
+kolumn	PRODAT datumprov v17	H	Arkiv: Borttagna kolumner		Bedömning	19 värden
+kolumn	PRODAT datumprov v17	K	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Marknadsregler för Z04D Z10M	N	Arkiv: Borttagna kolumner		Bevisgräns	23 värden
+kolumn	Z04L LK marknadsflöden	K	Arkiv: Borttagna kolumner		Bevisgräns	34 värden
+kolumn	Z04L lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	127 värden
+kolumn	Z04L lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	127 värden
+kolumn	Z04L lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	127 värden
+kolumn	Z04L lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	127 värden
+kolumn	Z04L lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	127 värden
+kolumn	Z04L lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	127 värden
+kolumn	Z04L lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	127 värden
+kolumn	Z04L lokala byggprov	D	Arkiv: Borttagna kolumner		Byggutfall per läge	6 värden
+kolumn	Z04L lokala byggprov	E	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Z04LK lokala fältprov	G	Arkiv: Borttagna kolumner		Observerat	40 värden
+kolumn	Z04LK lokala fältprov	H	Arkiv: Borttagna kolumner		Bedömning	40 värden
+kolumn	Z05L LK marknadsflöden	I	Arkiv: Borttagna kolumner		Bevisgräns	39 värden
+kolumn	Z05 TGT och AGT	L	Arkiv: Borttagna kolumner		Bevisgräns	7 värden
+kolumn	Z05 TGT datumkontraster	G	Arkiv: Borttagna kolumner		Bevisgräns	4 värden
+kolumn	Z05L lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	138 värden
+kolumn	Z05L lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	138 värden
+kolumn	Z05L lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	138 värden
+kolumn	Z05L lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	138 värden
+kolumn	Z05L lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	138 värden
+kolumn	Z05L lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	138 värden
+kolumn	Z05L lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	138 värden
+kolumn	Z05L lokala byggprov	D	Arkiv: Borttagna kolumner		Byggutfall per läge	7 värden
+kolumn	Z05L lokala byggprov	E	Arkiv: Borttagna kolumner		Bevisgräns	7 värden
+kolumn	Z05LK lokala fältprov	G	Arkiv: Borttagna kolumner		Observerat	38 värden
+kolumn	Z05LK lokala fältprov	H	Arkiv: Borttagna kolumner		Bedömning	38 värden
+kolumn	Z05L fysiska korrelationsfall	G	Arkiv: Borttagna kolumner		Relaterade SHA-256	11 värden
+kolumn	Z05L fysiska korrelationsfall	H	Arkiv: Borttagna kolumner		Bevisgräns	11 värden
+kolumn	Z05L LK datumprov	K	Arkiv: Borttagna kolumner		Bevisgräns	16 värden
+kolumn	Z08H bevakning av Z05L	F	Arkiv: Borttagna kolumner		Indata SHA-256	6 värden
+kolumn	Z08H bevakning av Z05L	G	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Z05C och tryckta kontraster	F	Arkiv: Borttagna kolumner		Trådens SHA-256	1 värden
+kolumn	Z05C marknadsflöden	I	Arkiv: Borttagna kolumner		Bevisgräns	27 värden
+kolumn	Z05C provomfattning	D	Arkiv: Borttagna kolumner		Observerat i underlaget	15 värden
+kolumn	Z05C lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	106 värden
+kolumn	Z05C lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	106 värden
+kolumn	Z05C lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	106 värden
+kolumn	Z05C lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	106 värden
+kolumn	Z05C lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	106 värden
+kolumn	Z05C lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	106 värden
+kolumn	Z05C lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	106 värden
+kolumn	Z05C lokala byggprov	D	Arkiv: Borttagna kolumner		Byggutfall per läge	8 värden
+kolumn	Z05C lokala byggprov	E	Arkiv: Borttagna kolumner		Bevisgräns	8 värden
+kolumn	Z05C kausala prov	G	Arkiv: Borttagna kolumner		Observerat	29 värden
+kolumn	Z05C kausala prov	H	Arkiv: Borttagna kolumner		Bedömning	29 värden
+kolumn	Z05C datumprov	Q	Arkiv: Borttagna kolumner		Bevisgräns	18 värden
+kolumn	Z08H tryckta exempel	J	Arkiv: Borttagna kolumner		Rekonstruerad SHA-256	2 värden
+kolumn	Z08H LK marknadsflöden	J	Arkiv: Borttagna kolumner		Bevisgräns	23 värden
+kolumn	Z08 TGT och AGT	D	Arkiv: Borttagna kolumner		Observerat i underlaget	17 värden
+kolumn	Z08 lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	138 värden
+kolumn	Z08 lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	138 värden
+kolumn	Z08 lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	138 värden
+kolumn	Z08 lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	138 värden
+kolumn	Z08 lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	138 värden
+kolumn	Z08 lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	138 värden
+kolumn	Z08 lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	138 värden
+kolumn	Z08 lokala byggprov	D	Arkiv: Borttagna kolumner		Byggutfall per läge	17 värden
+kolumn	Z08 lokala byggprov	E	Arkiv: Borttagna kolumner		Bevisgräns	17 värden
+kolumn	Z08 lokala förloppsprov	G	Arkiv: Borttagna kolumner		Observerat	35 värden
+kolumn	Z08 lokala förloppsprov	H	Arkiv: Borttagna kolumner		Bedömning	35 värden
+kolumn	Z08 kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	20 värden
+kolumn	Z08 kod och byggbeslut	K	Arkiv: Borttagna kolumner		Bevisgräns	20 värden
+kolumn	Z08 tid och guideval	J	Arkiv: Borttagna kolumner		Bevisgräns	27 värden
+kolumn	C publicerade exempel	F	Arkiv: Borttagna kolumner		Rekonstruerad SHA-256	6 värden
+kolumn	C publicerade exempel	H	Arkiv: Borttagna kolumner		Observerat UNT	6 värden
+kolumn	Z03C Z04C marknadsflöden	J	Arkiv: Borttagna kolumner		Bevisgräns	26 värden
+kolumn	Z03C Z04C fält i svensk el	M	Arkiv: Borttagna kolumner		Bevisgräns	150 värden
+kolumn	C svensk och EU-process	D	Arkiv: Borttagna kolumner		Bevisgräns	4 värden
+kolumn	Z03C Z04C lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	204 värden
+kolumn	Z03C Z04C lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	204 värden
+kolumn	Z03C Z04C lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	204 värden
+kolumn	Z03C Z04C lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	204 värden
+kolumn	Z03C Z04C lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	204 värden
+kolumn	Z03C Z04C lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	204 värden
+kolumn	Z03C Z04C lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	204 värden
+kolumn	C lokala byggprov	D	Arkiv: Borttagna kolumner		Byggutfall per läge	20 värden
+kolumn	C lokala byggprov	E	Arkiv: Borttagna kolumner		Bevisgräns	20 värden
+kolumn	C lokala förloppsprov	G	Arkiv: Borttagna kolumner		Observerat	34 värden
+kolumn	C lokala förloppsprov	H	Arkiv: Borttagna kolumner		Bedömning	34 värden
+kolumn	C kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	21 värden
+kolumn	C kod och byggbeslut	K	Arkiv: Borttagna kolumner		Bevisgräns	21 värden
+kolumn	Z03C Z04C tidsprov	M	Arkiv: Borttagna kolumner		Bevisgräns	25 värden
+kolumn	Z03L LK källexempel	M	Arkiv: Borttagna kolumner		Källans rekonstruerade SHA-256	4 värden
+kolumn	Z03L LK källexempel	N	Arkiv: Borttagna kolumner		Maskerat SHA-256	4 värden
+kolumn	Z03L LK svensk elprocess	J	Arkiv: Borttagna kolumner		Bevisgräns	28 värden
+kolumn	Z03L LK fält i svensk el	M	Arkiv: Borttagna kolumner		Bevisgräns	150 värden
+kolumn	TGT Z03L LK provfall	M	Arkiv: Borttagna kolumner		Bevisgräns	16 värden
+kolumn	AGT Z03L LK aktörsprov	F	Arkiv: Borttagna kolumner		Bevisgräns	4 värden
+kolumn	Z03L LK lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	282 värden
+kolumn	Z03L LK lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	282 värden
+kolumn	Z03L LK lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	282 värden
+kolumn	Z03L LK lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	282 värden
+kolumn	Z03L LK lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	282 värden
+kolumn	Z03L LK lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	282 värden
+kolumn	Z03L LK lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	282 värden
+kolumn	Z03L LK lokala byggprov	D	Arkiv: Borttagna kolumner		Byggutfall per läge	34 värden
+kolumn	Z03L LK lokala byggprov	E	Arkiv: Borttagna kolumner		Bevisgräns	34 värden
+kolumn	Z03L LK lokala förlopp	G	Arkiv: Borttagna kolumner		Observerat	34 värden
+kolumn	Z03L LK lokala förlopp	H	Arkiv: Borttagna kolumner		Bedömning	34 värden
+kolumn	Z03L LK kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	20 värden
+kolumn	Z03L LK kod och byggbeslut	K	Arkiv: Borttagna kolumner		Bevisgräns	20 värden
+kolumn	Z03L LK lokala tidsprov	R	Arkiv: Borttagna kolumner		Bevisgräns	32 värden
+kolumn	Z03L LK profiler 2027	K	Arkiv: Borttagna kolumner		Bevisgräns	12 värden
+kolumn	Z09D källexempel	I	Arkiv: Borttagna kolumner		Observerat UNT	4 värden
+kolumn	Z09D källexempel	J	Arkiv: Borttagna kolumner		Källans rekonstruerade SHA-256	4 värden
+kolumn	Z09D källexempel	K	Arkiv: Borttagna kolumner		Maskerat SHA-256	4 värden
+kolumn	Z09D svensk elprocess	J	Arkiv: Borttagna kolumner		Bevisgräns	24 värden
+kolumn	Z09D fält i svensk el	M	Arkiv: Borttagna kolumner		Bevisgräns	75 värden
+kolumn	TGT Z09D provfall	N	Arkiv: Borttagna kolumner		Bevisgräns	3 värden
+kolumn	Z09D närliggande AGT	F	Arkiv: Borttagna kolumner		Bevisgräns	3 värden
+kolumn	Z09D lokala fältprov	F	Arkiv: Borttagna kolumner		Lokalt utfall	203 värden
+kolumn	Z09D lokala fältprov	G	Arkiv: Borttagna kolumner		Bedömning	203 värden
+kolumn	Z09D lokala fältprov	H	Arkiv: Borttagna kolumner		Rå sändkontroll	203 värden
+kolumn	Z09D lokala fältprov	I	Arkiv: Borttagna kolumner		Hel radkontroll	203 värden
+kolumn	Z09D lokala fältprov	J	Arkiv: Borttagna kolumner		Lokal affärskontroll	203 värden
+kolumn	Z09D lokala fältprov	K	Arkiv: Borttagna kolumner		Råindata SHA-256	203 värden
+kolumn	Z09D lokala fältprov	L	Arkiv: Borttagna kolumner		Bevisgräns	203 värden
+kolumn	Z09D lokala byggprov	E	Arkiv: Borttagna kolumner		Byggutfall per läge	43 värden
+kolumn	Z09D lokala byggprov	F	Arkiv: Borttagna kolumner		Bevisgräns	43 värden
+kolumn	Z09D lokala förloppsprov	G	Arkiv: Borttagna kolumner		Observerat	31 värden
+kolumn	Z09D lokala förloppsprov	H	Arkiv: Borttagna kolumner		Bedömning	31 värden
+kolumn	Z09D kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	19 värden
+kolumn	Z09D kod och byggbeslut	L	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Z09D tidsprov	Q	Arkiv: Borttagna kolumner		Bevisgräns	28 värden
+kolumn	Z09D datumfält och rättelse	J	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Z09FG källexempel	K	Arkiv: Borttagna kolumner		Observerat UNT	8 värden
+kolumn	Z09FG källexempel	O	Arkiv: Borttagna kolumner		Utförd rekonstruktion SHA-256	8 värden
+kolumn	Z09FG källexempel	P	Arkiv: Borttagna kolumner		Maskerad SHA-256	8 värden
+kolumn	Z09FG svensk elprocess	J	Arkiv: Borttagna kolumner		Bevisgräns	26 värden
+kolumn	Z09FG fält i svensk el	M	Arkiv: Borttagna kolumner		Bevisgräns	150 värden
+kolumn	TGT Z09FG provfall	O	Arkiv: Borttagna kolumner		Bevisgräns	4 värden
+kolumn	AGT Z09FG provgränser	F	Arkiv: Borttagna kolumner		Bevisgräns	2 värden
+kolumn	Z09FG närliggande marknadsprov	G	Arkiv: Borttagna kolumner		Bevisgräns	10 värden
+kolumn	Z09FG lokala fältprov	G	Arkiv: Borttagna kolumner		Lokalt utfall	227 värden
+kolumn	Z09FG lokala fältprov	H	Arkiv: Borttagna kolumner		Bedömning	227 värden
+kolumn	Z09FG lokala fältprov	I	Arkiv: Borttagna kolumner		Rå sändkontroll	227 värden
+kolumn	Z09FG lokala fältprov	J	Arkiv: Borttagna kolumner		Hel radkontroll	227 värden
+kolumn	Z09FG lokala fältprov	K	Arkiv: Borttagna kolumner		Lokal affärskontroll	227 värden
+kolumn	Z09FG lokala fältprov	L	Arkiv: Borttagna kolumner		Råindata SHA-256	227 värden
+kolumn	Z09FG lokala fältprov	M	Arkiv: Borttagna kolumner		Bevisgräns	227 värden
+kolumn	Z09FG lokala byggprov	E	Arkiv: Borttagna kolumner		Byggutfall per läge	90 värden
+kolumn	Z09FG lokala byggprov	F	Arkiv: Borttagna kolumner		Bevisgräns	90 värden
+kolumn	Z09FG lokala förloppsprov	G	Arkiv: Borttagna kolumner		Observerat	38 värden
+kolumn	Z09FG lokala förloppsprov	H	Arkiv: Borttagna kolumner		Bedömning	38 värden
+kolumn	Z09FG kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	20 värden
+kolumn	Z09FG kod och byggbeslut	L	Arkiv: Borttagna kolumner		Bevisgräns	20 värden
+kolumn	Z09FG tidsankare	M	Arkiv: Borttagna kolumner		Bevisgräns	27 värden
+kolumn	Z09B källexempel	M	Arkiv: Borttagna kolumner		Observerat UNT	2 värden
+kolumn	Z09B källexempel	P	Arkiv: Borttagna kolumner		Utförd rekonstruktion SHA-256	2 värden
+kolumn	Z09B källexempel	Q	Arkiv: Borttagna kolumner		Maskerad SHA-256	2 värden
+kolumn	Z09B svensk elprocess	J	Arkiv: Borttagna kolumner		Bevisgräns	29 värden
+kolumn	Z09B fält i svensk el	M	Arkiv: Borttagna kolumner		Bevisgräns	75 värden
+kolumn	Z09B närliggande marknadsprov	G	Arkiv: Borttagna kolumner		Bevisgräns	5 värden
+kolumn	Z09B lokala fältprov	G	Arkiv: Borttagna kolumner		Lokalt utfall	147 värden
+kolumn	Z09B lokala fältprov	H	Arkiv: Borttagna kolumner		Bedömning	147 värden
+kolumn	Z09B lokala fältprov	I	Arkiv: Borttagna kolumner		Rå sändkontroll	147 värden
+kolumn	Z09B lokala fältprov	J	Arkiv: Borttagna kolumner		Hel radkontroll	147 värden
+kolumn	Z09B lokala fältprov	K	Arkiv: Borttagna kolumner		Lokal affärskontroll	147 värden
+kolumn	Z09B lokala fältprov	L	Arkiv: Borttagna kolumner		Råindata SHA-256	147 värden
+kolumn	Z09B lokala fältprov	M	Arkiv: Borttagna kolumner		Bevisgräns	147 värden
+kolumn	Z09B lokala byggprov	E	Arkiv: Borttagna kolumner		Byggutfall per läge	53 värden
+kolumn	Z09B lokala byggprov	F	Arkiv: Borttagna kolumner		Bevisgräns	53 värden
+kolumn	Z09B lokala förloppsprov	G	Arkiv: Borttagna kolumner		Observerat	40 värden
+kolumn	Z09B lokala förloppsprov	H	Arkiv: Borttagna kolumner		Bedömning	40 värden
+kolumn	Z09B kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	20 värden
+kolumn	Z09B kod och byggbeslut	L	Arkiv: Borttagna kolumner		Bevisgräns	20 värden
+kolumn	Z09B tidsankare	D	Arkiv: Borttagna kolumner		Bytesdag	13 värden
+kolumn	Z09B tidsankare	Q	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Z09B start och tillkommande	N	Arkiv: Borttagna kolumner		Bevisgräns	17 värden
+kolumn	E källexempel	K	Arkiv: Borttagna kolumner		Observerat UNT	6 värden
+kolumn	E källexempel	N	Arkiv: Borttagna kolumner		Rekonstruerad SHA-256	6 värden
+kolumn	E källexempel	O	Arkiv: Borttagna kolumner		Maskerad SHA-256	6 värden
+kolumn	E segmentexempel	F	Arkiv: Borttagna kolumner		Bevisnivå	2 värden
+kolumn	E svensk elprocess	J	Arkiv: Borttagna kolumner		Bevisgräns	24 värden
+kolumn	E fält i svensk el	M	Arkiv: Borttagna kolumner		Bevisgräns	150 värden
+kolumn	E närliggande marknadsprov	G	Arkiv: Borttagna kolumner		Bevisgräns	9 värden
+kolumn	E lokala fältprov	G	Arkiv: Borttagna kolumner		Lokalt utfall	221 värden
+kolumn	E lokala fältprov	H	Arkiv: Borttagna kolumner		Bedömning	221 värden
+kolumn	E lokala fältprov	I	Arkiv: Borttagna kolumner		Rå sändkontroll	221 värden
+kolumn	E lokala fältprov	J	Arkiv: Borttagna kolumner		Hel radkontroll	221 värden
+kolumn	E lokala fältprov	K	Arkiv: Borttagna kolumner		Lokal affärskontroll	221 värden
+kolumn	E lokala fältprov	L	Arkiv: Borttagna kolumner		Råindata SHA-256	221 värden
+kolumn	E lokala fältprov	M	Arkiv: Borttagna kolumner		Bevisgräns	221 värden
+kolumn	E lokala byggprov	E	Arkiv: Borttagna kolumner		Lokal byggöversikt	65 värden
+kolumn	E lokala byggprov	F	Arkiv: Borttagna kolumner		Byggutfall test	65 värden
+kolumn	E lokala byggprov	G	Arkiv: Borttagna kolumner		Byggutfall produktionsläge	65 värden
+kolumn	E lokala byggprov	H	Arkiv: Borttagna kolumner		Bevisgräns	65 värden
+kolumn	E lokala förloppsprov	G	Arkiv: Borttagna kolumner		Observerat	38 värden
+kolumn	E lokala förloppsprov	H	Arkiv: Borttagna kolumner		Bedömning	38 värden
+kolumn	E kod och byggbeslut	F	Arkiv: Borttagna kolumner		Observerat och orsak	21 värden
+kolumn	E kod och byggbeslut	L	Arkiv: Borttagna kolumner		Bevisgräns	21 värden
+kolumn	E tidsankare	J	Arkiv: Borttagna kolumner		Bedömning	16 värden
+kolumn	E tidsankare	K	Arkiv: Borttagna kolumner		Bevisgräns	16 värden
+kolumn	E ändring före leveransstart	I	Arkiv: Borttagna kolumner		Bevisgräns	8 värden
+kolumn	E lokal kontextbedömning	J	Arkiv: Borttagna kolumner		Bedömning	24 värden
+kolumn	E lokal kontextbedömning	K	Arkiv: Borttagna kolumner		Bevisgräns	24 värden
+kolumn	Guideexempel Z01 och Z02	O	Arkiv: Borttagna kolumner		Observerat UNT	10 värden
+kolumn	Guideexempel Z01 och Z02	R	Arkiv: Borttagna kolumner		Rekonstruerad SHA-256	10 värden
+kolumn	Guideexempel Z01 och Z02	S	Arkiv: Borttagna kolumner		Maskerad SHA-256	10 värden
+kolumn	Maskerade guideexempel v28	C	Arkiv: Borttagna kolumner		Bevisnivå	10 värden
+kolumn	Segmentexempel Z01 och Z02	I	Arkiv: Borttagna kolumner		Bevisnivå	10 värden
+kolumn	Svensk process Z01 och Z02	J	Arkiv: Borttagna kolumner		Bevisgräns	21 värden
+kolumn	Marknadsfält Z01 och Z02	M	Arkiv: Borttagna kolumner		Bevisgräns	136 värden
+kolumn	TGT el Z01 och Z02	P	Arkiv: Borttagna kolumner		Tidigare basrader	2 värden
+kolumn	TGT el Z01 och Z02	Q	Arkiv: Borttagna kolumner		Bevisgräns	2 värden
+kolumn	AGT Z01 och Z02	J	Arkiv: Borttagna kolumner		Bevisgräns	3 värden
+kolumn	Lokala fältprov Z01 och Z02	G	Arkiv: Borttagna kolumner		Lokalt utfall	418 värden
+kolumn	Lokala fältprov Z01 och Z02	H	Arkiv: Borttagna kolumner		Bedömning	418 värden
+kolumn	Lokala fältprov Z01 och Z02	I	Arkiv: Borttagna kolumner		Rå sändkontroll	418 värden
+kolumn	Lokala fältprov Z01 och Z02	J	Arkiv: Borttagna kolumner		Hel radkontroll	418 värden
+kolumn	Lokala fältprov Z01 och Z02	K	Arkiv: Borttagna kolumner		Lokal affärskontroll	418 värden
+kolumn	Lokala fältprov Z01 och Z02	L	Arkiv: Borttagna kolumner		Råindata SHA-256	418 värden
+kolumn	Lokala fältprov Z01 och Z02	M	Arkiv: Borttagna kolumner		Bevisgräns	418 värden
+kolumn	Lokala byggprov Z01 och Z02	E	Arkiv: Borttagna kolumner		Lokal byggöversikt	168 värden
+kolumn	Lokala byggprov Z01 och Z02	F	Arkiv: Borttagna kolumner		Byggutfall test	168 värden
+kolumn	Lokala byggprov Z01 och Z02	G	Arkiv: Borttagna kolumner		Byggutfall produktionsläge	168 värden
+kolumn	Lokala byggprov Z01 och Z02	H	Arkiv: Borttagna kolumner		Bevisgräns	168 värden
+kolumn	Lokala förlopp Z01 och Z02	G	Arkiv: Borttagna kolumner		Observerat	37 värden
+kolumn	Lokala förlopp Z01 och Z02	H	Arkiv: Borttagna kolumner		Bedömning	37 värden
+kolumn	Byggbeslut Z01 och Z02	F	Arkiv: Borttagna kolumner		Observerat och orsak	21 värden
+kolumn	Byggbeslut Z01 och Z02	L	Arkiv: Borttagna kolumner		Bevisgräns	21 värden
+kolumn	Frister Z01 och Z02	E	Arkiv: Borttagna kolumner		Bedömning	7 värden
+kolumn	Frister Z01 och Z02	F	Arkiv: Borttagna kolumner		Bevisgräns	7 värden
+kolumn	Sändarvakter Z01 och Z02	H	Arkiv: Borttagna kolumner		Bedömning	9 värden
+kolumn	Sändarvakter Z01 och Z02	I	Arkiv: Borttagna kolumner		Bevisgräns	9 värden
+kolumn	Klockprov Z01 och Z02	F	Arkiv: Borttagna kolumner		Observerat	12 värden
+kolumn	Klockprov Z01 och Z02	G	Arkiv: Borttagna kolumner		Bedömning	14 värden
+kolumn	Klockprov Z01 och Z02	H	Arkiv: Borttagna kolumner		Bevisgräns	14 värden
+kolumn	Ärendebevakning Z01 och Z02	E	Arkiv: Borttagna kolumner		Bedömning	14 värden
+kolumn	Ärendebevakning Z01 och Z02	F	Arkiv: Borttagna kolumner		Bevisgräns	14 värden
+kolumn	Guideexempel energidelning	U	Arkiv: Borttagna kolumner		Rekonstruerad SHA-256	10 värden
+kolumn	Guideexempel energidelning	V	Arkiv: Borttagna kolumner		Maskerad SHA-256	10 värden
+kolumn	Maskerade guideexempel v29	C	Arkiv: Borttagna kolumner		Bevisnivå	10 värden
+kolumn	Svensk energidelning	J	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Marknadsfält energidelning	M	Arkiv: Borttagna kolumner		Bevisgräns	116 värden
+kolumn	Närliggande ESCO-prov v29	P	Arkiv: Borttagna kolumner		Bevisgräns	24 värden
+kolumn	Närliggande UTILTS-prov v29	P	Arkiv: Borttagna kolumner		Bevisgräns	8 värden
+kolumn	Lokala fältprov energidelning	G	Arkiv: Borttagna kolumner		Lokalt utfall	367 värden
+kolumn	Lokala fältprov energidelning	H	Arkiv: Borttagna kolumner		Bedömning	367 värden
+kolumn	Lokala fältprov energidelning	I	Arkiv: Borttagna kolumner		Rå sändkontroll	367 värden
+kolumn	Lokala fältprov energidelning	J	Arkiv: Borttagna kolumner		Hel radkontroll	367 värden
+kolumn	Lokala fältprov energidelning	K	Arkiv: Borttagna kolumner		Lokal affärskontroll	367 värden
+kolumn	Lokala fältprov energidelning	L	Arkiv: Borttagna kolumner		Råindata SHA-256	367 värden
+kolumn	Lokala fältprov energidelning	M	Arkiv: Borttagna kolumner		Bevisgräns	367 värden
+kolumn	Lokala byggprov energidelning	E	Arkiv: Borttagna kolumner		Lokal byggöversikt	88 värden
+kolumn	Lokala byggprov energidelning	F	Arkiv: Borttagna kolumner		Byggutfall test	88 värden
+kolumn	Lokala byggprov energidelning	G	Arkiv: Borttagna kolumner		Byggutfall produktionsläge	88 värden
+kolumn	Lokala byggprov energidelning	H	Arkiv: Borttagna kolumner		Bevisgräns	88 värden
+kolumn	Lokala förlopp energidelning	G	Arkiv: Borttagna kolumner		Observerat	34 värden
+kolumn	Lokala förlopp energidelning	H	Arkiv: Borttagna kolumner		Bedömning	34 värden
+kolumn	Byggbeslut energidelning	F	Arkiv: Borttagna kolumner		Observerat och orsak	19 värden
+kolumn	Byggbeslut energidelning	L	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Versionsskifte energidelning	J	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Versionsuppslag energidelning	D	Arkiv: Borttagna kolumner		Observerat	12 värden
+kolumn	Versionsuppslag energidelning	F	Arkiv: Borttagna kolumner		Bedömning	20 värden
+kolumn	Versionsuppslag energidelning	G	Arkiv: Borttagna kolumner		Bevisgräns	20 värden
+kolumn	Policyprov energidelning	C	Arkiv: Borttagna kolumner		Observerat	4 värden
+kolumn	Policyprov energidelning	E	Arkiv: Borttagna kolumner		Bedömning	16 värden
+kolumn	Policyprov energidelning	F	Arkiv: Borttagna kolumner		Bevisgräns	16 värden
+kolumn	Aktiveringsprov energidelning	D	Arkiv: Borttagna kolumner		Observerat	3 värden
+kolumn	Aktiveringsprov energidelning	F	Arkiv: Borttagna kolumner		Bedömning	10 värden
+kolumn	Aktiveringsprov energidelning	G	Arkiv: Borttagna kolumner		Bevisgräns	10 värden
+kolumn	Guideexempel Z13 och Z14	W	Arkiv: Borttagna kolumner		Rekonstruerad UTF-8 SHA-256	6 värden
+kolumn	Guideexempel Z13 och Z14	X	Arkiv: Borttagna kolumner		Maskerad UTF-8 SHA-256	6 värden
+kolumn	Maskerade guideexempel v30	C	Arkiv: Borttagna kolumner		Bevisnivå	6 värden
+kolumn	Tryckta DGI ärendepar	H	Arkiv: Borttagna kolumner		Bevisnivå	4 värden
+kolumn	DGI guideexemplens omfång	D	Arkiv: Borttagna kolumner		Bevisnivå	8 värden
+kolumn	Svensk mätvärdesåtkomst DGI	J	Arkiv: Borttagna kolumner		Bevisgräns	19 värden
+kolumn	Marknadsfält Z13 och Z14	M	Arkiv: Borttagna kolumner		Bevisgräns	160 värden
+kolumn	DGI tids- och omprovsregler	F	Arkiv: Borttagna kolumner		Bevisgräns	12 värden
+kolumn	DGI TGT och AGT fall	N	Arkiv: Borttagna kolumner		Bevisgräns	14 värden
+kolumn	DGI TGT och AGT steg	S	Arkiv: Borttagna kolumner		Bevisgräns	66 värden
+kolumn	DGI lokala datumgränser	F	Arkiv: Borttagna kolumner		Observerat	21 värden
+kolumn	DGI lokala datumgränser	H	Arkiv: Borttagna kolumner		Bevisgräns	24 värden
+kolumn	DGI svenska tidsbaser	E	Arkiv: Borttagna kolumner		Observerat	7 värden
+kolumn	DGI svenska tidsbaser	F	Arkiv: Borttagna kolumner		Bevisgräns	7 värden
+kolumn	DGI 21 dagar i katalogen	H	Arkiv: Borttagna kolumner		Bevisgräns	3 värden
+kolumn	DGI avsändarens bevakning	E	Arkiv: Borttagna kolumner		SHA-256 för syntetisk tråd	4 värden
+kolumn	DGI avsändarens bevakning	I	Arkiv: Borttagna kolumner		Bevisgräns	4 värden
+kolumn	Lokala fältprov Z13 och Z14	G	Arkiv: Borttagna kolumner		Lokalt utfall	638 värden
+kolumn	Lokala fältprov Z13 och Z14	H	Arkiv: Borttagna kolumner		Bedömning	638 värden
+kolumn	Lokala fältprov Z13 och Z14	I	Arkiv: Borttagna kolumner		Rå sändkontroll	638 värden
+kolumn	Lokala fältprov Z13 och Z14	J	Arkiv: Borttagna kolumner		Hel radkontroll	638 värden
+kolumn	Lokala fältprov Z13 och Z14	K	Arkiv: Borttagna kolumner		Lokal affärskontroll	638 värden
+kolumn	Lokala fältprov Z13 och Z14	L	Arkiv: Borttagna kolumner		Råtext SHA-256 UTF-8	638 värden
+kolumn	Lokala fältprov Z13 och Z14	M	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	638 värden
+kolumn	Lokala fältprov Z13 och Z14	N	Arkiv: Borttagna kolumner		Antal trådbyte	638 värden
+kolumn	Lokala fältprov Z13 och Z14	O	Arkiv: Borttagna kolumner		Bevisgräns	638 värden
+kolumn	Lokala byggprov Z13 och Z14	F	Arkiv: Borttagna kolumner		Byggutfall test	125 värden
+kolumn	Lokala byggprov Z13 och Z14	G	Arkiv: Borttagna kolumner		Byggutfall produktionsläge	125 värden
+kolumn	Lokala byggprov Z13 och Z14	H	Arkiv: Borttagna kolumner		Bevisgräns	125 värden
+kolumn	Lokala DGI förlopp v30	G	Arkiv: Borttagna kolumner		Observerat	34 värden
+kolumn	Lokala DGI förlopp v30	H	Arkiv: Borttagna kolumner		Bedömning	34 värden
+kolumn	Datumprov PRODAT-avslut	G	Arkiv: Borttagna kolumner		Bevisgräns	10 värden
+kolumn	Samband för Z15 och Z18	G	Arkiv: Borttagna kolumner		Bevisnivå	15 värden
+kolumn	Fältkontroller Z15 och Z18	L	Arkiv: Borttagna kolumner		Bevisnivå	46 värden
+kolumn	Svenska avslutsprocesser	I	Arkiv: Borttagna kolumner		Bevisgräns	17 värden
+kolumn	Marknadsfält Z15 och Z18	N	Arkiv: Borttagna kolumner		Bevisgräns	112 värden
+kolumn	Avslut TGT och AGT fall	Q	Arkiv: Borttagna kolumner		Bevisgräns	10 värden
+kolumn	Avslut TGT och AGT steg	X	Arkiv: Borttagna kolumner		Bevisgräns	40 värden
+kolumn	Avslut provkontext Z05	X	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Avslut kontrollerade provblad	C	Arkiv: Borttagna kolumner		Resultat egna Z15VH Z15C Z18VH rubriker	1 värden
+kolumn	Kvittensfält avslut	F	Arkiv: Borttagna kolumner		Bevisgräns	47 värden
+kolumn	Kvittensregler avslut	G	Arkiv: Borttagna kolumner		Bedömning	194 värden
+kolumn	Kvittensregler avslut	H	Arkiv: Borttagna kolumner		Bevisgräns	194 värden
+kolumn	Tryckta avslutsexempel	M	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	6 värden
+kolumn	Tryckta avslutsexempel	N	Arkiv: Borttagna kolumner		Råtext SHA-256 UTF-8	6 värden
+kolumn	Tryckta avslutsexempel	P	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Avslut syntetiska segment	F	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	12 värden
+kolumn	Avslut syntetiska segment	G	Arkiv: Borttagna kolumner		Bevisgräns	12 värden
+kolumn	Avslut lästa exempelvillkor	I	Arkiv: Borttagna kolumner		Bevisgräns	8 värden
+kolumn	Samband för Z04A och Z25	G	Arkiv: Borttagna kolumner		Bevisnivå	17 värden
+kolumn	Fältkontroller Z04A och Z25	L	Arkiv: Borttagna kolumner		Bevisnivå	50 värden
+kolumn	Svenska processer för Z04A	L	Arkiv: Borttagna kolumner		Bevisgräns	30 värden
+kolumn	Kvittensfält Z04A och Z25	F	Arkiv: Borttagna kolumner		Bevisgräns	55 värden
+kolumn	Kvittensregler Z04A och Z25	G	Arkiv: Borttagna kolumner		Bedömning	133 värden
+kolumn	Kvittensregler Z04A och Z25	H	Arkiv: Borttagna kolumner		Bevisgräns	133 värden
+kolumn	Tryckta Z04D och Z08H exempel	I	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	4 värden
+kolumn	Tryckta Z04D och Z08H exempel	K	Arkiv: Borttagna kolumner		Bevisgräns	4 värden
+kolumn	Syntetiska segment Z04A Z25	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	21 värden
+kolumn	Syntetiska segment Z04A Z25	H	Arkiv: Borttagna kolumner		Bevisgräns	21 värden
+kolumn	Exempelvillkor Z04A och Z25	I	Arkiv: Borttagna kolumner		Bevisgräns	7 värden
+kolumn	Svenska processer för UTILTS	L	Arkiv: Borttagna kolumner		Bevisgräns	35 värden
+kolumn	Kvittensfält UTILTS objekt	F	Arkiv: Borttagna kolumner		Bevisgräns	47 värden
+kolumn	Kvittensregler UTILTS objekt	G	Arkiv: Borttagna kolumner		Bedömning	91 värden
+kolumn	Kvittensregler UTILTS objekt	H	Arkiv: Borttagna kolumner		Bevisgräns	91 värden
+kolumn	Tryckta UTILTS-objektexempel	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	45 värden
+kolumn	Tryckta UTILTS-objektexempel	I	Arkiv: Borttagna kolumner		Bevisgräns	45 värden
+kolumn	Syntetiska UTILTS-segment	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	6 värden
+kolumn	Syntetiska UTILTS-segment	H	Arkiv: Borttagna kolumner		Bevisgräns	6 värden
+kolumn	Exempelvillkor UTILTS objekt	I	Arkiv: Borttagna kolumner		Bevisgräns	7 värden
+kolumn	E74 typ- och produktvillkor	H	Arkiv: Borttagna kolumner		Resultat	576 värden
+kolumn	Svenska processer för aggregat	M	Arkiv: Borttagna kolumner		Bevisgräns	29 värden
+kolumn	Kvittensfält UTILTS aggregat	F	Arkiv: Borttagna kolumner		Bevisgräns	40 värden
+kolumn	Kvittensregler UTILTS aggregat	G	Arkiv: Borttagna kolumner		Bedömning	89 värden
+kolumn	Kvittensregler UTILTS aggregat	H	Arkiv: Borttagna kolumner		Bevisgräns	89 värden
+kolumn	Kvittensskillnader aggregat	C	Arkiv: Borttagna kolumner		Tidigare eller allmän källa	10 värden
+kolumn	Kvittensskillnader aggregat	E	Arkiv: Borttagna kolumner		Bedömning	10 värden
+kolumn	Kvittensskillnader aggregat	F	Arkiv: Borttagna kolumner		Bevisgräns	10 värden
+kolumn	Tryckta aggregatramar	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	15 värden
+kolumn	Tryckta aggregatramar	I	Arkiv: Borttagna kolumner		Bevisgräns	15 värden
+kolumn	Syntetiska aggregatsegment	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	11 värden
+kolumn	Syntetiska aggregatsegment	H	Arkiv: Borttagna kolumner		Bevisgräns	11 värden
+kolumn	Svenska prognos- och budflöden	M	Arkiv: Borttagna kolumner		Bevisgräns	25 värden
+kolumn	Kvittensfält prognos och bud	F	Arkiv: Borttagna kolumner		Bevisgräns	41 värden
+kolumn	Kvittensregler för prognos	G	Arkiv: Borttagna kolumner		Bedömning	62 värden
+kolumn	Kvittensregler för prognos	H	Arkiv: Borttagna kolumner		Bevisgräns	62 värden
+kolumn	Kvittensskillnader för prognos	C	Arkiv: Borttagna kolumner		Tidigare eller allmän källa	9 värden
+kolumn	Kvittensskillnader för prognos	E	Arkiv: Borttagna kolumner		Bedömning	9 värden
+kolumn	Kvittensskillnader för prognos	F	Arkiv: Borttagna kolumner		Bevisgräns	9 värden
+kolumn	Tryckta prognos- och budramar	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	2 värden
+kolumn	Tryckta prognos- och budramar	I	Arkiv: Borttagna kolumner		Bevisgräns	2 värden
+kolumn	Syntetiska prognos- och budprov	G	Arkiv: Borttagna kolumner		Tråd SHA-256 ISO-8859-1	16 värden
+kolumn	Syntetiska prognos- och budprov	H	Arkiv: Borttagna kolumner		Bevisgräns	16 värden
+kolumn	Provens begäran och historik	C	Arkiv: Borttagna kolumner		V33 export sha256	1 värden
+kolumn	Provens begäran och historik	D	Arkiv: Borttagna kolumner		V33 wire sha256	1 värden
+kolumn	Källfrågor efter v36	A	Arkiv: Borttagna kolumner		Tidigare ID	8 värden
+kolumn	Källfrågor och byggval v43	B	Arkiv: Borttagna kolumner		Tidigare källfråga	11 värden
