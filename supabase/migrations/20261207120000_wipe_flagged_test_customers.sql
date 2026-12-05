@@ -25,7 +25,7 @@
 -- audit_logs.old_values/new_values och masterdata_audit_log.old_data/new_data för exakt de raderade kund-,
 -- anläggnings- och mätpunkts-id:na är AV (p_mask_audit_pii => false; ägarbeslut 2026-12-05: ingen maskning). Blocket finns kvar som option. Körkvittot
 -- sparar id:na så att en senare migration kan maska utan att gissa.
--- Revisionsrader skrivs av systemaktören migration:20261206120000_wipe_flagged_test_customers (ingen användare)
+-- Revisionsrader skrivs av systemaktören migration:20261207120000_wipe_flagged_test_customers (ingen användare)
 -- med metadata reason=owner_approved_test_data_wipe, approved=2026-12-04.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '300s';
@@ -173,7 +173,7 @@ DECLARE
   v_result jsonb;
   v_placeholder uuid;
   v_approval jsonb := jsonb_build_object('reason', 'owner_approved_test_data_wipe', 'approved', '2026-12-04',
-    'migration', '20261206120000_wipe_flagged_test_customers');
+    'migration', '20261207120000_wipe_flagged_test_customers');
 BEGIN
   -- 1. Ägarkontroll.
   IF current_user NOT IN ('postgres', 'supabase_admin')
@@ -208,10 +208,10 @@ BEGIN
   FOR r IN SELECT id, company_id FROM public.customers WHERE is_test_data IS NOT TRUE ORDER BY id LOOP
     UPDATE public.customers SET is_test_data = true WHERE id = r.id;
     INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action, old_values, new_values, metadata)
-    VALUES (NULL, 'system', 'migration:20261206120000_wipe_flagged_test_customers', r.company_id, 'customer', r.id::text,
+    VALUES (NULL, 'system', 'migration:20261207120000_wipe_flagged_test_customers', r.company_id, 'customer', r.id::text,
       'customer.test_data_confirmed', jsonb_build_object('is_test_data', false), jsonb_build_object('is_test_data', true),
       jsonb_build_object('reason', 'owner_confirmed_test_data', 'confirmed', '2026-12-05',
-        'migration', '20261206120000_wipe_flagged_test_customers', 'run_id', v_run));
+        'migration', '20261207120000_wipe_flagged_test_customers', 'run_id', v_run));
   END LOOP;
   SELECT coalesce(array_agg(id ORDER BY id), '{}') INTO v_targets FROM public.customers WHERE is_test_data IS TRUE;
   IF cardinality(v_targets) <> p_expected_count THEN
@@ -323,7 +323,7 @@ BEGIN
 
   -- Revisionsrad per kund (bara id och antal; ingen radkopia).
   INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action, metadata)
-  SELECT NULL, 'system', 'migration:20261206120000_wipe_flagged_test_customers', c.company_id, 'customer', c.id::text, 'customer.test_wipe_purged',
+  SELECT NULL, 'system', 'migration:20261207120000_wipe_flagged_test_customers', c.company_id, 'customer', c.id::text, 'customer.test_wipe_purged',
     v_approval || jsonb_build_object('run_id', v_run,
       'sanctioned', c.id = ANY (p_sanctioned_customer_ids), 'rows_in_scope', (SELECT count(*) FROM wipe_rows))
   FROM public.customers c WHERE c.id = ANY (v_targets);
@@ -378,7 +378,7 @@ BEGIN
       END LOOP;
       PERFORM public.gridex_delete_test_customer_v1(r.company_id, r.id, v_placeholder);
       UPDATE public.audit_logs
-      SET actor_user_id = NULL, actor_type = 'system', system_actor = 'migration:20261206120000_wipe_flagged_test_customers',
+      SET actor_user_id = NULL, actor_type = 'system', system_actor = 'migration:20261207120000_wipe_flagged_test_customers',
           metadata = coalesce(metadata, '{}'::jsonb) || v_approval || jsonb_build_object('run_id', v_run)
       WHERE actor_user_id = v_placeholder AND entity_id = r.id::text AND action = 'customer.deleted_test';
       GET DIAGNOSTICS v_n = ROW_COUNT;
@@ -481,7 +481,7 @@ BEGIN
     'sites', cardinality(v_sites), 'metering_points', cardinality(v_points), 'deleted', v_counts,
     'storage_queued', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE run_id = v_run));
   INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, entity_type, entity_id, action, metadata)
-  VALUES (NULL, 'system', 'migration:20261206120000_wipe_flagged_test_customers', 'customer_test_wipe', v_run::text, 'customer.test_wipe_completed', v_result);
+  VALUES (NULL, 'system', 'migration:20261207120000_wipe_flagged_test_customers', 'customer_test_wipe', v_run::text, 'customer.test_wipe_completed', v_result);
   DROP TABLE wipe_rows, wipe_fk, wipe_key, wipe_other_counts, wipe_trigger_before;
   RETURN v_result;
 END

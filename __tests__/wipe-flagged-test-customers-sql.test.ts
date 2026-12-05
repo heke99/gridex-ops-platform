@@ -1,11 +1,11 @@
-// Behaviour tests for supabase/migrations/20261206120000_wipe_flagged_test_customers.sql against the
+// Behaviour tests for supabase/migrations/20261207120000_wipe_flagged_test_customers.sql against the
 // complete GEN export (every table, FK, trigger and function). The migration text runs verbatim.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
-const MIGRATION = readFileSync('supabase/migrations/20261206120000_wipe_flagged_test_customers.sql', 'utf8')
+const MIGRATION = readFileSync('supabase/migrations/20261207120000_wipe_flagged_test_customers.sql', 'utf8')
 
 const B3AD = 'b3ad1bf6-fa45-41a6-8054-2e0862e82aca'
 const C1858 = '1858cc1f-0aac-4289-a2eb-6ec87bc9ddff'
@@ -189,7 +189,7 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
         where action = 'customer.test_data_confirmed' order by entity_id`)).rows
       expect(confirmed.map((row) => row.entity_id)).toEqual([...UNFLAGGED].sort())
       for (const row of confirmed) {
-        expect(row).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261206120000_wipe_flagged_test_customers',
+        expect(row).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261207120000_wipe_flagged_test_customers',
           metadata: { reason: 'owner_confirmed_test_data', confirmed: '2026-12-05' } })
       }
       // Other tenant untouched (rows and storage), companies kept.
@@ -213,8 +213,8 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       const sanctioned = (await db.query<Record<string, unknown>>(`select actor_user_id, actor_type, system_actor, metadata from audit_logs
         where action = 'customer.deleted_test' and entity_id = $1`, [SANCTIONED])).rows
       expect(sanctioned).toHaveLength(1)
-      expect(sanctioned[0]).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261206120000_wipe_flagged_test_customers',
-        metadata: { reason: 'owner_approved_test_data_wipe', approved: '2026-12-04', migration: '20261206120000_wipe_flagged_test_customers', actor_type: 'system' } })
+      expect(sanctioned[0]).toMatchObject({ actor_user_id: null, actor_type: 'system', system_actor: 'migration:20261207120000_wipe_flagged_test_customers',
+        metadata: { reason: 'owner_approved_test_data_wipe', approved: '2026-12-04', migration: '20261207120000_wipe_flagged_test_customers', actor_type: 'system' } })
       expect(await count(db, `select 1 from audit_logs where action = 'customer.test_wipe_purged'`)).toBe(8)
       expect(await count(db, `select 1 from audit_logs where action like 'customer.test_wipe%' and (actor_user_id is not null or actor_type <> 'system'
         or metadata ->> 'reason' is distinct from 'owner_approved_test_data_wipe')`)).toBe(0)

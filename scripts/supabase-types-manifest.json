@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T19:44:20.881447+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554742056",
-  "sha256": "91f79e4aba3d76a09a115c685fb5fdf4b8c7379773d83867fcf6d12f7ca50e24",
-  "latest_migration": "20261206120000_wipe_flagged_test_customers.sql",
-  "latest_migration_schema_effect": "Adds gridex_private.customer_test_wipe_storage_queue_v1 (RLS, no grants) and service_role-only gridex_claim_/gridex_confirm_customer_test_wipe_storage_v1 (20261206120000); the data wipe itself is a guarded owner-only no-op on fresh install (no customers).",
+  "generated_at": "2026-12-05T19:01:34.285444+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554405896",
+  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
+  "latest_migration": "20261207100300_audit19_requalify_p4_critical_row_change.sql",
+  "latest_migration_schema_effect": "P4 critical-row audit capture (20261207100000), session actor and shared-masterdata scope in gridex_audit_critical_row_change (20261207100100), audit triggers on grid_owners/customer_internal_notes (20261207100200) and AUDIT19 pin requalification a6cde9c6 -> 7075868e (20261207100300), on top of #1291 main f229ff609; captured from PR #1294 head 17cc58f90.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "7276b5baac10d55ca1726408748f14ee90de5a75",
-    "source_tree": "6b3d2f7b13a6f1486fc2ab0a64e23485d1eceb88",
+    "source_head": "17cc58f904f317a7943aa3f26db3d201a4f9d06a",
+    "source_tree": "61a1f6358bc72c897ae3db8a88430d8cb3669acb",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47554742056,
-    "workflow_job_id": 145782269567,
+    "workflow_run_id": 47554405896,
+    "workflow_job_id": 145781218728,
     "attempt": 1,
-    "artifact_id": 15950125564,
-    "artifact_name": "staff-schema-capture-7276b5baac10d55ca1726408748f14ee90de5a75",
-    "artifact_archive_sha256": "76c4245ad77962e8f178df7aa90b146a796f6cbcf33200d7f660d4ebecf2453e",
-    "artifact_archive_bytes": 2317733,
-    "capture_receipt_sha256": "c08720ba6c26742ac215bdaf5df376531ce3716a548a6e73d6f95e6baf91f975",
+    "artifact_id": 15947543475,
+    "artifact_name": "staff-schema-capture-17cc58f904f317a7943aa3f26db3d201a4f9d06a",
+    "artifact_archive_sha256": "66820499ffa2ab16939011d0acadf40d05352607450c1cbf29f326ea61eca6d3",
+    "artifact_archive_bytes": 2318401,
+    "capture_receipt_sha256": "0a30b3a5e190fe18e12fce7e6af337d07249690d960d49ab1c899dd1836405db",
     "raw_output_sha256": {
-      "database.types.ts": "91f79e4aba3d76a09a115c685fb5fdf4b8c7379773d83867fcf6d12f7ca50e24",
-      "schema.sql": "651c807855e9e8013fd3a3ebf3ddb56a3a16c08cd163ce85c8be11bdca79c731",
-      "schema.fingerprint.json": "94723fbc21fa097bd70d03db7c45031896ec65a383ca775fc8a8daf0d1c101d3"
+      "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
+      "schema.sql": "57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f",
+      "schema.fingerprint.json": "e30bd194bf1c6f16330b3a2c0a76392bf340291b83442ac2497e917d5480684d"
     },
-    "schema_fingerprint": "00b0b2ca9b6c2a6db14ce8fe76ad1fe95d7455c0cdc450edfdec315751e48731",
-    "actual_capture_completed_at": "2026-12-05T19:44:20.881447+00:00",
+    "schema_fingerprint": "fd1d291f3caf4e4aa3a6aab43b67f73d478ae1f05e97219ee9b606837df83f00",
+    "actual_capture_completed_at": "2026-12-05T19:01:34.285444+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,11 +2300,10 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1791,
-      "sha256": "54e933a72a094e0944914bf09cf93e0911db8d6f45ef374c209cb14903a7a86a"
+      "count": 1794,
+      "sha256": "a41a53c95c9104c7f16baa0fae6004b349c8c085728bdbb5ef0536e2d1830eb8"
     }
-  },
-  "pre_20261206_wipe_test_customers_active_generated_outputs_origin": {
+  },  "pre_20261207_p4_masterdata_audit_e457f_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e457f7cf9bda6ead4b3a8c67aded3010dda1380b",
     "source_tree": "c8cc2ac3a2ff61e673b92ffd1400a0f9fe1fdd63",
