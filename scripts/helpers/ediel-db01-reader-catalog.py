@@ -41,6 +41,10 @@ READER_SCOPE_BY_SCHEMA = {
     # retention key (20261205100300); same reader scope.
     'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 8841919f (PR #1298 head a76cccdef) = f4b6432f plus the purge system actor
+    # grant functions and companies trigger (20261207500000); same reader scope.
+    '8841919fac367ae3dd4bcdb61f1008f68993d7e0bb70892844febf2f7d3d16c9':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
