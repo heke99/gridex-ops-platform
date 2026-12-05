@@ -14,9 +14,11 @@
 --   * får minsta roll 'viewer' (funktionerna prövar inte roll) i varje bolag
 --     utom status 'deleted_test_only', och nya bolag får medlemskapet via trigger;
 --   * varje skapat medlemskap får en revisionsrad med systemaktören som utförare;
---   * medlemskapet kan inte ändras eller raderas från bolagssidan (JWT-roll
---     authenticated/anon eller current_user authenticated/anon), så att ett bolag
---     inte kan stänga av gallringen; service_role och migrationsägaren får.
+--   * medlemskapet kan inte ändras eller raderas av någon roll (även service_role,
+--     postgres och SECURITY DEFINER-kommandon som canonical_change_tenant_user_access),
+--     så att ett bolag inte kan stänga av gallringen; enda undantaget är en
+--     transaktionslokal underhållsflagga gridex.system_actor_maintenance =
+--     pg_current_xact_id() som bara migrationer och plattformsfunktioner sätter.
 -- Idempotent: befintliga rader lämnas orörda.
 
 BEGIN;
@@ -86,11 +88,13 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
 AS $fn$
 DECLARE
   v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
-  v_jwt_role text := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
 BEGIN
+  -- Enda undantaget: en migration eller plattformsfunktion som i samma transaktion satt
+  -- set_config('gridex.system_actor_maintenance', pg_current_xact_id()::text, true).
+  -- Gäller alla roller, även service_role, postgres och SECURITY DEFINER-kommandon
+  -- som canonical_change_tenant_user_access.
   IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
-     AND (current_user IN ('authenticated', 'anon') OR session_user IN ('authenticated', 'anon')
-          OR v_jwt_role IN ('authenticated', 'anon')) THEN
+     AND coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text THEN
     RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
   END IF;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
