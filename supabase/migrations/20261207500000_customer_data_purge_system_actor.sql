@@ -13,7 +13,10 @@
 --   * markeras som systemkonto i raw_app_meta_data (system_account = true);
 --   * får minsta roll 'viewer' (funktionerna prövar inte roll) i varje bolag
 --     utom status 'deleted_test_only', och nya bolag får medlemskapet via trigger;
---   * varje skapat medlemskap får en revisionsrad med systemaktören som utförare.
+--   * varje skapat medlemskap får en revisionsrad med systemaktören som utförare;
+--   * medlemskapet kan inte ändras eller raderas från bolagssidan (JWT-roll
+--     authenticated/anon eller current_user authenticated/anon), så att ett bolag
+--     inte kan stänga av gallringen; service_role och migrationsägaren får.
 -- Idempotent: befintliga rader lämnas orörda.
 
 BEGIN;
@@ -77,6 +80,28 @@ REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_trig
 CREATE TRIGGER gridex_companies_customer_data_purge_system_actor
   AFTER INSERT ON public.companies FOR EACH ROW
   EXECUTE FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1();
+
+CREATE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $fn$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
+  v_jwt_role text := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
+BEGIN
+  IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
+     AND (current_user IN ('authenticated', 'anon') OR session_user IN ('authenticated', 'anon')
+          OR v_jwt_role IN ('authenticated', 'anon')) THEN
+    RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER gridex_company_memberships_protect_purge_system_actor
+  BEFORE UPDATE OR DELETE ON public.company_memberships FOR EACH ROW
+  EXECUTE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1();
 
 SELECT public.gridex_grant_customer_data_purge_system_actor_v1(c.id)
 FROM public.companies c WHERE c.status IS DISTINCT FROM 'deleted_test_only' ORDER BY c.id;

@@ -119,6 +119,39 @@ describe('customer data purge system actor (owner decision 2026-12-05)', () => {
     expect(await rows(`select 1 from public.audit_logs where action='company_membership.system_actor_granted' and company_id=$1`, [N])).toHaveLength(1)
   })
 
+  it('refuses tenant-side role change, deactivation and deletion of the system membership; service_role and migrations may', async () => {
+    await db.exec(`grant usage on schema public to authenticated;
+      grant select, insert, update, delete on public.company_memberships to authenticated, service_role;`)
+    await db.exec(`insert into public.company_memberships (company_id, user_id, role, role_key, membership_role, status, is_active)
+      values ('${A}','${human}','company_admin','company_admin','company_admin','active',true) on conflict do nothing`)
+    const as = async (role: 'authenticated' | 'service_role', sql: string) => {
+      await db.exec(`set role ${role}; select set_config('request.jwt.claims', '{"role":"${role}","sub":"${human}"}', false)`)
+      try { await db.exec(sql); return 'ok' } catch (e) { return (e as Error).message } finally {
+        await db.exec(`reset role; select set_config('request.jwt.claims', '', false)`)
+      }
+    }
+    const denied = 'customer_data_purge_system_actor_membership_protected'
+    expect(await as('authenticated', `update public.company_memberships set role='company_admin', role_key='company_admin', membership_role='company_admin' where user_id='${SYS}' and company_id='${A}'`)).toContain(denied)
+    expect(await as('authenticated', `update public.company_memberships set is_active=false, status='inactive' where user_id='${SYS}' and company_id='${A}'`)).toContain(denied)
+    expect(await as('authenticated', `delete from public.company_memberships where user_id='${SYS}' and company_id='${A}'`)).toContain(denied)
+    expect(await as('authenticated', `update public.company_memberships set user_id='${SYS}' where user_id='${human}' and company_id='${A}'`)).toContain(denied)
+    // A definer-style path without a tenant JWT role is not the tenant: JWT role 'authenticated' is refused even as owner.
+    await db.exec(`select set_config('request.jwt.claims', '{"role":"authenticated"}', false)`)
+    await expect(db.exec(`update public.company_memberships set status='inactive' where user_id='${SYS}' and company_id='${A}'`)).rejects.toThrow(denied)
+    await db.exec(`select set_config('request.jwt.claims', '', false)`)
+    expect(await rows(`select 1 from public.company_memberships where user_id=$1 and company_id=$2 and membership_role='viewer' and is_active`, [SYS, A])).toHaveLength(1)
+    // Ordinary members stay editable by the tenant.
+    expect(await as('authenticated', `update public.company_memberships set membership_role='viewer' where user_id='${human}' and company_id='${A}'`)).toBe('ok')
+    // service_role and the migration owner may maintain the row.
+    expect(await as('service_role', `update public.company_memberships set status_reason='maintenance' where user_id='${SYS}' and company_id='${A}'`)).toBe('ok')
+    await db.exec(`update public.company_memberships set status_reason='system_account:customer_data_purge' where user_id='${SYS}' and company_id='${A}'`)
+    expect(await as('service_role', `delete from public.company_memberships where user_id='${SYS}' and company_id='${B}'`)).toBe('ok')
+    // The grant function's ON CONFLICT path is unaffected and restores the deleted membership.
+    expect((await rows<{ g: boolean }>(`select public.gridex_grant_customer_data_purge_system_actor_v1($1) g`, [A]))[0].g).toBe(false)
+    expect((await rows<{ g: boolean }>(`select public.gridex_grant_customer_data_purge_system_actor_v1($1) g`, [B]))[0].g).toBe(true)
+    expect(await classify(B, SYS)).toBe('customer_data_purge_attachment_not_found')
+  })
+
   it('cannot be executed by API roles and refuses a foreign user already holding the id', async () => {
     const acl = await rows<{ ok: boolean }>(`select has_function_privilege(r, 'public.gridex_grant_customer_data_purge_system_actor_v1(uuid)', 'execute') ok
       from unnest(array['anon','authenticated','service_role']) r`)
