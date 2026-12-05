@@ -23,9 +23,17 @@ Bekräftade av ägaren i chatten 2026-12-05. De ersätter frågorna U1–U6 i `.
 - Begäran om mätvärden finns med alla nätägare. Det gäller för Gridex EL AB, och ägaren har bekräftat det.
 - Energidelning: ägaren har frågat vad det är och har inte fattat beslut om något eget kommersiellt erbjudande. Den lagstadgade delen, avdrag för delad el på fakturan från 2027 (ED-ANM-01–04), byggs oavsett beslut.
 
+
+## Kompletterat av ägaren 2026-12-05 (tredje omgången)
+
+- Gas tas med i en senare etapp.
+- Systemets Ediel-id gäller bara systemet, alltså systemtest och leverantörsidentitet. Det används inte som marknadsidentitet.
+- Gridex är energitjänsteföretag (roll DGI) med Ediel-id 21660. Ägaren har uppgett id:t; det är inte kontrollerat i Edielportalen.
+
 ## Kvar att dokumentera
 
 - Systemets tilldelade 92xxx-id (behövs bara som referens i testprofilen)
+- Vilken juridisk person som har DGI-id 21660, och Ediel-id för elhandelsrollen (DDQ) för Gridex EL AB
 
 ## Regel för avvikelser i svaren
 
