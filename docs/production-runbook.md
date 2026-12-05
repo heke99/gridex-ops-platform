@@ -56,7 +56,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/data-quality/scan` | `25 3 * * *` |  |  |
 | `/api/cron/reconciliation/daily` | `10 5 * * *` |  |  |
 | `/api/cron/reconciliation/end-to-end` | `30 5 * * *` |  |  |
-| `/api/cron/gdpr/customer-data-purge` | `40 1 * * *` | automation lock `gdpr:customer-data-purge:daily`; per-company advisory lock in DB; file claim/lease, `deleted` only after verified removal | per company: purge then file job; kill switch `CUSTOMER_DATA_PURGE_ENABLED=1`, `CUSTOMER_DATA_PURGE_DRY_RUN=1`, actor `CUSTOMER_DATA_PURGE_ACTOR_USER_ID` |
+| `/api/cron/gdpr/customer-data-purge` | `40 1 * * *` | automation lock `gdpr:customer-data-purge:daily`; per-company advisory lock in DB; file claim/lease, `deleted` only after verified removal | per company: purge then file job; kill switch `CUSTOMER_DATA_PURGE_ENABLED=1`, `CUSTOMER_DATA_PURGE_DRY_RUN=1`, actor `CUSTOMER_DATA_PURGE_ACTOR_USER_ID` = `7e5e0000-0000-4000-8000-00000000d0a1` (dedicated non-login system account, migration `20261207500000_customer_data_purge_system_actor.sql`) |
 | `/api/internal/tenant-provisioning/cron` | `7-57/10 * * * *` |  |  |
 
 Auth: all cron routes validate `Authorization: Bearer <CRON_SECRET>` (Vercel
