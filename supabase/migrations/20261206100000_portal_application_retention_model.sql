@@ -678,8 +678,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.gridex_purge_portal_application_records_v1(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_purge_portal_application_records_v1(uuid, uuid, boolean) TO service_role;
 
--- Ersättningsregel: när ett avtal signeras (signeringslänk använd eller avtalet får
--- signed_at) ogiltigförklaras alla andra oanvända länkar för samma avtal. Körs vid
+-- Ersättningsregel: när en signeringslänk används ogiltigförklaras alla andra oanvända länkar för samma avtal. Körs vid
 -- commit (DEFERRABLE INITIALLY DEFERRED) så att länken som används i samma
 -- transaktion hinner få used_at och aldrig själv återkallas.
 CREATE FUNCTION public.gridex_revoke_superseded_signature_links_v1()
@@ -687,11 +686,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE v_company uuid; v_contract uuid;
 BEGIN
-  IF TG_TABLE_NAME = 'customer_contract_signature_requests' THEN
-    v_company := NEW.company_id; v_contract := NEW.customer_contract_id;
-  ELSE
-    v_company := NEW.company_id; v_contract := NEW.id;
-  END IF;
+  v_company := NEW.company_id; v_contract := NEW.customer_contract_id;
   IF v_contract IS NULL THEN RETURN NULL; END IF;
   UPDATE public.customer_contract_signature_requests SET revoked_at = clock_timestamp()
   WHERE company_id = v_company AND customer_contract_id = v_contract AND used_at IS NULL AND revoked_at IS NULL;
@@ -704,9 +699,9 @@ CREATE CONSTRAINT TRIGGER zz_revoke_superseded_signature_links
   AFTER UPDATE OF used_at ON public.customer_contract_signature_requests DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (OLD.used_at IS NULL AND NEW.used_at IS NOT NULL)
   EXECUTE FUNCTION public.gridex_revoke_superseded_signature_links_v1();
-CREATE CONSTRAINT TRIGGER zz_revoke_superseded_signature_links
-  AFTER UPDATE OF signed_at ON public.customer_contracts DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW WHEN (OLD.signed_at IS NULL AND NEW.signed_at IS NOT NULL)
-  EXECUTE FUNCTION public.gridex_revoke_superseded_signature_links_v1();
+-- Inget motsvarande trigger på customer_contracts: dess triggeruppsättning är fryst (26
+-- triggers, ediel-poa-contract-trigger-profile). Ett avtal som signerats på annat sätt gör
+-- ändå alla övriga länkar oanvändbara: signeringsfinaliseringen kräver status
+-- pending_signature och signed_at IS NULL (contract_not_pending_signature).
 
 COMMIT;

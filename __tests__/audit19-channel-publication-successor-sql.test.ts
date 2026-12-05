@@ -84,7 +84,26 @@ function helperPredecessor(captured: string) {
   if (!captured.includes(moveOutPin) || captured.includes(moveOutOldPin)) throw new Error('captured audit19 move-out pin missing')
   return captured.replace(publisherPin, () => publisherOldPin)
 }
-const mainHelper = helperPredecessor(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))
+// The capture also contains the portal retention forward 20261206100100 (helper 2be992e0), which only
+// appends five consumer keys to each map. Reverse exactly those appended constants (read from the
+// actual migration) and require both exact hashes, so this test still starts from the 92049c39 post-image.
+const portalForward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
+const portalHelperHash = '2be992e096b2cb67be226684b76e367bd122f36694c88f44fe0b8443a789b86d'
+function portalConstant(name: string) {
+  const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(portalForward)
+  if (!match) throw new Error('Missing portal forward constant: ' + name)
+  return match[1].replace(/''/g, "'")
+}
+function beforePortalForward(captured: string) {
+  if (hash(body(captured)) !== portalHelperHash) return captured
+  let restored = captured
+  for (const [added, end] of [[portalConstant('contracts_add'), portalConstant('contracts_end')], [portalConstant('signatures_add'), portalConstant('signatures_end')]]) {
+    if (restored.split(added).length !== 2) throw new Error('portal forward addition not unique')
+    restored = restored.replace(added, () => end)
+  }
+  return restored
+}
+const mainHelper = helperPredecessor(beforePortalForward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')))
 const mainCore = rebuildPublishPrePr972(definition(schema, coreName))
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
