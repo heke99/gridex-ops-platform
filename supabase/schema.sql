@@ -113457,6 +113457,28 @@ end;
 $$;
 
 --
+-- Name: gridex_protect_customer_data_purge_system_actor_membership_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
+  v_jwt_role text := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
+BEGIN
+  IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
+     AND (current_user IN ('authenticated', 'anon') OR session_user IN ('authenticated', 'anon')
+          OR v_jwt_role IN ('authenticated', 'anon')) THEN
+    RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END
+$$;
+
+--
 -- Name: gridex_protect_customer_number(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -198620,6 +198642,12 @@ CREATE TRIGGER gridex_companies_legal_field_validation BEFORE INSERT OR UPDATE O
 CREATE TRIGGER gridex_companies_legal_profile_sync AFTER INSERT OR UPDATE OF name, legal_name, org_number, vat_number, address_line_1, address_line_2, postal_code, city, country_code, primary_contact_name, primary_contact_email, support_email, phone, website, customer_service_hours, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, dispute_resolution_override ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_sync_company_legal_profile_trigger();
 
 --
+-- Name: company_memberships gridex_company_memberships_protect_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_company_memberships_protect_purge_system_actor BEFORE DELETE OR UPDATE ON public.company_memberships FOR EACH ROW EXECUTE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1();
+
+--
 -- Name: forecast_runs gridex_consumption_forecast_customer_source; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -255984,6 +256012,12 @@ GRANT ALL ON FUNCTION public.gridex_protect_closed_contract_delete() TO service_
 
 REVOKE ALL ON FUNCTION public.gridex_protect_contract_confirmation_runtime_v2() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_protect_contract_confirmation_runtime_v2() TO service_role;
+
+--
+-- Name: FUNCTION gridex_protect_customer_data_purge_system_actor_membership_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_protect_customer_number(); Type: ACL; Schema: public; Owner: -

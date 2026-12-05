@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T14:09:17.386876+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47525956759",
+  "generated_at": "2026-12-05T15:54:15.649628+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47535050886",
   "sha256": "1f05c1fe3ba32e0daab8af9670b7ad28bb53988cf3b5d2976143f7933b5f426e",
   "latest_migration": "20261207500000_customer_data_purge_system_actor.sql",
-  "latest_migration_schema_effect": "Dedicated non-login customer-data purge system actor with viewer memberships, grant function and companies AFTER INSERT trigger (20261207500000), on top of the retention purge and P11 schema; captured from PR #1298 head a76cccdef.",
+  "latest_migration_schema_effect": "Dedicated non-login customer-data purge system actor with viewer memberships, grant function, companies AFTER INSERT trigger and tenant-side membership protection trigger (20261207500000), on top of the retention purge and P11 schema; captured from PR #1298 head 8ee4f59b6.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "a76cccdeff92b9df69577a694ffefaea4fc6aee2",
-    "source_tree": "22044f146e03baa2990841eedb9684fbb2fe7b56",
+    "source_head": "8ee4f59b64279265cb171c1e529509987334298f",
+    "source_tree": "b42c82ec861ab924603152f406967d31d0fa1d9f",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47525956759,
-    "workflow_job_id": 145692433904,
+    "workflow_run_id": 47535050886,
+    "workflow_job_id": 145720508755,
     "attempt": 1,
-    "artifact_id": 15936990160,
-    "artifact_name": "staff-schema-capture-a76cccdeff92b9df69577a694ffefaea4fc6aee2",
-    "artifact_archive_sha256": "72c6f4d008b3d559aae73bd10c93ca730457e2d26dba769d2d10c1ccf2ab8e35",
-    "artifact_archive_bytes": 2314939,
-    "capture_receipt_sha256": "1ad69d443ae60ec412dae886da1591eb58735fedf922492468cee14e9ee64dea",
+    "artifact_id": 15940532224,
+    "artifact_name": "staff-schema-capture-8ee4f59b64279265cb171c1e529509987334298f",
+    "artifact_archive_sha256": "86677005e0336113725b87ebff2eb0acbacd898934a5257c63dae5537189e956",
+    "artifact_archive_bytes": 2315207,
+    "capture_receipt_sha256": "74e3285a73044f8247987661d9b88408061062bcce5483c0b59b4583f7d91617",
     "raw_output_sha256": {
       "database.types.ts": "1f05c1fe3ba32e0daab8af9670b7ad28bb53988cf3b5d2976143f7933b5f426e",
-      "schema.sql": "8841919fac367ae3dd4bcdb61f1008f68993d7e0bb70892844febf2f7d3d16c9",
-      "schema.fingerprint.json": "dfa9f09d791a4572760aa7f15266b89e65fd15d483186600755ca6a13c0f942b"
+      "schema.sql": "023d3bd177c6dd7d0b20285561ae75bf976847c90dfcfb1cb011241e68e1492d",
+      "schema.fingerprint.json": "916055c6bb78b97b58a21e04712ba9118ecb831d60b927bf0e1265162d9f2539"
     },
-    "schema_fingerprint": "e7f3ceeba19db58e77c44b13a86b0efb3cf75e2e33e9a45f12bc7a5e5b3427c2",
-    "actual_capture_completed_at": "2026-12-05T14:09:17.386876+00:00",
+    "schema_fingerprint": "0aeef71022393abed255deb418a16b12f0176a7ef5c505362ba60b5c6f16edb6",
+    "actual_capture_completed_at": "2026-12-05T15:54:15.649628+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2301,7 +2301,7 @@
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
       "count": 1789,
-      "sha256": "90d6ed666c8e6f573bb57bc58b779424870ae665e3532f4b914a24979c655c02"
+      "sha256": "fe11f74eb245bad2717638a8be37a231e868c1406f6bd4f45daee9d156814266"
     }
   },
   "pre_20261207_purge_system_actor_active_generated_outputs_origin": {
