@@ -85363,7 +85363,7 @@ BEGIN
       SELECT p_company_id, p_customer_id, p_case_id, x.id,
         ARRAY(SELECT 'retained_' || r FROM jsonb_array_elements_text(x.d -> 'reason_codes') r), (x.d ->> 'retain_until')::date
       FROM decided x WHERE x.d ->> 'decision' = 'keep'
-      ON CONFLICT (case_id, attachment_id) DO UPDATE SET reason_codes = excluded.reason_codes,
+      ON CONFLICT (company_id, case_id, attachment_id) DO UPDATE SET reason_codes = excluded.reason_codes,
         retain_until = excluded.retain_until, recorded_at = now()
       RETURNING 1
     ), removed AS (
@@ -176192,11 +176192,11 @@ ALTER TABLE ONLY public.customer_duplicate_resolution_events
     ADD CONSTRAINT customer_duplicate_resolution_events_pkey PRIMARY KEY (id);
 
 --
--- Name: customer_erasure_attachment_retentions customer_erasure_attachment_retention_case_id_attachment_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: customer_erasure_attachment_retentions customer_erasure_attachment_retentions_company_case_attachment_; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.customer_erasure_attachment_retentions
-    ADD CONSTRAINT customer_erasure_attachment_retention_case_id_attachment_id_key UNIQUE (case_id, attachment_id);
+    ADD CONSTRAINT customer_erasure_attachment_retentions_company_case_attachment_ UNIQUE (company_id, case_id, attachment_id);
 
 --
 -- Name: customer_erasure_attachment_retentions customer_erasure_attachment_retentions_pkey; Type: CONSTRAINT; Schema: public; Owner: -

@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-04T22:57:41.716459+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47442118298",
+  "generated_at": "2026-12-05T02:50:25.073004+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47469500886",
   "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261205100200_erasure_support_attachments_shared_retention_check.sql",
-  "latest_migration_schema_effect": "Adds customer derived-data purge policies, storage queue, attachment archive copies and retention classes with their functions, RLS and service-role-only ACLs (20261205100000); qualifies AUDIT19 purge consumers (20261205100100) and the shared-retention check in erasure support attachments (20261205100200); captured from PR #1289 head c30fcc548 (migration set identical to e37ebc2ba).",
+  "latest_migration": "20261205100300_customer_data_purge_tenant_classification.sql",
+  "latest_migration_schema_effect": "Adds customer derived-data purge policies, storage queue, attachment archive copies and retention classes with their functions, RLS and service-role-only ACLs (20261205100000); qualifies AUDIT19 purge consumers (20261205100100); shared-retention check in erasure support attachments (20261205100200); classifies the five purge tables and scopes the erasure retention key by company (20261205100300); captured from PR #1289 head 37871bb5b.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "37871bb5bac6b33e6c6add235f3aa07926493005",
+    "source_tree": "15ccf0a0d06dc9aa4d52ed6aee9c24c54f737144",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47469500886,
+    "workflow_job_id": 145514378471,
+    "attempt": 1,
+    "artifact_id": 15911355902,
+    "artifact_name": "staff-schema-capture-37871bb5bac6b33e6c6add235f3aa07926493005",
+    "artifact_archive_sha256": "90e5729e6f3bfd6ee707fa8dc1a7707e97a84f0c3c37af02a72711e01638033f",
+    "artifact_archive_bytes": 2314389,
+    "capture_receipt_sha256": "1675b182fbc51e71c4263f27d8abff18fb8ee9f71115346de38cc24d8a3d5e15",
+    "raw_output_sha256": {
+      "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
+      "schema.sql": "f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55",
+      "schema.fingerprint.json": "19c757932877fa648680dd02d7dd068752459c86afe0fd09d908277563fe4912"
+    },
+    "schema_fingerprint": "0d7198fc70bba3da61e9c7df3cfb9bf425f519bc248f0d836ddd4d346e705797",
+    "actual_capture_completed_at": "2026-12-05T02:50:25.073004+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1787,
+      "sha256": "1792a57d40eba75a7936d56008ad0d7c0a377f3323f724f348b56d221c9ca183"
+    }
+  },
+  "pre_20261205_retention_purge_c30_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "c30fcc548ab5604002fb0830e7fc49a861a0214e",
     "source_tree": "af1bf3a92cd2746592e6bfbd8f3ede2b1bcf9e58",
