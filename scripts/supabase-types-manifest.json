@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T13:52:00.163672+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47525802230",
+  "generated_at": "2026-12-05T19:39:14.906937+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554601920",
   "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261206090100_audit19_requalify_changed_customer_writers.sql",
-  "latest_migration_schema_effect": "Registers the 33 unregistered audit_logs writers in the AUDIT19 source contract (20261206090000, helper 41ae39d2 -> c7b52c76) and requalifies the anonymize/merge customer writer pins (20261206090100, -> a6cde9c6); function-body-only change on top of PR #1289 main 7e1421591; captured from PR #1291 head e457f7cf9.",
+  "latest_migration": "20261207200200_audit19_requalify_erasure_plan_writer.sql",
+  "latest_migration_schema_effect": "Replaces gridex_customer_retention_until_v1 (fiscal-year end, 20261207200000) and gridex_customer_erasure_plan_v1 (attachment retention decision, 20261207200100) bodies and requalifies the erasure plan audit19 pin (20261207200200, helper a6cde9c6 -> 6d976b27); no table, grant or owner changes. Captured from PR #1295 head 36684cd69.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "36684cd69547c5ccb6c363a93be7e1fad4459d55",
+    "source_tree": "b7ce822cb3ff2f0a6940509fc1f6b0ffce867891",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47554601920,
+    "workflow_job_id": 145781828882,
+    "attempt": 1,
+    "artifact_id": 15949183210,
+    "artifact_name": "staff-schema-capture-36684cd69547c5ccb6c363a93be7e1fad4459d55",
+    "artifact_archive_sha256": "5e3c2b49ad1f6400b8dcbb34b7ec4988a3ba74efa8bdcf946a0a89e478b4c112",
+    "artifact_archive_bytes": 2317277,
+    "capture_receipt_sha256": "dbdb3972ce2a32f9dde1ae6ece0f4452732335d90b6be17fc6c76bf5b6d54f03",
+    "raw_output_sha256": {
+      "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
+      "schema.sql": "f29ca40e4411cec7229309426a610ffe9f45f7b74f6a351ff05c91e9d012ea74",
+      "schema.fingerprint.json": "828dbc33024838d89adc0d6c12c112fcdfb3a6a735e0dc63b7235aecfed583ca"
+    },
+    "schema_fingerprint": "6764b2edd9f3a35a70490ec830f8db54b6783b30eed1de4cdf19771ab8587f76",
+    "actual_capture_completed_at": "2026-12-05T19:39:14.906937+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1793,
+      "sha256": "f5a0e8d4c9429fa520d3a9c5ceacbe99a8688caa8c5bf7b0e34afda65003cfa6"
+    }
+  },
+  "pre_20261207_bfl_retention_fy_36684_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e457f7cf9bda6ead4b3a8c67aded3010dda1380b",
     "source_tree": "c8cc2ac3a2ff61e673b92ffd1400a0f9fe1fdd63",
