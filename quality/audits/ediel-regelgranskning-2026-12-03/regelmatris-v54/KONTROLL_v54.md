@@ -2,52 +2,98 @@
 
 Källa: `../regelmatris-v53/Ediel_regelmatris_Gridex_OPS_v53.xlsx` (oförändrad, SHA-256 51822f9be14fabf8290ad57ff45325cb8ed5bb1e705ca270cc41b228b7622aaf).
 
+v54 är byggd i två omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Båda filerna byggs om från v53 med samma skript, så omgång 1 och 2 ligger i samma resultat. Fliken **Ändringar v54** har kolumnen Omgång (7 078 poster, varav 1 291 i omgång 2).
+
 ## Flikar före och efter
 
 | Fil | Antal flikar |
 |---|---|
 | v53 | 1 019 |
-| v54 | 578 (577 byggflikar och Ändringar v54) |
-| v54_arkiv | 444 (442 flikar, Arkivregister och Borttagna kolumner) |
+| v54 | 479 (478 byggflikar, varav den nya Krav från kodflikar, och Ändringar v54) |
+| v54_arkiv | 545 (542 flikar, Arkivregister, Borttagna kolumner och Borttagna rader) |
 
-| Klass enligt klassning | Flikar i v53 | Hamnar i |
+| Klass | Flikar i v53 | Hamnar i |
 |---|---|---|
-| BYGG | 575 | v54 |
-| SLÅ IHOP | 29 | 27 i arkivet, 2 i v54 (Välj meddelande, Fältuppslag) |
+| BYGG | 477 | v54 |
+| KOD-OBSERVATION, omgång 1 | 40 | arkivet |
+| KOD-OBSERVATION, omgång 2 (ARK-1) | 100 | arkivet |
 | HISTORIK | 223 | arkivet |
 | UTANFÖR | 152 | arkivet |
-| KOD-OBSERVATION | 40 | arkivet |
+| SLÅ IHOP | 29 | 27 i arkivet, 2 i v54 (Välj meddelande, Fältuppslag) |
 
-## SLÅ IHOP rad för rad
+## Omgång 2: rättning efter granskningen
 
-Alla rader i de 29 flikarna jämfördes cell för cell med samtliga BYGG-flikar. I 27 flikar är varje rad som saknas i BYGG en navigeringsrad till en flik. Flikregister listar de flikarna, så inga rader flyttades. I två flikar finns innehåll som inte finns i någon BYGG-flik: Välj meddelande (72 rader) och Fältuppslag (13 370 rader). De omklassades till BYGG och flikarna ligger kvar i v54 i stället för att raderna flyttas till Flikregister.
+### Kolumner med krav (SAKNAS-1–5, FEL-5, FEL-6)
 
-## Flyttade rader
+Alla 505 kolumner som togs bort i omgång 1 gicks igenom, med rubrik, flik och samtliga värden. En kolumn togs bara bort om den enbart beskriver kodbeteende, kodbevis eller historik: SHA-256, lokala kodutfall, byggutfall, Gridex OPS-status, masterplan, ledger, provgränser i lokala prov och tidigare ID. Kolumner med status, utfall, beslut, frist eller regeltext lades tillbaka.
 
-- 11 rader från `saknas_i_bygg.tsv`: 9 till Flöden och byggregler, 2 till Tidsserieprodukter.
-- 18 rader med DDQ/DGI-byggregler som annars bara hade funnits i arkivet: 13 källcellsregler för F311 (P26P27-*-311), WIRE3-09, REV4-FLOW-08, REV5-FLOW-04, Z18-F324-MODEL och Z1518-N-PROFILE. Alla gick till Flöden och byggregler.
+| Utfall | Kolumner |
+|---|---|
+| Återställda i v54 | **85** |
+| I flikar som arkiverades i omgång 2 (hela fliken med alla kolumner ligger i arkivet) | 153 |
+| Kvar som borttagna (kod, bevis eller historik) | 267 |
+| Nya borttagna i omgång 2 | 3: Körd katalog i Frister Z01 och Z02 (ARK-6), S08 r3 och S08 r5 i Grupper för prognos och bud (ARK-4) |
 
-De 77 flikar som saknades i `ordning.tsv` är placerade efter närmast föregående flik i v53 inom samma innehållsgrupp. Välj meddelande och Fältuppslag ligger direkt efter Flikregister.
+Återställda per rubrik: Bevisgräns 59, Bedömning 9, Observerat UNT 6, Gridex OPS – avvikelse eller åtgärd 2, Observerat i underlaget 2, Tidigare eller allmän källa 2, Status i källunderlaget 1, Status i U3 1, Status i U5 1, Resultat egna Z15VH Z15C Z18VH rubriker 1, Resultat 1.
 
-Fliken Ändringar v54 loggar alla flyttar, 505 borttagna kolumner, 4 820 omskrivna länkar och 49 rättade tabeller. Flyttarna och de borttagna kolumnerna finns också i `flyttlista_v54.tsv` (rader per typ: flik 444, rad 29, kolumn 505).
+Bland dem finns alla exempel i granskningen: Status i U3 och Status i U5 (UTILTS U3 U5 fältceller), Resultat (E74 typ- och produktvillkor), Tidigare eller allmän källa, Bedömning och Bevisgräns (Kvittensskillnader för prognos och aggregat), Bedömning och Bevisgräns (Frister Z01 och Z02, med rättelsen till H 26B §10.2.1 s. 192 och Beslut Ei2), Bedömning (Kvittensregler UTILTS objekt/aggregat/avslut/Z04A och Z25/för prognos) och Bevisgräns i alla kvittens-, process-, marknadsflödes- och fältflikar. Bedömning och Bevisgräns togs bara bort i flikar med lokala kodprov. Gridex OPS – avvikelse eller åtgärd återställdes i APERAK fält och EDIFACT-kuvert, eftersom kolumnen där också bär regeltext som saknas i övrigt.
+
+### FEL
+
+| Fynd | Åtgärd |
+|---|---|
+| FEL-1 | Start här B2: "version 54". |
+| FEL-2 | Start här rad 19 och framåt är omskrivna. Avsnittet Verifiering och drift har 8 länkar och avsnittet Byggingångar per meddelande har 26 rader med länk till fältflik (B) och regelflik (D) i v54, bland annat Z04L LK fältmatris, Fält i S02 S07 och S08, Fält E31 S03 S04 och E74 och Tryckta S05-korsprodukter. Ingen ingång pekar på arkivet. Gamla rader finns i Arkiv: Borttagna rader. |
+| FEL-3 | `bygghandbok/README.md` rad 1 och 62 hänvisar till Byggordning i v54. |
+| FEL-4 | Skälet för de 14 arkiverade avräkningsflikarna i Arkivregister och flyttlistan anger nu S01/S06 och att S05 tas emot av Gridex och finns i v54. |
+| FEL-5 | Kolumnen Bedömning i Frister Z01 och Z02 är återställd, med gällande H 26B §10.2.1 s. 192 och Beslut Ei2. Källcellen med 26A s. 197 är oförändrad från v53. |
+| FEL-6 | Bedömning (källstatus) är återställd i alla fem Kvittensregler-flikarna. |
+
+### BÖR ARKIVERAS
+
+| Fynd | Åtgärd |
+|---|---|
+| ARK-1 | 100 byggflikar där mer än hälften av raderna har kodlänk, JUnit- eller Git-uppgift, PR-nummer eller masterplanstatus är flyttade till arkivet. Frister Z01 och Z02 ligger kvar som regelflik. Före flytten kopierades 1 501 rader från 57 flikar till den nya byggfliken **Krav från kodflikar**. Det gäller rader där en kravkolumn (Regel, Krav, Byggvillkor, Följd, Fristvärde, Kriterium, Villkor med flera) har text som inte finns någon annanstans i v54. Masterplanens kopior (Gridex regler, Gridex acceptans, Gridex källpreciseringar) kopierades inte, eftersom de är Gridex kodkontrakt med registret i repot. |
+| ARK-2 | Masterplanstatus på Start här (rad 19–21) är borttagen och finns i Arkiv: Borttagna rader. |
+| ARK-3 | Kanaler och ECP rad 7–33 (ECP för stödtjänster) är arkiverade. |
+| ARK-4 | 651 rader i 61 byggflikar där variantkolumnerna bara anger S01, S04, S06, S08 eller stödtjänst, utan DDQ- eller DGI-typ, är arkiverade. Största flikar: E74 typ- och produktvillkor 192, UTILTS U3 U5 fältceller 152, Fält per meddelande 66, Fem produktfält i avräkning 20, Fältnoter prognos och bud 12, Marknadsprofiler för avräkning 12. S08 r3/S08 r5 i Grupper för prognos och bud är borttagna. |
+| ARK-5 | Svenska processer för aggregat rad 7 och 35 och Byggregler för UTILTS objekt rad 7 är arkiverade. |
+| ARK-6 | Körd katalog i Frister Z01 och Z02 är borttagen. Körd kod och Kod på main låg i flikar som arkiverades enligt ARK-1. |
+| NOT-1 | E66, E31, E73 och E74 ligger kvar i v54. Leverantören tar emot E66 och E31 enligt UTILTS §3.1.3. |
+
+Arkiverade rader ligger i arkivfliken **Borttagna rader**, cell för cell med kolumnrubrik och skäl (733 rader: 681 enligt ARK-3/4/5 och 52 från Start här). Länkar i v54 till rader och kolumner som flyttats pekar på samma cell i v54. 192 länkar till arkiverade flikar eller rader är skrivna som text "Arkiv: …".
+
+### NOT
+
+| Fynd | Åtgärd |
+|---|---|
+| NOT-2–5 | Ingen åtgärd. Granskningen bekräftar klassningen. NOT-5: Bevisgräns i Svensk mätvärdesåtkomst DGI är återställd. |
+| NOT-6 | Arkivregistrets rubrik anger att länkar till v54 är ren text i arkivfilen. |
+| NOT-7 | Lathunden rad 24 hänvisar till Öppna driftbevis och Kvalificering per driftfall i v54. |
+| NOT-8 | `bygghandbok/99_andringar_2027.md` rad 238 anger byggkravet för E2SE7A. Kodläget hänvisas till Arkiv: Gridex nuläge. |
+| NOT-9 | Z18-F324-MODEL i Flöden och byggregler har Kravtyp "Källnot, inte byggregel" med hänvisning till Beslut 2026-12-05 (E30). |
+| Gas | Ingen åtgärd. Gasraderna i fältmatriserna ligger kvar. Att filtrera bort dem kräver ett beslut. |
+
+Handboken: hänvisningar till flikar som arkiverades enligt ARK-1 har fått prefixet "Arkiv: " på 10 rader (rad 1 i 11, 15, 16, 18, 20, 21, 24, 60 och 99 samt 60 rad 150). Alla ändringar i handboken och lathunden finns i Ändringar v54 med typen HANDBOK.
 
 ## Kontrollutfall
 
 | Kontroll | Utfall |
 |---|---|
-| Interna länkar i v54 som pekar på en flik som saknas | **0** av 14793 |
-| Länkar till arkivflikar, omskrivna till text "Arkiv: <flik>" | 4 820 |
-| Regel-, fält- och testfall-ID i v53 (19 185 regel, 54 783 fält, 13 285 testfall, 27 157 rad-ID) som saknas både i v54 och i arkivet | **0** |
+| Interna länkar i v54 till flik som saknas eller rad utanför fliken | **0** av 14 492 |
+| Interna länkar i arkivet till flik som saknas | **0** av 726 |
+| Regel-, fält-, testfall- och rad-ID i v53 (19 185 regel, 54 783 fält, 13 285 testfall, 27 157 rad-ID) som saknas både i v54 och i arkivet | **0** |
 | ID-token i v53 (bredare mönster, 63 424) som saknas i båda filerna | **0** |
-| DDQ/DGI-byggregel, fält eller testfall som bara finns i arkivet | **0** efter flytten av 18 rader (se nedan) |
-| R/D/O-celler i BYGG-rader jämfört med v53 | 29221 celler, **0** avvikelser |
-| Övriga cellvärden i BYGG-rader (77737 rader) | 0 avvikelser utöver omskrivna länkar |
-| Tabeller: kolumnlista = rubrikrad, autofilter = tabellområde, unika namn | v54: 575 tabeller, 0 fel. Arkivet: 0 fel. 49 tabeller i v54 och 3 i arkivet hade fel kolumnlista redan i v53; de är rättade |
-| Arbetsböckerna öppnas med openpyxl | v54 och arkivet utan fel |
-| check_v53_regler.py mot v54-handboken | 0 fel (108 block, 39 DTM-dygnsgränser, 5 positiva Z14-LIN) |
-| check_hb.py mot v54-handboken | 0 fel, 14 info; samma utfall som för v53-handboken |
+| R/D/O-celler i kvarvarande rader jämfört med v53 | 29 814 celler, **0** avvikelser |
+| Övriga cellvärden i kvarvarande rader (69 608 rader) | **0** avvikelser utöver länkar omskrivna till "Arkiv: …" |
+| Kolumner med krav i Arkiv: Borttagna kolumner | **0** av 270 |
+| Tabeller: kolumnlista = rubrikrad, autofilter = tabellområde, sista raden har data och ingen data efter tabellen, unika namn | v54: 476 tabeller, **0** fel. Arkivet: 544 tabeller, **0** fel |
+| check_v53_regler.py mot v54-handboken | **0** fel (108 block, 39 DTM-dygnsgränser, 5 positiva Z14-LIN) |
+| check_hb.py mot v54-handboken | **0** fel, 14 info; samma info som i omgång 1 |
 
-### DDQ/DGI-rader som bara finns i arkivet
+Om kontrollen av borttagna kolumner: 457 värden i de kvarvarande borttagna kolumnerna innehåller ord som "ska", "krav" eller "§" och finns inte ordagrant i v54. Bedömning- och avvikelsevärdena lästes alla; byggutfallen lästes i urval. De är lokala byggutfall i JSON (Byggutfall test och produktionsläge, 388), kodutfall i lokala fältprov som avviker från en regel som finns i v54, till exempel VP-07 eller ERC 42 med A904/A905 (Bedömning, 67), och lokala kodutfall i Z04D och Z10M byggvillkor (2).
+
+### Omgång 1: DDQ/DGI-rader som bara fanns i arkivet
 
 Före flytten fanns 78 sådana rader. Efter flytten av de 18 byggreglerna återstår 60. Ingen av dem är en byggregel, ett fält eller ett testfall för bygget:
 
@@ -123,35 +169,38 @@ Före flytten fanns 78 sådana rader. Efter flytten av de 18 byggreglerna åters
 | avrakning/DGI-E66-EXEMPEL | rad | Källkvitton v48 | 50 | HISTORIK | Historisk körning, bevarat provutfall eller källankare (proveniens) |
 | slutkund/V49-SLUTKUND-O-U5 | rad | Källkvitton v49 | 27 | HISTORIK | Historisk körning, bevarat provutfall eller källankare (proveniens) |
 
-## Handboken och lathunden
 
-`bygghandbok/` är en kopia av v53-handboken. 11 hänvisningar i handboken och 2 i `Cheat_sheet_Ediel_Gridex_OPS_v54.md` gällde flikar som nu ligger i arkivet. De har fått prefixet "Arkiv: ". Filerna är README, 10, 20, 22, 24, 30 och 99. Fem träffar var inte hänvisningar till flikar och lämnades oförändrade: meddelandenamn i citat och i fristtabellen (PRODAT Z09D, Z09B) och "Gridex nuläge" i löptext.
+Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes inte om efter ARK-1. Kraven i de flikarna kopierades i stället till Krav från kodflikar, och alla deras ID finns kvar i arkivet.
+
+## Verktyg
+
+Skripten ligger utanför repot och är inte incheckade: build54r2.py (enda skrivaren av v54 och arkivet, båda omgångarna), kontroll54r2.py, doc54r2.py, check_hb.py och check_v53_regler.py. Beslut per kolumn, ARK-1-flikar, kravrader och ARK-4-rader står i Ändringar v54 och `flyttlista_v54.tsv` (rader per typ och omgång: flik omg 1: 444, flik omg 2: 100, kolumn omg 1: 267, kolumn omg 2: 3, kolumn återställd omg 2: 85, rad omg 1: 29, rad omg 2: 1501, rad arkiverad omg 2: 681).
 
 ## SHA-256
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 821e1f6388bb79ce1e1be95db1e2a1b51b748ef7b217a3232225f7d4ab51e633 |
-| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | 1f7f237c525d532e98006248071afbf597fe14526d40b4cacecf8f6464777e72 |
-| flyttlista_v54.tsv | b88706a72e883da3a4b6f97b7c2e0c43f0ed325626f816359bef51d4f3705b2f |
-| Cheat_sheet_Ediel_Gridex_OPS_v54.md | ac4812c439f68aade3b2a74ac981f18d1cf6dc017ec98c09d75fac854c2c7776 |
-| README.md | 91baecb7c93e719040f0ccaedc3ad2d2e1d5067962479f68eda84bc9a9658ea6 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | c4af7aefbfcfb75e9050b4f708868c943fb9f9b411d1537fb5adfbae7ff9cada |
+| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | 6f82a172fa95698890f29eb4aed36703fc1fa32cbdd0029659d2245e60bcd5c3 |
+| flyttlista_v54.tsv | 65635bdeb25eb2906acc2fbb2ac1620b1a509fe3490f9b2af64cc61800425244 |
+| Cheat_sheet_Ediel_Gridex_OPS_v54.md | 273b01a55cb735009de072b01f0752c146b89061d21650f1fb0b3500b2c354aa |
+| README.md | 8c7d21a8c8ae3fd089105f82ea7cdaeeb41739c57b316e4eaff762ce7933fe95 |
 | bygghandbok/00_kuvert_och_transport.md | 891c395b42f446451a6eec68c2a630fa5a307a7ebc74fdc143c3e0c28fe217c5 |
 | bygghandbok/01_CONTRL.md | 3dca42e637a7687b3c4ee4e02125420694647967a1283c1196d971cf6326772a |
 | bygghandbok/10_PRODAT_gemensamt.md | 397da0ac697dc7901505488b55b7e5817cdf9db9bc33b81621b67f80979a1c30 |
-| bygghandbok/11_Z01_Z02.md | 5902108b98d6b82ff41af94e5a1d5cc6d9598bb6e3b362f7a69617e70c24443d |
+| bygghandbok/11_Z01_Z02.md | ab8b16311491bf1e120ef09ab91a824c9b92c253d74e693083eb20a81e661113 |
 | bygghandbok/12_Z03.md | 628b1dcc974cd37380f35be06a6a77d71a6d38b6fc987db11d02276ef9079d0a |
 | bygghandbok/13_Z04.md | ea771c4937dc8462680d81086458a69aa10dce9e9d86716e72e85307adfe609d |
 | bygghandbok/14_Z05.md | f8867149b7f75c1014273fd6d4087a03470efff6d0251ab99fe695f4566e4bbd |
-| bygghandbok/15_Z06.md | 4be15900aebbb8eb865917305c59790c69c407a5af0def85474d8776712ead57 |
-| bygghandbok/16_Z08.md | 39a3a1dd74318f4a6efb39b9d969434aebe779f086919148c743b933544efc32 |
+| bygghandbok/15_Z06.md | d83b7632425897610aabeb11cc09888d76a1e729594f7980371bef8221b14e8c |
+| bygghandbok/16_Z08.md | 86b862a4d0240e019fb13f657cdf7b6bf0dbd4a241d5de7df8a2dd2ea9b63f82 |
 | bygghandbok/17_Z09.md | aab91789fbaed395c2a26ea567c8f6e33523cfa54a27275d3fad59530b3bd0e9 |
-| bygghandbok/18_Z10.md | 6b397355582f7984e4487544af2ec774c824601bed9cd5d5fd5426b61df722e2 |
-| bygghandbok/20_Z13.md | fbe73d3676534722edf4b6a9564d6a11f76e0aef757197ab6453db2854ecc6f4 |
-| bygghandbok/21_Z14.md | 9d834b499bd598f0f591771302d3c392e1489d201088d3e7100fcd08eacf16ad |
+| bygghandbok/18_Z10.md | dcc91386de57575c5f1e3591bd6c4b1b18c41a3269bdb52a230f488f7abb4c49 |
+| bygghandbok/20_Z13.md | 1d0a9d9d0e26daa24ec080dc46b816f226abcb4e8f215fcf88dc4f577ee51b10 |
+| bygghandbok/21_Z14.md | 40e6f065bc0383b9793aad8a2aa0974bbfe32230561f9a77da1e29411ac0a8d0 |
 | bygghandbok/22_Z15.md | 73faf7469e6cbeb0d3f26b4b526199cc3c68c7953a5210012db10a63e49c0f3e |
 | bygghandbok/23_Z18.md | b2a8726bffd91ed58121a4d78747b1372781b32b99f0ecc845d0b084254d6e39 |
-| bygghandbok/24_tillstand_och_energidelning.md | 803c465cdf3dff704575bf1430d3a35acd23da1992ba510c7b82ec6343f2980b |
+| bygghandbok/24_tillstand_och_energidelning.md | 2828dddaa302233a065314e48d08cd204ed4d0117f70866c626a1c52564b68f2 |
 | bygghandbok/30_APERAK_PRODAT.md | 8144669d8ecdf1c237c1a1db9dd12506a293d0eda7c2102f17d588e6563a6a93 |
 | bygghandbok/40_UTILTS_gemensamt.md | 89adf7d33d43958c918b63701e873304c607b9da99ca2b79119d6233cb3b0b5b |
 | bygghandbok/41_E66.md | 53bf5112fcebab92f34d9d3148a7be5ae472a2b5cd309bb9e2d113de6536079c |
@@ -162,12 +211,12 @@ Före flytten fanns 78 sådana rader. Efter flytten av de 18 byggreglerna åters
 | bygghandbok/46_E73_E74_begaran.md | 35d9bfff396ad8ac475812c89d411b9a648b1b157649f31b27cfea8bad559b48 |
 | bygghandbok/47_UTILTS_ERR.md | 0d5c9ef159652d84e2f7dd1f60eac64dc16d9f08f1d5fc979d9e227bf70092fa |
 | bygghandbok/50_APERAK_UTILTS.md | 563de4327892f4091953979cb08c83c11d01d4007c1859f3c34887f47c0efacf |
-| bygghandbok/60_AI_BI_lista.md | edb275d3dc81ad364ea16d5d386d3c2501ab771fe7d01d6cf996ee98728c969a |
+| bygghandbok/60_AI_BI_lista.md | 3559777728657cccfd490a8ae9afd5e97174a1f4f9d13837dd4468cd0bc14e56 |
 | bygghandbok/90_kodlistor.md | 481d20e0aaffffcefdccb94939dd6e773b66eb373a680b8d1ed7b81ee7bacc20 |
 | bygghandbok/95_frister_och_bevakningar.md | 8b9d971a965539fcb0698f87b370b9b33ab372ceb95a3383cadc61b3f40f9687 |
 | bygghandbok/96_verifieringsfall.md | 174828a612c98f7ea079558f6f0cd20b9c8b118a415145592f90533562462a3e |
-| bygghandbok/99_andringar_2027.md | 87146cc81efad0df3aac2f9ccd5b0891b750185b717ddf196905bef83ca17658 |
+| bygghandbok/99_andringar_2027.md | c1a6dc5e847573d43bfa2ad4342a137efb27a915159a69b5052c9ea9ba56b1e7 |
 | bygghandbok/BESLUT.md | f833af44fce42352ea2eb86e35ece9d5a17665226e93f16f8f3a8bb6b660f22f |
 | bygghandbok/KONTROLL_HANDBOK.md | 32b6180a096fd3936a76de677a7e3514082c961adee579b4f1d40e4a9da871b9 |
-| bygghandbok/README.md | d8ddfff0d5d20142c7e57e6d8e812b4fa05ab8ef2e060a6d89faae64f29c27d8 |
+| bygghandbok/README.md | 02f88ee1935e7027f8e7f263d4a8f9a5bdb3ce364d10b1eefd23319d4f6779d9 |
 | bygghandbok/kontroll_fynd.tsv | 6b68b680f1901dd5c09df0cac2509f7a199d91cadd06e79db6139e4873ffaf96 |
