@@ -35,8 +35,8 @@ const capturedP11OnP9Schema = '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73b
 const capturedRetentionPurgeC30Schema = '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6'
 // PR #1289 head 37871bb5b: 74b1c3fd plus the company-scoped erasure retention key (20261205100300).
 const capturedRetentionPurgeSchema = 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55'
-// PR #1298 head 8ee4f59b6: f4b6432f plus the purge system actor grant functions, companies trigger and membership protection trigger (20261207500000).
-const capturedPurgeSystemActorSchema = '023d3bd177c6dd7d0b20285561ae75bf976847c90dfcfb1cb011241e68e1492d'
+// PR #1298 head 824f75db2: f4b6432f plus the purge system actor grant functions, companies trigger and membership protection trigger (20261207500000).
+const capturedPurgeSystemActorSchema = 'b4a729ee2e638c5a36dddee1762a51865346980400f8d85810739c64695ebae3'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -1096,7 +1096,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // tables, their functions, keys, indexes, RLS and ACLs; it modifies only four existing function bodies
     // (erasure apply/scope/violations and audit19_source_contract_v1), none in the writer closure.
     // Writer names, definitions, function ACLs and CONTRL are byte-identical to 52401c3f.
-    // 023d3bd1 (PR #1298, 20261207500000) adds only the purge system actor grant and protection functions, their ACLs and the
+    // b4a729ee (PR #1298, 20261207500000) adds only the purge system actor grant and protection functions, their ACLs and the
     // companies and company_memberships triggers (eight objects); writer closure, ACLs and CONTRL stay byte-identical.
     p12Schema: capturedPurgeSystemActorSchema,
     p12ChangedCount: 63,
