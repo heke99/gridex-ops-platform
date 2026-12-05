@@ -65,7 +65,7 @@ const declarationGuardSchemas = [
   '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28',
   '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365',
   'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef',
-  '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '31a161bf698fbe15e95d98793c22b8e9740dc4d54220ebe278c142e2bb613a34',
+  '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '978da56ae3475a03be2d58349d7e3506e1c5c279f0f7a968793e7e6a34a6cb22',
 ]
 const declarationGuardCatalog = 'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8'
 const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
@@ -73,14 +73,14 @@ const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(ro
 const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
 // 6ce5e818 only changes gridex_staff_role_profile_v1 (20261202190000), outside every DB01 closure.
 // 9bf7c287 only restores gridex_utilts_binding.persist_series_v2 (20261202230000), outside every DB01 closure.
-const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3', '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd', '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '31a161bf698fbe15e95d98793c22b8e9740dc4d54220ebe278c142e2bb613a34']
+const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3', '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd', '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '978da56ae3475a03be2d58349d7e3506e1c5c279f0f7a968793e7e6a34a6cb22']
 const utiltsMissingBgmCatalog = 'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50'
 // 836f2d95 (d19d45037) changes only two guard-scope schema USAGE ACLs (20261203050200:102,124).
 const priceSeriesInspectionSchema = '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd'
 // 800b91b2 (928fc621f) keeps the 836f2d95 guard scope byte-for-byte; only 20261203120000 objects outside it change.
 // 4a4a4050 (P9, 1bfd1119a) keeps that guard scope; 20261204100000 only narrows 18 non-guard table ACLs.
 // a6782105 (P11 on 800b91b2) and 52401c3f (P11 on 4a4a4050) only add ten fresh-install legacy tables.
-const priceSeriesInspectionSchemas = [priceSeriesInspectionSchema, '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '31a161bf698fbe15e95d98793c22b8e9740dc4d54220ebe278c142e2bb613a34']
+const priceSeriesInspectionSchemas = [priceSeriesInspectionSchema, '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '978da56ae3475a03be2d58349d7e3506e1c5c279f0f7a968793e7e6a34a6cb22']
 const priceSeriesInspectionCatalog = 'fc32ad745395d616c35e47c4d37abbac1abe2c46c65d59fae536bd2a6bf89c07'
 const utiltsMissingBgmProfile = utiltsMissingBgmSchemas.includes(currentFixtureSchemaSha)
 const fixtureGuardCounts = utiltsMissingBgmProfile
