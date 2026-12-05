@@ -8,8 +8,10 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 // Manual, one-off trigger (not scheduled in vercel.json): run after the wipe migration has committed.
+// Uses the shared scheduler secret CRON_SECRET (Bearer or x-cron-secret) and the same checks as the
+// other /api/cron routes; no route-specific secret.
 async function run(request: NextRequest) {
-  if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'TEST_CUSTOMER_WIPE_STORAGE_SECRET', allowVercelCron: false })) {
+  if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'CRON_SECRET', allowVercelCron: true })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized.' }, { status: 401 })
   }
   try {

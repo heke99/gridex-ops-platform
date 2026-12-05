@@ -48,3 +48,29 @@ describe('test customer wipe storage job', () => {
     expect(removed).toHaveLength(0)
   })
 })
+
+describe('test customer wipe storage route', () => {
+  it('uses the shared CRON_SECRET (no route-specific secret) and is not scheduled', async () => {
+    const { readFileSync } = await import('node:fs')
+    const route = readFileSync('app/api/cron/maintenance/test-customer-wipe-storage/route.ts', 'utf8')
+    expect(route).toContain("dedicatedSecretEnv: 'CRON_SECRET', allowVercelCron: true")
+    expect(route).not.toMatch(/TEST_CUSTOMER_WIPE_STORAGE_SECRET/)
+    expect(readFileSync('vercel.json', 'utf8')).not.toContain('test-customer-wipe-storage')
+  })
+
+  it('accepts only the CRON_SECRET bearer', async () => {
+    const { authorizeScheduledRequest } = await import('@/lib/automation/scheduledAuth')
+    const request = (auth?: string) => ({ headers: new Headers(auth ? { authorization: auth } : {}) }) as never
+    const previous = process.env.CRON_SECRET
+    process.env.CRON_SECRET = 'shared-cron-secret'
+    try {
+      const check = (auth?: string) => authorizeScheduledRequest({ request: request(auth), dedicatedSecretEnv: 'CRON_SECRET', allowVercelCron: true })
+      expect(check('Bearer shared-cron-secret')).toBe(true)
+      expect(check('Bearer wrong')).toBe(false)
+      expect(check()).toBe(false)
+    } finally {
+      if (previous === undefined) delete process.env.CRON_SECRET
+      else process.env.CRON_SECRET = previous
+    }
+  })
+})
