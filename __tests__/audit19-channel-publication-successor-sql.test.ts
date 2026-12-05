@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { rebuildPublishPrePr972 } from './helpers/channelPublishPredecessor'
+import { beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // COMPONENT: real audit19 and publisher source on finite tables, not native replay.
@@ -103,25 +104,8 @@ function beforePurgeForward(captured: string) {
   }
   return restored
 }
-// The capture also contains the later P4 forward 20261207100300 (helper c91704b9), which only swaps the
-// public.gridex_audit_critical_row_change pin. Reverse exactly that pin (read from the actual migration)
-// and require both exact hashes, so the purge reversal above still starts from its 41ae39d2 post-image.
-const p4Forward = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
-const p4HelperHash = 'c91704b980402e2d2afef9b16d28710aec84e089fd5f7d7707379e903b405a83'
-function p4Constant(name: string) {
-  const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(p4Forward)
-  if (!match) throw new Error('Missing P4 forward constant: ' + name)
-  return match[1].replace(/''/g, "'")
-}
-function beforeP4Forward(captured: string) {
-  if (hash(body(captured)) !== p4HelperHash) return captured
-  const [oldPin, newPin] = [p4Constant('old_pin'), p4Constant('new_pin')]
-  if (captured.split(newPin).length !== 2 || captured.includes(oldPin)) throw new Error('P4 forward pin not unique')
-  const restored = captured.replace(newPin, () => oldPin)
-  if (hash(body(restored)) !== purgeHelperHash) throw new Error('P4 reversal does not reach the purge post-image')
-  return restored
-}
-const mainHelper = helperPredecessor(beforePurgeForward(beforeP4Forward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))))
+// The capture also contains 20261206090000/090100 (a6cde9c6); reverse those first to 41ae39d2.
+const mainHelper = helperPredecessor(beforePurgeForward(beforeAudit19UnregForwards(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))))
 const mainCore = rebuildPublishPrePr972(definition(schema, coreName))
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
