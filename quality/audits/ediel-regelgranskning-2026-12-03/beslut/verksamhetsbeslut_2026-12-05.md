@@ -28,12 +28,11 @@ Bekräftade av ägaren i chatten 2026-12-05. De ersätter frågorna U1–U6 i `.
 
 - Gas tas med i en senare etapp.
 - Systemets Ediel-id gäller bara systemet, alltså systemtest och leverantörsidentitet. Det används inte som marknadsidentitet.
-- Gridex är energitjänsteföretag (roll DGI) med Ediel-id 21660. Ägaren har uppgett id:t; det är inte kontrollerat i Edielportalen.
+- Gridex EL AB har Ediel-id 21660. Samma id används i båda rollerna: elhandelsföretag (DDQ) och energitjänsteföretag (DGI). Det stämmer med T 24.A §5.1: ett företag har alltid ett och samma Ediel-id oavsett roller. Rollen anges i Application Reference (23-DDQ-… eller 23-DGI-…) och i NAD. Enligt T §5.4.1 ska samma SMTP-adress användas för alla roller i PRODAT och UTILTS. I Gridex OPS är 21660 produktions-id för Gridex El och 92825 systemtest-id (projektminnet, session-log 2026-09-16). Id:t är inte kontrollerat i Edielportalen.
 
 ## Kvar att dokumentera
 
-- Systemets tilldelade 92xxx-id (behövs bara som referens i testprofilen)
-- Vilken juridisk person som har DGI-id 21660, och Ediel-id för elhandelsrollen (DDQ) för Gridex EL AB
+- Systemets 92xxx-id: 92825 enligt projektminnet; ska bekräftas i Edielportalen
 
 ## Regel för avvikelser i svaren
 
