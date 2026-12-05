@@ -1,10 +1,10 @@
 # Kontroll av regelmatris v52
 
-**Fil:** `Ediel_regelmatris_Gridex_OPS_v52.xlsx`, SHA-256 `a65892201fd983d3532c9ab99b8056533be6faa0ba6de23a9828665eab5d9b76`. **Utgår från** v51 (`d3f5be87…4e7`, oförändrad).
+**Fil:** `Ediel_regelmatris_Gridex_OPS_v52.xlsx`, SHA-256 `20f48be68c703704ade80b60f722ef7ee8712818fbf4cdb715f50dda89fac250`. **Utgår från** v51 (`d3f5be87…4e7`, oförändrad).
 
 ## Ändringar
 
-33 923 loggade ändringar i fyra omgångar, var och en med källa (dokument, sida, citat) i fliken **Rättningar v52** och i `rattningar_v52.csv` (kolumnen Omgång anger vilken):
+33 950 loggade ändringar i fem omgångar, var och en med källa (dokument, sida, citat) i fliken **Rättningar v52** och i `rattningar_v52.csv` (kolumnen Omgång anger vilken):
 
 | Omgång | Ändringar | Innehåll |
 |---|---:|---|
@@ -12,6 +12,7 @@
 | 2 | 16 016 | Provflikar Z01–Z10, ESCO, energidelning och S02; mottagarkontroller med exakta villkor; AI/BI-prov; kvittenskorrelation; Fältuppslag; SG16; alla 22 grå fält; fristkolumner i fler flikar; tidsserieprodukt i UTILTS-flikarna |
 | 3 | 2 706 | UTILTS: mottagarkontroller rad för rad (1 094 rader), roll för elhandel och ESCO, utgångna typer och fält |
 | 4 | 2 378 | Rättelser av allt de oberoende kontrollerna fann (nedan) |
+| 5 | 27 | Avvikelser som bygghandbokens skribenter och kontroll fann: spärrlista som inte kan hämtas och saknat mottagarcertifikat (följer nu T rev 7 bil. A.3.2.1), mätmetod i Z13 vid energidelning (sändning Z04, mottagning Z03/Z04), Z14VH fält 321 (D→R), versionsrubriken |
 
 ## Oberoende kontroll
 
@@ -30,7 +31,7 @@ Alla 992 fynd är avgjorda i omgång 4 (`tackning4_F.tsv` redovisar varje fynd o
 
 | Kontroll | Utfall |
 |---|---|
-| Varje ändrad cell (33 078 jämfört med v51) finns i ändringsloggen | ja, 0 ologgade |
+| Varje ändrad cell (33 095 jämfört med v51) finns i ändringsloggen | ja, 0 ologgade |
 | Hyperlänkar förlorade jämfört med v51 | 0 |
 | Interna länkar som pekar på flik som saknas | 0 av 21 475 |
 | Rader utanför sin Excel-tabell | 0 |

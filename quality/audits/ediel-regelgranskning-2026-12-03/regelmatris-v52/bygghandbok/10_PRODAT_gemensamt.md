@@ -302,7 +302,7 @@ Exempel:
 `NAD+UD+191212121212:SE2:260++Andersson:Anna+Exempelgatan 1 LGH 1001+Exempelby++12345+SE'`
 `NAD+IT+735999000000000013::9+++Exempelgatan 1+Exempelby++12345+SE'`
 `NAD+IV+5560000001:SE1:260++Exempelbolaget AB+Box 1+Exempelby++12346+SE'`
-`NAD+Z02+33333:160:SVK'`
+`NAD+Z02+44444:160:SVK'`
 
 NAD+Z02: utelämna 3207 och alla namn- och adresselement (REV5-P-08, REV7-STR-02). I Z05 avser fält 262 den tidigare balansansvarige; i Z09B den nya.
 
@@ -316,9 +316,9 @@ NAD+Z02: utelämna 3207 och alla namn- och adresselement (REV5-P-08, REV7-STR-02
 |---|---|---|
 | Segmentordning | UNH, BGM, DTM, FTX, SG4, SG8 …, UNT. Inom SG8: LIN, DTM, FTX, SG12, SG14, SG16, SG17. | P §2.5 s. 40; BYGG-P-02…06 |
 | SG4 | NAD+FR före NAD+DO. SG6/RFF+XA direkt efter NAD+FR. | BYGG-P-02 |
-| SG14 | Varje CCI följs direkt av sin CAV. Ordningen mellan egenskaperna är inte föreskriven; Bilaga 5 visar olika ordning. Gridex sänder i ordningen Z02, Z03, Z04, Z05, Z06, Z07, Z08, Z09, Z12, Z13, Z14, Z15, Z16, Z17 och tar emot valfri ordning. | P bilaga 5 s. 128–142; eget beslut |
-| SG16 | Ordningen mellan RFF är inte föreskriven. Gridex sänder MG, Z02, VC, Z05, Z07, ANJ, LI. | P §2.6 s. 78–80; eget beslut |
-| SG17 | Ordningen mellan NAD är inte föreskriven. Gridex sänder UD, IT, IV, Z02. | P §2.6 s. 81–85; eget beslut |
+| SG14 | Varje CCI följs direkt av sin CAV. Ordningen mellan egenskaperna är inte föreskriven; Bilaga 5 visar olika ordning. Gridex sänder i stigande kodordning: Z02, Z03, Z04, Z05, Z06, Z07, Z08, Z09, Z12, Z13, Z14, Z15, Z16, Z17, Z22, Z23, Z24, Z25 (alla 18 koder i v52 Elementstruktur SG14/CCI 6313; de som inte används i undertypen utelämnas). Gridex tar emot valfri ordning. | P bilaga 5 s. 128–142; eget beslut (se EGNA_BESLUT.md) |
+| SG16 | Ordningen mellan RFF är inte föreskriven. Gridex sänder MG, Z02, VC, Z05, Z06, Z07, Z08, ANJ, LI, Z09 (alla tio kvalificerare i v52 Elementstruktur SG16/RFF 1153). Gridex tar emot valfri ordning. | P §2.6 s. 78–80; eget beslut (se EGNA_BESLUT.md) |
+| SG17 | Ordningen mellan NAD är inte föreskriven. Gridex sänder UD, IT, IV, Z02 (alla fyra roller i v52 Elementstruktur SG17/NAD 3035). Gridex tar emot valfri ordning. | P §2.6 s. 81–85; eget beslut (se EGNA_BESLUT.md) |
 | Upprepning | Samma CCI, RFF-kvalificerare eller NAD-roll får bara förekomma en gång per SG8. Dubbel förekomst ger vid mottagning ERC 42 för fältet. | v52 öppen fråga oppna2_R2 (R2-DUBBEL) |
 | Fel grupp | Ett segment som står i fel segmentgrupp (t.ex. DTM efter RFF) är öppet i v52: negativt CONTRL eller ERC 41 för fältet. Gridex sänder aldrig så; vid mottagning ger syntaxfel CONTRL, annars ERC 41 på fältet. | v52 öppen fråga oppna2_R1 |
 
@@ -520,7 +520,7 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 307 | Tariffkod | bilateral kod | 42 | A | P-K-124-1-03 |
 | 220 | Prioritet | `P`, `A` | 42 | A | P-K-124-1-04 |
 | 222 | Rapporteringsfrekvens | `D`, `W`, `M`, `Q`, `Y` | 41/42 | A | P-K-124-1-05 |
-| 223 | Transaktionstyp (undertyp) | Kod tillåten för huvudtypen (Z22: Z01–Z05; Z23: Z01–Z05, Z08; Z24: Z03–Z05, Z15; Z25: Z03–Z05, Z08; Z26: Z04; Z70: Z04, Z09; Z27: Z09; E34/E32/E64: Z06, Z09; E58: Z10) | 41/42 | A | P-K-124-1-06 |
+| 223 | Transaktionstyp (undertyp) | Kod tillåten för huvudtypen (Z22: Z01–Z05; Z23: Z01–Z05, Z08; Z24: Z03–Z05, Z15; Z25: Z03–Z05, Z08; Z26: Z04; Z70: Z04, Z09; Z27: Z09; E34/E32/E64: Z06, Z09; E58: Z10; Z96: Z14; S17: Z13, Z14, Z15, Z18; S18: Z13, Z14, Z15; från 2027-04-01 i E2SE7A även S19: Z13, Z14, Z15, Z18) | 41/42 | A | P-K-124-1-06 (P26 Bil. 4 s. 124; P27 Bil. 4 s. 124) |
 | 259 | Mätare, tidsintervall (räkneverkskod) | Svenska kraftnäts kodlista | 41/42 | A | P-K-124-1-07 |
 | 254 | Avräkningsmetod | `Z31`, `Z32` | 41/42 | A | P-K-124-1-08 |
 | 242 | Produktkod | Kod i P:s tabell, förenlig med 217/254 | 41/42 | A | P-K-124-1-09, REV5-P-01 |
@@ -546,7 +546,7 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 250–253, 317–318 | Fakturamottagare | grå | ingen kontroll | – | P-K-126-1-16…P-K-127-1-02 |
 | 262 | Balansansvarig | Giltigt Ediel-id för balansansvarig | 41/42 | A | P-K-127-1-03 |
 
-Nivå M följer P §3.5 s. 100: fel i meddelandehuvudet avvisar hela meddelandet med BGM 27. För 205/206, 40/103 och 40/110 anger v52 uttryckligen BGM 27; för 207, 208 och 312 är valet mellan 27 och 34 öppet i v52 (oppna2_R1, oppna2_R2). Gridex använder 27 för alla huvudfel.
+Nivå M följer P §3.5 s. 100: fel i meddelandehuvudet avvisar hela meddelandet med BGM 27. För 205/206, 40/103 och 40/110 anger v52 uttryckligen BGM 27; för 207, 208 och 312 är valet mellan 27 och 34 öppet i v52 (oppna2_R1, oppna2_R2). Gridex använder 27 för alla huvudfel (eget beslut för 207, 208 och 312; se EGNA_BESLUT.md).
 
 Fält 216, 211 och 210 kontrolleras också mot "giltigt datum enligt Handboken" (processens datumregler) i respektive typfil.
 
@@ -559,5 +559,5 @@ Fält 216, 211 och 210 kontrolleras också mot "giltigt datum enligt Handboken" 
 | Q30 | Saknad kvittensbegäran 313 | Avvisas inte, APERAK sänds | Q30, VP-07 |
 | D10 | Felkod vid sekvensfel 314 | BGM 27, ERC 42, A904 314 | beslut D10, REV4-P-08 |
 | R2-DUBBEL | Samma CCI/RFF/NAD två gånger i en SG8 | ERC 42 för fältet | oppna2_R2 |
-| Ordning SG14/SG16/SG17 | Ordning inte föreskriven | Fast sändordning enligt §7, valfri ordning vid mottagning | eget beslut i denna handbok |
+| Ordning SG14/SG16/SG17 | Ordning inte föreskriven | Fast sändordning enligt §7 (komplett kodlista; alla exempel i handboken följer den), valfri ordning vid mottagning | eget beslut i denna handbok |
 | Återtag före original | Ordningen säkras enligt P §2.1 men utfallet anges inte | Håll återtaget tills originalet behandlats | eget beslut |

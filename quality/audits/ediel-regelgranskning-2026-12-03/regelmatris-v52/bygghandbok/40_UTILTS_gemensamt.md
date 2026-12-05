@@ -93,7 +93,7 @@ En fil innehåller exakt ett utbyte UNA…UNZ. Filen sänds utan radbrytningar o
 | UNH pos 3–4 | utelämnas | 0068 och S010 skickas inte | ENV-UNH-0068 |
 | UNT/0074 | n..6 | Antal segment UNH t.o.m. UNT. Inga inledande nollor | ENV-UNT-0074, ENV-LEX-NUMBER |
 
-Exempel på kuvert: `UNB+UNOC:3+11111:ZZ+22222:ZZ+261205:0715+UT2612050001++23-DDQ-E66-T++1'`.
+Exempel på kuvert: `UNB+UNOC:3+22222:ZZ+11111:ZZ+261205:0715+UT2612050001++23-DDQ-E66-T++1'`.
 
 Teckenregler (T kap. 6 s.34–36 och §7.5; v52 ENV-LEX-ID, ENV-LEX-NUMBER, ENV-LEX-TEXT):
 - Tecknen `'`, `+`, `:` och `?` i ett värde föregås av `?`. Vanligast är tidzonen: `DTM+735:?+0100:406'`. Släpptecknet räknas inte i fältets längd.
@@ -120,8 +120,8 @@ Svensk tillämpning enligt U §3.8 s.69 och §3.9 s.70–100 (v52 Segmentstruktu
 
 | Ordn. | Segment/grupp | Grupp | Status | Max | Fält | v52 Krav-ID |
 |---|---|---|---|---|---|---|
-| 0 | UNA | – | M | 1 | – | ENV-UNA |
-| 0 | UNB | – | M | 1 | 311 | ENV-UNB |
+| 0 | UNA | – | M | 1 | – | ENV-UNA-1…6 |
+| 0 | UNB | – | M | 1 | 311 | ENV-UNB-* (fält 311 = ENV-UNB-0026) |
 | 1 | UNH | – | M | 1 | 312 | U-S-071-06 |
 | 2 | BGM | – | M | 1 | 202, 203, 204, 313 | U-S-072-06 |
 | 3 | DTM | – | M | 2 | 205, 206 | U-S-073-06 |
@@ -149,7 +149,7 @@ Svensk tillämpning enligt U §3.8 s.69 och §3.9 s.70–100 (v52 Segmentstruktu
 | 25 | CCI | SG11/SG12 | D | 1 (grupp) | 259 (E07), 309 (E22), 507b (Z01) | U-S-098-15/17 |
 | 26 | CAV | SG12 | R | 1 | värdet | U-S-099-17 |
 | 27 | UNT | – | M | 1 | – | U-S-100-07 |
-| – | UNZ | – | M | 1 | – | ENV-UNZ |
+| – | UNZ | – | M | 1 | – | ENV-UNZ-0036, ENV-UNZ-0020 |
 
 SG5 upprepas högst 999 gånger per meddelande (U §3.6.20 s.48; §3.9 s.77). SG8 har svensk max 99999 enligt §3.9, men figur 24 i §3.8 visar 999. Gridex sänder aldrig mer än 999 SG8 per transaktion i praktiken (96 eller färre) och tar emot upp till 99999 (v52 öppen fråga oppna_U, SG8 maxförekomst). CNT, PRC, AGR, FTX, ALI och IMD används inte i svensk UTILTS.
 
@@ -274,7 +274,7 @@ Bara S01/S05: `MOA+9:<belopp>:<valuta>'` (522/269a), `PRI+CAL:<pris>'` följt av
 - En period omfattar starttiden och inte sluttiden. Start och slut får aldrig vara lika (U §3.6.2 s.35).
 - Fält 245 omfattar tidigaste till senaste förekommande tid i transaktionens observationer (U §3.9 s.82). Ingen mätarställning får ligga utanför leveransperioden (U §3.6.15 s.46).
 - Exempel: ett dygn `DTM+324:202612040000202612050000:719'`, en månad `DTM+324:202611010000202612010000:719'`.
-- UNB/S004 är lokal tid och ingår inte i applikationens tidsbas (v52 ENV-UNB-S004).
+- UNB/S004 är lokal tid och ingår inte i applikationens tidsbas (v52 ENV-UNB-S004-0017, ENV-UNB-S004-0019).
 - Frister i föreskrifter är klocktider i svensk lokal tid. v52 V34-DATUM-4 visar att 09.00 dagen efter mätdygnet 2026-03-28 är 2026-03-29T09:00+02:00 = 08:00+01:00. Gridex räknar frister i lokal tid och lagrar tidpunkter i UTC.
 - Framtida datum: 205, 512, 532, 530a och 530b får aldrig vara framtida. Leveransperiod får vara framtida bara i S02, S03 och S04 (U Bilaga 1 s.124–126).
 

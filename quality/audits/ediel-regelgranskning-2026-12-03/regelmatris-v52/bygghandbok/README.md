@@ -48,7 +48,9 @@ Läge: 2026-12-05. Gäller PRODAT 26.A rev 4 (`E2SE6A`) och PRODAT 27.A rev 1 (`
 | [90_kodlistor.md](90_kodlistor.md) | Alla koder DDQ/DGI möter, med betydelse och användning | – |
 | [95_frister_och_bevakningar.md](95_frister_och_bevakningar.md) | Alla frister systemet ska hålla eller bevaka, i en tabell | – |
 | [99_andringar_2027.md](99_andringar_2027.md) | Lagbytet 2027-01-01, EU 2026/855, energidelning, PRODAT 27.A, sistahandsleverantör, certifikat | – |
-| `avvikelser_*.tsv` | Fel som hittats i v52, med källa | – |
+| `avvikelser_*.tsv` | Fel som hittats i v52, med källa (H1–H5) | – |
+| [EGNA_BESLUT.md](EGNA_BESLUT.md) | Alla egna beslut som handboken inför och som inte står i v52, sorterade efter påverkan; listan ska godkännas | – |
+| [KONTROLL_HANDBOK.md](KONTROLL_HANDBOK.md) | Senaste maskinella exempelkontroll och hur varje kontrollfynd hanterades | – |
 
 ---
 
@@ -66,7 +68,9 @@ Följ v52:s byggordning (flik Byggordning Ediel):
 6. **Frister och bevakning** – avsnitt 2 i meddelandefilen och 95.
 7. **Koder** – 90.
 
-### 2.2 Varje meddelandefil har samma åtta avsnitt
+### 2.2 Avsnitt i meddelandefilerna
+
+Typfilerna 20–23, 41–44, 46, 47 och 60 har de åtta avsnitten nedan. Filerna 11–18 har dessutom avsnitt 8 "Ärendets tillstånd och ändringsregler", så att "Öppna frågor och egna beslut" blir avsnitt 9. 30 och 50 har nio avsnitt med egna rubriker för APERAK (bl.a. BGM, ERC och matchning) men samma ordning: syfte, regler, uppbyggnad, exempel, öppna frågor. 45 är uppdelad i Del A (S05) och Del B (S07), med avsnitten A1–A8 och B1–B8. De gemensamma filerna 00, 01, 10, 24, 40, 90, 95 och 99 har egen indelning (se innehållsförteckningen i respektive fil).
 
 1. **Syfte och roll** – vem sänder till vem, i vilken roll, Application Reference, UNH-kod, giltighet.
 2. **När det sänds** – utlösande händelse, frist, startpunkt, räknesätt, helg, följd av missad frist; källa och v52-ID per rad.
@@ -84,6 +88,7 @@ Följ v52:s byggordning (flik Byggordning Ediel):
 | `M` | Obligatoriskt enligt EDIFACT-standarden (UNSM) |
 | `R` | Obligatoriskt enligt den svenska anvisningen för undertypen |
 | `D` | Villkorat; villkoret står i tabellen. Om villkoret saknas eller inte är uppfyllt behandlas fältet som `O` (T §7.5). |
+| `D→R` | Tryckt `D` i anvisningens tabell (P §2.2) för huvudtypen, men villkoret är alltid uppfyllt i den här undertypen (t.ex. positivt Z14, eller en historikperiod som alltid har ett slut). Sänds alltid; saknat fält ger ERC 41 som för `R`. Motsvarar "R · Obligatoriskt" med tryckt status D i v52 PRODAT per undertyp och "D→R" i v52 Fält för Z13 och Z14. |
 | `O` | Valfritt |
 | `X` eller `–` | Används inte; sänds inte. Mottaget sådant element med giltig UNSM-syntax ger varken negativt CONTRL eller negativ APERAK. |
 | `R*` / `D*` | (generisk APERAK) obligatorisk förekomst / tillämplig förekomst kontrolleras |
@@ -112,7 +117,17 @@ Följ v52:s byggordning (flik Byggordning Ediel):
 
 ### 2.5 Exempel
 
-* Alla exempel är syntetiska. Ediel-id: `11111` Gridex-bolag som elhandelsföretag, `33333` Gridex-bolag som energitjänsteföretag, `22222` nätföretag, `44444` balansansvarig eller annan aktör. GSRN: `735999000000000013`, `…0020`, `…0037`, `…0044` (giltiga kontrollsiffror). Org.nr `5560000001`.
+* Alla exempel är syntetiska och använder samma identiteter i alla filer (PRODAT, UTILTS, CONTRL, APERAK, AI/BI):
+
+  | Ediel-id | Roll i exemplen | Var |
+  |---|---|---|
+  | `11111` | Gridex-bolaget som elhandelsföretag (DDQ) | 00, 01, 10–18, 30, 40–47, 50, 60, 90 |
+  | `33333` | Gridex-bolaget som energitjänsteföretag (DGI, ESCO) | 00, 01, 20–23, 41, 46, 99 |
+  | `22222` | Nätföretaget (nätägare, MDR, DEA) | alla filer med exempel utom 45 |
+  | `44444` | Balansansvarig (BRP, DDK, NAD+Z02 i PRODAT, NAD+DDK i UTILTS) | 00, 10, 12–18, 43–46, 60 |
+  | `55555` | Annan aktör: ny balansansvarig (17 Z09B) eller annat elhandelsföretag (43 negativt exempel) | 17, 43 |
+
+  Exemplen kontrolleras maskinellt mot tabellen (`KONTROLL_HANDBOK.md`). GSRN: `735999000000000013`, `…0020`, `…0037`, `…0044` (giltiga kontrollsiffror). Org.nr `5560000001`.
 * Segmenten står på egen rad för läsbarhet; i filen följer de direkt efter varandra utan radbrytning.
 * UNT och UNZ är räknade och kontrollerade; avsiktligt felaktiga exempel är märkta.
 * Tider: UNB-tid är svensk lokal tid (sommartid när den gäller); PRODAT-DTM är normaltid UTC+01; UTILTS-DTM har offset `+0100`.

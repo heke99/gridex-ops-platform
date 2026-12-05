@@ -470,6 +470,6 @@ Källa: AI §3 s. 8–10; se 60_AI_BI_lista.md.
 | 3 | `E37` i mottaget Z18 | Gridex sänder aldrig E37 i Z18; mottaget hanteras utan avvisning tills besked | oppna_A (324) |
 | 4 | Syftet "Giltigt tillstånd saknas" (EIFS 12 kap. 8 §) saknar kod | Bara `B71`–`B76` kan väljas | Q14 |
 | 5 | Fältnummer `264` eller `264a` i UTILTS-APERAK | Sänd `264`, ta emot båda | Q25 |
-| 6 | `S17` eller `S19` vid avslut av energidelning skapad före 2027-04-01 | Ta emot båda i Z15; eget Z18 med den kod tillståndet skapades med | Q16, PV-011 |
+| 6 | `S17` eller `S19` vid avslut av energidelning skapad före 2027-04-01 | Ta emot båda i Z15; eget Z18 sänt från 2027-04-01 är Z18S med `S19` och samma F325 (som 22, 23, 24 och 99) | Q16, PV-011, BD-05 |
 | 7 | Räkneverkskod 632/633 dubbelt i v52 | Kontrollera mot SvK:s lista | avsnitt 8 |
 | 8 | L654Q vid exakt 50 MW | Följ P 26.A (> 50 MW) | oppna2_R2, RT-05 |

@@ -51,7 +51,7 @@ UTILTS (`E5SE5A`, 25.A r5) och CONTRL (`EDIEL2`) ändras inte under 2027 (V48-B0
 | EU bilaga III.2 | Annullering bara innan ny leverans startat; efter start = nytt ärende | Z03C / Z04C / Z05C | FT-02, RT-14 | EU bilaga III.2 |
 | Profil | Den vid sändningen giltiga (`E2SE6A` vid årsskiftet, `E2SE7A` från 2027-04-01) | UNH/0057 | V46-B08 | T §1.4 |
 
-Gridex-ändring: bevaka Z04L 24 timmar efter mottagen positiv APERAK på egen Z03L (i stället för tredje dagen), larm vid passerad frist, kontakta nätet. Tidigare ärenden mottagna före 2027-01-01 behåller sin gamla klocka (V46-B03, öppet).
+Gridex-ändring: bevaka Z04L 24 timmar räknat från egen sändtid för Z03L (fristen löper från nätets mottagning, som bara kan ligga senare), i stället för tredje dagen. Löpande timmar, ingen helgflytt (helgregeln är öppen, V46-SV-HELG-OCH-CUT-OFF). Larm vid passerad frist, kontakta nätet. Z03L som nätet tog emot t.o.m. 2026-12-31 följer tredje dagen; om 24 h från sändtid går ut 2027-01-01 eller senare larmar Gridex på det tidigaste av de två (V46-B03, V46-SV-ARSSKIFTE; eget beslut). Samma regel i 12, 13 och 95.
 
 ### 2.3 Uppsägning samma dag (L 12 kap. 12 §)
 
@@ -135,18 +135,18 @@ LIN+1'
 DTM+90:202707010000:203'
 CCI++Z04'
 CAV+Z04'
-CCI++Z22'
-CAV+E18'
-CCI++Z14'
-CAV+::::8716867000030'
 CCI++Z12'
 CAV+:::D'
 CCI++Z13'
 CAV+S19'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E18'
 CCI++Z24'
 CAV+B72'
-RFF+LI:GXLS20270615001'
 RFF+ANJ:DELNING-AVT-1'
+RFF+LI:GXLS20270615001'
 NAD+UD+5560000001:SE1:260++Exempelbolaget AB+++++SE'
 UNT+24+1'
 UNZ+1+GX0000002701'
@@ -272,8 +272,8 @@ Ingen ändring i MIME, CMS-algoritmer (3DES/RSA) eller LDAP-katalog.
 |---|---|---|---|
 | 1 | Meddelande för uppsägning samma dag (L 12 kap. 12 §) | Registrera dag; inget meddelande | Q28 delfråga 1, FT-04 |
 | 2 | Förutsättningar och felkod för att avvisa Z04A för sistahandsleverantör | Ta emot och handlägg | Q28 delfråga 2, PV-008 |
-| 3 | Avslut av energidelningstillstånd skapat med `S17` före 2027-04-01 | Ta emot S17 och S19 i Z15; eget Z18 med kod enligt tillståndet; Z18S med känt 325 | Q16, PV-011, FT-17 |
+| 3 | Avslut av energidelningstillstånd skapat med `S17` före 2027-04-01 | Ta emot S17 och S19 i Z15; eget Z18 sänt från 2027-04-01 är Z18S med `S19` och känt 325 | Q16, PV-011, FT-17 |
 | 4 | Begäran och svar på var sin sida av 2027-04-01 | Svar i då aktuell profil; korrelation på LI/BGM | VD-02 |
-| 5 | Svensk mappning av EU-steg 1.13–1.19 och ärenden över årsskiftet | Z04L 24 h från 2027-01-01; äldre ärenden behåller sin klocka | V46-B03–V46-B06 |
+| 5 | Svensk mappning av EU-steg 1.13–1.19 och ärenden över årsskiftet | Z04L 24 h från 2027-01-01, bevakad från egen sändtid; ärenden som nätet tog emot t.o.m. 2026-12-31 följer tredje dagen, larm på det tidigaste av tredje dagen och 24 h om 24 h går ut efter årsskiftet | V46-B03–V46-B06, V46-SV-ARSSKIFTE |
 | 6 | `Z03` eller `Z04` i fält 217 i Z13S | Båda godtas; Gridex sänder `Z04` | PV-005, V48-B09 |
 | 7 | Avrundning och rättelse av energidelningsavdrag | Dokumentera metod per kund | V48-B11 |
