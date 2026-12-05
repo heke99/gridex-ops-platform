@@ -56,7 +56,11 @@ export const FINDINGS = Object.freeze({
   'MAIN04.05': { title: 'Approve-repeat utan ändrad snapshot eller nytt nummer', steps: ['approve_repeat'] },
   'MAIN05.01': { title: 'Fil från godkänd snapshot', steps: ['file_from_snapshot'] },
   'MAIN05.03': { title: 'Två skyddade GET ger identiska korrekta XML-bytes', steps: [], notProvable: NO_TENANT_LOGIN },
-  'MAIN05.04': { title: 'Anonym faktisk fil kräver inloggning', steps: ['http_get_anonymous_refused'] },
+  'MAIN05.04': {
+    title: 'Anonym faktisk fil kräver inloggning',
+    steps: [],
+    notProvable: 'Kriteriet kräver att just den faktiska filen nekas anonymt. Inget binder app_base_url till samma Supabase-projekt som filen skapades i, och ett påhittat fil-ID skulle också ge 401/403; ett anonymt nekande bevisar därför ingenting om den faktiska filen.',
+  },
   'MAIN05.05': { title: 'Saknat och felaktigt fil-ID ger kontrollerat svar', steps: [], notProvable: NO_TENANT_LOGIN },
   'EDIEL01.01': { title: '28 CONTRL sänds och tas emot med rätt referenser', steps: [], notProvable: NO_COUNTERPARTY },
   'EDIEL01.02': {

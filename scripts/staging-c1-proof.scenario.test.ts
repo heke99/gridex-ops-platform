@@ -1,4 +1,4 @@
-// simulation: MAIN03.01/.02, MAIN04.01/.02/.05, MAIN05.01/.04, CUSTODY01.03 (C1 staging proof)
+// simulation: MAIN03.01/.02, MAIN04.01/.02/.05, MAIN05.01, CUSTODY01.03 (C1 staging proof)
 // Not a CI unit test: run only through `node scripts/staging-c1-proof.mjs` (config scripts/staging-c1-proof.config.ts).
 //
 // One fresh, synthetic, test_only tenant. Every business step goes through product code

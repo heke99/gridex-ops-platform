@@ -29,9 +29,9 @@ describe('C1 staging proof guards', () => {
   it('only PASSED steps make a PASSED receipt; fixed not-provable findings never pass', () => {
     const passed = Object.values(FINDINGS as Record<string, { steps: string[] }>).flatMap(f => f.steps).map(name => ({ name, status: 'passed', observed: {} }))
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed, artifacts: [] })
-    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.NOT_PROVABLE).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.05', 'EDIEL01.01', 'EDIEL01.02', 'EDIEL01.03', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02', 'TERM03.02', 'SITE01.05'])
-    // Real-run ceiling: exactly these 8 can become PASSED; every other finding is fixed NOT_PROVABLE.
-    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.01', 'MAIN03.02', 'MAIN04.01', 'MAIN04.02', 'MAIN04.05', 'MAIN05.01', 'MAIN05.04', 'CUSTODY01.03'])
+    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.NOT_PROVABLE).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.04', 'MAIN05.05', 'EDIEL01.01', 'EDIEL01.02', 'EDIEL01.03', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02', 'TERM03.02', 'SITE01.05'])
+    // Real-run ceiling: exactly these 7 can become PASSED; every other finding is fixed NOT_PROVABLE.
+    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.01', 'MAIN03.02', 'MAIN04.01', 'MAIN04.02', 'MAIN04.05', 'MAIN05.01', 'CUSTODY01.03'])
     const failed = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed.map(s => s.name === 'prepare_repeat' ? { ...s, status: 'failed', reason: 'x' } : s), artifacts: [] })
     expect(failed.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02').verdict).toBe(VERDICT.FAILED)
     expect(buildReceipts({ commit: 'c', target: 'plan', runId: 'r', steps: [], artifacts: [] }).every((r: { verdict: string }) => r.verdict !== VERDICT.PASSED)).toBe(true)
@@ -43,7 +43,7 @@ describe('C1 review BLOCK regressions', () => {
   const passedSteps = () => Object.values(FINDINGS as Record<string, { steps: string[] }>).flatMap(f => f.steps).map(name => ({ name, status: 'passed', observed: {} }))
   it('self-comparing or re-call-only findings can never be PASSED, even when every step passes', () => {
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passedSteps(), artifacts: [] })
-    for (const id of ['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.05', 'EDIEL01.02', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02']) {
+    for (const id of ['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.04', 'MAIN05.05', 'EDIEL01.02', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02']) {
       const receipt = all.find((r: { finding_id: string }) => r.finding_id === id)
       expect(receipt.verdict).toBe(VERDICT.NOT_PROVABLE)
       expect(receipt.reason).toBeTruthy()
