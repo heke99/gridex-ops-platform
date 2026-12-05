@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T08:46:51.395092+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47500016619",
-  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261205120000_drop_dead_legacy_objects_p11.sql",
-  "latest_migration_schema_effect": "Customer derived-data purge (20261205100000), AUDIT19 purge consumers (20261205100100), erasure shared-retention check (20261205100200), purge table classification and company-scoped erasure retention key (20261205100300), on top of P11 dead legacy object drop (20261205120000, fresh-install no-op); captured from PR #1289 merge head f0439f6b6.",
+  "generated_at": "2026-12-05T16:55:30.400229+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47540105033",
+  "sha256": "1f05c1fe3ba32e0daab8af9670b7ad28bb53988cf3b5d2976143f7933b5f426e",
+  "latest_migration": "20261207500000_customer_data_purge_system_actor.sql",
+  "latest_migration_schema_effect": "Dedicated non-login customer-data purge system actor with viewer memberships, grant function, companies AFTER INSERT trigger and all-role membership protection trigger with transaction-local maintenance path (20261207500000), on top of the retention purge and P11 schema; captured from PR #1298 head 824f75db2.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "824f75db27ee7fadaf915564d2121743af3aabaf",
+    "source_tree": "20168d7043fa572dbdd998e84f8aa51fb4650234",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47540105033,
+    "workflow_job_id": 145736225908,
+    "attempt": 1,
+    "artifact_id": 15942917484,
+    "artifact_name": "staff-schema-capture-824f75db27ee7fadaf915564d2121743af3aabaf",
+    "artifact_archive_sha256": "d9c6d0f21f770293e4dce7ecf6753f7dd75ed5dfa4f3ef1c5acab861379b472d",
+    "artifact_archive_bytes": 2315292,
+    "capture_receipt_sha256": "14233c1273de3c7ba2224c97f5800066db15a734b8d67e96a9cd9fa76e4f604a",
+    "raw_output_sha256": {
+      "database.types.ts": "1f05c1fe3ba32e0daab8af9670b7ad28bb53988cf3b5d2976143f7933b5f426e",
+      "schema.sql": "b4a729ee2e638c5a36dddee1762a51865346980400f8d85810739c64695ebae3",
+      "schema.fingerprint.json": "50d3c47f529f5b94433100be43c07a2503938bdca0dc850f04cccb48f4c44db3"
+    },
+    "schema_fingerprint": "71beef5f80b6ae6481767dbc68c0830bbb768f0f13f0e4632e93ff829d17c63f",
+    "actual_capture_completed_at": "2026-12-05T16:55:30.400229+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1789,
+      "sha256": "efe3995e3281a48c07bfcaaf176b2e8f1368e666168ab42f5b0e307907c52601"
+    }
+  },
+  "pre_20261207_purge_system_actor_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "f0439f6b6b5d181104cd069aa042044bb5e50859",
     "source_tree": "a5375816507fb9f6c8de9288b5cbc0060ae5ab4d",
