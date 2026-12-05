@@ -68,6 +68,37 @@ function numberValue(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+// API-104: shared market data (interval cover and verified daily summary) is not
+// tenant data. It is reused across calls, keyed by source set, price area and
+// instant, for at most MARKET_DATA_TTL_MS and never past the cached interval's
+// end. Tenant resolution and source policies are still read on every call.
+const MARKET_DATA_TTL_MS = 30_000
+const MARKET_DATA_MAX_ENTRIES = 256
+type CachedMarketData = { value: unknown; fetchedAt: number; expiresAt: number }
+const marketDataCache = new Map<string, CachedMarketData>()
+
+function cachedMarketData(key: string, nowMs: number): unknown | undefined {
+  const entry = marketDataCache.get(key)
+  if (!entry) return undefined
+  if (nowMs < entry.fetchedAt || nowMs >= entry.expiresAt) {
+    marketDataCache.delete(key)
+    return undefined
+  }
+  return entry.value
+}
+
+function storeMarketData(key: string, value: unknown, nowMs: number, notAfterMs: number) {
+  const expiresAt = Math.min(nowMs + MARKET_DATA_TTL_MS, notAfterMs)
+  if (!(expiresAt > nowMs)) return
+  if (marketDataCache.size >= MARKET_DATA_MAX_ENTRIES) marketDataCache.clear()
+  marketDataCache.set(key, { value, fetchedAt: nowMs, expiresAt })
+}
+
+/** Test hook: drops reused market data. */
+export function resetCurrentMarketPriceCache() {
+  marketDataCache.clear()
+}
+
 export async function loadCurrentMarketPrice(input: {
   client: IntegrationApiClient
   resolutionId: string
@@ -121,7 +152,11 @@ export async function loadCurrentMarketPrice(input: {
       resolution: rowResolution,
     }))
   })
+  const nowMs = now.getTime()
   const readIntervals = async (sources: string[]) => {
+    const key = `intervals|${resolution.priceArea}|${sources.join(',')}`
+    const cached = cachedMarketData(key, nowMs)
+    if (cached !== undefined) return supportedRows(cached)
     // API-101: [time_start, time_end) @> now through the range index (max 20 rows).
     const { data, error } = await supabaseService.rpc('gridex_spot_price_intervals_at_v1', {
       p_sources: sources,
@@ -129,7 +164,10 @@ export async function loadCurrentMarketPrice(input: {
       p_at: nowIso,
     })
     if (error) throw error
-    return supportedRows(data)
+    const fetched = (data ?? []) as Array<Record<string, unknown>>
+    const ends = fetched.map((row) => Date.parse(String(row.time_end)))
+    if (fetched.length > 0 && ends.every(Number.isFinite)) storeMarketData(key, fetched, nowMs, Math.min(...ends))
+    return supportedRows(fetched)
   }
   // API-100: read the highest-priority source first so lower-priority rows can
   // never push it past the row limit. A fallback makes at most one extra read.
@@ -170,15 +208,22 @@ export async function loadCurrentMarketPrice(input: {
   }
 
   const calendarDate = stockholmDateForInstant(now)
-  const { data: summary, error: summaryError } = await supabaseService
-    .from('spot_price_daily_summaries')
-    .select('provider_fetched_at,verified_at,updated_at,status,source_checksum')
-    .eq('source', provider)
-    .eq('price_area', resolution.priceArea)
-    .eq('price_date', calendarDate)
-    .in('status', ['verified', 'locked'])
-    .maybeSingle()
-  if (summaryError) throw summaryError
+  const summaryKey = `summary|${provider}|${resolution.priceArea}|${calendarDate}`
+  const intervalEndMs = Date.parse(String(selected.time_end))
+  let summary = cachedMarketData(summaryKey, nowMs) as Record<string, unknown> | null | undefined
+  if (summary === undefined) {
+    const { data, error: summaryError } = await supabaseService
+      .from('spot_price_daily_summaries')
+      .select('provider_fetched_at,verified_at,updated_at,status,source_checksum')
+      .eq('source', provider)
+      .eq('price_area', resolution.priceArea)
+      .eq('price_date', calendarDate)
+      .in('status', ['verified', 'locked'])
+      .maybeSingle()
+    if (summaryError) throw summaryError
+    summary = (data ?? null) as Record<string, unknown> | null
+    if (summary && Number.isFinite(intervalEndMs)) storeMarketData(summaryKey, summary, nowMs, intervalEndMs)
+  }
   const sourceAsOf = text(summary?.provider_fetched_at) ?? text(summary?.verified_at) ?? text(summary?.updated_at)
   if (!sourceAsOf) {
     throw new CurrentMarketPriceError({
