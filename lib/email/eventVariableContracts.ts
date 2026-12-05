@@ -26,6 +26,7 @@ export const EMAIL_TEMPLATE_VARIABLES = [
   'power_of_attorney_url',
   'case_message',
   'case_subject',
+  'access_closure_date',
 ] as const
 
 export type EmailTemplateVariable = (typeof EMAIL_TEMPLATE_VARIABLES)[number]
@@ -167,6 +168,12 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ],
     ['contract_number', 'cancellation_deadline'],
   ),
+  // Ägarbeslut 2026-12-05: avisering 14 dagar före stängning av upphörd portalåtkomst.
+  'portal.access_closure_notice': contract(
+    'portal.access_closure_notice',
+    ['customer_name', 'company_name', 'access_closure_date', 'support_email'],
+    ['first_name', 'customer_number', 'portal_url'],
+  ),
 } satisfies Record<string, EmailEventVariableContract>
 
 const CONTRACT_BY_TEMPLATE = new Map(
@@ -219,6 +226,7 @@ export const EMAIL_TEMPLATE_SAMPLE_VARIABLES: Record<EmailTemplateVariable, stri
   power_of_attorney_url: 'https://portal.example.invalid/fullmakt',
   case_message: 'Vi behöver verifiera en uppgift innan leverantörsbytet kan fortsätta.',
   case_subject: 'Komplettering krävs',
+  access_closure_date: '2026-12-19',
 }
 
 export function sampleEmailVariablesForEvent(eventOrTemplateKey: string) {
