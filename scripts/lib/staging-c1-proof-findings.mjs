@@ -24,6 +24,7 @@ export const VERDICT = Object.freeze({
 
 const NO_COUNTERPARTY = 'Kriteriet kräver faktisk sändning till och mottagning hos en extern Ediel-motpart (DSO). Scenariot får inte skicka externt; repots SMTP/IMAP-simulatorer (GreenMail, lokal CA) finns bara i den ägda lokala native-stacken och får inte riktas mot staging.'
 
+const NO_TENANT_LOGIN = 'Kriteriet kräver skyddade GET som inloggad medlem i den nya testtenanten. Ingen sådan inloggning finns i den driftsatta appen (GRIDEX_E2E_BROWSER_* tillhör en annan tenant) och scenariot skapar inga lösenordsinloggningar; stegen http_get_authenticated_twice och http_get_missing_and_malformed_id ger alltid NOT_PROVABLE.'
 const NO_INDEPENDENT_PRICE_ORACLE = 'Kriteriet kräver ett oberoende facit (låst spotpris, påslag, månadsavgift, moms) beräknat utanför produkten. Scenariot har bara ett oberoende kWh-facit; pristotalet kan endast jämföras mot produktens egen pricing_runs-rad, vilket är självjämförelse och inget bevis.'
 
 /**
@@ -54,22 +55,31 @@ export const FINDINGS = Object.freeze({
   'MAIN04.04': { title: 'Approve efter låst oberoende kvitto', steps: [], notProvable: NO_INDEPENDENT_PRICE_ORACLE },
   'MAIN04.05': { title: 'Approve-repeat utan ändrad snapshot eller nytt nummer', steps: ['approve_repeat'] },
   'MAIN05.01': { title: 'Fil från godkänd snapshot', steps: ['file_from_snapshot'] },
-  'MAIN05.03': {
-    title: 'Två skyddade GET ger identiska korrekta XML-bytes',
-    steps: ['file_render_twice_identical', 'http_get_authenticated_twice'],
-  },
+  'MAIN05.03': { title: 'Två skyddade GET ger identiska korrekta XML-bytes', steps: [], notProvable: NO_TENANT_LOGIN },
   'MAIN05.04': { title: 'Anonym faktisk fil kräver inloggning', steps: ['http_get_anonymous_refused'] },
-  'MAIN05.05': { title: 'Saknat och felaktigt fil-ID ger kontrollerat svar', steps: ['http_get_missing_and_malformed_id'] },
+  'MAIN05.05': { title: 'Saknat och felaktigt fil-ID ger kontrollerat svar', steps: [], notProvable: NO_TENANT_LOGIN },
   'EDIEL01.01': { title: '28 CONTRL sänds och tas emot med rätt referenser', steps: [], notProvable: NO_COUNTERPARTY },
-  'EDIEL01.02': { title: 'Positiva APERAK köas native utan nya svarskopior', steps: ['ack_queue_observed', 'ack_queue_repeat_unchanged'] },
+  'EDIEL01.02': {
+    title: '28 befintliga positiva APERAK köas native utan nya svarskopior',
+    steps: [],
+    notProvable: 'Kriteriet kräver 28 POSITIVA APERAK, var och en kopplad via related_message_id till exakt sin egen E66 (unikt, lika med de 28 edielMessageId), köade native utan nya svarskopior. Scenariot räknar bara message_family och har inget verifierat fält för positiv kvittens; den native kön finns bara i den lokala stacken.',
+  },
   'EDIEL01.03': { title: '28 APERAK sänds och tas emot', steps: [], notProvable: NO_COUNTERPARTY },
   'EDIEL01.06': {
     title: 'Äldre MIME och köposter förblir oförändrade (egen kohort)',
     steps: [],
     notProvable: 'Kriteriet kräver att även äldre köposter (utgående APERAK/CONTRL-kö och inkommande kö) för dag 1–14 förblir oförändrade. Scenariot jämför bara inbound_email_messages; köposterna för kohorten är inte snapshottade och jämförda, så kriteriet är inte bevisat.',
   },
-  'CUSTODY01.01': { title: 'Alla fakturakällor återfinns via frysta referenser', steps: ['custody_frozen_refs'] },
-  'CUSTODY01.02': { title: 'Fysisk originaldata bevaras', steps: ['custody_original_bytes'] },
+  'CUSTODY01.01': {
+    title: 'Alla 28 fakturakällor återfinns via frysta referenser',
+    steps: [],
+    notProvable: 'Kriteriet kräver att alla 28 källor återfinns via fakturans frysta referenser. Scenariot söker bara källornas id som delsträng i pricing_preview_lines.metadata; det är ingen strukturerad läsning av den godkända fakturans frysta referensgraf.',
+  },
+  'CUSTODY01.02': {
+    title: 'Fysisk originaldata bevaras trots utelämnade två diagnostikkopior',
+    steps: [],
+    notProvable: 'Kriteriet kräver att originaldata bevaras när två diagnostikkopior utelämnas. Scenariot kan inte utelämna diagnostikkopior via produktvägen mot staging; det jämför bara raw_payload-sha.',
+  },
   'CUSTODY01.03': { title: 'Otillåten radering av låst källa nekas', steps: ['custody_locked_delete_refused'] },
   'TERM03.02': {
     title: 'Avslut mitt i månaden',
@@ -89,8 +99,11 @@ export function sha256(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
-// Allowlist: only staging deployments. Anything else (including app.gridex.se) is refused.
-const STAGING_APP_HOST = /^(staging\.gridex\.se|[a-z0-9-]*staging[a-z0-9-]*\.vercel\.app)$/
+// Allowlist: only this project's staging deployments. staging.gridex.se, or a Vercel branch alias
+// of project gridex-ops-platform in team scope div3rsa whose git branch contains "staging".
+// Production aliases (app.gridex.se, gridex-ops-platform.vercel.app, gridex-ops-platform-div3rsa.vercel.app)
+// and per-deployment hash URLs (cannot be told apart from production deployments) are refused.
+const STAGING_APP_HOST = /^(staging\.gridex\.se|gridex-ops-platform-git-(?:[a-z0-9]+-)*staging(?:-[a-z0-9]+)*-div3rsa\.vercel\.app)$/
 
 /** Guard for the optional deployed-app URL. Returns null when allowed (or unset), else a reason. */
 export function appBaseUrlError(value) {

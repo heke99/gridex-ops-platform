@@ -29,8 +29,9 @@ describe('C1 staging proof guards', () => {
   it('only PASSED steps make a PASSED receipt; fixed not-provable findings never pass', () => {
     const passed = Object.values(FINDINGS as Record<string, { steps: string[] }>).flatMap(f => f.steps).map(name => ({ name, status: 'passed', observed: {} }))
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed, artifacts: [] })
-    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.NOT_PROVABLE).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'EDIEL01.01', 'EDIEL01.03', 'EDIEL01.06', 'TERM03.02', 'SITE01.05'])
-    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED)).toHaveLength(13)
+    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.NOT_PROVABLE).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.05', 'EDIEL01.01', 'EDIEL01.02', 'EDIEL01.03', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02', 'TERM03.02', 'SITE01.05'])
+    // Real-run ceiling: exactly these 8 can become PASSED; every other finding is fixed NOT_PROVABLE.
+    expect(all.filter((r: { verdict: string }) => r.verdict === VERDICT.PASSED).map((r: { finding_id: string }) => r.finding_id)).toEqual(['MAIN03.01', 'MAIN03.02', 'MAIN04.01', 'MAIN04.02', 'MAIN04.05', 'MAIN05.01', 'MAIN05.04', 'CUSTODY01.03'])
     const failed = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passed.map(s => s.name === 'prepare_repeat' ? { ...s, status: 'failed', reason: 'x' } : s), artifacts: [] })
     expect(failed.find((r: { finding_id: string }) => r.finding_id === 'MAIN04.02').verdict).toBe(VERDICT.FAILED)
     expect(buildReceipts({ commit: 'c', target: 'plan', runId: 'r', steps: [], artifacts: [] }).every((r: { verdict: string }) => r.verdict !== VERDICT.PASSED)).toBe(true)
@@ -42,7 +43,7 @@ describe('C1 review BLOCK regressions', () => {
   const passedSteps = () => Object.values(FINDINGS as Record<string, { steps: string[] }>).flatMap(f => f.steps).map(name => ({ name, status: 'passed', observed: {} }))
   it('self-comparing or re-call-only findings can never be PASSED, even when every step passes', () => {
     const all = buildReceipts({ commit: 'c', target: 'staging', runId: 'r', steps: passedSteps(), artifacts: [] })
-    for (const id of ['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'EDIEL01.06']) {
+    for (const id of ['MAIN03.03', 'MAIN03.04', 'MAIN03.05', 'MAIN04.03', 'MAIN04.04', 'MAIN05.03', 'MAIN05.05', 'EDIEL01.02', 'EDIEL01.06', 'CUSTODY01.01', 'CUSTODY01.02']) {
       const receipt = all.find((r: { finding_id: string }) => r.finding_id === id)
       expect(receipt.verdict).toBe(VERDICT.NOT_PROVABLE)
       expect(receipt.reason).toBeTruthy()
@@ -56,11 +57,19 @@ describe('C1 review BLOCK regressions', () => {
     expect(receipt.reason).toBe('working_tree_not_clean')
     expect(receipt.working_tree_clean).toBe(false)
   })
+  it('no provable finding depends on a step that always throws NotProvable', () => {
+    const alwaysNotProvable = ['http_get_authenticated_twice', 'http_get_missing_and_malformed_id']
+    for (const finding of Object.values(FINDINGS as Record<string, { steps: string[] }>)) for (const name of alwaysNotProvable) expect(finding.steps).not.toContain(name)
+  })
   it('refuses production app base URLs', () => {
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://app.gridex.se' })).toBe('app_base_url_not_staging')
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://APP.gridex.se./' })).toBe('app_base_url_not_staging')
     expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'http://staging.example.test' })).toBe('app_base_url_must_be_https')
-    expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://gridex-staging.vercel.app' })).toBeNull()
+    expect(targetError({ ...staging, GRIDEX_C1_APP_BASE_URL: 'https://gridex-ops-platform-git-staging-div3rsa.vercel.app' })).toBeNull()
+    for (const host of ['gridex-staging.vercel.app', 'evil-staging.vercel.app', 'gridex-ops-platform-div3rsa.vercel.app', 'gridex-ops-platform-qbwtt030k-div3rsa.vercel.app',
+      'gridex-ops-platform-git-staging-otherteam.vercel.app', 'gridex-ops-platform-git-main-div3rsa.vercel.app', 'x.gridex-ops-platform-git-staging-div3rsa.vercel.app']) {
+      expect(appBaseUrlError(`https://${host}`)).toBe('app_base_url_not_staging')
+    }
     expect(appBaseUrlError('http://127.0.0.1:3000')).toBe('app_base_url_must_be_https')
     expect(appBaseUrlError('https://example.com')).toBe('app_base_url_not_staging')
     expect(appBaseUrlError('https://gridex-ops-platform.vercel.app')).toBe('app_base_url_not_staging')

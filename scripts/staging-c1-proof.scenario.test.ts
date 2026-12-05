@@ -1,4 +1,4 @@
-// simulation: MAIN03.01/.02, MAIN04.01/.02/.05, MAIN05.01/.03/.04/.05, EDIEL01.02, CUSTODY01.01-.03 (C1 staging proof)
+// simulation: MAIN03.01/.02, MAIN04.01/.02/.05, MAIN05.01/.04, CUSTODY01.03 (C1 staging proof)
 // Not a CI unit test: run only through `node scripts/staging-c1-proof.mjs` (config scripts/staging-c1-proof.config.ts).
 //
 // One fresh, synthetic, test_only tenant. Every business step goes through product code
@@ -283,8 +283,10 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
     const result = await prepareInvoiceDraftsForReview({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, environment: 'test', actorUserId, customerId: String(ctx.customerId), billingUnderlayId: String(ctx.underlayId) })
     must(result.failed === 0 && result.created + result.alreadyPrepared === 1, `prepare:${JSON.stringify(result).slice(0, 400)}`)
-    const items = await db.from('invoice_export_items').select('id,status,amount_ex_vat,vat_amount,amount_inc_vat,metadata').eq('company_id', String(ctx.companyId))
+    const items = await db.from('invoice_export_items').select('id,status,amount_ex_vat,vat_amount,amount_inc_vat,metadata,billing_underlay_id,pricing_run_id,customer_id').eq('company_id', String(ctx.companyId))
     must(!items.error && items.data?.length === 1, `items:${items.data?.length}`)
+    // Exact underlay: the single draft is bound to this run's underlay, locked pricing run and customer.
+    must(items.data[0].billing_underlay_id === ctx.underlayId && items.data[0].pricing_run_id === ctx.pricingRunId && items.data[0].customer_id === ctx.customerId, `item_binding:${JSON.stringify(items.data[0]).slice(0, 300)}`)
     ctx.itemId = items.data[0].id
     return { created: result.created, alreadyPrepared: result.alreadyPrepared, itemId: ctx.itemId }
   })
@@ -326,6 +328,8 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     must((repeat as { approveOnly?: unknown }).approveOnly === true, `approve_repeat_not_approve_only:${JSON.stringify(repeat).slice(0, 400)}`)
     const invoice = await db.from('customer_invoices').select('id,status,invoice_number,calculation_snapshot_sha256').eq('invoice_export_item_id', String(ctx.itemId)).single()
     must(JSON.stringify(invoice.data) === JSON.stringify(ctx.invoice), `approve_repeat_changed:${JSON.stringify(invoice.data)}`)
+    const all = await db.from('customer_invoices').select('id', { count: 'exact', head: true }).eq('company_id', String(ctx.companyId))
+    must(!all.error && all.count === 1, `approve_repeat_new_invoice:${all.error?.message ?? all.count}`)
     return { unchanged: true, invoice: invoice.data }
   })
 
@@ -336,6 +340,12 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const receipt = await createInvoiceFile(intent as never)
     const replay = await createInvoiceFile(intent as never)
     must(replay.fileId === receipt.fileId && replay.sha256 === receipt.sha256, 'file_replay_changed')
+    // The file is built from the approved snapshot: exactly one row, bound to the approved item and its invoice number.
+    const { loadInvoiceFile } = await import('@/lib/billing/invoiceFileExport')
+    const file = await loadInvoiceFile(String(ctx.companyId), receipt.fileId)
+    const approved = ctx.invoice as { invoice_number: string; status: string }
+    must(file && file.rows_sha256 === receipt.sha256 && file.rows.length === 1 && file.row_count === 1, `file_rows:${file?.rows?.length}`)
+    must(file.rows[0].invoice_export_item_id === ctx.itemId && file.rows[0].invoice_number === approved.invoice_number && approved.invoice_number, `file_row_binding:${JSON.stringify(file.rows[0]).slice(0, 300)}`)
     ctx.fileId = receipt.fileId
     return { fileId: receipt.fileId, rows: receipt.rowCount, rows_sha256: receipt.sha256, replayed: replay.replayed }
   })
@@ -416,6 +426,7 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const attempt = await db.from('ediel_messages').delete().eq('id', victim).select('id')
     const still = await db.from('ediel_messages').select('id').eq('id', victim)
     must(still.data?.length === 1, 'locked_source_deleted')
+    must(attempt.error, `locked_source_delete_not_refused:${attempt.data?.length ?? 0}`)
     return { refused: Boolean(attempt.error), code: attempt.error?.code ?? null, deleted_rows: attempt.data?.length ?? 0 }
   })
 
