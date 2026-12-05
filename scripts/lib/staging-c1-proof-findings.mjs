@@ -24,6 +24,8 @@ export const VERDICT = Object.freeze({
 
 const NO_COUNTERPARTY = 'Kriteriet kräver faktisk sändning till och mottagning hos en extern Ediel-motpart (DSO). Scenariot får inte skicka externt; repots SMTP/IMAP-simulatorer (GreenMail, lokal CA) finns bara i den ägda lokala native-stacken och får inte riktas mot staging.'
 
+const NO_INDEPENDENT_PRICE_ORACLE = 'Kriteriet kräver ett oberoende facit (låst spotpris, påslag, månadsavgift, moms) beräknat utanför produkten. Scenariot har bara ett oberoende kWh-facit; pristotalet kan endast jämföras mot produktens egen pricing_runs-rad, vilket är självjämförelse och inget bevis.'
+
 /**
  * Each finding lists the scenario steps whose observed result must be `passed`.
  * `notProvable` is a fixed reason: the finding is never closed by this scenario.
@@ -32,12 +34,20 @@ export const FINDINGS = Object.freeze({
   'MAIN03.01': { title: 'Full månad med alla intervall', steps: ['e66_import_all_days', 'underlay_full_month'] },
   'MAIN03.02': { title: 'Alla källors koppling kontrollerad', steps: ['e66_import_all_days', 'source_linkage_all'] },
   'MAIN03.03': { title: 'Tre vanliga källäsningar före sparande', steps: ['source_reads_three_identical'] },
-  'MAIN03.04': { title: 'Sparat underlag med förväntat käll- och pristotal', steps: ['underlay_full_month', 'spot_month_locked', 'pricing_locked_totals'] },
-  'MAIN03.05': { title: 'Okänt utfall: läs faktisk graf och lås före nytt försök', steps: ['underlay_unknown_outcome_retry'] },
+  'MAIN03.04': {
+    title: 'Sparat underlag med förväntat käll- och pristotal',
+    steps: [],
+    notProvable: NO_INDEPENDENT_PRICE_ORACLE,
+  },
+  'MAIN03.05': {
+    title: 'Okänt utfall: läs faktisk graf och lås före nytt försök',
+    steps: [],
+    notProvable: 'Kriteriet kräver ett verkligt okänt utfall (timeout/avbrott mitt i underlags-RPC:n) och bevis på att faktisk graf och lås läses före nytt försök. Scenariot kan bara anropa produkten normalt via servicekoden; ett framkallat avbrott kräver felinjektion i databasen eller transporten, vilket inte är tillåtet mot staging. Ett vanligt omanrop är inget okänt utfall.',
+  },
   'MAIN04.01': { title: 'Prepare från exakt underlag', steps: ['prepare_from_underlay'] },
   'MAIN04.02': { title: 'Prepare-repeat utan dubblett', steps: ['prepare_repeat'] },
-  'MAIN04.03': { title: 'Faktiskt utkast matchar eget låst facit och källor', steps: ['draft_matches_oracle'] },
-  'MAIN04.04': { title: 'Approve efter låst oberoende kvitto', steps: ['approve_after_receipt'] },
+  'MAIN04.03': { title: 'Faktiskt utkast matchar eget låst facit och källor', steps: [], notProvable: NO_INDEPENDENT_PRICE_ORACLE },
+  'MAIN04.04': { title: 'Approve efter låst oberoende kvitto', steps: [], notProvable: NO_INDEPENDENT_PRICE_ORACLE },
   'MAIN04.05': { title: 'Approve-repeat utan ändrad snapshot eller nytt nummer', steps: ['approve_repeat'] },
   'MAIN05.01': { title: 'Fil från godkänd snapshot', steps: ['file_from_snapshot'] },
   'MAIN05.03': {
@@ -71,12 +81,28 @@ export function sha256(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
+const PRODUCTION_APP_HOSTS = new Set(['gridex.se', 'www.gridex.se', 'app.gridex.se'])
+
+/** Guard for the optional deployed-app URL. Returns null when allowed (or unset), else a reason. */
+export function appBaseUrlError(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return null
+  let url
+  try { url = new URL(raw) } catch { return 'app_base_url_malformed' }
+  if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) return 'app_base_url_must_be_https'
+  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  if (PRODUCTION_APP_HOSTS.has(host)) return 'app_base_url_production'
+  return null
+}
+
 /** Target guard. Returns null when allowed, else a reason string. Never touches the network. */
 export function targetError(env) {
   const target = String(env.GRIDEX_C1_TARGET || '').toLowerCase()
   if (target === 'plan') return null
   if (env.VERCEL_ENV === 'production') return 'production_execution_context'
   if (String(env.GRIDEX_E2E_ALLOW_OUTBOUND || 'NO') !== 'NO') return 'outbound_must_be_NO'
+  const app = appBaseUrlError(env.GRIDEX_C1_APP_BASE_URL)
+  if (app) return app
   const url = String(env.GRIDEX_E2E_SUPABASE_URL || '').replace(/\/$/, '')
   if (!url || !env.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY || !/^[0-9a-f-]{36}$/i.test(String(env.GRIDEX_E2E_ACTOR_USER_ID || ''))) {
     return 'missing_supabase_url_service_key_or_actor'
@@ -95,7 +121,7 @@ export function targetError(env) {
 }
 
 /** Builds one receipt per finding from the scenario's step log. */
-export function buildReceipts({ commit, target, runId, steps, artifacts }) {
+export function buildReceipts({ commit, target, runId, steps, artifacts, workingTreeClean = true }) {
   const byName = new Map(steps.map(step => [step.name, step]))
   return FINDING_IDS.map(id => {
     const finding = FINDINGS[id]
@@ -107,6 +133,8 @@ export function buildReceipts({ commit, target, runId, steps, artifacts }) {
     else if (used.some(step => step.status === 'not_provable')) verdict = VERDICT.NOT_PROVABLE
     else if (used.every(step => step.status === 'passed')) verdict = VERDICT.PASSED
     else verdict = VERDICT.NOT_RUN
+    const dirty = verdict === VERDICT.PASSED && workingTreeClean !== true
+    if (dirty) verdict = VERDICT.FAILED
     return {
       finding_id: id,
       title: finding.title,
@@ -114,7 +142,8 @@ export function buildReceipts({ commit, target, runId, steps, artifacts }) {
       commit,
       target,
       run_id: runId,
-      reason: finding.notProvable ?? used.find(step => step.status !== 'passed')?.reason ?? null,
+      working_tree_clean: workingTreeClean === true,
+      reason: finding.notProvable ?? (dirty ? 'working_tree_not_clean' : null) ?? used.find(step => step.status !== 'passed')?.reason ?? null,
       steps: used.map(step => ({ name: step.name, status: step.status, observed: step.observed ?? null, reason: step.reason ?? null, started_at: step.started_at ?? null, duration_ms: step.duration_ms ?? null })),
       artifacts,
     }

@@ -1,4 +1,4 @@
-// simulation: MAIN03.01-.05, MAIN04.01-.05, MAIN05.01/.03/.04/.05, EDIEL01.02/.06, CUSTODY01.01-.03 (C1 staging proof)
+// simulation: MAIN03.01-.03, MAIN04.01/.02/.05, MAIN05.01/.03/.04/.05, EDIEL01.02/.06, CUSTODY01.01-.03 (C1 staging proof)
 // Not a CI unit test: run only through `node scripts/staging-c1-proof.mjs` (config scripts/staging-c1-proof.config.ts).
 //
 // One fresh, synthetic, test_only tenant. Every business step goes through product code
@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'
 import nodemailer from 'nodemailer'
-import { EXPECTED_INTERVALS, INTERVALS_PER_DAY, PROOF_DAYS, PROOF_MONTH } from './lib/staging-c1-proof-findings.mjs'
+import { EXPECTED_INTERVALS, INTERVALS_PER_DAY, PROOF_DAYS, PROOF_MONTH, appBaseUrlError } from './lib/staging-c1-proof-findings.mjs'
 
 const target = String(process.env.GRIDEX_C1_TARGET)
 const baseUrl = String(process.env.NEXT_PUBLIC_SUPABASE_URL)
@@ -20,6 +20,8 @@ const actorUserId = String(process.env.GRIDEX_E2E_ACTOR_USER_ID)
 const appBaseUrl = String(process.env.GRIDEX_C1_APP_BASE_URL || '').replace(/\/$/, '')
 const outDir = resolve(process.env.GRIDEX_C1_OUT_DIR || 'e2e-artifacts/staging-c1-proof')
 const runId = String(process.env.GRIDEX_C1_RUN_ID || randomUUID())
+const appBaseUrlRefused = appBaseUrlError(appBaseUrl)
+if (appBaseUrlRefused) throw new Error(`c1_app_base_url_refused:${appBaseUrlRefused}`)
 mkdirSync(join(outDir, 'e66'), { recursive: true })
 vi.mock('server-only', () => ({}))
 
@@ -248,14 +250,14 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
 
   await step('underlay_full_month', ['e66_import_all_days'], async () => {
     const underlay = await db.from('billing_underlays').select('id,status,total_kwh,company_id,customer_id,billing_month').eq('id', String(ctx.underlayId)).single()
-    must(!underlay.error && underlay.data?.status === 'ready_for_pricing' || underlay.data?.status === 'priced' || underlay.data?.status === 'locked', `underlay_state:${underlay.error?.message ?? underlay.data?.status}`)
+    must(!underlay.error && ['ready_for_pricing', 'priced', 'locked'].includes(String(underlay.data?.status)), `underlay_state:${underlay.error?.message ?? underlay.data?.status}`)
     const expectedKwh = Array.from({ length: PROOF_DAYS }, (_, d) => Array.from({ length: INTERVALS_PER_DAY }, (_, s) => Number(quarterKwh(d + 1, s)))).flat().reduce((a, b) => a + b, 0)
     must(Math.abs(Number(underlay.data.total_kwh) - expectedKwh) < 1e-6, `underlay_kwh:${underlay.data.total_kwh}/${expectedKwh}`)
     return { underlayId: ctx.underlayId, status: underlay.data.status, total_kwh: underlay.data.total_kwh, oracle_kwh: Number(expectedKwh.toFixed(3)) }
   })
 
-  await step('underlay_unknown_outcome_retry', ['underlay_full_month'], async () => {
-    // Unknown outcome: read the actual graph first, then retry once; the existing underlay must be reused.
+  await step('underlay_recall_no_duplicate', ['underlay_full_month'], async () => {
+    // Plain re-call idempotency only. This is NOT an unknown outcome: MAIN03.05 is NOT_PROVABLE (see findings).
     const before = await db.from('billing_underlays').select('id').eq('company_id', String(ctx.companyId)).eq('billing_month', PROOF_MONTH)
     const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
     const retried = await generateBillingUnderlaysForMonth({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, createdBy: actorUserId, customerId: String(ctx.customerId), meteringPointId: String(ctx.meteringPointId) } as never)
@@ -295,20 +297,21 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     return { created: replay.created, alreadyPrepared: replay.alreadyPrepared, items: items.data.length }
   })
 
-  await step('draft_matches_oracle', ['prepare_repeat'], async () => {
+  await step('draft_matches_locked_run', ['prepare_repeat'], async () => {
     const item = await db.from('invoice_export_items').select('amount_ex_vat,vat_amount,amount_inc_vat').eq('id', String(ctx.itemId)).single()
     const totals = ctx.lockedTotals as { total_ex_vat: string; vat_amount: string; total_inc_vat: string }
     const cents = (v: unknown) => Math.round(Number(v) * 100)
     must(cents(item.data?.amount_ex_vat) === cents(totals.total_ex_vat) && cents(item.data?.vat_amount) === cents(totals.vat_amount) && cents(item.data?.amount_inc_vat) === cents(totals.total_inc_vat), `draft_vs_locked:${JSON.stringify(item.data)}`)
-    artifact('locked-oracle.json', `${JSON.stringify({ locked_pricing_run: ctx.pricingRunId, totals, draft: item.data }, null, 2)}\n`)
+    artifact('draft-vs-locked-run.json', `${JSON.stringify({ locked_pricing_run: ctx.pricingRunId, totals, draft: item.data }, null, 2)}\n`)
     return { draft: item.data, locked: totals }
   })
 
-  await step('approve_after_receipt', ['draft_matches_oracle'], async () => {
+  await step('approve_after_receipt', ['draft_matches_locked_run'], async () => {
     const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
     const { approveAndSendReadyInvoicesForMonth } = await import('@/lib/billing/invoiceApprovedDispatch')
     const selection = await readInvoiceApprovalSelection({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, provider: 'nordfin', environment: 'test' } as never)
     const result = await approveAndSendReadyInvoicesForMonth({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, actorUserId, reviewedSelectionSha256: selection.sha256 } as never)
+    must((result as { approveOnly?: unknown }).approveOnly === true, `approve_not_approve_only:${JSON.stringify(result).slice(0, 400)}`)
     must((result as { approved?: number }).approved === 1, `approve:${JSON.stringify(result).slice(0, 400)}`)
     const invoice = await db.from('customer_invoices').select('id,status,invoice_number,calculation_snapshot_sha256').eq('invoice_export_item_id', String(ctx.itemId)).single()
     ctx.invoice = invoice.data
@@ -319,7 +322,8 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const { readInvoiceApprovalSelection } = await import('@/lib/billing/invoiceApprovalSelection')
     const { approveAndSendReadyInvoicesForMonth } = await import('@/lib/billing/invoiceApprovedDispatch')
     const selection = await readInvoiceApprovalSelection({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, provider: 'nordfin', environment: 'test' } as never)
-    await approveAndSendReadyInvoicesForMonth({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, actorUserId, reviewedSelectionSha256: selection.sha256 } as never)
+    const repeat = await approveAndSendReadyInvoicesForMonth({ companyId: String(ctx.companyId), billingMonth: PROOF_MONTH, actorUserId, reviewedSelectionSha256: selection.sha256 } as never)
+    must((repeat as { approveOnly?: unknown }).approveOnly === true, `approve_repeat_not_approve_only:${JSON.stringify(repeat).slice(0, 400)}`)
     const invoice = await db.from('customer_invoices').select('id,status,invoice_number,calculation_snapshot_sha256').eq('invoice_export_item_id', String(ctx.itemId)).single()
     must(JSON.stringify(invoice.data) === JSON.stringify(ctx.invoice), `approve_repeat_changed:${JSON.stringify(invoice.data)}`)
     return { unchanged: true, invoice: invoice.data }

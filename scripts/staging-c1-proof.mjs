@@ -57,10 +57,9 @@ function listFiles(dir) {
 const artifactEntries = listFiles(outDir).filter(file => !file.includes(`${path.sep}receipts${path.sep}`) && !file.endsWith('SHA256SUMS'))
   .map(file => ({ path: path.relative(outDir, file), sha256: sha256(fs.readFileSync(file)) }))
 
-const receipts = buildReceipts({ commit, target, runId, steps: log.steps, artifacts: artifactEntries })
+const receipts = buildReceipts({ commit, target, runId, steps: log.steps, artifacts: artifactEntries, workingTreeClean: dirty === '' })
 fs.mkdirSync(path.join(outDir, 'receipts'), { recursive: true })
 for (const receipt of receipts) {
-  receipt.working_tree_clean = dirty === ''
   receipt.scenario_exit = scenarioExit
   receipt.refused_outbound = log.refused_outbound ?? []
   fs.writeFileSync(path.join(outDir, 'receipts', `${receipt.finding_id}.json`), `${JSON.stringify(receipt, null, 2)}\n`)
