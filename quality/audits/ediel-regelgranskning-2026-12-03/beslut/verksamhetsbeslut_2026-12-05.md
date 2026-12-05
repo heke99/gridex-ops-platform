@@ -16,6 +16,13 @@ Bekräftade av ägaren i chatten 2026-12-05. De ersätter frågorna U1–U6 i `.
 - Gridex-systemet är godkänt i systemtestet (TGT).
 - Ägaren är kontaktperson för Gridex EL AB, har behörigheten i Edielportalen, är certifikatansvarig och tar emot nyhetsbrevet om tekniska ändringar. Alla roller har samma e-postadress. Den finns hos ägaren och förs inte in i repot.
 
+
+## Kompletterat av ägaren 2026-12-05 (andra omgången)
+
+- Balansansvarig är en inställning per bolag, eftersom bolagen kan ha olika. För Gridex EL AB är Bixia balansansvarig.
+- Begäran om mätvärden finns med alla nätägare. Det gäller för Gridex EL AB, och ägaren har bekräftat det.
+- Energidelning: ägaren har frågat vad det är och har inte fattat beslut om något eget kommersiellt erbjudande. Den lagstadgade delen, avdrag för delad el på fakturan från 2027 (ED-ANM-01–04), byggs oavsett beslut.
+
 ## Kvar att dokumentera
 
 - Systemets tilldelade 92xxx-id (behövs bara som referens i testprofilen)
