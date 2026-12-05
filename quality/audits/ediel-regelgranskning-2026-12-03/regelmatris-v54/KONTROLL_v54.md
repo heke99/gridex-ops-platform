@@ -131,6 +131,66 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 7: rätt plats i källorna för L-V54-02–04
+
+Underlag: 7 210 byggrader med LUCKA L-V54-04, 5 336 med L-V54-02 och 24 med L-V54-03 efter omgång 6. Skript: v7idx.py (index över alla källsidor och Excelrader), reloc.py (sökning och rättad hänvisning), ustat.py (UTILTS-status ur fälttabellerna), klass7.py (fältregel, testfall, kombinationsrader), amne.py (ämnesposter), omg7_data.py, omg7_luck.py, omg7_write.py (enda skrivaren av arbetsboken och exporten i omgång 7), kontroll7.py och doc7.py. Klassningen i omgång 6 (klass6.py, v6lib.py) används oförändrad för att pröva varje ny hänvisning. Skripten ligger utanför repot och är inte incheckade. Varje ändrad cell står i `kontroll/ANDRINGAR_omg7.tsv.gz` (26 012 cellskillnader mot omgång 6 inklusive loggrader).
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 6 | Omgång 7 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 28 039 | 30 579 | 24 617 | 5 962 |
+| HÄRLEDD | 4 426 | 4 734 | 4 578 | 156 |
+| BESLUT | 1 274 | 1 274 | 762 | 512 |
+| LUCKA | 14 325 | 11 462 | 11 462 | 0 |
+| INFO | 5 200 | 5 215 | 5 215 | 0 |
+
+| Från omgång 6 | KÄLLA | HÄRLEDD | INFO | LUCKA (ämnespost) |
+|---|---|---|---|---|
+| L-V54-04 (7 210) | 2 525 | 308 | 0 | 4 377 (L-V54-10, L-V54-12–L-V54-20) |
+| L-V54-02 (5 336) | 15 | 0 | 0 | 5 321 (L-V54-02, L-V54-21–L-V54-23) |
+| L-V54-03 (24) | 0 | 0 | 15 | 9 (L-V54-23 8, L-V54-03 1) |
+
+### Metod
+
+1. Alla källtexter delas i sidor med sidmarkörerna i txt-filerna, och Excelbilagorna i rader. För varje rad tas regeltexten ur samma kolumn som i omgång 6 och nyckeltermerna (fältnummer, element, segment, koder) ur den.
+2. En ny plats godtas bara när alla nyckeltermer står inom 600 tecken på samma sida (eller i samma Excelrad), eller när de termer som saknades på angiven plats står där tillsammans med en av regelns starka termer. Sidor med ändringslogg och, utanför exempelflikar, EDIFACT-exempel räknas inte. PRODAT-rader söks bara i sin egen version (26.A eller 27.A) och i dokument för PRODAT; UTILTS-rader bara i dokument för UTILTS. Fältrader söks bara i anvisningens fältbeskrivning och tabell. Testdokument (TGT, AGT) används bara för rader i prov- och godkännandeflikar.
+3. Med den nya hänvisningen klassas raden med samma regler som i omgång 6 (nyckeltermer, ordöverlapp, status mot §2.2-tabellen, källa utanför underlaget). Bara KÄLLA eller HÄRLEDD godtas.
+4. Fältrader som inte belades med sin byggtext prövas på fältregeln: tryckt status (PRODAT mot §2.2-tabellen i både 26.A och 27.A; UTILTS mot fälttabellen i U 25.A-5 kap. 3.7), väg och format. KÄLLA avser då bara fältregeln, och regeltexten i exporten är fältregeln.
+5. Efterkontroll: en rad vars status avviker från tabellen blir HÄRLEDD när tabellen säger D (villkorad) och LUCKA L-V54-10 annars. En regel som byggs av fyra eller fler ställen blir HÄRLEDD. Testfall i TGT är KÄLLA när fallets nummer och meddelandena står på angiven sida. Kombinationsrader där termerna står på högst tre sidor blir HÄRLEDD.
+6. Dubbletter: en kvarvarande rad räknas som dubblett bara när alla sakkolumner är lika en rad med KÄLLA eller HÄRLEDD. Det gällde ingen rad.
+7. Återstående rader står under ett ämne efter flik och skäl, och får ID för en befintlig öppen fråga när raden handlar om den (106 rader).
+
+### Stickprov på 300 KÄLLA-rader
+
+Stickprovet är draget slumpvis och stratifierat per väg (fältregel, rättad regel, kompletterad regel, testfall) bland rader som fick KÄLLA i omgång 7. Varje rad lästes mot källtexten på angiven plats.
+
+- Under läsningen hittades först 5 fel i 127 rader på mellanversioner. De ledde till generella rättelser före den slutliga körningen: tillagd sida i fel dokumentfamilj (MSG-P-Z05-Z25: TGT-sida för en PRODAT-regel), elementstatus på en sida där statusen inte står (PRI/5125), regel byggd av sju ställen som KÄLLA (UTILTS-V34-K-E74-S03, R-S02-202-004) och ordöverlapp utan nyckeltermer (V32-AF-T11). Efter rättelserna söks bara i rätt dokumentfamilj, elementstatus måste stå vid elementet, regler ur fyra eller fler ställen är HÄRLEDD, och sökning utan nyckeltermer är avstängd.
+- Slutligt stickprov (300 rader i den slutliga populationen; 118 av de redan lästa raderna var oförändrade och räknas med): **3 fel av 300 = 1,0 %** (95 % Wilson 0,3–2,9 %). P26-R4-10-SETTLEMENT-ONLY (scenario sammanläst ur fältvillkoren, rättat till HÄRLEDD), V35-REGEL-01 (E44 och SCH-regeln står inte samlat, rättat till LUCKA L-V54-15) och P26-R4-E2SE6A-Z04D-F259-FÖRSTA (ny hänvisning tappade el-delens sida, rättat till HÄRLEDD med båda). Detaljer: `kontroll/STICKPROV_omg7.tsv`.
+- Standarden är densamma som i omgång 6: en fältrad räknas som rätt när status, väg och format står i källan och den tillämpningstext som står kvar i regeln inte motsägs.
+
+### Kontrollutfall omgång 7
+
+| Kontroll | Utfall |
+|---|---|
+| Interna länkar brutna | **0** av 22 561 |
+| Tabeller | 481 tabeller, **0** fel |
+| R/D/O-celler ändrade | **0** av 53 561 |
+| Ändrade celler utan logg | **0** |
+| LUCKA utan lucka-ID / ID som saknas i listan / LUCKA utan ID i säkerhetsgrunden | **0** / **0** / **0** |
+| Rader kvar på samlingsposten L-V54-04 / ämnesposter utan rader | **0** / **0** |
+| Lucklistans antal mot exporten | **0** avvikelser, 44 poster |
+| Rättad hänvisning utan ny sida, ny sida som inte finns, 27.A-rad med ny 26.A-sida | **0**, **0**, **0** |
+| KÄLLA utan sid- eller cellhänvisning, med tom/URL-regel, bara U3 | **0**, **0**, **0** |
+| HÄRLEDD utan källa, BESLUT utan ID | **0**, **0** |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 53 264 av 53 264, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i dokumenten | **0**, **0** |
+| check_hb.py / check_v53_regler.py mot handboken | **0** fel (14 info) / **0** fel |
+
+### Kvar efter omgång 7
+
+4 377 byggrader ur L-V54-04 är fortfarande LUCKA. De största ämnena är processregler i egen ordalydelse (L-V54-15, 1 376), fältregler vars väg eller kod inte står i fältbeskrivningen (L-V54-12, 664), utfall för fältkombinationer (L-V54-13, 647) och felkoder eller kvittensnivåer som källan inte anger (L-V54-14, 568). De kan inte beläggas maskinellt; en del kan beläggas genom manuell läsning. L-V54-01 (1 534 rader utan prövbar hänvisning) ingick inte i omgång 7.
+
 ## Omgång 6: slutgranskningen (S5-01–S5-18)
 
 Underlag: `kontroll/SLUTGRANSKNING_v54.md` (INTE GODKÄND, KÄLLA-felandel 11,3 % i stickprov). Skript: klass6.py och v6lib.py (klassning och källkontroll), omg6_data.py, omg6_luck.py, omg6_write.py (enda skrivaren av arbetsboken och exporten i omgång 6) och kontroll6.py. Skripten ligger utanför repot och är inte incheckade. Varje ändrad cell står i `kontroll/ANDRINGAR_omg6.tsv.gz` (89 331 cellskillnader mot omgång 5 inklusive loggrader; sammanfattning per flik och kolumn i Ändringar v54).
@@ -463,6 +523,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 7: v7idx.py, reloc.py, ustat.py, klass7.py, amne.py, omg7_data.py, omg7_luck.py, omg7_write.py (enda skrivaren av v54 och exporten i omgång 7), kontroll7.py och doc7.py, tillsammans med klass6.py och v6lib.py från omgång 6. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 5: patch_katalog.py (skapar katalog54r5.py ur katalog54.py), omg5_katalog.py, beslut54r5.py, luck5.py, sak5.py (säkerhet, ID, förväntat beteende och testfall), omg5.py (enda skrivaren av v54 i omgång 5 och av regler_v54.jsonl.gz` (en post per rad) och `regler_v54_meta.json/.csv), hb5.py, kontroll54r5.py och doc5.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 4: beslut54.py (beslutstabellen), kallor.py (läser källtexterna), katalog54.py (fältkatalogen), luck54.py (lucklistan), omg4.py (enda skrivaren av v54 i omgång 4), hb54.py (handbok och lathund), kontroll54r4.py och doc54r4.py. Skripten ligger utanför repot och är inte incheckade.
@@ -471,20 +533,20 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 6.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 7.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | b6aa196513a6d5238fbc06dc1ce34e36fd856ae2d262ee321adbd4369bf68b53 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | fa6ba8f5833bc53464c2d31fa4fbc59e50bb76e5770433506b4a6318eb4437f1 |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | bf0cc02ba00cf8f1048acb6451acca9e288a494b5c00ec817e5e841f9b189ff7 |
-| regler_v54.jsonl.gz | 769e42b1757a573a5f9377736c76e5ad90d7824c6a953cc3a57439b58f00e776 |
-| regler_v54_meta.json | f7e75097c9dea5d36703fd9443b4e7616efbbec9c4737db77ad4882aebf436c7 |
-| regler_v54.csv.gz | 211fb44947c6affae9af0bc937f654065384c110a116d6ec78ef91ecf449b27a |
+| regler_v54.jsonl.gz | 79bf831e192201e27eb96cafcb8778bab7334abdc5a2abf1727da9b49ad8141f |
+| regler_v54_meta.json | 6235e2a7cc0004c1fb3b8f1a0f03d3590445d243ca5f3fc3f1015b89a390b76b |
+| regler_v54.csv.gz | 4b3c1e4d414b5bb1b07ddc2c92d91f2ff3cf557b2d5bc9af5944af26011ddf40 |
 | JAMFORELSE_INSTRUKTION.md | a2e78f5030f0d173c988e00f95fe9e5114b3b48dbf974e405efdee65f0a50c7f |
 | flyttlista_v54.tsv | 79ea3e0ac01c2f3b5427334898a90162fbad6c711ca09ee9eee67a07fd4381fc |
-| LUCKLISTA.md | 21fa58b9eba632986a9f5f317abc842d3804f1fff872680458da45ac413e4af9 |
+| LUCKLISTA.md | a322050314f84f1b4a997319ec6c9d433c6e3ed5cd56feeab7b6b95894aac7c3 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | 909fa935fa13c41df5a8ca0fa4d454663a7b86fe21166b5d77519e0989cbb9b1 |
+| README.md | 6b5997d55e8add7230849a665c5dff63fddd3fe11ce59fd9d0b818e06dce07f0 |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -526,5 +588,7 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 6.
 | kontroll/GRANSKNING_v54_omg4.md | 31344b02f6bea6f602117ae1984fd78322d4d361c8290702b894cdfd65cf748c |
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
+| kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg7.tsv.gz | d93ac1fefe129a5d7f18ca036d5ebe4a818c9dde53f45cb633daf4943e5da32a |
 | ../beslut/BESLUTSTABELL_v53.tsv | 3773d6a477e8498ecb8e033855974441f2b3f0c73358a979e82ca716a3c3a163 |
 | ../beslut/BESLUTSTABELL_v54.tsv | 23eaf236a79a5a0c5fa3e752fc5526e77728b07037e46e6f8f03f9f9c210452e |
