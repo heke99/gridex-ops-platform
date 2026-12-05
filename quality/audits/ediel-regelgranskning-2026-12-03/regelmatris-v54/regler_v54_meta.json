@@ -1,7 +1,9 @@
 {
- "version": "regelmatris v54, omgång 5",
+ "version": "regelmatris v54, omgång 6",
  "skapad": "2026-12-05",
  "antal": 53264,
+ "fil": "regler_v54.jsonl.gz",
+ "format": "gzip, JSON Lines: en post per rad",
  "falt": [
   "id",
   "sakerhet",
@@ -24,9 +26,32 @@
   "kolumner"
  ],
  "sakerhet": {
-  "BESLUT": 1268,
-  "KÄLLA": 48236,
-  "HÄRLEDD": 419,
-  "LUCKA": 3341
- }
+  "BESLUT": 1274,
+  "KÄLLA": 28039,
+  "HÄRLEDD": 4426,
+  "LUCKA": 14325,
+  "INFO": 5200
+ },
+ "sakerhet_per_typ": {
+  "regel": {
+   "LUCKA": 14325,
+   "KÄLLA": 22077,
+   "INFO": 5200,
+   "HÄRLEDD": 4270,
+   "BESLUT": 762
+  },
+  "fält": {
+   "BESLUT": 512,
+   "KÄLLA": 5962,
+   "HÄRLEDD": 156
+  }
+ },
+ "nivaer": {
+  "KÄLLA": "byggbar regel med sid- eller cellhänvisning; nyckeltermer och ordalydelse står på angiven plats i gällande källa",
+  "HÄRLEDD": "entydig sammanläsning av angivna källor",
+  "BESLUT": "ägarbeslut i Beslut 2026-12-05",
+  "LUCKA": "allt annat; ID i lucka och i LUCKLISTA.md",
+  "INFO": "förklaring eller navigering, ingen byggregel"
+ },
+ "luckor": 32
 }

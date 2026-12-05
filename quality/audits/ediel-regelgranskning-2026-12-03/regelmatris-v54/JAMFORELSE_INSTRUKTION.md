@@ -6,55 +6,63 @@ Den här instruktionen är för en agent som ska jämföra koden i Gridex OPS mo
 
 | Fil | Innehåll | Används till |
 |---|---|---|
-| `regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json)` | Cirka 100 MB. En post per regel och fält (53 264 poster): 6 630 fältrader ur fliken **Fältkatalog DDQ DGI** och 46 634 regelrader ur 474 byggflikar. Varje post har alla kolumner från sin flikrad i `kolumner`. | Maskinell jämförelse. Huvudfilen. |
+| `regler_v54.jsonl.gz` och `regler_v54_meta.json` | gzip med JSON Lines: en post per rad. Metadata (antal, fält, antal per säkerhetsnivå) står i `regler_v54_meta.json`. En post per regel och fält (53 264 poster): 6 630 fältrader ur fliken **Fältkatalog DDQ DGI** och 46 634 regelrader ur 474 byggflikar. Varje post har alla kolumner från sin flikrad i `kolumner`. | Maskinell jämförelse. Huvudfilen. |
 | `regler_v54.csv.gz` | Samma poster och gemensamma fält, men utan `kolumner`. | Filtrering i kalkylark. Slå upp `flik` och `rad` för hela raden. |
 | `Ediel_regelmatris_Gridex_OPS_v54.xlsx` | Byggflikarna med kolumnerna Regel-ID v54, Säkerhet, Säkerhetsgrund, Förväntat beteende och Testfall längst till höger i varje tabell. Fältkatalogen har samma uppgifter. | Läsning av en enskild regel i sitt sammanhang. |
-| `LUCKLISTA.md` (och fliken **Lucklista**) | Luckor med tillfälligt val (L-…), rättelseposter (K-…) och L-V54-01 för rader utan sid- eller cellhänvisning. | Uppslag när en post har Säkerhet `LUCKA` eller en K-post. |
+| `LUCKLISTA.md` (och fliken **Lucklista**) | Luckor med tillfälligt val (L-…), rättelseposter (K-…) och L-V54-01–L-V54-04 för byggrader som inte är källbelagda. | Uppslag när en post har Säkerhet `LUCKA` eller en K-post. |
 | `bygghandbok/` | Handboken med EDIFACT-exempel per meddelande. `bygghandbok/BESLUT.md` är beslutsloggen. | Exempel på hela meddelanden och beslut. |
 | `../beslut/BESLUTSTABELL_v54.tsv` | Beslutstabellen (169 poster). Regler med Säkerhet `BESLUT` hänvisar hit med ID. | Uppslag av ägarbeslut. |
 
-Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppslag och Lucklista har inga regelrader och finns inte i JSON. Fältuppslag är ett uppslag där varje rad pekar på en fältrad i en byggflik, och den fältraden finns i JSON.
+Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppslag och Lucklista har inga regelrader och finns inte i JSON. Fältuppslag är ett uppslag där varje rad pekar på en fältrad i en byggflik, och den fältraden finns i JSON. Flikarna Produktfält prognos och bud, Z09D marknadsprofiler och Z09FG marknadsprofiler har bara rubriker och inga rader (S5-16).
 
 ## 2. Fälten i en post
 
 | Fält | Betydelse |
 |---|---|
-| `id` | Stabilt ID. Radens befintliga ID när det är unikt i matrisen (till exempel `FK-PF-Z01L-311`, `Z04L-LK-TIME`, `E42`). Annars `R-<meddelande>-<fält>-<nr>`, till exempel `R-Z03C-X-004` (`X` = inget fältnummer i raden). |
-| `sakerhet` | `KÄLLA`, `HÄRLEDD`, `BESLUT` eller `LUCKA`. Se avsnitt 3. |
-| `sakerhet_grund` | Källhänvisningen med sida, paragraf, bilaga, rad eller cell (KÄLLA och HÄRLEDD), beslutets ID (BESLUT) eller luckans ID (LUCKA). |
-| `lucka` | ID i lucklistan som raden beror på. K-ID är rättelseposter och gör inte raden till LUCKA. |
+| `id` | Radens befintliga ID när det är unikt i matrisen (till exempel `FK-PF-Z01L-311`, `Z04L-LK-TIME`, `E42`); de är stabila mellan versioner. Annars `R-<meddelande>-<fält>-<nr>`, till exempel `R-Z03C-X-004` (`X` = inget fältnummer i raden). R-ID numreras i flik- och radordning och är **inte** stabila mellan versioner (S5-15): använd `flik` och `rad` eller `befintligt_id` för att följa en sådan rad. |
+| `sakerhet` | `KÄLLA`, `HÄRLEDD`, `BESLUT`, `LUCKA` eller `INFO`. Se avsnitt 3. |
+| `sakerhet_grund` | Fullständig (inte avkortad). KÄLLA: vilka sidor eller celler regeln kontrollerades mot och vilka nyckeltermer som stod där, följt av radens källkolumner. HÄRLEDD: källorna som läses samman. BESLUT: beslutets ID. LUCKA: varför raden inte är källbelagd. INFO: varför raden inte är en byggregel. |
+| `lucka` | ID i lucklistan. På en rad med Säkerhet LUCKA är det luckan som gör raden öppen. På en rad med annan säkerhet anger det ett öppet gränsfall (till exempel L-Svk9 vid upprepad kvalificerare) eller en rättelsepost (K-…); själva regeln har då säkerheten i `sakerhet`. Inga dubbletter. |
 | `typ`, `flik`, `rad` | `fält` (Fältkatalog DDQ DGI) eller `regel` (byggflik), samt fliken och Excelraden. |
 | `befintligt_id`, `meddelande`, `variant`, `falt` | Radens egna ID, meddelande eller undertyp (till exempel `PRODAT Z04`, `Z04L`, `E66`) och fältnummer enligt Ediel (till exempel `209`, `UNB/0031`). |
 | `giltig_fran`, `giltig_till` | Giltighet. PRODAT 26.A r4 gäller till och med 2027-03-31 och 27.A r1 från 2027-04-01. Tomt betyder att raden inte anger något datum. |
 | `roll`, `riktning` | DDQ eller DGI och om Gridex `skickar`, `tar emot` eller båda. `ej angiven` betyder att raden inte anger riktning. |
-| `regel` | Regeln i en mening. |
+| `regel` | Regeln, hämtad ur radens byggregel- eller mottagningskolumn (eller ur Källtext när regelcellen bara var en URL eller "Föreskrift"). För fältrader med KÄLLA är det fältets status, väg och format. |
 | `forvantat_beteende` | En testbar mening om vad Gridex OPS ska göra. |
 | `testfall` | Indata och förväntat utfall. Fältraderna har TF1 (fältet saknas), TF2 (otillåtet värde) och TF3 (Gridex bygger meddelandet). Hänvisningar till VF-, GF-, VT- och VD-fall står efter "Se". |
 | `kolumner` | Alla övriga kolumner i flikraden. Det är underlaget när meningarna ovan är för korta. |
 
 ## 3. Säkerhetsnivåer och hur en avvikelse rapporteras
 
+Från omgång 6 bygger säkerheten på innehållet i varje rad, inte på att raden har en hänvisning. Klassningen är gjord maskinellt och kontrollerad med ett stratifierat stickprov på 300 KÄLLA-rader som lästs mot källan (`kontroll/STICKPROV_omg6.tsv`, se `KONTROLL_v54.md`).
+
 | Säkerhet | Antal | Betydelse | Om koden avviker |
 |---|---|---|---|
-| `KÄLLA` | 48 236 | Uttryckligt i Ediel-källan eller annan publicerad källa, med sida eller cell i `sakerhet_grund`. | Rapportera som **FEL**. Citera källan. |
-| `HÄRLEDD` | 419 | Entydig sammanläsning av flera källställen, eller en K-rättelse. Källorna står i `sakerhet_grund`. | Rapportera som **FEL** och ange att regeln är härledd. |
-| `BESLUT` | 1 268 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
-| `LUCKA` | 3 341 | Tillfälligt val. Luckans ID står i `lucka`. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, inte som fel. |
+| `KÄLLA` | 28 039 | Byggbar regel med sid- eller cellhänvisning, där regelns nyckeltermer (fältnummer, koder, segment) och ordalydelse står på angiven plats i gällande källa (P 26.A r4, P 27.A r1, U 25.A-5, T 24.A r7, EIFS 2025:1, Elmarknadshandboken, TGT/AGT, AI, Uppgifter i PRODAT, Tidsserieprodukter m.fl.). För PRODAT-fält är den tryckta statusen dessutom kontrollerad mot cellen i §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
+| `HÄRLEDD` | 4 426 | Entydig sammanläsning av angivna källställen: tillämpad status som skiljer sig från tryckt status (till exempel D→R), kombinationsrader, källbeslut och krav sammanställda ur flera källor, rättelseposter K-03 och K-04. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
+| `BESLUT` | 1 274 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
+| `LUCKA` | 14 325 | Allt annat: tillfälligt val (L-…), intern process- eller provtext, syntetiska fall och öppna frågor (L-V54-02), regel som bara är en URL, "Föreskrift" eller tom (L-V54-03), källhänvisning där regeln inte återfinns på platsen (L-V54-04) och rader utan prövbar hänvisning (L-V54-01). | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
+| `INFO` | 5 200 | Förklaring, rubrik, navigering, exempelkatalog eller testdata ur publicerad testbilaga. Ingen byggregel. | Jämför inte. |
 
-L-V54-01 (1 058 rader) är rader som saknar sid- eller cellhänvisning, till exempel provdata och översikter. En avvikelse mot en sådan rad är aldrig ensam ett fel. Kontrollera i stället mot en rad med KÄLLA, HÄRLEDD eller BESLUT för samma meddelande och fält.
+**Varning.** En rad med LUCKA eller INFO är aldrig ensam grund för FEL. L-V54-04 (7 210 rader) betyder inte att regeln är fel, bara att den inte kunde beläggas maskinellt; leta efter en KÄLLA-, HÄRLEDD- eller BESLUT-rad för samma meddelande och fält. Om ingen sådan finns, rapportera som LUCKA. En maskinell kontroll av nyckeltermer kan inte se gråmarkering (Bilaga 4) eller källor utanför underlaget (EU 2023/1162, eSett, UN-katalogerna); sådana rader är inte KÄLLA.
 
-L-Svk9 (upprepad kvalificerare, NAD-roll eller DTM i SG8) gäller bara utfallet vid upprepning. Själva fältregeln i samma rad är källbelagd. Pröva därför fältregeln som KÄLLA och upprepningen som LUCKA.
+En fältrad har Säkerhet efter fältregeln även när ett gränsfall vid mottagning är öppet. Luckans ID står då i `lucka` och i kolumnen Lucka. Exempel: L-Svk9 (251 rader) gäller bara upprepad CCI++Z13 (fält 223) och upprepad RFF+LI (fält 226) i PRODAT. Pröva fältregeln enligt `sakerhet` och upprepningen som LUCKA. UNA har samma nivå i CONTRL och i kuvertet (KÄLLA, T §4.1.1 s. 23); L-Svk33 gäller bara mottagning av saknad eller avvikande UNA.
 
 ## 4. Arbetsgång
 
 1. **Välj omfång.** Filtrera på `meddelande`, `variant`, `falt`, `riktning` och giltighet. Exempel: alla fält som DDQ tar emot i Z04L och som gäller 2026:
 
    ```python
-   import json
-   P = json.load(open('regler_v54.jsonl.gz (en post per rad; metadata i regler_v54_meta.json)'))['poster']
+   import gzip, json
+   meta = json.load(open('regler_v54_meta.json', encoding='utf-8'))
+   P = [json.loads(l) for l in gzip.open('regler_v54.jsonl.gz', 'rt', encoding='utf-8')]
+   assert len(P) == meta['antal']
    sel = [p for p in P if p['typ'] == 'fält' and p['variant'] == 'Z04L'
           and 'tar emot' in p['riktning'] and p['giltig_till'] in ('', '2027-03-31')]
+   kalla = [p for p in sel if p['sakerhet'] == 'KÄLLA']
    ```
+
+   Exemplet är kört i katalogen `regelmatris-v54` i omgång 6 (se `KONTROLL_v54.md`).
 
 2. **Hitta koden.** Börja i tabellen i avsnitt 5. Sök sedan med `git grep` på fältnummer, segment och kod (till exempel `git grep -n "A903" -- lib/ediel`).
 3. **Jämför regel för regel.** Läs `forvantat_beteende` och kontrollera i koden:
@@ -66,7 +74,7 @@ L-Svk9 (upprepad kvalificerare, NAD-roll eller DTM i SG8) gäller bara utfallet 
 
 ## 5. Var i koden man letar
 
-Sökvägarna nedan finns i repot. De kontrollerades med `git ls-files` och `git grep` 2026-12-05 på commit `7a31c780`. Kontrollera dem igen om koden har ändrats.
+Sökvägarna nedan finns i repot. De kontrollerades med `git ls-files` och `git grep` 2026-12-05, först på commit `7a31c780`, sedan på `0eb2ca44` (matrisen i omgång 5) och i omgång 6 på `b81eca30`: alla 78 kodsökvägar finns. Kontrollera dem igen om koden har ändrats.
 
 | Del av regelmatrisen | Flikar och poster | Kodställen att börja i |
 |---|---|---|
@@ -88,6 +96,7 @@ Observation när instruktionen skrevs (ingen granskning): `git grep -n "E2SE7A" 
 ## 6. Regler för jämförelsen
 
 - Jämför bara mot poster med rätt giltighet. Under två veckor efter 2027-04-01 hanteras även den föregående versionen (T 24.A r7 §1.4; beslut Svk19).
+- Kolumnen Element i fältkatalogen visar värdeelementet (till exempel `CAV/C889/7110`) och kvalificeraren inom parentes för fält som bärs i CCI/CAV (S5-12). Jämför formatet mot värdeelementet.
 - R/D/O i kolumnen "R/D/O i undertypen" gäller undertypen. "R/D/O i källan (huvudtyp)" är tryckt status i P §2.2 och har kontrollerats mot källan för alla PRODAT-, UTILTS-, APERAK- och CONTRL-rader.
 - Ett fält som inte används i undertypen (–) får inte ge negativ APERAK eller negativt CONTRL om det skickas med (T 24.A r7 §7.5).
 - Ändra inte matrisen för att den ska stämma med koden. Avvikelser rapporteras. Om matrisen är fel mot källan rapporteras det separat med källhänvisning.
