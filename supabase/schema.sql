@@ -85789,7 +85789,7 @@ $$;
 CREATE FUNCTION public.gridex_customer_erasure_plan_v1(p_company_id uuid, p_customer_id uuid) RETURNS jsonb
     LANGUAGE plpgsql STABLE
     SET search_path TO 'pg_catalog'
-    AS $$
+    AS $_$
 DECLARE
   c public.customers%rowtype;
   v_active boolean;
@@ -85806,6 +85806,12 @@ DECLARE
   v_until date;
   v_categories jsonb := '[]'::jsonb;
   v_erasable text[] := ARRAY[]::text[];
+  v_att_decided boolean := false;
+  v_att_erase bigint := 0;
+  v_att_retain bigint := 0;
+  v_att_until date;
+  v_att_decision jsonb;
+  v_att_id uuid;
 BEGIN
   SELECT * INTO c FROM public.customers WHERE id = p_customer_id AND company_id = p_company_id;
   IF NOT FOUND THEN
@@ -85873,6 +85879,26 @@ BEGIN
          AND x.entity_id = c.id::text)
   );
 
+  -- Support attachments follow the shared per-attachment retention check
+  -- (gridex_case_attachment_retention_decision_v1, purpose 'erasure') when it
+  -- is installed, the same check the erasure apply uses. Without it the plan
+  -- keeps the previous behaviour (every attachment counted as erase).
+  IF (v_counts ->> 'support_attachments')::bigint > 0
+     AND to_regprocedure('public.gridex_case_attachment_retention_decision_v1(uuid,uuid,text)') IS NOT NULL THEN
+    v_att_decided := true;
+    FOR v_att_id IN SELECT x.id FROM public.customer_case_attachments x
+                    WHERE x.customer_id = c.id AND x.company_id = c.company_id ORDER BY x.id LOOP
+      EXECUTE 'SELECT public.gridex_case_attachment_retention_decision_v1($1, $2, $3)'
+        INTO v_att_decision USING c.company_id, v_att_id, 'erasure';
+      IF v_att_decision ->> 'decision' = 'eligible' THEN
+        v_att_erase := v_att_erase + 1;
+      ELSE
+        v_att_retain := v_att_retain + 1;
+        v_att_until := greatest(v_att_until, (v_att_decision ->> 'retain_until')::date);
+      END IF;
+    END LOOP;
+  END IF;
+
   FOREACH v_key IN ARRAY ARRAY['identity_master', 'contact_channels', 'portal_access', 'internal_notes',
     'support_attachments', 'supporting_documents', 'projections', 'accounting_records', 'legal_documents',
     'market_and_supply', 'case_history', 'audit_trail'] LOOP
@@ -85893,6 +85919,8 @@ BEGIN
                     'supporting_documents', 'projections') THEN
       IF v_count = 0 THEN v_action := 'none';
       ELSIF v_blocked IS NOT NULL THEN v_action := 'retain'; v_reason := v_blocked;
+      ELSIF v_key = 'support_attachments' AND v_att_decided AND v_att_erase = 0 THEN
+        v_action := 'retain'; v_reason := 'attachment_retention'; v_until := v_att_until;
       ELSE v_action := 'erase';
       END IF;
     ELSE
@@ -85907,7 +85935,9 @@ BEGIN
     END IF;
     IF v_action IN ('erase', 'anonymize') THEN v_erasable := v_erasable || v_key; END IF;
     v_categories := v_categories || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
-      'key', v_key, 'count', v_count, 'action', v_action, 'reason', v_reason, 'retainUntil', v_until)));
+      'key', v_key, 'count', v_count, 'action', v_action, 'reason', v_reason, 'retainUntil', v_until)
+      || CASE WHEN v_key = 'support_attachments' AND v_att_decided
+           THEN jsonb_build_object('eraseCount', v_att_erase, 'retainCount', v_att_retain) ELSE '{}'::jsonb END));
   END LOOP;
 
   RETURN jsonb_build_object(
@@ -85922,7 +85952,7 @@ BEGIN
     'categories', v_categories,
     'erasable', to_jsonb(v_erasable),
     'assessedAt', statement_timestamp());
-END $$;
+END $_$;
 
 --
 -- Name: gridex_customer_erasure_reactivation_scan_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -87238,10 +87268,11 @@ CREATE FUNCTION public.gridex_customer_retention_until_v1(p_customer_id uuid) RE
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public', 'pg_catalog', 'pg_temp'
     AS $$
-  -- The last business event decides the retention year; records are kept to
-  -- the end of the seventh year after it, so anonymization is allowed from
-  -- 1 January of the eighth year.
-  select make_date(extract(year from last_event)::int + 8, 1, 1)
+  -- BFL 7 kap. 2 §: kept to the end of the seventh calendar year after the
+  -- calendar year in which the fiscal year ended. No fiscal-year data exists,
+  -- so the latest possible fiscal-year end is assumed (last event + 18 months);
+  -- anonymization is allowed from 1 January of the following year.
+  select make_date(extract(year from last_event + interval '18 months')::int + 8, 1, 1)
   from (
     select greatest(
       (select max(coalesce(i.paid_at, i.issued_at, i.created_at)) from public.customer_invoices i where i.customer_id = c.id),
