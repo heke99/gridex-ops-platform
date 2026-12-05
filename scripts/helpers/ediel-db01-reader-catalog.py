@@ -45,6 +45,10 @@ READER_SCOPE_BY_SCHEMA = {
     # audit19_source_contract_v1 body changed (20261206090000/090100); same reader scope.
     'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture bc37c171 (PR #1298 merge head 562bcfc84, run 47554298936) = c7756e00 plus the
+    # purge system actor grant/protection functions and triggers (20261207500000); same reader scope.
+    'bc37c171f42b754f1347a13576024e9ad67602aedcae8115594843fd516691b1':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
