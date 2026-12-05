@@ -86,7 +86,7 @@ CREATE TABLE public.customer_portal_access_closures (
   reopened_at timestamptz,
   CONSTRAINT customer_portal_access_closures_reopen_shape CHECK ((reopened_at IS NULL) = (reopened_by IS NULL))
 );
-CREATE UNIQUE INDEX customer_portal_access_closures_open_key ON public.customer_portal_access_closures (source_table, source_id)
+CREATE UNIQUE INDEX customer_portal_access_closures_open_key ON public.customer_portal_access_closures (company_id, source_table, source_id)
   WHERE reopened_at IS NULL;
 ALTER TABLE public.customer_portal_access_closures ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_portal_access_closures FROM PUBLIC, anon, authenticated, service_role;
@@ -107,6 +107,14 @@ CREATE TABLE public.customer_portal_access_closure_notices (
 ALTER TABLE public.customer_portal_access_closure_notices ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_portal_access_closure_notices FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.customer_portal_access_closure_notices TO service_role;
+
+-- Tenant-isolation F-6: varje public-tabell klassas.
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES
+  ('portal_application_retention_policies', 'mixed', 'Holds platform default portal/application retention policies and per-company longer overrides.', 'NULL = the platform default retention policy for the category.', 'migration:portal_application_retention'),
+  ('customer_portal_access_closures', 'tenant', 'Per-company reversible closure of ceased customer portal access.', NULL, 'migration:portal_application_retention'),
+  ('customer_portal_access_closure_notices', 'tenant', 'Per-company notice sent to a customer before ceased portal access is closed.', NULL, 'migration:portal_application_retention')
+ON CONFLICT (table_name) DO NOTHING;
 
 -- Gällande period för (b)/(c): längsta av standard och bolagets egen rad.
 CREATE FUNCTION public.gridex_portal_application_retention_months_v1(p_company_id uuid, p_category text)

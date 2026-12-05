@@ -136,6 +136,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       'public.customer_portal_api_access_logs', 'public.customer_portal_events', 'public.customer_portal_claims',
       'public.website_customer_applications', 'public.customer_onboarding_applications', 'public.customer_onboarding_legal_snapshots',
       'public.customer_contract_signature_requests', 'public.customer_contract_documents', 'public.tenant_email_outbox',
+      'public.platform_table_classification',
       'public.audit_logs', 'gridex_ediel_retention.audit19_approvals_v1', 'gridex_ediel_retention.decision_evidence_policies']) {
       await db.exec(table(name))
       // Fixture-only: unrelated NOT NULL columns of supporting tables are relaxed.
@@ -144,6 +145,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
         execute format('alter table ${name} alter column %I drop not null',c);end loop;end$$`)
     }
     await db.exec(`alter table public.website_customer_applications add primary key (id);
+      alter table public.platform_table_classification add primary key (table_name);
       create table public.fixture_quote_ref (application_id uuid references public.website_customer_applications(id));`)
     for (const name of ['public.gridex_normalize_audit_context_v1', 'public.gridex_guard_history_truncate_v1',
       'gridex_ediel_retention.audit19_guard_v1', 'public.gridex_customer_erasure_guard_v1',
@@ -242,6 +244,17 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
     expect(rows.filter(r => r.category !== 'submitted_or_signed').every(r => r.source === 'owner decision 2026-12-05')).toBe(true)
     await expect(db.exec(`update public.portal_application_retention_policies set retention_months=12 where category='submitted_or_signed'`))
       .rejects.toThrow(/signed_always_retained/)
+  })
+
+  it('classifies the new tables for tenant isolation (F-6) and scopes unique keys by company (F-8/F-10)', async () => {
+    const rows = (await db.query<{ table_name: string; kind: string }>(
+      `select table_name, kind from public.platform_table_classification order by table_name`)).rows
+    expect(rows).toEqual([{ table_name: 'customer_portal_access_closure_notices', kind: 'tenant' },
+      { table_name: 'customer_portal_access_closures', kind: 'tenant' }, { table_name: 'portal_application_retention_policies', kind: 'mixed' }])
+    const keys = (await db.query<{ def: string }>(`select pg_get_indexdef(indexrelid) def from pg_index
+      where indisunique and indrelid in ('public.customer_portal_access_closures'::regclass,'public.customer_portal_access_closure_notices'::regclass) and not indisprimary`)).rows
+    expect(keys.length).toBe(2)
+    expect(keys.every(k => /\(company_id,/.test(k.def))).toBe(true)
   })
 
   it('fails closed with no_decided_retention_period when the policy rows are missing', async () => {
