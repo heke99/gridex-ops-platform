@@ -14,12 +14,11 @@ const requalPath = 'supabase/migrations/20261206090100_audit19_requalify_changed
 const requal = existsSync(requalPath) ? readFileSync(requalPath, 'utf8') : ''
 const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_customer_support_consumer_contract.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
-const helperMainHash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
-const helper1289Hash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
-const helperAfterMainHash = '287a09f5a826c0850ea6631ce24b886aba64b013e33a2452f41eb61c0fc3bf0c'
-const helperAfter1289Hash = 'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7'
-const helperFinalMainHash = 'f1edcdc071de9ab6aab9cdbd9d060aa4d2f56f8a02325289bd3c6b0b91ea5508'
-const helperFinal1289Hash = 'a6cde9c6e7a7681fab5745a15625963b6d12b59441d04d8a2bf21d4e31706391'
+// Actual main (after PR #1289, applied in staging and production): 41ae39d2 -> c7b52c76 -> a6cde9c6.
+const helperMainHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
+const helperPre1289Hash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
+const helperAfterMainHash = 'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7'
+const helperFinalMainHash = 'a6cde9c6e7a7681fab5745a15625963b6d12b59441d04d8a2bf21d4e31706391'
 const action = 'ediel.retention.decision_original_reviewed'
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const writerHash = '9eea7976474ff7e16d1e022787eedce025d0b7a5617237860d82ac6bd502b5c5'
@@ -111,7 +110,7 @@ function stripMaps(source: string) {
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
 const mainHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')
-// PR #1289 predecessor: rebuilt by applying that branch's exact five-key append.
+// Superseded pre-#1289 helper: rebuilt by removing #1289's exact five-key append.
 const purge = [
   ['public.gridex_purge_customer_derived_data_v1', '455ceaff07a04c55dee5d22149385796bfdd5cf813d3c78793d965bea5a15b79', '(uuid,uuid,text[],boolean)'],
   ['public.gridex_set_customer_data_purge_policy_v1', 'c97200fd6e5acbf4c008083d2d3d0786883c4a6a3f52560021f24c1283dda746', '(uuid,uuid,text,text,integer,text)'],
@@ -119,10 +118,11 @@ const purge = [
   ['public.gridex_set_case_attachment_retention_class_v1', 'ed4463c5af0bf5c3c7f615bddf155c2d2438678f02addc304f3fb5909b185d00', '(uuid,uuid,uuid,text,date,date,text,uuid,text)'],
   ['public.gridex_record_case_attachment_archive_copy_v1', '437d586061652dc94df494f5be24c16d33e26995a8eddaf47b7412ecae1a9ea3', '(uuid,uuid,uuid,text,text)'],
 ]
-function helper1289(source: string) {
+function helperPre1289(source: string) {
   const contracts = '","' + purge.map(([n, h]) => `${n}":"${h}`).join('","') + '"}$contracts$'
   const signatures = '","' + purge.map(([n, , a]) => `${n}":"${n}${a}`).join('","') + '"}$signatures$'
-  return source.replace('"}$contracts$', () => contracts).replace('"}$signatures$', () => signatures)
+  if (!source.includes(contracts) || !source.includes(signatures)) throw new Error('Missing PR #1289 purge keys')
+  return source.replace(contracts, () => '"}$contracts$').replace(signatures, () => '"}$signatures$')
 }
 
 async function source(signature: string) {
@@ -191,7 +191,7 @@ async function dropHeld() {
 describe('audit19 registers the 33 repo-defined audit_logs writers that were never qualified', () => {
   beforeAll(async () => {
     expect(hash(body(mainHelper))).toBe(helperMainHash)
-    expect(hash(body(helper1289(mainHelper)))).toBe(helper1289Hash)
+    expect(hash(body(helperPre1289(mainHelper)))).toBe(helperPre1289Hash)
     db = new PGlite()
     await db.exec(`create role anon;create role authenticated;create role service_role;
       create role gridex_ediel_retention_owner nologin noinherit bypassrls;
@@ -263,13 +263,17 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
       expect(next[nameOf(signature)]).toMatch(new RegExp('^' + prefix + '[0-9a-f]{56}$'))
     }
   })
-  it('chains after PR #1289: accepts the 41ae39d2 predecessor and keeps its purge keys', async () => {
-    await replaceBody(helper, () => body(helper1289(mainHelper)))
-    expect(hash(await source(helper))).toBe(helper1289Hash)
+  it('chains after PR #1289: accepts the actual 41ae39d2 predecessor and keeps its purge keys', async () => {
+    expect(hash(await source(helper))).toBe(helperMainHash)
     await apply()
     const after = await source(helper)
-    expect(hash(after)).toBe(helperAfter1289Hash)
+    expect(hash(after)).toBe(helperAfterMainHash)
     for (const [name, h] of purge) expect(map(after, 'contracts')[name]).toBe(h)
+  })
+  it('rejects the superseded pre-#1289 92049c39 predecessor', async () => {
+    await replaceBody(helper, () => body(helperPre1289(mainHelper)))
+    expect(hash(await source(helper))).toBe(helperPre1289Hash)
+    await rejectedApply(/audit19_unreg_exact_predecessor_helper_required/)
   })
   it('detects tampering with a registered writer after the forward', async () => {
     await apply()
@@ -343,12 +347,18 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
     for (const [signature] of held) expect(a[nameOf(signature)]).toBe(hash(await source(signature)))
     for (const [signature, actual] of held) expect(a[nameOf(signature)]).toMatch(new RegExp('^' + actual))
   })
-  it('requalify: chains from the PR #1289 post-image c7b52c76', async () => {
-    await replaceBody(helper, () => body(helper1289(mainHelper)))
+  it('requalify: chains only from the 20261206090000 post-image c7b52c76', async () => {
     await apply()
-    expect(hash(await source(helper))).toBe(helperAfter1289Hash)
+    expect(hash(await source(helper))).toBe(helperAfterMainHash)
     await applyRequal()
-    expect(hash(await source(helper))).toBe(helperFinal1289Hash)
+    expect(hash(await source(helper))).toBe(helperFinalMainHash)
+  })
+  it('requalify: rejects the superseded pre-#1289 post-image 287a09f5', async () => {
+    await replaceBody(helper, () => body(helperPre1289(mainHelper)))
+    await db.exec(block('audit19_unreg_slot').replace("'41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'", () => `'${helperPre1289Hash}'`)
+      .replace("'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7'", "'287a09f5a826c0850ea6631ce24b886aba64b013e33a2452f41eb61c0fc3bf0c'"))
+    expect(hash(await source(helper))).toBe('287a09f5a826c0850ea6631ce24b886aba64b013e33a2452f41eb61c0fc3bf0c')
+    await rejectedRequal(/audit19_requal_exact_predecessor_helper_required/)
   })
   it('requalify: tampering with a requalified writer is still detected', async () => {
     await apply()

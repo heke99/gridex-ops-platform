@@ -13,11 +13,11 @@
 --    20261123221000: audit INSERT byte-identical, POA document transfer added).
 --    They need an owner/reviewer semantic qualification in a separate forward,
 --    so the audit19 scan still fails closed on them after this migration.
--- Predecessor helper: exactly one of
---    92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca (main after 20261202061100), or
---    41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029 (after PR #1289's 20261205100100, purge consumers).
--- This forward is ordered after 20261205100100 and accepts either; the post
--- image is the matching exact hash. Thirty-three keys are appended to the
+-- Predecessor helper: exactly
+--    41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029 (main after PR #1289's
+--    20261205100100, purge consumers; verified read-only in production 2026-12-05).
+-- The pre-#1289 helper 92049c39 is no longer accepted. Post image: exactly c7b52c76.
+-- Thirty-three keys are appended to the
 -- contracts map and the same keys to the signatures map; existing values,
 -- owned-OID list, writer CASE and sourceVersion persist. None of these writers
 -- is an audit19 retention writer. Every writer must match its repo body hash,
@@ -106,7 +106,7 @@ DECLARE expected record;actual record;BEGIN
   THEN RAISE EXCEPTION 'audit19_unreg_exact_repo_source_owner_acl_header_required: %',expected.signature USING ERRCODE='42501';END IF;
  END LOOP;
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
-  NOT IN('92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca','41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029')
+  <>'41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
   OR (SELECT proowner FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure) IS DISTINCT FROM 'gridex_ediel_retention_owner'::regrole::oid
   OR (SELECT proconfig FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure) IS DISTINCT FROM ARRAY['search_path=pg_catalog']
   OR (SELECT prosecdef FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
@@ -159,8 +159,7 @@ DECLARE old_body text;new_body text;old_hash text;expected_new text;
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
  old_hash:=encode(sha256(convert_to(old_body,'UTF8')),'hex');
- expected_new:=CASE old_hash WHEN '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca' THEN '287a09f5a826c0850ea6631ce24b886aba64b013e33a2452f41eb61c0fc3bf0c'
-  WHEN '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029' THEN 'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7' END;
+ expected_new:=CASE old_hash WHEN '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029' THEN 'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7' END;
  IF expected_new IS NULL
  OR length(old_body)-length(replace(old_body,contracts_end,''))<>length(contracts_end)
  OR length(old_body)-length(replace(old_body,signatures_end,''))<>length(signatures_end)
@@ -211,7 +210,7 @@ DECLARE after_profiles jsonb;new_body text;contracts jsonb;signatures jsonb;r re
  'public.gridex_submit_portal_move_out_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,date,text)'::regprocedure::oid]);
  SELECT prosrc INTO STRICT new_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
  IF after_profiles IS DISTINCT FROM (SELECT profiles FROM pg_temp.gridex_audit19_unreg_function_scope)
- OR encode(sha256(convert_to(new_body,'UTF8')),'hex') NOT IN('287a09f5a826c0850ea6631ce24b886aba64b013e33a2452f41eb61c0fc3bf0c','c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7')
+ OR encode(sha256(convert_to(new_body,'UTF8')),'hex') <>'c7b52c76878aa5432c8cb7ecb667a5440a7fad89cbfd9bd4c356f05e08e904c7'
  THEN RAISE EXCEPTION 'audit19_unreg_function_metadata_and_exact_bodies_must_preserve' USING ERRCODE='42501';END IF;
  contracts:=split_part(new_body,'$contracts$',2)::jsonb;signatures:=split_part(new_body,'$signatures$',2)::jsonb;
  -- Each registered writer now satisfies the consumer scan's exact OID+hash rule.
