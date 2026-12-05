@@ -18,7 +18,7 @@ import {
   normalizeUrl,
 } from '@/lib/legal/tenantLegalProfile'
 import { updateCompanyAndRebuildLegalProfile } from '@/lib/tenant/companyLegalProfile'
-import { isSystemAccountId } from '@/lib/auth/systemAccounts'
+import { isSystemAccountUserId } from '@/lib/auth/systemAccountGuard'
 import { toSafeCompanyProfileError } from '@/lib/errors/safeActionErrors'
 
 export type CompanySettingsActionState = {
@@ -249,7 +249,6 @@ export async function updateCompanyResponsibleUserAction(
   try {
     const companyId = normalizeText(formData.get('company_id'))
     const userId = normalizeText(formData.get('user_id'))
-    if (isSystemAccountId(userId)) return { ok: false, message: 'Användaren hittades inte.' }
     const email = normalizeEmail(formData.get('email'))
     const fullName = normalizeText(formData.get('full_name')) || null
     const { membershipRole, roleKey } = resolveCanonicalCompanyAccessRole(
@@ -266,6 +265,8 @@ export async function updateCompanyResponsibleUserAction(
       companyId, actorUserId: admin.userId, permissions: admin.permissions,
       channel: 'ops', actorIsPlatformAdmin: isPlatformAdminContext(admin),
     }
+    // Efter behörighetskontrollen: systemkonton besvaras som en icke kopplad användare.
+    if (await isSystemAccountUserId(userId)) return { ok: false, message: 'Användaren är inte kopplad till bolaget.' }
     validateStaffRoleAssignment(staffContext, roleKey)
     await assertCompanyRoleChangeAllowed({
       companyId,

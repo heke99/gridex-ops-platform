@@ -100,9 +100,9 @@ describe('listning och räkning', () => {
 })
 
 describe('ändringsförsök', () => {
-  it('visar systemkontot som okänt i stället för att blockera', async () => {
+  it('döljer systemkontot vid läsning och skyddar det i personalkommandot', async () => {
     await expect(getAdminUserById(SYS)).resolves.toBeNull()
     await expect(disableStaff({ companyId: 'co-1', actorUserId: HUMAN, apiClientId: 'c', permissions: ['users.write'], channel: 'staff_api' }, { userId: SYS }))
-      .rejects.toMatchObject({ status: 404 })
+      .rejects.toMatchObject({ code: 'staff_system_account_protected', status: 409 })
   })
 })

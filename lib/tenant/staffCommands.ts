@@ -5,7 +5,8 @@ import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { excludeSystemAccounts, isSystemAccountId } from '@/lib/auth/systemAccounts'
+import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
+import { isSystemAccountUserId } from '@/lib/auth/systemAccountGuard'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { COMPANY_USER_ROLE_OPTIONS, resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
 import { logTenantGovernanceEvent, requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
@@ -147,8 +148,10 @@ async function changeAccess(context: StaffCommandContext, input: {
 }): Promise<StaffMutationResult> {
   requirePermission(context, 'users.write')
   const userId = normalizeUserId(input.userId)
-  // Systemkonton visas aldrig; ett försök att ändra dem ger samma svar som en okänd användare.
-  if (isSystemAccountId(userId)) throw new StaffCommandError('staff_user_not_found', 404, 'Personal hittades inte.')
+  // Systemkonton (fast ID eller app_metadata.system_account) skyddas mot ändring.
+  if (await isSystemAccountUserId(userId)) {
+    throw new StaffCommandError('staff_system_account_protected', 409, 'Systemkontot för gallring kan inte ändras, stängas av eller tas bort.')
+  }
   if (input.operation === 'disable' && userId === context.actorUserId) {
     throw new StaffCommandError('staff_self_disable_forbidden', 409, 'Du kan inte stänga av dig själv.')
   }
