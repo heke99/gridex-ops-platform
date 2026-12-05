@@ -35,8 +35,8 @@ const capturedP11OnP9Schema = '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73b
 const capturedRetentionPurgeC30Schema = '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6'
 // PR #1289 head 37871bb5b: 74b1c3fd plus the company-scoped erasure retention key (20261205100300).
 const capturedRetentionPurgeSchema = 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55'
-// PR #1298 head a76cccdef: f4b6432f plus the purge system actor grant functions and companies trigger (20261207500000).
-const capturedPurgeSystemActorSchema = '8841919fac367ae3dd4bcdb61f1008f68993d7e0bb70892844febf2f7d3d16c9'
+// PR #1298 head 8ee4f59b6: f4b6432f plus the purge system actor grant functions, companies trigger and membership protection trigger (20261207500000).
+const capturedPurgeSystemActorSchema = '023d3bd177c6dd7d0b20285561ae75bf976847c90dfcfb1cb011241e68e1492d'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -1096,11 +1096,11 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // tables, their functions, keys, indexes, RLS and ACLs; it modifies only four existing function bodies
     // (erasure apply/scope/violations and audit19_source_contract_v1), none in the writer closure.
     // Writer names, definitions, function ACLs and CONTRL are byte-identical to 52401c3f.
-    // 8841919f (PR #1298, 20261207500000) adds only the purge system actor grant functions, their ACLs and the
-    // companies AFTER INSERT trigger (five objects); writer closure, ACLs and CONTRL stay byte-identical.
+    // 023d3bd1 (PR #1298, 20261207500000) adds only the purge system actor grant and protection functions, their ACLs and the
+    // companies and company_memberships triggers (eight objects); writer closure, ACLs and CONTRL stay byte-identical.
     p12Schema: capturedPurgeSystemActorSchema,
-    p12ChangedCount: 60,
-    p12ChangedListSha256: '2e477d8abae39c2e06bd095ffad91ca2eba54cd781f6c139ad194443e5934633',
+    p12ChangedCount: 63,
+    p12ChangedListSha256: 'e901bb5aa19dbdaace6fd80d839341da04803c20606bdf1f7a9953d038ffcfa3',
     p12ModifiedExisting: [
       ['gridex_ediel_retention', 'FUNCTION', 'audit19_source_contract_v1(text)'],
       ['public', 'FUNCTION', 'gridex_customer_erasure_apply_v1(uuid, uuid, uuid, uuid, text[])'],
