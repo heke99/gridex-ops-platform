@@ -12,9 +12,12 @@ export const audit19RequalHelperHash = 'a6cde9c6e7a7681fab5745a15625963b6d12b594
 
 const unreg = readFileSync('supabase/migrations/20261206090000_audit19_qualify_unregistered_audit_writers.sql', 'utf8')
 const requal = readFileSync('supabase/migrations/20261206090100_audit19_requalify_changed_customer_writers.sql', 'utf8')
-const portal = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
-// PR #1292's later forward 20261206100100 appends five portal retention keys: a6cde9c6 -> 48d8ee98.
-export const audit19PortalHelperHash = '48d8ee985bc8ee991acd738a87529be9d8d6b3e6acd69821dbdb5390d183b1dc'
+const portal = readFileSync('supabase/migrations/20261207110100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
+// PR #1292's later forward 20261207110100 appends five portal retention keys: 7075868e -> 9954ae92.
+export const audit19PortalHelperHash = '9954ae92fd54eafb37e7dcade9420e6361e37851a33767a989ba3f537f66849c'
+// P4 (20261207100300) then swaps only the gridex_audit_critical_row_change pin: a6cde9c6 -> 7075868e.
+export const audit19P4HelperHash = '7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded'
+const p4 = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 
 function hash(value: string) { return createHash('sha256').update(value).digest('hex') }
 function body(sql: string) {
@@ -37,20 +40,29 @@ function reverse(source: string, pairs: Array<[string, string]>) {
   return restored
 }
 
-/** Returns the a6cde9c6 helper if `captured` is the exact 48d8ee98 post-image of 20261206100100. */
+/** Returns the P4 7075868e helper if `captured` is the exact 9954ae92 post-image of 20261207110100. */
 export function beforeAudit19PortalForward(captured: string) {
   if (hash(body(captured)) !== audit19PortalHelperHash) return captured
   const restored = reverse(captured, [
     [constant(portal, 'contracts_add'), constant(portal, 'contracts_end')],
     [constant(portal, 'signatures_add'), constant(portal, 'signatures_end')],
   ])
-  if (hash(body(restored)) !== audit19RequalHelperHash) throw new Error('audit19 portal reversal is not a6cde9c6')
+  if (hash(body(restored)) !== audit19P4HelperHash) throw new Error('audit19 portal reversal is not 7075868e')
   return restored
 }
 
-/** Returns the helper definition before 20261206090000 if `captured` is its exact a6cde9c6 (or later 48d8ee98) post-image. */
-export function beforeAudit19UnregForwards(input: string) {
+/** Returns the a6cde9c6 helper if `captured` is the exact P4 7075868e (or later 9954ae92) post-image. */
+export function beforeAudit19P4Forward(input: string) {
   const captured = beforeAudit19PortalForward(input)
+  if (hash(body(captured)) !== audit19P4HelperHash) return captured
+  const restored = reverse(captured, [[constant(p4, 'new_pin'), constant(p4, 'old_pin')]])
+  if (hash(body(restored)) !== audit19RequalHelperHash) throw new Error('audit19 P4 pin reversal is not a6cde9c6')
+  return restored
+}
+
+/** Returns the helper definition before 20261206090000 if `captured` is its exact a6cde9c6 (or a later P4/portal) post-image. */
+export function beforeAudit19UnregForwards(input: string) {
+  const captured = beforeAudit19P4Forward(input)
   if (hash(body(captured)) !== audit19RequalHelperHash) return captured
   const afterUnreg = reverse(captured, [
     [constant(requal, 'new_pin_0'), constant(requal, 'old_pin_0')],

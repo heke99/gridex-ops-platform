@@ -39,7 +39,7 @@
 -- portal_event_history, contract_signature_request_personal) får aldrig DELETE; de
 -- rapporteras native_class_retention_required och lämnas till det befintliga
 -- native-flödet. Referensblockerade poster rapporteras delete_blocked_by_reference.
--- Skrivare till audit_logs kvalificeras i audit19 i 20261206100100.
+-- Skrivare till audit_logs kvalificeras i audit19 i 20261207110100.
 BEGIN;
 
 CREATE TABLE public.portal_application_retention_policies (

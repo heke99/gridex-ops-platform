@@ -1,7 +1,7 @@
 // Lagringsmodell för portalinloggningar och webb-/onboardingansökningar (ägarbeslut
-// steg 3, 2026-12-04; perioder/karens/avisering/ersättning 2026-12-05): kör de riktiga migrationerna 20261206100000 och 20261206100100
+// steg 3, 2026-12-04; perioder/karens/avisering/ersättning 2026-12-05): kör de riktiga migrationerna 20261207110000 och 20261207110100
 // i PGlite över faktisk DDL från supabase/schema.sql och den faktiska
-// audit19-hjälparen på main (a6cde9c6, rekonstruerad från fixture +
+// audit19-hjälparen på main (7075868e, rekonstruerad från fixture +
 // 20261201160200 + 20261202061100 + #1289:s 20261205100100 + #1291:s 20261206090000/090100).
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -10,11 +10,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const capture = readFileSync('__tests__/fixtures/audit19-move-out-pre-api60.sql', 'utf8')
-const model = readFileSync('supabase/migrations/20261206100000_portal_application_retention_model.sql', 'utf8')
+const model = readFileSync('supabase/migrations/20261207110000_portal_application_retention_model.sql', 'utf8')
   // DB05 install-owner scope (role membership) is exercised by CI's clean replay, not pglite.
   .replace(/-- DB05_INSTALL_OWNER_SCOPE_BEGIN[\s\S]*?-- DB05_INSTALL_OWNER_SCOPE_END\n/, '')
   .replace(/-- DB05_INSTALL_OWNER_RESTORE_BEGIN[\s\S]*?-- DB05_INSTALL_OWNER_RESTORE_END\n/, '')
-const forward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261207110100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 const setter = 'public.gridex_set_portal_application_retention_policy_v1(uuid,uuid,text,integer,text)'
 const closer = 'public.gridex_close_ceased_portal_access_v1(uuid,uuid,boolean)'
@@ -22,7 +22,7 @@ const reopener = 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'
 const notifier = 'public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)'
 const purger = 'public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)'
 const writers = [setter, notifier, closer, reopener, purger]
-const helperMainHash = 'a6cde9c6e7a7681fab5745a15625963b6d12b59441d04d8a2bf21d4e31706391'
+const helperMainHash = '7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded'
 const helperAfterHash = /IS DISTINCT FROM '([a-f0-9]{64})'\n THEN RAISE EXCEPTION 'audit19_portal_retention_function_metadata/.exec(forward)![1]
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
@@ -70,6 +70,7 @@ function purgeConstant(name: string) {
 }
 const unregisteredForward = readFileSync('supabase/migrations/20261206090000_audit19_qualify_unregistered_audit_writers.sql', 'utf8')
 const requalifyForward = readFileSync('supabase/migrations/20261206090100_audit19_requalify_changed_customer_writers.sql', 'utf8')
+const p4Forward = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 function constantOf(sql: string, name: string) {
   const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(sql)
   if (!match) throw new Error('Missing forward constant: ' + name)
@@ -99,6 +100,8 @@ function mainHelper() {
     .replace(constantOf(unregisteredForward, 'signatures_end'), () => constantOf(unregisteredForward, 'signatures_add'))
     .replace(constantOf(requalifyForward, 'old_pin_0'), () => constantOf(requalifyForward, 'new_pin_0'))
     .replace(constantOf(requalifyForward, 'old_pin_1'), () => constantOf(requalifyForward, 'new_pin_1'))
+    // #1294's merged P4 forward 20261207100300 (a6cde9c6 -> 7075868e).
+    .replace(constantOf(p4Forward, 'old_pin'), () => constantOf(p4Forward, 'new_pin'))
 }
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
@@ -655,7 +658,7 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       .toEqual([{ action: 'portal_retention.policy_set' }])
   })
 
-  describe('audit19 qualification (20261206100100)', () => {
+  describe('audit19 qualification (20261207110100)', () => {
     it('qualifies exactly the five writers from the actual main helper', async () => {
       expect(sha(await source(helper))).toBe(helperMainHash)
       // Before qualification the new audit_logs writers are unowned: fail closed.

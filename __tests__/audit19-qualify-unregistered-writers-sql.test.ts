@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { beforeAudit19PortalForward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
+import { beforeAudit19P4Forward, beforeAudit19PortalForward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 
 // COMPONENT: real audit19 helper and real writer sources from the CI capture
 // (supabase/schema.sql), not native replay. The forward's DO blocks run verbatim;
@@ -194,7 +194,8 @@ async function dropHeld() {
 
 describe('audit19 registers the 33 repo-defined audit_logs writers that were never qualified', () => {
   beforeAll(async () => {
-    expect(hash(body(capturedHelper))).toBe(helperFinalMainHash)
+    // The capture may also carry the later P4 pin forward (20261207100300); its exact reversal must reach a6cde9c6.
+    expect(hash(body(beforeAudit19P4Forward(capturedHelper)))).toBe(helperFinalMainHash)
     expect(hash(body(mainHelper))).toBe(helperMainHash)
     expect(hash(body(helperPre1289(mainHelper)))).toBe(helperPre1289Hash)
     db = new PGlite()
