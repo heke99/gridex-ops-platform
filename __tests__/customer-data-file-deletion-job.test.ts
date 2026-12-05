@@ -176,13 +176,13 @@ describe('customer data file deletion job', () => {
     const objects = new Set([`${A}/q1.pdf`])
     const items = [item(A, 'q1')]
     const base = world(items, objects)
-    const rpc: Rpc = async (fn, args) => {
+    const rpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>) => {
       if (fn === 'gridex_customer_data_purge_file_queue_v1') {
-        const listed = await base.rpc(fn, args)
+        const listed = await base.rpc<T>(fn, args)
         items[0].status = 'deleting' // another worker claims between listing and claim
         return listed
       }
-      return base.rpc(fn, args)
+      return base.rpc<T>(fn, args)
     }
     const st = storage(objects)
     const r = await runCustomerDataFileDeletionJob({ companyId: A, actorUserId: 'u', dryRun: false, rpc, storage: st.s, sleep })
