@@ -9681,10 +9681,10 @@ rad	C lokala förloppsprov	7	Krav från kodflikar		V22-C-01	ARK-1: krav som bara
 rad	C lokala förloppsprov	8	Krav från kodflikar		V22-C-02	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C lokala förloppsprov	9	Krav från kodflikar		V22-C-03	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C lokala förloppsprov	10	Krav från kodflikar		V22-C-04	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
-rad	C lokala förloppsprov	11	Krav från kodflikar		V22-C-04	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
-rad	C lokala förloppsprov	12	Krav från kodflikar		V22-C-04	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
-rad	C lokala förloppsprov	13	Krav från kodflikar		V22-C-04	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
-rad	C lokala förloppsprov	14	Krav från kodflikar		V22-C-04	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
+rad	C lokala förloppsprov	11	Krav från kodflikar		V22-C-05	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
+rad	C lokala förloppsprov	12	Krav från kodflikar		V22-C-06	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
+rad	C lokala förloppsprov	13	Krav från kodflikar		V22-C-07	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
+rad	C lokala förloppsprov	14	Krav från kodflikar		V22-C-08	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C lokala förloppsprov	15	Krav från kodflikar		V22-C-09	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C lokala förloppsprov	16	Krav från kodflikar		V22-C-10	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C lokala förloppsprov	17	Krav från kodflikar		V22-C-11	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
@@ -9727,7 +9727,7 @@ rad	C kod och byggbeslut	19	Krav från kodflikar		V22-C-R03	ARK-1: krav som bara
 rad	C kod och byggbeslut	20	Krav från kodflikar		V22-C-R04	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C kod och byggbeslut	21	Krav från kodflikar		V22-C-R05	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C kod och byggbeslut	22	Krav från kodflikar		V22-C-R06	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
-rad	C kod och byggbeslut	23	Arkiv			Omgång 3 (FEL-2/ARK-2): masterplanens kontrakt, finns bara i arkivfliken	3
+rad	C kod och byggbeslut	23	Krav från kodflikar		V22-C-R07	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C kod och byggbeslut	24	Krav från kodflikar		V22-C-R08	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C kod och byggbeslut	25	Krav från kodflikar		V22-C-R09	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
 rad	C kod och byggbeslut	26	Krav från kodflikar		V22-C-R10	ARK-1: krav som bara fanns i kodfliken; omgång 3: med utfall, sammanslagen per krav	3
@@ -10658,6 +10658,7 @@ kolumn	UTILTS EDIFACT-exempel	S	Arkiv: Borttagna kolumner		Bedömning	150 värde
 kolumn	Utgående verifiering	C	Arkiv: Borttagna kolumner		Bevisstatus	8 värden	3
 kolumn	Utgående verifiering	D	Arkiv: Borttagna kolumner		Observerat	8 värden	3
 kolumn	Sändgrindar och bevis	F	Arkiv: Borttagna kolumner		Observerat och återstående	7 värden	1
+kolumn	Kvalificering per driftfall	E	Arkiv: Borttagna kolumner		Första bedömningen	16 värden	3
 kolumn	Z06 fältprover	K	Arkiv: Borttagna kolumner		Bedömning	245 värden	1
 kolumn	Z06 fältprover	L	Arkiv: Borttagna kolumner		Syntax OK	245 värden	3
 kolumn	Z06 fältprover	M	Arkiv: Borttagna kolumner		Applikationsbeslut	245 värden	3

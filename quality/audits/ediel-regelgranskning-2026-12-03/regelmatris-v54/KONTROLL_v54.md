@@ -2,21 +2,21 @@
 
 Källa: `../regelmatris-v53/Ediel_regelmatris_Gridex_OPS_v53.xlsx` (oförändrad, SHA-256 51822f9be14fabf8290ad57ff45325cb8ed5bb1e705ca270cc41b228b7622aaf).
 
-v54 är byggd i två omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Båda filerna byggs om från v53 med samma skript, så omgång 1 och 2 ligger i samma resultat. Fliken **Ändringar v54** har kolumnen Omgång (7 078 poster, varav 1 291 i omgång 2).
+v54 är byggd i tre omgångar från v53. Omgång 1 rensade v53 till byggflikar. Omgång 2 rättar fynden i `kontroll/GRANSKNING_v54.md`. Omgång 3 rättar fynden i `kontroll/GRANSKNING_v54_omg2.md`. Båda filerna byggs om från v53 med samma skript (build54r3.py), så alla tre omgångarna ligger i samma resultat. Fliken **Ändringar v54** har kolumnen Omgång (14 778 poster, varav 1 169 i omgång 2 och 7 869 i omgång 3).
 
 ## Flikar före och efter
 
 | Fil | Antal flikar |
 |---|---|
 | v53 | 1 019 |
-| v54 | 479 (478 byggflikar, varav den nya Krav från kodflikar, och Ändringar v54) |
-| v54_arkiv | 545 (542 flikar, Arkivregister, Borttagna kolumner och Borttagna rader) |
+| v54 | 482 (481 byggflikar, varav den nya Krav från kodflikar, och Ändringar v54) |
+| v54_arkiv | 542 (539 flikar, Arkivregister, Borttagna kolumner och Borttagna rader) |
 
 | Klass | Flikar i v53 | Hamnar i |
 |---|---|---|
-| BYGG | 477 | v54 |
+| BYGG | 480 | v54 (3 av dem återförda från arkivet i omgång 3) |
 | KOD-OBSERVATION, omgång 1 | 40 | arkivet |
-| KOD-OBSERVATION, omgång 2 (ARK-1) | 100 | arkivet |
+| KOD-OBSERVATION, omgång 2 (ARK-1) | 97 | arkivet (100 i omgång 2; Z09D, Z09FG och Z09B lokala byggprov återförda i omgång 3) |
 | HISTORIK | 223 | arkivet |
 | UTANFÖR | 152 | arkivet |
 | SLÅ IHOP | 29 | 27 i arkivet, 2 i v54 (Välj meddelande, Fältuppslag) |
@@ -53,7 +53,7 @@ Bland dem finns alla exempel i granskningen: Status i U3 och Status i U5 (UTILTS
 
 | Fynd | Åtgärd |
 |---|---|
-| ARK-1 | 100 byggflikar där mer än hälften av raderna har kodlänk, JUnit- eller Git-uppgift, PR-nummer eller masterplanstatus är flyttade till arkivet. Frister Z01 och Z02 ligger kvar som regelflik. Före flytten kopierades 1 501 rader från 57 flikar till den nya byggfliken **Krav från kodflikar**. Det gäller rader där en kravkolumn (Regel, Krav, Byggvillkor, Följd, Fristvärde, Kriterium, Villkor med flera) har text som inte finns någon annanstans i v54. Masterplanens kopior (Gridex regler, Gridex acceptans, Gridex källpreciseringar) kopierades inte, eftersom de är Gridex kodkontrakt med registret i repot. |
+| ARK-1 | 100 byggflikar där mer än hälften av raderna har kodlänk, JUnit- eller Git-uppgift, PR-nummer eller masterplanstatus är flyttade till arkivet. Frister Z01 och Z02 ligger kvar som regelflik. Före flytten kopierades 1 501 rader från 57 flikar till den nya byggfliken **Krav från kodflikar**. Det gäller rader där en kravkolumn (Regel, Krav, Byggvillkor, Följd, Fristvärde, Kriterium, Villkor med flera) har text som inte finns någon annanstans i v54. Masterplanens kopior (Gridex regler, Gridex acceptans, Gridex källpreciseringar) kopierades inte. **Rättelse i omgång 3 (FEL-2):** påståendet att masterplanens kontrakt inte kom med stämde inte. 240 rader ur flikarna Interna krav, intern kvalificering och kvalificerade kriterier kopierades. De är borttagna ur v54 i omgång 3 och finns bara i arkivflikarna. |
 | ARK-2 | Masterplanstatus på Start här (rad 19–21) är borttagen och finns i Arkiv: Borttagna rader. |
 | ARK-3 | Kanaler och ECP rad 7–33 (ECP för stödtjänster) är arkiverade. |
 | ARK-4 | 651 rader i 61 byggflikar där variantkolumnerna bara anger S01, S04, S06, S08 eller stödtjänst, utan DDQ- eller DGI-typ, är arkiverade. Största flikar: E74 typ- och produktvillkor 192, UTILTS U3 U5 fältceller 152, Fält per meddelande 66, Fem produktfält i avräkning 20, Fältnoter prognos och bud 12, Marknadsprofiler för avräkning 12. S08 r3/S08 r5 i Grupper för prognos och bud är borttagna. |
@@ -72,26 +72,89 @@ Arkiverade rader ligger i arkivfliken **Borttagna rader**, cell för cell med ko
 | NOT-7 | Lathunden rad 24 hänvisar till Öppna driftbevis och Kvalificering per driftfall i v54. |
 | NOT-8 | `bygghandbok/99_andringar_2027.md` rad 238 anger byggkravet för E2SE7A. Kodläget hänvisas till Arkiv: Gridex nuläge. |
 | NOT-9 | Z18-F324-MODEL i Flöden och byggregler har Kravtyp "Källnot, inte byggregel" med hänvisning till Beslut 2026-12-05 (E30). |
-| Gas | Ingen åtgärd. Gasraderna i fältmatriserna ligger kvar. Att filtrera bort dem kräver ett beslut. |
+| Gas | Ingen åtgärd i omgång 2. Ersatt i omgång 3: gasraderna är arkiverade som senare etapp. |
 
 Handboken: hänvisningar till flikar som arkiverades enligt ARK-1 har fått prefixet "Arkiv: " på 10 rader (rad 1 i 11, 15, 16, 18, 20, 21, 24, 60 och 99 samt 60 rad 150). Alla ändringar i handboken och lathunden finns i Ändringar v54 med typen HANDBOK.
+
+## Omgång 3: rättning efter granskningen av omgång 2
+
+Underlag: `kontroll/GRANSKNING_v54_omg2.md` (3 FEL, 6 BÖR ARKIVERAS, 9 NOT, ARK-1, ARK-2, ARK-4 och ARK-6 delvis åtgärdade). v54 och arkivet är ombyggda från v53 med build54r3.py. Ändringarna har Omgång 3 i Ändringar v54 och i `flyttlista_v54.tsv`.
+
+### Krav från kodflikar (FEL-1, FEL-2, FEL-3, ARK-1, ARK-2, NOT-1, NOT-2)
+
+Fliken byggdes om från samma 1 501 v53-rader som i omgång 2. Resultatet är **965 rader**, ett krav per rad.
+
+| Steg | Rader i v53 |
+|---|---|
+| FEL-1: utfallet (Förväntat utfall, Väntat utfall, Källfacit, Facit, Förväntad gren, Byggbeslut eller Byggvillkor) står i kolumnen Utfall. Tidskrav har hela fristen (händelse, startpunkt, frist, enhet, räknesätt, helgflytt, avsändare, meddelande) och utfallet vid utebliven kvittens | alla kvarvarande |
+| FEL-2/ARK-2: rader från Interna krav, intern kvalificering och kvalificerade kriterier (masterplanens kontrakt) borttagna. Kriteriet "Fel roll, fel riktning, saknade R/D-fält …" står kvar en gång (GEN-PRODAT-MOTTAGNING) | 240 |
+| FEL-3: kolumnen Krav angav bara en källhänvisning; hänvisningen står i Källa och Byggvillkor är kravtext | 111 |
+| ARK-1: "Följd:" borttagen | 254 |
+| ARK-1: github-länkar, kodställen (.ts, .sql, .mjs) och meningar med PASSED, VERIFIED, coverage, AT-/SC-kontrakt eller main borttagna ur alla celler | alla |
+| NOT-1: rader med samma krav och utfall sammanslagna (alla regel-ID och källrader står kvar i raden) | 227 |
+| NOT-1: samma kravtext med olika utfall sammanslagen; utfallen listas per regel-ID | 70 |
+| Krav som finns i sak i en annan byggflik: raden hänvisar dit med länk i kolumnen Finns i sak i | 4 rader |
+
+Hänvisning görs bara när fristen (meddelande och tal med enhet) finns i en frist-, marknadsflödes- eller flödesflik, till exempel Z03C fyra dagar (Flöden och byggregler rad 1086) och Z03L 14 dagar (rad 1084). En prövad textlikhetsmatchning gav felaktiga par, till exempel E66-krav mot S02-fält, och användes inte. Övriga krav står därför kvar i sin helhet. NOT-2: kolumnen Byggflik länkar varje krav till meddelandets regelflik, och fliken beskrivs som register i Flikregister och på Start här. Kraven är inte flyttade in i regelflikarna.
+
+### Rader utanför scope (ARK-3) och gas
+
+| Skäl | Rader | Största flikar |
+|---|---|---|
+| Variantkolumnen anger bara S01, S04, S06 eller S08 | 448 | Fält i S01 S05 och S06 152, Fältuppslag 110, Fält E31 S03 S04 och E74 64, Fält i S02 S07 och S08 48, Fält per meddelande 44, UTILTS U3 U5 fältceller 7 |
+| Naturgas (profil eller marknad gas, inte el/gas), senare etapp: ägaren har inte svarat | 7 356 | Fält Z01 och Z02 1136, Fält för Z04A och Z25 1136, E fältmatris 1112, Z03C Z04C fältmatris 698, Z04L LK fältmatris 568, Z05L LK fältmatris 568 |
+
+Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S05-raderna i Fält i S01 S05 och S06 och S05-fältuppslagen ligger kvar. Länkar i v54 till arkiverade rader står som "Arkiv: Borttagna rader (flik rad N)".
+
+### Kodutfall (ARK-4, ARK-5, ARK-6)
+
+47 kolumner i 29 flikar är flyttade till Arkiv: Borttagna kolumner:
+- Fysisk fältprojektion (parserns JSON) i 14 lokala fältprovflikar.
+- Z06 fältprover: Syntax OK, Applikationsbeslut, Kvittensplan, ERC, fält och eget LI, Utgående fält OK, Ren nyttolast OK, Ren rad OK, Ren affärspolicy OK. Källfacit och indata står kvar.
+- Z06 byggprov: Byggt utkast, 217-segment byggt, 242-segment byggt, 254-segment byggt, Lokala diagnoser.
+- PRODAT datumprov v17: Exekverat lokalt datumresultat, Simulerade läsningar, Bevisgräns.
+- Z04D utkast och byggstopp: Lokala byggutfall per läge. Lokala byggprov Z13 och Z14: Sammanfattat utfall. Syntetiska avräkningssegment: Tråd SHA-256 ISO-8859-1. Utgående verifiering: Observerat och Bevisstatus. PRODAT strukturmotprov: Syntaxutfall och Diagnoser. Kvalificering per driftfall: Första bedömningen (CI-körningar och masterplanstatus).
+- Z09D, Z09FG och Z09B lokala byggprov är återförda från arkivet till v54 med Byggprov-ID, Byggväg, Indata, Förväntat utkast och Officiell källa, utan Byggutfall per läge och Bevisgräns. Alla lokala byggprov har nu samma kolumner.
+- ARK-5: Gridex OPS – avvikelse eller åtgärd i APERAK fält och EDIFACT-kuvert. Regelsatsen "P26/P27 trycker LI före Z07 vid ERC 100 och omvänt vid ERC 41" står nu i kolumnen Kod eller villkor i APERAK fält (AP-PRODAT-A209 och AP-PRODAT-A226, rad 30–31).
+- ARK-6: kolumnen Regel eller beräkning (kodkatalogens JSON) i Frister Z01 och Z02. Fristen står i klartext i kolumnen Bedömning.
+
+### NOT
+
+| Fynd | Åtgärd |
+|---|---|
+| NOT-1, NOT-2 | Se Krav från kodflikar ovan. |
+| NOT-3, NOT-4, NOT-9 | Ingen åtgärd; granskningen bekräftar. |
+| NOT-5 | "Förväntad kvittens v52" heter Förväntad kvittens (Lokala fältprov energidelning, Lokala fältprov Z13 och Z14, S02 prognoskombinationer) och "Regel-ID v52" heter Regel-ID. |
+| NOT-6 | AI och BI: AB-H01-AI och AB-H01-BI anger att annan dokumentkod (LI, gemener) avvisas, AB-H10-AI och AB-H10-BI att Ver20071001 avvisas. |
+| NOT-7 | Z18-F324-MODEL i Flöden och byggregler har Område "Z18 avslut, fält 324". |
+| NOT-8 | Start här rad 54: UTILTS S05 länkar till Fält i S01 S05 och S06. |
+
+Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
 ## Kontrollutfall
 
 | Kontroll | Utfall |
 |---|---|
-| Interna länkar i v54 till flik som saknas eller rad utanför fliken | **0** av 14 492 |
-| Interna länkar i arkivet till flik som saknas | **0** av 726 |
+| Interna länkar i v54 till flik som saknas eller rad utanför fliken | **0** av 15 414 |
+| Interna länkar i arkivet till flik som saknas | **0** av 723 |
 | Regel-, fält-, testfall- och rad-ID i v53 (19 185 regel, 54 783 fält, 13 285 testfall, 27 157 rad-ID) som saknas både i v54 och i arkivet | **0** |
 | ID-token i v53 (bredare mönster, 63 424) som saknas i båda filerna | **0** |
-| R/D/O-celler i kvarvarande rader jämfört med v53 | 29 814 celler, **0** avvikelser |
-| Övriga cellvärden i kvarvarande rader (69 608 rader) | **0** avvikelser utöver länkar omskrivna till "Arkiv: …" |
-| Kolumner med krav i Arkiv: Borttagna kolumner | **0** av 270 |
-| Tabeller: kolumnlista = rubrikrad, autofilter = tabellområde, sista raden har data och ingen data efter tabellen, unika namn | v54: 476 tabeller, **0** fel. Arkivet: 544 tabeller, **0** fel |
+| R/D/O-celler i kvarvarande rader jämfört med v53 | 21 778 celler, **0** avvikelser |
+| Övriga cellvärden i kvarvarande rader (62 008 rader) | **0** avvikelser utöver länkar omskrivna till "Arkiv: …" och 11 loggade rättningar i omgång 3 |
+| Kolumner med krav i Arkiv: Borttagna kolumner | **0** av 317 |
+| Tabeller: kolumnlista = rubrikrad, autofilter = tabellområde, sista raden har data och ingen data efter tabellen, unika namn | v54: 479 tabeller, **0** fel. Arkivet: 541 tabeller, **0** fel |
 | check_v53_regler.py mot v54-handboken | **0** fel (108 block, 39 DTM-dygnsgränser, 5 positiva Z14-LIN) |
 | check_hb.py mot v54-handboken | **0** fel, 14 info; samma info som i omgång 1 |
+| Omgång 3: rader i byggflikarna (utom Ändringar v54) med PASSED, masterplan eller github | **0** |
+| Omgång 3: rader i byggflikarna med VERIFIED, coverage.json eller "Följd:" | 1 (regel-ID Z05C-K-VERIFIED-CASE-DUP i Z05C källbeslut, en källregel om verifierat ärende) |
+| Omgång 3: rader i byggflikarna där variantkolumnen bara anger S01, S04, S06 eller S08 | **0** |
+| Omgång 3: rader i byggflikarna med naturgasprofil (gas, inte el/gas) | **0** |
+| Omgång 3: v53-rader i Krav från kodflikar (omgång 2) som varken finns i fliken eller är masterplanens kontrakt i arkivet | **0** av 1 501 (1 262 i fliken, 240 masterplan i arkivet) |
+| Omgång 3: kravtexter som förekommer mer än en gång i Krav från kodflikar | **0** |
+| Omgång 3: arkiverade rader som saknas i Arkiv: Borttagna rader | **0** av 7 804 |
+| Omgång 3: borttagna kolumner som saknas i Arkiv: Borttagna kolumner | **0** av 47 |
 
-Om kontrollen av borttagna kolumner: 457 värden i de kvarvarande borttagna kolumnerna innehåller ord som "ska", "krav" eller "§" och finns inte ordagrant i v54. Bedömning- och avvikelsevärdena lästes alla; byggutfallen lästes i urval. De är lokala byggutfall i JSON (Byggutfall test och produktionsläge, 388), kodutfall i lokala fältprov som avviker från en regel som finns i v54, till exempel VP-07 eller ERC 42 med A904/A905 (Bedömning, 67), och lokala kodutfall i Z04D och Z10M byggvillkor (2).
+Om kontrollen av borttagna kolumner: 714 värden i de borttagna kolumnerna innehåller ord som "ska", "krav" eller "§" och finns inte ordagrant i v54 (Gridex OPS – avvikelse eller åtgärd 3, Observerat 1, Första bedömningen 2, Bedömning 67, Observerat lokalt och påverkan 2, Lokala byggutfall per läge 2, Exekverat lokalt datumresultat 7, Bevisgräns 198, Byggutfall per läge 44, Byggutfall test 275, Byggutfall produktionsläge 113). De är lokala byggutfall i JSON, kodutfall i lokala fältprov som avviker från en regel som finns i v54 (till exempel VP-07 eller ERC 42 med A904/A905), bevisgränser för syntetiska kodprov och CI-körningar. De lästes i omgång 2 och, för de nya kolumnerna, i omgång 3. Två meningar med regelord prövades särskilt: LI före Z07 (flyttad till APERAK fält) och TGT före AGT i Kvalificering per driftfall (finns i sex andra byggrader). "Inga byggkrav saknas" bygger på kontrollerna ovan: alla ID i v53 finns i v54 eller arkivet, inga borttagna kolumner har krav, varje kravrad från omgång 2 står i Krav från kodflikar eller är masterplanens kontrakt, och de arkiverade raderna gäller bara S01, S04, S06, S08, stödtjänster, nätägarens egna sändningar eller gas.
 
 ### Omgång 1: DDQ/DGI-rader som bara fanns i arkivet
 
@@ -174,17 +237,17 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
-Skripten ligger utanför repot och är inte incheckade: build54r2.py (enda skrivaren av v54 och arkivet, båda omgångarna), kontroll54r2.py, doc54r2.py, check_hb.py och check_v53_regler.py. Beslut per kolumn, ARK-1-flikar, kravrader och ARK-4-rader står i Ändringar v54 och `flyttlista_v54.tsv` (rader per typ och omgång: flik omg 1: 444, flik omg 2: 100, kolumn omg 1: 267, kolumn omg 2: 3, kolumn återställd omg 2: 85, rad omg 1: 29, rad omg 2: 1501, rad arkiverad omg 2: 681).
+Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skrivaren av v54 och arkivet, alla tre omgångarna), krav3.py (Krav från kodflikar i omgång 3), kontroll54r3.py, doc54r3.py, check_hb.py och check_v53_regler.py. Beslut per kolumn, flikar, kravrader och arkiverade rader står i Ändringar v54 och `flyttlista_v54.tsv` (rader per typ och omgång: flik omg 1: 444, flik omg 2: 97, kolumn omg 1: 267, kolumn omg 2: 3, kolumn omg 3: 47, kolumn återställd omg 2: 88, rad omg 1: 29, rad omg 3: 1 501, rad arkiverad omg 2: 681, rad arkiverad omg 3: 7 804). Typen "kolumn återställd" omg 2 omfattar 3 Bevisgräns-kolumner i Z09D/Z09FG/Z09B lokala byggprov som togs bort igen i omgång 3.
 
 ## SHA-256
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | c4af7aefbfcfb75e9050b4f708868c943fb9f9b411d1537fb5adfbae7ff9cada |
-| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | 6f82a172fa95698890f29eb4aed36703fc1fa32cbdd0029659d2245e60bcd5c3 |
-| flyttlista_v54.tsv | 65635bdeb25eb2906acc2fbb2ac1620b1a509fe3490f9b2af64cc61800425244 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 5b661c1118a29b04cc7ccb557d4921875aee967acbb8e743349b8ebd088f787b |
+| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | bf0cc02ba00cf8f1048acb6451acca9e288a494b5c00ec817e5e841f9b189ff7 |
+| flyttlista_v54.tsv | 3b022aefe7b7fb2ad517c5a5784b65aaa03ca5e943590402c910bdd003f3104b |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 273b01a55cb735009de072b01f0752c146b89061d21650f1fb0b3500b2c354aa |
-| README.md | 8c7d21a8c8ae3fd089105f82ea7cdaeeb41739c57b316e4eaff762ce7933fe95 |
+| README.md | af53c47d04763ad58d7e1890e93ad9e8c1ea981b3b3ec6dacb3ee0129e19319a |
 | bygghandbok/00_kuvert_och_transport.md | 891c395b42f446451a6eec68c2a630fa5a307a7ebc74fdc143c3e0c28fe217c5 |
 | bygghandbok/01_CONTRL.md | 3dca42e637a7687b3c4ee4e02125420694647967a1283c1196d971cf6326772a |
 | bygghandbok/10_PRODAT_gemensamt.md | 397da0ac697dc7901505488b55b7e5817cdf9db9bc33b81621b67f80979a1c30 |
@@ -220,3 +283,5 @@ Skripten ligger utanför repot och är inte incheckade: build54r2.py (enda skriv
 | bygghandbok/KONTROLL_HANDBOK.md | 32b6180a096fd3936a76de677a7e3514082c961adee579b4f1d40e4a9da871b9 |
 | bygghandbok/README.md | 02f88ee1935e7027f8e7f263d4a8f9a5bdb3ce364d10b1eefd23319d4f6779d9 |
 | bygghandbok/kontroll_fynd.tsv | 6b68b680f1901dd5c09df0cac2509f7a199d91cadd06e79db6139e4873ffaf96 |
+| kontroll/GRANSKNING_v54.md | 390d28f62a5326805cba9178512bd4626044793c1fe07cafe290da1b9c211239 |
+| kontroll/GRANSKNING_v54_omg2.md | 76afa655cfba1db020a7ed352350631c9af83dedd10db05d19f4e06ae72241f9 |
