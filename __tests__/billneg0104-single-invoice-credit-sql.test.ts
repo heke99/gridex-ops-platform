@@ -1,0 +1,199 @@
+// masterplan: BILLNEG01.04
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+// BILLNEG01.04, ägarbeslut 2026-12-05: en enskild faktura krediteras helt eller
+// delvis (rader eller belopp) som egen verifikation länkad till originalet.
+// Fakturatabellernas riktiga kolumner och kontroller läses ur supabase/schema.sql.
+// Behörighetsfunktionen och auth.role() är ändliga portar. Migrationen körs oförändrad.
+const schema = readFileSync('supabase/schema.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261205130000_single_invoice_credit_notes.sql', 'utf8')
+
+function table(qualified: string) {
+  const escaped = qualified.replace('.', '\\.')
+  const found = schema.match(new RegExp(`CREATE TABLE ${escaped} \\([\\s\\S]*?\\n\\);`))?.[0]
+  if (!found) throw new Error('Missing captured table: ' + qualified)
+  return found
+}
+
+const id = (value: number) => `30000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
+const companyA = id(1), companyB = id(2), actor = id(5), outsider = id(6)
+const invoiceA = id(10), invoiceB = id(11)
+const lineEnergy = id(20), lineFee = id(21), lineB = id(22)
+
+let db: PGlite
+
+async function issue(args: {
+  company?: string; invoice?: string; user?: string; key: string; reason?: string; lines?: unknown
+}) {
+  const result = await db.query<{ receipt: Record<string, unknown> }>(
+    'select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,$4,$5,$6) as receipt',
+    [args.company ?? companyA, args.invoice ?? invoiceA, args.user ?? actor, args.key, args.reason ?? 'Fel pris',
+      args.lines === undefined ? null : JSON.stringify(args.lines)])
+  return result.rows[0].receipt
+}
+
+async function credited(invoice = invoiceA) {
+  const rows = await db.query<{ ex: string; vat: string; inc: string; notes: number }>(`select coalesce(sum(amount_ex_vat),0)::text ex,
+      coalesce(sum(vat_amount),0)::text vat, coalesce(sum(amount_inc_vat),0)::text inc, count(*)::int notes
+    from gridex_invoice_groups.single_credit_notes where original_invoice_id=$1`, [invoice])
+  return rows.rows[0]
+}
+
+beforeEach(async () => {
+  db = new PGlite()
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth; create schema gridex_invoice_groups;
+    create function auth.role() returns text language sql stable as $$ select current_setting('fixture.role',true) $$;
+    create table public.companies(id uuid primary key, status text not null default 'active',
+      is_active boolean not null default true, is_paused boolean not null default false);
+    create table public.fixture_permissions(actor uuid, company uuid, permission text);
+    create function public.gridex_actor_has_company_permission(p_actor_user_id uuid, p_company_id uuid, p_permission text)
+      returns boolean language sql stable as $$
+        select exists(select from public.fixture_permissions f where (f.actor,f.company,f.permission)=(p_actor_user_id,p_company_id,p_permission)) $$;
+  `)
+  await db.exec(table('public.customer_invoices'))
+  await db.exec('create unique index customer_invoices_company_id_id_uidx on public.customer_invoices (company_id, id)')
+  await db.exec(table('public.customer_invoice_lines'))
+  await db.exec('alter table public.customer_invoice_lines add primary key (id)')
+  await db.exec(forward)
+  await db.exec(`
+    insert into public.companies(id) values ('${companyA}'),('${companyB}');
+    insert into public.fixture_permissions values ('${actor}','${companyA}','billing_adjustment.full_credit_decide'),
+      ('${actor}','${companyB}','billing_adjustment.full_credit_decide');
+    insert into public.customer_invoices(id,company_id,source_system,status,currency,issued_at,invoice_number,invoice_reference,
+      amount_ex_vat,vat_amount,amount_inc_vat)
+    values ('${invoiceA}','${companyA}','manual','issued','SEK','2026-11-02T08:00:00Z','F-100','ref-a',300.00,75.00,375.00),
+           ('${invoiceB}','${companyB}','manual','issued','SEK','2026-11-02T08:00:00Z','F-200','ref-b',100.00,25.00,125.00);
+    insert into public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate,sort_order)
+    values ('${lineEnergy}','${companyA}','${invoiceA}','El',200.00,50.00,250.00,0.25,1),
+           ('${lineFee}','${companyA}','${invoiceA}','Fast avgift',100.00,25.00,125.00,0.25,2),
+           ('${lineB}','${companyB}','${invoiceB}','El',100.00,25.00,125.00,0.25,1);
+  `)
+  await db.exec(`set fixture.role = 'service_role'`)
+})
+
+afterEach(async () => { await db.close() })
+
+describe('BILLNEG01.04 kredit av enskild faktura', () => {
+  it('helkredit: egen verifikation länkad till originalet, spegelvända belopp och korrekt moms', async () => {
+    const receipt = await issue({ key: 'full-credit-0001' })
+    expect(receipt).toMatchObject({
+      creditNumber: 'KR-000001', originalInvoiceId: invoiceA, originalInvoiceNumber: 'F-100', mode: 'full',
+      amountExVat: '-300.00', vatAmount: '-75.00', amountIncVat: '-375.00', existing: false, issuedBy: actor,
+    })
+    expect(receipt.lines).toHaveLength(2)
+    expect(await credited()).toMatchObject({ inc: '-375.00', notes: 1 })
+
+    // Originalet och dess rader är orörda (BFL).
+    const original = await db.query<{ status: string; amount_inc_vat: string }>(
+      'select status, amount_inc_vat::text from public.customer_invoices where id=$1', [invoiceA])
+    expect(original.rows[0]).toEqual({ status: 'issued', amount_inc_vat: '375.00' })
+
+    // Revisionsrad.
+    const events = await db.query<{ action: string; actor_user_id: string; company_id: string; idempotency_key: string }>(
+      'select action, actor_user_id, company_id, idempotency_key from gridex_invoice_groups.single_credit_events')
+    expect(events.rows).toEqual([{ action: 'single_invoice_credit_issued', actor_user_id: actor, company_id: companyA,
+      idempotency_key: 'full-credit-0001' }])
+
+    // Verifikation och revisionsrad kan inte ändras eller tas bort.
+    await expect(db.exec(`update gridex_invoice_groups.single_credit_notes set reason='x'`)).rejects.toThrow('single_invoice_credit_immutable')
+    await expect(db.exec(`delete from gridex_invoice_groups.single_credit_note_lines`)).rejects.toThrow('single_invoice_credit_immutable')
+    await expect(db.exec(`delete from gridex_invoice_groups.single_credit_events`)).rejects.toThrow('single_invoice_credit_immutable')
+
+    // Inget återstår att kreditera.
+    await expect(issue({ key: 'full-credit-0002' })).rejects.toThrow('single_invoice_credit_exceeds_remaining')
+  })
+
+  it('delkredit per rad: krediterar radens återstod och lämnar övriga rader krediterbara', async () => {
+    const receipt = await issue({ key: 'line-credit-0001', lines: [{ line_id: lineFee }] })
+    expect(receipt).toMatchObject({ mode: 'lines', amountExVat: '-100.00', vatAmount: '-25.00', amountIncVat: '-125.00' })
+    expect(receipt.lines).toEqual([{ originalLineId: lineFee, vatRate: '0.25', amountExVat: '-100.00', vatAmount: '-25.00', amountIncVat: '-125.00' }])
+    await expect(issue({ key: 'line-credit-0002', lines: [{ line_id: lineFee }] })).rejects.toThrow('single_invoice_credit_exceeds_remaining')
+    // Helkredit därefter tar bara det som återstår.
+    const rest = await issue({ key: 'line-credit-0003' })
+    expect(rest).toMatchObject({ creditNumber: 'KR-000002', amountIncVat: '-250.00' })
+    expect(await credited()).toMatchObject({ ex: '-300.00', vat: '-75.00', inc: '-375.00', notes: 2 })
+  })
+
+  it('delkredit belopp: momsen räknas på beloppet och sista delen tar exakt återstående moms', async () => {
+    const first = await issue({ key: 'amount-credit-0001', lines: [{ line_id: lineEnergy, amount_ex_vat: '33.33' }] })
+    expect(first).toMatchObject({ mode: 'amount', amountExVat: '-33.33', vatAmount: '-8.33', amountIncVat: '-41.66' })
+    const second = await issue({ key: 'amount-credit-0002', lines: [{ line_id: lineEnergy, amount_ex_vat: '166.67' }] })
+    expect(second).toMatchObject({ amountExVat: '-166.67', vatAmount: '-41.67', amountIncVat: '-208.34' })
+    const line = await db.query<{ ex: string; vat: string }>(`select sum(amount_ex_vat)::text ex, sum(vat_amount)::text vat
+      from gridex_invoice_groups.single_credit_note_lines where original_line_id=$1`, [lineEnergy])
+    expect(line.rows[0]).toEqual({ ex: '-200.00', vat: '-50.00' })
+  })
+
+  it('överkredit nekas per rad och totalt, och felaktig indata nekas', async () => {
+    await expect(issue({ key: 'over-credit-0001', lines: [{ line_id: lineEnergy, amount_ex_vat: '200.01' }] }))
+      .rejects.toThrow('single_invoice_credit_exceeds_remaining')
+    await issue({ key: 'over-credit-0002', lines: [{ line_id: lineEnergy, amount_ex_vat: '150' }] })
+    await expect(issue({ key: 'over-credit-0003', lines: [{ line_id: lineEnergy, amount_ex_vat: '50.01' }] }))
+      .rejects.toThrow('single_invoice_credit_exceeds_remaining')
+    for (const lines of [[{ line_id: lineEnergy, amount_ex_vat: '-5' }], [{ line_id: lineEnergy, amount_ex_vat: '1.005' }],
+      [{ line_id: lineEnergy }, { line_id: lineEnergy }], [{ line_id: lineB }], [{ line_id: lineEnergy, extra: 1 }]]) {
+      await expect(issue({ key: 'bad-input-0001', lines })).rejects.toThrow('single_invoice_credit_input_invalid')
+    }
+    expect(await credited()).toMatchObject({ inc: '-187.50', notes: 1 })
+
+    // Tabellvakten stoppar även en skrivare som går förbi utfärdaren.
+    const note = await db.query<{ id: string }>('select id from gridex_invoice_groups.single_credit_notes')
+    await expect(db.exec(`insert into gridex_invoice_groups.single_credit_note_lines(company_id,credit_note_id,original_invoice_id,
+        original_line_id,vat_rate,amount_ex_vat,vat_amount,amount_inc_vat)
+      values ('${companyA}','${note.rows[0].id}','${invoiceA}','${lineEnergy}',0.25,-60.00,-15.00,-75.00)`))
+      .rejects.toThrow('single_invoice_credit_exceeds_remaining')
+    await expect(db.exec(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,
+        credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
+      values ('${companyA}','${invoiceA}','F-100','KR-999999','amount','forged-total-01','${'b'.repeat(64)}','x','SEK',-400,-100,-500,'${actor}')`))
+      .rejects.toThrow('single_invoice_credit_exceeds_remaining')
+  })
+
+  it('parallella krediter: samma faktura överskrids aldrig och samma idempotensnyckel ger en verifikation', async () => {
+    const results = await Promise.allSettled([
+      issue({ key: 'parallel-0001', lines: [{ line_id: lineEnergy, amount_ex_vat: '150' }] }),
+      issue({ key: 'parallel-0002', lines: [{ line_id: lineEnergy, amount_ex_vat: '150' }] }),
+    ])
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    const rejected = results.find(r => r.status === 'rejected') as PromiseRejectedResult
+    expect(String(rejected.reason)).toContain('single_invoice_credit_exceeds_remaining')
+
+    const same = await Promise.all([
+      issue({ key: 'parallel-0003', lines: [{ line_id: lineFee }] }),
+      issue({ key: 'parallel-0003', lines: [{ line_id: lineFee }] }),
+    ])
+    expect(same[0].creditNoteId).toBe(same[1].creditNoteId)
+    expect(same.map(r => r.existing).sort()).toEqual([false, true])
+    await expect(issue({ key: 'parallel-0003', lines: [{ line_id: lineEnergy, amount_ex_vat: '1' }] }))
+      .rejects.toThrow('single_invoice_credit_idempotency_conflict')
+    expect(await credited()).toMatchObject({ notes: 2 })
+    const events = await db.query<{ n: number }>('select count(*)::int n from gridex_invoice_groups.single_credit_events')
+    expect(events.rows[0].n).toBe(2)
+  })
+
+  it('annat bolag nekas: originalet syns inte i fel bolag och behörighet krävs i bolaget', async () => {
+    await expect(issue({ company: companyB, invoice: invoiceA, key: 'tenant-0001' })).rejects.toThrow('single_invoice_credit_original_missing')
+    await expect(issue({ company: companyA, invoice: invoiceA, user: outsider, key: 'tenant-0002' })).rejects.toThrow('single_invoice_credit_forbidden')
+    await db.exec(`set fixture.role = 'authenticated'`)
+    await expect(issue({ key: 'tenant-0003' })).rejects.toThrow('single_invoice_credit_forbidden')
+    await db.exec(`set fixture.role = 'service_role'`)
+    // En rad från bolag B kan inte smugglas in i en kredit i bolag A.
+    await expect(db.exec(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,
+        credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
+      values ('${companyA}','${invoiceB}','F-200','KR-999998','full','forged-tenant-1','${'c'.repeat(64)}','x','SEK',-100,-25,-125,'${actor}')`))
+      .rejects.toThrow(/foreign key|violates/)
+    expect(await credited(invoiceA)).toMatchObject({ notes: 0 })
+    // Bolag B:s egen serie är oberoende.
+    expect(await issue({ company: companyB, invoice: invoiceB, key: 'tenant-0004' })).toMatchObject({ creditNumber: 'KR-000001' })
+  })
+
+  it('samlingsfakturor och ej utfärdade fakturor krediteras inte här', async () => {
+    await db.exec(`update public.customer_invoices set source_system='invoice_group_v1' where id='${invoiceA}'`)
+    await expect(issue({ key: 'group-0001' })).rejects.toThrow('single_invoice_credit_original_not_creditable')
+    await db.exec(`update public.customer_invoices set source_system='manual', status='draft' where id='${invoiceA}'`)
+    await expect(issue({ key: 'draft-0001' })).rejects.toThrow('single_invoice_credit_original_not_creditable')
+  })
+})
