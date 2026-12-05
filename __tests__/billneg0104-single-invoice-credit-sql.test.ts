@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // Fakturatabellernas riktiga kolumner och kontroller läses ur supabase/schema.sql.
 // Behörighetsfunktionen och auth.role() är ändliga portar. Migrationen körs oförändrad.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const forward = readFileSync('supabase/migrations/20261206100000_single_invoice_credit_notes.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261207600000_single_invoice_credit_notes.sql', 'utf8')
 
 function table(qualified: string) {
   const escaped = qualified.replace('.', '\\.')
