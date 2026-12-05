@@ -6,6 +6,7 @@ import type { StaffApiContext } from '@/lib/staff-api/context'
 import { staffApiJson, withStaffApi } from '@/lib/staff-api/http'
 import { applyStaffQueryPolicy } from '@/lib/staff-api/queryPolicy'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { isSystemAccountId } from '@/lib/auth/systemAccounts'
 import { changeStaffRole, disableStaff, inviteStaff, listStaff, listStaffRoles, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
 
 const inviteSchema = z.object({ email: z.string().email().max(320), full_name: z.string().trim().max(200).nullable().optional(), role_key: z.string().min(1).max(80) }).strict()
@@ -25,6 +26,7 @@ function commandIdempotencyKey(ctx: StaffApiContext, operation: string, key: str
   return createHash('sha256').update([ctx.companyId, ctx.apiClientId, ctx.actorUserId, operation, ...(userId ? [userId] : []), key].join('|')).digest('hex')
 }
 async function requireTenantStaffUser(ctx: StaffApiContext, userId: string): Promise<void> {
+  if (isSystemAccountId(userId)) throw new ApiInputError('Användaren finns inte i bolaget.', 'staff_user_not_found', 404)
   const { data, error } = await tenantSelect(ctx.companyId, 'company_memberships', 'user_id').eq('user_id', userId).limit(1).maybeSingle()
   if (error) throw error
   if (!data) throw new ApiInputError('Användaren finns inte i bolaget.', 'staff_user_not_found', 404)

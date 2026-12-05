@@ -9,6 +9,7 @@ import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { requireRoleIdByKeyOrName } from '@/lib/rbac/resolveRoleId'
 import { assertSupabaseAdminHealth } from '@/lib/supabase/adminHealth'
 import { runCanonicalPlatformAccessCommand } from '@/lib/admin/platformUserAccess'
+import { isSystemAccountId } from '@/lib/auth/systemAccounts'
 import {
   findAuthUserByEmail,
   getBaseAppUrl,
@@ -311,6 +312,7 @@ export async function setUserRoleAction(
     await requirePlatformAdminActionAccess()
 
     const userId = normalizeText(formData.get('user_id'))
+    if (isSystemAccountId(userId)) return { ok: false, message: 'Användaren hittades inte.' }
     const roleId = normalizeText(formData.get('roleId'))
     const roleKey = normalizeText(formData.get('role_key')) || normalizeText(formData.get('role'))
 
@@ -371,6 +373,7 @@ export async function setUserPermissionOverridesAction(
     await requirePlatformAdminActionAccess()
 
     const userId = normalizeText(formData.get('user_id'))
+    if (isSystemAccountId(userId)) return { ok: false, message: 'Användaren hittades inte.' }
     const allowRaw = normalizeText(formData.get('allow_permissions'))
     const denyRaw = normalizeText(formData.get('deny_permissions'))
 
@@ -447,6 +450,7 @@ export async function deactivateUserAccessAction(
     await requirePlatformAdminActionAccess()
 
     const userId = normalizeText(formData.get('user_id'))
+    if (isSystemAccountId(userId)) return { ok: false, message: 'Användaren hittades inte.' }
     if (!userId) return { ok: false, message: 'Användar-id saknas.' }
 
     const actorUserId = await getCurrentActorUserId()
@@ -501,6 +505,7 @@ export async function deleteUserCompletelyAction(
     await requirePlatformAdminActionAccess()
 
     const userId = normalizeText(formData.get('user_id'))
+    if (isSystemAccountId(userId)) return { ok: false, message: 'Användaren hittades inte.' }
     if (!userId) return { ok: false, message: 'Användar-id saknas.' }
 
     const actorUserId = await getCurrentActorUserId()

@@ -5,6 +5,7 @@ import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { excludeSystemAccounts, isSystemAccountId } from '@/lib/auth/systemAccounts'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { COMPANY_USER_ROLE_OPTIONS, resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
 import { logTenantGovernanceEvent, requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
@@ -146,6 +147,8 @@ async function changeAccess(context: StaffCommandContext, input: {
 }): Promise<StaffMutationResult> {
   requirePermission(context, 'users.write')
   const userId = normalizeUserId(input.userId)
+  // Systemkonton visas aldrig; ett försök att ändra dem ger samma svar som en okänd användare.
+  if (isSystemAccountId(userId)) throw new StaffCommandError('staff_user_not_found', 404, 'Personal hittades inte.')
   if (input.operation === 'disable' && userId === context.actorUserId) {
     throw new StaffCommandError('staff_self_disable_forbidden', 409, 'Du kan inte stänga av dig själv.')
   }
@@ -204,6 +207,7 @@ export async function listStaff(context: StaffCommandContext, input: { page?: nu
   let query = tenantSelect(context.companyId, 'company_memberships',
     'user_id,role_key,membership_role,status,invited_email,invited_at,accepted_at,disabled_at', { count: 'exact' })
   if (input.status) query = query.eq('status', input.status)
+  query = excludeSystemAccounts(query)
   const { data, error, count } = await query.order('created_at', { ascending: false }).order('id').range((page - 1) * pageSize, page * pageSize - 1)
   if (error) throw error
   const memberships = (data ?? []) as unknown as Array<{
