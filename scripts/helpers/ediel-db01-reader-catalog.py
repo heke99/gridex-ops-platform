@@ -41,9 +41,9 @@ READER_SCOPE_BY_SCHEMA = {
     # retention key (20261205100300); same reader scope.
     'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
-    # Genuine CI capture ee8a035e (run 47530979690, PR #1292 head 4efb3a965) = f4b6432f plus the portal
-    # application retention model (20261206100000/100100); same reader scope.
-    'ee8a035e78b9a60ef39ecc89a5fe7359ad27e606edcffbeca818f87a3a16632f':
+    # Genuine CI capture c7756e00 (PR #1291 head e457f7cf9, run 47525802230) = f4b6432f with only the
+    # audit19_source_contract_v1 body changed (20261206090000/090100); same reader scope.
+    'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'

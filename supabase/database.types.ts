@@ -27848,87 +27848,6 @@ export type Database = {
           },
         ]
       }
-      customer_portal_access_closure_notices: {
-        Row: {
-          communication_log_id: string
-          company_id: string
-          customer_id: string
-          grace_anchor_at: string
-          id: string
-          recorded_at: string
-          recorded_by: string
-        }
-        Insert: {
-          communication_log_id: string
-          company_id: string
-          customer_id: string
-          grace_anchor_at: string
-          id?: string
-          recorded_at?: string
-          recorded_by: string
-        }
-        Update: {
-          communication_log_id?: string
-          company_id?: string
-          customer_id?: string
-          grace_anchor_at?: string
-          id?: string
-          recorded_at?: string
-          recorded_by?: string
-        }
-        Relationships: []
-      }
-      customer_portal_access_closures: {
-        Row: {
-          closed_at: string
-          closed_by: string
-          company_id: string
-          customer_id: string
-          id: string
-          notice_id: string
-          previous_is_active: boolean | null
-          previous_status: string | null
-          reason_codes: string[]
-          reopened_at: string | null
-          reopened_by: string | null
-          run_id: string
-          source_id: string
-          source_table: string
-        }
-        Insert: {
-          closed_at?: string
-          closed_by: string
-          company_id: string
-          customer_id: string
-          id?: string
-          notice_id: string
-          previous_is_active?: boolean | null
-          previous_status?: string | null
-          reason_codes: string[]
-          reopened_at?: string | null
-          reopened_by?: string | null
-          run_id: string
-          source_id: string
-          source_table: string
-        }
-        Update: {
-          closed_at?: string
-          closed_by?: string
-          company_id?: string
-          customer_id?: string
-          id?: string
-          notice_id?: string
-          previous_is_active?: boolean | null
-          previous_status?: string | null
-          reason_codes?: string[]
-          reopened_at?: string | null
-          reopened_by?: string | null
-          run_id?: string
-          source_id?: string
-          source_table?: string
-        }
-        Relationships: []
-      }
       customer_portal_accounts: {
         Row: {
           activated_at: string | null
@@ -72140,39 +72059,6 @@ export type Database = {
         }
         Relationships: []
       }
-      portal_application_retention_policies: {
-        Row: {
-          basis: string
-          category: string
-          company_id: string | null
-          decided_at: string
-          decided_by: string | null
-          id: string
-          retention_months: number | null
-          source: string
-        }
-        Insert: {
-          basis: string
-          category: string
-          company_id?: string | null
-          decided_at?: string
-          decided_by?: string | null
-          id?: string
-          retention_months?: number | null
-          source: string
-        }
-        Update: {
-          basis?: string
-          category?: string
-          company_id?: string | null
-          decided_at?: string
-          decided_by?: string | null
-          id?: string
-          retention_months?: number | null
-          source?: string
-        }
-        Relationships: []
-      }
       portfolio_monthly_price_history: {
         Row: {
           action: string
@@ -105347,14 +105233,6 @@ export type Database = {
         }
         Returns: Json
       }
-      gridex_close_ceased_portal_access_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_company_id: string
-          p_dry_run: boolean
-        }
-        Returns: Json
-      }
       gridex_close_contract_product: {
         Args: {
           p_actor_user_id: string
@@ -108672,38 +108550,6 @@ export type Database = {
           source: string
         }[]
       }
-      gridex_portal_access_closure_status_v1: {
-        Args: { p_company_id: string }
-        Returns: {
-          closes_at: string
-          customer_id: string
-          grace_anchor_at: string
-          grace_ends_at: string
-          notice_id: string
-          notice_sent_at: string
-          reason_codes: string[]
-          stage: string
-        }[]
-      }
-      gridex_portal_application_retention_classify_v1: {
-        Args: { p_company_id: string }
-        Returns: {
-          category: string
-          customer_id: string
-          decision: string
-          reason_codes: string[]
-          record_id: string
-          source_table: string
-        }[]
-      }
-      gridex_portal_application_retention_dry_run_v1: {
-        Args: { p_company_id: string }
-        Returns: Json
-      }
-      gridex_portal_application_retention_months_v1: {
-        Args: { p_category: string; p_company_id: string }
-        Returns: number
-      }
       gridex_portal_consumption_authority_v1: {
         Args: {
           p_company_id: string
@@ -108767,15 +108613,6 @@ export type Database = {
           reason_codes: string[]
           total_kwh: number
           value_count: number
-        }[]
-      }
-      gridex_portal_relationship_state_v1: {
-        Args: { p_company_id: string }
-        Returns: {
-          ceased: boolean
-          customer_id: string
-          grace_anchor_at: string
-          reason_codes: string[]
         }[]
       }
       gridex_portal_verified_supply_ends_v1: {
@@ -109194,14 +109031,6 @@ export type Database = {
       gridex_purge_expired_energy_lookup_cache_v1: {
         Args: { p_limit: number }
         Returns: number
-      }
-      gridex_purge_portal_application_records_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_company_id: string
-          p_dry_run: boolean
-        }
-        Returns: Json
       }
       gridex_quality_lock_company_v1: {
         Args: { p_company: string }
@@ -109984,15 +109813,6 @@ export type Database = {
         Args: { p_api_client_id: string; p_route: string }
         Returns: undefined
       }
-      gridex_record_portal_access_closure_notice_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_communication_log_id: string
-          p_company_id: string
-          p_customer_id: string
-        }
-        Returns: Json
-      }
       gridex_record_prodat_object_validation_v1: {
         Args: {
           p_assessment_id: string
@@ -110411,15 +110231,6 @@ export type Database = {
       gridex_render_legal_document: {
         Args: { p_body: string; p_company: Json; p_profile: Json }
         Returns: string
-      }
-      gridex_reopen_portal_access_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_closure_id: string
-          p_company_id: string
-          p_reason: string
-        }
-        Returns: Json
       }
       gridex_repair_contract_publication_links: {
         Args: {
@@ -111064,16 +110875,6 @@ export type Database = {
           p_gate: Json
           p_metering_value_id: string
           p_normalized_value_id: string
-        }
-        Returns: Json
-      }
-      gridex_set_portal_application_retention_policy_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_category: string
-          p_company_id: string
-          p_retention_months: number
-          p_source: string
         }
         Returns: Json
       }

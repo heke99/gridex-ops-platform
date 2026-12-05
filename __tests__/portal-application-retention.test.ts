@@ -1,8 +1,8 @@
 // Lagringsmodell för portalinloggningar och webb-/onboardingansökningar (ägarbeslut
 // steg 3, 2026-12-04; perioder/karens/avisering/ersättning 2026-12-05): kör de riktiga migrationerna 20261206100000 och 20261206100100
 // i PGlite över faktisk DDL från supabase/schema.sql och den faktiska
-// audit19-hjälparen på main (41ae39d2, rekonstruerad från fixture +
-// 20261201160200 + 20261202061100 + #1289:s 20261205100100).
+// audit19-hjälparen på main (a6cde9c6, rekonstruerad från fixture +
+// 20261201160200 + 20261202061100 + #1289:s 20261205100100 + #1291:s 20261206090000/090100).
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -19,7 +19,7 @@ const reopener = 'public.gridex_reopen_portal_access_v1(uuid,uuid,uuid,text)'
 const notifier = 'public.gridex_record_portal_access_closure_notice_v1(uuid,uuid,uuid,uuid)'
 const purger = 'public.gridex_purge_portal_application_records_v1(uuid,uuid,boolean)'
 const writers = [setter, notifier, closer, reopener, purger]
-const helperMainHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
+const helperMainHash = 'a6cde9c6e7a7681fab5745a15625963b6d12b59441d04d8a2bf21d4e31706391'
 const helperAfterHash = /IS DISTINCT FROM '([a-f0-9]{64})'\n THEN RAISE EXCEPTION 'audit19_portal_retention_function_metadata/.exec(forward)![1]
 const writer = 'public.ediel_review_decision_evidence_retention_v1'
 const action = 'ediel.retention.decision_original_reviewed'
@@ -65,6 +65,23 @@ function purgeConstant(name: string) {
   if (!match) throw new Error('Missing purge forward constant: ' + name)
   return match[1].replace(/''/g, "'")
 }
+const unregisteredForward = readFileSync('supabase/migrations/20261206090000_audit19_qualify_unregistered_audit_writers.sql', 'utf8')
+const requalifyForward = readFileSync('supabase/migrations/20261206090100_audit19_requalify_changed_customer_writers.sql', 'utf8')
+function constantOf(sql: string, name: string) {
+  const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(sql)
+  if (!match) throw new Error('Missing forward constant: ' + name)
+  return match[1].replace(/''/g, "'")
+}
+// The capture may already carry this PR's narrow DELETE exception; rebuild the exact predecessor guard
+// (the migration then re-applies it under its own hash-anchored precheck).
+const guardOldBranch = " IF TG_OP='DELETE' THEN RAISE EXCEPTION 'customer_record_native_class_retention_required';"
+const guardNewBranch = " IF TG_OP='DELETE' THEN IF public.gridex_portal_retention_guarded_delete_allowed_v1(TG_TABLE_NAME,to_jsonb(old)) THEN RETURN old;END IF;RAISE EXCEPTION 'customer_record_native_class_retention_required';"
+function guardPredecessor() {
+  const captured = definition(schema, 'gridex_ediel_retention.record_target_guard_v1')
+  if (captured.split(guardNewBranch).length === 2) return captured.replace(guardNewBranch, () => guardOldBranch)
+  if (captured.split(guardOldBranch).length !== 2) throw new Error('guard predecessor anchor missing')
+  return captured
+}
 function mainHelper() {
   return definition(capture, 'gridex_ediel_retention.audit19_source_contract_v1')
     .replace('"public.gridex_submit_customer_move_out_v1":"73d3c38f0cc53a4e8b11ccdae2d676666dcff528f83c5129cbdb5c07058078e8"',
@@ -74,6 +91,11 @@ function mainHelper() {
     // #1289's merged forward 20261205100100 (92049c39 -> 41ae39d2): append exactly its constants.
     .replace(purgeConstant('contracts_end'), () => purgeConstant('contracts_add'))
     .replace(purgeConstant('signatures_end'), () => purgeConstant('signatures_add'))
+    // #1291's merged forwards 20261206090000 (41ae39d2 -> c7b52c76) and 20261206090100 (-> a6cde9c6).
+    .replace(constantOf(unregisteredForward, 'contracts_end'), () => constantOf(unregisteredForward, 'contracts_add'))
+    .replace(constantOf(unregisteredForward, 'signatures_end'), () => constantOf(unregisteredForward, 'signatures_add'))
+    .replace(constantOf(requalifyForward, 'old_pin_0'), () => constantOf(requalifyForward, 'new_pin_0'))
+    .replace(constantOf(requalifyForward, 'old_pin_1'), () => constantOf(requalifyForward, 'new_pin_1'))
 }
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
@@ -160,7 +182,8 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
       create table public.fixture_quote_ref (application_id uuid references public.customer_onboarding_applications(id));`)
     for (const name of ['public.gridex_normalize_audit_context_v1', 'public.gridex_guard_history_truncate_v1',
       'gridex_ediel_retention.audit19_guard_v1', 'public.gridex_customer_erasure_guard_v1',
-      'public.gridex_guard_merged_portal_customer_write', 'gridex_ediel_retention.record_target_guard_v1', writer]) await db.exec(definition(schema, name))
+      'public.gridex_guard_merged_portal_customer_write', writer]) await db.exec(definition(schema, name))
+    await db.exec(guardPredecessor())
     // Actual record-class guard on the three protected portal tables, owned as in production.
     await db.exec(`alter table gridex_ediel_retention.record_class_catalog owner to gridex_ediel_retention_owner;
       alter table gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner;
@@ -593,8 +616,8 @@ describe('portal/application retention model (owner decisions 2026-12-04/05)', (
 
       it('the guard keeps the exact predecessor body except the one DELETE branch', async () => {
         const body = (await db.query<{ prosrc: string }>(`select prosrc from pg_proc where oid='gridex_ediel_retention.record_target_guard_v1()'::regprocedure`)).rows[0].prosrc
-        const original = /\bAS\s+\$\$([\s\S]*?)\$\$;/.exec(definition(schema, 'gridex_ediel_retention.record_target_guard_v1'))![1]
-        expect(body).toBe(original.replace(" IF TG_OP='DELETE' THEN RAISE", " IF TG_OP='DELETE' THEN IF public.gridex_portal_retention_guarded_delete_allowed_v1(TG_TABLE_NAME,to_jsonb(old)) THEN RETURN old;END IF;RAISE"))
+        const original = /\bAS\s+\$\$([\s\S]*?)\$\$;/.exec(guardPredecessor())![1]
+        expect(body).toBe(original.replace(guardOldBranch, () => guardNewBranch))
         const owner = (await db.query<{ o: string }>(`select pg_get_userbyid(proowner) o from pg_proc where oid='gridex_ediel_retention.record_target_guard_v1()'::regprocedure`)).rows[0].o
         expect(owner).toBe('gridex_ediel_retention_owner')
       })

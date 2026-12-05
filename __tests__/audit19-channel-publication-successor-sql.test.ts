@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { rebuildPublishPrePr972 } from './helpers/channelPublishPredecessor'
+import { beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // COMPONENT: real audit19 and publisher source on finite tables, not native replay.
@@ -103,25 +104,8 @@ function beforePurgeForward(captured: string) {
   }
   return restored
 }
-// The capture also contains the later portal retention forward 20261206100100 (helper 49f1974d) over
-// 41ae39d2, which only appends five more consumer keys; reverse it first the same way.
-const portalForward = readFileSync('supabase/migrations/20261206100100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
-const portalHelperHash = '49f1974d366466c08eeed9d2348d558438f9eff04f58687a40e3285928d73a02'
-function portalConstant(name: string) {
-  const match = new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(portalForward)
-  if (!match) throw new Error('Missing portal forward constant: ' + name)
-  return match[1].replace(/''/g, "'")
-}
-function beforePortalForward(captured: string) {
-  if (hash(body(captured)) !== portalHelperHash) return captured
-  let restored = captured
-  for (const [added, end] of [[portalConstant('contracts_add'), portalConstant('contracts_end')], [portalConstant('signatures_add'), portalConstant('signatures_end')]]) {
-    if (restored.split(added).length !== 2) throw new Error('portal forward addition not unique')
-    restored = restored.replace(added, () => end)
-  }
-  return restored
-}
-const mainHelper = helperPredecessor(beforePurgeForward(beforePortalForward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))))
+// The capture also contains 20261206090000/090100 (a6cde9c6); reverse those first to 41ae39d2.
+const mainHelper = helperPredecessor(beforePurgeForward(beforeAudit19UnregForwards(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))))
 const mainCore = rebuildPublishPrePr972(definition(schema, coreName))
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
