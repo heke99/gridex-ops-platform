@@ -33,6 +33,8 @@ E31 TIM (dygnsavräkning) sänds inte till svenska DDQ/DDK sedan 2017-08-01 (U �
 
 **BPI (fält 311, UNB/0026).** Formatet är `23-<roll>-<typ>-<klass>` där 23 är el, roll är den underordnade rollen, typ är BGM/1001 och klass är `S` (månadsvärden/schablon) eller `T` (tim- eller kvartsvärden). Dygnsvärden använder `T` om inget annat avtalats (U §3.6.18 s.48). I S01 och S05 kan klassen ersättas av en processtyp ur TS kolumn C (U §3.5.2 s.33). En Request bär BPI för den *begärda* typen (U §3.7.3 s.62; v52 ENV-UNB-0026). Ett ERR och ett APERAK återger originalets BPI (U §3.7.4 s.66, §5.3 s.108).
 
+**311 mot 509.** Rollen i Application Reference (311) ska stämma med rollkoden i NAD/3035 (509) enligt T §5.2.3 s. 27; vid Request avser båda den begärda rapportens roll. Felaktig 311 ensam ger 42/311, ogiltig 509 ensam 42/509, och saknad 509 ger negativt APERAK 313 med ERC 41 och A904 509 utan RFF+ACW (aggregatexempel 4 s. 37). Två var för sig giltiga men oförenliga koder: Öppen fråga (Svk24, till Svenska kraftnät: vilket fält som anges). Tills vidare: ingen affärseffekt och negativt APERAK 313 med ERC 42 och A904 509 (härledd, ej uttrycklig).
+
 Tillåtna BPI som berör Gridex (U §3.7.1 s.50, §3.7.2 s.53):
 
 | Typ | BPI som DDQ/DGI kan möta |
@@ -151,7 +153,7 @@ Svensk tillämpning enligt U §3.8 s.69 och §3.9 s.70–100 (v52 Segmentstruktu
 | 27 | UNT | – | M | 1 | – | U-S-100-07 |
 | – | UNZ | – | M | 1 | – | ENV-UNZ-0036, ENV-UNZ-0020 |
 
-SG5 upprepas högst 999 gånger per meddelande (U §3.6.20 s.48; §3.9 s.77). SG8 har svensk max 99999 enligt §3.9, men figur 24 i §3.8 visar 999. Gridex sänder aldrig mer än 999 SG8 per transaktion i praktiken (96 eller färre) och tar emot upp till 99999 (v52 öppen fråga oppna_U, SG8 maxförekomst). CNT, PRC, AGR, FTX, ALI och IMD används inte i svensk UTILTS.
+SG5 upprepas högst 999 gånger per meddelande (U §3.6.20 s.48; §3.9 s.77). SG8 har högst 99 999 förekomster per SG5 enligt den svenska profilen i U §3.9 s.90; figur 24 i U §3.8 s.69 visar EDIFACT-standardens repetitioner och inte den svenska profilen. Strömmande stöd byggs för gränserna, och gränsen för SG8 och paketeringen av SG5 kontrolleras var för sig. Gridex sänder i praktiken 96 eller färre SG8 per transaktion (Enligt källa (Svk26), Beslut 2026-12-05 (E42); testas med 999/1 000 och 99 999/100 000, se 96 GF-02). CNT, PRC, AGR, FTX, ALI och IMD används inte i svensk UTILTS.
 
 Ordning inom SG5 vid sändning: IDE, LOC (172/175 före 239, eller 232 före 233), NAD, LIN, PIA, DTM (324, 597 eller 368, 354), STS (7 före E01), MEA, SG6 RFF, SG7 CCI/CAV, SG8. Ordning inom SG8: SEQ, RFF, MOA, SG10, SG11 (QTY, DTM, STS, SG12). Ordningen följer meddelandediagrammet; exempelsamlingen har DTM i ordningen 324, 597, 354 (U exempelsamling objekt ex. 1b s.10).
 
@@ -175,9 +177,9 @@ Fältnummer i kolumnen Fält är U §3.7. Format an = alfanumeriskt, n = numeris
 | C002/1001 | an..3 | E66, S02, S03, E31, S05, S07, E73, E74, ERR … | 202 | En typ per meddelande |
 | C002/1131 | an..17 | `SVK` för S01–S07, annars tomt | 202 | `BGM+S02:SVK:260+…`, `BGM+E66::260+…` |
 | C002/3055 | an..3 | `260` | 202 | |
-| C106/1004 | an..35 | eget dokument-id | 203 | Unikt över tid för avsändarens alla UTILTS-applikationer. Dubblett ger APERAK 42/203 för hela meddelandet |
-| 1225 | an..3 | `9` | 204 | Sänd alltid 9. Kod 5 tas emot utan avvisning |
-| 4343 | an..3 | `AB` | 313 | Sänd alltid AB. NA tas emot utan avvisning; saknat fält avvisas inte |
+| C106/1004 | an..35 | eget dokument-id | 203 | Unikt över tid för avsändarens alla UTILTS-applikationer. Nytt kuvert med återanvänt dokument-id från samma avsändare ger negativt APERAK 313/42/203 för hela meddelandet utan transaktionskontroller (D12) |
+| 1225 | an..3 | `9` | 204 | Sänd alltid 9. Kod 5 tas emot utan avvisning (U §3.9 s.72; Svk4) |
+| 4343 | an..3 | `AB` | 313 | Sänd alltid AB. NA tas emot utan avvisning; saknat fält avvisas inte (U §3.9 s.72; Svk4) |
 
 ### DTM i huvudet (U §3.9 s.73)
 `DTM+137:<CCYYMMDDHHMM>:203'` (fält 205, skapandetid, aldrig i framtiden) och `DTM+735:?+0100:406'` (fält 206).
@@ -193,7 +195,7 @@ Tre förekomster, i ordningen MS, MR, roll:
 C082/3055: 260 med 1131 = SVK för Ediel-id; 9 (GLN) eller 305 (EIC) bara efter bilateral överenskommelse. Ombud anges aldrig i NAD, bara i UNB.
 
 ### IDE (U §3.9 s.77)
-`IDE+24+<transaktionsnr>'`. 7495 = 24. C206/7402 an..35, fält 505, ej blankt, unikt över tid för avsändaren oavsett applikation. Ny 505 vid omsändning. Dubblett ger APERAK 42/505 (U Bilaga 1 s.123; v52 UTILTS-V33-B1-505, REV7-WIRE-03).
+`IDE+24+<transaktionsnr>'`. 7495 = 24. C206/7402 an..35, fält 505, ej blankt, unikt över tid för avsändaren oavsett applikation. En ny sändning av en UTILTS-transaktion får alltid nytt 505. Nytt kuvert och nytt dokument-id med återanvänt 505 ger APERAK 313/42/505 för den transaktionen (U Bilaga 1 s.123; v52 UTILTS-V33-B1-505, REV7-WIRE-03; D12).
 
 ### LOC (U §3.9 s.78)
 | Kvalificerare 3227 | Fält | C517/3225 | 1131 | 3055 |
@@ -252,7 +254,7 @@ Bara S01/S05: `MOA+9:<belopp>:<valuta>'` (522/269a), `PRI+CAL:<pris>'` följt av
 `QTY+<kvalificerare>:<värde>'`. 135 planerad kvantitet (515), 136 uppnådd kvantitet (516), 220 mätarställning (517), 42 maxeffekt (521). 194 och 195 står kvar i listan men används inte (v52 REV7-WIRE-01). Värdet är numeriskt eller `NULL`.
 
 ### DTM i SG11 (U §3.9 s.96)
-`DTM+597:<CCYYMMDDHHMM>:203'` – 530a (tidpunkt för mätarställning) eller 530b (tidpunkt för effektvärde). Sänds i E66 och S07 med mätarställning; E30-exemplen visar det också (v52 U-F-059-2-06).
+`DTM+597:<CCYYMMDDHHMM>:203'` – 530a (tidpunkt för mätarställning) eller 530b (tidpunkt för effektvärde). 530a anges med varje mätarställning (517) i E30, E66 och S07, och vid mottagning förväntas och valideras 530a när mätarställning finns; noteringen i U §3.9 som bara nämner E66 är snävare än fälttabellen. 530b gäller bara E66 med maxeffekt och bara efter bilateral överenskommelse (Enligt källa (Svk28); U §3.7.2 fälttabell s.59; v52 U-F-059-2-06).
 
 ### STS i SG11 (U §3.9 s.97)
 `STS+8+<kod>'`, fält 520. Koder 21, 46, 56, 113, 125. Bara när värdet inte är prima. Inte för mätarställningar i E66 och S07.
@@ -285,10 +287,10 @@ Regler (U §3.6.18 s.47–48; Bilaga 2 s.131; v52 U-F-056-1-11):
 - Leveransperiod (245) sänds när transaktionen har mer än en observation. I E66 med energivolym sänds 245 och 508 alltid, även för en enda månadsobservation.
 - En upplösning per transaktion. Kvarts- och månadsupplösning får inte blandas i samma meddelande (U §3.6.19 s.48).
 - Avräkningsmetod månad och period en månad: upplösning får vara månad, dygn, timme eller kortare (t.ex. månadsavräknad kvartsserie som sänds månadsvis, BPI -T).
-- Annan avräkningsmetod: upplösning timme eller kortare → högst ett dygn per transaktion. Upplösning dygn → ett dygn (U §3.6.18) respektive minst ett dygn och högst en kalendermånad (Bilaga 2). Gridex godtar båda vid mottagning (OPPNA_FRAGOR Q19).
+- Annan avräkningsmetod: upplösning timme eller kortare → högst ett dygn per transaktion. Upplösningen styrs av avräkningsmetoden: dygnsavräknad ger en transaktion per dygn; med mätarställningar omfattar transaktionen tiden mellan dem; Bilaga 2:s "högst en kalendermånad" gäller som ytterram. Gridex sänder ett dygn per transaktion vid dygnsupplösning när inget undantag gäller. Mottagen dygnsavräknad transaktion utan mätarställningar med längre period än ett dygn: Öppen fråga (Svk25, till Svenska kraftnät). Tills vidare: isoleras för klarläggande (Svk25).
 - Upplösning månad → högst en kalendermånad. Kortare än en månad bara vid flytt, leverantörsbyte, mätarbyte, avläsning efter Z06F eller annan avläsning mitt i månaden.
 - Upplösning år → valfritt antal dagar. Bara efter överenskommelse.
-- 60:806 (timme) efter 2023-11-01 bara efter överenskommelse. 801 och 804 bara efter överenskommelse (U Bilaga 1 s.125).
+- 60:806 (timme) efter 2023-11-01 bara efter överenskommelse. 801 och 804 bara efter överenskommelse (U Bilaga 1 s.125); 804 utan registrerad överenskommelse sänds inte (Svk25).
 
 Antal observationer (U §3.6.18 s.48; Bilaga 2 E87 s.131):
 
@@ -302,7 +304,7 @@ Antal observationer (U §3.6.18 s.48; Bilaga 2 E87 s.131):
 | Prognos S02 | 12 (tolv framtida kalendermånader) |
 | Andelstal S03/E31 SCH | 1 per kalendermånad |
 
-Saknat antal ger ERR E87 (v52 V33-AC-F531-E87). SEQ-numret räknas skilt från tiden; en avvikande men läsbar sekvens har ingen egen felkod (v52 REV7-WIRE-02).
+Perioden valideras först: ogiltig period (t.ex. registrerings- eller uppdateringstidpunkt före periodens slut) ger ERR E50. Vid giltig period men fel antal observationer sänder Gridex E87; testsystemet godtar både E87 och E50 för fel antal, så båda godtas i mottagna ERR (Enligt källa (Svk29); TGT 6.0.6 U2.2.4 s.96). Ett normaltidsdygn har 96 kvartar även vid övergång till sommar- och vintertid och ger inte E87 (D3). SEQ-numret räknas skilt från tiden; en avvikande men läsbar sekvens har ingen egen felkod (v52 REV7-WIRE-02).
 
 ## 9. Decimaler
 
@@ -385,9 +387,9 @@ U §3.6.14 s.43–46; v52 REV6-WIRE-01, UTILTS-V33-CHK-CORRECTION, UTILTS-E66-RE
 ## 14. Omsändning
 
 U §3.6.14 s.46:
-- Omsändning av EDIFACT-filer görs bara efter överenskommelse. Omsändning av tidsserier följer rättelsereglerna.
+- Omsändning av EDIFACT-filer görs bara efter överenskommelse; utan registrerad överenskommelse blockeras UTILTS-omsändning (Beslut 2026-12-05 (D12)). Omsändning av tidsserier följer rättelsereglerna.
 - Varje transaktion i omsändningen omfattar samma period som den ursprungliga transaktionen.
-- Transaktionsnummer (505) är nytt. Dokument-id (203) och UNB/0020 är nya.
+- Transaktionsnummer (505) är alltid nytt. Dokument-id (203) och UNB/0020 är nya. Återanvänt UNB/0020 från samma avsändare ger negativt CONTRL; återanvänt 203 ger 313/42/203; återanvänt 505 ger 313/42/505 (D12; se 96 VF-10).
 - Registreringstidpunkten (512/532) från den tidigare sändningen upprepas oförändrad.
 - Svar på Request är en omsändning i den meningen: ny wire-identitet, oförändrad revisionstid, ingen dubbel affärseffekt hos mottagaren (v52 U4-F-REQ-RETUR).
 
@@ -478,7 +480,9 @@ Från 2012-10-01: alla transaktioner som vid en viss tidpunkt ska till en viss j
 
 Storleksgräns (rekommendation): högst 1 Mb per utbyte och högst 999 transaktioner (SG5) per meddelande. Gridex delar större leveranser på flera utbyten.
 
-Mottagning av ett utbyte med flera UNH eller flera NAD+MR: positivt CONTRL om syntaxen är riktig, ingen affärsbehandling, larm och handläggning (OPPNA_FRAGOR Q3).
+Mottagning av ett utbyte med flera UNH eller flera NAD+MR: Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL om syntaxen är riktig, ingen import, larm och handläggning.
+
+Tre paketeringsfel (blandade intervall, BPI-suffix mot upplösning, blandade anledningar): Öppen fråga (Svk30, till Svenska kraftnät: referens, kvittensnivå och fält). Tills vidare: blandade intervall kontrolleras på meddelandenivå, BPI-suffix mot upplösning på profil- och transaktionsnivå och blandade anledningar enligt paketeringsregeln; hela meddelandet avgränsas när paketet är fel, och egna meddelanden delas enligt U §3.6.
 
 ## 21. Tidsserieprodukter
 
@@ -508,16 +512,22 @@ Ett fält som TS kräver för produkten är obligatoriskt i transaktionen. Ett d
 
 Typer som saknas i TS: S02, S05, S07 och E30 har inga produkter med J = typen (TS 20260928). Deras villkor styrs inte av produktlistan utan av U §3.7. För E66 finns elva produkter (U1009Q, U1010Q, U1011Q, U108Q, UT304Q–UT308Q, V1009Q, V1010Q), alla till Svenska kraftnät/eSett eller nätföretag. Ingen av dem är riktad till DDQ eller DGI. E66 till DDQ/DGI byggs därför utan PIA, med `LIN+++8716867000030:::9'` (aktiv energi), `MEA+AAZ++KWH'` och fält enligt U §3.7.2 (v52 U4-E66-DDQ-S).
 
-## 22. Öppna frågor (gemensamma)
+## 22. Öppna frågor och beslut (gemensamma)
 
-| Fråga | Tills svar finns | Källa |
+Status följer [BESLUT.md](BESLUT.md).
+
+| Fråga | Regel / tills vidare | ID |
 |---|---|---|
-| Kvittens på utbyte med flera UNH eller flera NAD+MR | Positivt CONTRL, ingen affärsbehandling, larm | OPPNA_FRAGOR Q3 |
-| UTILTS som kommit till fel aktör med riktig NAD+MR | Hålls för handläggning utan affärskvittens | Q22 |
-| BPI-roll och 509 stämmer inte överens | Negativt APERAK för hela meddelandet, 42, fält 509 | Q10 |
-| Upplösning dygn: ett dygn eller upp till en månad | Mottagningen godtar båda | Q19 |
-| SG8 max 999 eller 99999 | Ta emot 99999 | v52 oppna_U |
-| Fältnummer för enhet i APERAK: 264 eller 264a | Sänd 264, ta emot båda | Q25 |
+| Kvittens på utbyte med flera UNH eller flera NAD+MR | Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL, ingen import, larm och handläggning | Svk22 |
+| Tre paketeringsfel | Öppen fråga (Svk30, till Svenska kraftnät). Tills vidare: se §20 | Svk30 |
+| UTILTS som kommit till fel aktör (fel NAD+MR) | Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: hålls för handläggning utan affärskvittens | Svk1 |
+| BPI-roll (311) och 509 stämmer inte överens | Öppen fråga (Svk24, till Svenska kraftnät). Tills vidare: negativt APERAK 313, 42/509, ingen affärseffekt | Svk24 |
+| Upplösning dygn: ett dygn eller upp till en månad | Öppen fråga (Svk25, till Svenska kraftnät). Tills vidare: se §8 | Svk25 |
+| SG8 max 999 eller 99 999 | Enligt källa (Svk26), Beslut 2026-12-05 (E42): 99 999 SG8 per SG5, 999 SG5 per meddelande | Svk26, E42 |
+| Fältnummer för enhet i APERAK: 264 eller 264a | Enligt källa (Svk23): sänd 264, ta emot båda | Svk23 |
+| E50 eller E87 vid fel antal observationer | Enligt källa (Svk29): period först (E50), därefter antal (E87); båda godtas vid mottagning | Svk29 |
+| 530a i E30, E66 och S07 | Enligt källa (Svk28): 530a med varje mätarställning | Svk28 |
 | Svarsform när en giltig Request avser en helt saknad serie | Ingen gissad kod; handläggning | v52 UTILTS-REQUEST-WHOLE-MISSING |
-
-Eget beslut: Gridex räknar 30-minutersfristen från att filen är mottagen i Gridex brevlåda (T §2 s.11, definitionen av "mottagaren tillhanda") och sänder alla kvittenser för ett original samlat efter att sista transaktionen behandlats.
+| 30-minutersfristen för kvittens | Beslut 2026-12-05 (E8): kvittens inom 30 minuter från att meddelandet kom Gridex tillhanda; både tillhanda och motpartens uppföljning från sändning mäts; kvittenser grupperas bara där profil och originalreferenser medger det och fristen hålls | E8 |
+| Internt larm | Beslut 2026-12-05 (E44): eskaleringslarm efter 25 minuter när ett original inte fått alla kvittenser | E44 |
+| Omsändning och återanvända referenser | Beslut 2026-12-05 (D12): se §14 | D12 |

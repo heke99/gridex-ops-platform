@@ -38,11 +38,11 @@ Period och delning: en AI-lista ska innehålla alla relevanta anläggningar unde
 
 ## 3. Kvittensflöde och transport
 
-* Ingen kvittensregel finns för AI- eller BI-listan: ingen CONTRL, ingen APERAK (öppen fråga Q-D-04; H-7.5.1-09).
+* AI-listan är en semikolonseparerad fil som mottagaren får använda fritt och ska kasseras efter avstämning. Den kvitteras inte, varken med CONTRL, APERAK eller annan extern kvittens, eftersom varken AI-anvisningen 14-A-3 eller handboken ställer krav på kvittens; Gridex sparar bara en intern mottagningsbekräftelse (Enligt källa (Svk39); H §4.3.6 s. 109; H-7.5.1-09). Samma gäller BI-listan.
 * Gridex registrerar mottagning, avsändare, filhash och avstämningsresultat. Saknad lista efterlyses manuellt.
 * Transport: e-post. TLS ska om möjligt användas för AI-listor (stark rekommendation) (T §3.1 s. 21, A.1 s. 39; T7-SMTP-TLS-OMFÅNG). Gridex sänder bara över TLS.
 * Filen innehåller personuppgifter. Skyddad identitet följer PRODAT-reglerna (fält 18–19); oklart skyddsfall läggs i skyddad handläggning före sändning (GA7-02).
-* Råfilen kasseras när avstämningen är klar (rekommendation i H); avstämningsbeslutet sparas (GA7-06, PR-12).
+* Råfilen kasseras när avstämningen är klar, eftersom innehållet är kunduppgifter som omfattas av GDPR och inte nödvändigtvis är aktuellt senare (H §4.3.6 s. 109; J2); avstämningsbeslutet sparas (GA7-06, PR-12).
 * Larm: ingen frist att larma på. Avstämningsavvikelser visas för handläggare.
 
 ---
@@ -225,13 +225,15 @@ TES;735999000000000020;9;;;;;Provvägen 2;11133;Exempelstad;44444;M200001;Z32;45
 
 ---
 
-## 8. Öppna frågor och egna beslut
+## 8. Öppna frågor och beslut
+
+Status följer [BESLUT.md](BESLUT.md).
 
 | # | Fråga | Tills vidare | Hänvisning |
 |---|---|---|---|
-| 1 | Kvitteras AI-listan? | Nej; ingen kvittens sänds eller väntas | Q-D-04, H-7.5.1-09 |
+| 1 | Kvitteras AI-listan? | Enligt källa (Svk39): nej; ingen CONTRL, APERAK eller annan extern kvittens sänds eller väntas; bara intern mottagningsbekräftelse | Svk39, Q-D-04 |
 | 2 | Bytekodning, BOM, radslut, semikolon eller radbrytning i data | Gridex: ISO 8859-1, ingen BOM, CRLF, ingen citering; värde med `;`/radbrytning stoppas för manuell hantering; verifieras per motpart | FS-07 |
 | 3 | BI till energitjänsteföretag | Tas emot bara efter verifierad mottagarprofil och avgränsat till behöriga punkter | ST-03 |
 | 4 | Gridex parser stoppar i dag tillåten huvudutfyllnad | Ska godtas enligt AI §3; rättas i koden | AIBI15-F02, AIBI15-BI06 |
 | 5 | Gridex parser godtar i dag koder i fel fält, tomma R-fält och ofullständiga BI-par | Ska ge avvikelse enligt kapitel 6; rättas i koden | AIBI15-DIR02, -REQ*, -BI02–BI04 |
-| 6 | Gallring av råfil | Kasseras efter avstämning; avstämningsbeslut sparas | GA7-06, Q8 |
+| 6 | Gallring av råfil | Kasseras efter avstämning; avstämningsbeslut sparas | GA7-06; Svk39, J2 |

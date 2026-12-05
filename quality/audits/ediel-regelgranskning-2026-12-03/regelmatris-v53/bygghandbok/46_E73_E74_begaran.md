@@ -38,7 +38,7 @@ Requesten ger ingen rätt i sig. Nätföretaget prövar behörigheten; för DGI 
 
 Före efterlysning kontrollerar Gridex egen mottagning och egna kvittenser (v52 UTILTS-E73-MONTH-NO-REPORT). Svaret ska sändas även om exakt samma värden redan skickats (U §3.3 s.27). Det är en egen leverans med ny wire-identitet och oförändrad registreringstid (v52 U4-F-REQ-RETUR). Ingen generell numerisk frist för datasvaret finns i källorna; avtalad frist används där den finns (v52 UTILTS-REQUEST-RESPONSE).
 
-Om svar uteblir: larm efter avtalad tid, eller efter fem vardagar om avtalet saknar tid (eget beslut).
+Om svar uteblir: larm vid avtalad svarstid; saknas avtalad tid används fem vardagar som intern påminnelse, och fristen visas som intern (Beslut 2026-12-05 (E40)).
 
 ## 3. Kvittensflöde
 
@@ -129,12 +129,12 @@ Nätföretaget kontrollerar Gridex begäran. Gridex hanterar svaren:
 | ERR E29 | Produkt eller produktinstans fel (E74) | Kontrollera TS-instans |
 
 Kontroller Gridex gör innan begäran sänds (byggspärr):
-- Avtal om E73/E74 finns med nätföretaget (OPPNA_FRAGOR U5).
+- Dokumenterad överenskommelse om E73/E74 finns med nätföretaget för bolag, roll, motpart, flöde och period; utan den blockeras skarp sändning, men flödet byggs och testas (Beslut 2026-12-05 (1a5, D15)).
 - Bolaget var leverantör (DDQ) eller hade godkänt tillstånd (DGI) under hela den begärda perioden.
 - Tidigaste efterlysningstid har passerats (avsnitt 2).
 - En typ, en klass och en orsak per meddelande.
 
-Om Gridex någon gång tar emot E73/E74 (Gridex är inte MDR/DEA) är koderna giltiga, så inget negativt APERAK. Gridex svarar med ERR E14 per transaktion eftersom ingen serie kan lämnas (eget beslut, avsnitt 8).
+Mottagare av E73/E74 är alltid nätägaren (MDR/DEA), så DDQ/DGI kan aldrig vara rätt mottagare. En inkommande E73/E74 till Gridex (DDQ eller DGI) hanteras alltid som fel mottagare enligt D1 och Svk1: inga data lämnas ut och ERR E14 används inte, eftersom E14 ska undvikas i möjligaste mån (Beslut 2026-12-05 (E36); U §3.1.3 s.18–19, Bilaga 2 s.133).
 
 ## 7. Exempel
 
@@ -322,11 +322,14 @@ UNT+17+1'
 UNZ+1+UT2612100901'
 ```
 
-## 8. Öppna frågor och egna beslut
+## 8. Öppna frågor och beslut
 
-| Fråga | Beslut | Källa |
+Status följer [BESLUT.md](BESLUT.md).
+
+| Fråga | Regel / tills vidare | ID |
 |---|---|---|
-| Vilka nätföretag har avtal om E73/E74 | Konfiguration per motpart; utan avtal sänds ingen begäran | OPPNA_FRAGOR U5; U §3.3 s.27 |
-| Svarsform när begärd serie helt saknas hos nätet | Öppen. Gridex väntar på datasvar eller kontakt; ingen automatisk ny begäran | v52 UTILTS-REQUEST-WHOLE-MISSING |
-| Gridex tar emot E73/E74 trots att bolaget inte är MDR/DEA | ERR E14 per transaktion | Eget beslut; U Bilaga 2 s.132 |
-| Svarsfrist för datasvar | Avtalad tid, annars larm efter fem vardagar | Eget beslut; v52 UTILTS-REQUEST-RESPONSE |
+| Vilka nätföretag har överenskommelse om E73/E74 | Beslut 2026-12-05 (1a5): stöd byggs och testas; skarp sändning bara där överenskommelsen med nätägaren är dokumenterad per bolag, roll, motpart, flöde och giltighet. Öppen fråga till ägaren: dokumentera befintliga överenskommelser | 1a5, D15 |
+| Svarsform när begärd serie helt saknas hos nätet | Ingen gissad kod. Gridex väntar på datasvar eller kontakt; ingen automatisk ny begäran | v52 UTILTS-REQUEST-WHOLE-MISSING |
+| Gridex tar emot E73/E74 | Beslut 2026-12-05 (E36): alltid fel mottagare (D1, Svk1); inga data, ingen E14. DDQ/DGI sänder E73/E74 men är aldrig mottagare av dem | E36, 1a5 |
+| Svarsfrist för datasvar | Beslut 2026-12-05 (E40): larm vid avtalad tid; annars intern påminnelse efter fem vardagar | E40 |
+| ERR på egen E73/E74 | Beslut 2026-12-05 (E41): handläggning, ingen automatisk omsändning | E41 |

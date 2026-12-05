@@ -14,7 +14,7 @@ En sändning byggs inifrån och ut, en mottagning packas upp utifrån och in. Va
 
 | Lager | Sändning | Mottagning | Fel ger | v52-ID | Källa |
 |---|---|---|---|---|---|
-| 1 SMTP-förbindelse | Tvingande TLS 1.2+ mot registrerad mottagaradress | Kräv TLS; registrera SPF-utfall | Ingen sändning (ingen klartextfallback) / transportlarm | T-20, VW-09, VW-10 | T §3.1 s. 20–21, A.2.2 s. 42 |
+| 1 SMTP-förbindelse | Tvingande TLS 1.2+ mot registrerad mottagaradress | Kräv TLS; registrera SPF-utfall | Ingen sändning utan TLS (ingen fallback till okrypterad SMTP; E53) / transportlarm | T-20, VW-09, VW-10 | T §3.1 s. 20–21, A.2.2 s. 42 |
 | 2 E-postmeddelande | Ett utbyte per e-post, ämnesrad = meddelandenamn + mellanslag + UNB | Läs ämnet som spårningshjälp, inte som data | Rättas före sändning; ämnesfel ger ingen avvisning | T-18, FW-01, T7-EDI-SUBJECT | T §3.1 s. 20, A.1.1 s. 40 |
 | 3 S/MIME (bara PRODAT) | `application/pkcs7-mime; smime-type=enveloped-data`, 3DES, RSA, till alla giltiga mottagarcertifikat | Dekryptera med någon av egna nycklar | Avkodningsfel → karantän och larm, inget CONTRL | T-21, T-22, WD-08, GW7-06 | T A.3.7 s. 49–51 |
 | 4 Inre MIME | `application/EDIFACT`, base64, ingen multipart | Avkoda base64, med eller utan `MIME-Version` | Ingen säker Ediel-destination → karantän | T-19, T7-EDI-MIME | T A.1.1 s. 40 |
@@ -36,13 +36,13 @@ Bevara alltid rå mottagen e-post, originalbytes för utbytet och hash i bolags-
 | Frigöringstecken `?` | `?'`, `?+`, `?:` och `??` är datatecken. `?` räknas inte i längden. | Fel frigöring → syntaxfel | ENV-UNA-4, T-03, VW-07 | T §4.1.1 s. 23 |
 | Decimaltecken | Punkt. Siffra på båda sidor: `0.5`, aldrig `.5`, `2.` eller tusentalsavgränsare. Decimaltecken och minus räknas inte i sifferlängden. | Syntaxfel eller anvisningsfel beroende på fälttyp | FW-06, FW-07 | T §4.1 s. 23 |
 | Inledande nollor | Behålls i alfanumeriska fält (`0062`, id) och i fasta numeriska bredder (`UNB/S004` `000103:0005`). Förbjudna i variabla numeriska fält: `UNT+003` avvisas. | Negativt CONTRL | ENV-LEX-NUMBER, VW-06 | T §2.1.2 s. 13 |
-| Identifierare och koder | Versaler utan blanksteg. Å, Ä, Ö förbjudna i dokument-id, transaktions-id, anläggnings-id, serie-id, bud-id, nätområde, mätarnummer och subadress. | Egen sändning: rätta före sändning. Mottagning: gemener ger ingen avvisning; Å/Ä/Ö i id-fält ger ingen avvisning enbart för detta, handläggning (öppen fråga). | ENV-LEX-ID | T §6 s. 34 |
+| Identifierare och koder | Versaler utan blanksteg. Å, Ä, Ö förbjudna i dokument-id, transaktions-id, anläggnings-id, serie-id, bud-id, nätområde, mätarnummer och subadress. | Egen sändning: rätta före sändning. Identifierare translittereras aldrig (D8). Mottagning: gemener ger ingen avvisning. Å/Ä/Ö i id-fält: Öppen fråga (Svk36, till Svenska kraftnät). Tills vidare: ingen avvisning enbart för detta; meddelandet går till handläggning. | ENV-LEX-ID; D8, Svk36 | T §6 s. 34 |
 | Extra information | `X`-, `–`- och ouppfyllda `D`-fält som är giltiga i UNSM får inte ge negativt CONTRL eller negativt APERAK. Segment eller element som saknas i både UN/EDIFACT och Ediels anvisningar avvisas. | Se regeln | ENV-LEX-EXTRA, T-09, VW-08 | T §7.5 s. 37 |
 | Tom position | Bevara separatorer fram till sista använda komponent/element; utelämna avslutande separatorer. | Syntaxfel | T-03, VW-07 | T §4.1 s. 23 |
 
 ### 2.1 Teckenkonvertering före sändning (UNOC)
 
-Gridex konverterar i textfält (namn, adresser, fritext, ort) **före** serialisering; originalvärdet sparas (T §6.1.1, beslut D8 i OPPNA_FRAGOR).
+Gridex konverterar i textfält (namn, adresser, fritext, ort) **före** serialisering; originalvärdet sparas. Identifierare translittereras aldrig. Vid mottagning sparas originalbytes och felposition, och felet pekas ut på det fält som faktiskt är fel (Beslut 2026-12-05 (D8); T §6 och §6.1.1 s. 34).
 
 | Från | Till | Kommentar |
 |---|---|---|
@@ -88,7 +88,7 @@ Sänd alltid exakt `UNA:+.? '` (nio tecken) som första bytes i filen. Läs tjä
 | 5 | Reserverad | M | an1 | blanksteg | ENV-UNA-5 |
 | 6 | Segmentavslut | M | an1 | `'` | ENV-UNA-6 |
 
-Källa: T §4.1.1 s. 23. Mottaget utbyte utan UNA eller med andra tjänstetecken: källan anger inte utfallet (öppen fråga oppna2_R2, UNA). Gridex: tolka med standardtecknen om UNA saknas och utfallet blir syntaxkontrollens; avvikande UNA tolkas enligt UNA.
+Källa: T §4.1.1 s. 23 (UNA ska alltid skickas) och §2.1.2 s. 13 (CONTRL kontrollerar att korrekta separatorer används enligt UNA). Gridex sänder alltid UNA med de fasta tecknen. Mottagning: Öppen fråga (Svk33/E43, till Svenska kraftnät: exakt CONTRL-utfall när UNA saknas eller avviker). Tills vidare: tjänstetecknen läses enligt UNA och kuvertets syntaxversion; saknas UNA tolkas utbytet med standardtecknen; negativt CONTRL sänds bara när en syntaxregel träffar och giltig returväg finns.
 
 ---
 
@@ -103,9 +103,9 @@ Position räknas efter segmentnamnet; 2.3 betyder dataelement 2, komponent 3. St
 | 2.1 | S002/0004 Avsändar-id | M | an..35 | Eget femsiffrigt Ediel-id, eller ombudets Ediel-id när ombud används (juridiskt ombud anges bara i UNB för PRODAT/UTILTS) | Matcha registrerad avsändarväg och ombud | Ingen säker svarsväg → karantän; i övrigt applikationsfel | ENV-UNB-S002-0004, T-04, T-14 | T §§4.2.1, 5.2.1–5.2.2 s. 24, 26–27 |
 | 2.2 | S002/0007 Kvalificerare | R | an..4 | `ZZ` för femsiffrigt Ediel-id (`14` GLN, `ZZZ` EIC bara där tillåtet) | Kvalificeraren stämmer med identifierartypen | Negativt CONTRL vid ogiltig kod | ENV-UNB-S002-0007 | T s. 24 |
 | 2.3 | S002/0008 Returadress (subadress) | O | an..14 | PRODAT: egen registrerad subadress, VERSALER utan Å/Ä/Ö, eller utelämna. UTILTS och UTILTS-APERAK: utelämna. | Registrerat adressval | — | ENV-UNB-S002-0008, T-13 | T §5.2.3 s. 27 |
-| 3.1 | S003/0010 Mottagar-id | M | an..35 | Mottagarens (eller dess ombuds) Ediel-id enligt Edielportalen | Är mottagaren vi eller ett bolag vi företräder? | Fel mottagare → negativt APERAK (PRODAT) om en applikation kan svara, annars negativt CONTRL | ENV-UNB-S003-0010, TK-05, RW-08 | T §5.2 s. 26; P §3.2 s. 90 |
+| 3.1 | S003/0010 Mottagar-id | M | an..35 | Mottagarens (eller dess ombuds) Ediel-id enligt Edielportalen | Är mottagaren vi eller ett bolag vi företräder? | CONTRL kontrollerar inte identiteter. Fel mottagare som nått applikationen → negativt APERAK (PRODAT), aldrig negativt CONTRL; kan filen inte bindas till en returväg isoleras den och larm går (Svk1, Svk14, D2) | ENV-UNB-S003-0010, TK-05, RW-08 | T §5.2 s. 26; P §3.2 s. 90 |
 | 3.2 | S003/0007 Kvalificerare | R | an..4 | `ZZ` | Som 2.2 | Negativt CONTRL | ENV-UNB-S003-0007 | T s. 24–25 |
-| 3.3 | S003/0014 Mottagarens subadress | O | an..14 | PRODAT: mottagarens registrerade subadress om sådan finns i Edielportalen. UTILTS och UTILTS-APERAK: utelämna. | Subadress inom registrerad väg | Fel subadress → negativt APERAK om möjligt, annars negativt CONTRL | ENV-UNB-S003-0014, RW-08 | T s. 25; P §3.2 s. 89–90 |
+| 3.3 | S003/0014 Mottagarens subadress | O | an..14 | PRODAT: mottagarens registrerade subadress om sådan finns i Edielportalen. UTILTS och UTILTS-APERAK: utelämna. | Subadress inom registrerad väg | Fel subadress → negativt APERAK om returvägen kan fastställas, annars isolering och larm (D1, D2) | ENV-UNB-S003-0014, RW-08 | T s. 25; P §3.2 s. 89–90 |
 | 4.1 | S004/0017 Datum | M | n6 | `YYMMDD` när kuvertet skapades, **lokal svensk tid inklusive sommartid** | Giltigt datum | Negativt CONTRL | ENV-UNB-S004-0017 | T §§4.2.1, 5.2.5 s. 25, 29 |
 | 4.2 | S004/0019 Tid | M | n4 | `HHmm`, alltid fyra siffror (`0905`) | Giltigt klockslag | Negativt CONTRL | ENV-UNB-S004-0019 | T s. 25 |
 | 5 | 0020 Kontrollreferens | M | an..14 | Egen unik referens, högst 14 tecken, unik över tid för avsändaren, **ny vid varje nytt utbyte**, även omsändning av rättat meddelande | Lika med UNZ/0020; ingen dubblett från samma avsändare bland aktiva poster i EDI-loggen | Negativt CONTRL | ENV-UNB-0020, T-05, WD-09 | T §§2.1.2, 4.2.1 s. 13, 25 |
@@ -154,7 +154,7 @@ Tomma positioner: `UNB+UNOC:3+11111:ZZ+22222:ZZ+270215:0930+GX0000000001++23-DDQ
 | UTILTS-APERAK, CONTRL på UTILTS | som original | | samma som original | | T-12 | T s. 29 |
 | MSCONS, DELFOR och deras generiska APERAK | – | – | utelämnas | Bara kvarvarande avtalad trafik | ENV-UNB-0026 | T s. 25 |
 
-`27-DDQ-PRODAT` (gas) och `25-DQI-PRODAT` används inte i Gridex svenska elflöden; mottaget PRODAT med sådan BPI i ett elärende är profilfel (oppna2_R2 gas, PROFIL-25-DQI-prov).
+`27-DDQ-PRODAT` (gas) och `25-DQI-PRODAT` används inte i Gridex svenska elflöden; gas ligger utanför första etappen (1a4). Z13–Z18 används aldrig i gasflöde. Mottaget Z13–Z18 med gasprofil: Öppen fråga (Svk15, till Svenska kraftnät). Tills vidare: BGM 27 med ERC 40 och A903 100 (härledd, ej uttrycklig); rätt Application Reference anges i APERAK-svarets UNB (PROFIL-25-DQI-prov).
 
 ---
 
@@ -172,7 +172,7 @@ Tomma positioner: `UNB+UNOC:3+11111:ZZ+22222:ZZ+270215:0930+GX0000000001++23-DDQ
 * Varje aktör har **en** SMTP-adress för all PRODAT (alla Z-koder) och **en** för all UTILTS (alla typer, kvart och månad, enskilda och aggregerade). PRODAT och UTILTS får ha olika adresser; el och gas får ha olika adresser. Olika adresser per roll är inte tillåtna (T §5.4.1 s. 29–30; T-13, GW7-01).
 * UNB-uppgifterna ska räcka för att hitta mottagarens SMTP-adress (T §5.4 s. 29).
 * Rekommenderad form `<ediel-id>@<företag>.<se/com>` (T A.1.4 s. 41).
-* Gridex beslut tills Q29 är besvarad: en SMTP-adress och ett certifikat per bolag och miljö (CERT-PER-BOLAG).
+* Gridex är registrerat juridiskt Ediel-ombud med en gemensam teknisk Ediel-adress. Ombudet får använda en registrerad SMTP-adress för all trafik (T Bilaga A.1.4 s. 41), så adressfrågan är avgjord (Beslut 2026-12-05 (1a2)). SMTP-adress och certifikatets omfattning konfigureras var för sig, och certifikatkopplingen verifieras före marknadstrafik. Certifikatet: Öppen fråga (Svk35, till Svenska kraftnät: räcker ett certifikat för ombudets adress när ombudet betjänar flera bolag och roller, och hur registreras det). Tills vidare: två bolag och DGI-rollen verifieras separat i testprofilen före drift.
 
 ### 6.3 Ombud och transportör
 
@@ -181,7 +181,8 @@ Tomma positioner: `UNB+UNOC:3+11111:ZZ+22222:ZZ+270215:0930+GX0000000001++23-DDQ
 * En leverantör som bara sköter SMTP är **transportör**, anges inte i meddelandet och ger ingen behörighet (T-14).
 * Interna ombud (gamla Ediel-brevlådor) får inte användas för PRODAT eller UTILTS (T §5.2.1 s. 26).
 * Registrerad SMTP-adress, certifikat eller transportör ger ingen ombudsbehörighet (REV4-FLOW-04 i T-14).
-* Ett inkommande utbyte binds till exakt ett bolag, en miljö och en rollgrupp via registrerad väg, UNB-parter, BPI, NAD och giltig ombudsrelation. Tvetydighet → ingen affärseffekt, handläggning (T-16, GW7-02).
+* Varje bolag behåller sin egen Ediel-identitet, sina roller och sitt ombudsmandat. Ombudsmandat sparas per juridisk person, miljö, aktörs-id, roll, omfattning och giltighet med källa och upphörande, och kontrolleras vid mottagning, sändning, kvittens och ombearbetning (Beslut 2026-12-05 (1a2, D7); T §5.2.2 s. 27). För varje meddelande sparas identitet, miljö, roll och mandat.
+* Ett inkommande utbyte binds till exakt ett bolag, en miljö och en rollgrupp via registrerad väg, UNB-parter, BPI, NAD och giltig ombudsrelation. Oklar bindning (adress, Ediel-id, roll, mandat eller miljö) → originalet läggs i en avskild handläggningskö utan affärseffekt (T-16, GW7-02; D1). Negativt APERAK sänds bara från en identitet Gridex är behörigt att företräda, från den aktör originalet var adresserat till och med verifierad returväg (D1, Svk1).
 
 ### 6.4 Var kvittenser sänds ifrån
 
@@ -211,8 +212,9 @@ Regler:
 * Provkvitton ska redovisa faktiskt flaggvärde, även när det saknas (RW-02).
 * AGT-godkännande ska finnas inom **90 dagar** efter Edielportalens publicering av aktören eller rollen (REV4-FLOW-02 i T-39).
 * NBS-TGT: slutgodkännandetest avslutas inom 24 timmar (VC-06).
-* Öppen fråga: ska CONTRL på ett testmeddelande med `0035=1` ärva flaggan? Källan säger inget (CONTRL-UNB-0035, oppna_C). Gridex: sätt `0035=1` i CONTRL på ett utbyte som togs emot på verifierad testväg; i AGT utelämna.
-* Test i produktion (beslut D6): systemtest med 92xxx, aktörstest med bolagets id mot 91100 på produktionsadressen. Byggaren kan i testmiljö sända avsiktligt felaktiga meddelanden; funktionen ska vara omöjlig i produktion (TEST-48 i OPPNA_FRAGOR F).
+* UNB 0035 anges med kod `1` bara för testmeddelanden och utelämnas annars (T §4.2.1 s. 25). APERAK speglar originalets testflagga (A 05.B.5 §7.3 s. 24). CONTRL: Öppen fråga (Svk32, till Svenska kraftnät: ska CONTRL på ett testmeddelande med `0035=1` själv bära `0035=1`). Tills vidare: CONTRL speglar originalets 0035 (analogi, ingen regel). Portalens AGT-filer saknar flagga, så svaret i AGT saknar också flagga.
+* Test (Beslut 2026-12-05 (D6, 1a6)): Gridex-systemet är godkänt i systemtestet (TGT) med det tilldelade 92xxx-id:t och TGT-fixturer; 92xxx-id:t används bara i systemtestet och dokumenteras som referens i testprofilen. Aktörstest (AGT) körs med bolagets registrerade Ediel-id i tillämplig roll mot portalens testmotpart 91100, som läggs upp som aktör i produktionssystemet. Testmotparter, testdata och testmarkeringar hålls åtskilda från ordinarie trafik.
+* Avsiktligt felaktiga meddelanden och testundantag (bl.a. förbikoppling av 14-dagarsspärren) tillåts bara i en isolerad testväg med tillåtelselista över testmotparter; en produktionskö kan aldrig sända sådant material (Beslut 2026-12-05 (E54)).
 
 ---
 
@@ -235,12 +237,12 @@ Oskyddat meddelande (CONTRL, APERAK, UTILTS):
 MIME-Version: 1.0
 Content-Type: application/EDIFACT
 Content-Transfer-Encoding: base64
-Content-Disposition: attachment; filename=CONTRL_GX0000000101.edi
+Content-Disposition: attachment; filename=CONTRL_GX_kvittens.edi
 ```
 
 * Endast `application/EDIFACT` och `base64`. Ingen `multipart` för affärsnyttolasten. Semikolon efter `application/EDIFACT` bara om en parameter följer (T A.1.1 s. 40; T-19).
 * Exakt **ett** utbyte (en UNB–UNZ) som enda bilaga per e-post (T §3.1 s. 20).
-* Filnamn frivilligt; om det anges bara US-ASCII `a–z A–Z - _ .` (punkt inte först), inga blanksteg, gärna unikt. v52 tillåter även siffror (eget beslut, T7-XML-FILNAMN).
+* Filnamn är frivilligt. Gridex egna filnamn följer den rekommenderade listan i T Bilaga A.1.3 s. 40: `A–Z a–z - _ .` (punkt inte först), inga blanksteg och **inga siffror**; filnamnet valideras skilt från Ediel-id. Ett inkommande filnamn i skrivbar US-ASCII avvisas inte enbart för att det innehåller siffror (Beslut 2026-12-05 (E48); T7-XML-FILNAMN).
 * Mottagaren ska kunna avkoda både med och utan `MIME-Version` i den inre entiteten (T A.1.1 not 3).
 * Base64-radbrytningar hör till transportkodningen, inte till EDIFACT (T-08).
 * Sänd färdigt meddelande skyndsamt – annars kan struktur, fält 205, aktörer, adresser eller certifikat ha ändrats (T §3.1 s. 20).
@@ -252,7 +254,7 @@ Inre entitet (krypteras, **utan** `MIME-Version`):
 ```
 Content-Type: application/EDIFACT
 Content-Transfer-Encoding: base64
-Content-Disposition: attachment; filename=PRODAT_GX0000000001.edi
+Content-Disposition: attachment; filename=PRODAT_GX_original.edi
 ```
 
 Yttre entitet (sänds):
@@ -290,8 +292,8 @@ Källa: T A.3.7 s. 49–51; CERT-MIME-OUTER, CERT-MIME-INNER.
 ### 10.1 Vad som krypteras
 
 * **Alla PRODAT** krypteras med S/MIME. Tillhörande kvittenser (APERAK, CONTRL) krypteras inte. Andra meddelanden (t.ex. UTILTS) bara efter bilateral överenskommelse. TLS gäller alltid (T §3.1 s. 20–21; T-21, T7-EDI-SMIME).
-* Undantag: PRODAT får sändas okrypterat vid tillfälligt fel, t.ex. systemfel, alltid över TLS (T §3.1 s. 20). Har inget certifikat kunnat erhållas för mottagaren **skall** meddelandet enligt T A.3.2.1 s. 44 sändas i klartext och administratören larmas.
-  *Not:* v52 T-21 och RW-04 väljer att hålla inne meddelandet och låta behörig operatör besluta. Det är strängare än T A.3.2.1. Handboken följer källan: sänd i klartext över tvingande TLS och larma; en bolagsinställning kan kräva operatörsbekräftelse före klartext (avvikelse H1-02).
+* TLS krävs alltid; utan TLS sänds inget.
+* Undantag vid tillfälligt fel (T §3.1 s. 20; T A.3.2.1 s. 44): har inget certifikat kunnat erhållas för mottagaren sänds PRODAT **i klartext över TLS**, och larm går. I normalfall sänds PRODAT aldrig i klartext. Öppen fråga (Svk34/E53, till Svenska kraftnät: gäller T Bilaga A.3.2.1 före CP-SVK §4.4.7 c). Tills vidare: T följs, med larm; ett strängare driftval (paus) får införas bara som eget motiverat beslut med ID. v52 T-21 och RW-04 (håll inne meddelandet) är strängare än T och följs inte (avvikelse H1-02).
 
 ### 10.2 Kryptering vid sändning (T A.3.2.1 s. 43–44, A.3.7 s. 49–51)
 
@@ -335,8 +337,8 @@ Sökregler (T A.3.2.1–A.3.2.2 s. 44–45; T-23, VW-11):
 * Generering: periodicitet 1 timme, marginaltid 23 timmar, giltighet 24 timmar (A.3.5). Publicering 1 gång per dygn (A.3.4). Processöversikt: 1 dygn, marginal 3 minuter (A.4.8). Styr på den signerade listans `thisUpdate/nextUpdate`, inte på dessa siffror (CERT-CRL-PUBLICERING).
 * Hämta ny CRL när giltig saknas; valfritt inom marginaltiden; inte annars (A.3.2.2).
 * Forcerad CRL kan publiceras mellan ordinarie körningar; en tidigare hämtad lista kan vara giltig men sakna den nya spärren (A.3.6; RW-07).
-* **Kan ny CRL inte hämtas:** använd närmast föregående CRL även om den gått ut, och larma administratören (T A.3.2.1 s. 44). Detta är v52:s beslut (T-24, CERT-CRL-FEL, Q26) och avviker från CP §4.4.7 c.
-  *Not:* v52 WD-07, VW-12 och RW-04 säger i stället att automatisk sändning ska blockeras när aktuell spärrkontroll saknas. Det motsäger T-24 i samma matris. Handboken följer källan och T-24 (avvikelse H1-01). Ett certifikat som **är spärrat** i en giltig lista används aldrig.
+* **Kan ny CRL inte hämtas från någon CDP:** använd närmast föregående CRL även om den gått ut, och larma administratören (T A.3.2.1 s. 44, A.4.5 s. 53; T-24, CERT-CRL-FEL). Det gäller bara som undantag vid tillfälligt fel. Öppen fråga (Svk34/E53, till Svenska kraftnät: gäller T före CP-SVK ver 5 §4.4.7 c, där användning då sker på förlitande parts egen risk). Tills vidare: föregående CRL och larm enligt T.
+  *Not:* v52 WD-07, VW-12 och RW-04 (blockera automatisk sändning när aktuell spärrkontroll saknas) följs inte; de motsäger T-24 (avvikelse H1-01). Ett certifikat som **är spärrat** i en giltig lista används aldrig.
 
 ### 10.6 Livslängd och förnyelse
 
@@ -392,7 +394,7 @@ Certifikatprofil (funktionscertifikat, T A.3.4 s. 47–48): Version 2 (X.509 v3)
 
 Paketering:
 
-* **UTILTS**: exakt ett UNH–UNT och en juridisk mottagare (`NAD+MR`) per UNB–UNZ (U §3.6.19 s. 48; TK-03). Mottaget utbyte med flera meddelanden eller flera `NAD+MR`: öppen fråga Q3 – tills vidare positivt CONTRL om syntaxen är riktig, ingen affärsbehandling, larm.
+* **UTILTS**: exakt ett UNH–UNT och en juridisk mottagare (`NAD+MR`) per UNB–UNZ (U §3.6.19 s. 48; TK-03). Mottaget utbyte med flera meddelanden eller flera `NAD+MR`: Öppen fråga (Svk22, till Svenska kraftnät: kvittensnivå, kod och originalreferens). Tills vidare: positivt CONTRL om syntaxen är riktig, ingen import, larm och handläggning.
 * **PRODAT**: olika funktioner (`BGM/1001`) får aldrig blandas i samma utbyte (P §2.1 s. 15; TK-03). Gridex sänder ett PRODAT-meddelande per utbyte.
 * Ett syntaktiskt korrekt meddelande i ett utbyte som får negativt CONTRL får ingen affärseffekt (UCI 4 avvisar alla undernivåer) (TK-02).
 
@@ -402,7 +404,7 @@ Paketering:
 
 ### 12.1 Utväxlingslogg (T §7.7 s. 38; T-37, FW-10, WD-09)
 
-Logga per överföring: sänt/mottaget, tidpunkt, från/till (Ediel-id, ombud, SMTP-adress), interchange-id (UNB/0020), meddelandetyp, kvittensstatus (CONTRL, APERAK, ERR) och det interna system meddelandet gick till/från. Logga konvertering så att hela förloppet kan återskapas. **Spara minst 30 dagar** (får ligga på separat minne). Andra bevarandekrav (bokföring, EIFS 1 kap. 3 §, Q8) är egna regler. Dubblettkontrollen av UNB/0020 görs mot aktiva poster i loggen; hur länge dubbletter känns igen är eget designbeslut.
+Logga per överföring: sänt/mottaget, tidpunkt, från/till (Ediel-id, ombud, SMTP-adress), interchange-id (UNB/0020), meddelandetyp, kvittensstatus (CONTRL, APERAK, ERR) och det interna system meddelandet gick till/från. Logga konvertering så att hela förloppet kan återskapas. **Spara minst 30 dagar** (får ligga på separat minne). Andra bevarandekrav (bokföring, EIFS 1 kap. 3 §, Q8) är egna regler. Teknisk dubblettkontroll av UNB/0020 görs i minst 30 dagar; affärsdeduplicering sparas separat så länge processen och spårbarheten kräver (Beslut 2026-12-05 (E47); T §7.7.1 s. 38, §2.1.2 s. 12).
 
 Gridex ska dessutom spara separata tider (FW-03, GT7-06): ankomst till postserver (tillhandatid), ankomst till EDI-konverteraren, applikationens skapandetid för svaret, svarets UNB/S004 och faktisk sändning.
 
@@ -415,6 +417,7 @@ Gridex ska dessutom spara separata tider (FW-03, GT7-06): ankomst till postserve
 
 ### 12.3 Versionsövergång (T §1.4 s. 4; V04, V05, PV-001–PV-003, FT-09)
 
+* Kuvert, profil, fält, kodlistor och validering versionsstyrs per meddelandetyp, roll, miljö och faktisk giltighet, och versionen bevaras i originalärendet (Beslut 2026-12-05 (D9)).
 * Sänd alltid med den utgåva som gäller vid **sändtidpunkten**. Omsändning av tidigare meddelande använder också sändtidens version, om inte bilateralt avtal säger annat.
 * Ta i **två veckor** från ikraftträdandet även emot närmast föregående giltiga utgåva. PRODAT 2027: `E2SE6A` tas emot 2027-04-01 – 2027-04-14 (kalenderdagar), utgående är `E2SE7A` från 2027-04-01. Prova 31 mars, 1 april, 14 april och 15 april.
 * UTILTS: `E5SE5A` används i r3, r4 och r5; välj utgåva efter giltighetsdatum. r5 gäller ny sändning från 2026-10-01; r3 togs emot t.o.m. 2026-10-14 (V08).
@@ -424,7 +427,7 @@ Gridex ska dessutom spara separata tider (FW-03, GT7-06): ankomst till postserve
 
 ### 12.4 Edielportalen och adressbyte
 
-* Varje aktör har minst en inloggning, minst en synlig kontaktperson (namn eller funktion, telefon, e-post), en mottagare av "Nyhetsbrev för tekniska ändringar" och – vid kryptering – en certifikatansvarig (T §7.4 s. 37; WD-02).
+* Varje aktör har minst en inloggning, minst en synlig kontaktperson (namn eller funktion, telefon, e-post), en mottagare av "Nyhetsbrev för tekniska ändringar" och – vid kryptering – en certifikatansvarig (T §7.4 s. 37; WD-02). Detta dokumenteras per bolag; kontaktuppgifterna hålls utanför repot (Beslut 2026-12-05 (1a6)).
 * Byte av SMTP-adress: anmäl **minst 14 dagar** i förväg; bytet sker på en **vardag**; ta emot på både gammal och ny adress under den vardagen. Svenska kraftnät kontrollerar inte den nya adressen (T §3.1 s. 21; T-17, RW-03).
 * EDI-avtal: EDI 2026 tas i bruk 2026-07-01 och gäller alla aktörer från 2027-01-01 (REV4-FLOW-01 i T-39).
 
@@ -567,17 +570,21 @@ UNZ+1+NAT00000771'
 
 ---
 
-## 14. Öppna frågor och egna beslut
+## 14. Öppna frågor och beslut
 
-| # | Fråga | Tills vidare | Hänvisning |
+Status följer [BESLUT.md](BESLUT.md).
+
+| # | Fråga | Regel / tills vidare | ID |
 |---|---|---|---|
-| 1 | Utfall när UNA saknas eller har andra tjänstetecken | Tolka med standardtecken / enligt UNA; utfall enligt syntaxkontrollen | oppna2_R2 (UNA) |
-| 2 | UNB-avsändare och -mottagare ombytta men NAD rätt | Ingen CONTRL-kontroll av mottagar-id i källan; hanteras som routingfel | oppna2_R2 (UNB 0004/0010), TK-05 |
-| 3 | Inkommande UTILTS-kuvert med flera meddelanden eller flera `NAD+MR` | Positivt CONTRL, ingen affärsbehandling, larm | Q3 |
-| 4 | CONTRL-svar på testmeddelande med `0035=1` | Ärv flaggan på verifierad testväg; utelämna i AGT | oppna_C, CONTRL-UNB-0035 |
-| 5 | Id-fält med Å/Ä/Ö mottaget | Ingen avvisning, handläggning | oppna_A, ENV-LEX-ID |
-| 6 | Spärrkontroll omöjlig (ny CRL kan inte hämtas) | Föregående CRL + larm (T), inte CP | Q26, avvikelse H1-01 |
-| 7 | Certifikat och adress per bolag eller per plattform | En adress och ett certifikat per bolag och miljö | Q29, CERT-PER-BOLAG |
-| 8 | Inget mottagarcertifikat | Klartext över TLS + larm (T A.3.2.1); bolagsinställning för operatörsgrind | avvikelse H1-02 |
-| 9 | Filnamn med siffror | Tillåts (eget beslut) | T7-XML-FILNAMN |
-| 10 | Samma UNB/0020 vid omsändning efter oklart transportutfall | v52: ett utbyte som kommer fram en andra gång med samma UNB/0020 får negativt CONTRL utan ny affärseffekt (BD-06, RU-01). Gridex sänder samma fil med samma referens bara när det är styrkt att första försöket inte kom fram (beslut D12); efter negativt CONTRL eller vid rättat innehåll alltid ny referens (KRAV-3086540). | BD-06, RU-01, KRAV-3086540, D12 |
+| 1 | Utfall när UNA saknas eller har andra tjänstetecken | Öppen fråga (Svk33, till Svenska kraftnät). Tills vidare: Gridex sänder alltid UNA; mottagning tolkar enligt UNA, standardtecken om UNA saknas; negativt CONTRL bara när en syntaxregel träffar och giltig returväg finns | Svk33, E43 |
+| 2 | UNB-avsändare och -mottagare ombytta men NAD rätt | Öppen fråga (Svk14, till Svenska kraftnät). Tills vidare: ingen affärseffekt; CONTRL avgörs bara av syntaxen; ett utbyte som inte kan bindas till transport och returväg isoleras (D2); ombytt NAD+DO är fel mottagare (Svk1); okänd NAD+FR ger 27 med 40/110 | Svk14, D2 |
+| 3 | Inkommande UTILTS-kuvert med flera meddelanden eller flera `NAD+MR` | Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL, ingen import, larm och handläggning | Svk22 |
+| 4 | CONTRL-svar på testmeddelande med `0035=1` | Öppen fråga (Svk32, till Svenska kraftnät). Tills vidare: CONTRL speglar originalets 0035; APERAK speglar enligt A 05.B.5 | Svk32 |
+| 5 | Id-fält med Å/Ä/Ö mottaget | Öppen fråga (Svk36, till Svenska kraftnät). Tills vidare: ingen avvisning enbart för detta, handläggning; identifierare translittereras aldrig | Svk36, D8 |
+| 6 | Spärrkontroll omöjlig (ny CRL kan inte hämtas) | Öppen fråga (Svk34, till Svenska kraftnät). Tills vidare: föregående CRL även om den gått ut, och larm (T A.3.2.1) | Svk34, E53 |
+| 7 | Certifikat och adress för ombudet | Adressen: Beslut 2026-12-05 (1a2): en registrerad SMTP-adress för all trafik (T A.1.4). Certifikatet: Öppen fråga (Svk35, till Svenska kraftnät). Tills vidare: två bolag och DGI verifieras separat i testprofilen | 1a2, Svk35 |
+| 8 | Inget mottagarcertifikat | Öppen fråga (Svk34, till Svenska kraftnät). Tills vidare: klartext över TLS och larm (T A.3.2.1); utan TLS sänds inget; i normalfall aldrig klartext | E53, Svk34 |
+| 9 | Filnamn med siffror | Beslut 2026-12-05 (E48): egna filnamn utan siffror (T A.1.3); inkommande med siffror godtas | E48 |
+| 10 | Omsändning och UNB/0020 | Beslut 2026-12-05 (D12): PRODAT omsänds bara när det inte kom fram (fel i överföringen), UTILTS bara efter överenskommelse; samma UNB-id återanvänds aldrig för en fil som kan ha kommit fram (återanvänt interchange-id ger negativt CONTRL); vid okänd leveransstatus stäms kvittenser och utväxlingslogg av före omsändning; efter negativt CONTRL gäller E11 (ny UNB-referens) | D12, E11 |
+| 11 | Dubblettkontroll av UNB/0020 | Beslut 2026-12-05 (E47): minst 30 dagar | E47 |
+| 12 | Ombud och mandat | Beslut 2026-12-05 (1a2, D7): ombudet bara i UNB, huvudmannen i NAD; mandat kontrolleras per bolag, miljö, roll och giltighet | 1a2, D7 |

@@ -11,7 +11,7 @@ Förkortningar för källor som i 00_kuvert_och_transport.md. Kuvertets regler (
 | Uppgift | Värde | v52-ID | Källa |
 |---|---|---|---|
 | Vad | Kvittens på att ett mottaget EDIFACT-utbyte (UNA–UNZ) är syntaktiskt godkänt (positivt) eller avvisat (negativt) på UNSM-nivå. Visar också att kommunikationen fungerat och att meddelandet är "mottagaren tillhanda". | T-26, MSG-T-CONTRL | T §2.1 s. 12 |
-| Vad CONTRL **inte** prövar | Ediel-anvisningens krav (R-fält, koder, affärsregler). Det görs bara i APERAK och UTILTS-ERR. | T-27 | T §2.1.2 s. 12 |
+| Vad CONTRL **inte** prövar | Ediel-anvisningens krav (R-fält, koder, affärsregler) och identiteter. Det görs bara i APERAK och UTILTS-ERR (Enligt källa (Svk11)). | T-27 | T §2.1.2 s. 12 |
 | Vem sänder | Den som utbytet var adresserat till (UNB/S003), från den SMTP-adress originalet sändes till. Gridex sänder i rollen som originalets mottagare: DDQ-bolaget, DGI-bolaget eller ombudet om originalet var adresserat till ombudet. | T-15, WD-03 | T §5.4.4 s. 30 |
 | Till vem | Originalets avsändare (UNB/S002), dess registrerade adress för familjen enligt BPI. | T-15 | T §5.5.2 s. 31–32 |
 | Roll | DDQ och DGI sänder CONTRL på allt de tar emot och tar emot CONTRL på allt de sänder. | | |
@@ -31,8 +31,9 @@ Förkortningar för källor som i 00_kuvert_och_transport.md. Kuvertets regler (
 | Samma (föreskrift) | Meddelandet kom Gridex tillhanda (ankomst till vår postserver, före intern pollning) | **30 minuter** för kvittens | Löpande minuter | Avsändaren ska uppmärksamma oss | EIFS-D-01-04-002, T-34, KRAV-B6C5856, GT7-06 | E 1 kap. 4 § 2 st. s. 2 |
 | Mottaget CONTRL | – | Sänd **aldrig** CONTRL på CONTRL, inte heller APERAK | – | – | T-28, T-32 | T §2.1.2 s. 12 |
 | Utbytet kan inte identifieras eller saknar säker svarsväg (dekrypteringsfel, okänd mottagare, oläsbart UNB) | – | Inget CONTRL kan byggas | – | Karantän, larm, handläggning. Inga platshållarparter. | TK-01, VW-03 | T §§2.1.3, 5.5 |
-| Utbyte som inte kan bindas till ett bolag men vars syntax kan prövas och vars mottagar-id tillhör plattformen | Ankomst | Som ovan | | | Beslut D2 | OPPNA_FRAGOR F |
-| Subadressfel som gör att originalet inte når någon applikation | Ankomst | Som ovan | | Negativt CONTRL är tillåtet | RW-08, TK-05 | P §3.2 s. 89–90 |
+| Utbyte där transportavsändare, mottagande teknisk identitet och returväg kan fastställas | Ankomst | Som ovan | | CONTRL sänds; enbart möjlig parsning räcker inte | Beslut 2026-12-05 (D2) | T §2.1 s. 12, §2.1.2 s. 12 |
+| Utbyte där avsändare, mottagande identitet eller returväg inte kan fastställas | – | Inget CONTRL | – | Filen isoleras och larm går (D2) | Beslut 2026-12-05 (D2) | T §2.1 s. 12 |
+| Subadressfel som gör att originalet inte når någon applikation | Ankomst | Som ovan | | CONTRL avgörs bara av syntaxen; utan fastställbar returväg isoleras filen (D2). Fel mottagare som nått applikationen ger negativt APERAK, aldrig negativt CONTRL (Svk1) | RW-08, TK-05; D2, Svk1 | P §3.2 s. 89–90 |
 
 Ett CONTRL per mottaget utbyte, oavsett antal meddelanden eller transaktioner (T §2.1.2 s. 13). Positivt CONTRL när inga syntaxfel finns, negativt vid minst ett fel.
 
@@ -44,15 +45,15 @@ Gridex ska spara separata tider: ankomst postserver, ankomst EDI-konverterare, C
 |---|---|---|---|---|---|
 | Eget utbyte sänt | Vår sändning | 30 min | Utebliven CONTRL är en felsituation: larm, utred transport (DSN), kontakta motparten | CONTRL-LARM, KRAV-29E356A | T §2.1 s. 12; U §4 s. 103 |
 | Negativt CONTRL mottaget | Mottagning | Omgående | **Automatiskt larm** för felsökning och åtgärd | CONTRL-LARM, T-34 | T §2.1 s. 12 |
-| Kvittens saknas för eget meddelande enligt E 7–11 kap. (elhandelsföretaget) | När 30-minutersfristen löpt ut (öppen fråga Q-D-01) | **3 vardagar** | Uppmärksamma mottagaren (kontakt utanför Ediel) | EIFS-D-01-04-003, TD-04, RT-09 | E 1 kap. 4 § 3 st. s. 2; H §10.1.10 s. 190 |
-| Samma för DGI (Z13, Z18) | som ovan | 3 vardagar | Föreskriften kräver det inte för energitjänsteföretag; Gridex gör samma (beslut D14) | | OPPNA_FRAGOR D14 |
+| Kvittens saknas för eget meddelande enligt E 7–11 kap. (elhandelsföretaget) | När kvittensen uteblev: Gridex sändtid + 30 minuter (konservativ startpunkt). Öppen fråga (Ei3, till Ei). | **3 vardagar** | Påtala för mottagaren efter 30 minuter, senast inom tre vardagar; eskalera innan tredje vardagen passerar | EIFS-D-01-04-003, TD-04, RT-09; Ei3 | E 1 kap. 4 § 3 st. s. 2; H §10.1.10 s. 190 |
+| Samma för DGI (Z13, Z18) | som ovan | 3 vardagar | Gridex interna bevakning med samma regel (föreskriften avser 7–11 kap.); gemensamt krav-id D14/E39 | Beslut 2026-12-05 (D14, E39) | E 1 kap. 4 § 3 st. |
 
 ### 2.2 Efter negativt CONTRL på eget utbyte
 
 | Original | Åtgärd | v52-ID | Källa |
 |---|---|---|---|
-| PRODAT | Rätta och sänd **hela** meddelandet på nytt med **ny UNB/0020**. Länka försöket till originalet. Samma BGM-id får behållas när affärsinnehållet är identiskt och originalet stoppades vid syntaxkontrollen (designval). | T-35, KRAV-3086540 | P §§3.2, 4.1 s. 89–90, 109–110; T §1.4 s. 4 |
-| UTILTS | Ny UNB/BGM/IDE för förnyad rapport; behåll period och uppdateringstid vid oförändrat innehåll | KRAV-6B3DAB0, BD-06 | U §§3.6.13–3.6.14 s. 41–46 |
+| PRODAT | Rätta och sänd **hela** meddelandet på nytt med **ny UNB/0020**, unik över tid. Länka försöket till originalet. Källan ställer inget generellt krav på att BGM-id behålls; BGM följer det konkreta flödets profil, och ändras själva transaktionen gäller E10 (Beslut 2026-12-05 (E11)). | T-35, KRAV-3086540; E11 | P §§3.2, 4.1 s. 89–90, 110; T §2.1.1 s. 13, §4.2.1 |
+| UTILTS | Ny UNB/BGM/IDE för förnyad rapport; behåll period och uppdateringstid vid oförändrat innehåll. Återanvänt dokument-id (203) från samma avsändare ger 313/42/203, återanvänt 505 ger 313/42/505 (D12) | KRAV-6B3DAB0, BD-06; D12, E11 | U §§3.6.13–3.6.14 s. 41–46 |
 | APERAK eller UTILTS-ERR | Bygg om kvittensen och sänd igen med ny UNB/0020; affärsutfallet ändras inte | T-32 | T §2.2 s. 18 |
 | Oklart transportutfall eller motstridiga kvittenser | Ingen automatisk ny affärshändelse; utred (SF-04) | T-35, KRAV-E4B9DEC | P §4.1 |
 
@@ -116,7 +117,7 @@ Källa: T §2.1.3 s. 15 (diagram, fetstil = används); VW-01. UCM/UCS/UCD och UC
 | Prioritet | UNB/0029 | X | a1 | utelämna | | CONTRL-UNB-0029 |
 | Begäran om CONTRL | UNB/0031 | X | n1 | **utelämna** | CONTRL kvitteras aldrig | CONTRL-UNB-0031 |
 | Kommunikationsavtal | UNB/0032 | X | an..35 | utelämna | | CONTRL-UNB-0032 |
-| Testindikator | UNB/0035 | D | n1 | `1` endast när CONTRL-utbytet är ett testmeddelande; annars utelämna | Öppen fråga om arv från original | CONTRL-UNB-0035 |
+| Testindikator | UNB/0035 | D | n1 | Speglar originalets 0035: `1` när originalet har `1`, annars utelämna | Öppen fråga (Svk32, till Svenska kraftnät). Tills vidare: spegla originalet (analogi) | CONTRL-UNB-0035, Svk32 |
 | Meddelandereferens | UNH/0062 | M | an..14 | Egen, unik i svarsutbytet (Gridex: `1`) | Samma i UNT | CONTRL-UNH-0062 |
 | Meddelandetyp | UNH/S009/0065 | M | an..6 | `CONTRL` | | CONTRL-UNH-S009-0065 |
 | Version | UNH/S009/0052 | M | an..3 | `2` | | CONTRL-UNH-S009-0052 |
@@ -165,7 +166,7 @@ R = alltid, D = villkor i kolumnen "Villkor", O = valfri, – = används inte. G
 | UNB/S004, 0020 | R | R | R | R | egna värden |
 | UNB/0026 | D | D | D | D | `orig.0026 != null` → kopiera; annars utelämna |
 | UNB/0031 | – | – | – | – | aldrig |
-| UNB/0035 | D | D | D | D | `utbyte_är_test == true` |
+| UNB/0035 | D | D | D | D | `orig.0035 == 1` (Svk32, tillfälligt driftval) |
 | UNH | R | R | R | R | `CONTRL:2:2:UN:EDIEL2` |
 | UCI/0020 | R | R | R | R | `left(decode(orig.0020), 14)` |
 | UCI/S002/0004, S003/0010 | R | R | R | R | kopiera |
@@ -189,14 +190,14 @@ Utförs mot aktuell UNSM-katalog (PRODAT D.97A, APERAK D.96A/D.04A, UTILTS D.02B
 |---|---|---|---|
 | Alla M-segment och M-element finns | UNH saknar S009/0057 i UNSM-mening, BGM saknas | T-27 | T §2.1.2 s. 13 |
 | Elementformat stämmer | `UNB/S004/0019=930` | T-27 | T s. 13 |
-| Repetitioner av segment och grupper inom max | För många DTM i en grupp | T-27 | T s. 13 |
+| Repetitioner av segment och grupper inom UNSM-max | För många förekomster enligt UNSM PRODAT D.97A. En upprepning som UNSM tillåter men Ediel-anvisningen inte tillåter (t.ex. dubblerad CCI++Z13 eller RFF+LI, DTM i SG8 över 5) prövas i APERAK, inte här (Svk9, E25) | T-27; Svk9 | T s. 12–13 |
 | Inte fler element/komponenter än tillåtet | Sex komponenter i S009 | T-27 | T s. 13 |
 | UNT/0074 = antal segment UNH–UNT | `UNT+17` när det är 18 | ENV-UNT-0074 | T s. 13 |
 | UNZ/0036 = antal meddelanden | `UNZ+2` med ett UNH | ENV-UNZ-0036 | T s. 13 |
-| Separatorer enligt UNA | Annat elementtecken utan UNA | T-27 | T s. 13 |
+| Separatorer enligt UNA | Annat elementtecken utan UNA. Utfallet när UNA saknas eller avviker: Öppen fråga (Svk33, till Svenska kraftnät). Tills vidare: standardtecken när UNA saknas; negativt CONTRL bara när en syntaxregel träffar och giltig returväg finns (E43) | T-27; Svk33, E43 | T §2.1.2 s. 13, §4.1.1 s. 23 |
 | UNB/0020 = UNZ/0020 | Olika | ENV-UNZ-0020 | T s. 13 |
 | UNH/0062 = UNT/0062 | Olika | ENV-UNT-0062 | T s. 13 |
-| UNB/0020 unikt från avsändaren (dubblett bland aktiva poster i EDI-loggen) | Samma utbyte sänt två gånger | T-05, WD-09, RU-01 | T s. 13 |
+| UNB/0020 unikt från avsändaren (teknisk dubblettkontroll i minst 30 dagar, E47) | Samma utbyte sänt två gånger | T-05, WD-09, RU-01; E47, D12 | T s. 13 |
 | Inledande nollor i variabelt numeriskt fält | `UNT+018` | ENV-LEX-NUMBER | T s. 13 |
 | Avslutande blanksteg (även NBSP) | `NAD+UD+…+Anna ` | T-27, VW-06 | T §§2.1.1, 6 s. 12, 34 |
 | Styrtecken (C0, DEL, C1, även CR/LF) i avkodad nyttolast | radbrytning mellan segment | T-08 | T §6 s. 34 |
@@ -205,7 +206,9 @@ Utförs mot aktuell UNSM-katalog (PRODAT D.97A, APERAK D.96A/D.04A, UTILTS D.02B
 
 **Ger inte** negativt CONTRL (T §7.5; T-09, VW-08): saknat Ediel-R-fält, fel kod, `X`-märkt eller ouppfyllt `D`-element som är giltigt i UNSM, UNH/0068 eller S010, saknad UNB/0031, felaktig ämnesrad, gemener i id-fält. Dessa hanteras i APERAK eller inte alls.
 
-Ordning när subadress eller mottagare är fel: pröva routinggrenen innan CONTRL reserveras. Når originalet ingen applikation → negativt CONTRL. Kan applikationen svara → positivt CONTRL och negativ APERAK. Har positivt CONTRL redan sänts gäller det; problemet hanteras med APERAK eller manuellt (RW-08).
+En placering som bryter UNSM-strukturen (obligatoriska segment, repetitioner, grupper) ger negativt CONTRL. Är filen syntaktiskt giltig men saknar ett fält som Ediel-anvisningen kräver i gruppen ges negativt APERAK med ERC 41, A904 = fältnumret och A905 `<Fältnamn> saknas`. Om ett visst segmentexempel bryter UNSM avgörs av UNSM-diagrammet för PRODAT D.97A (Enligt källa (Svk11); T §2.1.2 s. 12–13).
+
+När subadress eller mottagare är fel: CONTRL avgörs bara av syntaxen och kontrollerar inte identiteter. Kan avsändare, mottagande teknisk identitet och returväg fastställas sänds CONTRL enligt syntaxutfallet; fel mottagare som nått applikationen ger negativt APERAK (Svk1). Kan de inte fastställas isoleras filen och larm går, utan CONTRL (D2, Svk14). Har positivt CONTRL redan sänts gäller det; problemet hanteras med APERAK eller manuellt (RW-08).
 
 ### 6.2 Gridex som mottagare av CONTRL (VW-04, KRAV-74263CA)
 
@@ -333,14 +336,18 @@ Gridex tar emot `UCI+GX0000000001+11111:ZZ+22222:ZZ+7'`. Koden 7 finns inte i sv
 
 ---
 
-## 8. Öppna frågor och egna beslut
+## 8. Öppna frågor och beslut
 
-| # | Fråga | Tills vidare | Hänvisning |
+Status följer [BESLUT.md](BESLUT.md).
+
+| # | Fråga | Regel / tills vidare | ID |
 |---|---|---|---|
-| 1 | Ska CONTRL på testmeddelande (`0035=1`) ärva flaggan? | Ja på verifierad testväg utanför AGT; i AGT utelämnas | CONTRL-UNB-0035, oppna_C |
-| 2 | Startpunkt för avsändarens tre vardagar vid saknad kvittens | Från utgången av 30-minutersfristen | Q-D-01, EIFS-D-01-04-003 |
-| 3 | CONTRL på utbyte som inte kan bindas till bolag | Sänds om syntaxen kan prövas och mottagar-id tillhör plattformen | D2 |
-| 4 | Inkommande UTILTS-kuvert med flera meddelanden | Positivt CONTRL om syntaxen är riktig; ingen affärsbehandling; larm | Q3 |
+| 1 | Ska CONTRL på testmeddelande (`0035=1`) bära flaggan? | Öppen fråga (Svk32, till Svenska kraftnät). Tills vidare: CONTRL speglar originalets 0035; portalens AGT-filer saknar flagga | Svk32 |
+| 2 | Startpunkt för avsändarens tre vardagar vid saknad kvittens | Öppen fråga (Ei3, till Ei). Tills vidare: från att kvittensen uteblev, Gridex sändtid + 30 minuter; gäller även egna Z13/Z18 som intern bevakning | Ei3, D14, E39 |
+| 3 | CONTRL vid obunden överföring | Beslut 2026-12-05 (D2): CONTRL sänds på alla Ediel-meddelanden utom CONTRL, men bara när transportavsändare, mottagande teknisk identitet och returväg kan fastställas; annars isolering och larm | D2 |
+| 4 | Inkommande UTILTS-kuvert med flera meddelanden eller olika `NAD+MR` | Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL om syntaxen är riktig; ingen import; larm och handläggning | Svk22 |
 | 5 | Svarets egen subadress (UNB/S002/0008) | Utelämnas av Gridex | CONTRL-UNB-S002-0008 |
-| 6 | Hur länge dubbletter av UNB/0020 känns igen | Minst utväxlingsloggens 30 dagar; eget designbeslut | WD-09 |
-| 7 | Negativ CONTRL och samma BGM-id vid omsändning av PRODAT | Behåll BGM-id när innehållet är oförändrat (designval) | KRAV-3086540 |
+| 6 | Hur länge dubbletter av UNB/0020 känns igen | Beslut 2026-12-05 (E47): minst 30 dagar; affärsdeduplicering separat | E47 |
+| 7 | BGM-id vid omsändning efter negativt CONTRL | Beslut 2026-12-05 (E11): ny UNB-referens; BGM följer flödets profil (inget generellt krav på samma BGM-id) | E11, D12 |
+| 8 | Segment i fel grupp | Enligt källa (Svk11): brott mot UNSM ger negativt CONTRL; saknat anvisningsfält ger APERAK ERC 41 | Svk11 |
+| 9 | UNA saknas eller avviker | Öppen fråga (Svk33, till Svenska kraftnät). Tills vidare: se §6.1 | Svk33, E43 |

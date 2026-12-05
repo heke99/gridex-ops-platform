@@ -22,7 +22,7 @@ Kvittensnivåerna är skilda: CONTRL för syntax (hela utbytet), APERAK för app
 
 | Nr | Regel | Källa | v52-ID |
 |---|---|---|---|
-| A1 | APERAK sänds alltid. Avsändaren ska begära APERAK (`AB`) i alla PRODAT utom Z01. Saknas begäran avvisas meddelandet inte och APERAK sänds ändå. | P §3.2 s. 89, bilaga 4 s. 122; T §2.2 s. 18 | VP-07, Q30 |
+| A1 | APERAK sänds alltid. Gridex sänder alltid 313 (`AB`); fältet är R i alla PRODAT utom Z01, där det är O. Saknas begäran avvisas meddelandet inte och APERAK sänds ändå. Ogiltigt värde (annat än AB/NA): Öppen fråga (Svk4, till Svenska kraftnät), tills vidare 42/313. | P §3.2 s. 89, bilaga 4 s. 122; T §2.2 s. 18 | VP-07; Svk4 |
 | A2 | Frist: 30 minuter från att PRODAT-filen kom mottagarens EDI-system tillhanda (kvitterad med CONTRL). APERAK ska kunna genereras automatiskt. | P §3.2 s. 89; EIFS 1 kap. 4 § | EIFS-D-01-04-002 |
 | A3 | Vänteköer används inte: inget "mottaget men ej behandlat"-APERAK. | P §3.1 s. 88 | – |
 | A4 | Är en anläggning fel avvisas bara den; övriga korrekta godkänns. Hela meddelandet avvisas inte. | P §3.2 s. 90 | P-31, SF-01 |
@@ -31,22 +31,22 @@ Kvittensnivåerna är skilda: CONTRL för syntax (hela utbytet), APERAK för app
 | A7 | Samma anläggning med samma bytestidpunkt i flera PRODAT: bara den i det första korrekta meddelandet beaktas; senare avvisas som applikationsfel. Rättelser av tidigare felaktiga meddelanden behandlas. | P §3.2 s. 90 | P-33 |
 | A8 | Z03C som sänds enligt reglerna innan Z04L/LK gått iväg ska alltid ha positivt APERAK. | P §3.2 s. 90 | C-BEFORE-Z04 |
 | A9 | Nätet får inte sända Z04 på en anläggning som avvisats i negativt APERAK på Z03. Z04 som kommer före positivt APERAK på Z03 räknas som kvittens. | P §3.2 s. 90 | SF-03, P-34 |
-| A10 | Rättat PRODAT efter negativt APERAK får nytt 203 (BGM/1004). | P §3.2 s. 90 | P-33, PV-003 |
+| A10 | Rättat PRODAT efter negativt APERAK är en ny affärstransaktion med nytt UNB-id och nytt 203 (BGM/1004). RFF+LI följer profilens regel; där profilen inte anger annat får Z03 och Z18 nytt LI. | P §3.2 s. 89–90 | P-33, PV-003; E10 |
 | A11 | Rapportera om möjligt alla fel för en anläggning, varje fel i eget ERC och FTX. | P §3.2 s. 90 | REV4-P-09 |
-| A12 | PRODAT till fel mottagare ger negativt APERAK (applikationsfel). Rätt mottagare men fel subadress: negativt APERAK om möjligt. Når meddelandet ingen applikation: negativt CONTRL. | P §3.2 s. 90 | P-35, TK-05, Q22 |
+| A12 | PRODAT till fel mottagare (giltigt NAD+DO för annan aktör) ger negativt APERAK som applikationsfel, aldrig negativt CONTRL, när filen nått applikationen. Kvittensen sänds från den SMTP-adress filen kom till, adresseras från den aktör originalet var adresserat till och bara från en identitet Gridex är behörigt att företräda. En fil som inte kan bindas till en sådan returväg isoleras (D1, D2). Felkod: Öppen fråga (Svk1, till Svenska kraftnät), tills vidare 42/208 (40/107 och 40/110 används inte). | P §3.2 s. 90; T §5.4.4 s. 30 | P-35, TK-05; Svk1, D1 |
 | A13 | CONTRL sänds även på APERAK. APERAK sänds aldrig på APERAK eller CONTRL. | P §3.2 s. 90; T §2.1 | P-34, TK-04 |
 | A14 | Kontrollera helavvisningsgrunder (huvud, 314-sekvens) före objektutfall. | P §3.5 s. 100 | REV4-P-08 |
 | A15 | Juridisk svarsavsändare i NAD+FR och verifierad juridisk originalavsändare i NAD+DO. Kan rätt juridisk avsändare inte styrkas sänds inget kundinnehållande negativt APERAK; felet hålls i behörig driftväg. | P §3.5 s. 103–104 | REV4-P-14, AP-PRODAT-A207, AP-PRODAT-A208 |
 | A16 | Saknas läsbart 203 i originalet kan A255 inte fyllas; ingen ersättningsreferens (UNB, UNH eller påhittad) får användas. | P §3.3 s. 92 | SF-02, AP-PRODAT-A255 |
 | A17 | Extra uppgifter i X-, streck- eller ej uppfyllda D-positioner ska inte ge negativt APERAK. | P bilaga 4 s. 121 | SF-09 |
-| A18 | Omsändning av PRODAT får bara ske om meddelandet inte kom fram; efter negativt CONTRL rättas hela meddelandet. | P §4.1 s. 109 | P-33 |
+| A18 | Omsändning av PRODAT får bara ske om meddelandet inte kom fram (fel i överföringen); samma UNB-id återanvänds aldrig för en fil som kan ha kommit fram. Efter negativt CONTRL rättas hela meddelandet och sänds med ny UNB-referens. | P §4.1 s. 110; T §2.1.2 s. 13 | P-33; D12, E11 |
 
 ## 3. BGM/1225: 27 eller 34
 
 | Kod | Betydelse | När | Följd | Källa / v52 |
 |---|---|---|---|---|
 | `34` | Accepted with amendment – PRODAT bearbetat | Alltid när minst en anläggning kan läsas in, även om alla avvisas. Även när ett allvarligt fel avbryter genomgången efter att några anläggningar behandlats; då tas manuell kontakt om de okvitterade. | Utfall per anläggning i SG3 | P §3.5 s. 100; VP-08, TK-06 |
-| `27` | Not accepted – hela PRODAT avvisat | Inläsningen avbryts före första LIN; huvudet kan inte läsas; anläggningssekvensen saknas, har lucka, börjar inte på 1 eller är i fel ordning (fält 314). v52 tillämpar 27 även på meddelandedubblett (40/103) och okänd avsändare (40/110) samt på andra huvudfel. | Minst ett ERC; inga anläggningar godkänns | P §3.5 s. 100, bilaga 4 s. 122; REV4-P-08, TK-05, oppna2_R2 |
+| `27` | Not accepted – hela PRODAT avvisat | Endast när mottagaren inte kan läsa in en enda anläggning: inläsningen avbryts före första LIN (t.ex. fel i huvudet, 207, 208 eller 312 som gör meddelandet obearbetbart), anläggningssekvensen saknas, har lucka, börjar inte på 1 eller är i fel ordning (fält 314), meddelandedubblett (40/103) eller okänd avsändare i NAD+FR (40/110). Kan minst en anläggning läsas in används 34. 27 används bara i undantagsfall. 40/102 bara när huvudet faktiskt inte kan läsas | Minst ett ERC per upptäckt fel; inga anläggningar godkänns | P §3.5 s. 100 och 105, bilaga 4 s. 122; REV4-P-08, TK-05; Enligt källa (Svk2), Beslut 2026-12-05 (E2) |
 | annan kod | – | Mottaget APERAK med annan kod än 27/34 | Applikationsavvikelse och kontakt med avsändaren; inget negativt CONTRL | P §3.5 s. 100; TK-05, VP-08 |
 
 ## 4. Segmentdiagram och uppbyggnad
@@ -147,8 +147,8 @@ Kod 101 finns inte. Bilagans exempel skriver "Liknande meddelande mottaget tidig
 - A905 vid 42: `Felaktigt <fältnamn> <felaktigt värde>`.
 - Specialregel: saknas 209 och/eller 226 läggs kundid till: `Anläggnings-id saknas, kundid = <227>` respektive `Ärendereferens saknas, kundid = <227>` (P §3.3 s. 96). Kundid återges bara när rätt svarsmottagare är styrkt (AP-PRODAT-A905).
 - Fältnamnet är det svenska namnet i P §2.2 (AP-PRODAT-A905).
-- A905 är högst 70 tecken (an..70). Om det felaktiga värdet gör texten längre kortar Gridex värdet så att texten ryms (eget beslut). Tecknen `'`, `+`, `:` och `?` i värdet föregås av `?`.
-- Vid sekvensfel 314: ERC 42, A904 `314`, A905 `Felaktigt Sekvensnummer <värde>` och BGM 27 (beslut D10, öppen fråga).
+- FTX med A905 sänds alltid (fältet är R). A905 är högst 70 tecken (an..70). Om det felaktiga värdet gör texten längre kortar Gridex det citerade värdet så att texten ryms; tecknen `'`, `+`, `:` och `?` i värdet föregås av `?`. Saknas ett säkert representativt citat utelämnas bara själva citatet, och originalet bevaras i skyddat arkiv (Beslut 2026-12-05 (E6)).
+- Vid sekvensfel 314: BGM 27 och Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: ERC 42, A904 `314`, A905 `Felaktigt Sekvensnummer <värde>`, eller ERC 41 `Sekvensnummer saknas`, utan A903 (D10).
 
 | A904 | A905 vid 41 | A905 vid 42 |
 |---|---|---|
@@ -203,14 +203,14 @@ Fältnamnen är P §2.2 s. 17–24. 233 och 209 har samma svenska namn i P §2.2
 | 1 | Syntax och kuvert | CONTRL (positivt eller negativt) inom 30 min; inget APERAK på APERAK | TK-04 |
 | 2 | A207 = den part Gridex sände till, A208 = Gridex juridiska id | Avvikelse: ingen affärseffekt, larm | REV4-P-14 |
 | 3 | A255 (RFF+ACW) = 203 i ett eget PRODAT till just den parten | Ingen träff: larm och utredning, ingen effekt | AP-PRODAT-A255, SF-05 |
-| 4 | BGM/1225 | 27: alla objekt i originalet avvisade. 34: utfall per SG3. Annan kod: avvikelse och kontakt | VP-08, TK-05 |
+| 4 | BGM/1225 | 27 på meddelande och 34 på objekt; både 27 och 34 godtas vid huvudfel. 27: alla objekt i originalet avvisade. 34: utfall per SG3. En negativ kvittens ger aldrig godkänd affärseffekt. Motsäger kod, referens och omfattning varandra registreras konflikt och bara berörda objekt utreds. Annan kod: avvikelse och kontakt | VP-08, TK-05; E3 |
 | 5 | Varje SG3: matcha RFF+Z07 och RFF+LI mot originalets objekt (209 och 226) | ERC 100: objektet godkänt. 40/41/42: objektet avvisat med orsak; flera SG3 för samma objekt samlas | P-31, REV4-P-09 |
 | 6 | Objekt i originalet utan utfall | Vänta på ytterligare APERAK (A5) till 30-minutersgränsen; därefter larm och kontakt | P §3.2 s. 89–90; TK-06 |
-| 7 | Dubbel kvittens för samma objekt | Första godkända utfallet står kvar; konflikt (100 och negativt) går till utredning | SF-03-principen; eget beslut |
+| 7 | Dubbel kvittens för samma objekt | Det först **sända** korrekta APERAK för ett original och objekt gäller; avgör på sändordning, inte ankomstordning. Ett senare APERAK med motsatt utfall ändrar inte utfallet utan markeras som avvikelse och löses manuellt eller genom kancellering eller rättelse där en sådan process finns. Upprepade identiska APERAK är dubbletter. Svar för skilda objekt i samma original behandlas var för sig | T §2.2 s. 18; P §3.2 s. 89; Beslut 2026-12-05 (E24) |
 | 8 | 40/103 på ett omsänt meddelande | Spara som dubblettdiagnos; avvakta ursprungsutfallet | SF-05 |
 | 9 | Affärssvar (Z02/Z04/Z05) före positivt APERAK | Affärssvaret räknas som kvittens; sena APERAK ger inget fel | SF-03, P-34 |
 
-Ett negativt APERAK eller negativt CONTRL larmas automatiskt hos avsändaren (T §2.1 s. 12; EIFS-D-01-04-001). Saknas kvittens ska mottagaren uppmärksammas inom tre vardagar (EIFS 1 kap. 4 § 3 st.).
+Ett negativt APERAK eller negativt CONTRL larmas automatiskt hos avsändaren (T §2.1 s. 12; EIFS-D-01-04-001). Saknas kvittens efter 30 minuter ska mottagaren uppmärksammas, senast inom tre vardagar räknat från att kvittensen uteblev (EIFS 1 kap. 4 § 3 st.; D14). Startpunkten: Öppen fråga (Ei3, till Ei). Tills vidare: Gridex sändtid + 30 minuter.
 
 ## 8. Kompletta exempel
 
@@ -329,17 +329,23 @@ UNZ+1+N0000001305'
 
 Antal exempel: 5 (positivt, blandat, två helavvisningar, negativt mottaget). Fler negativa exempel finns i filerna 11–18.
 
-## 9. Öppna frågor och egna beslut
+## 9. Öppna frågor och beslut
 
-| Fråga | Hantering | Hänvisning |
+Status följer [BESLUT.md](BESLUT.md).
+
+| Fråga | Regel / tills vidare | ID |
 |---|---|---|
-| Felkod vid sekvensfel 314 | BGM 27, ERC 42, A904 314, "Felaktigt Sekvensnummer <värde>" | D10, REV4-P-08 |
-| BGM 27 eller 34 vid fel i 207, 208, 312 | 27 (huvudfel) | oppna2_R1 |
-| BGM vid 40/103 och 40/110 | 27 | oppna2_R2 |
-| Fel mottagare trots rätt NAD+DO | ERC 42/208 från adresserad identitet + handläggning | Q22 |
+| Felkod vid sekvensfel 314 | Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/314 `Felaktigt Sekvensnummer <värde>` eller 41 `Sekvensnummer saknas`, utan A903 | Svk3, D10 |
+| BGM 27 eller 34 vid fel i 207, 208, 312 | Enligt källa (Svk2), Beslut 2026-12-05 (E2): 27 bara när ingen anläggning kan läsas in, annars 34 | Svk2, E2 |
+| BGM vid 40/103 och 40/110 | 27 (hela meddelandet obearbetbart); vid mottagning godtas 27 och 34 (E3) | Svk14, E3 |
+| Fel mottagare trots rätt NAD+DO | Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: ERC 42/208 från adresserad identitet; oklar bindning till handläggningskö | Svk1, D1 |
 | Ordning RFF+Z07 / RFF+LI | Sänd Z07 före LI; ta emot båda; prova mot exakt profil (27.A) | AP-PRODAT-A209 (avvikelsekolumn) |
 | A209 längre än 25 tecken i originalet | Ingen avkortning; utred | REV4-P-10 |
-| A905 längre än 70 tecken | Korta det citerade värdet | eget beslut |
-| DTM+178 alltid med | Ja, för spårbarhet | eget beslut (fältet är O) |
+| A905 längre än 70 tecken | Beslut 2026-12-05 (E6): korta det citerade värdet; FTX sänds alltid | E6 |
+| DTM+178 i PRODAT-APERAK | Beslut 2026-12-05 (E4): frivilligt (A901 O); Gridex sänder det alltid när faktisk registrerad ankomsttid finns | E4 |
 | Tidsbas för DTM+137/178 under sommartid i bilagans exempel | Gridex skriver normaltid enligt §2.6 | GT7-07 |
-| Ett ERC per anläggning när anläggningen har flera register (flera LIN) | Ett SG3 per anläggning, med 209 och 226 | P §3.5 s. 105 ("per anläggning"); eget beslut för flera LIN |
+| Ett ERC per anläggning när anläggningen har flera register (flera LIN) | Beslut 2026-12-05 (E5): en SG3 per anläggning (209 och 226); alla fel för anläggningen rapporteras om möjligt med ett ERC per fel och sparas även internt | E5 |
+| Två APERAK med motsatt utfall för samma objekt | Beslut 2026-12-05 (E24): det först sända korrekta gäller | E24 |
+| Dubblerat fält som UNSM tillåter | Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 med A904 för fältet | Svk9, E25 |
+| Version utanför fönstret (fält 312) | Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/312 | Svk13 |
+| Z13–Z18 med gasprofil | Öppen fråga (Svk15, till Svenska kraftnät). Tills vidare: BGM 27, ERC 40/A903 100 | Svk15 |

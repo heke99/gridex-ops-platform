@@ -32,10 +32,10 @@ Källa: P §2.1 s. 14–15, §2.6 s. 66–67; v52 Meddelanden och undertyper rad
 | från 2027-04-01 (27.A r1) | `PRODAT:D:97A:UN:E2SE7A` | `APERAK:D:96A:UN:E2SE7A` | `23-DDQ-PRODAT` | P27 §2.6 s. 42, §3.5 s. 99; v52 PV-001, P27-AP-UNH0057 |
 | 2027-04-01 – 2027-04-14 | Mottagning: även närmast föregående `E2SE6A` ska tas emot och tolkas med sin egen kodlista. Utgående trafik använder alltid `E2SE7A`. | | | T §1.4 s. 4; v52 PV-002, REV4-FLOW-06, BD-01 |
 
-- Bilaga 4 s. 122 trycker `E2SE5A` som giltig elkod. Det är en kvarvarande äldre version; kontrollera `E2SE6A` (v52 MC-01, P-K-122-1-03; öppna frågor oppna2_R3 och Q2 besvarad).
-- Omsändning efter profilbytet använder version vid sändtid och ny 203 (v52 PV-003).
+- Bilaga 4 s. 122 trycker `E2SE5A` som giltig elkod. Det är en kvarvarande äldre version som inte är underhållen; kontrollera `E2SE6A` (v52 MC-01, P-K-122-1-03). `E2SE5A` och annan version utanför fönstret är ogiltig och ger BGM 27 enligt Svk2. Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: ERC 42 med A904 312 (härledd, ej uttrycklig).
+- Omsändning efter profilbytet använder version vid sändtid och ny 203 (v52 PV-003; Beslut 2026-12-05 (D9)).
 - `23-DGI-PRODAT` gäller bara energitjänsteföretagets Z13/Z14/Z15/Z18 och hör inte till elhandelsföretagets flöden (P bilaga 4 s. 122; v52 BD-04).
-- Affärsregler har egna datum, oberoende av filprofilen: Z04L inom 24 timmar från godkänd Z03L från 2027-01-01 (v52 P-05, V46-B01), Z26 får även betyda sistahandsleverantör från 2027-07-01 (v52 PV-008, VP-12).
+- Affärsregler har egna datum, oberoende av filprofilen: Z04L inom 24 timmar från nätets mottagning av Z03L från 2027-01-01 (E23, Svk38), Z04A (`Z26`) är ordinarie anvisning till och med 2027-06-30 och används från 2027-07-01 bara när elhandlaren förlorat sitt balansansvar och det inte återställts (Svk5; v52 PV-008, VP-12).
 
 ## 3. Kuvert UNA … UNZ
 
@@ -316,11 +316,11 @@ NAD+Z02: utelämna 3207 och alla namn- och adresselement (REV5-P-08, REV7-STR-02
 |---|---|---|
 | Segmentordning | UNH, BGM, DTM, FTX, SG4, SG8 …, UNT. Inom SG8: LIN, DTM, FTX, SG12, SG14, SG16, SG17. | P §2.5 s. 40; BYGG-P-02…06 |
 | SG4 | NAD+FR före NAD+DO. SG6/RFF+XA direkt efter NAD+FR. | BYGG-P-02 |
-| SG14 | Varje CCI följs direkt av sin CAV. Ordningen mellan egenskaperna är inte föreskriven; Bilaga 5 visar olika ordning. Gridex sänder i stigande kodordning: Z02, Z03, Z04, Z05, Z06, Z07, Z08, Z09, Z12, Z13, Z14, Z15, Z16, Z17, Z22, Z23, Z24, Z25 (alla 18 koder i v52 Elementstruktur SG14/CCI 6313; de som inte används i undertypen utelämnas). Gridex tar emot valfri ordning. | P bilaga 5 s. 128–142; eget beslut (se EGNA_BESLUT.md) |
-| SG16 | Ordningen mellan RFF är inte föreskriven. Gridex sänder MG, Z02, VC, Z05, Z06, Z07, Z08, ANJ, LI, Z09 (alla tio kvalificerare i v52 Elementstruktur SG16/RFF 1153). Gridex tar emot valfri ordning. | P §2.6 s. 78–80; eget beslut (se EGNA_BESLUT.md) |
-| SG17 | Ordningen mellan NAD är inte föreskriven. Gridex sänder UD, IT, IV, Z02 (alla fyra roller i v52 Elementstruktur SG17/NAD 3035). Gridex tar emot valfri ordning. | P §2.6 s. 81–85; eget beslut (se EGNA_BESLUT.md) |
-| Upprepning | Samma CCI, RFF-kvalificerare eller NAD-roll får bara förekomma en gång per SG8. Dubbel förekomst ger vid mottagning ERC 42 för fältet. | v52 öppen fråga oppna2_R2 (R2-DUBBEL) |
-| Fel grupp | Ett segment som står i fel segmentgrupp (t.ex. DTM efter RFF) är öppet i v52: negativt CONTRL eller ERC 41 för fältet. Gridex sänder aldrig så; vid mottagning ger syntaxfel CONTRL, annars ERC 41 på fältet. | v52 öppen fråga oppna2_R1 |
+| SG14 | Varje CCI följs direkt av sin CAV. Ordningen mellan egenskaperna är inte föreskriven; Bilaga 5 visar olika ordning. Gridex sänder i stigande kodordning: Z02, Z03, Z04, Z05, Z06, Z07, Z08, Z09, Z12, Z13, Z14, Z15, Z16, Z17, Z22, Z23, Z24, Z25 (alla 18 koder i v52 Elementstruktur SG14/CCI 6313; de som inte används i undertypen utelämnas). Gridex tar emot valfri ordning så länge EDIFACT-grammatiken för grupp, segment, position och upprepning följs. | P bilaga 5 s. 128–142; P27 Bilaga 5 s. 139–141; Beslut 2026-12-05 (E1) |
+| SG16 | Ordningen mellan RFF är inte föreskriven. Gridex sänder MG, Z02, VC, Z05, Z06, Z07, Z08, ANJ, LI, Z09 (alla tio kvalificerare i v52 Elementstruktur SG16/RFF 1153). Gridex tar emot valfri ordning. | P §2.6 s. 78–80; Beslut 2026-12-05 (E1) |
+| SG17 | Ordningen mellan NAD är inte föreskriven. Gridex sänder UD, IT, IV, Z02 (alla fyra roller i v52 Elementstruktur SG17/NAD 3035). Gridex tar emot valfri ordning. | P §2.6 s. 81–85; Beslut 2026-12-05 (E1) |
+| Upprepning | Samma CCI, RFF-kvalificerare eller NAD-roll får bara förekomma en gång per SG8; DTM i SG8 högst 5 gånger. Överskriden UNSM-gräns ger negativt CONTRL. En upprepning som UNSM tillåter men anvisningen inte tillåter prövas i APERAK: Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 med A904 för fältet (härledd, ej uttrycklig). | T §2.1.2 s. 12–13; E25, Svk9 |
+| Fel grupp | En placering som bryter UNSM-strukturen ger negativt CONTRL. Är filen syntaktiskt giltig men saknar ett fält som anvisningen kräver i gruppen ges negativt APERAK med ERC 41, A904 = fältnummer och A905 `<Fältnamn> saknas`. Om ett segmentexempel bryter UNSM avgörs av UNSM-diagrammet för PRODAT D.97A. Gridex sänder aldrig så. | Enligt källa (Svk11); T §2.1.2 s. 12–13; P §3.3 s. 95–96 |
 
 ## 8. Flera register (räkneverk)
 
@@ -420,13 +420,13 @@ Källa: P §2.6 s. 81–82, 84, bilaga 4 s. 126; H §4.1.4 s. 77; v52 REV4-P-04,
 
 | Regel | Innehåll | Källa |
 |---|---|---|
-| Normaltid | Alla tider i PRODAT anges i svensk normaltid UTC+1 året runt; `DTM+ZZZ:1:805`. | P §2.6 s. 45; FT-14 |
+| Normaltid | Alla tider i PRODAT anges i svensk normaltid UTC+1 året runt; `DTM+ZZZ:1:805`. Tid lagras normaliserad till UTC med originalvärde, tidskodning och originalreferens; lokala datum behålls som datum och sluttidpunkt vid midnatt anges `0000` (D3). | P §2.6 s. 45; FT-14; Beslut 2026-12-05 (D3) |
 | Kuverttid | UNB/S004 är avsändarens lokala tid (sommartid på sommaren). Jämför aldrig UNB-tid och DTM+137 utan omräkning. | T §4.2 s. 25; RP-09, FT-14 |
 | Meddelandedatum | DTM+137 = när applikationen skapade meddelandet, ej framåt i tiden. | REV4-P-02 |
 | Bytesögonblick | Leverans byts kl. 00.00 normaltid på bytesdagen: `DTM+92:CCYYMMDD0000:203`. Under sommartid motsvarar det kl. 01.00 lokal tid. Frånträdande debiterar strikt före brytpunkten, tillträdande från och med. | H §4.1 s. 69; P-06, RS-07 |
 | Giltighetsdatum | Mätarbyte och strukturändring anges kl. 00.00 den aktuella dagen (DTM+157). | P bilaga 1 s. 112; KRAV-43CC6AC |
 | Kvittensklocka | 30 minuter räknas från att filen kom mottagarens EDI-system tillhanda, inte från avsändarens DTM. | P §3.2 s. 89; EIFS 1 kap. 4 §; FT-14 |
-| Frister i dagar | Obestämd "dag" = kalenderdag; mottagningsdagen räknas inte; ingen helgflytt för nätföretagets frister tills Q11 besvarats. | v52 EIFS krav per paragraf (Helgflytt); öppen fråga Q11 |
+| Frister i dagar | Kalenderdagar från dagen efter den utlösande händelsen (utlösande dag är dag 0; Z03L som inkommer den 1:a ger tidigast leveransstart den 15:e). Flytt till vardag bara där källan uttryckligen säger det. Öppen fråga (Ei2, till Ei). Tills vidare: ingen helgflytt enligt lag 1930:173 för övriga EIFS-frister; där tolkningen är öppen sätts en tidigare intern deadline. | H §4.1 s. 68; Ei2 |
 
 ## 12. Referenser, ärende och kancellering
 
@@ -455,7 +455,7 @@ Källa: P §2.6 s. 81–82, 84, bilaga 4 s. 126; H §4.1.4 s. 77; v52 REV4-P-04,
    - Z05C + nytt Z05 med **ny** ärendereferens.
    (H §4.1 s. 69–71, §4.1.7, §4.1.11; v52 REV5-P-09; öppen fråga Q4, besvarad.)
 3. Ett Z03C som kommer innan nätet skickat Z04L/LK ska alltid ha positivt APERAK (P §3.2 s. 90).
-4. Avsändare och mottagare ska ha rutiner så att återtag inte behandlas före originalet (P §2.1 s. 15). Gridex håller ett återtag som kommer före sitt original i kö tills originalet behandlats eller tidsgränsen för ärendet passerat (eget beslut).
+4. Avsändare och mottagare ska ha rutiner så att återtag inte behandlas före originalet (P §2.1 s. 15). För annulleringar (Z0xC, Z1xC) och för Z02, Z04L/LK, Z05L, Z14 och Z15 ska 226 vara samma som i originalet (P Bilaga 4 s. 125). Ett återtag som kommer före sitt original hålls i en kort, tidsbegränsad korrelationskö så att kvittensfristen hålls. Saknas giltigt original när kön löper ut sänds negativt APERAK med ERC 42 och A904 226, och återtaget får ingen affärseffekt (Beslut 2026-12-05 (E9)).
 5. Hävning (Z08H) kan inte annulleras (H; v52 PR-09).
 
 ## 13. Dubbletter och omsändning
@@ -467,9 +467,9 @@ Källa: P §2.6 s. 81–82, 84, bilaga 4 s. 126; H §4.1.4 s. 77; v52 REV4-P-04,
 | Samma ärende (samma 226, typ, anläggning, kund och leverantör) redan mottaget | ERC 40, A903 104. Samma LI i en tillåten respons, uppföljning eller kancellering är inte 104. | P §3.3 s. 94; REV6-P-05 |
 | Samma anläggning och bytestidpunkt i flera PRODAT | Bara första korrekta meddelandet beaktas; senare avvisas som applikationsfel. Rättelser av tidigare avvisade meddelanden behandlas. | P §3.2 s. 90; P-33 |
 | Liknande meddelande från annan aktör | ERC 40, A903 106, bara när affärsdubbletten kan styrkas. | P §3.3 s. 94; REV6-P-05 |
-| Rättat meddelande efter negativt APERAK | Nytt 203; affärsreferensen (226) behålls där processen kräver. | P §3.2 s. 90; P-33, PV-003 |
-| Negativt CONTRL | Rätta och sänd hela meddelandet i nytt utbyte. | P §4.1 s. 109; P-33 |
-| Transportfel | Omsändning endast om meddelandet inte kom fram. Gridex sänder då samma fil med samma UNB-referens. | P §4.1 s. 109; beslut D12 |
+| Rättat meddelande efter negativt APERAK | Ny affärstransaktion med nytt UNB-id och nytt BGM-id (203). RFF+LI följer profilens regel för process och rättelsetyp; där profilen inte anger annat får Z03 och Z18 nytt LI. Intern ärendekoppling till den avvisade versionen behålls. | P §3.2 s. 89–90; P-33, PV-003; Beslut 2026-12-05 (E10) |
+| Negativt CONTRL | Rätta och sänd hela meddelandet i nytt utbyte med ny UNB-referens som är unik över tid; BGM följer flödets profil. | P §4.1 s. 110; P-33; Beslut 2026-12-05 (E11) |
+| Transportfel | Omsändning endast när meddelandet inte kom fram (fel i överföringen). Samma UNB-id återanvänds aldrig för en fil som kan ha kommit fram, eftersom återanvänt interchange-id ger negativt CONTRL. Vid okänd leveransstatus stäms kvittenser och utväxlingslogg av före omsändning. | P §4.1 s. 110; T §2.1.2 s. 13; Beslut 2026-12-05 (D12) |
 
 ## 14. Kvittensflöde (gemensamt)
 
@@ -477,7 +477,7 @@ Källa: P §2.6 s. 81–82, 84, bilaga 4 s. 126; H §4.1.4 s. 77; v52 REV4-P-04,
 |---|---|---|---|---|
 | CONTRL | Mottagaren av varje EDIFACT-utbyte, även APERAK | Normalt inom 3 minuter, senast 30 minuter | `UCI/0083=1` godkänt, `4` avvisat. Aldrig CONTRL på CONTRL. | T §2.1 s. 12; EIFS-D-01-04-002 |
 | APERAK | Mottagaren av PRODAT | Inom 30 minuter från att filen kom mottagarens EDI-system tillhanda | Positivt eller negativt per anläggning, se fil 30 | P §3.2 s. 89; EIFS 1 kap. 4 § 2 st.; EIFS-D-11-05 |
-| Larm | Avsändaren | Direkt vid negativt CONTRL eller negativt APERAK; efter 30 minuter utan kvittens | Automatiskt larm; uppmärksamma mottagaren inom tre vardagar om kvittens saknas | T §2.1 s. 12; EIFS 1 kap. 4 § 3 st.; H §10.1.10 |
+| Larm | Avsändaren | Direkt vid negativt CONTRL eller negativt APERAK; efter 30 minuter utan kvittens | Automatiskt larm; påtala för mottagaren senast inom tre vardagar räknat från att kvittensen uteblev (Gridex sändtid + 30 minuter). Öppen fråga (Ei3, till Ei) om startpunkten | T §2.1 s. 12; EIFS 1 kap. 4 § 3 st.; H §10.1.10; D14, Ei3 |
 | Affärssvar | Se respektive typfil | Typberoende | Z02, Z04, Z05 … | typfilerna |
 
 Z04 kan komma före det positiva APERAK som besvarar Z03; Z04 räknas då som kvittens och det sena APERAK ska inte ge fel (P §3.2 s. 90; SF-03, P-34).
@@ -489,18 +489,18 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | Fält | Fältnamn (A905) | Kontroll | Fel → svar | Nivå | v52-ID |
 |---|---|---|---|---|---|
 | 311 | Application Reference | `23-DDQ-PRODAT` för elhandelns typer | Svar med förväntad BPI i APERAK:s UNB; ingen egen ERC-kod i källan | M | P-K-122-1-02, MC-05, AP-PRODAT-UNB0026 |
-| 312 | Version | `E2SE6A` (`E2SE7A` från 2027-04-01) | ERC 41/42 med A904 312 | M | P-K-122-1-03, MC-01 |
+| 312 | Version | `E2SE6A` (`E2SE7A` från 2027-04-01; `E2SE6A` tas emot t.o.m. 2027-04-14) | Saknas: 41/312. Utanför giltigt fönster (t.ex. `E2SE5A`): BGM 27; Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: ERC 42/A904 312 | M | P-K-122-1-03, MC-01; Svk13 |
 | 202 | Meddelandenamn | Z01–Z06, Z08–Z10, Z13–Z15, Z18; typen implementerad hos mottagaren | Ogiltig kod: ERC 42/202. Giltig men ej implementerad typ: ERC 40/A903 100 | M | P-K-122-1-04 |
 | 203 | Meddelandeidentifikation | Ej blankt; inte tidigare mottaget från samma avsändare | Dubblett: ERC 40/A903 103. Saknas: ingen APERAK kan byggas (SF-02) | M | P-K-122-1-05, SF-02 |
 | 204 | Meddelandefunktion | grå | ingen kontroll | – | P-K-122-1-07 |
-| 313 | Kvittensbegäran | `AB` eller `NA` | Annan kod: ERC 42/313. Saknas: avvisas inte, APERAK sänds (Q30) | M | P-K-122-1-06, VP-07 |
+| 313 | Kvittensbegäran | `AB` eller `NA` | Saknas: avvisas inte, APERAK sänds (T §2.2 s. 18). Annan kod: Öppen fråga (Svk4, till Svenska kraftnät). Tills vidare: ERC 42/A904 313 (härledd) | M | P-K-122-1-06, VP-07; Svk4 |
 | 205 | Meddelandedatum | Format 203, verkligt datum, ej framåt i tiden | 41/42 | M | P-K-122-1-08, REV4-P-02 |
 | 206 | Tidszon | `1` med 805 | 41/42 | M | P-K-122-1-09 |
 | 301 | Fritext (huvud) | grå | ingen kontroll | – | P-K-122-1-10 |
-| 207 | Avsändare (Ediel-ID) | Giltigt Ediel-id för godkänd aktör | Okänd: ERC 40/A903 110 | M | P-K-122-1-11 |
+| 207 | Avsändare (Ediel-ID) | Giltigt Ediel-id för godkänd aktör | Ogiltig eller okänd avsändare i NAD+FR: BGM 27 med ERC 40/A903 110 | M | P-K-122-1-11; Svk14 |
 | 315 | Avsändarens org.nr | grå | ingen kontroll | – | P-K-122-1-12 |
-| 208 | Mottagare (Ediel-ID) | Mottagarens eget Ediel-id | ERC 42/208 (Q22) | M | P-K-122-1-13 |
-| 314 | Sekvensnummer | Börjar på 1, +1 per LIN, ingen lucka | BGM 27 + ERC 42/314 "Felaktigt Sekvensnummer <värde>" (D10) | M | P-K-122-1-14, REV4-P-08 |
+| 208 | Mottagare (Ediel-ID) | Mottagarens eget Ediel-id | Fel mottagare: negativt APERAK (applikationsfel), aldrig negativt CONTRL. Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: ERC 42/A904 208 `Felaktigt Mottagare (Ediel-ID) <värde>` (härledd); 40/107 och 40/110 används inte | M | P-K-122-1-13; Svk1, D1 |
+| 314 | Sekvensnummer | Börjar på 1, +1 per LIN, ingen lucka, rätt ordning | Hela meddelandet avvisas med BGM 27. Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: ERC 42/314 `Felaktigt Sekvensnummer <värde>`, eller ERC 41 `Sekvensnummer saknas`, utan A903 | M | P-K-122-1-14, REV4-P-08; D10, Svk3 |
 | 209 | Anläggnings-id | Typberoende, se typfilerna; kodlisteansvarig stämmer med id | Okänd: ERC 40/A903 105; 41/42 | A | P-K-122-1-15 |
 | 258 | Sekvensnummer | grå | ingen kontroll | – | P-K-123-1-03 |
 | 210 | Avtal, startdatum | Giltigt datum; Z01/Z03 högst 14 månader framåt | 41/42 | A | P-K-123-1-04, REV4-P-03 |
@@ -523,7 +523,7 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 223 | Transaktionstyp (undertyp) | Kod tillåten för huvudtypen (Z22: Z01–Z05; Z23: Z01–Z05, Z08; Z24: Z03–Z05, Z15; Z25: Z03–Z05, Z08; Z26: Z04; Z70: Z04, Z09; Z27: Z09; E34/E32/E64: Z06, Z09; E58: Z10; Z96: Z14; S17: Z13, Z14, Z15, Z18; S18: Z13, Z14, Z15; från 2027-04-01 i E2SE7A även S19: Z13, Z14, Z15, Z18) | 41/42 | A | P-K-124-1-06 (P26 Bil. 4 s. 124; P27 Bil. 4 s. 124) |
 | 259 | Mätare, tidsintervall (räkneverkskod) | Svenska kraftnäts kodlista | 41/42 | A | P-K-124-1-07 |
 | 254 | Avräkningsmetod | `Z31`, `Z32` | 41/42 | A | P-K-124-1-08 |
-| 242 | Produktkod | Kod i P:s tabell, förenlig med 217/254 | 41/42 | A | P-K-124-1-09, REV5-P-01 |
+| 242 | Produktkod | Kod i P:s tabell, förenlig med 217/254 | 41/42. Giltiga men oförenliga 217/242/254: Öppen fråga (Svk8, till Svenska kraftnät). Tills vidare: 42/242 `Felaktigt Produktkod <värde>` och handläggning | A | P-K-124-1-09, REV5-P-01; E27, Svk8 |
 | 310 | Kundstatus | `Z41` | 41/42 | A | P-K-124-1-11 |
 | 224 | Mätarnummer | Ej blankt; Z10: ≠ 225 | 41/42 | A | P-K-125-1-05, REV4-P-07 |
 | 225 | Gammalt mätarnummer | grå | ingen kontroll | – | P-K-125-1-06 |
@@ -533,7 +533,7 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | 261 | Referens till avtal/fullmakt | Ej blankt | 41/42 | A | P-K-125-1-12 |
 | 226 | Ärendereferens | Se §12; övriga: ej blankt | 41/42; dubblett 40/104 | A | P-K-125-1-13 |
 | UD | Elanvändare (grupp) | Ska finnas i Z01–Z05, Z06E, Z08, Z09E | 41 på fält 227 | A | P-K-125-1-15 |
-| 227 | Kund-id | Ej blankt; format och kontrollsiffra enligt §10; knuten till anläggningen i förekommande fall | 41/42 | A | P-K-126-1-02 |
+| 227 | Kund-id | Ej blankt; format och kontrollsiffra enligt §10; knuten till anläggningen i förekommande fall | 41/42. Korrekt men inte knuten till anläggningen: Öppen fråga (Svk7, till Svenska kraftnät). Tills vidare: 42/227 `Felaktigt Kund-id <värde>`; 10 mot 12 siffror ger aldrig avvisning; Z03LK vid inflytt bevakas av nätet i stället för att avvisas | A | P-K-126-1-02; E28, Svk7 |
 | 228 | Namn-elanvändare | Ej blankt (namn 1) | 41/42 | A | P-K-126-1-03 |
 | 229 | Adress-elanvändare | grå | ingen kontroll | – | P-K-126-1-04 |
 | 231 | Postnr-elanvändare | Ej blankt | 41/42 | A | P-K-126-1-06 |
@@ -542,22 +542,29 @@ Kontrollerna gäller när fältet finns och ska finnas för den mottagna underty
 | IT | Anläggning (grupp) | Ska finnas i Z02, Z04, Z05, Z06 | 41 på fält 233 | A | P-K-126-1-10 |
 | 233 | Anläggnings-id | Om med: samma värde som 209 | 42 | A | P-K-126-1-11 |
 | 234 | Adress-anläggning | Ej blankt (adress 1) | 41/42 | A | P-K-126-1-12 |
-| 235–237 | Postnr, Postort, Land-anläggning | grå | ingen kontroll | – | P-K-126-1-13…15 |
+| 235–237 | Postnr, Postort, Land-anläggning | grå. Gridex sänder 235 och 236 när uppgiften finns ("om det är möjligt", P Bilaga 3 s. 120); saknade 235/236 ger ingen avvisning (E52) | ingen kontroll | – | P-K-126-1-13…15; E52 |
 | 250–253, 317–318 | Fakturamottagare | grå | ingen kontroll | – | P-K-126-1-16…P-K-127-1-02 |
 | 262 | Balansansvarig | Giltigt Ediel-id för balansansvarig | 41/42 | A | P-K-127-1-03 |
 
-Nivå M följer P §3.5 s. 100: fel i meddelandehuvudet avvisar hela meddelandet med BGM 27. För 205/206, 40/103 och 40/110 anger v52 uttryckligen BGM 27; för 207, 208 och 312 är valet mellan 27 och 34 öppet i v52 (oppna2_R1, oppna2_R2). Gridex använder 27 för alla huvudfel (eget beslut för 207, 208 och 312; se EGNA_BESLUT.md).
+Nivå M följer P §3.5 s. 100 (Enligt källa (Svk2), Beslut 2026-12-05 (E2)): BGM/1225 = 27 används endast när mottagaren inte kan läsa in en enda anläggning, t.ex. vid fel i meddelandehuvudet som stoppar inläsningen före första LIN eller vid saknad eller felordnad sekvens (314); då sänds minst ett ERC per upptäckt fel. Kan minst en anläggning läsas in används 34 enligt objektregeln. 27 används bara i undantagsfall. Syntax- och routningskontroll görs först. ERC 40 med A903 102 används bara när meddelandehuvudet faktiskt inte kan läsas, inte för varje felaktigt värde i 207, 208 eller 312.
 
 Fält 216, 211 och 210 kontrolleras också mot "giltigt datum enligt Handboken" (processens datumregler) i respektive typfil.
 
-## 16. Öppna frågor och egna beslut
+## 16. Öppna frågor och beslut
 
-| Nr | Fråga | Hantering tills vidare | Hänvisning |
-|---|---|---|---|
-| Q11 | Räknas "tredje dagen" i kalenderdagar, flyttas den vid helg, räknas mottagningsdagen? | Kalenderdag, mottagningsdagen räknas inte, ingen helgflytt för nätets frister | OPPNA_FRAGOR.md Q11 |
-| Q22 | Fel mottagare trots korrekt NAD+DO | ERC 42/208 från adresserad identitet + handläggning | Q22 |
-| Q30 | Saknad kvittensbegäran 313 | Avvisas inte, APERAK sänds | Q30, VP-07 |
-| D10 | Felkod vid sekvensfel 314 | BGM 27, ERC 42, A904 314 | beslut D10, REV4-P-08 |
-| R2-DUBBEL | Samma CCI/RFF/NAD två gånger i en SG8 | ERC 42 för fältet | oppna2_R2 |
-| Ordning SG14/SG16/SG17 | Ordning inte föreskriven | Fast sändordning enligt §7 (komplett kodlista; alla exempel i handboken följer den), valfri ordning vid mottagning | eget beslut i denna handbok |
-| Återtag före original | Ordningen säkras enligt P §2.1 men utfallet anges inte | Håll återtaget tills originalet behandlats | eget beslut |
+Status följer [BESLUT.md](BESLUT.md). Öppna frågor står i `../oppna_fragor_v53.csv`.
+
+| ID | Fråga | Regel / tills vidare |
+|---|---|---|
+| Ei2 | Räknas "tredje dagen" i kalenderdagar, flyttas den vid helg? | Öppen fråga (Ei2, till Ei). Tills vidare: kalenderdagar från dagen efter händelsen; helgflytt bara där källan säger det |
+| Svk1 (D1) | Fel mottagare trots korrekt NAD+DO | Öppen fråga (Svk1, till Svenska kraftnät). Tills vidare: ERC 42/208 från den adresserade identiteten; oklar bindning läggs i handläggningskö utan affärseffekt |
+| Svk2 (E2) | BGM 27 eller 34 vid huvudfel | Enligt källa (Svk2): 27 bara när ingen anläggning kan läsas in, annars 34 |
+| Svk3 (D10) | Felkod vid sekvensfel 314 | Öppen fråga (Svk3, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/314 eller 41, utan A903 |
+| Svk4 | Saknad eller ogiltig kvittensbegäran 313 | Öppen fråga (Svk4, till Svenska kraftnät). Tills vidare: saknad 313 avvisas inte; ogiltigt värde 42/313 |
+| Svk9 (E25) | Samma CCI/RFF/NAD två gånger i en SG8 | Öppen fråga (Svk9, till Svenska kraftnät). Tills vidare: ERC 42 för fältet |
+| Svk11 | Segment i fel grupp | Enligt källa (Svk11): UNSM-brott ger CONTRL, saknat anvisningsfält ger ERC 41 |
+| Svk13 | Version utanför fönstret | Öppen fråga (Svk13, till Svenska kraftnät). Tills vidare: BGM 27, ERC 42/312 |
+| E1 | Ordning SG14/SG16/SG17 | Beslut 2026-12-05 (E1): fast sändordning enligt §7, valfri ordning vid mottagning |
+| E9 | Återtag före original | Beslut 2026-12-05 (E9): tidsbegränsad korrelationskö; utan original 42/226 |
+| E10, E11, D12 | Rättelse och omsändning | Beslut 2026-12-05 (E10, E11, D12), se §13 |
+| E52 | Postnummer och postort för anläggning | Beslut 2026-12-05 (E52): sänds när uppgiften finns; saknade ger ingen avvisning |

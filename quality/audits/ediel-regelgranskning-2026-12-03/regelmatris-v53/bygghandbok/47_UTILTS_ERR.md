@@ -33,7 +33,7 @@ Regler (U §3.4 s.29; v52 U4-ERR-ORIGINAL):
 |---|---|---|---|---|
 | Funktionsfel i transaktion | Bilaga 2-kontroll misslyckas för en transaktion som klarat Bilaga 1 | Inom 30 minuter från att originalet är mottagaren tillhanda | V33-AC-CODE-41-sts, UTILTS-REQUEST-ERROR | U §3.4 s.29, §4 s.102; T §2 s.11 |
 
-Om fristen missas: Gridex larmar internt när ett original inte fått alla kvittenser inom 25 minuter (egen marginal) och sänder ERR så snart som möjligt därefter. Ingen källa anger följd av sent ERR.
+Fristen räknas från att originalet kom Gridex tillhanda (E8). Internt eskaleringslarm går efter 25 minuter när ett original inte fått alla kvittenser, och deadline räknas från tillämplig faktisk startpunkt (Beslut 2026-12-05 (E44)); ERR sänds så snart som möjligt därefter. Ingen källa anger följd av sent ERR.
 
 ## 3. Kvittensflöde
 
@@ -123,7 +123,7 @@ U Bilaga 2 s.130–132. Tillämpning per typ (E66 = 41, S02 = 42, S03 = 43, E31 
 |---|---|---|---|---|---|---|---|---|
 | E55 | Unauthorised metered data responsible | Avsändaren är inte nätföretag för anläggningen/området enligt strukturdata | ja | ja | ja | ja | – | V33-AC-F531-E55 |
 | E16 | Unauthorised balance supplier | Avsändaren (leverantör) saknar behörighet; främst svar på Request | – | – | – | – | – | V33-AC-F531-E16 |
-| E18 | Unauthorised balance responsible party | Avsändaren (BRP) saknar behörighet; främst svar på Request | – | – | – | – | ja (eget beslut) | V33-AC-F531-E18 |
+| E18 | Unauthorised balance responsible party | Felaktig eller obehörig balansansvarig enligt avsändarkontrollen; avsaknad av avtal ensam ger inte E18 | – | – | – | – | ja (E15) | V33-AC-F531-E18 |
 | E10 | Metering point not identifiable | Anläggningen okänd eller inte giltig mot nätområdet | ja | ja | – | – | – | V33-AC-F531-E10 |
 | E49 | Metering grid area not identifiable | Nätområdet stämmer inte med strukturdata | ja | ja | ja | ja | ja | V33-AC-F531-E49 |
 | E29 | Product code unknown or not related to metering point | Produkt eller tidsserieproduktens instans stämmer inte (fel eller extra dimension) | ja | ja | ja | ja | ja | V33-AC-F531-E29 |
@@ -133,7 +133,7 @@ U Bilaga 2 s.130–132. Tillämpning per typ (E66 = 41, S02 = 42, S03 = 43, E31 
 | E61 | Meter not identifiable | Mätarnumret stämmer inte med PRODAT | ja | – | – | – | – | V33-AC-F531-E61 |
 | E62 | Register not identifiable | RegisterId okänt, eller fel antal register | ja | – | – | – | – | V33-AC-F531-E62 |
 | E51 | Invalid number of decimals | Decimalregler (40 avsnitt 9) | ja | ja | ja | ja | ja | V33-AC-F531-E51 |
-| E87 | Number of observations does not fit | Antal observationer mot period/upplösning | ja | ja | ja | ja | ja | V33-AC-F531-E87 |
+| E87 | Number of observations does not fit | Giltig period men fel antal observationer mot period/upplösning; fel antal månader i S02. Perioden prövas först (E50). Mottaget ERR med E50 eller E87 för fel antal godtas båda (Svk29) | ja | ja | ja | ja | ja | V33-AC-F531-E87 |
 | E97 | Measurement should not be zero | Noll där noll inte får förekomma (E30 och aggregat) | – | – | ja | ja | ja | V33-AC-F531-E97 |
 | E98 | Measurement has a wrong sign | Fel tecken (E30 och aggregat) | – | – | ja | ja | ja | V33-AC-F531-E98 |
 | E90 | Measurement beyond plausible limits | Orimlig storlek (E30 och aggregat) | – | – | ja | ja | ja | V33-AC-F531-E90 |
@@ -142,7 +142,7 @@ U Bilaga 2 s.130–132. Tillämpning per typ (E66 = 41, S02 = 42, S03 = 43, E31 
 
 Bilaga 2 listar avsändarkontrollen under "SG2/NAD+MR"; det är fält 207 (avsändare) som kontrolleras (v52 V33-AC-F531-E55).
 
-Ordning i Gridex funktionskontroll per transaktion: E55 → E10 → E49 → E29 → E50 → E73 → E61 → E62 → E51 → E87 → E98/E97/E90 → E14. Första träffen ger 531; en transaktion får en avvisningsorsak (eget beslut; U anger inte ordning).
+Ordning i Gridex funktionskontroll per transaktion: E55 → E10 → E49 → E29 → E50 → E73 → E61 → E62 → E51 → E87 → E98/E97/E90 → E14. Första träffen ger ett deterministiskt 531 per avvisad transaktion; övriga träffar sparas internt. Syntax, nationell paketering och funktionell ERR-validering hålls isär (Beslut 2026-12-05 (E7); U Bilaga 2 s.130).
 
 Kontroller som aldrig ger ERR: fel eller saknad PRODAT-referens 226 (U §3.6.12 s.41); utebliven avisering (positivt APERAK, 40 avsnitt 15); sämre kvalitet inom dag 1–12 för aggregat (U §3.6.9 s.38); transaktioner i fel ordning (U §5.2 s.107).
 
@@ -160,7 +160,7 @@ Gridex kontrollerar ett mottaget ERR med Bilaga 1 (anvisning) och kvitterar med 
 | 504 | ej blankt | 41/504 |
 | 529 | TN, ej blankt | 41/529 |
 
-När ERR är godkänt: positivt APERAK (DOC+ERR, ACW = ERR:s IDE), markera Gridex originaltransaktion (529) som avvisad med orsak 531, och larma handläggare.
+När ERR är godkänt: positivt APERAK som refererar till ERR-meddelandets dokument- och transaktions-id (DOC+ERR, ACW = ERR:s IDE), matcha ERR till exakt original, markera Gridex originaltransaktion (529) som avvisad med orsak 531, och lägg den i handläggning med larm. Ingen automatisk omsändning, utom dokumenterat transportomförsök enligt D12 (Beslut 2026-12-05 (E41); se 96, VF-11).
 
 ## 7. Exempel
 
@@ -249,11 +249,15 @@ UNT+13+1'
 UNZ+1+UT2612070827'
 ```
 
-## 8. Öppna frågor och egna beslut
+## 8. Öppna frågor och beslut
 
-| Fråga | Beslut | Källa |
+Status följer [BESLUT.md](BESLUT.md).
+
+| Fråga | Regel | ID |
 |---|---|---|
-| Ordning mellan funktionskontroller | Fast ordning enligt 6.1, en orsak per transaktion | Eget beslut |
-| E18 för S05 från fel BRP | Används | Eget beslut; U Bilaga 2 s.130 |
-| E10 eller E50 när anläggningen är känd men bolaget inte levererar | E50 när anläggningen finns i bolagets historik, E10 annars | Eget beslut; v52 V33-AC-F531-E10 |
-| Hantering när ERR kommer på eget S07, E73 eller E74 | Larm och handläggning; ingen automatisk omsändning | Eget beslut |
+| Ordning mellan funktionskontroller | Beslut 2026-12-05 (E7): fast ordning enligt 6.1; första träffen ger 531; övriga träffar sparas internt | E7 |
+| E18 för S05 | Beslut 2026-12-05 (E15): E18 bara för felaktig eller obehörig BRP enligt avsändarkontrollen; avsaknad av avtal ensam ger inte E18 | E15 |
+| E10 eller E50 när anläggningen är känd men bolaget inte levererar | Beslut 2026-12-05 (E14): E10 när anläggningen är okänd för bolaget, E50 när den är känd men perioden ligger utanför leveransen; en annan tenants innehav avslöjas aldrig | E14 |
+| Hantering när ERR kommer på eget S07, E73 eller E74 | Beslut 2026-12-05 (E41): handläggning, ingen automatisk omsändning | E41 |
+| E50 eller E87 | Enligt källa (Svk29): period först, fel antal ger E87; båda godtas vid mottagning | Svk29 |
+| Internt larm | Beslut 2026-12-05 (E44): 25 minuter | E44 |

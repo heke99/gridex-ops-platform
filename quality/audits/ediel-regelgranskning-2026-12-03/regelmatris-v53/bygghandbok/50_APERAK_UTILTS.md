@@ -112,7 +112,7 @@ Tecken i det återgivna innehållet släpps med `?` (t.ex. `INCORRECT DATA ?+020
 Fältnummer i A904 (U Bilaga 1 s.121):
 - Fältnumret ur U §3.7 (t.ex. 209, 245, 509, 511a). Kursiverade nummer i Bilaga 1 (kodlisteansvarig m.m.) pekas ut som felet på det fältnumret.
 - "om möjligt": saknas fältnummer anges segment/dataelement, högst 17 tecken, utan sammansatta element, t.ex. `DTM/2005` eller `SG5/DTM+324/2005`.
-- Enhet: `264` (exempelsamlingarna visar `264a`; Gridex sänder 264 och tar emot båda, OPPNA_FRAGOR Q25).
+- Enhet: `264` i FTX+AAO/C107/4441 (testsystemet förväntar 264 när enhet saknas i S02); `264a` finns bara i exempelsamlingarna. Gridex sänder 264 och tar emot båda (Enligt källa (Svk23); TGT 6.0.6 U1.2.1 s.83).
 
 ## 6. Huvudfel mot transaktionsfel
 
@@ -132,7 +132,7 @@ Anvisningskontroller i huvudet (U Bilaga 1 s.121–123):
 | 311 | BPI enligt U §3.7 för typ och roll | 42 |
 | 312 | E5SE5A (aktuell och föregående i två veckor) | 42 |
 | 202 | E30, E31, E66, E72, E73, E74, S01–S07, ERR; 1131 SVK om S01–S07; 3055 260 | 41/42 |
-| 203 | Ej blankt; unikt över tid | 41/42 |
+| 203 | Ej blankt; unikt över tid. Nytt kuvert med återanvänt dokument-id från samma avsändare: 42/203 för hela meddelandet utan transaktionskontroller (D12) | 41/42 |
 | 204 | 5, 9 | 42 |
 | 313 | AB, NA (saknat fält avvisas inte, T §2.2 s.18) | 42 |
 | 205 | 203-format, ej framtid; 2005 = 137 | 41/42 |
@@ -140,13 +140,13 @@ Anvisningskontroller i huvudet (U Bilaga 1 s.121–123):
 | 501 | 23, 27 | 42 |
 | 502 | E02, E03, E04; 3055 260 | 42 |
 | 207, 208 | Femsiffrigt Ediel-id med SVK/260, eller 9/305 med kontrollsiffra | 41/42 |
-| 509 | DDK, DDQ, DDX, DEA, DEC, DER, DGG, DGI, EZ, MDR, PQ | 42 |
+| 509 | DDK, DDQ, DDX, DEA, DEC, DER, DGG, DGI, EZ, MDR, PQ. Saknas: 41/509 utan RFF+ACW. Ogiltig kod: 42/509 med citat, A509 utelämnas (E38). Giltig men oförenlig med 311: se Svk24 | 41/42 |
 
 Anvisningskontroller per transaktion: se Bilaga 1-tabellen i 41 avsnitt 6 och typfilerna 42–45. Sammanfattat (U Bilaga 1 s.123–129):
 
 | Fält | Giltigt |
 |---|---|
-| 505 | IDE 7495 = 24; ej blankt; unikt över tid |
+| 505 | IDE 7495 = 24; ej blankt; unikt över tid. Nytt kuvert och nytt dokument-id med återanvänt 505: 42/505 för den transaktionen (D12) |
 | 209, 533 | LOC 172/175; ej blankt; 3055 9 eller 89; GS1-kontrollsiffra vid 9 |
 | 260a/b/c | LOC 239/232/233; tre tecken; SVK; 260 |
 | 262, 510, 524, 525, 526 | NAD DDK/DDQ/BY/SE/EZ; femsiffrigt Ediel-id; SVK; 260 |
@@ -242,7 +242,7 @@ UNZ+1+GX2612070816'
 
 ### Negativt APERAK – huvudfel, roll stämmer inte med BPI
 
-E66 har BPI 23-DDQ-E66-T men `NAD+DGI'`. Hela meddelandet avvisas med 42/509; ingen ACW. A509 återger originalets roll (OPPNA_FRAGOR Q10).
+E66 har BPI 23-DDQ-E66-T men `NAD+DGI'`. Korskontrollen 311 mot 509 är uttrycklig i T §5.2.3; vilket fält som ska anges är Öppen fråga (Svk24, till Svenska kraftnät). Tills vidare: ingen affärseffekt, hela meddelandet avvisas med 42/509 (härledd); ingen ACW. A509 återger originalets roll, eftersom koden är giltig.
 
 ```
 UNA:+.? '
@@ -284,13 +284,18 @@ UNT+12+1'
 UNZ+1+GX2612070818'
 ```
 
-## 9. Öppna frågor och egna beslut
+## 9. Öppna frågor och beslut
 
-| Fråga | Beslut | Källa |
+Status följer [BESLUT.md](BESLUT.md).
+
+| Fråga | Regel / tills vidare | ID |
 |---|---|---|
-| Fältnummer för enhet | 264 | OPPNA_FRAGOR Q25 |
-| BPI och 509 motsäger varandra | 42/509 för hela meddelandet | Q10 |
+| Fältnummer för enhet | Enligt källa (Svk23): sänd 264; ta emot 264 och 264a | Svk23 |
+| BPI (311) och 509 motsäger varandra | Öppen fråga (Svk24, till Svenska kraftnät). Tills vidare: 313/42/509 för hela meddelandet, ingen affärseffekt | Svk24 |
+| Saknad 509 | 313/41/509 utan RFF+ACW (aggregatexempel 4 s. 37) | Svk24 |
 | A311 när UNB/0026 saknas | Inget gissat värde; svaret obestämt, handläggning | v52 AP-UTILTS-A311 |
 | Negativt huvudfel när juridisk avsändare inte kan fastställas | Ingen affärskvittens; avvisning dokumenteras, CONTRL hålls separat | v52 AP-UTILTS-A207/A208 |
-| Otillåten rollkod (t.ex. BY) i 509 | 313/42/509 `INCORRECT DATA BY`; A509 utelämnas eftersom koden inte finns i listan | Eget beslut; v52 AP-UTILTS-A509 (öppen del) |
-| Utbyte med flera UNH eller flera NAD+MR | Positivt CONTRL, ingen APERAK, handläggning | Q3 |
+| Otillåten rollkod (t.ex. BY) i 509 | Beslut 2026-12-05 (E38): 313/42/509 `INCORRECT DATA BY`; felvärdet återges bara som tillåtet citat, A509 utelämnas så att ett ogiltigt kodvärde aldrig står i svarshuvudet | E38 |
+| Utbyte med flera UNH eller flera NAD+MR | Öppen fråga (Svk22, till Svenska kraftnät). Tills vidare: positivt CONTRL, ingen import, handläggning | Svk22 |
+| Återanvänt 203 eller 505 | Beslut 2026-12-05 (D12): 313/42/203 för hela meddelandet respektive 313/42/505 för transaktionen (se 96, VF-10) | D12 |
+| Kvittensbegäran i UTILTS | U §3.9 s.72: Gridex sänder 1225 = 9 och 4343 = AB i UTILTS och tar emot 5 respektive NA utan avvisning | Svk4 |
