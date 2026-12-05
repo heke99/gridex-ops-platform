@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T13:52:00.163672+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47525802230",
-  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261206090100_audit19_requalify_changed_customer_writers.sql",
-  "latest_migration_schema_effect": "Registers the 33 unregistered audit_logs writers in the AUDIT19 source contract (20261206090000, helper 41ae39d2 -> c7b52c76) and requalifies the anonymize/merge customer writer pins (20261206090100, -> a6cde9c6); function-body-only change on top of PR #1289 main 7e1421591; captured from PR #1291 head e457f7cf9.",
+  "generated_at": "2026-12-05T19:44:20.881447+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554742056",
+  "sha256": "91f79e4aba3d76a09a115c685fb5fdf4b8c7379773d83867fcf6d12f7ca50e24",
+  "latest_migration": "20261206120000_wipe_flagged_test_customers.sql",
+  "latest_migration_schema_effect": "Adds gridex_private.customer_test_wipe_storage_queue_v1 (RLS, no grants) and service_role-only gridex_claim_/gridex_confirm_customer_test_wipe_storage_v1 (20261206120000); the data wipe itself is a guarded owner-only no-op on fresh install (no customers).",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "7276b5baac10d55ca1726408748f14ee90de5a75",
+    "source_tree": "6b3d2f7b13a6f1486fc2ab0a64e23485d1eceb88",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47554742056,
+    "workflow_job_id": 145782269567,
+    "attempt": 1,
+    "artifact_id": 15950125564,
+    "artifact_name": "staff-schema-capture-7276b5baac10d55ca1726408748f14ee90de5a75",
+    "artifact_archive_sha256": "76c4245ad77962e8f178df7aa90b146a796f6cbcf33200d7f660d4ebecf2453e",
+    "artifact_archive_bytes": 2317733,
+    "capture_receipt_sha256": "c08720ba6c26742ac215bdaf5df376531ce3716a548a6e73d6f95e6baf91f975",
+    "raw_output_sha256": {
+      "database.types.ts": "91f79e4aba3d76a09a115c685fb5fdf4b8c7379773d83867fcf6d12f7ca50e24",
+      "schema.sql": "651c807855e9e8013fd3a3ebf3ddb56a3a16c08cd163ce85c8be11bdca79c731",
+      "schema.fingerprint.json": "94723fbc21fa097bd70d03db7c45031896ec65a383ca775fc8a8daf0d1c101d3"
+    },
+    "schema_fingerprint": "00b0b2ca9b6c2a6db14ce8fe76ad1fe95d7455c0cdc450edfdec315751e48731",
+    "actual_capture_completed_at": "2026-12-05T19:44:20.881447+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1791,
+      "sha256": "54e933a72a094e0944914bf09cf93e0911db8d6f45ef374c209cb14903a7a86a"
+    }
+  },
+  "pre_20261206_wipe_test_customers_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e457f7cf9bda6ead4b3a8c67aded3010dda1380b",
     "source_tree": "c8cc2ac3a2ff61e673b92ffd1400a0f9fe1fdd63",
