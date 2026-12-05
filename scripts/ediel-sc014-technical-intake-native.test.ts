@@ -154,7 +154,10 @@ function businessSnapshot(f: Fixture): Json {
        AND NOT(n.nspname='public' AND c.relname IN('ediel_messages','ediel_message_events','inbound_email_messages',
          'inbound_email_attachments','inbound_ediel_parse_results','inbound_ediel_match_attempts','inbound_processing_jobs')) ORDER BY n.nspname,c.relname
       LOOP extra:=CASE WHEN r.nspname='public' AND r.relname='ediel_outbox' THEN ${literal(' AND NOT ' + legitimateTechnicalOutbox)}
-        WHEN r.nspname='gridex_ediel_inbound_context' AND r.relname='receipts' THEN ${literal(' AND NOT ' + legitimateHeldAckContext)} ELSE '' END;
+        WHEN r.nspname='gridex_ediel_inbound_context' AND r.relname='receipts' THEN ${literal(' AND NOT ' + legitimateHeldAckContext)}
+        -- P4 critical-row audit (20261207100100) echoes rows of the excluded transport tables into audit_logs;
+        -- those echoes are the same expected diagnostics. Every other audit row stays in the snapshot.
+        WHEN r.nspname='public' AND r.relname='audit_logs' THEN ${literal(" AND t.entity_type IS DISTINCT FROM 'ediel_messages'")} ELSE '' END;
        EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),''[]''::jsonb)
         FROM %I.%I t WHERE t.company_id=ANY($1)%s',r.nspname,r.relname,extra) INTO rows
         USING ARRAY[${literal(f.companyId)}::uuid,${literal(f.foreignCompanyId)}::uuid];
