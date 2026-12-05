@@ -1,0 +1,113 @@
+name: Native proofs
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/**/*native*.test.ts'
+      - 'scripts/native-proofs.config.ts'
+      - 'scripts/ediel-source-owner-native.config.ts'
+      - 'scripts/helpers/**'
+      - 'lib/**'
+      - 'supabase/migrations/**'
+      - '.github/workflows/native-proofs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-proofs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Runs every suite selected by scripts/native-proofs.config.ts on the exact
+# PR head SHA against a disposable local Supabase stack (same clean-replay
+# owner as the other native jobs). No secrets, no hosted/staging/production
+# project. Uploads a redacted receipt: SHA, config, test list, results, time.
+jobs:
+  native-proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (branch snapshot)
+        with:
+          version: 2.101.0
+      - name: Run native proof suites after disposable clean replay
+        shell: bash
+        env:
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          mkdir -p native-proofs-working
+          started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # The replay owner keeps its EXIT cleanup trap. Replay/status output
+          # can contain disposable credentials and is never uploaded.
+          source scripts/gridex-aud-003-clean-replay.sh > "$RUNNER_TEMP/native-proofs-replay.log" 2>&1
+          export GRIDEX_NATIVE_STATUS="$RUNNER_TEMP/native-proofs-status.json"
+          supabase status -o json > "$GRIDEX_NATIVE_STATUS"
+          native_exit=0
+          npx vitest run \
+            --config scripts/native-proofs.config.ts \
+            --reporter=default --reporter=junit --reporter=json \
+            --outputFile.junit=native-proofs-working/native-junit.xml \
+            --outputFile.json=native-proofs-working/native-results.json \
+            > native-proofs-working/native.log 2>&1 || native_exit=$?
+          finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          python3 - "$PROOF_SHA" "$started_at" "$finished_at" "$native_exit" <<'PY'
+          import json, os, sys
+          sha, started, finished, code = sys.argv[1:5]
+          root = os.getcwd() + '/'
+          try:
+              data = json.load(open('native-proofs-working/native-results.json'))
+          except Exception as exc:
+              data = {'testResults': [], 'error': f'no_json_results:{type(exc).__name__}'}
+          suites = []
+          for f in data.get('testResults', []):
+              tests = [{'name': a.get('fullName'), 'status': a.get('status')} for a in f.get('assertionResults', [])]
+              suites.append({
+                  'file': f.get('name', '').replace(root, ''),
+                  'status': f.get('status'),
+                  'passed': sum(t['status'] == 'passed' for t in tests),
+                  'failed': sum(t['status'] == 'failed' for t in tests),
+                  'skipped': sum(t['status'] in ('skipped', 'pending', 'todo') for t in tests),
+                  'tests': tests,
+              })
+          suites.sort(key=lambda s: s['file'])
+          receipt = {
+              'sha': sha, 'config': 'scripts/native-proofs.config.ts',
+              'started_at': started, 'finished_at': finished, 'vitest_exit': int(code),
+              'totals': {k: data.get(k) for k in ('numTotalTestSuites', 'numPassedTestSuites', 'numFailedTestSuites', 'numTotalTests', 'numPassedTests', 'numFailedTests', 'numPendingTests')},
+              'suites': suites,
+          }
+          if 'error' in data: receipt['error'] = data['error']
+          json.dump(receipt, open('native-proofs-working/receipt.json', 'w'), indent=2)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as s:
+              s.write(f'## Native proofs @ {sha}\n\nvitest exit {code}\n\n| suite | status | pass | fail | skip |\n|---|---|---|---|---|\n')
+              for x in suites:
+                  s.write(f"| {x['file']} | {x['status']} | {x['passed']} | {x['failed']} | {x['skipped']} |\n")
+          PY
+          python3 scripts/gridex-redact-native-evidence.py \
+            --local-secrets "$GRIDEX_NATIVE_STATUS" --root native-proofs-working
+          mv native-proofs-working native-proofs-evidence
+          cat native-proofs-evidence/native.log
+          rm -f "$GRIDEX_NATIVE_STATUS"
+          exit "$native_exit"
+      - name: Upload redacted native proof receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-proofs-${{ env.PROOF_SHA }}
+          path: native-proofs-evidence/
+          if-no-files-found: warn
+          retention-days: 30
