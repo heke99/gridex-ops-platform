@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { rebuildPublishPrePr972 } from './helpers/channelPublishPredecessor'
+import { beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // COMPONENT: real audit19 and publisher source on finite tables, not native replay.
@@ -103,7 +104,8 @@ function beforePurgeForward(captured: string) {
   }
   return restored
 }
-const mainHelper = helperPredecessor(beforePurgeForward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')))
+// The capture also contains 20261206090000/090100 (a6cde9c6); reverse those first to 41ae39d2.
+const mainHelper = helperPredecessor(beforePurgeForward(beforeAudit19UnregForwards(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))))
 const mainCore = rebuildPublishPrePr972(definition(schema, coreName))
 async function source(signature: string) {
   return (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [signature])).rows[0].prosrc
