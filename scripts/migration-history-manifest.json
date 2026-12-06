@@ -1079,6 +1079,7 @@
     "20261207400000_capture_white_label_tables.sql": "3dc813adbafebba6ed735acacc52d2ce9ef486e121ce86dd40c27b7940d15348",
     "20261207500000_customer_data_purge_system_actor.sql": "96f7472ce190dbe49d7dd55095a049307d1a824a61036e2c6dcab7ed5293ebf0",
     "20261207700000_wipe_flagged_test_customers.sql": "3ac63f9105e007ed977297c5a02bf7e1d7ae9960f37567c4f0c73726f28cb1f0",
+    "20261207800000_portal_document_reference_grant_authenticated.sql": "e0af2959ad7acf2fdf86a384ba4ade1ae39ee4b189c6a03b6bf4ae6cd5ce1331",
     "20261207900000_single_invoice_credit_notes.sql": "259ef77357fc824f39a2e5f2b4df23938bbdbe82c2b823b40c0727e9130c1efa",
     "20261207950000_provider_mirror_preserves_credited.sql": "a2b55b44422e74d2835c019ef375a0382c7acf193f936347dbdbc03c854e7fac",
     "20261207960000_user_permission_overrides_select_guard_drift.sql": "61d82e486ec4e40dce5f2b20156fad30f45509e48b5b7c9469aa1078e2cfc601",
