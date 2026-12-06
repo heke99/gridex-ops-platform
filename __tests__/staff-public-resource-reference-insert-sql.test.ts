@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 // Component SQL/RLS proof only: the real gridex_new_public_resource_reference body
 // and ACL from supabase/schema.sql, with the same column DEFAULTs. Native catalogue
-// qualification stays with the existing database producer.
+// qualification stays with the existing database producer. The forward grant
+// 20261207810000 is applied until GEN captures it into schema.sql.
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 function extract(pattern: RegExp): string {
   const match = schema.match(pattern)
@@ -34,6 +35,8 @@ beforeAll(async () => {
     grant usage on schema public to authenticated, anon, service_role;`)
   await db.exec(fnSql)
   await db.exec(aclSql)
+  const forward = 'supabase/migrations/20261207810000_public_resource_reference_grant_authenticated.sql'
+  if (existsSync(forward)) await db.exec(readFileSync(forward, 'utf8'))
   await db.exec(`
     create table public.customer_sites(id uuid primary key default gen_random_uuid(), company_id uuid not null, ${siteDefault});
     create table public.powers_of_attorney(id uuid primary key default gen_random_uuid(), company_id uuid not null, ${poaDefault});
@@ -52,21 +55,22 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close() })
 
 describe('public resource reference on authenticated staff inserts', () => {
-  it('keeps the generator closed to authenticated and anon', async () => {
+  it('opens the generator to authenticated only, anon stays closed', async () => {
     const { rows } = await db.query<{ auth: boolean; anon: boolean; svc: boolean }>(`select
       has_function_privilege('authenticated','public.gridex_new_public_resource_reference(text)','EXECUTE') as auth,
       has_function_privilege('anon','public.gridex_new_public_resource_reference(text)','EXECUTE') as anon,
       has_function_privilege('service_role','public.gridex_new_public_resource_reference(text)','EXECUTE') as svc`)
-    expect(rows[0]).toEqual({ auth: false, anon: false, svc: true })
+    expect(rows[0]).toEqual({ auth: true, anon: false, svc: true })
   })
 
   for (const [table, column, prefix] of [
     ['customer_sites', 'facility_reference', 'facility'],
     ['powers_of_attorney', 'power_of_attorney_reference', 'poa'],
   ] as const) {
-    it(`${table}: authenticated INSERT relying on the DEFAULT is denied`, async () => {
-      await expect(asRole('authenticated', `insert into public.${table}(company_id) values ($1)`, [company]))
-        .rejects.toThrow(/permission denied for function gridex_new_public_resource_reference/)
+    it(`${table}: authenticated INSERT relying on the DEFAULT gets a reference`, async () => {
+      const { rows } = await asRole<Record<string, string>>('authenticated',
+        `insert into public.${table}(company_id) values ($1) returning ${column}`, [company])
+      expect(rows[0][column]).toMatch(new RegExp(`^${prefix}_[0-9a-f]{32}$`))
     })
 
     it(`${table}: authenticated INSERT with a service-minted reference succeeds`, async () => {
