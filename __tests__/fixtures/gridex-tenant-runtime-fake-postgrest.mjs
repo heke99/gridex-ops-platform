@@ -21,15 +21,27 @@ const allowed = {
   closed: [],
   deleted_test_only: [],
 }
-const blockers = [
-  { code: 'tenant_missing_admin', message: 'Aktiv bolagsadministratör saknas.' },
-  { code: 'tenant_missing_required_scopes', message: 'scopes' },
-  { code: 'tenant_missing_contract_channel', message: 'channel' },
-  { code: 'tenant_website_not_ready', message: 'website' },
-  { code: 'tenant_applications_not_ready', message: 'applications' },
-  { code: 'tenant_legal_profile_not_ready', message: 'legal' },
-  { code: 'tenant_ediel_go_live_not_ready', message: 'ediel', details: ['Canonical Ediel-evidens är inte komplett (PRODAT 0/6, UTILTS 0/5)'] },
-]
+// Mirrors gridex_tenant_activation_readiness
+// (20260815162500_tenant_readiness_truth_convergence.sql:309-421) for a freshly
+// provisioned synthetic tenant: provisioning supplies name/org number, contact
+// email and external reference; documents and customer operations report ready
+// (observed in full-e2e run 47541690410). Lifecycle blocker depends on status.
+const INACTIVE_LIFECYCLE = ['paused', 'suspended', 'archived', 'blocked', 'pending_deletion', 'deleted_test_only']
+function readinessBlockers(row) {
+  const out = []
+  if (INACTIVE_LIFECYCLE.includes(row.status)) out.push({ code: 'tenant_lifecycle_not_active', message: 'lifecycle' })
+  if (mode !== 'missing-admin-core') out.push({ code: 'tenant_missing_admin', message: 'Aktiv bolagsadministratör saknas.' })
+  out.push(
+    { code: 'tenant_missing_required_scopes', message: 'scopes' },
+    { code: 'tenant_missing_contract_channel', message: 'channel' },
+    { code: 'tenant_website_not_ready', message: 'website' },
+    { code: 'tenant_applications_not_ready', message: 'applications' },
+    { code: 'tenant_legal_profile_not_ready', message: 'legal' },
+  )
+  if (mode === 'extra-optional') out.push({ code: 'tenant_documents_not_ready', message: 'documents' })
+  out.push({ code: 'tenant_ediel_go_live_not_ready', message: 'ediel', details: ['Canonical Ediel-evidens är inte komplett (PRODAT 0/6, UTILTS 0/5)'] })
+  return out
+}
 const json = (status, body) => new Response(body === undefined ? '' : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 globalThis.fetch = async (input, init = {}) => {
@@ -60,8 +72,9 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (name === 'canonical_transition_tenant_lifecycle') {
     const row = companies.get(body.p_company_id)
-    if (body.p_target_status === 'active' && (mode === 'fresh' || row.status === 'closed')) {
-      return json(200, { changed: false, code: 'tenant_not_operationally_ready', blocking_reasons: blockers, readiness: { ready: false } })
+    if (body.p_target_status === 'active' && (mode !== 'ready' || row.status === 'closed')) {
+      const blocking = readinessBlockers(row)
+      return json(200, { changed: false, code: 'tenant_not_operationally_ready', blocking_reasons: blocking, readiness: { ready: false, blocking_reasons: blocking } })
     }
     if (row.lifecycle_state_version !== body.p_expected_state_version) return json(409, { code: 'stale' })
     if (!allowed[row.status]?.includes(body.p_target_status)) {

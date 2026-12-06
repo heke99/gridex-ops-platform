@@ -10,7 +10,7 @@ const scriptUrl = pathToFileURL(path.resolve(root, 'scripts/gridex-tenant-runtim
 const fakeUrl = pathToFileURL(path.resolve(root, '__tests__/fixtures/gridex-tenant-runtime-fake-postgrest.mjs')).href
 const stagingRef = 'abcdefghijklmnopqrst'
 
-function run(mode: 'fresh' | 'ready') {
+function run(mode: 'fresh' | 'ready' | 'missing-admin-core' | 'extra-optional') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gridex-runtime-e2e-'))
   const callLog = path.join(dir, 'calls.ndjson')
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `await import(${JSON.stringify(scriptUrl)})`], {
@@ -54,4 +54,18 @@ it('fails when the readiness gate does not refuse activation of an unprepared te
   const result = run('ready')
   expect(result.status).toBe(1)
   expect(result.stderr).toContain('Readiness gate did not refuse activation of unprepared tenant')
+})
+
+it('accepts additional optional readiness blockers as long as the core set is present', () => {
+  const result = run('extra-optional')
+  expect(result.stderr).toBe('')
+  expect(result.status).toBe(0)
+  expect(result.stdout).toContain('Gridex runtime tenant E2E passed')
+})
+
+it('fails when a core readiness blocker is absent from the refusal', () => {
+  const result = run('missing-admin-core')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('Readiness refusal lacks core blockers')
+  expect(result.stderr).toContain('tenant_missing_admin')
 })

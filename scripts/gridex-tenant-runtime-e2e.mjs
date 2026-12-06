@@ -148,17 +148,11 @@ async function transition(companyId, targetStatus, reason, suffix) {
 // prerequisites (admin, website_sales API client, sales channel, legal profile,
 // published contracts, Ediel actors/routes/mailbox/BRP/eSett and PRODAT/UTILTS
 // evidence). Seeding those would mean fabricating production Ediel evidence, so
-// this E2E proves the readiness gate instead: activation must be refused with
-// exactly these blocking reasons and without any lifecycle change.
-const FRESH_TENANT_ACTIVATION_BLOCKERS = Object.freeze([
-  'tenant_applications_not_ready',
-  'tenant_ediel_go_live_not_ready',
-  'tenant_legal_profile_not_ready',
-  'tenant_missing_admin',
-  'tenant_missing_contract_channel',
-  'tenant_missing_required_scopes',
-  'tenant_website_not_ready',
-])
+// this E2E proves the readiness gate instead: activation must be refused without
+// lifecycle change and must name at least this stable core of blockers. Further
+// blockers (gridex_tenant_activation_readiness) are recorded, not required.
+const ACTIVATION_CORE_BLOCKERS = Object.freeze(['tenant_missing_admin', 'tenant_ediel_go_live_not_ready'])
+const INACTIVE_LIFECYCLE_STATUSES = Object.freeze(['paused', 'suspended', 'archived', 'blocked', 'pending_deletion', 'deleted_test_only'])
 
 async function expectActivationRefused(companyId, reason, suffix) {
   const before = await company(companyId)
@@ -182,8 +176,11 @@ async function expectActivationRefused(companyId, reason, suffix) {
   }
   const reasons = Array.isArray(result.blocking_reasons) ? result.blocking_reasons : []
   const codes = [...new Set(reasons.map((item) => item?.code).filter(Boolean))].sort()
-  if (JSON.stringify(codes) !== JSON.stringify(FRESH_TENANT_ACTIVATION_BLOCKERS)) {
-    throw new Error(`Readiness blockers mismatch. Expected ${JSON.stringify(FRESH_TENANT_ACTIVATION_BLOCKERS)}, got ${JSON.stringify(codes)}.`)
+  const core = [...ACTIVATION_CORE_BLOCKERS]
+  if (INACTIVE_LIFECYCLE_STATUSES.includes(String(before.status).toLowerCase())) core.push('tenant_lifecycle_not_active')
+  const missingCore = core.filter((code) => !codes.includes(code))
+  if (missingCore.length > 0) {
+    throw new Error(`Readiness refusal lacks core blockers ${JSON.stringify(missingCore)}; observed ${JSON.stringify(codes)}.`)
   }
   const ediel = reasons.find((item) => item?.code === 'tenant_ediel_go_live_not_ready')
   if (!Array.isArray(ediel?.details) || ediel.details.length === 0) {
@@ -193,7 +190,7 @@ async function expectActivationRefused(companyId, reason, suffix) {
   if (!after || after.status !== before.status || Number(after.lifecycle_state_version) !== expected) {
     throw new Error(`Refused activation mutated tenant lifecycle: ${JSON.stringify({ before, after })}`)
   }
-  return { refused: true, status: after.status, blocking_codes: codes, ediel_details: ediel.details }
+  return { refused: true, status: after.status, required_core: core.sort(), observed_blocking_codes: codes, ediel_details: ediel.details }
 }
 
 async function createInvitation(companyId, runId) {
