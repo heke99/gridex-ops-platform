@@ -53,6 +53,10 @@ READER_SCOPE_BY_SCHEMA = {
     # retention model, the narrow record_target_guard_v1 exception and the AUDIT19 portal keys; same reader scope.
     'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 92e92461 (PR #1298 head 68a95518d, run 47632444481) = d7f592e7 plus the customer-data purge
+    # system actor (account, membership grant/trigger and protection guard); same reader scope.
+    '92e92461bfd667256bad13c9abeee749ce43c41fecf41692d6499025e15c641c':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
