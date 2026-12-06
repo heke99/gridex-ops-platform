@@ -146,12 +146,19 @@ GRANT EXECUTE ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(js
 -- cykler av RESTRICT-/NO ACTION-FK:er inom mängden går igenom. Ingen CASCADE-DDL, inga FK-ändringar.
 -- Predikat (alias x) för "raden finns i mängden p_set": enkel primärnyckel jämförs med likhet
 -- (indexerbart, inga stora kolumner läses); annars jämförs nyckeluttrycket ur wipe_key.
+-- plpgsql (inte sql): temptabellen wipe_key skapas först när huvudfunktionen körs, och prod har
+-- check_function_bodies = on. plpgsql-kroppar valideras bara syntaktiskt vid CREATE.
 CREATE FUNCTION pg_temp.gridex_wipe_key_pred_v1(p_rel regclass, p_set regclass) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $kp$
-  SELECT CASE WHEN kc.pkcol IS NOT NULL
-    THEN format('x.%I IN (SELECT (k ->> %L)::%s FROM %s WHERE rel = %s)', kc.pkcol, kc.pkcol, kc.pktype, p_set, p_rel::oid)
-    ELSE format('%s IN (SELECT k FROM %s WHERE rel = %s)', format(kc.expr, 'x'), p_set, p_rel::oid) END
-  FROM wipe_key kc WHERE kc.rel = p_rel
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public AS $kp$
+DECLARE
+  kc record;
+BEGIN
+  SELECT w.expr, w.pkcol, w.pktype INTO STRICT kc FROM wipe_key w WHERE w.rel = p_rel;
+  IF kc.pkcol IS NOT NULL THEN
+    RETURN format('x.%I IN (SELECT (k ->> %L)::%s FROM %s WHERE rel = %s)', kc.pkcol, kc.pkcol, kc.pktype, p_set, p_rel::oid);
+  END IF;
+  RETURN format('%s IN (SELECT k FROM %s WHERE rel = %s)', format(kc.expr, 'x'), p_set, p_rel::oid);
+END
 $kp$;
 
 -- Ett skiftlägesokänsligt regex-predikat (alias x) över alla text-/jsonb-kolumner i en tabell:

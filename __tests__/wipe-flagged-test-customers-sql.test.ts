@@ -124,6 +124,8 @@ let template: PGlite
 async function freshFixture() {
   const db = template
   await db.exec('begin')
+  // Production validates function bodies at CREATE time; never let the fixture be more lenient.
+  await db.exec('set local check_function_bodies = on')
   return db
 }
 
@@ -226,6 +228,15 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       expect((await db.query<{ storage_path: string }>(`select storage_path from gridex_private.customer_test_wipe_storage_queue_v1
         where source_table = 'storage.objects:orphan' order by 1`)).rows.map((row) => row.storage_path)).toEqual(ORPHANS)
       expect(await count(db, `select 1 from storage.objects where bucket_id = 'customer-contract-documents'`)).toBe(10)
+    })
+  }, 600_000)
+
+  it('creates every function with check_function_bodies = on (as production) before any temp table exists', async () => {
+    await inTransaction(async (db) => {
+      expect((await db.query<{ v: string }>(`select current_setting('check_function_bodies') as v`)).rows[0].v).toBe('on')
+      expect(await count(db, `select 1 from pg_class where relname in ('wipe_key', 'wipe_rows', 'wipe_audit') and relpersistence = 't'`)).toBe(0)
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8 } })
     })
   }, 600_000)
 
