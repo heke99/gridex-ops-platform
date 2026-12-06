@@ -30,11 +30,7 @@ export class PublicWebhookTargetError extends Error {
 }
 
 /** Structural check so callers work across module boundaries and test doubles. */
-export function isPermanentWebhookTargetRejection(error: unknown): error is PublicWebhookTargetError {
-  return error instanceof Error
-    && error.name === 'PublicWebhookTargetError'
-    && (error as Partial<PublicWebhookTargetError>).code === 'target_not_public'
-}
+export { isPermanentWebhookTargetRejection } from '@/lib/integrations/webhookTargetRejection'
 
 function normalizeHost(hostname: string): string {
   return hostname.toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '')
