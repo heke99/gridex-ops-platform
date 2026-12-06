@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { beforeAudit19P4Forward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
+import { beforeAudit19P4Forward, beforeAudit19PortalForward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 
 // COMPONENT: real audit19 helper and real writer sources from the CI capture
 // (supabase/schema.sql), not native replay. The forward's DO blocks run verbatim;
@@ -111,7 +111,8 @@ function stripMaps(source: string) {
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
 // schema.sql is the CI capture after both forwards (a6cde9c6); start from the reversed 41ae39d2 main helper.
-const capturedHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')
+// A later forward (PR #1292, 48d8ee98) is reversed first so this test keeps starting from a6cde9c6.
+const capturedHelper = beforeAudit19PortalForward(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))
 const mainHelper = beforeAudit19UnregForwards(capturedHelper)
 // Superseded pre-#1289 helper: rebuilt by removing #1289's exact five-key append.
 const purge = [
