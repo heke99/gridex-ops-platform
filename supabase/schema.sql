@@ -106754,8 +106754,14 @@ begin
     paid_at=coalesce(excluded.paid_at, invoice.paid_at),
     source_system=excluded.source_system,
     raw_payload=excluded.raw_payload,
-    updated_at=excluded.updated_at;
+    updated_at=excluded.updated_at
+  -- A credited or cancelled invoice is terminal on the Gridex side: a later
+  -- provider status never reopens it (status, paid_at and mirror fields stay).
+  where invoice.status not in ('credited','cancelled');
 
+  if not found then
+    return 'superseded';
+  end if;
   return 'applied';
 end
 $$;
