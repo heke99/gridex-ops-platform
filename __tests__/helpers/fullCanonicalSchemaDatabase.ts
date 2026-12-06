@@ -13,6 +13,10 @@ do $$ begin
   create role gridex_ediel_retention_owner; create role gridex_ediel_transport_exception_owner;
   create role gridex_price_series_inspection_reader;
 exception when duplicate_object then null; end $$;
+-- Supabase platform roles named by captured policies (e.g. white_label_platform_memberships_select_v2).
+do $$ begin create role authenticator; exception when duplicate_object then null; end $$;
+do $$ begin create role dashboard_user; exception when duplicate_object then null; end $$;
+do $$ begin create role supabase_privileged_role; exception when duplicate_object then null; end $$;
 create schema if not exists extensions;
 create function extensions.gen_random_uuid() returns uuid language sql volatile as $$ select pg_catalog.gen_random_uuid() $$;
 create function extensions.digest(data text, kind text) returns bytea language sql immutable as
