@@ -152,6 +152,13 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     await seed(template, 'public.audit_logs', { company_id: OTHER, entity_type: 'company', entity_id: OTHER_ENTITY, action: 'company.updated',
       old_values: { email: 'other@example.test', phone: '+4671' }, system_actor: 'fixture', actor_type: 'system' })
     await template.query(`insert into storage.objects (bucket_id, name) values ('customer-documents', $1)`, [`${OTHER}/keep.pdf`])
+    // Other tenant's correction-process facts (with a gap) must survive the purge untouched.
+    const otherFact = (await template.query<{ id: number }>(`insert into gridex_correction_process.facts
+      (table_name, row_id, operation, company_id, old_fact, new_fact, facts_hash)
+      values ('customer_sites', $1, 'DELETE', $2, $3, null, 'other') returning id`,
+    [OTHER_ENTITY, OTHER, JSON.stringify({ id: OTHER_ENTITY, company_id: OTHER })])).rows[0].id
+    await template.query(`insert into gridex_correction_process.gaps (fact_id, reason, old_scope) values ($1, 'unbound_company', $2)`,
+      [otherFact, JSON.stringify({ id: OTHER_ENTITY })])
     // Owner decision 2026-12-05: orphan contract files without a database row (test company prefix).
     for (const path of ORPHANS) await template.query(`insert into storage.objects (bucket_id, name) values ('customer-contract-documents', $1)`, [path])
     await template.exec(`set session_replication_role = origin`)
@@ -195,7 +202,7 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       expect(await count(db, `select 1 from audit_logs where actor_user_id is not null`)).toBe(0)
       // masterdata and the correction-process fact journal hold no target rows either.
       expect(await count(db, `select 1 from masterdata_audit_log`)).toBe(0)
-      expect(await count(db, `select 1 from gridex_correction_process.facts`)).toBe(0)
+      expect(await count(db, `select 1 from gridex_correction_process.facts where company_id is distinct from $1`, [OTHER])).toBe(0)
 
       // Other tenant untouched (rows and storage), companies kept.
       const otherAfter = await otherSnapshot(db)
@@ -330,8 +337,112 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  /** Plants fixture rows in a released savepoint: they get a subtransaction xid, so the purge's
+   *  own-transaction (xmin) rule cannot be what removes them. */
+  async function plant(db: PGlite, fn: () => Promise<void>) {
+    await db.exec(`savepoint fx; set session_replication_role = replica`)
+    await fn()
+    await db.exec(`set session_replication_role = origin; release savepoint fx`)
+  }
+  const C423 = '423929a5-8ab5-468b-add4-8d107380ee29'
+
+  it('deletes a RESTRICT foreign-key cycle inside the deletion set in one statement', async () => {
+    await inTransaction(async (db) => {
+      const poa = uuid()
+      const snapshot = uuid()
+      const site = (await db.query<{ id: string }>(`select id from customer_sites where customer_id = $1`, [C423])).rows[0].id
+      await plant(db, async () => {
+        // Power of attorney reached only through the site (no customer_id): the bulk customer delete cascades the
+        // snapshot but not the power of attorney, and each RESTRICTs the other's delete.
+        // As in production, the sanctioned customer has no power of attorney (its delete function requires that).
+        await db.query(`delete from public.powers_of_attorney where customer_id = $1`, [SANCTIONED])
+        await seed(db, 'public.powers_of_attorney', { id: poa, company_id: B3AD, customer_id: null, customer_site_id: site })
+        await seed(db, 'public.customer_onboarding_legal_snapshots', { id: snapshot, company_id: B3AD, customer_id: C423, power_of_attorney_id: poa })
+        await db.query(`update public.powers_of_attorney set legal_snapshot_id = $1 where id = $2`, [snapshot, poa])
+      })
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8 } })
+      expect(await count(db, `select 1 from customer_onboarding_legal_snapshots where id = $1`, [snapshot])).toBe(0)
+      expect(await count(db, `select 1 from powers_of_attorney where id = $1`, [poa])).toBe(0)
+    })
+  }, 600_000)
+
+  it('removes an audit row written by a trigger inside a subtransaction (EXCEPTION block) by id/jsonb match', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create function public.zz_fixture_audit_on_delete() returns trigger language plpgsql as $$ begin
+          insert into public.audit_logs (company_id, entity_type, entity_id, action, system_actor, actor_type, metadata)
+          values (old.company_id, 'customer_address', old.id::text, 'customer_address.deleted', 'fixture', 'system',
+            jsonb_build_object('customer_id', old.customer_id));
+          return old; end $$;
+        create trigger zz_fixture_audit_on_delete after delete on public.customer_addresses
+          for each row execute function public.zz_fixture_audit_on_delete()`)
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from audit_logs where action = 'customer_address.deleted'`)).toBe(0)
+      expect(await count(db, `select 1 from audit_logs`)).toBe(1)
+    })
+  }, 600_000)
+
+  it('removes audit rows that name only a deleted row with a composite or non-id primary key', async () => {
+    await inTransaction(async (db) => {
+      const seq = uuid()
+      const key = uuid()
+      await db.exec(`create table public.zz_fixture_composite (customer_id uuid not null references public.customers(id),
+          seq uuid not null, primary key (customer_id, seq));
+        create table public.zz_fixture_natural (natural_key uuid primary key, customer_id uuid not null references public.customers(id))`)
+      await plant(db, async () => {
+        await db.query(`insert into public.zz_fixture_composite values ($1, $2)`, [C423, seq])
+        await db.query(`insert into public.zz_fixture_natural values ($1, $2)`, [key, C423])
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_composite', entity_id: seq, action: 'fixture.composite', system_actor: 'fixture', actor_type: 'system' })
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_natural', entity_id: 'n/a', action: 'fixture.natural',
+          new_values: { natural_key: key }, system_actor: 'fixture', actor_type: 'system' })
+      })
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from audit_logs where action in ('fixture.composite', 'fixture.natural')`)).toBe(0)
+      expect(await count(db, `select 1 from audit_logs`)).toBe(1)
+    })
+  }, 600_000)
+
+  it('deletes gaps and witnesses that reference purged target facts, and keeps other-tenant facts untouched', async () => {
+    await inTransaction(async (db) => {
+      const otherFacts = async () => ({
+        facts: (await db.query(`select * from gridex_correction_process.facts where company_id = $1 order by id`, [OTHER])).rows,
+        gaps: (await db.query(`select g.* from gridex_correction_process.gaps g join gridex_correction_process.facts f on f.id = g.fact_id
+          where f.company_id = $1 order by g.fact_id`, [OTHER])).rows,
+      })
+      const before = await otherFacts()
+      expect(before.facts).toHaveLength(1)
+      expect(before.gaps).toHaveLength(1)
+      let factId = 0
+      await plant(db, async () => {
+        factId = (await db.query<{ id: number }>(`insert into gridex_correction_process.facts
+          (table_name, row_id, operation, company_id, old_fact, new_fact, facts_hash)
+          values ('customer_sites', $1, 'UPDATE', $2, $3, $3, 'target') returning id`,
+        [uuid(), B3AD, JSON.stringify({ customer_id: C423 })])).rows[0].id
+        await db.query(`insert into gridex_correction_process.gaps (fact_id, reason, old_scope) values ($1, 'company_changed', $2)`,
+          [factId, JSON.stringify({ customer_id: C423 })])
+        await db.query(`insert into gridex_correction_process.witnesses (fact_id, company_id, facts_hash) values ($1, $2, 'target')`, [factId, B3AD])
+      })
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from gridex_correction_process.facts where id = $1`, [factId])).toBe(0)
+      expect(await count(db, `select 1 from gridex_correction_process.gaps where fact_id = $1`, [factId])).toBe(0)
+      expect(await count(db, `select 1 from gridex_correction_process.witnesses where fact_id = $1`, [factId])).toBe(0)
+      expect(await otherFacts()).toEqual(before)
+    })
+  }, 600_000)
+
+  it('final verification is case-insensitive: an upper-case wiped id still aborts', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create table public.zz_stray_upper (id uuid primary key default gen_random_uuid(), note text)`)
+      await db.query(`insert into public.zz_stray_upper (note) values ($1)`, [`ref ${SANCTIONED.toUpperCase()}`])
+      await db.exec('savepoint s')
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_reference_remaining/)
+      await db.exec('rollback to savepoint s')
+      expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
   it('names only existing enabled BEFORE DELETE triggers as guards', async () => {
-    expect(GUARDS.length).toBe(22)
+    expect(GUARDS.length).toBe(24)
     for (const guard of GUARDS) {
       const [table, name] = guard.split(':')
       expect(await count(template, `select 1 from pg_trigger where tgrelid = $1::regclass and tgname = $2 and tgenabled = 'O'
