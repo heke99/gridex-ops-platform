@@ -73,6 +73,11 @@ READER_SCOPE_BY_SCHEMA = {
     # white-label tables (20261207400000) and the provider mirror credited guard (20261207950000); same reader scope.
     'ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture b069a277 (PR #1304 head aaef6839d, run 47703262458) = ff862523 plus BILLNEG01.04
+    # single-invoice credit notes (20261207900000) and two authenticated EXECUTE grants
+    # (20261207800000, 20261207810000); same reader scope.
+    'b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
