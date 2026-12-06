@@ -367,7 +367,7 @@ BEGIN
 
   INSERT INTO gridex_invoice_groups.single_credit_notes (company_id, original_invoice_id, original_invoice_number,
     credit_number, mode, idempotency_key, request_sha256, reason, currency, amount_ex_vat, vat_amount, amount_inc_vat, issued_by)
-  VALUES (p_company_id, p_original_invoice_id, invoice.invoice_number, 'KR-' || lpad(next_number::text, 6, '0'),
+  VALUES (p_company_id, p_original_invoice_id, invoice.invoice_number, 'KR-' || lpad(next_number::text, greatest(6, length(next_number::text)), '0'),
     credit_mode, p_idempotency_key, request_digest, reason_value, 'SEK', total_ex, total_vat, total_ex + total_vat, p_actor_user_id)
   RETURNING * INTO note;
 

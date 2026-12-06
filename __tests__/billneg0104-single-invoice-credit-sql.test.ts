@@ -174,6 +174,17 @@ describe('BILLNEG01.04 kredit av enskild faktura', () => {
     expect(events.rows[0].n).toBe(2)
   })
 
+  it('kreditnummer: serien trunkeras inte vid sexsiffrigt löpnummer, KR-999999 följs av KR-1000000', async () => {
+    await db.exec(`insert into gridex_invoice_groups.single_credit_series values ('${companyA}', 999998)`)
+    const first = await issue({ key: 'series-edge-0001', lines: [{ line_id: lineFee, amount_ex_vat: '10' }] })
+    const second = await issue({ key: 'series-edge-0002', lines: [{ line_id: lineFee, amount_ex_vat: '10' }] })
+    const third = await issue({ key: 'series-edge-0003', lines: [{ line_id: lineFee, amount_ex_vat: '10' }] })
+    expect([first.creditNumber, second.creditNumber, third.creditNumber]).toEqual(['KR-999999', 'KR-1000000', 'KR-1000001'])
+    const numbers = await db.query<{ n: number; d: number }>(
+      'select count(*)::int n, count(distinct credit_number)::int d from gridex_invoice_groups.single_credit_notes')
+    expect(numbers.rows[0]).toEqual({ n: 3, d: 3 })
+  })
+
   it('annat bolag nekas: originalet syns inte i fel bolag och behörighet krävs i bolaget', async () => {
     await expect(issue({ company: companyB, invoice: invoiceA, key: 'tenant-0001' })).rejects.toThrow('single_invoice_credit_original_missing')
     await expect(issue({ company: companyA, invoice: invoiceA, user: outsider, key: 'tenant-0002' })).rejects.toThrow('single_invoice_credit_forbidden')
