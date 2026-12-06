@@ -44,7 +44,7 @@ vi.mock('@/lib/supabase/service', async () => {
   }
 })
 
-import { loadCurrentMarketPrice } from '@/lib/pricing/spot/currentMarketPrice'
+import { loadCurrentMarketPrice, resetCurrentMarketPriceCache } from '@/lib/pricing/spot/currentMarketPrice'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 
 const NOW = '2026-12-01T12:20:00.000Z'
@@ -54,6 +54,7 @@ const row = (source: string, start: string, end: string, price: number, resoluti
 })
 
 beforeEach(() => {
+  resetCurrentMarketPriceCache()
   io.reads = []
   io.intervals = [
     row('preferred', '2026-12-01T12:00:00.000Z', '2026-12-01T13:00:00.000Z', 0.9),
