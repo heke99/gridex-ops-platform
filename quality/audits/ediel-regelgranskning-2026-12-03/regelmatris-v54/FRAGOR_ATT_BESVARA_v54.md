@@ -462,7 +462,7 @@ Frågorna är numrerade om från F-001. Kolumnen "Tidigare nummer" visar numret 
   - Delfråga från en LUCKA-rad: Vilken prioritetsordning, avrundning och omfördelning gäller när delad el från flera inmatningspunkter fördelas på flera mottagare samma kvart?
   - Delfråga från en LUCKA-rad: Hur ska ett beslutat avdrag för delad el räknas om när mätdata rättas efter att fakturan skickats, och vilken ekonomisk rättelse gäller?
 - **Mottagare:** Energimarknadsinspektionen
-- **LUCKA-rader (6):** SF-24-LUCKA, V48-AV-F04-LUCKA, V48-AV-R02, FT-07-LUCKA, V48-U07-LUCKA, V48-U08
+- **LUCKA-rader (6):** (historik, omgång 15; efter omgång 19 återstår 3 LUCKA-rader i P-12: FT-07-LUCKA, V48-U07-LUCKA och V48-U08) SF-24-LUCKA, V48-AV-F04-LUCKA, V48-AV-R02, FT-07-LUCKA, V48-U07-LUCKA, V48-U08
 - **Berörda meddelanden och fält:** ALLM, Z05L
 - **Tidigare nummer:** F-042 i omgång 12, F-046, F-050, F-300, F-315, F-316, F-317
 - **Svar:** 

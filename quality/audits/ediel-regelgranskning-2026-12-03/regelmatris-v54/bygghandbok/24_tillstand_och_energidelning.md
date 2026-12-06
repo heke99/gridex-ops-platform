@@ -154,7 +154,7 @@ avdrag_period = Σ avdrag(k)
 - Saknas nödvändiga mätuppgifter gäller ingen avdragsskyldighet; skilj "saknas" från verifierad nolla (EML 14 kap. 6 § 2 st. 3; `V48-AV-R13`).
 - Övriga undantag: delningen strider mot 14 kap. 1–3 §§, anmälan brister, inget balansåtagande i inmatningspunkten (EML 14 kap. 6 §; `V48-SE-R-DEDUCTION`).
 - Överskott: den del av tilldelningen som överstiger uttaget ger inget avdrag och förs **inte** till en annan kvart; värden från olika kvartar blandas aldrig (ED-ANM-04).
-- Avrundning, omfördelning mellan förvärvare och kompensation mellan aktörer saknar publicerad metod (`V48-AV-R02`, `V48-AV-R12`, `V48-SE-R-DELEGATION`).
+- Avrundning, omfördelning mellan förvärvare och kompensation mellan aktörer saknar publicerad metod (`V48-AV-R12`, `V48-SE-R-DELEGATION`). Ersättning till överlåtaren för överskott är frivillig och ges bara enligt avtal (V48-AV-R02; vägledningen steg 7).
 
 Kontrollfall (kWh per kvart; `Kontrollfall energidelning v48`):
 
