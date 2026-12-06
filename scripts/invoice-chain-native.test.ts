@@ -21,6 +21,7 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 import { approveAndSendReadyInvoicesForMonth as approveMonth } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { previewInvoiceFileSelection, createInvoiceFile } from '@/lib/billing/invoiceFileExport'
@@ -53,6 +54,8 @@ async function buildPricedChain(): Promise<Chain> {
   await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
   await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
   await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+  // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+  await seedCompanyBillingSettingsNative(f.companyId)
   const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
   must(generated.underlays === 1 && generated.readyForPricing === 1, `underlay:${JSON.stringify(generated)}`)
   const underlayId = String(generated.results[0].underlayId)
@@ -60,7 +63,7 @@ async function buildPricedChain(): Promise<Chain> {
   must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
   await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
   // Contract invoice channel: a confirmed invoice e-mail, so the approved draft freezes a deliverable channel (Nordfin file row).
-  sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+  sql(`UPDATE public.customer_contracts SET invoice_recipient='Synthetic Own Customer',invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
   const first = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
   const second = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
   return { f, underlayId, pricingRunId: priced.pricingRunId, approvers: [first.id, second.id] }
@@ -327,6 +330,8 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
     await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
     await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
     await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+    // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+    await seedCompanyBillingSettingsNative(f.companyId)
     const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
     const ready = generated.results.find(result => result.status === 'ready_for_pricing')
     must(ready, `underlay:${JSON.stringify(generated)}`)
@@ -335,7 +340,7 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
     await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
     const lines = sql<Array<{ type: string; ex: string; vat: string; inc: string }>>(`SELECT coalesce(json_agg(json_build_object('type',line_type,'ex',amount_ex_vat::text,'vat',vat_amount::text,'inc',amount_inc_vat::text) ORDER BY sort_order,id),'[]') FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(priced.pricingRunId)} AND amount_ex_vat<>0`)
     expect(lines.map(line => [minor(line.ex), minor(line.vat), minor(line.inc)])).toEqual([[BigInt(10002), BigInt(2501), BigInt(12503)], [BigInt(2), BigInt(0), BigInt(2)]])
-    sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+    sql(`UPDATE public.customer_contracts SET invoice_recipient='Synthetic Own Customer',invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
     const prepared = await prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
     expect([prepared.created, prepared.errors]).toEqual([1, []])
     const approver = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])

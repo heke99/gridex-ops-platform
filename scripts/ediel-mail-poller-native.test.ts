@@ -87,9 +87,12 @@ describe('EDIEL02.02 two physical mails, different RFC Message-ID, same sender a
     // the stored bytes are the delivered bytes, byte for byte
     const stored = sql<string[]>(`SELECT coalesce(jsonb_agg(raw_edifact_payload ORDER BY created_at),'[]') FROM public.inbound_email_messages WHERE company_id=${lit(companyId)}`)
     expect(stored.map(sha256).sort()).toEqual([wire('CNF000000001', '12'), wire('CNF000000001', '99')].map(sha256).sort())
-    // a re-delivery with the SAME RFC Message-ID is a new physical mail (new UID, own Received chain): kept as a third original, never merged
+    // a re-delivery with the SAME RFC Message-ID is a new physical mail (new UID, own Received chain): kept as a third original, never merged.
+    // The server's Received stamp has one-second resolution; wait past it so the re-delivery carries its own chain bytes.
+    await new Promise(resolve => setTimeout(resolve, 1_100))
     await deliverRaw(a)
     expect(await poll(mailboxId)).toMatchObject({fetched: 1, stored: 1, deduped: 0})
+    expect(mails(companyId)).toHaveLength(3)
     expect(new Set(mails(companyId).map(r => r.sha)).size).toBe(3)
   })
 })

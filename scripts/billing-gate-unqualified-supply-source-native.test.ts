@@ -3,9 +3,14 @@
 // for the matched supply period over the value's interval. In summer the first civil hour of a supply start day
 // (22:00Z-23:00Z) lies before the received market start (00:00 fixed normal time = 23:00Z): the TS gate judges it
 // eligible, the database refuses with 23514 billing_gate_qualified_supply_source_required. Before the fix that one
-// refusal aborted the whole UTILTS ingest (1 of 24 hourly values stored). Now the database stays the authority: that
-// value is stored blocked with supply_source_unqualified and one open item, and the remaining values are gated.
-// The start-instant matching itself is unchanged here (finding 001 part (b) is on hold).
+// refusal aborted the whole UTILTS ingest (1 of 24 hourly values stored). The 001a fix stores such a refused value as
+// blocked/supply_source_unqualified (unit level: __tests__/billing-gate-unqualified-supply-source.test.ts). Since 834400c03 the TS matcher selects a supply period only when market_start_at <= the value's start (finding 001
+// part (b)). The first civil hour therefore finds no supply period: it is stored pending_match / supply_period_missing
+// with one billing_period_missing item and is never billed; the database gate refusal is no longer reached for it.
+// The ingest still completes with all 24 values (the original 001a effect). Ägarbeslut 2026-12: timmen före marknadsstart = pending_match (supply_period_missing).
+// The database refusal (23514 billing_gate_qualified_supply_source_required, raised by the RPC body of gridex_set_metering_billing_gate when
+// gridex_received_sources.billing_supply_basis_v1 returns no qualified basis) is still reached for a value inside a supply period whose
+// supply source is unqualified: case (g), a confirmed period without market activation.
 import { createHash, randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import nodemailer from 'nodemailer'
@@ -27,6 +32,7 @@ import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptio
 import { buildUtiltsTransactionPersistencePayload, persistUtiltsTransactionResults, type UtiltsBoundPersistenceInput, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 import { ingestBoundUtiltsMetering } from '@/lib/ediel/utilts/consumptionSinks'
 import { updateMeterValueBillingReadiness } from '@/lib/billing/meterValueBillingMatcher'
+import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { GridOwnerDataRequestRow, MeteringValueRow } from '@/lib/cis/types'
@@ -93,7 +99,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number) {
 }
 
 // ---- Supply: real Z03 (fixture) + synthetic grid-owner Z04 L + real activation ----
-async function activatedSupply(startDate: string): Promise<{ f: Ground; periodId: string }> {
+async function activatedSupply(startDate: string, activate = true): Promise<{ f: Ground; periodId: string }> {
   for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
   const f = await seedNormalSwitchNativeFixture({ requestedStartDate: startDate, provider: email => {
     vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
@@ -118,6 +124,7 @@ async function activatedSupply(startDate: string): Promise<{ f: Ground; periodId
   must(!periods.error && periods.data?.length === 1, `supply_period_count:${periods.error?.message ?? periods.data?.length}`)
   const period = periods.data[0] as { id: string; status: string; start_date: string; contract_id: string }
   must(period.status === 'confirmed_by_grid_owner' && period.start_date === startDate && period.contract_id === f.contractId, `supply_period_state:${JSON.stringify(period)}`)
+  if (!activate) return { f, periodId: period.id }
   await advanceSupplyMarketDeadlines({ actorUserId: f.actorUserId, companyId: f.companyId, limit: 10 })
   must(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.normal_supply_activations WHERE company_id=${literal(f.companyId)} AND period_id=${literal(period.id)}`) === 1, 'supply_not_activated')
   return { f, periodId: period.id }
@@ -182,6 +189,7 @@ function tenantSnapshot(companyId: string) {
 const tally = (rows: ValueState[]) => rows.reduce<Record<string, number>>((acc, row) => ({ ...acc, [`${row.billing_status}/${row.billing_gate_status}`]: (acc[`${row.billing_status}/${row.billing_gate_status}`] ?? 0) + 1 }), {})
 
 const WINTER_START = '2026-10-28'
+const MARKET_START = '2026-09-29T23:00:00Z', BEFORE_MARKET_START = '2026-09-29T22:00:00Z'
 const S: { winter?: { f: Ground; periodId: string; received: Received; result: Awaited<ReturnType<typeof ingest>> }; winterSnapshot?: unknown; summer?: { f: Ground; periodId: string; received: Received }; summerFirst?: ValueState[]; summerItems?: ReturnType<typeof openItems> } = {}
 
 /** Tenant B / winter control: supply from WINTER_START (CET, after the 2026-10-25 DST change, inside the E66 rule-pack basis), E66 for that day. Created once. */
@@ -195,7 +203,7 @@ async function winterTenant(): Promise<NonNullable<typeof S.winter>> {
   return S.winter
 }
 
-describe('billing gate: a database refusal for an unqualified supply source blocks one value, not the UTILTS ingest (sim 001a)', () => {
+describe('billing gate: the hour before market start is pending_match, and a database refusal for an unqualified supply source blocks the value, not the UTILTS ingest (sim 001a)', () => {
   it(`(b) winter start ${WINTER_START} (CET, market start = local midnight): E66 for the start day, all 24 values billable, no open item`, async () => {
     const winter = await winterTenant()
     const { f, periodId, received } = winter
@@ -209,7 +217,7 @@ describe('billing gate: a database refusal for an unqualified supply source bloc
     expect(openItems(f.companyId)).toEqual([])
   })
 
-  it('(a) summer start 2026-09-30: E66 for the start day, ingest completes, 24 read = 24 persisted, 1 blocked supply_source_unqualified, 23 billable, one open item', async () => {
+  it('(a) summer start 2026-09-30: E66 for the start day, ingest completes, 24 read = 24 persisted, the hour before market start pending_match without supply period, 23 billable, one open item', async () => {
     const { f, periodId } = await activatedSupply('2026-09-30')
     expect(sql<string>(`SELECT to_json(to_char(market_start_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')) FROM public.customer_supply_periods WHERE id=${literal(periodId)}`)).toBe('2026-09-29T23:00:00Z')
     const received = await receiveHourlyE66(f, 2026, 9, 30)
@@ -220,14 +228,19 @@ describe('billing gate: a database refusal for an unqualified supply source bloc
     const rows = values(f.companyId)
     // No value is lost: every observation read in is persisted as a current normalized value.
     expect(rows).toHaveLength(received.readIn)
-    expect(tally(rows)).toEqual({ 'blocked/blocked': 1, 'billable/eligible': HOURS - 1 })
-    const blocked = rows.filter(row => row.billing_status === 'blocked')
-    expect(blocked.map(row => row.period_start)).toEqual(['2026-09-29T22:00:00Z'])
-    expect(blocked[0].reasons).toContain('supply_source_unqualified')
-    expect(rows.every(row => row.supply_period_id === periodId)).toBe(true)
+    expect(tally(rows)).toEqual({ 'pending_match/pending_match': 1, 'billable/eligible': HOURS - 1 })
+    // The hour before the received market start (22:00Z-23:00Z) matches no supply period and is not billable.
+    const before = rows.filter(row => row.billing_status !== 'billable')
+    expect(before.map(row => [row.period_start, row.supply_period_id])).toEqual([[BEFORE_MARKET_START, null]])
+    expect(before[0].reasons).toContain('supply_period_missing')
+    expect(before[0].reasons).not.toContain('supply_source_unqualified')
+    // Every billable hour lies at or after the market start and belongs to this supply period.
+    const billable = rows.filter(row => row.billing_status === 'billable')
+    expect(billable.every(row => row.supply_period_id === periodId && row.period_start >= MARKET_START)).toBe(true)
     const items = openItems(f.companyId)
     expect(items).toHaveLength(1)
-    expect(items[0]).toMatchObject({ issue_type: 'billing_gate_blocked', ids: { meteringPointId: f.pointId, supplyPeriodIds: [periodId], reasonCodes: ['supply_source_unqualified'] } })
+    expect(items[0]).toMatchObject({ issue_type: 'billing_period_missing', ids: { meteringPointId: f.pointId, normalizedValueId: before[0].id, supplyPeriodIds: [] } })
+    expect(items[0].ids.reasonCodes).toContain('supply_period_missing')
     S.summerFirst = rows
     S.summerItems = items
   })
@@ -266,7 +279,38 @@ describe('billing gate: a database refusal for an unqualified supply source bloc
       p_gate: { supply_period_id: S.summer.periodId, billing_status: 'blocked', billing_gate_status: 'blocked', billing_gate_reasons: [], billing_gate_snapshot: {}, billing_gate_evaluated_at: new Date().toISOString() } })
     expect(refused.error).not.toBeNull()
     expect(tenantSnapshot(b.companyId)).toEqual(S.winterSnapshot)
-    expect(values(a.companyId).every(row => row.supply_period_id === S.summer!.periodId)).toBe(true)
+    // Tenant A's values carry only A's own supply period; the unmatched hour before market start carries none.
+    expect(values(a.companyId).every(row => row.supply_period_id === S.summer!.periodId || (row.period_start === BEFORE_MARKET_START && row.supply_period_id === null))).toBe(true)
+  })
+
+  it('(f) the hour before market start is never billed: the September underlay excludes it and no invoice row exists', async () => {
+    must(S.summer, 'summer_case_missing')
+    const { f, periodId } = S.summer
+    await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: '2026-09', createdBy: f.actorUserId })
+    const billed = sql<Array<{ start: string; supply: string | null }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object('start',to_char(i.period_start AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'supply',u.supply_period_id) ORDER BY i.period_start),'[]')
+      FROM public.billing_underlay_items i JOIN public.billing_underlays u ON u.id=i.billing_underlay_id AND u.company_id=i.company_id WHERE i.company_id=${literal(f.companyId)}`)
+    expect(billed.map(row => row.start)).not.toContain(BEFORE_MARKET_START)
+    expect(billed.every(row => row.start >= MARKET_START && row.supply === periodId)).toBe(true)
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_invoices WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+    expect(values(f.companyId).find(row => row.period_start === BEFORE_MARKET_START)).toMatchObject({ billing_status: 'pending_match', supply_period_id: null })
+  })
+  it('(g) value inside a supply period without a qualified supply source: the database refuses (23514), the value is blocked/supply_source_unqualified, ingest completes, one billing_gate_blocked item', async () => {
+    // Confirmed by the grid owner (Z04 processed, normal_switch_confirmations exists) but never activated: no normal_supply_activations row,
+    // so gridex_received_sources.billing_supply_basis_v1 returns NULL and gridex_set_metering_billing_gate raises
+    // billing_gate_qualified_supply_source_required (ERRCODE 23514) from its function body for an eligible gate. The TS gate cannot see this.
+    const { f, periodId } = await activatedSupply(WINTER_START, false)
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.normal_supply_activations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+    const received = await receiveHourlyE66(f, 2026, 10, 28)
+    expect(received.readIn).toBe(HOURS)
+    expect(await ingest(f, received)).toEqual({ error: null, returned: HOURS })
+    const rows = values(f.companyId)
+    expect(rows).toHaveLength(HOURS)
+    expect(tally(rows)).toEqual({ 'blocked/blocked': HOURS })
+    expect(rows.every(row => row.supply_period_id === periodId && row.reasons.includes('supply_source_unqualified'))).toBe(true)
+    const items = openItems(f.companyId)
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ issue_type: 'billing_gate_blocked', ids: { meteringPointId: f.pointId, supplyPeriodIds: [periodId], reasonCodes: ['supply_source_unqualified'] } })
   })
   // (e) Any other database refusal still aborts: asserted at unit level in
   // __tests__/billing-gate-unqualified-supply-source.test.ts ('still fails on any other database refusal');
