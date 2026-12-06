@@ -6,12 +6,25 @@
 --   20260930143025, whose insert did not reach production) and for
 --   inbound_operation_events (created after the 2026-09-02 seed had run there).
 -- * Staging was baselined without the seed data of 20260902094000; its missing
---   rows are restored with the kind/rationale production already records.
+--   rows are restored with the kind/rationale production already records, except
+--   where the repo chain has decided otherwise (user_permission_overrides below).
+-- * admin_users is created by supabase/bootstrap/20260522_admin_users_foundation.sql
+--   (a replay prerequisite, not a migration) and is in supabase/schema.sql.
+--   Production classifies it platform_shared; staging had no row. The row uses
+--   production's kind/rationale.
+-- * user_permission_overrides follows the decision of 20261001230000: kind
+--   'mixed' (company-scoped overrides plus platform-wide denies, NULL company
+--   only for a deny, enforced by user_permission_overrides_global_deny_only).
+--   Production still holds the older seed value platform_shared because that
+--   UPDATE never reached it; only that exact value is corrected below, so a
+--   replay (already 'mixed') is unchanged. The restrictive SELECT guard F-6
+--   then requires is repaired by 20261207960000.
 --
--- Data-only and idempotent: insert ... on conflict do nothing, and a table that
--- does not exist in the target database is skipped. No table, policy or grant
--- changes. Tables present in a live database but never created by a repo
--- migration are drift and deliberately left unclassified here.
+-- Data-only and idempotent: insert ... on conflict do nothing, targeted updates
+-- that only match the known stale values, and a table that does not exist in
+-- the target database is skipped. No table, policy or grant changes. Tables
+-- present in a live database but created neither by a repo migration nor by a
+-- repo bootstrap are drift and deliberately left unclassified here.
 begin;
 
 insert into public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
@@ -24,6 +37,7 @@ from (values
   ('actor_test_attempts', 'tenant', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('actor_test_manual_attestations', 'tenant', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('actor_test_results', 'tenant', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
+  ('admin_users', 'platform_shared', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('admin_users_audit_events', 'platform_shared', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('ai_list_discrepancies', 'tenant', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('ai_list_import_rows', 'tenant', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
@@ -489,7 +503,7 @@ from (values
   ('tenant_staff_identity_bindings', 'tenant', 'Company-owned explicit tenant Auth to central staff actor bindings, with composite company ownership and private RLS.', null),
   ('tenant_staff_identity_deliveries', 'tenant', 'Company-owned staff invitation delivery intents and verified receipts, with composite company ownership and private RLS.', null),
   ('tenant_website_installation_receipts', 'system', 'Service-role only: no client role holds any privilege, so the table is closed by grants rather than by policy.', null),
-  ('user_permission_overrides', 'platform_shared', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
+  ('user_permission_overrides', 'mixed', 'Holds company-scoped overrides and platform-wide user denies.', 'NULL = a platform-wide deny for this user, applied in every company. Enforced by check user_permission_overrides_global_deny_only: a NULL-company row can never grant.'),
   ('user_permissions', 'tenant', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('user_profiles', 'platform_shared', 'Seeded from observed schema shape during the 2026-09-02 tenant isolation remediation.', null),
   ('user_roles', 'mixed', 'Holds both platform-scoped and tenant-scoped rows.', 'NULL = a platform role (super_admin/platform_admin). Enforced by trigger gridex_user_roles_scope_consistent: company roles may not be global.'),
@@ -519,5 +533,17 @@ set kind = 'mixed',
 where table_name = 'inbound_operation_events'
   and kind = 'tenant'
   and classified_by = 'migration:platform_table_classification';
+
+-- user_permission_overrides: 20261001230000 reclassified the table as 'mixed'
+-- (NULL company = platform-wide deny, never a grant). A database where that
+-- UPDATE never ran still carries the 2026-09-02 seed value platform_shared;
+-- only that value is corrected, every other classification is kept.
+update public.platform_table_classification
+set kind = 'mixed',
+    rationale = 'Holds company-scoped overrides and platform-wide user denies.',
+    null_company_meaning = 'NULL = a platform-wide deny for this user, applied in every company. Enforced by check user_permission_overrides_global_deny_only: a NULL-company row can never grant.',
+    classified_by = 'migration'
+where table_name = 'user_permission_overrides'
+  and kind = 'platform_shared';
 
 commit;
