@@ -76773,6 +76773,26 @@ end
 $$;
 
 --
+-- Name: gridex_claim_customer_test_wipe_storage_v1(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF coalesce(auth.role(), '') <> 'service_role' AND current_user NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_test_wipe_storage_service_role_required';
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_limit_invalid';
+  END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('objectId', q.id, 'bucket', q.bucket, 'path', q.storage_path) ORDER BY q.queued_at, q.id)
+    FROM (SELECT * FROM gridex_private.customer_test_wipe_storage_queue_v1
+          WHERE status IN ('pending', 'failed') AND attempts < 5 ORDER BY queued_at, id LIMIT p_limit) q), '[]'::jsonb);
+END $$;
+
+--
 -- Name: gridex_claim_e66_aperak_draft_v1(uuid, text, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -80067,6 +80087,58 @@ BEGIN
   RETURN jsonb_build_object('completedCases', to_jsonb(v_completed),
     'outstanding', (SELECT count(*) FROM public.customer_erasure_storage_objects
                     WHERE company_id = p_company_id AND case_id = ANY (v_case_ids) AND status IN ('pending', 'failed')));
+END $_$;
+
+--
+-- Name: gridex_confirm_customer_test_wipe_storage_v1(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  r jsonb;
+  v_row gridex_private.customer_test_wipe_storage_queue_v1%rowtype;
+  v_outcome text;
+  v_counts jsonb := jsonb_build_object('removed', 0, 'missing', 0, 'failed', 0, 'still_present', 0, 'skipped', 0);
+BEGIN
+  IF coalesce(auth.role(), '') <> 'service_role' AND current_user NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_test_wipe_storage_service_role_required';
+  END IF;
+  IF jsonb_typeof(p_results) IS DISTINCT FROM 'array' OR jsonb_array_length(p_results) NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_results_invalid';
+  END IF;
+  FOR r IN SELECT value FROM jsonb_array_elements(p_results) LOOP
+    v_outcome := r ->> 'outcome';
+    IF jsonb_typeof(r) IS DISTINCT FROM 'object' OR v_outcome IS NULL OR v_outcome NOT IN ('removed', 'missing', 'failed')
+       OR coalesce(r ->> 'objectId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_results_invalid';
+    END IF;
+    SELECT * INTO v_row FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE id = (r ->> 'objectId')::uuid FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0002', MESSAGE = 'customer_test_wipe_storage_object_not_found';
+    END IF;
+    IF v_row.status IN ('removed', 'missing') THEN
+      v_counts := jsonb_set(v_counts, '{skipped}', to_jsonb((v_counts ->> 'skipped')::int + 1));
+      CONTINUE;
+    END IF;
+    IF v_outcome <> 'failed' AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = v_row.bucket AND o.name = v_row.storage_path) THEN
+      v_outcome := 'failed';
+      r := r || jsonb_build_object('errorCode', 'storage_object_still_present');
+      v_counts := jsonb_set(v_counts, '{still_present}', to_jsonb((v_counts ->> 'still_present')::int + 1));
+    END IF;
+    UPDATE gridex_private.customer_test_wipe_storage_queue_v1
+    SET status = v_outcome, attempts = attempts + 1, processed_at = now(),
+        last_error = CASE WHEN v_outcome = 'failed' THEN left(coalesce(r ->> 'errorCode', 'storage_remove_failed'), 200) END
+    WHERE id = v_row.id;
+    v_counts := jsonb_set(v_counts, ARRAY[v_outcome], to_jsonb((v_counts ->> v_outcome)::int + 1));
+  END LOOP;
+  INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, entity_type, entity_id, action, metadata)
+  VALUES (NULL, 'system', 'gridex_customer_test_wipe_storage_job', 'customer_test_wipe_storage', 'batch',
+    'customer_test_wipe.storage_confirmed', v_counts || jsonb_build_object(
+      'pending', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE status IN ('pending', 'failed'))));
+  RETURN v_counts;
 END $_$;
 
 --
@@ -146756,6 +146828,28 @@ CREATE TABLE gridex_private.customer_support_quota_guards (
 );
 
 --
+-- Name: customer_test_wipe_storage_queue_v1; Type: TABLE; Schema: gridex_private; Owner: -
+--
+
+CREATE TABLE gridex_private.customer_test_wipe_storage_queue_v1 (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    run_id uuid NOT NULL,
+    company_id uuid,
+    source_table text NOT NULL,
+    source_key jsonb NOT NULL,
+    bucket text NOT NULL,
+    storage_path text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    processed_at timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    CONSTRAINT customer_test_wipe_storage_queue_v1_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT customer_test_wipe_storage_queue_v1_last_error_check CHECK (((last_error IS NULL) OR (length(last_error) <= 200))),
+    CONSTRAINT customer_test_wipe_storage_queue_v1_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'removed'::text, 'missing'::text, 'failed'::text])))
+);
+
+--
 -- Name: portal_request_field_receipts; Type: TABLE; Schema: gridex_private; Owner: -
 --
 
@@ -173586,6 +173680,20 @@ ALTER TABLE ONLY gridex_price_series_inspection.receipts
 
 ALTER TABLE ONLY gridex_private.customer_support_quota_guards
     ADD CONSTRAINT customer_support_quota_guards_pkey PRIMARY KEY (company_id, customer_id);
+
+--
+-- Name: customer_test_wipe_storage_queue_v1 customer_test_wipe_storage_queue_run_id_bucket_storage_path_key; Type: CONSTRAINT; Schema: gridex_private; Owner: -
+--
+
+ALTER TABLE ONLY gridex_private.customer_test_wipe_storage_queue_v1
+    ADD CONSTRAINT customer_test_wipe_storage_queue_run_id_bucket_storage_path_key UNIQUE (run_id, bucket, storage_path);
+
+--
+-- Name: customer_test_wipe_storage_queue_v1 customer_test_wipe_storage_queue_v1_pkey; Type: CONSTRAINT; Schema: gridex_private; Owner: -
+--
+
+ALTER TABLE ONLY gridex_private.customer_test_wipe_storage_queue_v1
+    ADD CONSTRAINT customer_test_wipe_storage_queue_v1_pkey PRIMARY KEY (id);
 
 --
 -- Name: portal_request_field_receipts portal_request_field_receipts_pkey; Type: CONSTRAINT; Schema: gridex_private; Owner: -
@@ -219545,6 +219653,12 @@ CREATE POLICY receipts_reader_insert ON gridex_price_series_inspection.receipts 
 ALTER TABLE gridex_private.customer_support_quota_guards ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: customer_test_wipe_storage_queue_v1; Type: ROW SECURITY; Schema: gridex_private; Owner: -
+--
+
+ALTER TABLE gridex_private.customer_test_wipe_storage_queue_v1 ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: portal_request_field_receipts; Type: ROW SECURITY; Schema: gridex_private; Owner: -
 --
 
@@ -252491,6 +252605,13 @@ REVOKE ALL ON FUNCTION public.gridex_claim_customer_operation_jobs(p_worker_id t
 GRANT ALL ON FUNCTION public.gridex_claim_customer_operation_jobs(p_worker_id text, p_limit integer) TO service_role;
 
 --
+-- Name: FUNCTION gridex_claim_customer_test_wipe_storage_v1(p_limit integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer) TO service_role;
+
+--
 -- Name: FUNCTION gridex_claim_e66_aperak_draft_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -252749,6 +252870,13 @@ GRANT ALL ON FUNCTION public.gridex_complete_unreferenced_internal_invoice_fee_t
 
 REVOKE ALL ON FUNCTION public.gridex_confirm_customer_erasure_storage_v1(p_company_id uuid, p_actor_user_id uuid, p_results jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_confirm_customer_erasure_storage_v1(p_company_id uuid, p_actor_user_id uuid, p_results jsonb) TO service_role;
+
+--
+-- Name: FUNCTION gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb) TO service_role;
 
 --
 -- Name: FUNCTION gridex_confirm_grid_owner_empty_subaddress(p_grid_owner_id uuid, p_message_family text, p_actor_user_id uuid, p_note text); Type: ACL; Schema: public; Owner: -
