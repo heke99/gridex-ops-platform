@@ -1,5 +1,5 @@
 {
- "version": "regelmatris v54, omgång 14",
+ "version": "regelmatris v54, omgång 15",
  "skapad": "2026-12-06",
  "antal": 50294,
  "fil": "regler_v54.jsonl.gz",
@@ -31,22 +31,22 @@
   "kolumner"
  ],
  "sakerhet": {
-  "BESLUT": 1033,
-  "KÄLLA": 31129,
-  "HÄRLEDD": 7436,
-  "GRIDEX": 958,
+  "BESLUT": 1092,
+  "KÄLLA": 31135,
+  "HÄRLEDD": 7455,
+  "GRIDEX": 955,
   "INFO": 4519,
-  "LUCKA": 91,
+  "LUCKA": 10,
   "PROV": 5128
  },
  "sakerhet_per_typ": {
   "regel": {
-   "HÄRLEDD": 7225,
-   "KÄLLA": 25166,
-   "GRIDEX": 958,
-   "BESLUT": 574,
+   "HÄRLEDD": 7244,
+   "KÄLLA": 25172,
+   "GRIDEX": 955,
+   "BESLUT": 633,
    "INFO": 4519,
-   "LUCKA": 91,
+   "LUCKA": 10,
    "PROV": 5128
   },
   "fält": {
@@ -58,21 +58,21 @@
  "nivaer": {
   "KÄLLA": "byggbar regel; ordagrant citat, dokument och sida i kalla_citat, kalla_dokument och kalla_sida",
   "HÄRLEDD": "entydig sammanläsning av angivna källor; citat, dokument och sida anges",
-  "BESLUT": "ägarbeslut i Beslut 2026-12-05; varje ID i grunden finns i beslut/BESLUTSTABELL_v54.tsv",
+  "BESLUT": "ägarbeslut i Beslut 2026-12-05; varje ID i grunden finns i beslut/BESLUTSTABELL_v54.tsv. Omgång 15: eller ägarens beslut 2026-12-06 (\"Ägarens beslut 2026-12-06 (F-nnn)\" i sakerhet_grund), dvs. ägarens svar på fråga F-nnn i beslut/agarens_svar_69_v54.csv där kontrollen bedömt svaret som Gridex tolkning eller där radens öppna punkt (oftast kodvalet) är Gridex beslut; källan som tolkas står i kalla_dokument och kalla_sida",
   "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel; rader med uttryckligt designval (omgång 9) och INFO-rader som är Gridex egna implementationsregler (omgång 10)",
   "PROV": "testfall. provar_regel anger en regel bara när provraden själv anger regelns ID, fältnummer eller kod och regeln har samma variant (omgång 10); annars \"okopplad\" – provet prövar meddelandet och fälten enligt indata. Ett okopplat prov hindrar inte bygget. Pekar aldrig på INFO",
   "INFO": "förklaring eller navigering, ingen byggregel",
-  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md. En rad med ID som slutar på -LUCKA är LUCKA-delen av en delad rad (omgång 10); KÄLLA- eller HÄRLEDD-delen har ID utan suffix. Omgång 11: en rad med ID som slutar på -SVAR är den besvarade delen av en rad (svarssyntesen), och LUCKA-delen står kvar på radens ID eller ID-LUCKA. Omgång 12: varje LUCKA-rad pekar på en fråga i frågefilen (\"Fråga i frågefilen: F-nnn\" i sakerhet_grund); en rad med ID som slutar på -GRIDEX är Gridex egna satser som flyttats ur en källrad. Omgång 13: ett ID behålls när radens nivå ändras; suffixet anger varifrån raden kom, inte nivån. Ett ID som slutar på -LUCKA kan därför ha nivån KÄLLA, HÄRLEDD, GRIDEX, INFO, BESLUT eller PROV när luckan senare har besvarats eller bedömts; nivån står alltid i sakerhet. En rad med ID som slutar på -EDIEL är Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13). Omgång 14: frågelistan är rensad; sakerhet_grund börjar med \"Fråga i frågelistan: N-nn\" (behövs nu, FRAGOR_NU_v54.md), \"2027, parkerad (P-nn)\" (PARKERAT_2027_v54.md) eller \"Rättelse till Ediel: R-nn\" (RATTELSER_TILL_EDIEL_v54.md); varje LUCKA-rad pekar på exakt en sådan post",
+  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md. En rad med ID som slutar på -LUCKA är LUCKA-delen av en delad rad (omgång 10); KÄLLA- eller HÄRLEDD-delen har ID utan suffix. Omgång 11: en rad med ID som slutar på -SVAR är den besvarade delen av en rad (svarssyntesen), och LUCKA-delen står kvar på radens ID eller ID-LUCKA. Omgång 12: varje LUCKA-rad pekar på en fråga i frågefilen (\"Fråga i frågefilen: F-nnn\" i sakerhet_grund); en rad med ID som slutar på -GRIDEX är Gridex egna satser som flyttats ur en källrad. Omgång 13: ett ID behålls när radens nivå ändras; suffixet anger varifrån raden kom, inte nivån. Ett ID som slutar på -LUCKA kan därför ha nivån KÄLLA, HÄRLEDD, GRIDEX, INFO, BESLUT eller PROV när luckan senare har besvarats eller bedömts; nivån står alltid i sakerhet. En rad med ID som slutar på -EDIEL är Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13). Omgång 14: frågelistan är rensad; sakerhet_grund börjar med \"Fråga i frågelistan: N-nn\" (behövs nu, FRAGOR_NU_v54.md), \"2027, parkerad (P-nn)\" (PARKERAT_2027_v54.md) eller \"Rättelse till Ediel: R-nn\" (RATTELSER_TILL_EDIEL_v54.md); varje LUCKA-rad pekar på exakt en sådan post. Omgång 15: ägarens svar är införda; kvar som LUCKA är bara raderna i de parkerade 2027-posterna (sakerhet_grund börjar med \"2027, parkerad (P-nn)\")",
   "UTANFÖR": "finns bara i arkivet (regler_v54_utanfor.jsonl.gz); utanför avgränsningen DDQ/DGI"
  },
  "citat_typ": {
   "statustabell": "citatet är fältets rad i §2.2-tabellen (Uppgifter i PRODAT 26-A eller P 27.A r1 s. 14–25) och belägger status och notering; efter \" … \" kan ett utdrag om väg eller format följa",
   "utdrag": "automatiskt eller riktat ordagrant utdrag; innehåller regelns fältnummer, kod, element eller segment (filtret i omgång 9) eller är manuellt läst",
-  "beslut": "citat ur läs- eller kontrollbesluten (manuellt läst)",
+  "beslut": "citat ur läs- eller kontrollbesluten (manuellt läst); omgång 15: citat ur kontrollen av ägarens svar (kontroll/KONTROLL_AGARSVAR_omg15.tsv)",
   "manuellt utdrag": "utdrag som filtret inte godtog och som lästs manuellt mot sidan i omgång 9 (regelns kod står inte i källmeningen, men meningen belägger regeln); omgång 11: citat ur den manuella triagen T1–T6 och ur svarssyntesen (lästa manuellt mot källan)"
  },
  "prov_okopplad": 4139,
- "luckor": 50,
+ "luckor": 43,
  "utanfor": {
   "antal": 3478,
   "fil": "regler_v54_utanfor.jsonl.gz",
@@ -90,10 +90,14 @@
   "-EDIEL": "Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13)"
  },
  "fragelista": {
-  "omgang": 14,
-  "N": 26,
-  "P": 15,
+  "omgang": 15,
+  "N_obesvarade": 0,
+  "P_parkerade": 5,
   "R": 15,
+  "besvarade": 36,
+  "svar": "beslut/agarens_svar_69_v54.csv",
+  "kontroll": "kontroll/KONTROLL_AGARSVAR_omg15.tsv",
+  "inforda": "kontroll/AGARSVAR_INFORDA_omg15.tsv",
   "filer": [
    "FRAGOR_NU_v54.md",
    "fragor_nu_v54.csv",
