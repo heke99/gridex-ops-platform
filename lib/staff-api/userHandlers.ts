@@ -6,6 +6,7 @@ import type { StaffApiContext } from '@/lib/staff-api/context'
 import { staffApiJson, withStaffApi } from '@/lib/staff-api/http'
 import { applyStaffQueryPolicy } from '@/lib/staff-api/queryPolicy'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { isSystemAccountUserId } from '@/lib/auth/systemAccountGuard'
 import { changeStaffRole, disableStaff, inviteStaff, listStaff, listStaffRoles, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
 
 const inviteSchema = z.object({ email: z.string().email().max(320), full_name: z.string().trim().max(200).nullable().optional(), role_key: z.string().min(1).max(80) }).strict()
@@ -27,7 +28,8 @@ function commandIdempotencyKey(ctx: StaffApiContext, operation: string, key: str
 async function requireTenantStaffUser(ctx: StaffApiContext, userId: string): Promise<void> {
   const { data, error } = await tenantSelect(ctx.companyId, 'company_memberships', 'user_id').eq('user_id', userId).limit(1).maybeSingle()
   if (error) throw error
-  if (!data) throw new ApiInputError('Användaren finns inte i bolaget.', 'staff_user_not_found', 404)
+  // Systemkonton besvaras exakt som en användare som inte finns i bolaget.
+  if (!data || await isSystemAccountUserId(userId)) throw new ApiInputError('Användaren finns inte i bolaget.', 'staff_user_not_found', 404)
 }
 
 // The ledger route is the public route template (lib/api/publicRouteRegistry.ts), a

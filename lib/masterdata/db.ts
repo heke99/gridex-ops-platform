@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseService } from "@/lib/supabase/service";
+import { mintPublicResourceReference } from "@/lib/supabase/publicResourceReference";
 import type {
   AuditLogRow,
   CustomerInternalNoteRow,
@@ -583,10 +584,14 @@ export async function saveCustomerSite(
     return data as CustomerSiteRow;
   }
 
+  // New rows only: the column DEFAULT is service_role-only, so mint the public
+  // reference server-side and keep the INSERT itself on the caller's client (RLS).
+  const facilityReference = await mintPublicResourceReference("facility");
   const { data, error } = await supabase
     .from("customer_sites")
     .insert({
       ...payload,
+      facility_reference: facilityReference,
       created_by: actorId,
     })
     .select("*")

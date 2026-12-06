@@ -80,13 +80,13 @@ describe('canonical tenant mail registry', () => {
     expect(isEmailEventRuleActive({ enabled: true, is_active: false })).toBe(false)
   })
 
-  it('keeps labels, rules and templates aligned for all 13 events', () => {
+  it('keeps labels, rules and templates aligned for all 14 events', () => {
     const ruleKeys = DEFAULT_EMAIL_EVENT_RULES.map((rule) => rule.event_key).sort()
     const templateKeys = DEFAULT_EMAIL_TEMPLATES.map((template) => template.template_key).sort()
     const labelKeys = Object.keys(CANONICAL_EMAIL_EVENT_LABELS).sort()
 
-    expect(ruleKeys).toHaveLength(13)
-    expect(new Set(ruleKeys).size).toBe(13)
+    expect(ruleKeys).toHaveLength(14)
+    expect(new Set(ruleKeys).size).toBe(14)
     expect(templateKeys).toEqual(ruleKeys)
     expect(labelKeys).toEqual(ruleKeys)
   })

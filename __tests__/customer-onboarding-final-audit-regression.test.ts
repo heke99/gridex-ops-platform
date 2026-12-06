@@ -53,6 +53,7 @@ function load(file: string) {
       getCompanyById: async () => ({ status: operational ? 'active' : 'paused' }),
       isCompanyOperationalForWrites: (s: string) => s === 'active',
     }
+    if (name === '@/lib/auth/systemAccounts') return load('lib/auth/systemAccounts.ts')
     if (name === '@/lib/performance/mapWithConcurrency') return load('lib/performance/mapWithConcurrency.ts')
     if (name === '@/lib/tenant/adminScope') return { resolveAdminTenantReadScope: async () => ({ companyId: 'company-a', companyName: 'Syntetiskt bolag', isPlatformAdmin: platform }) }
     if (name === '@/lib/supabase/server') return { createSupabaseServerClient: async () => client }
