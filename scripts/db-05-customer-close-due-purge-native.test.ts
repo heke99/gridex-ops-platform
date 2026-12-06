@@ -19,6 +19,10 @@ function sql<T>(input:string):T {
  }).trim()
  return output?JSON.parse(output) as T:undefined as T
 }
+// postgres holds gridex_ediel_retention_owner WITH INHERIT FALSE, SET TRUE; private
+// retention tables/functions need explicit owner scope for synthetic setup/readback only.
+// Product JWT calls keep their actual actors.
+const ownerSql=<T>(input:string)=>sql<T>(`BEGIN;SET LOCAL ROLE gridex_ediel_retention_owner;${input};COMMIT;`)
 function customerLock(company:string,customer:string) {
  if(process.env.NEXT_PUBLIC_SUPABASE_URL!=='http://127.0.0.1:54321')throw Error('db05_owned_local_only')
  const child=spawn('psql',['postgresql://postgres:postgres@127.0.0.1:54322/postgres','-XAtq','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']})
@@ -128,9 +132,9 @@ async function fixture(activeSupply=false) {
  })).toBeNull()
  expect(preserved()).toEqual(historical)
  const issuer=randomUUID(),key=Buffer.from(randomUUID()+randomUUID()),legal=Buffer.from('SYNTHETIC DB05 competence only')
- sql(`INSERT INTO gridex_ediel_retention.issuers(id,company_id,legal_reference,legal_evidence,legal_hash,signing_key,valid_from,valid_to)
+ ownerSql(`INSERT INTO gridex_ediel_retention.issuers(id,company_id,legal_reference,legal_evidence,legal_hash,signing_key,valid_from,valid_to)
   VALUES(${literal(issuer)},${literal(company)},'SYNTHETIC DB05 class issuer',decode(${literal(legal.toString('hex'))},'hex'),${literal(hash(legal))},decode(${literal(key.toString('hex'))},'hex'),now()-interval '1 day',now()+interval '1 day')`)
- const source=()=>sql<string>(`SELECT to_jsonb(encode(sha256(convert_to(gridex_ediel_retention.customer_personal_fields_v1(c)::text,'UTF8')),'hex')) FROM public.customers c WHERE id=${literal(customer)} AND company_id=${literal(company)}`)
+ const source=()=>ownerSql<string>(`SELECT to_jsonb(encode(sha256(convert_to(gridex_ediel_retention.customer_personal_fields_v1(c)::text,'UTF8')),'hex')) FROM public.customers c WHERE id=${literal(customer)} AND company_id=${literal(company)}`)
  const document=Buffer.from('SYNTHETIC DB05 exact customer field policy only'),sourceHash=source()
  const token=(retainUntil:string,extra:Record<string,unknown>={})=>{
   const now=sql<string>('SELECT to_jsonb(clock_timestamp())')
@@ -150,7 +154,7 @@ async function fixture(activeSupply=false) {
  const purge=(decision:string,client=purger.client,id=purger.id,companyId=company)=>client.rpc('ediel_pseudonymise_customer_retention_v1',{
   p_company_id:companyId,p_actor_user_id:id,p_decision_id:decision,
  })
- const state=()=>sql<Record<string,unknown>>(`SELECT jsonb_build_object(
+ const state=()=>ownerSql<Record<string,unknown>>(`SELECT jsonb_build_object(
   'source',encode(sha256(convert_to(gridex_ediel_retention.customer_personal_fields_v1(c)::text,'UTF8')),'hex'),
   'name',c.full_name,'email',c.email,'identity',c.personal_number,'anonymised',c.anonymized_at IS NOT NULL,
   'portal',(SELECT status FROM public.customer_portal_accounts WHERE id=${literal(portal)}),
@@ -228,12 +232,12 @@ it('canonical customer closure then the SAME decision holds before its real dead
  expect(purged.error).toBeNull()
  expect(purged.data).toMatchObject({status:'pseudonymised',customerId:f.customer,sourceHash:f.sourceHash,replay:false})
  expect(f.state()).toMatchObject({name:'Pseudonymiserad kund',email:null,identity:null,anonymised:true,portal:'revoked',claim:'revoked',tombstones:1,purgeAudits:1})
- const tombstone=sql<Record<string,unknown>>(`SELECT to_jsonb(t) FROM gridex_ediel_retention.customer_tombstones t WHERE customer_id=${literal(f.customer)}`)
+ const tombstone=ownerSql<Record<string,unknown>>(`SELECT to_jsonb(t) FROM gridex_ediel_retention.customer_tombstones t WHERE customer_id=${literal(f.customer)}`)
  expect(tombstone).toMatchObject({company_id:f.company,customer_id:f.customer,decision_id:decision,source_hash:f.sourceHash,actor_user_id:f.purger.id,review_id:reviewed.data.reviewId})
  const replay=await f.purge(decision)
  expect(replay.error).toBeNull()
  expect(replay.data).toMatchObject({...purged.data,replay:true})
- expect(sql(`SELECT to_jsonb(t) FROM gridex_ediel_retention.customer_tombstones t WHERE customer_id=${literal(f.customer)}`)).toEqual(tombstone)
+ expect(ownerSql(`SELECT to_jsonb(t) FROM gridex_ediel_retention.customer_tombstones t WHERE customer_id=${literal(f.customer)}`)).toEqual(tombstone)
  expect(f.state()).toMatchObject({tombstones:1,purgeAudits:1})
  expect(()=>sql(`SET ROLE service_role;UPDATE public.customers SET email='restored@example.invalid' WHERE id=${literal(f.customer)}`)).toThrow(/customer_retention_personal_fields_tombstoned/)
  expect(()=>sql(`SET ROLE service_role;DELETE FROM public.customers WHERE id=${literal(f.customer)}`)).toThrow(/customer_retention_no_tombstone_cascade|customer_hard_delete_blocked/)
@@ -273,7 +277,7 @@ it('current issuer revocation prevents due purge despite an earlier independent 
  expect(submitted.error).toBeNull()
  const decision=submitted.data.decisionId as string
  expect((await f.review(decision)).data).toMatchObject({status:'approved'})
- sql(`INSERT INTO gridex_ediel_retention.issuer_revocations(issuer_id,reference) VALUES(${literal(f.issuer)},'SYNTHETIC issuer withdrawn')`)
+ ownerSql(`INSERT INTO gridex_ediel_retention.issuer_revocations(issuer_id,reference) VALUES(${literal(f.issuer)},'SYNTHETIC issuer withdrawn')`)
  const held=await f.purge(decision)
  expect(held.error).toBeNull()
  expect(held.data).toMatchObject({status:'held',missing:['current_customer_class_legal_retention_deadline']})
@@ -389,7 +393,7 @@ for(const permission of ['ediel.retention.purge','ediel.retention.customer_field
   const activates=sql<string>("SELECT to_jsonb(clock_timestamp()+interval '6 seconds')")
   sql(`INSERT INTO public.user_permission_overrides(id,user_id,company_id,permission_key,effect,is_active,valid_from)
    VALUES(${literal(randomUUID())},${literal(f.purger.id)},${literal(f.company)},${literal(permission)},'deny',true,${literal(activates)}::timestamptz)`)
-  expect(sql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.purger.id)},${literal(permission)}))`)).toBe(true)
+  expect(ownerSql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.purger.id)},${literal(permission)}))`)).toBe(true)
   const lock=customerLock(f.company,f.customer)
   let result:Awaited<ReturnType<typeof f.purge>>|undefined
   let pending:Promise<Awaited<ReturnType<typeof f.purge>>>|undefined
@@ -424,7 +428,7 @@ for(const permission of ['ediel.retention.purge','ediel.retention.customer_field
   // The current SQL helper and a fresh JWT request must both see the DENY.
   // Entry actor checks precede replay, so this control remains meaningful even
   // if a defective first request has already created the customer's tombstone.
-  expect(sql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.purger.id)},${literal(permission)}))`)).toBe(false)
+  expect(ownerSql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.purger.id)},${literal(permission)}))`)).toBe(false)
   const fresh=await f.purge(decision)
   expect(fresh.error?.code).toBe('42501')
   const refusal=permission==='ediel.retention.purge'?'ediel_retention_current_actor_forbidden':'customer_retention_scoped_write_required'
@@ -460,7 +464,7 @@ function issuerLock(company:string,issuer:string) {
    if(code===0)resolve();else reject(Error('db05_issuer_lock_holder_failed:'+String(code)+':'+errors))
   })
  })
- child.stdin.write(`BEGIN;SELECT id FROM gridex_ediel_retention.issuers WHERE id=${literal(issuer)} AND company_id=${literal(company)} FOR UPDATE;SELECT 'DB05_ISSUER_LOCK_HELD:'||pg_backend_pid();\n`)
+ child.stdin.write(`BEGIN;SET LOCAL ROLE gridex_ediel_retention_owner;SELECT id FROM gridex_ediel_retention.issuers WHERE id=${literal(issuer)} AND company_id=${literal(company)} FOR UPDATE;SELECT 'DB05_ISSUER_LOCK_HELD:'||pg_backend_pid();\n`)
  return {ready,done,release:()=>{if(!child.stdin.writableEnded)child.stdin.end('ROLLBACK;\n')}}
 }
 
@@ -480,7 +484,7 @@ for(const permission of ['ediel.retention.review','ediel.retention.customer_fiel
   const activates=sql<string>("SELECT to_jsonb(clock_timestamp()+interval '6 seconds')")
   sql(`INSERT INTO public.user_permission_overrides(id,user_id,company_id,permission_key,effect,is_active,valid_from)
    VALUES(${literal(randomUUID())},${literal(f.reviewer.id)},${literal(f.company)},${literal(permission)},'deny',true,${literal(activates)}::timestamptz)`)
-  expect(sql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.reviewer.id)},${literal(permission)}))`)).toBe(true)
+  expect(ownerSql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.reviewer.id)},${literal(permission)}))`)).toBe(true)
   const lock=issuerLock(f.company,f.issuer)
   let result:Awaited<ReturnType<typeof f.purge>>|undefined
   let pending:Promise<Awaited<ReturnType<typeof f.purge>>>|undefined
@@ -512,7 +516,7 @@ for(const permission of ['ediel.retention.review','ediel.retention.customer_fiel
    await lock.done
    if(pending)await pending
   }
-  expect(sql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.reviewer.id)},${literal(permission)}))`)).toBe(false)
+  expect(ownerSql<boolean>(`SELECT to_jsonb(gridex_ediel_retention.permission_v1(${literal(f.company)},${literal(f.reviewer.id)},${literal(permission)}))`)).toBe(false)
   const missing=permission==='ediel.retention.review'?'current_retention_reviewer_authority':'current_retention_class_reviewer_authority'
   // Entry checks must also refuse a fresh request on this exact same decision;
   // a defective first erasure would return its tombstone instead of this HOLD.
