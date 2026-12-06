@@ -1,14 +1,14 @@
 # Frågor som behövs nu – byggmatris v54
 
-2026-12-06, omgång 17. Ägaren har besvarat alla 26 frågor som behövdes nu (N-01–N-26), och svaren är införda i matrisen enligt kontrollen av svaren. **Obesvarade frågor som behövs nu: 0.** `fragor_nu_v54.csv` har därför bara rubrikraden.
+2026-12-06, omgång 18. Ägaren har besvarat alla 26 frågor som behövdes nu (N-01–N-26), och svaren är införda i matrisen enligt kontrollen av svaren. **Obesvarade frågor som behövs nu: 0.** `fragor_nu_v54.csv` har därför bara rubrikraden.
 
 Det som fortfarande är öppet står i två andra filer: 5 parkerade 2027-poster i `PARKERAT_2027_v54.md` (P-06, P-08, P-11, P-12, P-13) och 15 rättelser i brevet `RATTELSER_TILL_EDIEL_v54.md` (R-01–R-15). Hur varje fråga är införd står i `kontroll/AGARSVAR_INFORDA_omg15.tsv`.
 
 ## Besvarade i omgång 15
 
-Nivåerna är räknade efter omgång 17 (kontroll/RATTADE_RADER_omg16.tsv och kontroll/RATTADE_RADER_omg17.tsv). F-065 (spärrlistan): Ediel-källan T gäller enligt ägarens stående regel, och raderna är HÄRLEDD.
+Nivåerna är räknade efter omgång 18 (kontroll/RATTADE_RADER_omg16.tsv, kontroll/RATTADE_RADER_omg17.tsv och kontroll/RATTADE_RADER_omg18.tsv). F-065 (spärrlistan): Ediel-källan T gäller enligt ägarens stående regel, och raderna är HÄRLEDD.
 
-| Post | Fråga (omgång 13) | Kontrollen av svaret | Rader i matrisen och nivå efter omgång 17 |
+| Post | Fråga (omgång 13) | Kontrollen av svaret | Rader i matrisen och nivå efter omgång 18 |
 |---|---|---|---|
 | N-01 | F-001 | STÄMMER, med källan uttrycklig | 4 (HÄRLEDD 4) |
 | N-02 | F-002 | STÄMMER, som Gridex beslut eller tolkning | 0 (–) |
