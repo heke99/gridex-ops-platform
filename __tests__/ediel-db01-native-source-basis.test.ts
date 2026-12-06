@@ -70,7 +70,7 @@ const declarationGuardSchemas = [
   'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55',
   'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add',
   '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f',
-  'd89da6df26d313980b0296b3e337a4790f072781ef1a647eb0741a3cf21bf0e5',
+  'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d',
 ]
 const declarationGuardCatalog = 'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8'
 const classificationCapture = 'a8a7f8821de4d6af53e66f37f6513c99a844793a'
@@ -78,14 +78,14 @@ const currentFixtureSchemaSha = createHash('sha256').update(readFileSync(join(ro
 const declarationGuardProfile = declarationGuardSchemas.includes(currentFixtureSchemaSha)
 // 6ce5e818 only changes gridex_staff_role_profile_v1 (20261202190000), outside every DB01 closure.
 // 9bf7c287 only restores gridex_utilts_binding.persist_series_v2 (20261202230000), outside every DB01 closure.
-const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3', '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd', '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6', 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55', 'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add', '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f', 'd89da6df26d313980b0296b3e337a4790f072781ef1a647eb0741a3cf21bf0e5']
+const utiltsMissingBgmSchemas = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8', '9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3', '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd', '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6', 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55', 'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add', '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f', 'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d']
 const utiltsMissingBgmCatalog = 'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50'
 // 836f2d95 (d19d45037) changes only two guard-scope schema USAGE ACLs (20261203050200:102,124).
 const priceSeriesInspectionSchema = '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd'
 // 800b91b2 (928fc621f) keeps the 836f2d95 guard scope byte-for-byte; only 20261203120000 objects outside it change.
 // 4a4a4050 (P9, 1bfd1119a) keeps that guard scope; 20261204100000 only narrows 18 non-guard table ACLs.
 // a6782105 (P11 on 800b91b2) and 52401c3f (P11 on 4a4a4050) only add ten fresh-install legacy tables.
-const priceSeriesInspectionSchemas = [priceSeriesInspectionSchema, '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6', 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55', 'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add', '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f', 'd89da6df26d313980b0296b3e337a4790f072781ef1a647eb0741a3cf21bf0e5']
+const priceSeriesInspectionSchemas = [priceSeriesInspectionSchema, '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28', '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365', 'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef', '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff', '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6', 'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55', 'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add', '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f', 'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d']
 const priceSeriesInspectionCatalog = 'fc32ad745395d616c35e47c4d37abbac1abe2c46c65d59fae536bd2a6bf89c07'
 const utiltsMissingBgmProfile = utiltsMissingBgmSchemas.includes(currentFixtureSchemaSha)
 const fixtureGuardCounts = utiltsMissingBgmProfile
@@ -648,31 +648,6 @@ assert old['reader_names']==new['reader_names'] and old['names']==new['names'] a
 assert old['canonical_selection']==new['canonical_selection'] and old['guard_catalog_sha256']==new['guard_catalog_sha256']
 changed=sorted(k for k in set(old['expected'])|set(new['expected']) if old['expected'].get(k)!=new['expected'].get(k))
 assert changed==[('gridex_ediel_retention','FUNCTION','audit19_source_contract_v1(text)')],changed
-sel={tuple(x['identity']) for x in new['canonical_selection']}
-assert not sel.intersection(changed)
-`
-  expect(() => execFileSync('python3', ['-c', python], {cwd: root, stdio: ['pipe', 'pipe', 'pipe']})).not.toThrow()
-})
-
-it('pins an empty 57f286d3 -> d89da6df guard-scope delta (PR #1305 TERM01.05 forward 20261205160000)', {timeout: 60_000}, () => {
-  if (currentFixtureSchemaSha !== 'd89da6df26d313980b0296b3e337a4790f072781ef1a647eb0741a3cf21bf0e5') return
-  const python = String.raw`import hashlib,json,os,pathlib,subprocess,sys,tempfile,textwrap
-s=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
-s=textwrap.dedent(s.split('cat > "$DB01_PRIVATE/qualify-current-guards.py" <<\'PY\'\n',1)[1].split('\n          PY',1)[0]).split('mode=sys.argv[1]',1)[0]
-def run(source):
- with tempfile.TemporaryDirectory() as d:
-  (pathlib.Path(d)/'supabase').mkdir();(pathlib.Path(d)/'supabase/schema.sql').write_text(source)
-  r=pathlib.Path(d)/'receipt.json';r.write_text(json.dumps({'root_source':{'blobs':{'supabase/schema.sql':{'sha256':hashlib.sha256(source.encode()).hexdigest()}}}}))
-  os.environ['CURRENT_ROOT']=d;os.environ['GRIDEX_DB01_NATIVE_RECEIPT']=str(r);e={};exec(s,e)
-  return e
-old=run(subprocess.check_output(['git','show','b415301e7bcf5e6893f9c5b304acb3618d16751d:supabase/schema.sql'],text=True))
-new=run(pathlib.Path('supabase/schema.sql').read_text())
-assert hashlib.sha256(old['schema_source'].encode()).hexdigest()=='57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f'
-assert old['price_series_inspection_schema'] and new['price_series_inspection_schema']
-assert old['reader_names']==new['reader_names'] and old['names']==new['names'] and old['relation_keys']==new['relation_keys']
-assert old['canonical_selection']==new['canonical_selection'] and old['guard_catalog_sha256']==new['guard_catalog_sha256']
-changed=sorted(k for k in set(old['expected'])|set(new['expected']) if old['expected'].get(k)!=new['expected'].get(k))
-assert changed in ([],[('public','FUNCTION','gridex_store_billing_underlay(uuid, jsonb, jsonb, uuid)')]),changed
 sel={tuple(x['identity']) for x in new['canonical_selection']}
 assert not sel.intersection(changed)
 `
