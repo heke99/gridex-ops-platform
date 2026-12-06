@@ -74,6 +74,10 @@ const singleCreditReceiptSchema = z.object({
   issuedBy: uuid,
   issuedAt: z.string().min(1),
   existing: z.boolean(),
+  // Originalets aktuella läge: 'credited' när hela fakturan är krediterad.
+  originalStatus: z.enum(['issued', 'sent', 'paid', 'overdue', 'credited']),
+  creditedAmountIncVat: z.string().regex(/^[0-9]+\.[0-9]{2}$/),
+  remainingAmountIncVat: money,
   lines: z.array(z.object({
     originalLineId: uuid, vatRate: z.string(), amountExVat: money, vatAmount: money, amountIncVat: money,
   }).strict()).min(1),
@@ -94,6 +98,10 @@ const singleCreditFaults = new Map([
   ['23505:single_invoice_credit_idempotency_conflict',
     { status: 409, code: 'single_credit_idempotency_conflict', error: 'Idempotensnyckeln har redan använts för en annan kredit.' }],
 ])
+
+const singleCreditRejected = {
+  status: 409, code: 'single_credit_rejected', error: 'Krediten stämmer inte med fakturans aktuella läge.',
+}
 
 async function issueSingleCredit(request: NextRequest, id: string) {
   try {
@@ -123,7 +131,8 @@ async function issueSingleCredit(request: NextRequest, id: string) {
       p_lines: input.data.lines?.map(line => ({ line_id: line.line_id.toLowerCase(), amount_ex_vat: line.amount_ex_vat ?? null })) ?? [],
     })
     if (error) {
-      const fault = singleCreditFaults.get(`${error.code}:${error.message}`)
+      const fault = singleCreditFaults.get(`${error.code}:${error.message}`) ??
+        (error.code === '23514' ? singleCreditRejected : undefined)
       if (fault) return NextResponse.json({ code: fault.code, error: fault.error }, { status: fault.status, headers })
       throw error
     }
@@ -148,6 +157,9 @@ async function issueSingleCredit(request: NextRequest, id: string) {
         original_line_id: line.originalLineId, vat_rate: line.vatRate,
         amount_ex_vat: line.amountExVat, vat_amount: line.vatAmount, amount_inc_vat: line.amountIncVat,
       })),
+      original_status: r.originalStatus,
+      credited_amount_inc_vat: r.creditedAmountIncVat,
+      remaining_amount_inc_vat: r.remainingAmountIncVat,
       replayed: r.existing,
     }, { status: r.existing ? 200 : 201, headers })
   } catch (error) {

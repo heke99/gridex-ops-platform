@@ -19,6 +19,7 @@ const receipt = {
   creditNoteId: noteId, creditNumber: 'KR-000001', originalInvoiceId: invoiceId, originalInvoiceNumber: 'F-100',
   mode: 'amount', currency: 'SEK', amountExVat: '-33.33', vatAmount: '-8.33', amountIncVat: '-41.66',
   issuedBy: actorId, issuedAt: '2026-12-05T10:00:00.000000+00:00', existing: false,
+  originalStatus: 'overdue', creditedAmountIncVat: '41.66', remainingAmountIncVat: '333.34',
   lines: [{ originalLineId: lineId, vatRate: '0.25', amountExVat: '-33.33', vatAmount: '-8.33', amountIncVat: '-41.66' }],
 }
 const body = { idempotency_key: 'credit-key-0001', reason: 'Fel pris', lines: [{ line_id: lineId, amount_ex_vat: '33.33' }] }
@@ -40,7 +41,8 @@ it('utfärdar delkredit i den aktiva tenantens bolag med aktören och idempotens
   const response = await submit()
   expect(response.status).toBe(201)
   expect(response.headers.get('Cache-Control')).toBe('no-store')
-  expect(await response.json()).toMatchObject({ credit_number: 'KR-000001', amount_inc_vat: '-41.66', replayed: false })
+  expect(await response.json()).toMatchObject({ credit_number: 'KR-000001', amount_inc_vat: '-41.66', replayed: false,
+    original_status: 'overdue', credited_amount_inc_vat: '41.66', remaining_amount_inc_vat: '333.34' })
   expect(io.access).toHaveBeenCalledExactlyOnceWith(['billing_underlay.export'])
   expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_issue_single_invoice_credit_v1', {
     p_company_id: companyId, p_original_invoice_id: invoiceId, p_actor_user_id: actorId,
@@ -49,9 +51,11 @@ it('utfärdar delkredit i den aktiva tenantens bolag med aktören och idempotens
 })
 
 it('helkredit skickar tom radlista och en upprepning svarar 200', async () => {
-  io.rpc.mockResolvedValue({ data: { ...receipt, mode: 'full', existing: true }, error: null })
+  io.rpc.mockResolvedValue({ data: { ...receipt, mode: 'full', existing: true, originalStatus: 'credited',
+    creditedAmountIncVat: '375.00', remainingAmountIncVat: '0.00' }, error: null })
   const response = await submit({ idempotency_key: 'credit-key-0002', reason: 'Fel kund' })
   expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ original_status: 'credited', remaining_amount_inc_vat: '0.00', replayed: true })
   expect(io.rpc.mock.calls[0][1]).toMatchObject({ p_lines: [] })
 })
 
@@ -61,6 +65,8 @@ it.each([
   ['23514', 'single_invoice_credit_exceeds_remaining', 409],
   ['23505', 'single_invoice_credit_idempotency_conflict', 409],
   ['55000', 'single_invoice_credit_original_not_creditable', 409],
+  // Övriga kontrollbrott i kreditflödet är ett tillståndsfel, inte ett serverfel.
+  ['23514', 'new row for relation "single_credit_notes" violates check constraint "single_credit_notes_amount_inc_vat_check"', 409],
 ])('översätter databasens nekande %s %s', async (code, message, status) => {
   io.rpc.mockResolvedValue({ data: null, error: { code, message } })
   expect((await submit()).status).toBe(status)
@@ -74,6 +80,15 @@ it.each([
 ])('nekar ogiltig indata utan att anropa databasen', async json => {
   expect((await submit(json)).status).toBe(400)
   expect(io.rpc).not.toHaveBeenCalled()
+})
+
+it('kvitto utan originalets status och belopp förkastas', async () => {
+  const withoutStatus: Record<string, unknown> = { ...receipt }
+  delete withoutStatus.originalStatus
+  io.rpc.mockResolvedValue({ data: withoutStatus, error: null })
+  expect((await submit()).status).toBe(500)
+  io.rpc.mockResolvedValue({ data: { ...receipt, remainingAmountIncVat: '1.0' }, error: null })
+  expect((await submit()).status).toBe(500)
 })
 
 it('nekar utan behörighet och förkastar kvitto för annan faktura', async () => {

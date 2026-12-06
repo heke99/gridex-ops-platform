@@ -3,9 +3,18 @@
 -- En utfärdad enskild faktura (inte samlingsfaktura) kan krediteras helt eller
 -- delvis, per rad eller med belopp per rad. Varje kreditnota är en egen,
 -- oföränderlig verifikation med eget löpnummer i bolagets kreditserie och en
--- länk till originalfakturan i samma bolag. Originalfakturan och dess rader
+-- länk till originalfakturan i samma bolag. Originalfakturans belopp och rader
 -- ändras inte (BFL: bokföringsunderlaget bevaras). Kvarvarande krediterbart
 -- belopp räknas fram ur tidigare kreditrader.
+--
+-- När hela fakturan är krediterad (alla rader helt krediterade, även över flera
+-- delkrediter) sätts originalets status till 'credited' i samma transaktion.
+-- Endast status, updated_at och updated_by ändras, genom fakturatabellens
+-- vanliga skrivväg: alla befintliga skydds- och följdtriggers (partnerhändelse,
+-- underlagsprojektion, finans-/arkivvakter) körs oförändrade. En delkredit
+-- lämnar statusen orörd; kvittot redovisar krediterat och kvarvarande belopp.
+-- Testprisseriens fakturor får bara ändras via seriens eget flöde och
+-- krediteras därför inte här, liksom samlingsfakturor.
 --
 -- Samtidighet: utfärdaren låser originalfakturan (FOR UPDATE) innan den räknar
 -- kvarvarande belopp. Tabellvakterna låser dessutom originalraden och prövar
@@ -226,6 +235,10 @@ DECLARE
   line_sum numeric;
   credited_total numeric;
   next_number bigint;
+  fully_credited boolean;
+  status_after text;
+  remaining_after numeric;
+  conflict_constraint text;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role'
     OR p_company_id IS NULL OR p_actor_user_id IS NULL
@@ -298,7 +311,8 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'single_invoice_credit_forbidden' USING ERRCODE = '42501';
   END IF;
-  IF invoice.source_system = 'invoice_group_v1' OR invoice.status NOT IN ('issued','sent','paid','overdue')
+  IF invoice.source_system IN ('invoice_group_v1','invoice_price_series_test_v1')
+    OR invoice.status NOT IN ('issued','sent','paid','overdue')
     OR invoice.issued_at IS NULL OR invoice.currency IS DISTINCT FROM 'SEK'
     OR nullif(btrim(invoice.invoice_number), '') IS NULL OR coalesce(invoice.amount_inc_vat, 0) <= 0 THEN
     RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
@@ -365,11 +379,20 @@ BEGIN
   ON CONFLICT (company_id) DO UPDATE SET last_value = s.last_value + 1
   RETURNING s.last_value INTO next_number;
 
-  INSERT INTO gridex_invoice_groups.single_credit_notes (company_id, original_invoice_id, original_invoice_number,
-    credit_number, mode, idempotency_key, request_sha256, reason, currency, amount_ex_vat, vat_amount, amount_inc_vat, issued_by)
-  VALUES (p_company_id, p_original_invoice_id, invoice.invoice_number, 'KR-' || lpad(next_number::text, greatest(6, length(next_number::text)), '0'),
-    credit_mode, p_idempotency_key, request_digest, reason_value, 'SEK', total_ex, total_vat, total_ex + total_vat, p_actor_user_id)
-  RETURNING * INTO note;
+  BEGIN
+    INSERT INTO gridex_invoice_groups.single_credit_notes (company_id, original_invoice_id, original_invoice_number,
+      credit_number, mode, idempotency_key, request_sha256, reason, currency, amount_ex_vat, vat_amount, amount_inc_vat, issued_by)
+    VALUES (p_company_id, p_original_invoice_id, invoice.invoice_number, 'KR-' || lpad(next_number::text, greatest(6, length(next_number::text)), '0'),
+      credit_mode, p_idempotency_key, request_digest, reason_value, 'SEK', total_ex, total_vat, total_ex + total_vat, p_actor_user_id)
+    RETURNING * INTO note;
+  EXCEPTION WHEN unique_violation THEN
+    -- Samma nyckel samtidigt mot en annan faktura (annat radlås) blir en idempotenskonflikt.
+    GET STACKED DIAGNOSTICS conflict_constraint = CONSTRAINT_NAME;
+    IF conflict_constraint = 'single_credit_notes_idempotency_key' THEN
+      RAISE EXCEPTION 'single_invoice_credit_idempotency_conflict' USING ERRCODE = '23505';
+    END IF;
+    RAISE;
+  END;
 
   INSERT INTO gridex_invoice_groups.single_credit_note_lines (company_id, credit_note_id, original_invoice_id,
     original_line_id, vat_rate, amount_ex_vat, vat_amount, amount_inc_vat)
@@ -377,12 +400,39 @@ BEGIN
     (e->>'amount_ex_vat')::numeric, (e->>'vat_amount')::numeric, (e->>'amount_ex_vat')::numeric + (e->>'vat_amount')::numeric
   FROM jsonb_array_elements(lines_out) e;
 
+  -- Helkredit (kumulativt): varje originalrad är helt krediterad. Då blir originalet
+  -- 'credited' i samma transaktion. Bara status och ändringsspår skrivs; belopp
+  -- och rader är orörda. Uppdateringen går genom tabellens triggers.
+  SELECT NOT EXISTS (
+      SELECT FROM public.customer_invoice_lines l
+      LEFT JOIN LATERAL (SELECT sum(x.amount_ex_vat) AS ex, sum(x.vat_amount) AS vat
+        FROM gridex_invoice_groups.single_credit_note_lines x WHERE x.original_line_id = l.id) c ON true
+      WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
+        AND (l.amount_ex_vat + coalesce(c.ex, 0) <> 0 OR l.vat_amount + coalesce(c.vat, 0) <> 0)),
+    (SELECT sum(l.amount_inc_vat) FROM public.customer_invoice_lines l
+      WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id))
+    + coalesce((SELECT sum(x.amount_inc_vat) FROM gridex_invoice_groups.single_credit_note_lines x
+      WHERE (x.company_id, x.original_invoice_id) = (p_company_id, p_original_invoice_id)), 0)
+  INTO fully_credited, remaining_after;
+  status_after := invoice.status;
+  IF fully_credited THEN
+    UPDATE public.customer_invoices i
+    SET status = 'credited', updated_at = note.issued_at, updated_by = p_actor_user_id
+    WHERE (i.company_id, i.id) = (p_company_id, p_original_invoice_id) AND i.status = invoice.status
+    RETURNING i.status INTO status_after;
+    IF status_after IS DISTINCT FROM 'credited' THEN
+      RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
   INSERT INTO gridex_invoice_groups.single_credit_events (company_id, credit_note_id, original_invoice_id, action,
     actor_user_id, idempotency_key, request_sha256, details)
   VALUES (p_company_id, note.id, p_original_invoice_id, 'single_invoice_credit_issued', p_actor_user_id,
     p_idempotency_key, request_digest, jsonb_build_object('creditNumber', note.credit_number, 'mode', credit_mode,
       'originalInvoiceNumber', invoice.invoice_number, 'amountExVat', note.amount_ex_vat, 'vatAmount', note.vat_amount,
-      'amountIncVat', note.amount_inc_vat, 'reason', reason_value, 'lines', lines_out));
+      'amountIncVat', note.amount_inc_vat, 'reason', reason_value, 'lines', lines_out,
+      'originalStatusBefore', invoice.status, 'originalStatusAfter', status_after,
+      'remainingAmountIncVat', remaining_after::text));
 
   RETURN gridex_invoice_groups.single_credit_receipt_v1(note, false);
 END $$;
@@ -396,6 +446,16 @@ CREATE FUNCTION gridex_invoice_groups.single_credit_receipt_v1(
     'mode', p_note.mode, 'currency', p_note.currency,
     'amountExVat', p_note.amount_ex_vat::text, 'vatAmount', p_note.vat_amount::text, 'amountIncVat', p_note.amount_inc_vat::text,
     'issuedBy', p_note.issued_by, 'issuedAt', p_note.issued_at, 'existing', p_existing,
+    -- Aktuellt läge för originalet: status, samlat krediterat och kvarvarande krediterbart belopp.
+    'originalStatus', (SELECT i.status FROM public.customer_invoices i
+      WHERE (i.company_id, i.id) = (p_note.company_id, p_note.original_invoice_id)),
+    'creditedAmountIncVat', (SELECT (-coalesce(sum(n.amount_inc_vat), 0))::text FROM gridex_invoice_groups.single_credit_notes n
+      WHERE (n.company_id, n.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)),
+    'remainingAmountIncVat', (SELECT (coalesce(sum(l.amount_inc_vat), 0) + coalesce((SELECT sum(x.amount_inc_vat)
+        FROM gridex_invoice_groups.single_credit_note_lines x
+        WHERE (x.company_id, x.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)), 0))::text
+      FROM public.customer_invoice_lines l
+      WHERE (l.company_id, l.invoice_id) = (p_note.company_id, p_note.original_invoice_id)),
     'lines', coalesce((SELECT jsonb_agg(jsonb_build_object('originalLineId', l.original_line_id, 'vatRate', l.vat_rate::text,
         'amountExVat', l.amount_ex_vat::text, 'vatAmount', l.vat_amount::text, 'amountIncVat', l.amount_inc_vat::text)
         ORDER BY l.original_line_id)
