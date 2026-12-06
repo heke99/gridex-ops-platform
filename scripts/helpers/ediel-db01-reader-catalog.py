@@ -49,6 +49,30 @@ READER_SCOPE_BY_SCHEMA = {
     # critical-row audit triggers/function body, audit_logs policy and AUDIT19 pin; same reader scope.
     '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture d7f592e7 (PR #1292 head 68cb8d292, run 47584126328) = 57f286d3 plus the portal/application
+    # retention model, the narrow record_target_guard_v1 exception and the AUDIT19 portal keys; same reader scope.
+    'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 42bc6c41 (PR #1295 head 1bea3e169, run 47632577111) = d7f592e7 plus the customer retention
+    # fiscal-year/erasure plan forwards (20261207200000..200200); same reader scope.
+    '42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 92dcc049 (PR #1298 head 36d326e6c, run 47644296741) = 42bc6c41 plus the customer-data purge
+    # system actor (account, membership grant/trigger and protection guard); same reader scope.
+    '92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture b47ba9d0 (PR #1293 head a023e55f1, run 47656737514) = 92dcc049 plus the one-off wipe of the
+    # flagged test customers and its storage-deletion queue; same reader scope.
+    'b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture f3e10bd1 (PR #1305 head 337b67ee4, run 47671261101) = b47ba9d0 plus the TERM01.05
+    # price-basis contract scope (20261205160000); same reader scope.
+    'f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture ff862523 (schema batch PR #1313 head 0f61bbd24, run 47700258957) = f3e10bd1 plus
+    # white-label tables (20261207400000) and the provider mirror credited guard (20261207950000); same reader scope.
+    'ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

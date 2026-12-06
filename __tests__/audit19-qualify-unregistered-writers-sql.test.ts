@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { beforeAudit19P4Forward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
+import { beforeAudit19P4Forward, beforeAudit19PlanRequal, beforeAudit19PortalForward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 
 // COMPONENT: real audit19 helper and real writer sources from the CI capture
 // (supabase/schema.sql), not native replay. The forward's DO blocks run verbatim;
@@ -13,6 +13,16 @@ const forwardPath = 'supabase/migrations/20261206090000_audit19_qualify_unregist
 const forward = existsSync(forwardPath) ? readFileSync(forwardPath, 'utf8') : ''
 const requalPath = 'supabase/migrations/20261206090100_audit19_requalify_changed_customer_writers.sql'
 const requal = existsSync(requalPath) ? readFileSync(requalPath, 'utf8') : ''
+const planRequalPath = 'supabase/migrations/20261207200200_audit19_requalify_erasure_plan_writer.sql'
+const planRequal = existsSync(planRequalPath) ? readFileSync(planRequalPath, 'utf8') : ''
+const planSignature = 'public.gridex_customer_erasure_plan_v1(uuid,uuid)'
+// PR #1295: 20261203020020 body 8a54d493 (pinned by 20261206090000) and 20261207200100 body 7df7038f.
+const planOriginal = readFileSync('supabase/migrations/20261203020020_customer_gdpr_erasure_cases.sql', 'utf8')
+const planForward = readFileSync('supabase/migrations/20261207200100_customer_erasure_plan_attachment_retention_decision.sql', 'utf8')
+const helperPlanRequalHash = '3b85cfa69337f011d232a97079179bd1adc5b9dee4114dd65c7fecac847fc7f6'
+const helperPortalHash = '9954ae92fd54eafb37e7dcade9420e6361e37851a33767a989ba3f537f66849c'
+const portalForward = readFileSync('supabase/migrations/20261207110100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
+const p4Requal = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_customer_support_consumer_contract.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 // Actual main (after PR #1289, applied in staging and production): 41ae39d2 -> c7b52c76 -> a6cde9c6.
@@ -111,7 +121,9 @@ function stripMaps(source: string) {
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
 // schema.sql is the CI capture after both forwards (a6cde9c6); start from the reversed 41ae39d2 main helper.
-const capturedHelper = definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')
+// A later forward (PR #1292, 48d8ee98) is reversed first so this test keeps starting from a6cde9c6.
+// After PR #1295 the capture holds 3b85cfa6; reverse its single erasure plan pin to #1292's 9954ae92 first.
+const capturedHelper = beforeAudit19PortalForward(beforeAudit19PlanRequal(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')))
 const mainHelper = beforeAudit19UnregForwards(capturedHelper)
 // Superseded pre-#1289 helper: rebuilt by removing #1289's exact five-key append.
 const purge = [
@@ -187,6 +199,48 @@ async function replaceBody(signature: string, next: (old: string) => string) {
   await db.exec('set local check_function_bodies=off')
   await db.exec(actual.replace(old, () => next(old)))
 }
+function planBodyDdl(current: string, next: string) {
+  return `create or replace function ${planSignature.replace('(uuid,uuid)', '(p_company_id uuid, p_customer_id uuid)')} returns jsonb language plpgsql stable set search_path = pg_catalog as $plan$${next}$plan$`
+}
+async function applyPlanForward() {
+  await db.exec('set local check_function_bodies=off')
+  await db.exec(planBodyDdl('', body(definition(planForward, 'public.gridex_customer_erasure_plan_v1'))))
+}
+async function applyP4Pin() {
+  // P4 20261207100300 swaps only the critical-row trigger pin (a6cde9c6 -> 7075868e); run its slot verbatim.
+  const tag = /DO \$(audit19_[a-z0-9_]*slot[a-z0-9_]*)\$/.exec(p4Requal)
+  if (!tag) throw new Error('Missing P4 slot')
+  await db.exec(block(tag[1], p4Requal))
+  expect(hash(await source(helper))).toBe('7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded')
+  await applyPortalPin()
+}
+async function applyPortalPin() {
+  // #1292 20261207110100 appends the five portal keys (7075868e -> 9954ae92); its text edit is applied verbatim
+  // (the portal writers themselves are not part of this suite).
+  const pin = (name: string) => new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(portalForward)![1].replace(/''/g, "'")
+  await replaceBody(helper, old => old.replace(pin('contracts_end'), () => pin('contracts_add')).replace(pin('signatures_end'), () => pin('signatures_add')))
+  expect(hash(await source(helper))).toBe(helperPortalHash)
+}
+async function applyPlanRequal(includePostcheck = true) {
+  await db.exec(block('audit19_requal_preflight', planRequal))
+  const snapshot = /CREATE TEMPORARY TABLE gridex_audit19_plan_requal_function_scope\b[\s\S]*?;/.exec(planRequal)
+  await db.exec(snapshot?.[0] ?? '')
+  await db.exec(block('audit19_requal_slot', planRequal))
+  if (includePostcheck) await db.exec(block('audit19_requal_profiles_preserved', planRequal))
+}
+async function rejectedPlanRequal(pattern: RegExp) {
+  const beforeBody = await source(helper)
+  await db.exec('savepoint failed_plan_requal')
+  let error: { code?: string; message?: string } | undefined
+  try { await applyPlanRequal() } catch (caught) {
+    error = caught as typeof error
+    await db.exec('rollback to savepoint failed_plan_requal')
+  }
+  await db.exec('release savepoint failed_plan_requal')
+  expect(error?.code).toBe('42501')
+  expect(error?.message).toMatch(pattern)
+  expect(await source(helper)).toBe(beforeBody)
+}
 async function dropHeld() {
   for (const [signature] of held) await db.exec(`drop function ${signature}`)
 }
@@ -210,6 +264,8 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
     await db.exec(mainHelper)
     await db.exec('set check_function_bodies=off')
     for (const [signature] of [...registered, ...held]) await db.exec(definition(schema, nameOf(signature)))
+    // A capture after PR #1295 holds the 7df7038f erasure plan; this suite starts before 20261207200100.
+    if (hash(await source(planSignature)).startsWith('7df7038f')) await db.exec(planBodyDdl(await source(planSignature), body(definition(planOriginal, 'public.gridex_customer_erasure_plan_v1'))))
     await db.exec('reset check_function_bodies')
     await db.exec(`alter function ${helper} owner to gridex_ediel_retention_owner;
       revoke all on function ${helper} from public,anon,authenticated,service_role;`)
@@ -402,6 +458,64 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
     await expect(db.exec(block('audit19_requal_profiles_preserved', requal))).rejects.toMatchObject({ code: '42501' })
     await db.exec('rollback to savepoint atomic_requal;release savepoint atomic_requal')
     expect(await source(helper)).toBe(before)
+  })
+  // masterplan-free finding: GDPR-ERASE-PLAN-ATT-01 audit19 follow-up (PR #1295, 20261207200200).
+  it('erasure plan requalify: the replaced plan body is detected until 20261207200200 runs', async () => {
+    await apply()
+    await applyRequal()
+    await applyP4Pin()
+    await applyPlanForward()
+    expect(hash(await source(planSignature))).toBe('7df7038fbed3cc55d92354c95e98d46542b309083b8ed5b627ca91389a89bd04')
+    await db.exec('savepoint stale_plan')
+    await expect(qualify()).rejects.toMatchObject({ code: '42501', message: 'audit19_unowned_or_changed_semantic_consumer' })
+    await db.exec('rollback to savepoint stale_plan;release savepoint stale_plan')
+    await applyPlanRequal()
+    expect(hash(await source(helper))).toBe(helperPlanRequalHash)
+    expect(await qualify()).toEqual({ sourceVersion: '7f7d827987896f949f35b9da5801a79fbc1bceb6', writerFunction: writer, writerBodyHash: writerHash })
+  })
+  it('erasure plan requalify: changes exactly the plan pin and nothing else', async () => {
+    await apply()
+    await applyRequal()
+    await applyP4Pin()
+    await applyPlanForward()
+    const before = await source(helper)
+    await applyPlanRequal()
+    const after = await source(helper)
+    expect(stripMaps(after)).toBe(stripMaps(before))
+    expect(map(after, 'signatures')).toEqual(map(before, 'signatures'))
+    const b = map(before, 'contracts'); const a = map(after, 'contracts')
+    expect(Object.keys(a)).toEqual(Object.keys(b))
+    expect(Object.keys(a).filter(k => a[k] !== b[k])).toEqual([nameOf(planSignature)])
+    expect(a[nameOf(planSignature)]).toBe(hash(await source(planSignature)))
+  })
+  it('erasure plan requalify: aborts on the old plan body, a drifted body, a new grant, or without the a6cde9c6 predecessor', async () => {
+    await apply()
+    await rejectedPlanRequal(/audit19_requal_exact_predecessor_helper_required|audit19_requal_exact_repo_source_owner_acl_header_required/)
+    await applyRequal()
+    await applyP4Pin()
+    await rejectedPlanRequal(/audit19_requal_exact_repo_source_owner_acl_header_required/)
+    await applyPlanForward()
+    await db.exec(`grant execute on function ${planSignature} to service_role`)
+    await rejectedPlanRequal(/audit19_requal_exact_repo_source_owner_acl_header_required/)
+    await db.exec(`revoke execute on function ${planSignature} from service_role`)
+    await replaceBody(planSignature, old => old + '\n-- drift\n')
+    await rejectedPlanRequal(/audit19_requal_exact_repo_source_owner_acl_header_required/)
+  })
+  it('erasure plan requalify: aborts when already applied', async () => {
+    await apply()
+    await applyRequal()
+    await applyP4Pin()
+    await applyPlanForward()
+    await applyPlanRequal()
+    await rejectedPlanRequal(/audit19_requal_exact_predecessor_helper_required/)
+  })
+  it('erasure plan requalify: copies the owner install/restore boundary with only the scope name changed', () => {
+    const rename = (sql: string) => sql.replaceAll('gridex_audit19_support_install_scope', 'gridex_audit19_plan_requal_install_scope')
+    expect(section(planRequal, 'SCOPE')).not.toBe('')
+    expect(section(planRequal, 'SCOPE')).toBe(rename(section(supportDonor, 'SCOPE')))
+    expect(section(planRequal, 'RESTORE')).toBe(rename(section(supportDonor, 'RESTORE')))
+    expect(planRequal.trim()).toMatch(/^--[\s\S]*\nBEGIN;/)
+    expect(planRequal.trim()).toMatch(/COMMIT;$/)
   })
   it('requalify: copies the owner install/restore boundary with only the scope name changed', () => {
     const rename = (sql: string) => sql.replaceAll('gridex_audit19_support_install_scope', 'gridex_audit19_requal_install_scope')

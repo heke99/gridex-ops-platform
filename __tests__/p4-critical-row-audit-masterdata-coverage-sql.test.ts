@@ -107,11 +107,13 @@ async function asSession(pg: PGlite, sub: string | null, sql: string) {
   await pg.exec(`select set_config('request.jwt.claims', '', false)`)
 }
 type AuditRow = { company_id: string | null; actor_user_id: string | null; action: string; old_values: Record<string, unknown> | null; new_values: Record<string, unknown> | null; metadata: Record<string, unknown> }
+// Statements in one fast PGlite session can share a now() timestamp; the append-only
+// audit heap's ctid preserves write order, an action-name tiebreak does not.
 async function p4Rows(pg: PGlite, table: string) {
-  return (await pg.query<AuditRow>(`select company_id, actor_user_id, action, old_values, new_values, metadata from public.audit_logs where entity_type = $1 order by created_at, action`, [table])).rows
+  return (await pg.query<AuditRow>(`select company_id, actor_user_id, action, old_values, new_values, metadata from public.audit_logs where entity_type = $1 order by created_at, ctid`, [table])).rows
 }
 async function legacyRows(pg: PGlite, table: string) {
-  return (await pg.query<{ action: string; performed_by: string | null }>(`select action, performed_by from public.masterdata_audit_log where entity_type = $1 order by created_at`, [table])).rows
+  return (await pg.query<{ action: string; performed_by: string | null }>(`select action, performed_by from public.masterdata_audit_log where entity_type = $1 order by created_at, ctid`, [table])).rows
 }
 async function tenantRead(pg: PGlite, company: string, admin = false) {
   await pg.exec(`set role authenticated; select set_config('test.company', '${company}', false); select set_config('test.platform_admin', '${admin ? 'on' : ''}', false)`)
