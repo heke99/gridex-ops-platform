@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-06T01:36:14.875507+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47586333233",
-  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261207200200_audit19_requalify_erasure_plan_writer.sql",
-  "latest_migration_schema_effect": "Replaces gridex_customer_retention_until_v1 (fiscal-year end, 20261207200000) and gridex_customer_erasure_plan_v1 (attachment retention decision, 20261207200100) bodies and requalifies the erasure plan audit19 pin (20261207200200, helper 7075868e -> cce06369); no table, grant or owner changes. Captured from PR #1295 head 14206fb2c.",
+  "generated_at": "2026-12-06T00:25:47.232904+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47584126328",
+  "sha256": "4143370bb8ed486cbae5e74cb491c51e704fc352b1fd3f55fd9fb1f1e10a4950",
+  "latest_migration": "20261207110100_audit19_qualify_portal_retention_consumers.sql",
+  "latest_migration_schema_effect": "Portal/application retention model (20261207110000: policies, closure/notice tables, classify/dry-run/purge/closure RPCs, narrow system-account exception in record_target_guard_v1) and AUDIT19 qualification of its five audit_logs writers (20261207110100, helper 7075868e -> 9954ae92), on top of #1294 main b415301e7; captured from PR #1292 head 68cb8d292.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "14206fb2ca8115a99ffaa69561505a4f8015df87",
-    "source_tree": "beacd984c1b38b023067a2e05c73aa92a628859b",
+    "source_head": "68cb8d292cca390c5261f79d2740299d84e0a152",
+    "source_tree": "618ef1eb1895ff1774f56ca73028a9d5a5272daa",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47586333233,
-    "workflow_job_id": 145882109735,
+    "workflow_run_id": 47584126328,
+    "workflow_job_id": 145875086191,
     "attempt": 1,
-    "artifact_id": 15963867823,
-    "artifact_name": "staff-schema-capture-14206fb2ca8115a99ffaa69561505a4f8015df87",
-    "artifact_archive_sha256": "f73213937957635fcf39f19f9fb03298903ed21144748d05afd86cddbbb68e9e",
-    "artifact_archive_bytes": 2318884,
-    "capture_receipt_sha256": "5b7535eb53b892e798871bbf8b9cef949318361ef51fbc2c1405d4b0eb55dfe8",
+    "artifact_id": 15961630044,
+    "artifact_name": "staff-schema-capture-68cb8d292cca390c5261f79d2740299d84e0a152",
+    "artifact_archive_sha256": "f838dde002eaaf85fa89b18c2b0c4d5bc9fc02c7c033abbac70a4dfe989bc52e",
+    "artifact_archive_bytes": 2328884,
+    "capture_receipt_sha256": "19e2b411159c90ba85ca3a635c83efa8b4dde0a4933c5acb0d87941dbcab69ca",
     "raw_output_sha256": {
-      "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-      "schema.sql": "bef82a58af1e721c5c0f7e28566f7b7a94ce2cb21b7705b1484001a68ddff7b5",
-      "schema.fingerprint.json": "0f3279e777a6712a9112988c5731dc027b5b9d2a71e983914da2ed6ae9f6bda8"
+      "database.types.ts": "4143370bb8ed486cbae5e74cb491c51e704fc352b1fd3f55fd9fb1f1e10a4950",
+      "schema.sql": "d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d",
+      "schema.fingerprint.json": "c55f04963e8d6e12c8adb4b63bfabc9ee0d630372a4a95ee2f484970b45b700a"
     },
-    "schema_fingerprint": "ab1a3d55d21571e038559e57f043aa7efdef730af68dfd2b64113c6170080958",
-    "actual_capture_completed_at": "2026-12-06T01:36:14.875507+00:00",
+    "schema_fingerprint": "6de5f7b667966d441b25740155bdc91649894c34f87fe2b9a29c04e27637477a",
+    "actual_capture_completed_at": "2026-12-06T00:25:47.232904+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,11 +2300,11 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1797,
-      "sha256": "4afdf3993689e24c86cce83274605790065d38c13f59da7a8b0ddb42db54f75d"
+      "count": 1796,
+      "sha256": "61689f6e4658485776f567a5f8bf2574a1b5e4799cdd08697f879ae8e9ecf176"
     }
   },
-  "pre_20261207_bfl_retention_fy_14206_active_generated_outputs_origin": {
+  "pre_20261207_portal_retention_17cc5_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "17cc58f904f317a7943aa3f26db3d201a4f9d06a",
     "source_tree": "61a1f6358bc72c897ae3db8a88430d8cb3669acb",

@@ -3,8 +3,8 @@
 -- only reads; its audit_logs-facing contract (tenant-bound to p_company_id /
 -- p_customer_id) is unchanged; attachments are now reported erase/retain per
 -- gridex_case_attachment_retention_decision_v1.
--- Predecessor helper: exactly 7075868e (20261207100300, PR #1294 on #1291); post image
--- exactly cce06369. Only this one contract value changes; keys, signatures,
+-- Predecessor helper: exactly 9954ae92 (20261207110100, PR #1292 on P4 #1294); post image
+-- exactly 3b85cfa6. Only this one contract value changes; keys, signatures,
 -- owned list, writer CASE and sourceVersion persist.
 -- Writer body/owner/secdef/config/grants must equal the repo; otherwise fail closed.
 -- Not live legal authority.
@@ -59,7 +59,7 @@ DECLARE expected record;actual record;BEGIN
   THEN RAISE EXCEPTION 'audit19_requal_exact_repo_source_owner_acl_header_required: %',expected.signature USING ERRCODE='42501';END IF;
  END LOOP;
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
-  <>'7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded'
+  <>'9954ae92fd54eafb37e7dcade9420e6361e37851a33767a989ba3f537f66849c'
   OR (SELECT proowner FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure) IS DISTINCT FROM 'gridex_ediel_retention_owner'::regrole::oid
   OR (SELECT proconfig FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure) IS DISTINCT FROM ARRAY['search_path=pg_catalog']
   OR (SELECT prosecdef FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure)
@@ -77,7 +77,7 @@ DECLARE old_body text;new_body text;expected_new text;
  new_pin_0 constant text:='"public.gridex_customer_erasure_plan_v1":"7df7038fbed3cc55d92354c95e98d46542b309083b8ed5b627ca91389a89bd04"';
 BEGIN
  SELECT prosrc INTO STRICT old_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
- expected_new:=CASE encode(sha256(convert_to(old_body,'UTF8')),'hex') WHEN '7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded' THEN 'cce06369ce1cffc73ab503ec60affe9aab7e08c168e96e87b9fbd205d2b2d5ca' END;
+ expected_new:=CASE encode(sha256(convert_to(old_body,'UTF8')),'hex') WHEN '9954ae92fd54eafb37e7dcade9420e6361e37851a33767a989ba3f537f66849c' THEN '3b85cfa69337f011d232a97079179bd1adc5b9dee4114dd65c7fecac847fc7f6' END;
  IF expected_new IS NULL
  OR length(old_body)-length(replace(old_body,old_pin_0,''))<>length(old_pin_0)
  OR strpos(old_body,new_pin_0)<>0
@@ -95,7 +95,7 @@ DECLARE after_profiles jsonb;new_body text;contracts jsonb;signatures jsonb;r re
  'public.gridex_customer_erasure_plan_v1(uuid,uuid)'::regprocedure::oid]);
  SELECT prosrc INTO STRICT new_body FROM pg_proc WHERE oid='gridex_ediel_retention.audit19_source_contract_v1(text)'::regprocedure;
  IF after_profiles IS DISTINCT FROM (SELECT profiles FROM pg_temp.gridex_audit19_plan_requal_function_scope)
- OR encode(sha256(convert_to(new_body,'UTF8')),'hex') <>'cce06369ce1cffc73ab503ec60affe9aab7e08c168e96e87b9fbd205d2b2d5ca'
+ OR encode(sha256(convert_to(new_body,'UTF8')),'hex') <>'3b85cfa69337f011d232a97079179bd1adc5b9dee4114dd65c7fecac847fc7f6'
  THEN RAISE EXCEPTION 'audit19_requal_function_metadata_and_exact_bodies_must_preserve' USING ERRCODE='42501';END IF;
  contracts:=split_part(new_body,'$contracts$',2)::jsonb;signatures:=split_part(new_body,'$signatures$',2)::jsonb;
  FOR r IN SELECT p.oid,n.nspname||'.'||p.proname AS name,p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace

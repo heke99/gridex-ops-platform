@@ -165,10 +165,10 @@
     },
     {
       "identity": "gridex_ediel_retention.record_target_guard_v1()",
-      "ddl": "CREATE OR REPLACE FUNCTION gridex_ediel_retention.record_target_guard_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE spec gridex_ediel_retention.record_class_catalog%rowtype;t gridex_ediel_retention.record_tombstones%rowtype;BEGIN\n SELECT * INTO STRICT spec FROM gridex_ediel_retention.record_class_catalog WHERE source_table=TG_TABLE_NAME;\n SELECT * INTO t FROM gridex_ediel_retention.record_tombstones WHERE retention_class=spec.retention_class AND target_id=(CASE WHEN TG_OP='INSERT' THEN new.id ELSE old.id END);\n IF FOUND THEN IF TG_OP='UPDATE' AND public.ediel_is_qualified_customer_record_transition_v1(TG_TABLE_NAME,to_jsonb(old),to_jsonb(new)) THEN RETURN new;END IF;RAISE EXCEPTION 'customer_record_retention_tombstoned';END IF;\n IF TG_OP='INSERT' AND TG_TABLE_NAME IN('customer_contract_documents','customer_contract_signature_requests','customer_contract_acceptances','customer_contract_evidence') AND EXISTS(SELECT FROM gridex_ediel_retention.record_tombstones WHERE company_id=new.company_id AND contract_id=(to_jsonb(new)->>'customer_contract_id')::uuid) THEN RAISE EXCEPTION 'customer_contract_records_retention_tombstoned';END IF;\n IF TG_OP='DELETE' THEN RAISE EXCEPTION 'customer_record_native_class_retention_required';ELSE RETURN new;END IF;\nEND$function$\n",
+      "ddl": "CREATE OR REPLACE FUNCTION gridex_ediel_retention.record_target_guard_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE spec gridex_ediel_retention.record_class_catalog%rowtype;t gridex_ediel_retention.record_tombstones%rowtype;BEGIN\n SELECT * INTO STRICT spec FROM gridex_ediel_retention.record_class_catalog WHERE source_table=TG_TABLE_NAME;\n SELECT * INTO t FROM gridex_ediel_retention.record_tombstones WHERE retention_class=spec.retention_class AND target_id=(CASE WHEN TG_OP='INSERT' THEN new.id ELSE old.id END);\n IF FOUND THEN IF TG_OP='UPDATE' AND public.ediel_is_qualified_customer_record_transition_v1(TG_TABLE_NAME,to_jsonb(old),to_jsonb(new)) THEN RETURN new;END IF;RAISE EXCEPTION 'customer_record_retention_tombstoned';END IF;\n IF TG_OP='INSERT' AND TG_TABLE_NAME IN('customer_contract_documents','customer_contract_signature_requests','customer_contract_acceptances','customer_contract_evidence') AND EXISTS(SELECT FROM gridex_ediel_retention.record_tombstones WHERE company_id=new.company_id AND contract_id=(to_jsonb(new)->>'customer_contract_id')::uuid) THEN RAISE EXCEPTION 'customer_contract_records_retention_tombstoned';END IF;\n IF TG_OP='DELETE' THEN IF public.gridex_portal_retention_guarded_delete_allowed_v1(TG_TABLE_NAME,to_jsonb(old)) THEN RETURN old;END IF;RAISE EXCEPTION 'customer_record_native_class_retention_required';ELSE RETURN new;END IF;\nEND$function$\n",
       "owner": "gridex_ediel_retention_owner",
       "acl": "{gridex_ediel_retention_owner=X/gridex_ediel_retention_owner}",
-      "bodyMD5": "e2a03ccb78b1e28ab5a13784f1dd8176"
+      "bodyMD5": "1d9b3eef510d995f78e1efccbbbe9a2c"
     },
     {
       "identity": "public.gridex_assert_same_company(uuid, uuid, text, text)",
@@ -366,7 +366,7 @@
       "ddl": "CREATE TRIGGER zz_record_retention_target BEFORE INSERT OR DELETE OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_ediel_retention.record_target_guard_v1()",
       "enabled": "O",
       "function": "gridex_ediel_retention.record_target_guard_v1()",
-      "bodyMD5": "e2a03ccb78b1e28ab5a13784f1dd8176"
+      "bodyMD5": "1d9b3eef510d995f78e1efccbbbe9a2c"
     }
   ],
   "candidateSQLSHA256": "83b072dfedbe98813b848caebdd2578231934b893169b5ae77f8cc97d4702e8d",

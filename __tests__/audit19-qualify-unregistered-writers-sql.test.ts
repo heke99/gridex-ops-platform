@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { beforeAudit19P4Forward, beforeAudit19PlanRequal, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
+import { beforeAudit19P4Forward, beforeAudit19PlanRequal, beforeAudit19PortalForward, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 
 // COMPONENT: real audit19 helper and real writer sources from the CI capture
 // (supabase/schema.sql), not native replay. The forward's DO blocks run verbatim;
@@ -19,7 +19,9 @@ const planSignature = 'public.gridex_customer_erasure_plan_v1(uuid,uuid)'
 // PR #1295: 20261203020020 body 8a54d493 (pinned by 20261206090000) and 20261207200100 body 7df7038f.
 const planOriginal = readFileSync('supabase/migrations/20261203020020_customer_gdpr_erasure_cases.sql', 'utf8')
 const planForward = readFileSync('supabase/migrations/20261207200100_customer_erasure_plan_attachment_retention_decision.sql', 'utf8')
-const helperPlanRequalHash = 'cce06369ce1cffc73ab503ec60affe9aab7e08c168e96e87b9fbd205d2b2d5ca'
+const helperPlanRequalHash = '3b85cfa69337f011d232a97079179bd1adc5b9dee4114dd65c7fecac847fc7f6'
+const helperPortalHash = '9954ae92fd54eafb37e7dcade9420e6361e37851a33767a989ba3f537f66849c'
+const portalForward = readFileSync('supabase/migrations/20261207110100_audit19_qualify_portal_retention_consumers.sql', 'utf8')
 const p4Requal = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_customer_support_consumer_contract.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
@@ -119,8 +121,9 @@ function stripMaps(source: string) {
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
 // schema.sql is the CI capture after both forwards (a6cde9c6); start from the reversed 41ae39d2 main helper.
-// After PR #1295 the capture holds cce06369; reverse its single erasure plan pin to P4's 7075868e first.
-const capturedHelper = beforeAudit19PlanRequal(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))
+// A later forward (PR #1292, 48d8ee98) is reversed first so this test keeps starting from a6cde9c6.
+// After PR #1295 the capture holds 3b85cfa6; reverse its single erasure plan pin to #1292's 9954ae92 first.
+const capturedHelper = beforeAudit19PortalForward(beforeAudit19PlanRequal(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1')))
 const mainHelper = beforeAudit19UnregForwards(capturedHelper)
 // Superseded pre-#1289 helper: rebuilt by removing #1289's exact five-key append.
 const purge = [
@@ -209,6 +212,14 @@ async function applyP4Pin() {
   if (!tag) throw new Error('Missing P4 slot')
   await db.exec(block(tag[1], p4Requal))
   expect(hash(await source(helper))).toBe('7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded')
+  await applyPortalPin()
+}
+async function applyPortalPin() {
+  // #1292 20261207110100 appends the five portal keys (7075868e -> 9954ae92); its text edit is applied verbatim
+  // (the portal writers themselves are not part of this suite).
+  const pin = (name: string) => new RegExp(`\\b${name} constant text:='((?:[^']|'')*)';`).exec(portalForward)![1].replace(/''/g, "'")
+  await replaceBody(helper, old => old.replace(pin('contracts_end'), () => pin('contracts_add')).replace(pin('signatures_end'), () => pin('signatures_add')))
+  expect(hash(await source(helper))).toBe(helperPortalHash)
 }
 async function applyPlanRequal(includePostcheck = true) {
   await db.exec(block('audit19_requal_preflight', planRequal))
