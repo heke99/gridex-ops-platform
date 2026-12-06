@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { systemAccountIdInList } from '@/lib/auth/systemAccounts'
 export { COMPANY_USER_ROLE_OPTIONS } from '@/lib/tenant/companyUserRoles'
 
 type SupabaseClientLike = typeof supabaseService
@@ -6,7 +7,7 @@ type SupabaseClientLike = typeof supabaseService
 type CountFilter = {
   column: string
   value: string | number | boolean | string[]
-  op?: 'eq' | 'in'
+  op?: 'eq' | 'in' | 'not_in'
 }
 
 export type TenantCompany = {
@@ -73,6 +74,8 @@ async function safeCount(
     for (const filter of filters) {
       if (filter.op === 'in' && Array.isArray(filter.value)) {
         query = query.in(filter.column, filter.value)
+      } else if (filter.op === 'not_in') {
+        query = query.not(filter.column, 'in', String(filter.value))
       } else {
         query = query.eq(filter.column, filter.value as string | number | boolean)
       }
@@ -128,6 +131,7 @@ async function withCompanyStats(companies: TenantCompany[]): Promise<TenantCompa
       active_memberships: await safeCount(supabaseService, 'company_memberships', [
         { column: 'company_id', value: company.id },
         { column: 'status', value: 'active' },
+        { column: 'user_id', value: systemAccountIdInList(), op: 'not_in' },
       ]),
       pending_invitations: await safeCount(supabaseService, 'company_invitations', [
         { column: 'company_id', value: company.id },

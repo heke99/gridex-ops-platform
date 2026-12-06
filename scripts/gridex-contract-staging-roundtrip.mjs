@@ -178,7 +178,11 @@ try {
     max_customers: Number(canonical.max_customers),
     vat_rate: Number(canonical.vat_rate),
   };
-  for (const [key, expectedValue] of Object.entries(expected)) {
+  // The payload carries VAT as the admin-UI percent (25); the canonical writer
+  // stores the database fraction (0.25), like pricing.snapshot.vat_rate and the
+  // billing/contract consumers. Compare the canonical row in its own unit.
+  const canonicalExpected = { ...expected, vat_rate: expected.vat_rate / 100 };
+  for (const [key, expectedValue] of Object.entries(canonicalExpected)) {
     if (!(key in comparisons)) continue;
     if (JSON.stringify(comparisons[key]) !== JSON.stringify(expectedValue)) {
       throw new Error(`${key} mismatch: expected ${JSON.stringify(expectedValue)}, got ${JSON.stringify(comparisons[key])}`);

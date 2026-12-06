@@ -68138,6 +68138,7 @@ CREATE TABLE public.companies (
     esett_status text DEFAULT 'missing'::text,
     technical_contact_name text,
     technical_contact_email text,
+    white_label_platform_id uuid,
     CONSTRAINT companies_billing_provider_environment_check CHECK (((billing_provider_environment IS NULL) OR (billing_provider_environment = ANY (ARRAY['test'::text, 'production'::text])))),
     CONSTRAINT companies_canonical_status_check CHECK ((status = ANY (ARRAY['onboarding'::text, 'active'::text, 'paused'::text, 'suspended'::text, 'archived'::text, 'pending_deletion'::text, 'closed'::text, 'deleted_test_only'::text]))),
     CONSTRAINT companies_customer_number_prefix_check CHECK (((customer_number_prefix IS NULL) OR (customer_number_prefix ~ '^[A-Z0-9]{2,12}$'::text))),
@@ -76773,6 +76774,28 @@ end
 $$;
 
 --
+-- Name: gridex_claim_customer_test_wipe_storage_v1(integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  -- SECURITY DEFINER: current_user är ägaren. Anroparen avgörs av JWT-rollen eller sessionsanvändaren.
+  IF coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role'
+     AND session_user NOT IN ('postgres', 'supabase_admin', 'service_role') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_test_wipe_storage_service_role_required';
+  END IF;
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_limit_invalid';
+  END IF;
+  RETURN coalesce((SELECT jsonb_agg(jsonb_build_object('objectId', q.id, 'bucket', q.bucket, 'path', q.storage_path) ORDER BY q.queued_at, q.id)
+    FROM (SELECT * FROM gridex_private.customer_test_wipe_storage_queue_v1
+          WHERE status IN ('pending', 'failed') AND attempts < 5 ORDER BY queued_at, id LIMIT p_limit) q), '[]'::jsonb);
+END $$;
+
+--
 -- Name: gridex_claim_e66_aperak_draft_v1(uuid, text, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -80147,6 +80170,58 @@ BEGIN
   RETURN jsonb_build_object('completedCases', to_jsonb(v_completed),
     'outstanding', (SELECT count(*) FROM public.customer_erasure_storage_objects
                     WHERE company_id = p_company_id AND case_id = ANY (v_case_ids) AND status IN ('pending', 'failed')));
+END $_$;
+
+--
+-- Name: gridex_confirm_customer_test_wipe_storage_v1(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  r jsonb;
+  v_row gridex_private.customer_test_wipe_storage_queue_v1%rowtype;
+  v_outcome text;
+  v_counts jsonb := jsonb_build_object('removed', 0, 'missing', 0, 'failed', 0, 'still_present', 0, 'skipped', 0);
+BEGIN
+  -- SECURITY DEFINER: current_user är ägaren. Anroparen avgörs av JWT-rollen eller sessionsanvändaren.
+  IF coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role'
+     AND session_user NOT IN ('postgres', 'supabase_admin', 'service_role') THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'customer_test_wipe_storage_service_role_required';
+  END IF;
+  IF jsonb_typeof(p_results) IS DISTINCT FROM 'array' OR jsonb_array_length(p_results) NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_results_invalid';
+  END IF;
+  FOR r IN SELECT value FROM jsonb_array_elements(p_results) LOOP
+    v_outcome := r ->> 'outcome';
+    IF jsonb_typeof(r) IS DISTINCT FROM 'object' OR v_outcome IS NULL OR v_outcome NOT IN ('removed', 'missing', 'failed')
+       OR coalesce(r ->> 'objectId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+      RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'customer_test_wipe_storage_results_invalid';
+    END IF;
+    SELECT * INTO v_row FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE id = (r ->> 'objectId')::uuid FOR UPDATE;
+    IF NOT FOUND THEN
+      -- Redan bekräftat borta i en tidigare körning (köraden togs bort). Idempotent no-op.
+      v_counts := jsonb_set(v_counts, '{skipped}', to_jsonb((v_counts ->> 'skipped')::int + 1));
+      CONTINUE;
+    END IF;
+    IF v_outcome <> 'failed' AND EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = v_row.bucket AND o.name = v_row.storage_path) THEN
+      v_outcome := 'failed';
+      r := r || jsonb_build_object('errorCode', 'storage_object_still_present');
+      v_counts := jsonb_set(v_counts, '{still_present}', to_jsonb((v_counts ->> 'still_present')::int + 1));
+    END IF;
+    IF v_outcome IN ('removed', 'missing') THEN
+      DELETE FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE id = v_row.id;
+    ELSE
+      UPDATE gridex_private.customer_test_wipe_storage_queue_v1
+      SET status = 'failed', attempts = attempts + 1, processed_at = now(),
+          last_error = left(coalesce(r ->> 'errorCode', 'storage_remove_failed'), 200)
+      WHERE id = v_row.id;
+    END IF;
+    v_counts := jsonb_set(v_counts, ARRAY[v_outcome], to_jsonb((v_counts ->> v_outcome)::int + 1));
+  END LOOP;
+  RETURN v_counts;
 END $_$;
 
 --
@@ -98938,6 +99013,55 @@ CREATE FUNCTION public.gridex_get_work_queue(p_company_id uuid, p_limit integer 
 $$;
 
 --
+-- Name: gridex_grant_customer_data_purge_system_actor_trigger_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  PERFORM public.gridex_grant_customer_data_purge_system_actor_v1(NEW.id);
+  RETURN NULL;
+END
+$$;
+
+--
+-- Name: gridex_grant_customer_data_purge_system_actor_v1(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
+  v_membership uuid;
+  v_previous text := current_setting('gridex.system_actor_maintenance', true);
+BEGIN
+  IF p_company_id IS NULL
+     OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id AND c.status IS DISTINCT FROM 'deleted_test_only')
+     OR NOT EXISTS (SELECT FROM auth.users u WHERE u.id = v_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb) THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', pg_catalog.pg_current_xact_id()::text, true);
+  INSERT INTO public.company_memberships (company_id, user_id, role, role_key, membership_role, status, is_active,
+    joined_at, accepted_at, created_by, updated_by, status_reason, metadata)
+  VALUES (p_company_id, v_actor, 'viewer', 'viewer', 'viewer', 'active', true, now(), now(), v_actor, v_actor,
+    'system_account:customer_data_purge', '{"system_account":true,"purpose":"customer_data_purge"}'::jsonb)
+  ON CONFLICT (company_id, user_id) WHERE company_id IS NOT NULL AND user_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_membership;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', coalesce(v_previous, ''), true);
+  IF v_membership IS NULL THEN RETURN false; END IF;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, v_actor, 'company_membership', v_membership::text, 'company_membership.system_actor_granted',
+    jsonb_build_object('user_id', v_actor, 'membership_role', 'viewer', 'purpose', 'customer_data_purge',
+      'source', 'gridex_grant_customer_data_purge_system_actor_v1'));
+  RETURN true;
+END
+$$;
+
+--
 -- Name: gridex_grant_portfolio_settlement_permission(uuid, uuid, text, uuid, uuid, timestamp with time zone, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -106631,8 +106755,14 @@ begin
     paid_at=coalesce(excluded.paid_at, invoice.paid_at),
     source_system=excluded.source_system,
     raw_payload=excluded.raw_payload,
-    updated_at=excluded.updated_at;
+    updated_at=excluded.updated_at
+  -- A credited or cancelled invoice is terminal on the Gridex side: a later
+  -- provider status never reopens it (status, paid_at and mirror fields stay).
+  where invoice.status not in ('credited','cancelled');
 
+  if not found then
+    return 'superseded';
+  end if;
   return 'applied';
 end
 $$;
@@ -113970,6 +114100,38 @@ begin
   end if;
   return new;
 end;
+$$;
+
+--
+-- Name: gridex_protect_customer_data_purge_system_actor_membership_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
+BEGIN
+  -- Enda undantaget: en migration eller plattformsfunktion som i samma transaktion satt
+  -- set_config('gridex.system_actor_maintenance', pg_current_xact_id()::text, true).
+  -- Gäller alla roller, även service_role, postgres och SECURITY DEFINER-kommandon
+  -- som canonical_change_tenant_user_access.
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.user_id IS DISTINCT FROM v_actor THEN RETURN NEW; END IF;
+    IF coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text
+       OR NEW.membership_role IS DISTINCT FROM 'viewer' OR NEW.role IS DISTINCT FROM 'viewer' OR NEW.role_key IS DISTINCT FROM 'viewer' THEN
+      RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
+     AND coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text THEN
+    RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END
 $$;
 
 --
@@ -132070,7 +132232,8 @@ SELECT * INTO prior FROM gridex_billing_source.underlay_bindings WHERE underlay_
   OR nullif(coalesce(to_jsonb(ct)->>'starts_at',to_jsonb(ct)->>'start_date'),'') IS NULL
   OR (left(coalesce(to_jsonb(ct)->>'starts_at',to_jsonb(ct)->>'start_date'),10)::date::timestamp AT TIME ZONE 'Europe/Stockholm')>start_at
   OR (nullif(coalesce(to_jsonb(ct)->>'ends_at',to_jsonb(ct)->>'end_date'),'') IS NOT NULL AND ((left(coalesce(to_jsonb(ct)->>'ends_at',to_jsonb(ct)->>'end_date'),10)::date+1)::timestamp AT TIME ZONE 'Europe/Stockholm')<end_at)
- THEN RAISE EXCEPTION 'billing_underlay_supply_contract_price_basis_required' USING ERRCODE='23514'; END IF;
+ THEN RAISE EXCEPTION 'billing_underlay_supply_contract_price_basis_required' USING ERRCODE='23514',
+  DETAIL=jsonb_build_object('companyId',p_company_id,'contractId',p_underlay->>'contract_id','reason','supply_contract_price_basis')::text; END IF;
  legal_basis:=gridex_received_sources.billing_supply_basis_v1(p_company_id,sp.id,start_at,end_at);
  IF legal_basis IS NULL OR legal_basis->'qualified' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'billing_underlay_qualified_supply_source_required' USING ERRCODE='23514'; END IF;
  -- G-6 (20261024130000): the bases of the items in loop order in one bases_v1 evaluation; an error of one item is
@@ -137402,6 +137565,24 @@ exception when others then
   return false;
 end;
 $_$;
+
+--
+-- Name: gridex_user_has_white_label_admin_membership(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'auth', 'pg_temp'
+    AS $$
+  select exists (
+    select 1
+    from public.white_label_platform_memberships m
+    where m.white_label_platform_id = p_white_label_platform_id
+      and m.user_id = auth.uid()
+      and m.status = 'active'
+      and m.membership_role in ('owner', 'admin')
+  );
+$$;
 
 --
 -- Name: gridex_validate_commercial_model_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -147433,6 +147614,28 @@ CREATE TABLE gridex_private.customer_support_quota_guards (
     company_id uuid NOT NULL,
     customer_id uuid NOT NULL,
     revision bigint DEFAULT 0 NOT NULL
+);
+
+--
+-- Name: customer_test_wipe_storage_queue_v1; Type: TABLE; Schema: gridex_private; Owner: -
+--
+
+CREATE TABLE gridex_private.customer_test_wipe_storage_queue_v1 (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    run_id uuid NOT NULL,
+    company_id uuid,
+    source_table text NOT NULL,
+    source_key jsonb NOT NULL,
+    bucket text NOT NULL,
+    storage_path text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    processed_at timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    CONSTRAINT customer_test_wipe_storage_queue_v1_attempts_check CHECK ((attempts >= 0)),
+    CONSTRAINT customer_test_wipe_storage_queue_v1_last_error_check CHECK (((last_error IS NULL) OR (length(last_error) <= 200))),
+    CONSTRAINT customer_test_wipe_storage_queue_v1_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'removed'::text, 'missing'::text, 'failed'::text])))
 );
 
 --
@@ -170707,6 +170910,42 @@ CREATE TABLE public.website_public_contract_snapshots (
 COMMENT ON TABLE public.website_public_contract_snapshots IS 'Tenant-bound durable last-known-good Gridex OPS website contract feed. Only service_role may read or mutate it.';
 
 --
+-- Name: white_label_platform_memberships; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.white_label_platform_memberships (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    white_label_platform_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    membership_role text DEFAULT 'admin'::text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    invited_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT white_label_platform_memberships_role_check CHECK ((membership_role = ANY (ARRAY['owner'::text, 'admin'::text, 'viewer'::text]))),
+    CONSTRAINT white_label_platform_memberships_status_check CHECK ((status = ANY (ARRAY['active'::text, 'invited'::text, 'disabled'::text, 'removed'::text])))
+);
+
+--
+-- Name: white_label_platforms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.white_label_platforms (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    slug text,
+    status text DEFAULT 'active'::text NOT NULL,
+    support_email text,
+    billing_email text,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT white_label_platforms_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'suspended'::text, 'archived'::text])))
+);
+
+--
 -- Name: applied_receipts applied_receipts_pkey; Type: CONSTRAINT; Schema: gridex_ack_authority; Owner: -
 --
 
@@ -174324,6 +174563,20 @@ ALTER TABLE ONLY gridex_price_series_inspection.receipts
 
 ALTER TABLE ONLY gridex_private.customer_support_quota_guards
     ADD CONSTRAINT customer_support_quota_guards_pkey PRIMARY KEY (company_id, customer_id);
+
+--
+-- Name: customer_test_wipe_storage_queue_v1 customer_test_wipe_storage_queue_run_id_bucket_storage_path_key; Type: CONSTRAINT; Schema: gridex_private; Owner: -
+--
+
+ALTER TABLE ONLY gridex_private.customer_test_wipe_storage_queue_v1
+    ADD CONSTRAINT customer_test_wipe_storage_queue_run_id_bucket_storage_path_key UNIQUE (run_id, bucket, storage_path);
+
+--
+-- Name: customer_test_wipe_storage_queue_v1 customer_test_wipe_storage_queue_v1_pkey; Type: CONSTRAINT; Schema: gridex_private; Owner: -
+--
+
+ALTER TABLE ONLY gridex_private.customer_test_wipe_storage_queue_v1
+    ADD CONSTRAINT customer_test_wipe_storage_queue_v1_pkey PRIMARY KEY (id);
 
 --
 -- Name: portal_request_field_receipts portal_request_field_receipts_pkey; Type: CONSTRAINT; Schema: gridex_private; Owner: -
@@ -180770,6 +181023,34 @@ ALTER TABLE ONLY public.website_public_contract_snapshots
     ADD CONSTRAINT website_public_contract_snapshots_pkey PRIMARY KEY (cache_key);
 
 --
+-- Name: white_label_platform_memberships white_label_platform_memberships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_pkey PRIMARY KEY (id);
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_user_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_user_key UNIQUE (white_label_platform_id, user_id);
+
+--
+-- Name: white_label_platforms white_label_platforms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platforms
+    ADD CONSTRAINT white_label_platforms_pkey PRIMARY KEY (id);
+
+--
+-- Name: white_label_platforms white_label_platforms_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platforms
+    ADD CONSTRAINT white_label_platforms_slug_key UNIQUE (slug);
+
+--
 -- Name: ack_correlation_source_scope; Type: INDEX; Schema: gridex_ack_authority; Owner: -
 --
 
@@ -181644,6 +181925,12 @@ CREATE INDEX companies_operating_environment_idx ON public.companies USING btree
 --
 
 CREATE INDEX companies_production_status_idx ON public.companies USING btree (production_status, live_ediel_enabled);
+
+--
+-- Name: companies_white_label_platform_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX companies_white_label_platform_idx ON public.companies USING btree (white_label_platform_id);
 
 --
 -- Name: company_actor_test_runs_company_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -189278,6 +189565,18 @@ CREATE INDEX idx_fk_website_customer_applications_ce5a594509dd ON public.website
 CREATE INDEX idx_fk_website_customer_applications_d4a4a6e49ef1 ON public.website_customer_applications USING btree (assigned_to);
 
 --
+-- Name: idx_fk_white_label_platform_membershi_ead75c91aa8d; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_fk_white_label_platform_membershi_ead75c91aa8d ON public.white_label_platform_memberships USING btree (invited_by);
+
+--
+-- Name: idx_fk_white_label_platforms_bf780ac1a2ca; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_fk_white_label_platforms_bf780ac1a2ca ON public.white_label_platforms USING btree (created_by);
+
+--
 -- Name: idx_forecast_adjustments_company_run; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -192186,6 +192485,24 @@ CREATE INDEX website_customer_applications_review_idx ON public.website_customer
 --
 
 CREATE INDEX website_public_contract_snapshots_tenant_lookup_idx ON public.website_public_contract_snapshots USING btree (tenant_reference, channel, customer_type, publication_revision DESC NULLS LAST);
+
+--
+-- Name: white_label_platform_memberships_platform_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX white_label_platform_memberships_platform_idx ON public.white_label_platform_memberships USING btree (white_label_platform_id, status);
+
+--
+-- Name: white_label_platform_memberships_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX white_label_platform_memberships_user_idx ON public.white_label_platform_memberships USING btree (user_id, status);
+
+--
+-- Name: white_label_platforms_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX white_label_platforms_status_idx ON public.white_label_platforms USING btree (status, created_at DESC);
 
 --
 -- Name: gridex_api_client_permission_summary_v _RETURN; Type: RULE; Schema: public; Owner: -
@@ -199693,6 +200010,12 @@ CREATE TRIGGER gridex_capture_received_prodat_source AFTER INSERT ON public.edie
 CREATE TRIGGER gridex_capture_received_utilts_source AFTER INSERT ON public.ediel_messages FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.capture_utilts_insert_v1();
 
 --
+-- Name: companies gridex_companies_customer_data_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_companies_customer_data_purge_system_actor AFTER INSERT ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1();
+
+--
 -- Name: companies gridex_companies_disposable_status_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -199715,6 +200038,12 @@ CREATE TRIGGER gridex_companies_legal_field_validation BEFORE INSERT OR UPDATE O
 --
 
 CREATE TRIGGER gridex_companies_legal_profile_sync AFTER INSERT OR UPDATE OF name, legal_name, org_number, vat_number, address_line_1, address_line_2, postal_code, city, country_code, primary_contact_name, primary_contact_email, support_email, phone, website, customer_service_hours, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, dispute_resolution_override ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_sync_company_legal_profile_trigger();
+
+--
+-- Name: company_memberships gridex_company_memberships_protect_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_company_memberships_protect_purge_system_actor BEFORE INSERT OR DELETE OR UPDATE ON public.company_memberships FOR EACH ROW EXECUTE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1();
 
 --
 -- Name: forecast_runs gridex_consumption_forecast_customer_source; Type: TRIGGER; Schema: public; Owner: -
@@ -199775,6 +200104,12 @@ CREATE TRIGGER gridex_ediel_route_profile_history_trg AFTER INSERT OR UPDATE ON 
 --
 
 CREATE TRIGGER gridex_fill_support_case_public_reference_v1 BEFORE INSERT OR UPDATE OF metadata ON public.customer_cases FOR EACH ROW WHEN ((((new.metadata ->> 'support_case'::text) = 'true'::text) AND (NULLIF(btrim((new.metadata ->> 'support_public_reference'::text)), ''::text) IS NULL))) EXECUTE FUNCTION public.gridex_fill_support_case_public_reference_v1();
+
+--
+-- Name: companies gridex_guard_company_white_label_platform; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_guard_company_white_label_platform BEFORE UPDATE OF white_label_platform_id ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_company_white_label_platform();
 
 --
 -- Name: grid_owner_contact_channels gridex_guard_grid_owner_contact_channel; Type: TRIGGER; Schema: public; Owner: -
@@ -211233,6 +211568,13 @@ ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_suspended_by_fkey FOREIGN KEY (suspended_by) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
+-- Name: companies companies_white_label_platform_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_white_label_platform_id_fkey FOREIGN KEY (white_label_platform_id) REFERENCES public.white_label_platforms(id) ON DELETE SET NULL;
+
+--
 -- Name: company_actor_test_runs company_actor_test_runs_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -218541,6 +218883,34 @@ ALTER TABLE ONLY public.website_customer_applications
     ADD CONSTRAINT website_customer_applications_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
+-- Name: white_label_platform_memberships white_label_platform_memberships_invited_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_invited_by_fkey FOREIGN KEY (invited_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_white_label_platform_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_white_label_platform_id_fkey FOREIGN KEY (white_label_platform_id) REFERENCES public.white_label_platforms(id) ON DELETE CASCADE;
+
+--
+-- Name: white_label_platforms white_label_platforms_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platforms
+    ADD CONSTRAINT white_label_platforms_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
 -- Name: applied_receipts; Type: ROW SECURITY; Schema: gridex_ack_authority; Owner: -
 --
 
@@ -220327,6 +220697,12 @@ CREATE POLICY receipts_reader_insert ON gridex_price_series_inspection.receipts 
 --
 
 ALTER TABLE gridex_private.customer_support_quota_guards ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: customer_test_wipe_storage_queue_v1; Type: ROW SECURITY; Schema: gridex_private; Owner: -
+--
+
+ALTER TABLE gridex_private.customer_test_wipe_storage_queue_v1 ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: portal_request_field_receipts; Type: ROW SECURITY; Schema: gridex_private; Owner: -
@@ -226841,6 +227217,12 @@ CREATE POLICY gridex_mp_010d8bdf326d05b94c22 ON public.user_permission_overrides
 CREATE POLICY gridex_mp_0182672abcb331cb4c44 ON public.spot_price_intervals FOR INSERT TO authenticated WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
+-- Name: white_label_platform_memberships gridex_mp_01b8379c9889205cf0ca; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_01b8379c9889205cf0ca ON public.white_label_platform_memberships FOR INSERT TO service_role WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: website_application_review_items gridex_mp_01c3cd29967284522a55; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -226967,6 +227349,14 @@ CREATE POLICY gridex_mp_096c5a8f44db1ff7a31b ON public.ediel_test_customers FOR 
 CREATE POLICY gridex_mp_0a1f685518dab5e57c86 ON public.billing_underlay_items FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
 
 --
+-- Name: white_label_platforms gridex_mp_0a627e4ff0a84d95b0ca; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_0a627e4ff0a84d95b0ca ON public.white_label_platforms FOR SELECT TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (EXISTS ( SELECT 1
+   FROM public.white_label_platform_memberships wlm
+  WHERE ((wlm.white_label_platform_id = white_label_platforms.id) AND (wlm.user_id = ( SELECT auth.uid() AS uid)) AND (wlm.status = 'active'::text)))) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
+
+--
 -- Name: platform_actor_contacts gridex_mp_0a74a0276adee66d92c4; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227067,6 +227457,12 @@ CREATE POLICY gridex_mp_116e85aadf105cc7a797 ON public.grid_owners FOR UPDATE TO
 --
 
 CREATE POLICY gridex_mp_11eef6914657a7931d4b ON public.platform_market_actors FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_12a427e174518f47049d; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_12a427e174518f47049d ON public.white_label_platform_memberships FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: operations_automation_runs gridex_mp_1358ad1e125c8696737f; Type: POLICY; Schema: public; Owner: -
@@ -227633,6 +228029,12 @@ CREATE POLICY gridex_mp_384d5252c67eafa4afa7 ON public.integration_api_rate_limi
 CREATE POLICY gridex_mp_38b8f04d61463c5b4054 ON public.campaign_versions FOR INSERT TO service_role WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
 
 --
+-- Name: white_label_platforms gridex_mp_391eae4c76d71c19230a; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_391eae4c76d71c19230a ON public.white_label_platforms FOR INSERT TO service_role WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: billing_export_run_items gridex_mp_39c7692b64cbd58c10c0; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227829,6 +228231,12 @@ CREATE POLICY gridex_mp_44dc282512cfae47e6e6 ON public.campaign_versions FOR DEL
 --
 
 CREATE POLICY gridex_mp_450b9a64456e5c2ec1b3 ON public.platform_grid_owners FOR DELETE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_451a6d8219b37f31faef; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_451a6d8219b37f31faef ON public.white_label_platform_memberships FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: normalized_metering_values gridex_mp_453fe883f8d1df8fad08; Type: POLICY; Schema: public; Owner: -
@@ -228714,6 +229122,12 @@ CREATE POLICY gridex_mp_76cbe00b21dedcebde55 ON public.ediel_routing_decisions F
 CREATE POLICY gridex_mp_76cf71020b9b79fec21f ON public.billing_import_batches FOR SELECT TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))));
 
 --
+-- Name: white_label_platforms gridex_mp_771afb7d8e4840f8f9a1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_771afb7d8e4840f8f9a1 ON public.white_label_platforms FOR UPDATE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: customer_site_resolution gridex_mp_7744c129a3b191c8b22c; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -229303,6 +229717,12 @@ CREATE POLICY gridex_mp_a2870afa4128459d44e4 ON public.price_plans FOR UPDATE TO
 CREATE POLICY gridex_mp_a2b42027800e73f372db ON public.platform_address_lookup_cache FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
+-- Name: white_label_platform_memberships gridex_mp_a2c79b6899fab09477de; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_a2c79b6899fab09477de ON public.white_label_platform_memberships FOR UPDATE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: ediel_messages gridex_mp_a2f857be40f1e68ceb6e; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -229361,6 +229781,12 @@ CREATE POLICY gridex_mp_a5cdf95b8fe460854bd5 ON public.company_email_dns_records
 --
 
 CREATE POLICY gridex_mp_a5f744341481a057ba49 ON public.customers FOR INSERT TO service_role WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_a5fcf942276a017a5351; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_a5fcf942276a017a5351 ON public.white_label_platform_memberships FOR DELETE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: webhook_deliveries gridex_mp_a6186c6d84748c343933; Type: POLICY; Schema: public; Owner: -
@@ -229879,6 +230305,12 @@ CREATE POLICY gridex_mp_c0b1359373fd63e8c60f ON public.spot_price_monthly_summar
 CREATE POLICY gridex_mp_c0ebb4512308e76e83d7 ON public.metering_values FOR SELECT TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)))));
 
 --
+-- Name: white_label_platforms gridex_mp_c1132a0798025fef1ff6; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_c1132a0798025fef1ff6 ON public.white_label_platforms FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: platform_grid_area_geometries gridex_mp_c17b9382c059aa9ca00b; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230011,6 +230443,12 @@ CREATE POLICY gridex_mp_c88610620963c5464869 ON public.ediel_error_code_mappings
 CREATE POLICY gridex_mp_c88edb370e2f9de797f1 ON public.platform_actor_routes FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
 
 --
+-- Name: white_label_platforms gridex_mp_c8fed374f8250c8f69d3; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_c8fed374f8250c8f69d3 ON public.white_label_platforms FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: platform_data_import_runs gridex_mp_ca05971e93568a3d0690; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230125,6 +230563,12 @@ CREATE POLICY gridex_mp_cfa3d9940938c05005e2 ON public.ediel_message_semantics F
 CREATE POLICY gridex_mp_cfcbcf2425fbc9f1d62e ON public.platform_grid_area_geometries FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
 
 --
+-- Name: white_label_platforms gridex_mp_d016eba457bca66775e4; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_d016eba457bca66775e4 ON public.white_label_platforms FOR DELETE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: campaign_versions gridex_mp_d07bdcff8cb68ba693bd; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230221,6 +230665,14 @@ CREATE POLICY gridex_mp_d5bab950bcd84458a6b8 ON public.platform_actor_contact_im
 CREATE POLICY gridex_mp_d5de3fecd20c4a56f964 ON public.price_plan_versions FOR DELETE TO authenticated USING ((( SELECT auth.role() AS role) = 'service_role'::text));
 
 --
+-- Name: white_label_platforms gridex_mp_d659d724e8e9b6c07470; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_d659d724e8e9b6c07470 ON public.white_label_platforms FOR SELECT TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (EXISTS ( SELECT 1
+   FROM public.white_label_platform_memberships wlm
+  WHERE ((wlm.white_label_platform_id = white_label_platforms.id) AND (wlm.user_id = ( SELECT auth.uid() AS uid)) AND (wlm.status = 'active'::text)))) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
+
+--
 -- Name: spot_price_sources gridex_mp_d69a559c8a6f2df2b88b; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230279,6 +230731,12 @@ CREATE POLICY gridex_mp_d98b9ee36b5746b8ddc2 ON public.platform_actor_contact_im
 --
 
 CREATE POLICY gridex_mp_d9a2fca5e9c89052d94c ON public.company_email_settings FOR UPDATE TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_dabd0b207ba306c666d2; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_dabd0b207ba306c666d2 ON public.white_label_platform_memberships FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: company_email_settings gridex_mp_dc223c70fdd727816062; Type: POLICY; Schema: public; Owner: -
@@ -230680,6 +231138,12 @@ CREATE POLICY gridex_mp_f3de1f1348d6608787ba ON public.customer_data_tasks FOR I
 --
 
 CREATE POLICY gridex_mp_f3efcd3f035867892012 ON public.grid_owner_contact_routes FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_user_can_manage_company(company_id))));
+
+--
+-- Name: white_label_platforms gridex_mp_f47cce367ce3cf0fc59a; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_f47cce367ce3cf0fc59a ON public.white_label_platforms FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: admin_users_audit_events gridex_mp_f4c069fdabb642807952; Type: POLICY; Schema: public; Owner: -
@@ -240278,6 +240742,24 @@ ALTER TABLE public.website_customer_applications ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.website_public_contract_snapshots ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: white_label_platform_memberships; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.white_label_platform_memberships ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_select_v2; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY white_label_platform_memberships_select_v2 ON public.white_label_platform_memberships FOR SELECT TO dashboard_user, authenticated, anon, service_role, supabase_privileged_role, authenticator USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (user_id = ( SELECT auth.uid() AS uid)) OR public.gridex_user_has_white_label_admin_membership(white_label_platform_id)));
+
+--
+-- Name: white_label_platforms; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.white_label_platforms ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: SCHEMA gridex_ack_authority; Type: ACL; Schema: -; Owner: -
@@ -253293,6 +253775,13 @@ REVOKE ALL ON FUNCTION public.gridex_claim_customer_operation_jobs(p_worker_id t
 GRANT ALL ON FUNCTION public.gridex_claim_customer_operation_jobs(p_worker_id text, p_limit integer) TO service_role;
 
 --
+-- Name: FUNCTION gridex_claim_customer_test_wipe_storage_v1(p_limit integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_claim_customer_test_wipe_storage_v1(p_limit integer) TO service_role;
+
+--
 -- Name: FUNCTION gridex_claim_e66_aperak_draft_v1(p_company uuid, p_environment text, p_mailbox uuid, p_actor uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -253558,6 +254047,13 @@ GRANT ALL ON FUNCTION public.gridex_complete_unreferenced_internal_invoice_fee_t
 
 REVOKE ALL ON FUNCTION public.gridex_confirm_customer_erasure_storage_v1(p_company_id uuid, p_actor_user_id uuid, p_results jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_confirm_customer_erasure_storage_v1(p_company_id uuid, p_actor_user_id uuid, p_results jsonb) TO service_role;
+
+--
+-- Name: FUNCTION gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(p_results jsonb) TO service_role;
 
 --
 -- Name: FUNCTION gridex_confirm_grid_owner_empty_subaddress(p_grid_owner_id uuid, p_message_family text, p_actor_user_id uuid, p_note text); Type: ACL; Schema: public; Owner: -
@@ -255455,6 +255951,18 @@ GRANT ALL ON FUNCTION public.gridex_get_work_queue(p_company_id uuid, p_limit in
 GRANT ALL ON FUNCTION public.gridex_get_work_queue(p_company_id uuid, p_limit integer) TO service_role;
 
 --
+-- Name: FUNCTION gridex_grant_customer_data_purge_system_actor_trigger_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid) FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_grant_portfolio_settlement_permission(p_actor_user_id uuid, p_user_id uuid, p_permission text, p_company_id uuid, p_portfolio_id uuid, p_expires_at timestamp with time zone, p_reason text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -257158,6 +257666,12 @@ GRANT ALL ON FUNCTION public.gridex_protect_closed_contract_delete() TO service_
 
 REVOKE ALL ON FUNCTION public.gridex_protect_contract_confirmation_runtime_v2() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_protect_contract_confirmation_runtime_v2() TO service_role;
+
+--
+-- Name: FUNCTION gridex_protect_customer_data_purge_system_actor_membership_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_protect_customer_number(); Type: ACL; Schema: public; Owner: -
@@ -259681,6 +260195,14 @@ GRANT ALL ON FUNCTION public.gridex_user_company_ids() TO authenticated;
 REVOKE ALL ON FUNCTION public.gridex_user_has_role_key(p_role_key text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_user_has_role_key(p_role_key text) TO service_role;
 GRANT ALL ON FUNCTION public.gridex_user_has_role_key(p_role_key text) TO authenticated;
+
+--
+-- Name: FUNCTION gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) TO service_role;
+GRANT ALL ON FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) TO authenticated;
 
 --
 -- Name: FUNCTION gridex_validate_commercial_model_v1(p_company_id uuid, p_contract_product_version_id uuid); Type: ACL; Schema: public; Owner: -
@@ -264546,6 +265068,20 @@ GRANT ALL ON TABLE public.website_application_review_items TO service_role;
 --
 
 GRANT ALL ON TABLE public.website_public_contract_snapshots TO service_role;
+
+--
+-- Name: TABLE white_label_platform_memberships; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.white_label_platform_memberships TO authenticated;
+GRANT ALL ON TABLE public.white_label_platform_memberships TO service_role;
+
+--
+-- Name: TABLE white_label_platforms; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.white_label_platforms TO authenticated;
+GRANT ALL ON TABLE public.white_label_platforms TO service_role;
 
 --
 -- Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: public; Owner: -

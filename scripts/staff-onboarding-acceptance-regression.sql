@@ -73,7 +73,8 @@ BEGIN
   UPDATE public.canonical_command_results SET request_payload=wrong_binding,request_hash=public.canonical_json_sha256(wrong_binding) WHERE company_id=company AND command_type='tenant.invitation.create';
   PERFORM pg_temp.expect_staff_onboarding_denied(command);
   UPDATE public.canonical_command_results SET request_payload=original,request_hash=public.canonical_json_sha256(original) WHERE company_id=company AND command_type='tenant.invitation.create';
-  IF EXISTS(SELECT FROM public.company_memberships WHERE company_id=company) OR EXISTS(SELECT FROM public.user_roles WHERE company_id=company)
+  -- 20261207500000 ger varje nytt bolag gallringens systemkonto (viewer); det är ingen onboardingeffekt.
+  IF EXISTS(SELECT FROM public.company_memberships WHERE company_id=company AND user_id<>'7e5e0000-0000-4000-8000-00000000d0a1'::uuid) OR EXISTS(SELECT FROM public.user_roles WHERE company_id=company)
     OR EXISTS(SELECT FROM public.canonical_command_results WHERE company_id=company AND command_type='tenant.invitation.accept')
     OR EXISTS(SELECT FROM public.canonical_domain_events WHERE company_id=company)
   THEN RAISE EXCEPTION 'staff_onboarding_denial_created_effects'; END IF;
@@ -94,7 +95,7 @@ BEGIN
   UPDATE public.user_roles SET is_active=false,status='disabled' WHERE company_id=company AND user_id=invitee;
   PERFORM public.gridex_accept_staff_invitation_v1(command);
   PERFORM public.gridex_accept_staff_invitation_v1(command||jsonb_build_object('idempotency_key','support-onboarding-new-replay-key'));
-  IF EXISTS(SELECT FROM public.company_memberships WHERE company_id=company AND is_active)
+  IF EXISTS(SELECT FROM public.company_memberships WHERE company_id=company AND is_active AND user_id<>'7e5e0000-0000-4000-8000-00000000d0a1'::uuid)
     OR EXISTS(SELECT FROM public.user_roles WHERE company_id=company AND is_active)
     OR (SELECT count(*) FROM public.canonical_domain_events WHERE company_id=company)<>1
   THEN RAISE EXCEPTION 'staff_onboarding_replay_reactivated_disabled_staff'; END IF;
