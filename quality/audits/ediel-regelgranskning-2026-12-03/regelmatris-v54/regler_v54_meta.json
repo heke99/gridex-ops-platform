@@ -31,28 +31,27 @@
   "kolumner"
  ],
  "sakerhet": {
-  "BESLUT": 1101,
-  "KÄLLA": 31132,
-  "HÄRLEDD": 7449,
+  "KÄLLA": 31934,
+  "HÄRLEDD": 7661,
   "GRIDEX": 955,
   "INFO": 4519,
+  "BESLUT": 87,
   "LUCKA": 10,
   "PROV": 5128
  },
  "sakerhet_per_typ": {
   "regel": {
-   "HÄRLEDD": 7238,
-   "KÄLLA": 25169,
+   "HÄRLEDD": 7449,
+   "KÄLLA": 25513,
    "GRIDEX": 955,
-   "BESLUT": 642,
    "INFO": 4519,
+   "BESLUT": 87,
    "LUCKA": 10,
    "PROV": 5128
   },
   "fält": {
-   "BESLUT": 459,
-   "KÄLLA": 5963,
-   "HÄRLEDD": 211
+   "KÄLLA": 6421,
+   "HÄRLEDD": 212
   }
  },
  "nivaer": {

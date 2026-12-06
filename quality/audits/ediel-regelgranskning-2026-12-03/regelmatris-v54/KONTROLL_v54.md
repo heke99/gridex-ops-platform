@@ -131,11 +131,1117 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 16: rättelserna efter slutgranskningen av omgång 15 (sista rättelseomgången)
+
+Underlag: `kontroll/SLUTGRANSKNING_v54_omg15.md` (R1–R6), ägarens svar (`../beslut/agarens_svar_69_v54.csv`), kontrollen av svaren (`kontroll/KONTROLL_AGARSVAR_omg15.tsv`), BESLUTSTABELL_v54 och två oberoende granskares genomgång av alla BESLUT-rader från omgång 15 (om ägaren själv har gjort valet). Regel för nivån: BESLUT bara där ägaren själv har gjort valet (Beslut 2026-12-05 eller ägarens svar 2026-12-06); annars HÄRLEDD med "Gridex tolkning 2026-12-06 (F-nnn)" först i grunden; rader som gick emot ägarens text följer nu texten. Skript (scratchpad, inte incheckade): man16.py och beslut16.py (manuella beslut), omg16_data.py, luck16.py, omg16_write.py (enda skrivaren av v54 och exporten i omgång 16), bygg16.py, stick16.py, kontroll16.py med kontroll16_extra.py och kontroll16_fragor.py, och doc16.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz`, `flyttlista_v54.tsv` och kontrollfilerna från omgång 15 är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg16.tsv.gz` (4 339 cellskillnader mot omgång 15), varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg16.tsv` (74 regler) och varje ändrad rad i `kontroll/RATTADE_RADER_omg16.tsv`.
+
+Omgång 16 rättar slutgranskningen av omgång 15 (`kontroll/SLUTGRANSKNING_v54_omg15.md`, R1–R6). 1076 rader är ändrade; 1052 av dem har fått ny nivå, ny märkning eller ny regeltext, och 24 har bara fått ägarens svar F-018 i grunden. Nivåbyten: BESLUT → HÄRLEDD 212, BESLUT → KÄLLA 802, HÄRLEDD → BESLUT 7, KÄLLA → BESLUT 2, KÄLLA → HÄRLEDD 1. BESLUT används nu bara där ägaren själv har gjort valet: Beslut 2026-12-05 eller "Ägarens beslut 2026-12-06 (F-nnn)" (29 rader). Där ägarens svar inte innehåller valet är raden HÄRLEDD och grunden börjar med "Gridex tolkning 2026-12-06 (F-nnn)" (216 rader). Raderna om spärrlistan följer ägarens tillfälliga driftval Svk34 (BESLUT), det svenska kravet på Z04L inom 24 timmar gäller från 2027-01-01 (ägarens svar F-018), och S07-delen av fält 530a är Gridex tolkning (T §7.5).
+
+Två granskare gick igenom alla 1 092 BESLUT-rader (A och B, 546 var) och avgjorde om ägaren själv har gjort valet. Utfall som förts in: KÄLLA 802 (regeln står i källan; granskarens citat), Gridex tolkning 210 (HÄRLEDD; granskarna föreslog GRIDEX för 45 av dem, men uppdraget anger HÄRLEDD med märkningen Gridex tolkning), rättade mot ägarens text 13 (8 enligt granskarna och 5 F-016-rader med samma text, harmoniserade), och 67 står kvar som BESLUT (66 OK och V32-S-01-LUCKA, harmoniserad med de tre andra F-011-raderna). Där granskarens källa bara var en hänvisning har ordagranna citat hämtats ur källtexterna; för 4 rader (E1, EIFS26-8-05, N27-04, H-7.5.1-09) finns källan inte lokalt eller sammanfattar raden flera exempel, och de har bara källhänvisning.
+
+Rättelser i dokumenten (R6): INTYG_v54.md redovisar de faktiska resultaten av slutgranskningen och stickproven; omgång 15:s stickprov omfattade 35 införda rader och 5 K-12-rader och gav enligt slutgranskningen 6 fel av 40; 2 av raderna i omgång 13:s stickprov har ändrats eller tagits bort; meningen "matrisen följer den källa svaret anger" gäller inte R-08 och R-11; rättelsen av F-035 står bara i `kontroll/AGARSVAR_INFORDA_omg15.tsv`. RATTELSER_TILL_EDIEL_v54.md, PARKERAT_2027_v54.md och FRAGOR_NU_v54.md är omskrivna med nivåerna efter omgång 16 och rättad tillämpning för R-08 och R-11.
+
+### Rader med ny nivå, märkning eller regeltext
+
+| Rad | Skäl | Fråga eller beslut | Före | Efter | Märkning | Regeltext ändrad |
+|---|---|---|---|---|---|---|
+| FP-04-LUCKA | S15-01 | F-039 | KÄLLA | HÄRLEDD | Gridex tolkning (F-039) | ja |
+| T-21-LUCKA | S15-02 | Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| T-24 | S15-02 | Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| WD-07 | S15-02 | Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| Svk34 | Svk34 | Svk34 | KÄLLA | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| E53 | V-CRL | E53, Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (E53, Svk34) | ja |
+| CERT-CRL-FEL | S15-02 | Svk34 | KÄLLA | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| RW-04 | S15-02 | Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| RW-04-SVAR | S15-02 | Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| VW-12-SVAR | V-CRL | Svk34 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (Svk34) | ja |
+| VW-12 | V-CRL | – | KÄLLA | KÄLLA | – | ja |
+| R-S07-530a-001 | S15-03 | F-062, S07 | HÄRLEDD | HÄRLEDD | Gridex tolkning (F-062, S07) | ja |
+| V43-I02 | S15-03 | F-062, S07 | HÄRLEDD | HÄRLEDD | Gridex tolkning (F-062, S07) | ja |
+| V47-I02-LUCKA | S15-03 | F-062, S07 | HÄRLEDD | HÄRLEDD | Gridex tolkning (F-062, S07) | ja |
+| V36-WIRE-K06 | S15-03 | F-062, S07 | HÄRLEDD | HÄRLEDD | Gridex tolkning (F-062, S07) | ja |
+| V43-OBS-CHECK-SVAR | V-530 | F-062, S07 | HÄRLEDD | HÄRLEDD | Gridex tolkning (F-062, S07) | ja |
+| Svk38 | Svk38 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| E23 | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| BD-03-LUCKA | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| Z04L-SWEDISH-24H-2027-01-01 | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| Z05-2027-SWEDISH-24H | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| Z08-EU-SWITCH-BOUNDARY-LUCKA | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| Z03-SWITCH-2027-24H | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| V46-B01 | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| Z04D-2027-24H-SCOPE | S15-05 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| P27-PF-Z13S-217 | REK3 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| V12 | REK3 | – | HÄRLEDD | HÄRLEDD | – | ja |
+| AP-PRODAT-A204 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| AP-UTILTS-A509 | GR-GT | F-032 | BESLUT | HÄRLEDD | Gridex tolkning (F-032) | ja |
+| BFNAR-53 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| BYGG-AP-P-02 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| CONTRL-UNB-0035 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| D11 | GR-GT | D11 | BESLUT | HÄRLEDD | Gridex tolkning (D11) | nej |
+| D13 | GR-GT | D13 | BESLUT | HÄRLEDD | Gridex tolkning (D13) | nej |
+| D2 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| D4 | GR-GT | D4 | BESLUT | HÄRLEDD | Gridex tolkning (D4) | nej |
+| D8 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| E1 | GR-GT | E1 | BESLUT | HÄRLEDD | Gridex tolkning (E1) | nej |
+| E11 | GR-GT | E11 | BESLUT | HÄRLEDD | Gridex tolkning (E11) | nej |
+| E13 | GR-GT | E13 | BESLUT | HÄRLEDD | Gridex tolkning (E13) | nej |
+| E17 | GR-GT | E17 | BESLUT | HÄRLEDD | Gridex tolkning (E17) | nej |
+| E19 | GR-GT | E19 | BESLUT | HÄRLEDD | Gridex tolkning (E19) | nej |
+| E20 | GR-GT | E20 | BESLUT | HÄRLEDD | Gridex tolkning (E20) | nej |
+| E22 | GR-GT | E22 | BESLUT | HÄRLEDD | Gridex tolkning (E22) | nej |
+| E26 | GR-GT | E26 | BESLUT | HÄRLEDD | Gridex tolkning (E26) | nej |
+| E28 | GR-GT | E28 | BESLUT | HÄRLEDD | Gridex tolkning (E28) | nej |
+| E3 | GR-GT | E3 | BESLUT | HÄRLEDD | Gridex tolkning (E3) | nej |
+| E34-K-BILAT-OTHER-PARTY-LUCKA | GR-GT | F-022 | BESLUT | HÄRLEDD | Gridex tolkning (F-022) | ja |
+| E34-R-SEQ | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| E36 | GR-GT | E36 | BESLUT | HÄRLEDD | Gridex tolkning (E36) | nej |
+| E38 | GR-GT | E38 | BESLUT | HÄRLEDD | Gridex tolkning (E38) | nej |
+| E40 | GR-GT | E40 | BESLUT | HÄRLEDD | Gridex tolkning (E40) | nej |
+| E42 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| E47 | GR-GT | E47 | BESLUT | HÄRLEDD | Gridex tolkning (E47) | nej |
+| E49 | GR-GT | E49 | BESLUT | HÄRLEDD | Gridex tolkning (E49) | nej |
+| E50 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| E52 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| E6 | GR-GT | E6 | BESLUT | HÄRLEDD | Gridex tolkning (E6) | nej |
+| ED-ANM-01 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| ED-ANM-03 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EDI-D-043 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-07-05-004 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-07-10-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-09-03-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-09-05-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-10-03-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-06-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-08-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-09-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-11-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-13-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-12-08-002 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS26-8-05 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Ei4 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Ei6 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-AP-PRODAT-UNH0057 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03-Z25-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03-Z25-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03-Z25-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04-Z25-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04-Z25-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04-Z25-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04A-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04A-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04D-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04D-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05-Z25-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05-Z25-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05-Z25-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06E-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06E-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06E-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06F-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06G-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06G-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06G-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08H-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08H-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09B-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09B-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09D-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09D-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09D-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09E-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09E-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09F-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09F-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09F-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09G-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09G-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z10M-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z10M-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z10M-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13S-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13S-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13VH-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14N-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14N-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14N-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14S-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14S-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14VH-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15S-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15S-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15VH-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18S-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18S-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18S-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03-Z25-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03-Z25-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03-Z25-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04-Z25-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04-Z25-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04-Z25-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04A-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04A-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04A-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04D-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04D-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04D-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05-Z25-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05-Z25-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05-Z25-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05L-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05L-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05L-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06E-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06E-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06E-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06F-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06F-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06F-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06G-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06G-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06G-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08H-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08H-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08H-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09B-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09B-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09B-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09D-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09D-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09D-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09E-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09E-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09E-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09F-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09F-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09F-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09G-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09G-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09G-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z10M-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z10M-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z10M-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13VH-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13VH-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13VH-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14N-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14N-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14N-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14VH-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14VH-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14VH-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15VH-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15VH-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15VH-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z18V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z18V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z18V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-050-1-09/S02 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-054-1-04/E31 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-054-1-04/S05 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-062-1-10/E73 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-066-1-06/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-066-1-08/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-066-1-18/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-067-1-13/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-068-1-03/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FP-07-LUCKA | GR-GT | F-004 | BESLUT | HÄRLEDD | Gridex tolkning (F-004) | ja |
+| FT-17-LUCKA | GR-GT | F-014 | BESLUT | HÄRLEDD | Gridex tolkning (F-014) | ja |
+| GT7-02 | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| H-7.4.3-05 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| H-7.5.4-01 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| H-7.5.4-03 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| KRAV-03B9C54 | GR-GT | J3 | BESLUT | HÄRLEDD | Gridex tolkning (J3) | nej |
+| KRAV-7E88640-LUCKA | GR-RÄTTA | F-037 | BESLUT | BESLUT | Ägarens beslut (F-037) | ja |
+| N27-04 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| N27-07 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| N27-11 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| N27-15 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| N27-17 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P-05-LUCKA | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| P-36 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z01L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z01LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z02L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z02LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03-Z25-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04-Z25-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04A-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04L-314-REG1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04LK-314-REG1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05-Z25-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z06E-BILAT-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z06E-BILAT-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z06E-DÖD-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z08H-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z08LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09B-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09D-slut-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09D-start-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09E-DÖD-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09F-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09G-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z13V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z13V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z13VH-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14N-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14VH-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15VH-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z18V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z18V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-R4-E2SE6A-Z04D-F314-FÖRSTA | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-R4-E2SE6A-Z10M-F314-FÖRSTA | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-AP-A204 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| P27-E2SE7A-Z01L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z01LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z02L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z02LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03-Z25-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04-Z25-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04A-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04C-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04L-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04LK-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05-Z25-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z06E-BILAT-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z06E-DÖD-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z06E-DÖD-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z08H-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z08LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09B-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09D-slut-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09D-start-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09E-DÖD-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09F-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09G-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z13S-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z13V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z13VH-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14N-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14S-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14VH-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15S-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15VH-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z18S-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z18V-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z01L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z01LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z02L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z02LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04A-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04D-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z06E-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z06F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z06G-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z08H-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z08LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09B-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09D-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09E-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09G-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z10M-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z13V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z13VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z14N-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z14V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z14VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z15C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z15V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z15VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z18V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Q-D-04 | GR-GT | Q-D-04 | BESLUT | HÄRLEDD | Gridex tolkning (Q-D-04) | nej |
+| Q14 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-ALLM-X-044 | GR-GT | Ei2, Q-D-03 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2, Q-D-03) | nej |
+| R-E30-313-006 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-E31-313-004 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-E31-313-006 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-S01-313-002 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-S02-313-004 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-UTILTS-X-007 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z01-X-002-LUCKA | GR-GT | F-043 | BESLUT | HÄRLEDD | Gridex tolkning (F-043) | ja |
+| R-Z03C-X-003 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z04A-X-001 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z04L-X-001 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z05L-X-001 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z06F-X-012-LUCKA | GR-GT | F-043 | BESLUT | HÄRLEDD | Gridex tolkning (F-043) | ja |
+| R-Z09B-X-002 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z09D-X-003 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z09F-216-002 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z13V-X-001 | GR-GT | Ei2, D14 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2, D14) | nej |
+| R-Z15C-327-003 | GR-GT | E19 | BESLUT | HÄRLEDD | Gridex tolkning (E19) | nej |
+| REV3-FLOW-05 | GR-GT | E19 | BESLUT | HÄRLEDD | Gridex tolkning (E19) | nej |
+| RT-11 | GR-GT | E9 | BESLUT | HÄRLEDD | Gridex tolkning (E9) | nej |
+| RW-08-LUCKA | GR-GT | F-001 | BESLUT | HÄRLEDD | Gridex tolkning (F-001) | ja |
+| SF-01 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Svk-TD24 | GR-GT | Svk-TD24 | BESLUT | HÄRLEDD | Gridex tolkning (Svk-TD24) | nej |
+| Svk11 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Svk13 | GR-GT | Svk13 | BESLUT | HÄRLEDD | Gridex tolkning (Svk13) | nej |
+| Svk16 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Svk18 | GR-GT | Svk18 | BESLUT | HÄRLEDD | Gridex tolkning (Svk18) | nej |
+| Svk20 | GR-GT | Svk20 | BESLUT | HÄRLEDD | Gridex tolkning (Svk20) | nej |
+| Svk25 | GR-GT | Svk25 | BESLUT | HÄRLEDD | Gridex tolkning (Svk25) | nej |
+| Svk28 | GR-RÄTTA | – | BESLUT | HÄRLEDD | – | ja |
+| Svk3 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Svk32 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Svk35 | GR-GT | Svk35 | BESLUT | HÄRLEDD | Gridex tolkning (Svk35) | nej |
+| Svk39 | GR-GT | Svk39 | BESLUT | HÄRLEDD | Gridex tolkning (Svk39) | nej |
+| Svk40 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Svk7 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Svk9 | GR-GT | F-010 | BESLUT | HÄRLEDD | Gridex tolkning (F-010) | ja |
+| U-06-S2-LUCKA | GR-GT | F-005 | BESLUT | HÄRLEDD | Gridex tolkning (F-005) | ja |
+| U-DUBB-01 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V15-U-E66-DELNING | GR-GT | Svk-TD24 | BESLUT | HÄRLEDD | Gridex tolkning (Svk-TD24) | nej |
+| V15-U-E66-MÄTMETODSSKIFTE | GR-GT | F-006 | BESLUT | HÄRLEDD | Gridex tolkning (F-006) | ja |
+| V15-U-E66-SUFFIX | GR-GT | F-006 | BESLUT | HÄRLEDD | Gridex tolkning (F-006) | ja |
+| V22-TID-20 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V24-TID-08 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V28-FRIST-07 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V30-TID-KÄLLA-02 | GR-GT | D14 | BESLUT | HÄRLEDD | Gridex tolkning (D14) | nej |
+| V30-TID-KÄLLA-04 | GR-GT | Ei2, D14 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2, D14) | nej |
+| V30-TID-KÄLLA-07 | GR-GT | Ei2, D14 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2, D14) | nej |
+| V30-TID-KÄLLA-09 | GR-GT | Ei2, D14 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2, D14) | nej |
+| V30-TID-KÄLLA-11 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V31-AF-F314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V31-AK-A-F313-MISSING | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V31-AK-Z15C-SEQ-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15V-SEQ-DUB | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15V-SEQ-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15VH-SEQ-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z18V-SEQ-DUB | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z18V-SEQ-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-KOM-076 | GR-GT | F-014 | BESLUT | HÄRLEDD | Gridex tolkning (F-014) | ja |
+| V31-KOM-078-LUCKA | GR-GT | F-014 | BESLUT | HÄRLEDD | Gridex tolkning (F-014) | ja |
+| V31-KOM-102 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| V31-KOM-114 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| V31-S-08 | GR-GT | Svk4 | BESLUT | HÄRLEDD | Gridex tolkning (Svk4) | nej |
+| V32-AF-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V32-AK-Z03-Z25-F314-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z03-Z25-F314-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z04-Z25-F314-ORDNING | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z04A-F314-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z04A-F314-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z05-Z25-F314-ORDNING | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V34-AK-F502-F223 | GR-GT | E17 | BESLUT | HÄRLEDD | Gridex tolkning (E17) | nej |
+| V35-AK-HEAD-313-ABSENT | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V37-L654Q-PRODUCT | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V46-I02 | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| VF-03 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| VF-05 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| VF-07 | GR-GT | VF-07 | BESLUT | HÄRLEDD | Gridex tolkning (VF-07) | nej |
+| VF-09 | GR-GT | VF-09 | BESLUT | HÄRLEDD | Gridex tolkning (VF-09) | nej |
+| VF-11 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| VF-13 | GR-GT | VF-13 | BESLUT | HÄRLEDD | Gridex tolkning (VF-13) | nej |
+| VP-07 | GR-GT | Svk4 | BESLUT | HÄRLEDD | Gridex tolkning (Svk4) | nej |
+| Z0102-K-F314-GAP | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z03C-Z04C-K-SEQ-GAP | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z03C-Z04C-K-SEQ-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z03L-F-227 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z03L-LK-R-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z04AZ25-K-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z04L-SWEDISH-24H-2027-01-01-LUCKA | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| Z05-2027-EU-24H-LUCKA | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| Z05C-K-314-HOLE | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z05C-K-314-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z05C-R-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z08-K-SEQ-GAP | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z08-K-SEQ-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z09B-K-LIN-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z09D-K-DUP-92 | GR-GT | F-010 | BESLUT | HÄRLEDD | Gridex tolkning (F-010) | ja |
+| Z09D-ONE-DATE-ONLY | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z09F-G-K-LIN-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z09F-G-R-F314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z1314-K-TRANS-SWAPPED | GR-GT | F-028 | BESLUT | HÄRLEDD | Gridex tolkning (F-028) | ja |
+| Z13S-F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z13VH-F-227 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z14S-F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z14VH-F-227 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z1518-K-F226-A209 | GR-GT | F-029 | BESLUT | HÄRLEDD | Gridex tolkning (F-029) | ja |
+| Z1518-R-CAUSE | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z15S-F-227 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z15V-F-227 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z18S-F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| AP-PRODAT-A902 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| BYGG-AP-P-01 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| CERT-PER-BOLAG | GR-GT | Svk35 | BESLUT | HÄRLEDD | Gridex tolkning (Svk35) | nej |
+| D10 | GR-GT | D10 | BESLUT | HÄRLEDD | Gridex tolkning (D10) | nej |
+| D12 | GR-GT | D12 | BESLUT | HÄRLEDD | Gridex tolkning (D12) | nej |
+| E12 | GR-GT | E12 | BESLUT | HÄRLEDD | Gridex tolkning (E12) | nej |
+| E24 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| E27 | GR-GT | E27 | BESLUT | HÄRLEDD | Gridex tolkning (E27) | nej |
+| E29 | GR-GT | E29 | BESLUT | HÄRLEDD | Gridex tolkning (E29) | nej |
+| E30 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| E34-K-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| ED-ANM-02 | GR-GT | ED-ANM-02 | BESLUT | HÄRLEDD | Gridex tolkning (ED-ANM-02) | nej |
+| ED-ANM-04 | GR-GT | ED-ANM-04 | BESLUT | HÄRLEDD | Gridex tolkning (ED-ANM-04) | nej |
+| EDI-D-075 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-07-09-004 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-09-02-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-09-04-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-09-06-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-10-03-002 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-07-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-08-002 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-10-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-12-001 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-11-18-009 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| EIFS-D-12-10-003 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| ES-10 | GR-GT | E19 | BESLUT | HÄRLEDD | Gridex tolkning (E19) | nej |
+| Ei2 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| Ei5 | GR-GT | Ei5 | BESLUT | HÄRLEDD | Gridex tolkning (Ei5) | nej |
+| FK-AP-PRODAT-UNB0026 | GR-KÄLLA | – | BESLUT | KÄLLA | – | ja |
+| FK-CONTRL-UNB-0035 | GR-GT | Svk32 | BESLUT | HÄRLEDD | Gridex tolkning (Svk32) | nej |
+| FK-P27-PF-Z01L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z01LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z02LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03-Z25-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z03LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04-Z25-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04A-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04A-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04A-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04D-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04D-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04D-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z04LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05-Z25-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05C-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05C-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05C-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05LK-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05LK-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z05LK-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06E-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06E-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06F-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06F-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06F-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06G-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z06G-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08H-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08H-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08H-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z08LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09B-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09B-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09B-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09D-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09D-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09E-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09E-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09E-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09F-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09G-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09G-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z09G-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z10M-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z10M-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13S-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13S-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13S-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13VH-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13VH-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z13VH-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14N-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14N-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14S-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14S-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14S-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14VH-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14VH-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z14VH-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15S-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15S-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15S-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15VH-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15VH-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z15VH-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18S-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18S-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18V-207 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18V-311 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-P27-PF-Z18V-313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z01LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z02LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03-Z25-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03-Z25-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z03LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04-Z25-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04-Z25-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04A-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04A-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04A-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04D-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04D-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04D-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z04LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05-Z25-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05-Z25-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05-Z25-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05L-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05L-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z05LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06E-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06E-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06E-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06F-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06F-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06G-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06G-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z06G-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08H-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08H-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08H-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08LK-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08LK-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z08LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09B-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09B-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09B-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09D-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09D-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09D-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09E-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09E-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09E-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09F-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09F-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09G-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09G-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z09G-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z10M-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z10M-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z10M-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13VH-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z13VH-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14N-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14N-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14N-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14VH-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z14VH-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15C-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15C-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15VH-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15VH-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z15VH-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z18V-208 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z18V-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-PF-Z18V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-050-1-09/S03 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-054-1-04/E66 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-054-1-04/S07 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-062-1-10/E74 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-066-1-07/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-066-1-09/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-067-1-12/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-067-1-14/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FK-U-F-068-1-04/ERR | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| FT-15 | GR-GT | E19 | BESLUT | HÄRLEDD | Gridex tolkning (E19) | nej |
+| FW-08-LUCKA | GR-GT | F-009 | BESLUT | HÄRLEDD | Gridex tolkning (F-009) | ja |
+| H-7.4.3-01 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| H-7.5.1-09 | GR-GT | Svk39 | BESLUT | HÄRLEDD | Gridex tolkning (Svk39) | nej |
+| H-7.5.4-02 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| J3 | GR-GT | J3 | BESLUT | HÄRLEDD | Gridex tolkning (J3) | nej |
+| L654Q-EXAKT | GR-GT | Svk16 | BESLUT | HÄRLEDD | Gridex tolkning (Svk16) | ja |
+| MSG-P-APERAK | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| N27-05 | GR-GT | N27-05 | BESLUT | HÄRLEDD | Gridex tolkning (N27-05) | nej |
+| N27-08 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| N27-14 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| N27-16 | GR-GT | N27-16 | BESLUT | HÄRLEDD | Gridex tolkning (N27-16) | nej |
+| OBJ-C-SIGN-ERC | GR-GT | F-007 | BESLUT | HÄRLEDD | Gridex tolkning (F-007) | ja |
+| P-35 | GR-GT | F-001 | BESLUT | HÄRLEDD | Gridex tolkning (F-001) | ja |
+| P26-E2SE6A-Z01L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z01LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z02L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z02LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03-Z25-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z03LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04-Z25-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04A-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04C-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04L-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z04LK-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05-Z25-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z05LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z06E-BILAT-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z06E-DÖD-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z06E-DÖD-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z08H-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z08LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09B-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09D-slut-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09D-start-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09E-DÖD-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09F-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z09G-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z13V-314-SG8-1-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z13V-314-SG8-N-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z13VH-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14N-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14V-314-SG8-1-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14V-314-SG8-N-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z14VH-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15V-314-SG8-1-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15V-314-SG8-N-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z15VH-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z18V-314-SG8-1-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-E2SE6A-Z18V-314-SG8-N-ED | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-R4-E2SE6A-Z04D-F314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P26-R4-E2SE6A-Z10M-F314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-AP-A902 | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| P27-E2SE7A-Z01L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z01LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z02L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z02LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03-Z25-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03C-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03L-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z03LK-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04-Z25-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04A-el-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04L-314-REG1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z04LK-314-REG1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05-Z25-el-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05L-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z05LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z06E-BILAT-314-REG2PLUS | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z06E-BILAT-314-SG8-N | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z06E-DÖD-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z08H-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z08LK-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09B-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09D-slut-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09D-start-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09E-DÖD-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09F-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z09G-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z13S-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z13V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z13VH-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14N-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14S-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z14VH-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15C-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15S-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z15VH-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z18S-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| P27-E2SE7A-Z18V-314-SG8-1 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z01L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z01LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z02L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z02LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03-Z25-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z03LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04-Z25-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04A-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04D-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z04LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05-Z25-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05L-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z05LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z06E-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z06F-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z06G-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z08H-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z08LK-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09B-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09D-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09E-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09F-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z09G-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z10M-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z13V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z13VH-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z14N-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z14V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z14VH-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z15C-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z15V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z15VH-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| PF-Z18V-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Q13 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Q16 | GR-GT | Q16 | BESLUT | HÄRLEDD | Gridex tolkning (Q16) | nej |
+| R-E30-313-008 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-E31-313-005 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-E31-502-004 | GR-KÄLLA | – | BESLUT | KÄLLA | – | ja |
+| R-S02-313-003 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| R-UTILTS-X-014-LUCKA | GR-GT | F-043 | BESLUT | HÄRLEDD | Gridex tolkning (F-043) | ja |
+| R-Z03C-X-002 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z03L-X-004 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z04D-X-001 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z04L-X-002 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z06F-X-010 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z08H-226-001 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z09D-X-002 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z09F-216-001 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| R-Z15C-327-002 | GR-GT | E19 | BESLUT | HÄRLEDD | Gridex tolkning (E19) | nej |
+| R2-VERSION | GR-GT | R2-VERSION | BESLUT | HÄRLEDD | Gridex tolkning (R2-VERSION) | nej |
+| RT-05 | GR-GT | Svk16 | BESLUT | HÄRLEDD | Gridex tolkning (Svk16) | ja |
+| RU-02-LUCKA | GR-GT | F-005 | BESLUT | HÄRLEDD | Gridex tolkning (F-005) | ja |
+| SENERGI-K-F314-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| SENERGI-K-Z18-E37 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| SENERGI-R-Z18-E37 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| SYS-13 | GR-GT | D12 | BESLUT | HÄRLEDD | Gridex tolkning (D12) | nej |
+| Svk10 | GR-GT | Svk10 | BESLUT | HÄRLEDD | Gridex tolkning (Svk10) | nej |
+| Svk15 | GR-GT | Svk15 | BESLUT | HÄRLEDD | Gridex tolkning (Svk15) | nej |
+| Svk17 | GR-GT | Svk17 | BESLUT | HÄRLEDD | Gridex tolkning (Svk17) | nej |
+| Svk2 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Svk23 | GR-GT | Svk23 | BESLUT | HÄRLEDD | Gridex tolkning (Svk23) | nej |
+| Svk26 | GR-GT | Svk26 | BESLUT | HÄRLEDD | Gridex tolkning (Svk26) | nej |
+| Svk29 | GR-GT | Svk29 | BESLUT | HÄRLEDD | Gridex tolkning (Svk29) | nej |
+| Svk30-LUCKA | GR-GT | F-006 | BESLUT | HÄRLEDD | Gridex tolkning (F-006) | ja |
+| Svk37 | GR-GT | Svk37 | BESLUT | HÄRLEDD | Gridex tolkning (Svk37) | nej |
+| Svk4 | GR-GT | Svk4 | BESLUT | HÄRLEDD | Gridex tolkning (Svk4) | nej |
+| Svk6 | GR-GT | Svk6 | BESLUT | HÄRLEDD | Gridex tolkning (Svk6) | nej |
+| Svk8 | GR-GT | Svk8 | BESLUT | HÄRLEDD | Gridex tolkning (Svk8) | nej |
+| TF-08-LUCKA | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| TK-05-LUCKA | GR-GT | F-001 | BESLUT | HÄRLEDD | Gridex tolkning (F-001) | ja |
+| U-APERAK-01 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| U-F-051-1-19/S02 | GR-GT | Svk25 | BESLUT | HÄRLEDD | Gridex tolkning (Svk25) | ja |
+| V15-U-E66-KVITTENS | GR-GT | Svk4 | BESLUT | HÄRLEDD | Gridex tolkning (Svk4) | nej |
+| V15-U-E66-PAKETERINGSORSAK-LUCKA | GR-GT | F-006 | BESLUT | HÄRLEDD | Gridex tolkning (F-006) | ja |
+| V18-Z04L-K02-LUCKA | GR-GT | F-010 | BESLUT | HÄRLEDD | Gridex tolkning (F-010) | ja |
+| V22-TID-23 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V28-FRIST-06 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V30-TID-KÄLLA-05 | GR-GT | Ei2, D14 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2, D14) | nej |
+| V30-TID-KÄLLA-10 | GR-GT | Svk18, Ei2, D14 | BESLUT | HÄRLEDD | Gridex tolkning (Svk18, Ei2, D14) | nej |
+| V30-TID-KÄLLA-12 | GR-GT | Ei2 | BESLUT | HÄRLEDD | Gridex tolkning (Ei2) | nej |
+| V31-AF-F324 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V31-AK-Z15C-SEQ-DUB | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15C-SEQ-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15V-SEQ-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15VH-SEQ-DUB | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z15VH-SEQ-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-AK-Z18V-SEQ-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V31-KOM-074 | GR-GT | F-014 | BESLUT | HÄRLEDD | Gridex tolkning (F-014) | ja |
+| V31-KOM-077 | GR-GT | F-014 | BESLUT | HÄRLEDD | Gridex tolkning (F-014) | ja |
+| V31-KOM-096 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| V31-KOM-108 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| V31-KOM-120 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| V32-AK-APP-F313 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V32-AK-Z03-Z25-F314-ORDNING | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z04-Z25-F314-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z04-Z25-F314-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z04A-F314-ORDNING | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z05-Z25-F314-LUCKA | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V32-AK-Z05-Z25-F314-START | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| V33-AK-HEAD-313-ABSENT | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V34-AK-HEAD-313-ABSENT | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V36-AK-HEAD-313-ABSENT | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| V46-B03-LUCKA | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| V46-I03 | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| V48-PRO-Z18-E37 | GR-GT | E30 | BESLUT | HÄRLEDD | Gridex tolkning (E30) | nej |
+| VD01-CAL | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| WD-17 | GR-GT | F-001 | BESLUT | HÄRLEDD | Gridex tolkning (F-001) | ja |
+| Z0102-R-PARTIAL | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z03C-Z04C-K-SEQ-ORDER | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z03C-Z04C-R-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z03L-LK-K-F314-GAP | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z03LK-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z04L-Z04LK-CONFIRM-3D-LUCKA | GR-RÄTTA | F-016 | BESLUT | BESLUT | Ägarens beslut (F-016) | ja |
+| Z05-K-LK-SAME-LI-LUCKA | GR-GT | F-010 | BESLUT | HÄRLEDD | Gridex tolkning (F-010) | ja |
+| Z05C-K-314-ORDER | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z05C-ORDER-DEDUP | GR-GT | E9 | BESLUT | HÄRLEDD | Gridex tolkning (E9) | nej |
+| Z05C-R-ORDNING | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z08-K-SEQ-ORDER | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z08-R-F314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z09B-R-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z09D-K-LIN-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z09D-R-314 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z1314-K-LIN-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z13S-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z13V-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z14S-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z14V-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z1518-C-324-16 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z1518-K-F226-ORIGINAL-NOTFOUND | GR-RÄTTA | – | BESLUT | HÄRLEDD | – | ja |
+| Z1518-K-SEQ | GR-GT | Svk3 | BESLUT | HÄRLEDD | Gridex tolkning (Svk3) | nej |
+| Z15C-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z15S-F-312 | GR-KÄLLA | – | BESLUT | KÄLLA | – | nej |
+| Z15VH-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z18S-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+| Z18V-F-227 | GR-GT | Svk7 | BESLUT | HÄRLEDD | Gridex tolkning (Svk7) | nej |
+
+Dessutom har 24 rader bara fått meningen om F-018 i grunden rättad (R5).
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 15 | Omgång 16 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 31 135 | 31 934 | 25 513 | 6 421 |
+| HÄRLEDD | 7 455 | 7 661 | 7 449 | 212 |
+| BESLUT | 1 092 | 87 | 87 | 0 |
+| GRIDEX | 955 | 955 | 955 | 0 |
+| PROV | 5 128 | 5 128 | 5 128 | 0 |
+| INFO | 4 519 | 4 519 | 4 519 | 0 |
+| LUCKA | 10 | 10 | 10 | 0 |
+| UTANFÖR (arkivet) | 3 478 | 3 478 | 3 478 | 0 |
+
+### Kontrollutfall omgång 16
+
+| Kontroll | Utfall |
+|---|---|
+| Rader i omgång 16 / per nivå / fel nivå | 1052 / BESLUT 20, HÄRLEDD 229, KÄLLA 803 / **0** |
+| Rader märkta Gridex tolkning / fel (inte HÄRLEDD, "ägarens beslut" i regeln eller utan källa) / märkta men "Ägarens beslut" i grunden | 216 / **0** / **0** |
+| KÄLLA eller HÄRLEDD med "enligt ägarens beslut" i regeln (hela exporten) / BESLUT med "Ägarens beslut 2026-12-06" | **0** / 29 |
+| F-018 som fråga kvar / "ägarens beslut (F-018)" kvar / "som svaret anger" eller "matrisen följer T/fälttabellen" kvar | **0** / **0** / **0** |
+| Spärrlistan utan Svk34 och R-11 / svenska Z04L-rader utan giltighet 2027-01-01 / S07-rader utan märkning / FP-04-LUCKA fel | **0** / **0** / **0** / **0** |
+| Lucklistans tillfälliga val inte rättade / brevets mening kvar / ändrade rader utan rad i RATTADE_RADER | **0** / **0** / **0** |
+| Införda rader från omgång 15 med fel nivå, märkning, källa, förväntat eller testfall | **0** av 84 |
+| Ändrade rader omgång 16 / utan logg / loggade men oförändrade | 1076 / **0** / **0** |
+| Stickprov omgång 16 / fel / rader som inte ändrats i omgång 16 | 40 / **0** / **0** |
+| Orörda filer ändrade (arkivfilen, utanför-exporten, flyttlistan, kontrollfilerna från omgång 15) | **0** |
+| K-19: 24-timmarsrader med fel datum / listan / text 2027 utan F-018 / giltiga 2027 utom de svenska Z04L-raderna | **0** / **0** / **0** / **0** |
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 528 / **0** av 989 |
+| Tabeller / R/D/O-celler ändrade / ändrade celler utan logg | 480 tabeller, **0** fel / **0** av 51 930 / **0** |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan plats i grunden / BESLUT utan beslutsmärkning / ID utanför tabellen | **0** / **0** / **0** / **0** / **0** |
+| LUCKA: totalt / utan post / inte parkerad | 10 / **0** / **0** |
+| Omgång 12:s beslut som inte står kvar / metatext i regel / delade rader fel | **0** / **0** / **0** / **0** |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 294 av 50 294, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 15: ägarens svar på de 69 frågorna
 
 Underlag: ägarens svar 2026-12-06 (`../beslut/agarens_svar_69_v54.csv` och `.md`) och kontrollen av svaren (`kontroll/KONTROLL_AGARSVAR_omg15.tsv`). Regler för införandet: STÄMMER med uttrycklig källa ger KÄLLA eller HÄRLEDD med citat; STÄMMER som Gridex tolkning ger BESLUT med märkningen "Ägarens beslut 2026-12-06 (F-nnn)" och källan som tolkas; DELVIS förs in med den del som stämmer och resten rättad enligt kontrollen; besvarade P-poster får regeln med giltighetsdatum, och P-poster där svaret säger att något saknas står kvar som parkerade; R-posterna står kvar som brev, och matrisen följer den källa svaret anger. Skript (scratchpad, inte incheckade): man15.py (nivåval och regeltexter), omg15_data.py, omg15_luck.py, omg15_write.py (enda skrivaren av v54 och exporten i omgång 15), bygg15.py, stick15.py, kontroll15.py med kontroll15_extra.py och kontroll15_fragor.py, och doc15.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz` och `flyttlista_v54.tsv` är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg15.tsv.gz` (854 cellskillnader mot omgång 14), och varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg15.tsv` (98 regler).
 
-Ägaren har besvarat alla 69 frågor (2026-12-06). Kontrollen av svaren gav 46 STÄMMER med uttrycklig källa, 17 STÄMMER som Gridex tolkning, 6 DELVIS och 0 STÄMMER INTE. 81 luckrader är stängda: KÄLLA 6, HÄRLEDD 18 och BESLUT 57 ("Ägarens beslut 2026-12-06 (F-nnn)"). 34 av BESLUT-raderna hör till frågor med uttrycklig källa men gäller just den punkt som kontrollen anger som Gridex beslut (oftast kodvalet). LUCKA före och efter: 91 → 10; kvar är bara raderna i de parkerade 2027-posterna P-06, P-08, P-11, P-12, P-13, där svaret säger att något fortfarande saknas. Tre GRIDEX-rader till D-frågor (OM-06-LUCKA, VS-4306, V49-SE-R-AGENT) har fått källregel (HÄRLEDD), och 12 rader under K-12 följer ägarens beslut F-063 (R-09; två av dem är BESLUT). DELVIS-svaren är rättade enligt kontrollen (F-006, F-037, F-039, F-040, F-055, F-064), och hänvisningarna §3.5 → §3.3 och H §4.2.2 (F-035) är rättade. Rättelseposterna R-01–R-15 står kvar som brev till Ediel; matrisen följer den källa svaret anger. Inga frågor som behövs nu är obesvarade.
+Ägaren har besvarat alla 69 frågor (2026-12-06). Kontrollen av svaren gav 46 STÄMMER med uttrycklig källa, 17 STÄMMER som Gridex tolkning, 6 DELVIS och 0 STÄMMER INTE. 81 luckrader är stängda: KÄLLA 6, HÄRLEDD 18 och BESLUT 57 ("Ägarens beslut 2026-12-06 (F-nnn)"). 34 av BESLUT-raderna hör till frågor med uttrycklig källa men gäller just den punkt som kontrollen anger som Gridex beslut (oftast kodvalet). LUCKA före och efter: 91 → 10; kvar är bara raderna i de parkerade 2027-posterna P-06, P-08, P-11, P-12, P-13, där svaret säger att något fortfarande saknas. Tre GRIDEX-rader till D-frågor (OM-06-LUCKA, VS-4306, V49-SE-R-AGENT) har fått källregel (HÄRLEDD), och 12 rader under K-12 följer ägarens beslut F-063 (R-09; två av dem är BESLUT). DELVIS-svaren är rättade enligt kontrollen (F-006, F-037, F-039, F-040, F-055, F-064), och hänvisningarna §3.5 → §3.3 och H §4.2.2 (F-035) är rättade (rättat i omgång 16: F-035 är rättad bara i `kontroll/AGARSVAR_INFORDA_omg15.tsv`, eftersom frågans rader ligger i arkivet). Rättelseposterna R-01–R-15 står kvar som brev till Ediel; matrisen följer den källa svaret anger (rättat i omgång 16: gäller inte R-08 och R-11, där svaret inte anger vilken källa som har företräde). Inga frågor som behövs nu är obesvarade.
 
 ### Svar per fråga
 
@@ -241,7 +1347,7 @@ Underlag: ägarens svar 2026-12-06 (`../beslut/agarens_svar_69_v54.csv` och `.md
 | fragor_nu_v54.csv: BOM / kolumner / rader = obesvarade / FRAGOR_NU.md | ja / ja / ja (0) / ja |
 | PARKERAT: parkerade / besvarade i tabellen; RÄTTELSER: poster / brevform / rättat underlag | 5 av 5 / 10 av 10; 15 av 15 / ja / ja |
 | Lucklistan: LUCKA utan post / pekar på stängd post / 2027-post utan "2027, parkerad" / poster utan post och utan LUCKA-rader | **0** / **0** / **0** / 24 |
-| Stickprov omgång 15 / fel / rader som inte är införda | 40 / **0** / **0** |
+| Stickprov omgång 15 / fel / rader som inte är införda | 40 / **0** / **0** (rättat i omgång 16: rad 36–40 är K-12-rader som inte hör till de 84; slutgranskningen fann 6 fel av 40, se omgång 16) |
 | Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 528 / **0** av 989 |
 | Tabeller / flikar | 480 tabeller, **0** fel; 483 flikar |
 | R/D/O-celler ändrade / Fältkatalogens R/D/O mot §2.2 | **0** av 51 930 / **0** avvikande |
@@ -1303,6 +2409,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 16: man16.py, beslut16.py, omg16_data.py, luck16.py, omg16_write.py (enda skrivaren av v54 och exporten i omgång 16), bygg16.py, stick16.py, kontroll16.py, kontroll16_extra.py, kontroll16_fragor.py och doc16.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 15: man15.py, omg15_data.py, omg15_luck.py, omg15_write.py (enda skrivaren av v54 och exporten i omgång 15), bygg15.py, stick15.py, kontroll15.py, kontroll15_extra.py, kontroll15_fragor.py och doc15.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 14: man14.py, omg14_data.py, omg14_luck.py, omg14_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 14), fragor/bygg14.py, kontroll14.py, kontroll14_extra.py, kontroll14_fragor.py och doc14.py. Skripten ligger utanför repot och är inte incheckade.
@@ -1329,31 +2437,31 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 15.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 16.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 5ce124fae4dc88f8af8fbd17e899a87f05fb61a06efbdbea1eb9b3a5530881e1 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | e73752837aac6c353d00e66aeb5cd1ef06aad4d509442257d1ef112aefe8dd54 |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | fbbee8a726ad9a062043c97c14d021e0fddc3d99c0cbbc0a495b89c30a34037d |
-| regler_v54.jsonl.gz | 8bf3f81b69029ddea698e2e3cee42bd182d0d6226e29a95ed5ed522aa4e45ba5 |
-| regler_v54_meta.json | 57b1f858fdf24b1db92e1f7807da7ae7842ffeefc05775d4300c2ef342947318 |
-| regler_v54.csv.gz | 809d6cc2dae7a34b42f17511a7627978fba409d53ec324bf9ea6690769910bd0 |
+| regler_v54.jsonl.gz | df0f691138a64d1ce332a127b8e4be5e9a486f1ba7729e3cded47d7445a419f7 |
+| regler_v54_meta.json | 4700b583cae7f347286ca8a56443c18f7257b989ebd0cfd086b81b6844483554 |
+| regler_v54.csv.gz | 84281f1c45490f97cca603096a9f38dc1b015166a444fdb9ffcf87d951338c88 |
 | regler_v54_utanfor.jsonl.gz | 9b3e30f0552de30c4506e3683c4deaa5f442e42f19e1ea15d591c184f78afad6 |
 | FRAGOR_ATT_BESVARA_v54.md | eb268fdc24019368d9243d936f0d28ba8a5811f38712161f4aa8d7bf83c58bd1 |
 | FRAGOR_KORT_v54.md | 30931ae84c3ae6b82c91ccced6752950039b854525f5d22a8e983ae7eafa3273 |
 | fragor_att_besvara_v54.csv | f53157e2525e166b30d4a3699c681144c7c31235771270418a2099162d7fd793 |
-| FRAGOR_NU_v54.md | 3daf84ef56c063972f28f6abbc093b2df601327b32abd8965e6391f502ec36b3 |
+| FRAGOR_NU_v54.md | 2637995ee14a0673cf42c9cd23bdfa94cc87e4d7527bd59d0149e561a615757d |
 | fragor_nu_v54.csv | be5ff9ea941d21d82b1480e70bcd6136b8228a67a1413841f2a09bff68a30fb8 |
-| PARKERAT_2027_v54.md | 44eead4f1fb963c887aaf1052d92fa8df7995b72adb6130954157882026cd8d0 |
-| RATTELSER_TILL_EDIEL_v54.md | 9243ce175aa5bdc87509038bae0500df520dceabaee34da705e50eaab75ada83 |
+| PARKERAT_2027_v54.md | e761b0146d9c65e8a116e4c10a01719daa180817cfc2b4ce2c54e33db5d395c2 |
+| RATTELSER_TILL_EDIEL_v54.md | c23d12b7c504c7a5e4d0d73412510d4096d1881d73798b03e59420ec1a09fd19 |
 | OPPNA_FRAGOR_OCH_LUCKOR_v54.md | 15a0594fcf04f31860d27922b79b57ecd1ca438344f6d74594375a4e51fe3a80 |
 | luckor_v54.csv | 502891e2432e5f54e7114292e5f422f52c580157fcfb7d6289dbe59686399813 |
-| INTYG_v54.md | cb73e73807654a2c7414d57941532176e68d7201bfa4f463989be6dcd9817bf7 |
-| JAMFORELSE_INSTRUKTION.md | 53fbd81880fad0f21f9b0677dff8005f1aeb676cef2879f51611e56033f9e119 |
+| INTYG_v54.md | ea6c07cb1d15dcc527fb738f6e5206b7d866b3433bcfe6cda422576414752048 |
+| JAMFORELSE_INSTRUKTION.md | a0302259a8733ab78669d33a059231a673ca1a2f65ab7dea122370f523145420 |
 | flyttlista_v54.tsv | 40df530a1be13e4c87ca21b16e9c393414a5a0c462ff22f5921cda845371bb30 |
-| LUCKLISTA.md | c69bce71036f985da5e4a7364e1dfd1f63d1c22ab2f4acb721bfb53d9e3018f2 |
+| LUCKLISTA.md | b12b6e774432c7d25b50e4efff8b63357a3982c997cf20e3311b3ca36a4b0c78 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | 6a7bec4c5db28c33f939ed0a2d52996d8c7328e0b9951fc8830430c3b97b83da |
+| README.md | fbf0d7be40b57d882cf8264816c975a377c29a6ae7b7d78fda3871174711ce76 |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -1396,6 +2504,10 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 15.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg16.tsv.gz | 25189ca124d37530a5b95143c2eead801c51d31840a74b2daeb17028f48b478d |
+| kontroll/RATTADE_REGLER_omg16.tsv | fbaa702752db465a3ab0d238df7006406ccbfe68fa8ee28a9d222f96014adf8a |
+| kontroll/RATTADE_RADER_omg16.tsv | bd58364cf233a792a076130e7aed6fdd41515ee595f2c896b5135994e435d717 |
+| kontroll/STICKPROV_omg16.tsv | da1616f858418450b3ea3b54ac1ec1c8fd456d9b02e4bfab5f3227c19b3243f0 |
 | kontroll/ANDRINGAR_omg15.tsv.gz | 00990f9d7f95fabc5583fa46a51803763369c62a55b21045f3e43057b6c9a717 |
 | kontroll/RATTADE_REGLER_omg15.tsv | d4bc222f4193084133fc90d6a50c090381a8803b96676c076e3f7009f0900539 |
 | kontroll/AGARSVAR_INFORDA_omg15.tsv | 6216045b5e1b18bb416a2b4bdbe79d3d2bda3f8ab9820400ccba4cdcdfbf93e3 |
@@ -1427,3 +2539,4 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 15.
 | kontroll/ANDRINGAR_omg7.tsv.gz | d93ac1fefe129a5d7f18ca036d5ebe4a818c9dde53f45cb633daf4943e5da32a |
 | ../beslut/BESLUTSTABELL_v53.tsv | 3773d6a477e8498ecb8e033855974441f2b3f0c73358a979e82ca716a3c3a163 |
 | ../beslut/BESLUTSTABELL_v54.tsv | 23eaf236a79a5a0c5fa3e752fc5526e77728b07037e46e6f8f03f9f9c210452e |
+| kontroll/SLUTGRANSKNING_v54_omg15.md | 6323d6f2a248977a4c90c015435f6352a9db9fcb3fb4711480d207a0f1db2d26 |

@@ -1,0 +1,41 @@
+nr	id	niva_fore	niva	andring	bedomning	motivering
+1	E26	BESLUT	HÄRLEDD	GR-GT BESLUT -> HÄRLEDD	RÄTT	Korrelationen Z02–Z01 följer av Bilaga 4 s. 122 (209); 42/223 vid fel kedja står som Gridex tolkning, inte ägarens beslut. Citatet hittat i P 26.A s. 122.
+2	Svk6	BESLUT	HÄRLEDD	GR-GT BESLUT -> HÄRLEDD	RÄTT	Regeln följer H §11.4.3 (E37 i Z15 vid utflytt; citatet ordagrant) och Z18-modellen; att Gridex aldrig sänder E37 i Z18 är märkt Gridex tolkning. Nivå HÄRLEDD rätt.
+3	MSG-P-APERAK	BESLUT	HÄRLEDD	GR-GT BESLUT -> HÄRLEDD	RÄTT	27/34 och helavvisning står i Bilaga 4 s. 122 och §3.5 s. 100 (citaten ordagranna); ERC 42/A904 314 är härledd (Svk3), inte ägarval. HÄRLEDD med Gridex tolkning rätt.
+4	Z08-K-SEQ-ORDER	BESLUT	HÄRLEDD	GR-GT BESLUT -> HÄRLEDD	RÄTT	Funktion 27 och helavvisning ur Bilaga 4 s. 122; felkoden 42/314 härledd ur §3.3 s. 96 enligt Svk3. Märkningen Gridex tolkning stämmer med granskarens kommentar.
+5	V31-AK-Z15V-SEQ-DUB	BESLUT	HÄRLEDD	GR-GT BESLUT -> HÄRLEDD	RÄTT	Samma regel som Z08-K-SEQ-ORDER; citaten ur P s. 49, 122, 96 och 105 stämmer; sidan rensad från citattext.
+6	P26-E2SE6A-Z06E-BILAT-314-SG8-1	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Fältregeln för 314 står ordagrant i P 26.A §2.6 s. 49. KÄLLA rätt; Svk3 gäller bara felkoden.
+7	P27-E2SE7A-Z09E-DÖD-314-SG8-N	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	"Sekvensregeln står i P 27.A s. 48 och Bilaga 4 s. 122. KÄLLA rätt. Anmärkning: provsatsen ""Pröva det egna senare självständiga SG8"" är Gridex formulering (S11-07), inte fel."
+8	PF-Z15C-314	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Start 1 och +1 per SG8 står i P §2.6 s. 49. KÄLLA rätt.
+9	P26-E2SE6A-Z02L-314-SG8-1	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Fältregeln för 314 står i P 26.A s. 49. KÄLLA rätt.
+10	FK-U-F-066-1-07/ERR	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Unikt dokument-id över tid står ordagrant i U §3.9 s. 72. KÄLLA rätt.
+11	FK-P27-PF-Z09D-311	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Fält 311 = 23-DDQ-PRODAT eller 23-DGI-PRODAT står i P §2.2 s. 17; raden anger rollens kod. KÄLLA rätt.
+12	P27-E2SE7A-Z06E-DÖD-314-SG8-N	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Sekvensregeln står i P 27.A s. 48 och Bilaga 4 s. 122. KÄLLA rätt. Samma anmärkning om provsatsen som Z09E-raden.
+13	FK-PF-Z01LK-207	BESLUT	KÄLLA	GR-KÄLLA BESLUT -> KÄLLA	RÄTT	Ediel-id för godkänd aktör (Bilaga 4 s. 122) och 3207 landkod (§2.6 s. 47) står i källan. KÄLLA rätt.
+14	GT7-02	BESLUT	BESLUT	F-018 i grunden; GR-RÄTTA BESLUT -> BESLUT	RÄTT	Löpande 24 timmar (ägarens svar F-016) står kvar som BESLUT; fallet 2026-12-31 och Z04LK är nu Gridex tolkning enligt kontrollen av F-018 och följer ägarens text (övergångsfall).
+15	Z04L-SWEDISH-24H-2027-01-01-LUCKA	BESLUT	BESLUT	F-018 i grunden; GR-RÄTTA BESLUT -> BESLUT	RÄTT	Samma rättelse som GT7-02; texten följer ägarens svar F-016 och F-018.
+16	Z04D-2027-24H-SCOPE	HÄRLEDD	HÄRLEDD	F-018 i grunden; S15-05 HÄRLEDD -> HÄRLEDD	RÄTT	Hänvisningen till frågan F-018 är ersatt av svaret; EU-kravet gäller från 2026-12-31 och Z04L-datumet 2027-01-01 anges rätt.
+17	CERT-CRL-FEL	KÄLLA	BESLUT	S15-02 KÄLLA -> BESLUT	RÄTT	KÄLLA → BESLUT (Svk34). Raden avgör källkonflikten T/CP-SVK som ägaren i F-065 säger är olöst; driftvalet och R-11 anges.
+18	V46-JWG-R01	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	"Grunden har ägarens svar F-018 i stället för ""frågefilen"". Regeln gäller EU-stegen från 2026-12-31 och ändras inte (R5)."
+19	V46-SE-R-24-SCOPE-SVAR	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Som V46-JWG-R01: bara grundmeningen om F-018 ändrad; EU-regeln från 2026-12-31 är rätt.
+20	V12	HÄRLEDD	HÄRLEDD	REK3 HÄRLEDD -> HÄRLEDD	RÄTT	"""anges alltid Z04"" ändrat till ""Gridex anger Z04""; ägarens svar F-063 (Z03 avvisas inte enbart på grund av Z03) tillagt. Rätt enligt rekommendation 3."
+21	VD01-119	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; regeln gäller steg 1.19 enligt EU och står kvar.
+22	V46-EU-R19	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; regeln anger EU-kravet och ska inte ändras.
+23	V36-WIRE-K06	HÄRLEDD	HÄRLEDD	S15-03 HÄRLEDD -> HÄRLEDD	RÄTT	"S07-delen märkt Gridex tolkning (T §7.5), E30/E66 enligt fälttabellen och exempel 6a; ""som svaret anger"" struket. Följer ägarens svar F-062."
+24	BD-03-SVAR	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; regeln anger EU-kravet från 2026-12-31.
+25	Z03-SWITCH-2027-24H	HÄRLEDD	HÄRLEDD	F-018 i grunden; S15-05 HÄRLEDD -> HÄRLEDD	RÄTT	Det svenska kravet på Z04L inom 24 timmar gäller nu från 2027-01-01 (giltighet och text), enligt ägarens svar F-018.
+26	V46-I02-SVAR	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; EU-kravet från 2026-12-31 och K-19 står kvar.
+27	Z04L-SWEDISH-24H-2027-01-01-SVAR	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; raden gäller EU-stegen 1.13–1.19 från 2026-12-31.
+28	Z03-EU-MAPPING-SCOPE	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; raden gäller EU-stegen.
+29	GT7-01	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; regeln om stegen 1.13–1.19 står kvar.
+30	V43-OBS-CHECK-SVAR	HÄRLEDD	HÄRLEDD	V-530 HÄRLEDD -> HÄRLEDD	RÄTT	E30 följer nu ägarens svar F-062 (41/530a när mätarställningar skickas); S07 är märkt Gridex tolkning (T §7.5). Tidigare motsade raden svaret.
+31	VW-12	KÄLLA	KÄLLA	V-CRL KÄLLA -> KÄLLA	RÄTT	Raden återger vad T säger; företrädet hänvisas till VW-12-SVAR (BESLUT, Svk34). KÄLLA rätt.
+32	KRAV-BA0C01F	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; art. 3 från 2026-12-31 är rätt.
+33	V46-I03-SVAR	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; EU-kravet är rätt.
+34	V46-SE-R-24-SCOPE	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; EU art. 1.1 och SFS 2026:1849 20 § är rätt.
+35	RW-04	HÄRLEDD	BESLUT	S15-02 HÄRLEDD -> BESLUT	RÄTT	"HÄRLEDD → BESLUT (Svk34); CP-förbehållet och R-11 står i regeln; ""företräde enligt K-14"" ersatt."
+36	T-24	HÄRLEDD	BESLUT	S15-02 HÄRLEDD -> BESLUT	RÄTT	"HÄRLEDD → BESLUT (Svk34); ""matrisen följer T"" ersatt av ägarens tillfälliga driftval."
+37	WD-07	HÄRLEDD	BESLUT	S15-02 HÄRLEDD -> BESLUT	RÄTT	HÄRLEDD → BESLUT (Svk34); CP-förbehållet tillagt i regeln, som slutgranskningen krävde.
+38	VW-12-SVAR	HÄRLEDD	BESLUT	V-CRL HÄRLEDD -> BESLUT	RÄTT	Variant: regeln om föregående CRL utan CP-förbehåll; nu BESLUT (Svk34) med förbehållet och R-11.
+39	V46-B03-SVAR	HÄRLEDD	HÄRLEDD	F-018 i grunden	RÄTT	Bara grundmeningen om F-018 ändrad; EU-kravet från 2026-12-31 är rätt.
+40	Z05-2027-SWEDISH-24H	HÄRLEDD	HÄRLEDD	F-018 i grunden; S15-05 HÄRLEDD -> HÄRLEDD	RÄTT	Svenska Z04L-kravet gäller nu från 2027-01-01 (giltighet och text) enligt ägarens svar F-018.
