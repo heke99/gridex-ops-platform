@@ -49,6 +49,10 @@ READER_SCOPE_BY_SCHEMA = {
     # critical-row audit triggers/function body, audit_logs policy and AUDIT19 pin; same reader scope.
     '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture d7f592e7 (PR #1292 head 68cb8d292, run 47584126328) = 57f286d3 plus the portal/application
+    # retention model, the narrow record_target_guard_v1 exception and the AUDIT19 portal keys; same reader scope.
+    'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
