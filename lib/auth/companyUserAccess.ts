@@ -3,6 +3,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { normalizeRoleKey } from '@/lib/rbac/roleKeys'
 import { resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
+import { assertNotSystemAccount } from '@/lib/tenant/systemAccounts'
 
 export type GrantCompanyUserAccessInput = {
   companyId: string
@@ -136,6 +137,7 @@ export async function verifyCompanyUserAccess(input: {
 export async function grantCompanyUserAccess(input: GrantCompanyUserAccessInput) {
   const companyId = required(input.companyId, 'Bolag')
   const userId = required(input.userId, 'Användare')
+  assertNotSystemAccount(userId)
   const actorUserId = required(input.actorUserId, 'Aktör')
   const roleKey = normalizeRoleKey(input.roleKey)
   if (!roleKey) throw new Error('Systemrollen saknas.')
@@ -189,6 +191,7 @@ export async function deactivateCompanyUserAccess(input: {
 }) {
   const companyId = required(input.companyId, 'Bolag')
   const userId = required(input.userId, 'Användare')
+  assertNotSystemAccount(userId)
   const actorUserId = required(input.actorUserId, 'Aktör')
   const idempotencyKey = input.idempotencyKey?.trim()
     || `tenant-user-access-remove:${companyId}:${userId}:${randomUUID()}`
