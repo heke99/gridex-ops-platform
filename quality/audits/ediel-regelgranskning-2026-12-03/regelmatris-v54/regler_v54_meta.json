@@ -1,7 +1,7 @@
 {
- "version": "regelmatris v54, omgång 10",
+ "version": "regelmatris v54, omgång 11",
  "skapad": "2026-12-06",
- "antal": 53275,
+ "antal": 50577,
  "fil": "regler_v54.jsonl.gz",
  "format": "gzip, JSON Lines: en post per rad",
  "falt": [
@@ -31,29 +31,29 @@
   "kolumner"
  ],
  "sakerhet": {
-  "BESLUT": 1076,
-  "KÄLLA": 32798,
-  "HÄRLEDD": 7129,
-  "LUCKA": 1511,
-  "GRIDEX": 476,
-  "INFO": 5170,
-  "PROV": 5115
+  "BESLUT": 1033,
+  "KÄLLA": 31395,
+  "HÄRLEDD": 7291,
+  "LUCKA": 303,
+  "GRIDEX": 850,
+  "INFO": 4541,
+  "PROV": 5164
  },
  "sakerhet_per_typ": {
   "regel": {
-   "HÄRLEDD": 6935,
-   "KÄLLA": 26836,
-   "LUCKA": 1496,
-   "GRIDEX": 476,
-   "BESLUT": 617,
-   "INFO": 5170,
-   "PROV": 5115
+   "HÄRLEDD": 7090,
+   "KÄLLA": 25423,
+   "GRIDEX": 850,
+   "BESLUT": 574,
+   "INFO": 4541,
+   "LUCKA": 302,
+   "PROV": 5164
   },
   "fält": {
    "BESLUT": 459,
-   "KÄLLA": 5962,
-   "HÄRLEDD": 194,
-   "LUCKA": 15
+   "KÄLLA": 5972,
+   "HÄRLEDD": 201,
+   "LUCKA": 1
   }
  },
  "nivaer": {
@@ -63,14 +63,21 @@
   "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel; rader med uttryckligt designval (omgång 9) och INFO-rader som är Gridex egna implementationsregler (omgång 10)",
   "PROV": "testfall. provar_regel anger en regel bara när provraden själv anger regelns ID, fältnummer eller kod och regeln har samma variant (omgång 10); annars \"okopplad\" – provet prövar meddelandet och fälten enligt indata. Ett okopplat prov hindrar inte bygget. Pekar aldrig på INFO",
   "INFO": "förklaring eller navigering, ingen byggregel",
-  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md. En rad med ID som slutar på -LUCKA är LUCKA-delen av en delad rad (omgång 10); KÄLLA- eller HÄRLEDD-delen har ID utan suffix"
+  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md. En rad med ID som slutar på -LUCKA är LUCKA-delen av en delad rad (omgång 10); KÄLLA- eller HÄRLEDD-delen har ID utan suffix. Omgång 11: en rad med ID som slutar på -SVAR är den besvarade delen av en rad (svarssyntesen), och LUCKA-delen står kvar på radens ID eller ID-LUCKA",
+  "UTANFÖR": "finns bara i arkivet (regler_v54_utanfor.jsonl.gz); utanför avgränsningen DDQ/DGI"
  },
  "citat_typ": {
   "statustabell": "citatet är fältets rad i §2.2-tabellen (Uppgifter i PRODAT 26-A eller P 27.A r1 s. 14–25) och belägger status och notering; efter \" … \" kan ett utdrag om väg eller format följa",
   "utdrag": "automatiskt eller riktat ordagrant utdrag; innehåller regelns fältnummer, kod, element eller segment (filtret i omgång 9) eller är manuellt läst",
   "beslut": "citat ur läs- eller kontrollbesluten (manuellt läst)",
-  "manuellt utdrag": "utdrag som filtret inte godtog och som lästs manuellt mot sidan i omgång 9 (regelns kod står inte i källmeningen, men meningen belägger regeln)"
+  "manuellt utdrag": "utdrag som filtret inte godtog och som lästs manuellt mot sidan i omgång 9 (regelns kod står inte i källmeningen, men meningen belägger regeln); omgång 11: citat ur den manuella triagen T1–T6 och ur svarssyntesen (lästa manuellt mot källan)"
  },
- "prov_okopplad": 4093,
- "luckor": 43
+ "prov_okopplad": 4163,
+ "luckor": 59,
+ "utanfor": {
+  "antal": 3156,
+  "fil": "regler_v54_utanfor.jsonl.gz",
+  "flik_i_arkivet": "Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx, Utanför avgränsning",
+  "betydelse": "UTANFÖR: raden ligger utanför avgränsningen DDQ/DGI och är flyttad till arkivet i omgång 11; den ingår inte i regler_v54.jsonl.gz. Fälten sakerhet_omg10 och skal anger nivån före flytten och skälet."
+ }
 }

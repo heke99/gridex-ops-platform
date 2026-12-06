@@ -37,17 +37,17 @@ Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppsla
 
 ## 3. Säkerhetsnivåer och hur en avvikelse rapporteras
 
-Från omgång 6 bygger säkerheten på innehållet i varje rad. I omgång 10 är rader med delvis stöd i källan delade: KÄLLA- eller HÄRLEDD-delen har radens ID och LUCKA-delen samma ID med `-LUCKA`. Jämför koden mot båda raderna. I omgång 9 är slutgranskningens rättelser införda: designval har GRIDEX, EIFS-text som var kopplad till fel beslut har KÄLLA, och varje BESLUT-ID i `sakerhet_grund` finns i beslutstabellen. I omgång 8 är läs- och kontrollbesluten införda (manuell läsning av LUCKA-rader och en kontrollrunda av KÄLLA- och HÄRLEDD-grupper), och nivåerna GRIDEX och PROV är nya.
+Från omgång 6 bygger säkerheten på innehållet i varje rad. I omgång 10 är rader med delvis stöd i källan delade: KÄLLA- eller HÄRLEDD-delen har radens ID och LUCKA-delen samma ID med `-LUCKA`. Jämför koden mot båda raderna. I omgång 11 har delningar från triagen samma mönster (källdel med radens ID, luckdel `-LUCKA`); en besvarad eller delvis besvarad del har ID `-SVAR` och Gridex egna satser som flyttats ur en källrad har ID `-GRIDEX`. Rader utanför avgränsningen DDQ/DGI (3 156) finns inte i exporten utan i `regler_v54_utanfor.jsonl.gz` med säkerheten UTANFÖR; jämför inte koden mot dem. I omgång 9 är slutgranskningens rättelser införda: designval har GRIDEX, EIFS-text som var kopplad till fel beslut har KÄLLA, och varje BESLUT-ID i `sakerhet_grund` finns i beslutstabellen. I omgång 8 är läs- och kontrollbesluten införda (manuell läsning av LUCKA-rader och en kontrollrunda av KÄLLA- och HÄRLEDD-grupper), och nivåerna GRIDEX och PROV är nya.
 
 | Säkerhet | Antal | Betydelse | Om koden avviker |
 |---|---|---|---|
-| `KÄLLA` | 32 798 | Byggbar regel. Ordagrant citat, dokument och sida står i `kalla_citat`, `kalla_dokument` och `kalla_sida`. För PRODAT-fält är den tryckta statusen kontrollerad mot §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
-| `HÄRLEDD` | 7 129 | Entydig sammanläsning av angivna källställen, med citat och sida. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
-| `BESLUT` | 1 076 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
-| `GRIDEX` | 476 | Gridex eget design- eller implementationskrav, inte en Ediel-källregel. | Rapportera som **AVVIKELSE MOT GRIDEX-KRAV**, aldrig som FEL mot Ediel. |
-| `PROV` | 5 115 | Testfall. `provar_regel` anger regeln som prövas (4 093 är `okopplad`). Pekar aldrig på INFO. | Kör testfallet; ett fel i ett kopplat prov rapporteras mot regeln i `provar_regel` med den regelns säkerhet (pekar den på LUCKA rapporteras LUCKA). Ett okopplat prov prövar meddelandet/fältet enligt indata; det är ett Gridex regressionsprov, hindrar inte bygget och är aldrig ensam grund för FEL. |
-| `INFO` | 5 170 | Förklaring, rubrik, navigering, exempelkatalog eller testdata. Ingen byggregel. | Jämför inte. |
-| `LUCKA` | 1 511 | Allt annat. Luckans post står först i `lucka` och i LUCKLISTA.md. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
+| `KÄLLA` | 31 395 | Byggbar regel. Ordagrant citat, dokument och sida står i `kalla_citat`, `kalla_dokument` och `kalla_sida`. För PRODAT-fält är den tryckta statusen kontrollerad mot §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
+| `HÄRLEDD` | 7 291 | Entydig sammanläsning av angivna källställen, med citat och sida. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
+| `BESLUT` | 1 033 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
+| `GRIDEX` | 850 | Gridex eget design- eller implementationskrav, inte en Ediel-källregel. | Rapportera som **AVVIKELSE MOT GRIDEX-KRAV**, aldrig som FEL mot Ediel. |
+| `PROV` | 5 164 | Testfall. `provar_regel` anger regeln som prövas (4 163 är `okopplad`). Pekar aldrig på INFO. | Kör testfallet; ett fel i ett kopplat prov rapporteras mot regeln i `provar_regel` med den regelns säkerhet (pekar den på LUCKA rapporteras LUCKA). Ett okopplat prov prövar meddelandet/fältet enligt indata; det är ett Gridex regressionsprov, hindrar inte bygget och är aldrig ensam grund för FEL. |
+| `INFO` | 4 541 | Förklaring, rubrik, navigering, exempelkatalog eller testdata. Ingen byggregel. | Jämför inte. |
+| `LUCKA` | 303 | Allt annat. Luckans post står först i `lucka` och i LUCKLISTA.md. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
 
 **Varning.** En rad med LUCKA eller INFO är aldrig ensam grund för FEL. En LUCKA betyder inte att regeln är fel, bara att den inte kunde beläggas; leta efter en KÄLLA-, HÄRLEDD- eller BESLUT-rad för samma meddelande och fält. Om ingen sådan finns, rapportera som LUCKA. En maskinell kontroll av nyckeltermer kan inte se gråmarkering (Bilaga 4) eller källor utanför underlaget (EU 2023/1162, eSett, UN-katalogerna); sådana rader är inte KÄLLA.
 

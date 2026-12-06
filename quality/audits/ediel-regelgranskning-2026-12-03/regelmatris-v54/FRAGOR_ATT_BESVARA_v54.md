@@ -2,33 +2,43 @@
 
 Allt som inte kunnat styrkas till 100 % ur Ediel-filerna, zip-arkivet, lagtexterna och testunderlaget. Skriv svaret på raden "Svar:". Samma frågor finns i `fragor_att_besvara_v54.csv` för Excel.
 
-Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort per öppen fråga (`BEVISKORT_oppna_fragor_v54.md`).
+Underlag: omgång 11 (2026-12-06) – manuell triage av alla 1 511 tidigare luckrader (T1–T6), svarssyntesen (295 frågor: 97 besvarade, 172 delvis, 24 motsägelser, 2 öppna) och avgränsningen till DDQ/DGI. Besvarade frågor och 194 frågor utanför avgränsningen är borttagna. Delvis besvarade frågor gäller bara det som återstår. Motsägelser mellan källor står som rättelseposter i avsnitt 6 (K-07–K-19 är nya). En fråga som fanns i förra versionen har kvar sitt nummer; luckor i numreringen är borttagna frågor. Nya frågor har nummer efter F-556.
+
+| Avsnitt | Frågor |
+|---|---|
+| 1. Frågor till Svenska kraftnät (Ediel) | 35 |
+| 2. Frågor till Energimarknadsinspektionen | 6 |
+| 3. Beslut för dig | 8 |
+| 4. Fält och regler där källan saknas i underlaget | 27 |
+| 5. Delar av regler som bara delvis är styrkta | 185 |
+| 6. Rättelser att be Ediel om | 19 |
+| Summa | 280 |
 
 ## 1. Frågor till Svenska kraftnät (Ediel)
 
-##### F-001 (L-Svk1)
-- **Fråga:** UTILTS med fel NAD+MR: vilken kvittens och kod gäller när NAD+MR är en korrekt formaterad identitet för en annan aktör? U Bilaga 1 s. 122 kontrollerar bara formatet.
+##### F-001 (L-Svk1) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: ERC/A903/A904-kod för UTILTS-APERAK vid fel mottagare saknas. U Bilaga 1 s. 122 prövar bara formatet.
 - **Ämne/källa:** Fel mottagare
-- **Tillfälligt val tills svar finns:** Ett meddelande till fel mottagare (NAD+MR) hålls för handläggning utan affärskvittens.
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-001): Korrekt formaterad NAD+MR för annan aktör: skicka negativt APERAK (applikationsnivå), inte negativt CONTRL. Negativt CONTRL bara om meddelandet inte når någon applikation. Meddela avsändaren och radera meddelandet, men inte ur utväxlingsloggen. Tills resten är besvarat: Ett meddelande till fel mottagare (NAD+MR) hålls för handläggning utan affärskvittens.
 - **Berörda fält (4 rader):** APERAK X, PRODAT X
 - **Svar:** 
 
-##### F-002 (L-Svk14)
-- **Fråga:** Ombytta UNB 0004 och 0010 med rätt NAD: ska något negativt svar sändas, och i så fall vilket?
+##### F-002 (L-Svk14) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Om ombytta UNB 0004/0010 med korrekt NAD räknas som fel mottagare, om något negativt svar alls ska sändas, och vilken kod.
 - **Ämne/källa:** Ombytta Ediel-id
-- **Tillfälligt val tills svar finns:** Ingen affärseffekt; en ombytt UNB som inte kan bindas till transport och returväg isoleras (D2); NAD+DO som inte är den egna identiteten följer Svk1.
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-002): Styrkt grundregel: meddelande till fel mottagare ger negativt APERAK; når meddelandet ingen applikation alls får negativt CONTRL sändas. Kvittens adresseras från den aktör originalet var adresserat till. Tills resten är besvarat: Ingen affärseffekt; en ombytt UNB som inte kan bindas till transport och returväg isoleras (D2); NAD+DO som inte är den egna identiteten följer Svk1.
 - **Svar:** 
 
-##### F-003 (L-Svk21)
-- **Fråga:** Elproducentens utsedda företag: med vilket meddelande, vilken undertyp och vilken roll anmäls start och avslut enligt EIFS 7 kap. 12 §, och gäller elanvändarens godkännande och 21-dagarsfristen?
+##### F-003 (L-Svk21) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Meddelande, undertyp och roll i PRODAT för start och avslut. Ingen källa säger uttryckligen att godkännande och 21-dagarsfristen (H s. 202, Z14N/A76) gäller eller inte gäller för utsett företag.
 - **Ämne/källa:** Elproducentens utsedda företag
-- **Tillfälligt val tills svar finns:** Start begärs med PRODAT Z13 (normalt riktning E19, kunden väljer anläggningar) och avslut med Z18 som för övriga berättigade parter, men elanvändarens godkännande och 21-dagarsfristen ärvs inte automatiskt från 12 kap.; flödet byggs och testas men aktiveras inte skarpt förrän processen är bekräftad, och mottagna E66 i rollen DGI prövas mot tillstånd enligt Z14.
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-003): Utsett företag anmäler start och avslut till nätföretaget via Ediel-meddelanden (EIFS 7 kap. 12 §). Nätföretaget rapporterar mätvärden via Ediel. I UTILTS är mottagarrollen DEC vid rapportering direkt till producenten och DGI vid rapportering till ombud. Rätten grundas på producentens utseende, inte på elanvändarens tillstånd enligt EIFS 12 kap. Tills resten är besvarat: Start begärs med PRODAT Z13 (normalt riktning E19, kunden väljer anläggningar) och avslut med Z18 som för övriga berättigade parter, men elanvändarens godkännande och 21-dagarsfristen ärvs inte automatiskt från 12 kap.; flödet byggs och testas men aktiveras inte skarpt förrän processen är bekräftad, och mottagna E66 i rollen DGI prövas mot tillstånd enligt Z14.
 - **Svar:** 
 
-##### F-004 (L-Svk22)
-- **Fråga:** Avsmalnad i omgång 5: gränserna högst 999 SG5 per meddelande och 99 999 SG8 per SG5 är styrkta (U §3.9 s. 77 och 90; §3.6.20 s. 48; regel E42). Kvar gäller bara paketeringsutfallet: Flera UNH eller olika NAD+MR i ett UTILTS-kuvert: CONTRL-nivån framgår av T §2.1.2. Vilket applikationsutfall gäller: kvittenstyp, antal svar, ERC/A904 och referens i SG1/DOC?
+##### F-004 (L-Svk22) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Kvittenstyp, antal svar (en kvittens per UNH eller per kuvert), ERC/A904 och referens i SG1/DOC vid paketeringsbrott.
 - **Ämne/källa:** Flera UNH eller olika NAD+MR i UTILTS
-- **Tillfälligt val tills svar finns:** Ett kuvert som är syntaxgiltigt men bryter den svenska paketeringsregeln importeras inte och går till larm och handläggning.
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-004): Flera UNH eller flera NAD+MR i ett UTILTS-kuvert är förbjudet. Fel i huvudet ger negativt APERAK på hela meddelandet. Positiva och negativa svar får aldrig blandas i samma meddelande. Tills resten är besvarat: Ett kuvert som är syntaxgiltigt men bryter den svenska paketeringsregeln importeras inte och går till larm och handläggning.
 - **Berörda fält (3 rader):** E66 X
 - **Svar:** 
 
@@ -36,297 +46,249 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Fråga:** 311 och 509: när båda är giltiga men oförenliga, ska A904 vara 311 eller 509? Att A509 hämtas från originalet framgår av U §5.3.
 - **Ämne/källa:** Oförenliga 311 och 509
 - **Tillfälligt val tills svar finns:** Ingen affärseffekt och negativt APERAK 313 med ERC 42 och A904 509 (härledd, ej uttrycklig) tills Svk anger fältet.
-- **Berörda fält (4 rader):** UTILTS 311, UTILTS 509, UTILTS ERR 509, UTILTS X
+- **Berörda fält (3 rader):** UTILTS 509, UTILTS ERR 509, UTILTS X
 - **Svar:** 
 
-##### F-006 (L-Svk27)
+##### F-006 (L-Svk27) – delvis besvarad
 - **Fråga:** E66 för U108Q, UT304Q och UT305Q: gäller 262/510 enligt produktlistan, kan ett korrigerat exempel publiceras, och är bytet från S01 till E66 för U108Q avsiktligt?
 - **Ämne/källa:** 262/510 för U108Q, UT304Q och UT305Q
 - **Tillfälligt val tills svar finns:** En mottagen serie som avviker från produktlistan avvisas inte men får ingen affärseffekt förrän den handlagts.
-- **Berörda fält (4 rader):** E30 262, E30 510, UTILTS X
+- **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-007 (L-Svk30)
-- **Fråga:** Paketeringsfel i UTILTS: vilken kvittensnivå, kod och vilket fält gäller vid blandad upplösning, vid BPI-suffix som inte stämmer med upplösningen och vid flera anledningar i ett meddelande? | Följdfrågor från genomgången: Om E66 kommer med BPI-suffix -S men kvartsupplösning (eller -T med månad) – ska det avvisas med UTILTS-ERR, och i så fall med vilken avvisningsorsak (STS+E01/9013) och fält i A904?
+##### F-007 (L-Svk30) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Kvittensnivå (APERAK eller UTILTS-ERR), kod (t.ex. STS+E01/9013) och fält i A904 vid fel BPI-suffix, blandad upplösning och flera anledningar. | Följdfrågor från genomgången: Om E66 kommer med BPI-suffix -S men kvartsupplösning (eller -T med månad) – ska det avvisas med UTILTS-ERR, och i så fall med vilken avvisningsorsak (STS+E01/9013) och fält i A904?
 - **Ämne/källa:** Tre paketeringsfel i UTILTS
-- **Tillfälligt val tills svar finns:** Hela meddelandet avgränsas och handläggs när paketet är fel; egna meddelanden delas enligt U §3.6. Isolerat fel BPI-suffix: ERC 42 med A904 311.
-- **Berörda fält (7 rader):** ALLM X, E66 X, S02 311, UTILTS ERR 223
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-007): Kvart och månad får inte blandas i ett UTILTS-meddelande. Suffixet -T eller -S i Application Reference ska spegla upplösningen (kvart = -T). Varje meddelande får bara ha en anledning till transaktionen. Flera fel på samma anläggning eller serie anges i separata ERC+FTX med samma SG4/RFF. Närmaste prövade fall är upplösning som inte passar periodtypen. Det ger negativ APERAK med ERC 42, FTX 508 och texten INCORRECT DATA. Tills resten är besvarat: Hela meddelandet avgränsas och handläggs när paketet är fel; egna meddelanden delas enligt U §3.6. Isolerat fel BPI-suffix: ERC 42 med A904 311.
+- **Berörda fält (5 rader):** E66 X, S02 311, UTILTS X
 - **Svar:** 
 
-##### F-008 (L-Svk31)
+##### F-008 (L-Svk31) – delvis besvarad
 - **Fråga:** S02: vilken kod gäller för negativt värde i 515, och ska S02 utan bilateral överenskommelse avvisas, och med vilken kod?
 - **Ämne/källa:** S02: negativ prognos, överenskommelse och kvart
 - **Tillfälligt val tills svar finns:** Ett negativt värde i 515 och S02 för dygnsavräknad anläggning utan bilateral överenskommelse kvitteras utan felkod, prognosen blir inte gällande och larm går (källan säger att S02 utan överenskommelse ”troligen” avvisas, men anger ingen kod).
 - **Berörda fält (1 rader):** S02 515
 - **Svar:** 
 
-##### F-009 (L-Svk33)
+##### F-009 (L-Svk33) – delvis besvarad
 - **Fråga:** UNA: saknad UNA med Ediels tecken ger negativt CONTRL. Vilket utfall gäller när UNA anger avvikande men läsbara tecken, och när UNA saknas men syntaxversionens standardavgränsare används?
 - **Ämne/källa:** UNA saknas eller avviker
 - **Tillfälligt val tills svar finns:** Tecknen läses enligt UNA respektive standarden, och negativt CONTRL sänds bara när en syntaxregel träffar och giltig returväg finns (E43).
 - **Berörda fält (1 rader):** CONTRL X
 - **Svar:** 
 
-##### F-010 (L-Svk34)
-- **Fråga:** Avsmalnad i omgång 5: CP-SVK v5 OID 1.2.752.54.9.2.16.1 och de två CA (EDIEL CA v2, O=Steria AB, och EDIEL CA v3, O=Expisoft AB, med CDP enligt T Bilaga A.3.4) är styrkta (regel E53). Kvar: vilken profil som har företräde i Gridex faktiska certifikatkedja och vad som är tillåtet vid CRL-avbrott. CRL: gäller T Bilaga A.3.2.1 (föregående lista med larm) före CP-SVK ver 5 §4.4.7 c (certifikatet godtas inte)? | Följdfrågor från genomgången: Svk – Ska förlitande part vid misslyckad CRL-hämtning använda föregående (utgången) CRL och larma enligt T A.3.2.1, eller avvisa certifikatet enligt CP §4.4.7 c? / När ny CRL inte kan hämtas från någon CDP säger T 24.A r7 bilaga A.3.2.1 s.44/A.4.5 s.53 "används närmast föregående CRL, även om dess giltighetstid gått ut", men CP-SVK v5 §4.4.7 c att certifikatet inte ska accepteras när spärrkontroll inte kan genomföras. Vilken regel gäller för PRODAT-certifikat från 2027-01-07?
-- **Ämne/källa:** Oåtkomlig spärrkontroll
-- **Tillfälligt val tills svar finns:** T bilaga A.3.2.1 följs: närmast föregående CRL används även om den gått ut, och larm går.
-- **Berörda fält (9 rader):** ALLM X, APERAK X, PRODAT X, UNB X
-- **Svar:** 
-
-##### F-011 (L-Svk36)
+##### F-011 (L-Svk36) – delvis besvarad
 - **Fråga:** Å, Ä och Ö: vilken kvittens och kod gäller per identifierare (UNB 0004/0010, subadress och NAD)?
 - **Ämne/källa:** Å, Ä, Ö i identifierare
 - **Tillfälligt val tills svar finns:** Ett mottaget meddelande avvisas inte enbart för detta utan går till handläggning.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-012 (L-Svk9)
-- **Fråga:** Avsmalnad i omgång 5 och 6: för UTILTS är dubbletter styrkta (BGM/1004 som inte är unikt över tid ger 42/203 och IDE+24 som inte är unikt ger 42/505, U 25-A-5 Bilaga 1 s. 122–123; regel U-DUBB-01). Kvar gäller bara PRODAT: Dubblerad kvalificerare: vilken ERC, A903/A904 och omfattning gäller för upprepad CCI++Z13 respektive upprepad RFF+LI, med identiska och med olika värden? Omgång 6: luckan sitter bara på fält 223 (CCI++Z13) och 226 (RFF+LI) i PRODAT, inte på NAD-roller och DTM i SG8 (S5-09). Fältregeln för dessa fält har Säkerhet efter källan; luckan gäller bara gränsfallet vid mottagning. | Följdfrågor från genomgången: Vilken ERC, A903/A904 och omfattning gäller när ett PRODAT Z09D innehåller samma DTM-kvalificerare två gånger (två DTM+92, ingen DTM+93)? P 26.A Bilaga 4 s.123 anger kod 109 bara för paret 210+211.
+##### F-012 (L-Svk9) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: ERC, A903/A904 och omfattning (anläggning eller meddelande) för upprepad 223 respektive 226, med identiska och olika värden. Följdfrågan om två DTM+92 utan DTM+93 i Z09D är obesvarad. | Följdfrågor från genomgången: Vilken ERC, A903/A904 och omfattning gäller när ett PRODAT Z09D innehåller samma DTM-kvalificerare två gånger (två DTM+92, ingen DTM+93)? P 26.A Bilaga 4 s.123 anger kod 109 bara för paret 210+211.
 - **Ämne/källa:** Dubblerad CCI++Z13 eller RFF+LI
-- **Tillfälligt val tills svar finns:** ERC 42 med A904 för fältet (härledd, ej uttrycklig).
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-012): Upprepad CCI++Z13 eller RFF+LI som UNSM tillåter prövas inte i CONTRL. Prövningen sker i APERAK. Tills resten är besvarat: ERC 42 med A904 för fältet (härledd, ej uttrycklig).
 - **Berörda fält (2 rader):** CONTRL X, Z09D 210
 - **Svar:** 
 
-##### F-013
-- **Fråga:** Svk/eSett: Ska en uttagspunkt med exakt 50,000 MW rapporteras som industriförbrukning (≥ 50 MW) i E31, och vilken produktkod (A04 eller B28) gäller då?
-- **Ämne/källa:** Elmarknadshandboken 26B s. 146 tryckt (PDF 147)
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-014
-- **Fråga:** eSett/Svk: Gäller kategori Z02 (Minor) för serier med leveransdag före 2026-11-01 även när de skickas i en fil efter 2026-11-01, och var publiceras brytdatumet?
-- **Ämne/källa:** TGT-testhandledning NBS 1.4.2 s. 37 (PDF)
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** Z02 X
-- **Svar:** 
-
-##### F-015
-- **Fråga:** Ediel/Svk: Vilken ERC/FTX-kod (A903) ska nätföretaget använda i negativ APERAK när en Z04A inte uppfyller sistahandsvillkoren efter 1 juli 2027, och publiceras ett nytt Z04A-exempel i P 27.A?
-- **Ämne/källa:** Lag (2026:1282) om införande av elmarknadslagen s. 21 §
+##### F-015 – delvis besvarad
+- **Fråga:** Uttrycklig felkod. Två tolkningar är möjliga: ERC 42/A904 260, som är härledd, eller ERC 40/A903 107 ("Aktören är inte knuten till aktuell anläggning").
+- **Ämne/källa:** PRODAT 27.A r1 (3378)
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z04A X
 - **Svar:** 
 
-##### F-016
-- **Fråga:** Svk/eSett: Hör en uttagspunkt med exakt 50,000 MW till elanvändningstypen industriförbrukning ≥ 50 MW och därmed produkt L654Q, eller till vanlig kvartsmätt förbrukning?
-- **Ämne/källa:** Elmarknadshandboken 26B s. 146 tryckt (PDF 147)
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** S02 X
-- **Svar:** 
-
-##### F-017
-- **Fråga:** Ediel/Svk: Ska ett tillstånd för energidelning som skapats med S17 under 26.A och som är aktivt 1 april 2027 avslutas med Z15/Z18 med S17 eller S19, och behålls tillstånds-ID (fält 325)?
-- **Ämne/källa:** PRODAT/APERAK-anvisning 27.A s. 36, 124 (PDF)
+##### F-017 – delvis besvarad
+- **Fråga:** Ingen källa reglerar övergången för S17-tillstånd som är aktiva 2027-04-01: om avslutet ska ske med S17 eller S19 och om fält 325 behålls.
+- **Ämne/källa:** P 27.A r1; T 24.A r7
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z14 X
 - **Svar:** 
 
-##### F-018
-- **Fråga:** L27-04: Ediel – Ska nätet från 2027-07-01 avvisa Z04A med ERC 42/A904=223 när mottagaren inte är sistahandsleverantör i nätområdet (fält 260), eller handlägga manuellt?
-- **Ämne/källa:** PN 27.A s. 15, 125
+##### F-018 – delvis besvarad
+- **Fråga:** Exakt ERC: 42/A904 260 (härledd) eller 40/A903 107.
+- **Ämne/källa:** PRODAT-anvisning 26.A r4
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** PRODAT 260
 - **Svar:** 
 
-##### F-019
-- **Fråga:** Svk: Vilken kvalitetskod ska användas i UTILTS E66 för preliminärt kvartsvärde för en kvartsmätt månadsavräknad anläggning, när kod 21 enligt U s.38 bara gäller dygnsavräkningen?
-- **Ämne/källa:** U 25-A-5 s. 38
+##### F-019 – delvis besvarad
+- **Fråga:** Vilken kvalitetskod som ska användas för preliminärt kvartsvärde i månadsavräknad punkt (Svk).
+- **Ämne/källa:** EIFS 2025:1; UTILTS-anvisning 25.A-5
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** E66 X
 - **Svar:** 
 
-##### F-020
-- **Fråga:** Svk (L-Svk31): Vilken avvisningsorsak (E98 eller annan) och kvittensnivå gäller för ett negativt värde i fält 515 i UTILTS S02?
-- **Ämne/källa:** U 25-A-5 s. 35–36
+##### F-020 – delvis besvarad
+- **Fråga:** Kod och kvittensnivå för just S02/515. U Bilaga 2 s. 132 begränsar teckenkontrollen till E30 och aggregerade värden, medan UG App. 2 s. 134 inte begränsar den.
+- **Ämne/källa:** U 25.A-5; Elmarknadshandboken
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** S02 515
 - **Svar:** 
 
-##### F-021
-- **Fråga:** Svk: Får en Z15C (kancellering, Z24) bära status A75 med orsak B80, eller ska Z15C alltid ha A74 som i exemplet s.141? Ingen befintlig L-Svk; hör till L-V54-13.
-- **Ämne/källa:** P 26.A s. 75, 141
+##### F-021 – delvis besvarad
+- **Fråga:** Om A75 med B80 är tillåtet i Z15C.
+- **Ämne/källa:** PRODAT 26.A r4
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z15C X
 - **Svar:** 
 
-##### F-022
-- **Fråga:** Svk: Vilken ERC och A903/A904 ska ett negativt APERAK ha när en mottagen Z15C har formellt giltig ärendereferens (226) som inte motsvarar något tidigare Z15 hos mottagaren?
-- **Ämne/källa:** P 26.A s. 94
+##### F-022 – delvis besvarad
+- **Fråga:** Uttrycklig ERC och A903 för Z15C med okänd ärendereferens.
+- **Ämne/källa:** PRODAT-APERAK anvisning 26.A r4 / 27.A r1
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z15 203
 - **Svar:** 
 
-##### F-023
-- **Fråga:** Svk (L27-04): Vad avser "i övrigt" i P §2.6 s.67 för Z26/Z04A? Krävs bilateral överenskommelse även för anvisning enligt lag och för sistahandsleverans från 2027?
-- **Ämne/källa:** P 26.A s. 67
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** Z04A X
-- **Svar:** 
-
-##### F-024
-- **Fråga:** Svk: Hur rättas en redan skickad Z15 med transaktionstyp S19 (avslut av energidelning)? Ska Z15C (Z24) användas, och med vilken ärendereferens, status (A74/A75) och orsak?
-- **Ämne/källa:** P 27.A s. 77, 143
+##### F-024 – delvis besvarad
+- **Fråga:** Om S19 ska upprepas i Z15C, och status och orsak för S19-avslut.
+- **Ämne/källa:** P 27.A r1
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z15S 324
 - **Svar:** 
 
-##### F-025
-- **Fråga:** L27-03 (Svk): Gäller E2SE7A med S19 för nytt avslut (Z18S/Z15S) av ett energidelningstillstånd som startats med S17 före 2027-04-01, och hur ska en Z15 hanteras som kommer efter bytet när Z18V redan sänts före bytet? (TGT PRODAT el 4-0-5 är S17-baserad och avgör inte.)
+##### F-025 – delvis besvarad
+- **Fråga:** Om S19 gäller för nytt avslut (Z18S/Z15S) av ett S17-tillstånd, och hur en Z15 hanteras som kommer efter bytet när Z18V sändes före bytet.
+- **Ämne/källa:** PRODAT-anvisning 26.A r4; PRODAT-anvisning 27.A r1
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z18S X
 - **Svar:** 
 
-##### F-026
-- **Fråga:** L27-02 (Svk): Hur räknas 24-timmarsfristen vid leverantörsbyte från 2027 när transaktionen sänds en fredag eller kommer fram en helgdag/nyårsafton: ETG 2026-04-28 §5 säger "oavsett dag i veckan" men TSO-DSO-vägledningen s.10–11 "on any working day". Vilken startpunkt (egen sändtid eller mottagarens ankomst) och vilken tidszon gäller?
+##### F-026 – delvis besvarad
+- **Fråga:** Om fristen räknas från egen sändtid eller mottagarens ankomst, hur helg och nyårsafton hanteras samt tidszon. ETG 2026-04-28 (”oavsett dag i veckan”) finns inte i underlaget.
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-027
-- **Fråga:** Svk (L-Svk1): Vilken kvittensnivå och kod gäller när mottagare (NAD+MR) eller subadress är korrekt formaterad men avser en annan aktör, negativ APERAK eller negativ CONTRL?
+##### F-027 – delvis besvarad
+- **Fråga:** A903-kod. Listan 100–110 har ingen kod för fel mottagare.
+- **Ämne/källa:** P 26.A r4
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-028
-- **Fråga:** Svk (L-Svk1): Vid fel mottagare respektive fel subadress, när ska negativ APERAK och när negativ CONTRL användas, och vilken kod?
+##### F-028 – delvis besvarad
+- **Fråga:** Vilken kod (ERC/A903) som ska användas.
+- **Ämne/källa:** APERAK-anvisning 05.B.5
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** APERAK X
 - **Svar:** 
 
-##### F-029
-- **Fråga:** Svk/Energiföretagen (L27-02): Hur räknas 24-timmarsfristen för Z04L vid helg och över årsskiftet när ETG 2026-04-28 säger ”oavsett dag i veckan” och TSO-DSO-vägledningen säger ”on any working day”?
+##### F-029 – delvis besvarad
+- **Fråga:** Hur 24 timmar räknas över helg och årsskifte för Z04L. ETG och TSO-DSO-vägledningen finns inte i underlaget.
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z04L X
 - **Svar:** 
 
-##### F-030
-- **Fråga:** Svk (L-Svk30, L-Svk22): Vilken kvittensnivå, kod och vilket fält gäller när ett UTILTS E66 innehåller byte av mätmetod/upplösning inom samma meddelande, och vilket applikationsutfall gäller för flera UNH i samma kuvert?
+##### F-030 – delvis besvarad
+- **Fråga:** Kod och fält för byte av mätmetod inom ett meddelande. Applikationsutfall för flera UNH i ett kuvert (se F-004).
+- **Ämne/källa:** U 25.A-5
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** E66 X
 - **Svar:** 
 
-##### F-031
-- **Fråga:** Svk (L-V54-13): När ett mottaget Z09D blandar avtalsstart (210) i en LIN och avtalsslut (211) i en annan, ska kod 109 i A903 anges per berörd LIN eller avvisas hela meddelandet?
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** Z09D 210
-- **Svar:** 
-
-##### F-032
-- **Fråga:** Svk (K-03): Gäller 50 MW-gränsen för uttagsabonnemang som ”> 50 MW” (P, katalogen, NBS) eller ”≥ 50 MW” (H s.146 och blankett B15), och hur behandlas flera uttagspunkter som summerat blir exakt 50 MW?
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-033
-- **Fråga:** Svk (L-V54-23): Hur fylls svarsrollen A509 i APERAK när det mottagna UTILTS har den otillåtna rollkoden BY, återges BY eller utelämnas SG3/NAD för underordnad roll?
+##### F-033 – delvis besvarad
+- **Fråga:** Om BY ska återges i SG3/NAD i APERAK eller utelämnas.
+- **Ämne/källa:** U 25.A-5; T 24.A r7
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** APERAK X
 - **Svar:** 
 
-##### F-034
-- **Fråga:** Svk (L-V54-23): Vilken profil (23-DDQ-E66-S, 23-DGI-E66-S eller 23-DGI-E66-T) och vilka ställningsdatum gäller i portalprovet när cellerna C189–C211/D189–D211 och U3.1.2 C34 motsäger varandra?
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** E66 311
-- **Svar:** 
-
-##### F-035
-- **Fråga:** Svk (L-V54-22): Vilka energivärden och vilket STS+8-värde (F520) förväntas i portalprovet för kvartsmätarbyte i månadsfallet, när Bilaga 1 saknar F520 och exakta energivärden?
+##### F-035 – delvis besvarad
+- **Fråga:** Förväntat STS+8 (F520) i portalprovet för månadsfallet. Bilaga 1 gäller timmar och dygn, inte månad.
+- **Ämne/källa:** TGT 6.0.6
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** ALLM 520
 - **Svar:** 
 
-##### F-036
-- **Fråga:** Svk (L27-03): Hur hanteras äldre aktiva tillstånd (S17) och redan skickade Z18V när Z15 eller avslut kommer efter övergången till S19 och E2SE7A?
+##### F-036 – delvis besvarad
+- **Fråga:** Hantering av äldre aktiva S17-tillstånd och redan skickade Z18V när Z15 eller avslut kommer efter övergången.
+- **Ämne/källa:** PRODAT 27.A r1
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z13V 203
 - **Svar:** 
 
-##### F-037
-- **Fråga:** Svk (L-V54-13): Vilken tillståndsstatus (fält 322, A74 eller A75) ska Z15C bära när ett avslut återtas, när enda exemplet visar A74?
+##### F-037 – delvis besvarad
+- **Fråga:** Normerande regel för vilken status Z15C ska bära, och om A75 får förekomma i Z15C.
+- **Ämne/källa:** PRODAT 26.A r4
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z15C X
 - **Svar:** 
 
-##### F-038
-- **Fråga:** Svk (L-Svk9): Vilken ERC, A903/A904 och omfattning gäller i APERAK för en upprepning i PRODAT som UNSM tillåter men Ediel-anvisningen förbjuder (t.ex. två undertyper, två ärendereferenser eller fler än 5 DTM i SG8)?
+##### F-038 – delvis besvarad
+- **Fråga:** Vilken ERC, vilken A903/A904 och vilken omfattning (meddelande eller anläggning) som gäller i APERAK.
+- **Ämne/källa:** Teknisk Ediel-anvisning 24.A r7 + PRODAT 26.A r4
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** CONTRL X
 - **Svar:** 
 
-##### F-039
-- **Fråga:** Svk: Får ett E66 med månadsupplösning skickas som en enda månadstransaktion utan mätarställning när ställningsundantag gäller, eller ska det delas per dygn?
+##### F-045 – delvis besvarad
+- **Fråga:** Övergången för Z03L mottagen senast 2026-12-31 och klockslaget då 24-timmarsregeln börjar gälla.
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** ALLM X
+- **Svar:** 
+
+##### F-047 – delvis besvarad
+- **Fråga:** Mappningen av övergångsorsakerna i 21–26 §§ mot Z04A/Z26. Om något PRODAT skickas 2027-07-01 för kunder med anvisat avtal.
+- **Ämne/källa:** P 27.A r1
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (1 rader):** PRODAT X
+- **Svar:** 
+
+##### F-558 (L-V54-14) – ny i omgång 11
+- **Fråga:** Ediel – Är L641 en giltig produktkod i Z04D under 26.A, eller ska den avvisas med ERC 42 och A904=242?
+- **Ämne/källa:** PRODAT 26.A r4 (3338)
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (1 rader):** Z04D 242
+- **Svar:** 
+
+##### F-559 (L-V54-13) – ny i omgång 11
+- **Fråga:** Ediel – Vilken ERC ska ett mottaget Z04L/LK få när avsändaren enligt anvisningen inte skulle ha skickat det för objektet? / Fält 214, 218 och 259 är obligatoriska i Z04 "om mätarställningar skickas i MSCONS/UTILTS" (Uppgifter i PRODAT Q38/Q51/Q62). Hur ska mottagaren av Z04L/LK avgöra villkoret när varken 508 eller 222 anger om ställningar ska skickas, och vilket APERAK-utfall gäller om fälten saknas? / Vilken ERC och vilket A904 (223 eller 202) ska negativt APERAK ha när Z14 har transaktionstyp S18 som svar på Z13 med S17 (V), eller S17 som svar på Z13 med S18 (VH)? / Ediel – Ska Z15C alltid ha status A74 (Validated), eller får A75 användas när kancelleringen gäller ett ogiltigt tillstånd? / När ett Z15 har ärendereferens (226) från ett tillstånd och tillstånds-id (325) från ett annat, ska mottagaren svara ERC 42 med A904 226 eller 325, eller ERC 40 med A903?
+- **Ämne/källa:** PRODAT 26.A r4; PRODAT-APERAK anvisning 26.A r4 / 27.A r1
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (5 rader):** Z04L 203, Z04L 214, Z13 202, Z15 209, Z15C X
+- **Svar:** 
+
+##### F-562 (L-V54-01) – ny i omgång 11
+- **Fråga:** Samma fråga som grupp 203 (tillhandahåll UTILTS 25.A r4 med giltig fr.o.m./t.o.m.).
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
 ## 2. Frågor till Energimarknadsinspektionen
 
-##### F-040 (L-Ei1)
-- **Fråga:** Fält 323: i vilket fall ska syftet ”Giltigt tillstånd saknas” (EIFS 2025:1 12 kap. 8 §) användas, och hur anges det när PRODAT bara har B71–B76?
+##### F-040 (L-Ei1) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: När syftet ska användas och hur det kodas i PRODAT (Svk/Ei).
 - **Ämne/källa:** Sjunde syftet: Giltigt tillstånd saknas
-- **Tillfälligt val tills svar finns:** Syftet "Giltigt tillstånd saknas" sänds inte; det hanteras som intern avvikelse som stoppar automatisk mätvärdesåtkomst. Fält 323 får bara B71–B76.
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-040): PRODAT fält 323 har bara B71–B76, och det finns ingen kod för ”Giltigt tillstånd saknas”. EIFS anger syftet utan att definiera det. Registret ska omfatta mätvärden som tillgängliggjorts utan giltigt tillstånd. Närmaste kod är A75 i fält 322 (status), inte 323. Tills resten är besvarat: Syftet "Giltigt tillstånd saknas" sänds inte; det hanteras som intern avvikelse som stoppar automatisk mätvärdesåtkomst. Fält 323 får bara B71–B76.
 - **Berörda fält (2 rader):** PRODAT 323, Z13 323
 - **Svar:** 
 
-##### F-041 (L-Ei3)
-- **Fråga:** Tre vardagar: räknas de tre vardagarna vid saknad kvittens (EIFS 2025:1 1 kap. 4 §) från 30 minuter efter att meddelandet kom tillhanda, eller från någon annan tidpunkt?
+##### F-041 (L-Ei3) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Ingen källa anger uttryckligen startpunkten för de tre vardagarna.
 - **Ämne/källa:** Startpunkt för tre vardagar vid saknad kvittens
-- **Tillfälligt val tills svar finns:** De tre vardagarna räknas från att kvittensen uteblev, med Gridex sändtid plus 30 minuter som konservativ startpunkt, och bevakningen eskalerar innan tredje vardagen passerar.
-- **Berörda fält (8 rader):** PRODAT 209, UTILTS X, Z01 X, Z04 X, Z06F X, Z09B X
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-041): Kvittens ska ske inom 30 minuter från att meddelandet kom mottagaren tillhanda, det vill säga när filen nått mottagarens EDI- eller e-postsystem. Saknas kvittensen ska mottagaren uppmärksammas på det inom tre vardagar. Närmast stöd finns för att de tre vardagarna börjar löpa när 30-minutersfristen har gått ut. Tills resten är besvarat: De tre vardagarna räknas från att kvittensen uteblev, med Gridex sändtid plus 30 minuter som konservativ startpunkt, och bevakningen eskalerar innan tredje vardagen passerar.
+- **Berörda fält (3 rader):** UTILTS X, Z01 X, Z06F X
 - **Svar:** 
 
 ##### F-042
 - **Fråga:** Ei: Har Ei beslutat eller remitterat föreskrifter med stöd av 13 kap. 4, 8, 10 och 12 §§ (handläggningsfrist, fält för andel, flera andelar, rättelse)? Ange EIFS-nummer.
-- **Ämne/källa:** Elsystemförordning (2026:1522) s. 13 kap. 4, 8, 10, 12 §§
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-043 (L-V54)
-- **Fråga:** -23: Svk/Ediel – Från vilket datum gäller 24-timmarskravet för Z03L i Sverige, och räknas 24 h från nätets mottagning av godkänd Z03L även över helg (kalender- eller arbetstimmar)? / -23: Ediel – Ska avslut från 1 april 2027 av energidelning som etablerats med S17 göras med Z18S/S19 (E2SE7A), eller med S17? / -14: Ediel – Är L641 en giltig produktkod i Z04D under 26.A, eller ska den avvisas med ERC 42 och A904=242? / -13: Ediel – Vilken ERC ska ett mottaget Z04L/LK få när avsändaren enligt anvisningen inte skulle ha skickat det för objektet? / -23: Ediel – Ingår Z09B (byte av balansansvarig) i TGT-slutgodkännandet för elhandlare, eller testas den bara bilateralt? / -22: Svk/eSett – Vilket värde ska anges i S02-prognosen för en saknad respektive pågående jämförelsemånad (0, tidigare månad eller annan metod)? / -22: eSett – Hur ska samma kvartsenergi klassas när DSO-registret anger motstridig klass för en punkt, och vem beslutar från-/tilldag? / -22: Svk/Ediel – Ska delvolymen av kvalificerade uttag rapporteras i en egen serie, och i så fall med vilken produktkod, mottagare och frist? / -13: Ediel – Ska Z15C alltid ha status A74 (Validated), eller får A75 användas när kancelleringen gäller ett ogiltigt tillstånd? / -23: Ediel – Vilket PRODAT-meddelande (Z04A eller annat) och vilken transaktionstyp ska användas när en leveransskyldig leverantör enligt 11 kap. 28 § tar över inmatning? / -23: Ediel – Ska ett E73/E74 utan data besvaras med tomt E66/E31, med UTILTS-ERR (vilken kod) eller bara med positivt APERAK? Hur kopplas svaret när två likalydande begäranden finns? / -22 (se rad V45-D-R-BUILD-LIMIT). / -23: Ediel – Ska S07 innehålla mätarställning (530a) tillsammans med energivolym, eller bara energi? / -21 (Svk/ägaren): När ett energitjänsteföretags Ediel-avtal upphör och senare återupprättas, upphör då befintliga Z14V-tillstånd så att nytt Z13 och nytt kundgodkännande krävs, eller kan rapporteringen återupptas på samma tillstånds-ID (fält 325)? / -21 (Svk): Om ett felaktigt Z09F hade giltighetsdatum som nu har passerat, får rättelse-Z09G ha samma (retroaktiva) datum trots spärren mot retroaktiv tidpunkt i H §4.3.2, och ska nätägaren då svara positivt eller negativt (vilken A903/ERC)? / -22 (Svk/Ei): Vilken statuskod (U s.38: 56, 21 eller ingen) och vilket meddelande ska nätägaren använda för en preliminär kvartsserie för en månadsavräknad anläggning före ordinarie månadsrapport, eller ska serien inte skickas alls? / -13 (Svk): När ett Z15 har ärendereferens (226) från ett tillstånd och tillstånds-id (325) från ett annat, ska mottagaren svara ERC 42 med A904 226 eller 325, eller ERC 40 med A903? / -23 (Svk): Samma fråga som grupp 162: ska S07 med mätarställningar bära SG11/DTM+597 (530a) vid varje ställning, och ska mottagaren avvisa när den saknas? / -01 (Svk): Samma fråga som grupp 203 (tillhandahåll UTILTS 25.A r4 med giltig fr.o.m./t.o.m.). / -22 (Svk/Ei): Samma fråga som grupp 166. / -13 (Svk): Fält 214, 218 och 259 är obligatoriska i Z04 "om mätarställningar skickas i MSCONS/UTILTS" (Uppgifter i PRODAT Q38/Q51/Q62). Hur ska mottagaren av Z04L/LK avgöra villkoret när varken 508 eller 222 anger om ställningar ska skickas, och vilket APERAK-utfall gäller om fälten saknas? / -22 (Svk): Två E73 med olika 203/505 men samma aktörspar, BPI, 223, serie och period: svaren (E66/S02) återger inte begärans 203/505 (U §3.3). Hur ska svar och UTILTS-ERR korreleras till rätt begäran, och får mottagaren slå ihop eller avvisa den andra som dubblett? / -22 (Svk): Kan Svk publicera fullständiga meddelanden (inkl. UNB/0026 = 311) för TGT-fallen U2.1.5/U5.1.4 (exempel 1h), och vilket testfall gäller för E66 utan mätarställningar när anläggningen har transformatorundantag? / -13 (Svk): Vilken ERC och vilket A904 (223 eller 202) ska negativt APERAK ha när Z14 har transaktionstyp S18 som svar på Z13 med S17 (V), eller S17 som svar på Z13 med S18 (VH)? / -23 (Svk): Vilken returhandling (UTILTS-ERR med vilken avvisningsorsak, eller annat svar) och vilken frist gäller när en korrekt och behörig E72/E73 begär en serie som är helt otillgänglig hos nätägaren, men punkt och period är giltiga? / -15 (Svk): Vilken ersättningsmetod ska nätägaren använda i S02-prognosen för en etablerad punkt där historik för motsvarande månad saknas eller är ofullständig? U 25.A-5 s.38 anger bara att statuskod 56 används "när det saknas historik, dvs typiskt för nya anläggningar". / -15 (Svk): U 25.A-5 s.59 ger DTM+597 (530a) status D i E30, E66 och S07, men noten i SG11 s.96 säger att segmentet "endast är med i E66 när mätarställningar skickas". Gäller 530a i E30 och S07, och vilken avvisning (APERAK eller UTILTS-ERR, kod) gäller om det saknas eller skickas felaktigt? / -15 (Svk): Får ett Z13S (S19) i 27.A ha retroaktivt startdatum i fält 302, hur långt bakåt, och vilket APERAK-utfall gäller annars? P 27.A Bilaga 4 s.123 förbjuder bara framtida datum i Z13VH.
-- **Ämne/källa:** CELEX 2026/855; PN 27.A s. –; Elmarknadslag 2026:1281 s. 11 kap. 28 §; NEMHB (H) 26B s. 97, 106 (PDF); P 26.A / PN 27.A; T 24.A-6 s. 36; 4; P 26.A r4 s. 125; P 26.A s. 26 (fält 242), exempel med CAV+:::L641; P 26.A/27.A bilaga 4 s. –; P 26.A/27.A; TGT s. P s. 128, 135; TGT s. 11; P 27.A s. 142–143; U 25.A-5 s. 59, 96; U 25.A-5 s. –; – s. –
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (28 rader):** ALLM X, APERAK 311, E30 X, E73 223, E73 X, S02 515, S02 X, S07 530a, UTILTS X, Z03L 118, Z04A X, Z04D 242, Z04L 203, Z04L 214, Z09B 202, Z09FG 216, Z13 202, Z13 325, Z13S X, Z15 209, Z15C X
-- **Svar:** 
-
-##### F-044
-- **Fråga:** L27-02 (Svk/Ei): Ersätts H 26B:s tredagarsregel för Z04L (s.89) av en 24-timmarsregel från 2027-01-01, och var publiceras den (ny handboksversion, ny EIFS)? Samma fråga som grupp 32.
-- **Ämne/källa:** NEMHB (H) 26B s. 89 (PDF)
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** Z03L X
-- **Svar:** 
-
-##### F-045
-- **Fråga:** L27-02 (Svk/Ei): Gäller tredagarsfristen för Z04L för Z03L mottagna senast 2026-12-31 även om bedömning eller sändning sker 2027-01-01 eller senare, och från vilket klockslag gäller 24-timmarsregeln?
+- **Ämne/källa:** SFS 2026:1522
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 ##### F-046
-- **Fråga:** NY (Ei): Elsystemförordningen (2026:1522) 13 kap. 11 § säger att andelen av inmatningen dras av från uttaget "under samma kvart", men inte vad som gäller när andelen är större än uppmätt uttag. Avser Ei att med stöd av 12 § föreskriva att avdraget begränsas till uppmätt uttag och att överskottet inte förs till annan kvart?
+- **Fråga:** Elsystemförordningen (2026:1522) 13 kap. 11 § säger att andelen av inmatningen dras av från uttaget "under samma kvart", men inte vad som gäller när andelen är större än uppmätt uttag. Avser Ei att med stöd av 12 § föreskriva att avdraget begränsas till uppmätt uttag och att överskottet inte förs till annan kvart?
+- **Ämne/källa:** SFS 2026:1522
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-047
-- **Fråga:** Ei/jurist: Vilken roll tar emot PRODAT för en kund med anvisat avtal den 1 juli 2027, och hur ska de två övergångsorsakerna i SFS 2026:1282 21–26 §§ mappas mot Z04A/Z26 respektive sistahandsleverantör?
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-048
-- **Fråga:** Ei (L-V54-23): Hur och när publiceras utpekandet av sistahandsleverantör per område inför 1 juli 2027, och vilken detaljmetod ska aktörs- och områdeskopplingen följa enligt den kommande föreskriften?
+##### F-048 – delvis besvarad
+- **Fråga:** Publiceringsdatum, form och detaljmetod för aktörs- och områdeskopplingen (kommande Ei-föreskrift).
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** Z04A X
-- **Svar:** 
-
-##### F-049
-- **Fråga:** Svk/Ei: Hur ska S02-prognos (QTY+135) beräknas för en etablerad uttagspunkt när en historisk månad saknas eller pågående månad inte är tillgänglig, och vilken frist gäller?
-- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** S02 X
 - **Svar:** 
 
 ##### F-050
@@ -337,1177 +299,302 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 
 ## 3. Beslut för dig
 
-##### F-051 (L-1a3)
-- **Fråga:** datum och roll för kommersiell start av energidelning.
-- **Ämne/källa:** Mikroproduktion, mottagningsplikt och energidelning
-- **Tillfälligt val tills svar finns:** Energidelning byggs med förberedd datamodell och daterade regler men startas inte kommersiellt.
+##### F-043 (L-V54-23) – delvis besvarad
+- **Fråga:** Svk/Ediel – Från vilket datum gäller 24-timmarskravet för Z03L i Sverige, och räknas 24 h från nätets mottagning av godkänd Z03L även över helg (kalender- eller arbetstimmar)? / Ediel – Ska avslut från 1 april 2027 av energidelning som etablerats med S17 göras med Z18S/S19 (E2SE7A), eller med S17? / Ediel – Ingår Z09B (byte av balansansvarig) i TGT-slutgodkännandet för elhandlare, eller testas den bara bilateralt? / Ediel – Vilket PRODAT-meddelande (Z04A eller annat) och vilken transaktionstyp ska användas när en leveransskyldig leverantör enligt 11 kap. 28 § tar över inmatning? / Vilken returhandling (UTILTS-ERR med vilken avvisningsorsak, eller annat svar) och vilken frist gäller när en korrekt och behörig E72/E73 begär en serie som är helt otillgänglig hos nätägaren, men punkt och period är giltiga? / Samma fråga som grupp 162: ska S07 med mätarställningar bära SG11/DTM+597 (530a) vid varje ställning, och ska mottagaren avvisa när den saknas? / Ediel – Ska ett E73/E74 utan data besvaras med tomt E66/E31, med UTILTS-ERR (vilken kod) eller bara med positivt APERAK? Hur kopplas svaret när två likalydande begäranden finns? / Ediel – Ska S07 innehålla mätarställning (530a) tillsammans med energivolym, eller bara energi?
+- **Ämne/källa:** Genomförandeförordning (EU) 2026/855 (sv); P 26.A r4; P 27.A r1; TGT 6.0.6; PRODAT-anvisning 26.A r4; PRODAT-anvisning 27.A r1; Generella tekniska regler 24.A r7; SFS 2026:1281; U 25.A-5; U 25.A-5; Elmarknadshandboken
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (8 rader):** E73 X, S07 530a, UTILTS X, Z03L 118, Z04A X, Z09B 202, Z13 325
 - **Svar:** 
 
-##### F-052 (L-1a6)
-- **Fråga:** för in det tilldelade 92xxx-id:t som referens i testprofilen.
+##### F-052 (L-1a6) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Det faktiskt tilldelade 92xxx-id:t. Det finns inte i underlaget.
 - **Ämne/källa:** Kontakter, portalbehörighet, certifikatansvar och 92xxx
-- **Tillfälligt val tills svar finns:** Testprofilen använder 92825 som systemets id för systemtest; marknadsidentiteten är 21660.
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-052): Test-Ediel-id för TGT har en egen nummerserie (92xxx). Id:t ansöks per applikationssystemleverantör, och EDI-leverantören använder samma id. Tills resten är besvarat: Testprofilen använder 92825 som systemets id för systemtest; marknadsidentiteten är 21660.
 - **Svar:** 
 
-##### F-053 (L-J1)
+##### F-053 (L-J1) – delvis besvarad
 - **Fråga:** fastställ ändamål och raderingstid per dataklass för ESCO-data efter upphört tillstånd eller återkallat samtycke.
 - **Ämne/källa:** ESCO-data efter tillståndets slut
 - **Tillfälligt val tills svar finns:** Tills bolaget fastställt slutpunkt per dataklass har bara handläggare åtkomst, och ingen automatisk radering sker utöver tillståndets raderingstidsstämpel.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-054 (L-J2)
-- **Fråga:** fastställ bevarandetid per ändamål för råfiler, kvittenser, mätvärden, ärenden och kunduppgifter som inte är räkenskapsinformation. | Följdfrågor från genomgången: Fastställ bevarandetid per ändamål för råfiler, kvittenser, ärenden och kunduppgifter som inte är räkenskapsinformation, samt om 30 dagar för utväxlingsloggen ska gälla. / Samma beslut som grupp 28 – bevarandetider per ändamål för Gridex kopior som inte är räkenskapsinformation. / Ägaren – Är Gridex arkivet nätföretagets arkiv enligt EIFS 2025:1 1 kap. 3 § (sex år), eller endast en kopia med kortare frist (30 dagar för utväxlingsloggen)?
+##### F-054 (L-J2) – delvis besvarad
+- **Fråga:** Återstår efter omgång 11: Ägarbeslut: om Gridex arkiv är nätföretagets arkiv (sex år) eller en kopia, och bevarandetid per ändamål för råfiler, kvittenser, ärenden och kunduppgifter. | Följdfrågor från genomgången: Fastställ bevarandetid per ändamål för råfiler, kvittenser, ärenden och kunduppgifter som inte är räkenskapsinformation, samt om 30 dagar för utväxlingsloggen ska gälla. / Samma beslut som grupp 28 – bevarandetider per ändamål för Gridex kopior som inte är räkenskapsinformation. / Ägaren – Är Gridex arkivet nätföretagets arkiv enligt EIFS 2025:1 1 kap. 3 § (sex år), eller endast en kopia med kortare frist (30 dagar för utväxlingsloggen)?
 - **Ämne/källa:** Bevarandetider
-- **Tillfälligt val tills svar finns:** Tider för elhandelsföretagets och ESCO:s råfiler, kvittenser, ärenden och kunduppgifter beslutas per ändamål, och inget gallras förrän tiderna är fastställda. Utväxlingsloggen består av en överföringslogg, med de utväxlade meddelandena, och en händelselogg (EDI-avtalet 2016 och 2026 §1). Bevarande och utlämnande enligt EDI-avtalet gäller i två år efter att avtalet upphört (§14.3). En följesedel som underlag för självfakturering ska alltid ingå i verifikationen (BFNAR 2013:2 punkt 5.3 s. 48, se BFNAR-53). Från 2027-01-01 gäller EIFS 2026:8 5 kap. 1–2 §§ för nätets visning (se EIFS26-8-05).
-- **Berörda fält (5 rader):** ALLM X
+- **Tillfälligt val tills svar finns:** Styrkt i omgång 11 (F-054): Golv: utväxlingsloggen ska sparas i minst 30 dagar, och åtagandet gäller i två år efter att EDI-avtalet upphört. Nätföretagets beräkningsunderlag och mätvärden sparas i minst sex år (EIFS). Räkenskapsinformation sparas till och med sjunde året (BFL). Övrigt styrs av GDPR:s lagringsminimering. AI-listan kasseras efter avstämning. Tills resten är besvarat: Tider för elhandelsföretagets och ESCO:s råfiler, kvittenser, ärenden och kunduppgifter beslutas per ändamål, och inget gallras förrän tiderna är fastställda. Utväxlingsloggen består av en överföringslogg, med de utväxlade meddelandena, och en händelselogg (EDI-avtalet 2016 och 2026 §1). Efter att EDI-avtalet upphört gäller åtagandena om utväxlingsloggen i två år (§14.3); EDI-avtalet kräver inte två års logg under avtalstiden (golvet är 30 dagar, T §7.7.1). En följesedel som underlag för självfakturering ska alltid ingå i verifikationen (BFNAR 2013:2 punkt 5.3 s. 48, se BFNAR-53). Från 2027-01-01 gäller EIFS 2026:8 5 kap. 1–2 §§ för nätets visning (se EIFS26-8-05).
+- **Berörda fält (4 rader):** ALLM X
 - **Svar:** 
 
-##### F-055
-- **Fråga:** Ägaren (L-J2): Vilken bevarandetid ska Gridex ha för råfiler, kvittenser, mätvärdeskopior och ärenden som inte är räkenskapsinformation, och ska utväxlingsloggen sparas längre än 30 dagar?
-- **Ämne/källa:** EIFS 2025:1; Bokföringslagen (1999:1078) s.
+##### F-055 – delvis besvarad
+- **Fråga:** Ägarens beslut om bevarandetid för råfiler, kvittenser, mätvärdeskopior och ärenden som inte är räkenskapsinformation.
+- **Ämne/källa:** EIFS 2025:1
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-056
-- **Fråga:** Svk: Är mätmetod CAV+Z03 (nätägaren avgör) tillåten i Z13S, när P27 §2.3 anger att enbart mätmetod 15 minuter förekommer vid energidelning?
+##### F-557 (L-V54-21) – ny i omgång 11
+- **Fråga:** När ett energitjänsteföretags Ediel-avtal upphör och senare återupprättas, upphör då befintliga Z14V-tillstånd så att nytt Z13 och nytt kundgodkännande krävs, eller kan rapporteringen återupptas på samma tillstånds-ID (fält 325)? / Om ett felaktigt Z09F hade giltighetsdatum som nu har passerat, får rättelse-Z09G ha samma (retroaktiva) datum trots spärren mot retroaktiv tidpunkt i H §4.3.2, och ska nätägaren då svara positivt eller negativt (vilken A903/ERC)?
+- **Ämne/källa:** P 26.A r4; P 27.A r1; Elmarknadshandboken
 - **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
-- **Berörda fält (1 rader):** Z03 X
+- **Berörda fält (2 rader):** ALLM X, Z09FG 216
+- **Svar:** 
+
+##### F-560 (L-V54-22) – ny i omgång 11
+- **Fråga:** Svk/eSett – Vilket värde ska anges i S02-prognosen för en saknad respektive pågående jämförelsemånad (0, tidigare månad eller annan metod)? / Två E73 med olika 203/505 men samma aktörspar, BPI, 223, serie och period: svaren (E66/S02) återger inte begärans 203/505 (U §3.3). Hur ska svar och UTILTS-ERR korreleras till rätt begäran, och får mottagaren slå ihop eller avvisa den andra som dubblett? / Vilken statuskod (U s.38: 56, 21 eller ingen) och vilket meddelande ska nätägaren använda för en preliminär kvartsserie för en månadsavräknad anläggning före ordinarie månadsrapport, eller ska serien inte skickas alls? / Kan Svk publicera fullständiga meddelanden (inkl. UNB/0026 = 311) för TGT-fallen U2.1.5/U5.1.4 (exempel 1h), och vilket testfall gäller för E66 utan mätarställningar när anläggningen har transformatorundantag? / Svk/Ediel – Ska delvolymen av kvalificerade uttag rapporteras i en egen serie, och i så fall med vilken produktkod, mottagare och frist? / Samma fråga som grupp 166. / .
+- **Ämne/källa:** Elmarknadshandboken; TGT 6.0.6; U 25.A-5
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (7 rader):** ALLM X, APERAK 311, E73 223, S02 515, UTILTS X
+- **Svar:** 
+
+##### F-561 (L-V54-15) – ny i omgång 11
+- **Fråga:** Vilken ersättningsmetod ska nätägaren använda i S02-prognosen för en etablerad punkt där historik för motsvarande månad saknas eller är ofullständig? U 25.A-5 s.38 anger bara att statuskod 56 används "när det saknas historik, dvs typiskt för nya anläggningar". / U 25.A-5 s.59 ger DTM+597 (530a) status D i E30, E66 och S07, men noten i SG11 s.96 säger att segmentet "endast är med i E66 när mätarställningar skickas". Gäller 530a i E30 och S07, och vilken avvisning (APERAK eller UTILTS-ERR, kod) gäller om det saknas eller skickas felaktigt? / Får ett Z13S (S19) i 27.A ha retroaktivt startdatum i fält 302, hur långt bakåt, och vilket APERAK-utfall gäller annars? P 27.A Bilaga 4 s.123 förbjuder bara framtida datum i Z13VH.
+- **Ämne/källa:** P 27.A r1; U 25.A-5; UTILTS exempelsamling objekt
+- **Tillfälligt val tills svar finns:** Byggs enligt matrisens tillfälliga val; ingen affärseffekt utöver det.
+- **Berörda fält (3 rader):** E30 X, S02 X, Z13S X
 - **Svar:** 
 
 ## 4. Fält och regler där källan saknas i underlaget
 
-#### Källa som behövs: Branschbesked och ETG-protokoll
-
-##### F-057
-- **Fråga:** Den aktuella protokollsviten ger inget besked om återinförande eller ny delvolymserie. Januari 2026 anger att preliminära andelstal för nästa månad upphör om hela området övergår till dygnsavräkning från den månaden. För den kvarvarande kvartsmätta månadsgruppen står sändningsfunktionen öppen i de genomgångna officiella källorna.
-- **Ämne/källa:** Branschbesked och ETG-protokoll
-- **Tillfälligt val tills svar finns:** ETG-protokoll och besked om preliminära andelstal vid övergång till dygnsavräkning finns inte i underlaget.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
+#### Källa som behövs: Branschbesked och ETG-protokoll (L-SK-04)
 
 ##### F-058
 - **Fråga:** Z04L ska skickas inom 24 timmar enligt den branschnyhet som ETG-protokollet hänvisar till. Nyhetens övriga innehåll (ankare vid mottagen Z03L, 14-dagarsregeln, dygnsskifte) finns inte i underlaget och prövas separat.
-- **Ämne/källa:** Branschbesked och ETG-protokoll
+- **Ämne/källa:** Branschbesked och ETG-protokoll (L-SK-04)
+- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext och luckhänvisning L27-02): själva nyheten finns inte i underlaget.
 - **Berörda fält (1 rader):** Z03L 205
 - **Svar:** 
 
-##### F-059
-- **Fråga:** Granska faktiska parter, behörighet och villkor. Ofullständig anmälan kompletteras innan egen bekräftelse. Bekräftelsen i anmälningsspåret kan i scenario 5–6 lämnas till organiseraren enligt upplägg. Fullmakten för anmälan ska bedömas separat från rättighet att ta emot mätvärden.
-- **Ämne/källa:** Branschbesked och ETG-protokoll
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
+##### F-059 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Att bekräftelsen i anmälningsspåret får lämnas till organiseraren i scenario 5–6.
+- **Ämne/källa:** Branschbesked och ETG-protokoll (L-SK-04)
+- **Tillfälligt val tills svar finns:** Att bekräftelsen i anmälningsspåret får lämnas till organiseraren i scenario 5–6.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-060
-- **Fråga:** ETG aviserade stopp i SvK:s Månadsvis tim för leveransperioder efter årsskiftet 2019/2020. Produktregistret anger utgång under 2020. Den senare avvisningen av L403 i PRODAT har sin egen start 1 april 2020. S03/PLSI, LPRI och FLSI har egna aktiva poster.
-- **Ämne/källa:** Branschbesked och ETG-protokoll
-- **Tillfälligt val tills svar finns:** ETG-avisering och produktregistrets historik för L403/profilkompensation.
+##### F-060 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): ETG-aviseringen om stoppet i Svk:s Månadsvis tim finns inte i underlaget.
+- **Ämne/källa:** Branschbesked och ETG-protokoll (L-SK-04)
+- **Tillfälligt val tills svar finns:** ETG-aviseringen om stoppet i Svk:s Månadsvis tim finns inte i underlaget.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-061
-- **Fråga:** Vägledningens huvudgren registrerar inmatningen utan ordinarie ersättning för den delade produktionen. Pröva separat om frivillig ersättning för överskott uttryckligen avtalats.
-- **Ämne/källa:** Branschbesked och ETG-protokoll
-- **Tillfälligt val tills svar finns:** Energiföretagens vägledning om energidelning.
+##### F-061 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Frivillig ersättning för överskott regleras inte och måste prövas mot det enskilda avtalet.
+- **Ämne/källa:** Branschbesked och ETG-protokoll (L-SK-04)
+- **Tillfälligt val tills svar finns:** Frivillig ersättning för överskott regleras inte och måste prövas mot det enskilda avtalet.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-062
-- **Fråga:** Datum: 2026-09-24; Besked: ETG går igenom den kommande r5-uppdateringen; Beslut: ETG kallar den nyare anvisningen med från- och tillkopplingsändringar preliminär och anger samma oktoberstart för de förenklade avvisningsreglerna.
-- **Ämne/källa:** Branschbesked och ETG-protokoll
-- **Tillfälligt val tills svar finns:** ETG:s genomgång 2026-09-24.
+##### F-062 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): ETG-protokollet 2026-09-24 saknas i underlaget. Att anvisningen kallades preliminär och att de förenklade avvisningsreglerna har samma oktoberstart kan inte styrkas.
+- **Ämne/källa:** Branschbesked och ETG-protokoll (L-SK-04)
+- **Tillfälligt val tills svar finns:** ETG-protokollet 2026-09-24 saknas i underlaget. Att anvisningen kallades preliminär och att de förenklade avvisningsreglerna har samma oktoberstart kan inte styrkas.
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-#### Källa som behövs: EIFS 2025:1
+#### Källa som behövs: Ei:s beslut och vägledningar (L-SK-08)
 
-##### F-063
-- **Fråga:** Webbplatsen eller appen ska ange kundgränssnittet, vilka dataprotokoll som stöds, vad det kan användas till och hur elanvändaren gör för att använda det. Elanvändarens Mina sidor ska visa om gränssnittet är aktivt. Detta är en separat informationsskyldighet. Den ger inget stöd för att ändra 2025 års rapportstatus för N eller lägga till ett krav på att dela mätarens dekrypteringsuppgifter.
-- **Ämne/källa:** EIFS 2025:1
-- **Tillfälligt val tills svar finns:** Webbplatsinformation om kundgränssnittets dataprotokoll och visning på Mina sidor.
+##### F-073 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Ei:s konsekvensutredning (2025-03-19), motivtexten och införandeseminariet finns inte i underlaget. Ediel-koden saknas (se F-019).
+- **Ämne/källa:** Ei:s beslut och vägledningar (L-SK-08)
+- **Tillfälligt val tills svar finns:** Ei:s konsekvensutredning (2025-03-19), motivtexten och införandeseminariet finns inte i underlaget. Ediel-koden saknas (se F-019).
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-#### Källa som behövs: EU 2023/1162
-
-##### F-064
-- **Fråga:** Informera kunden genom kundportalen enligt J31. Avgränsa valet till mätpunkter med fastställd kundkoppling.
-- **Ämne/källa:** EU 2023/1162
-- **Tillfälligt val tills svar finns:** J31 i den svenska procedurrapporten (nationell kartläggning enligt 2023/1162) finns inte i underlaget.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-065
-- **Fråga:** Förfarande 1 omfattar både konventionella och smarta mätare enligt rapportmallen. Primär aktör är slutkunden. Nätföretagets konto för kunder med nätavtal föregår identifiering och val av mätpunkt. Använd förfarande 1 när kunden begär sina egna data.
-- **Ämne/källa:** EU 2023/1162
-- **Tillfälligt val tills svar finns:** Rapportmallen för förfarande 1 och den svenska rapporten saknas; EU-tabell III.1 finns men nämner inte konto-ordningen.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-#### Källa som behövs: EU-vägledning (ENTSO-E/EU DSO)
-
-##### F-066
-- **Fråga:** Vägledningen lägger steg 1.19 i de 24 timmarna räknat från 1.13. Den aviserade framtida dagen styr när de nya uppgifterna används. En senare annullering eller en process som hindrar bytet kräver eget utfall.
-- **Ämne/källa:** EU-vägledning (ENTSO-E/EU DSO)
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-067
-- **Fråga:** Customer Switching visade ett tjeckiskt landunderlag. Den svenska posten avser 2023/1162 om mät-/förbrukningsdata. JWG-mallens exakta celler anger vilken nationell information som kan fylla de öppna fallen. Ediels publika testfall ger förväntningar på egna teststeg.
-- **Ämne/källa:** EU-vägledning (ENTSO-E/EU DSO)
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-068
-- **Fråga:** Tillämpligt scenario: VD-01 · svensk mappning; Exakt underlag: Svensk beskrivning av objekten och 1.13–1.19 respektive 2.1–2.12, vilka steg som kombineras, ordning, avräkningspunktstyper, aktörsroller och villkorade undantag. Ange exakt version och från-datum.; Flik i matrisen: Regler vid leverantörsbyte v46
-- **Ämne/källa:** EU-vägledning (ENTSO-E/EU DSO)
-- **Tillfälligt val tills svar finns:** Manuellt läst. Svensk kartläggning av steg 1.13–1.19 och 2.1–2.12 (EU 2026/855 art. 9) finns inte i underlaget. Saknad källa: Ei:s kartläggning/TSO-DSO-mallen (Template.xlsx).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-069
-- **Fråga:** F anger nationellt exempelvärde, G teknisk notation, H dokumentlänk och I kommentar. Rapportera varje svenska attribut och signifikant villkor. Läs märkningen E, G och H i kolumn A och respektive attribut i kolumn C.
-- **Ämne/källa:** EU-vägledning (ENTSO-E/EU DSO)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-3; saknad källa: JWG-bilagan med kolumnerna E–I (nationellt exempelvärde, notation, länk) finns inte i underlaget.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-070
-- **Fråga:** Customer Switching visade en tjeckisk rad daterad 1 december 2026. Svenska underlagets B1 anger 2023/1162 och dess procedurflikar gäller mätdataåtkomst. Svensk 2026/855-mappning behöver egen publicering eller annat kvalificerat svenskt styrdokument.
-- **Ämne/källa:** EU-vägledning (ENTSO-E/EU DSO)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: JWG/ebIX Customer Switching-mappning och svensk publicering av 2026/855-mappningen.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-071
-- **Fråga:** JWG placerar framtidsdaterat 1.19 i teknikfönstret från 1.13, med framtida giltighet. Förordningens tabell anger bytesdagen för 1.19 och diagrammet visar en aktiveringshändelse före 1.18–1.19. Svensk Z04L och F210 bär framtida start.
-- **Ämne/källa:** EU-vägledning (ENTSO-E/EU DSO)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-5; saknad källa: JWG-mappningen av 2026/855; förordningen själv finns i sfs/ men anger inte JWG:s teknikfönster.
-- **Berörda fält (1 rader):** Z04L 210
-- **Svar:** 
-
-#### Källa som behövs: Ei:s beslut och vägledningar
-
-##### F-072
-- **Fråga:** Ei:s ärendesammanfattning anger att myndigheten har förelagt Ellevio att erbjuda samlad nedladdning per anläggningsidentitet med uppmätt upplösning och godtagbart format senast 31 januari 2027. Historikomfång är minst tre år eller den kortare avtalsperioden. Fram till åtgärden ska Ellevio lämna uppgifterna på motsvarande sätt på begäran utan dröjsmål. Datumet gäller Ellevio i detta tillsynsärende.
-- **Ämne/källa:** Ei:s beslut och vägledningar
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-073
-- **Fråga:** Ei:s konsekvensutredning daterad 19 mars 2025 visar uttryckligen övergången från en samlad mätvärdesregel till preliminära rapporter även för månadsavräknade individuella kvartsvärden. Motivtexten upprepar att värdena ska märkas som preliminära och ersättas. Ei:s införandeseminarium beskriver samma krav och metodråd.
-- **Ämne/källa:** Ei:s beslut och vägledningar
-- **Tillfälligt val tills svar finns:** Manuellt läst EIFS 7 kap. 5 §. Raden handlar om Ei:s konsekvensutredning 2025-03-19 och införandeseminariet. Saknad källa: Ei:s konsekvensutredning och seminariematerial.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-074
-- **Fråga:** Ei vägleder att ombudet är berättigad part i den situationen och att kunden ska godkänna tillstånd för den faktiska mottagaren. Nätföretaget debiterar då ombudet för sina kostnader och behöver enligt vägledningen avtala med det om avgifter. Det är ett eget aktörsbesked från delegering av sökandes administrativa arbete.
-- **Ämne/källa:** Ei:s beslut och vägledningar
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: Ei:s frågor och svar om ombud som berättigad part och nätföretagets avgifter.
+##### F-074 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Ei:s vägledning om att ombudet är berättigad part, och avtalet om avgifter, finns inte i underlaget.
+- **Ämne/källa:** Ei:s beslut och vägledningar (L-SK-08)
+- **Tillfälligt val tills svar finns:** Ei:s vägledning om att ombudet är berättigad part, och avtalet om avgifter, finns inte i underlaget.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 ##### F-075
 - **Fråga:** Behåll Ei:s explicit grupperade vägledning i beslutsunderlaget. Nätmyndighetens FAQ är vägledning. Vid differentialutfall behövs ett kvalificerat tillämpningsbesked med förenlig lagtolkning innan uppgifterna görs till automatisk definitiv spärr. Håll förordningens anmälningsfält aktiva även under osäker klassning.
-- **Ämne/källa:** Ei:s beslut och vägledningar
+- **Ämne/källa:** Ei:s beslut och vägledningar (L-SK-08)
 - **Tillfälligt val tills svar finns:** Ei:s webbsida ”energidelning frågor och svar”.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-#### Källa som behövs: Elmarknadshandboken 26B
+#### Källa som behövs: Elsystemförordningen (L-SK-09)
 
-##### F-076
-- **Fråga:** 23B behöll preliminärmeningen om timmätt delvolym. Meningen om separat timmätt delvolym togs bort ur §7.2.4, med ändringsnot att den delen inte längre gäller. 24A ersatte timmätta med kvartsmätta i den kvarvarande meningen. 26B behåller den lydelsen och hänvisar till §7.2. Bytet av ord styrker en textändring. Ett tekniskt återinförande behöver eget besluts- eller formatunderlag.
-- **Ämne/källa:** Elmarknadshandboken 26B
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Elmarknadshandboken 23B och 24A (versionshistorik för §7.2.4); bara 26B finns i underlaget.
+##### F-077 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): EU-direktivets krav (månadsvis kommunikation, kontaktpunkt) och hur det ersätts i Sverige. Direktivet finns inte i underlaget.
+- **Ämne/källa:** Elsystemförordningen (L-SK-09)
+- **Tillfälligt val tills svar finns:** EU-direktivets krav (månadsvis kommunikation, kontaktpunkt) och hur det ersätts i Sverige. Direktivet finns inte i underlaget.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-#### Källa som behövs: Elsystemförordningen
+#### Källa som behövs: Processbeskrivningar (PK) (L-SK-05)
 
-##### F-077
-- **Fråga:** EU-direktivet anger att relevanta mätdata ska övervakas, samlas in, valideras och kommuniceras minst månadsvis till berörda och att en kontaktpunkt ska kunna registrera arrangemang, lämna praktisk information, ta emot ändrade mätpunktsuppgifter och vid behov validera metod. Sverige bygger mätåtkomst på befintliga roller och förordningens register hos elleverantörer. Månadsvis kommunikation ersätte
-- **Ämne/källa:** Elsystemförordningen
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: direktiv (EU) 2024/1711 (mätdata minst månadsvis, kontaktpunkt) och propositionen s.154. Elsystemförordningen 13 kap. finns i sfs/ men anger inte detta.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-#### Källa som behövs: Processbeskrivningar (PK)
-
-##### F-078
-- **Fråga:** Box PK43 4.3.6 Roll, villkor och spårbart utfall M/K. Versionera bekräftad områdes-, punkt- och nätägarändring. BI hanteras per giltighetsdag och berörda mottagare enligt ST-01–06, inklusive den särskilda grenen för nätföretagsförvärv.
-- **Ämne/källa:** Processbeskrivningar (PK)
+##### F-078 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Box PK43 4.3.6, ST-01–06 och utfallet M/K finns inte i underlaget.
+- **Ämne/källa:** Processbeskrivningar (PK) (L-SK-05)
+- **Tillfälligt val tills svar finns:** Box PK43 4.3.6, ST-01–06 och utfallet M/K finns inte i underlaget.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-#### Källa som behövs: Svenska kraftnäts avtal och villkor
-
-##### F-079
-- **Fråga:** Gällande §2.1 anger anmälan av nytt reglerobjekt tre dagar före start. SvK:s strukturwebb anger 14 dagar för att lämna den länkade anläggningsförteckningen. Kvalificera eventuell överlappande handläggning för aktören och håll båda uttryckliga källutgångarna. Importera inte 14 dagar som ny generell avtalsfrist.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Balansansvarsavtalet §2.1 (tre dagar) och Svenska kraftnäts strukturwebb (14 dagar) finns inte i underlaget.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-080
-- **Fråga:** Hitta nätföretaget via fakturan eller Svenska kraftnäts nätområdeskarta. Ei ger vägledning och länkar till kartan. Nätföretaget ska publicera förfarande och länk till den egna kundportalen.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Ei:s vägledning och Svk:s nätområdeskarta finns inte i underlaget.
-- **Berörda fält (1 rader):** S01 X
-- **Svar:** 
-
-##### F-081
-- **Fråga:** Ny handel 14 april 2026 och första leverans 15 april. Svenskt individuellt FCR-resultat är A38 XML 6.4 i den publicerade efterföljande profilen.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Datum för ny handel (14/15 april 2026) och A38 XML 6.4 för FCR står i Svk/Nordic MMS-dokument som saknas.
-- **Berörda fält (1 rader):** S08 X
-- **Svar:** 
-
-##### F-082
-- **Fråga:** Använd tilldelat reglerobjekts-ID och dess anläggningslista. Knyt rätt BRP, anläggningsnamn, GS1-identitet, nätområde, elområde och realtidsmätningsstatus. SvK kan tilldela namn/ID. Avslutat ID kan inte återanvändas eller överlåtas.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-083
-- **Fråga:** Guiden anger paketfönster M till M+1, 04.00 dagligen, ingen distribution om data inte rapporterats och inga väntade kvittenser för de distribuerade paketen. Detta är en egen distributionspolicy.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Berörda fält (1 rader):** S04 X
-- **Svar:** 
-
-##### F-084
-- **Fråga:** BRP rapporterar till SvK i MW per 15-minuterskvart senast D−1 16.00 och vid förändring fram till T−45 före leveranskvarten. Knyt egen förregistrerad objektidentitet. Rapportens avtalsnamn är Reglerobjektsplan. Ett aktivt meddelandeformat för den individuella BRP-vägen kräver avtalad teknisk profil. RECI rapporterar annan data.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-085
-- **Fråga:** Uppföljning av utebliven S04-2 följer paketguidens 04.00 och regel om distribution när data rapporterats. 60→15-beskedet gäller tidsserier med båda versionerna.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Berörda fält (1 rader):** S04 X
-- **Svar:** 
-
-##### F-086
-- **Fråga:** BRP-index anger 5938–3 som gällande från 1 september 2026 och 5938–2 som tidigare. Samma ≥50 MW-kriterium finns i tidigare, aktuell och remitterad bilaga 2. Aktuell strukturblankett har samma bytes som V43. Remissen 5938–4 stängde 26 oktober 2026 och ändrar inte den här 50 MW-texten. Underlaget innehåller ingen bekräftad ny aktivering eller lösning av blankettens likhetsfråga.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-087
-- **Fråga:** Planvärdet är 15 minuters medeleffekt i MW för rätt förbrukningsreglerobjekt. Bilaga 1 utesluter Grundreglerobjekt i förbrukningsgrenen. Planfristen beräknas i aktuell tid men data tidsmärks i svensk normaltid året runt enligt §3.1. Reglerobjektsplan och E31 avräkningsvärden kräver egna vägar.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Manuellt läst. H s.216 definierar bara reglerobjekt. Saknad källa: Svenska kraftnäts anvisning för planer och reglerobjekt (Bilaga 1 med förbrukningsreglerobjekt, 15-minuters medeleffekt i MW).
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-088
-- **Fråga:** Dela strukturen om anläggningstyp, elområde eller BRP skiljer, eller om bara den ena anläggningen har realtidsmätning. Pröva varje relevant anläggnings egna RO- och anmälningsgrenar. Exakt aritmetisk summa skapar inget gemensamt RO över dessa gränser.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Manuellt läst. Delning av reglerobjekt per anläggningstyp, elområde och BRP finns inte i underlaget. Saknad källa: Svenska kraftnäts regler för reglerobjekt.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-089
-- **Fråga:** Omfattning för elhandel eller ESCO Villkorad balans-/reservmarknad. Vad att verifiera i systemet Utbyte av planer, realtidsdata, bud, avrop och rapporter kräver den aktuella behörigheten för respektive produkt samt aktuell anslutnings- och marknadsspecifikation.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** Hela raden (behörighet för balans-/reservmarknad, planer, bud, avrop).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-090
-- **Fråga:** BRP ska anmäla varje kvalificerad anläggning. Vid strukturförändring ska uppgiften lämnas utan anmodan före första dagen i aktuell leveransmånad. Två separata reglerbara industrianläggningar 30 och 20 MW kvalificerar var för sig även när deras gemensamma 50 MW-RO ännu är öppet. Anmälan av nytt RO eller övertagande enligt §2.1 och strukturrapport enligt §2.2.2 är separata steg.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** BRP:s anmälan av reglerbara anläggningar (>5 MW, 50 MW-RO).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-091
-- **Fråga:** Strukturera i samråd med SvK. SvK lämnar strukturrapport till BRP vid varje förändring i den gemensamma informationsstrukturen. BRP jämför med egna uppgifter och tar en felaktighet till den ursprungliga uppgiftslämnaren. För likhetsfallet behöver rapporten kunna knytas till de egna punkterna och abonnemanget. En ändring på eSett når inte denna bevisgräns.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor
-- **Tillfälligt val tills svar finns:** SvK:s rutin för strukturrapport till BRP.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-#### Källa som behövs: Sveriges rapportmall till EU
-
-##### F-092
-- **Fråga:** J35 anger 15 minuter. EIFS anger uppmätt eller registrerad energiupplösning och har uttryckliga bestämmelser om månadsmätvärden. Utgå från seriens faktiskt mätta upplösning och dess tillämpliga rapporteringsvillkor.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-093
-- **Fråga:** Rapporten anger automatiserad kontroll vid inloggning, normalt med e-legitimation. Vilket autentiseringsprotokoll som används, exempelvis SAML, lämnas oreglerat i rapporten.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** S03 X
-- **Svar:** 
-
-##### F-094
-- **Fråga:** Sverige rapporterar steget som genomfört och ej integrerat i H40. Bedöm tid, omfattning och åtkomst. Rapporten anger ingen nationell standardlista för avvisningsorsaker. Intern rollöverföring kan ske inom samma nätföretag där funktionerna sammanfaller.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: Sveriges rapportmall (cell H40).
-- **Berörda fält (1 rader):** S08 X
-- **Svar:** 
-
-##### F-095
-- **Fråga:** Kundens system är både producent och mottagare för modellsteget P. J12 anger vilka mätuppgifter som lämnas och K13 anger att Sverige saknar krav på ett separat dekrypteringsförfarande. Den fysiskt lagrade noten i C13 avgränsar vidare användning, behandling och överföring av bearbetningsbara uppgifter till utanför referensmodellen. Varken noten eller uppgiftslistan ändrar rapportens G12=No.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: rapportmallens celler G12, J12, K13 och C13.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-096
-- **Fråga:** Svensk rapport anger Yes. Behåll kundens autentisering i nätets kundkanal och knyt den till den återkallelse som kunden faktiskt får göra.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Sveriges rapportsvar "Yes" för steget slutkund → tillståndsadministratör.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-097
-- **Fråga:** Bedöm vilka uppgifter nätet behöver för att verifiera kund och mätargränssnitt. Rapporten anger identifiering före aktivering. Kundens begäran om lokalt flöde har en egen process.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Uppgifter för aktiveringsbegäran av kundgränssnitt enligt svensk rapport.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-098
-- **Fråga:** Sverige rapporterar No och NA. K42 förklarar att nätföretaget har båda rollerna och att kommunikationen sker inom samma kundportal. Hantera begärans utfall i den gemensamma processen. L42 har inget införandedatum.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Sveriges rapportsvar No/NA i K42/L42.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-099
-- **Fråga:** Rapporten mappar flera tekniska och administrativa roller till nätoperatören. Pröva varje ansvar enligt EU och den verkliga rollen. Några aktörsrader anger ett publicerat Vattenfallsexempel.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Sveriges rollmappning i rapportens Table I och II.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-100
-- **Fråga:** J19 anger samma autentiseringsprincip för konsument och företag. Kontrollera därefter rätt kund och berörd organisations behöriga företrädare.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-101
-- **Fråga:** J52 anger att kommunikationen sker i kundportalen. Koppla återkopplingen till den aktuella begäran. Rapporten anger ingen särskild transportkvittens, extern mottagare eller meddelandekod för portalfelet.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
+#### Källa som behövs: Sveriges rapportmall till EU (L-SK-10)
 
 ##### F-102
 - **Fråga:** Sverige rapporterar Ediel push och felmeddelande till berättigad part om sändning misslyckas. J60 säger No på frågan om slutkunden underrättas om just det sändningsfelet. Välj rätt UTILTS och kvittens i egen anvisning. Skilj detta från kundens tillståndsbesked.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna; Ediel-underlaget anger inget meddelande för steget.
+- **Ämne/källa:** Sveriges rapportmall till EU (L-SK-10)
 - **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-103
-- **Fråga:** Svensk rapport anger Yes. Ge kunden valideringsresultat och tydligt skäl vid ogiltig begäran enligt EU-steget. Detta är nätets egen kundkanal.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-104
-- **Fråga:** Informera kunden i portalen om varför den begärda dataleveransen inte godkänns. Rapportens J45 bekräftar skyldigheten att ange skäl. Detta är ett annat resultat än identifieringskontrollen i steg 1.4.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna (cell J45).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-105
-- **Fråga:** Slutkunden tar fram nätföretagets kontaktuppgifter från nätavtalet eller fakturan. EU-referensen anger behörig myndighet som informationsproducent och slutkunden som mottagare. F9 anger att något referensobjekt för utbytet saknas. Det svenska exemplet anger var kunden får uppgiften.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna (exemplet om nätavtal/faktura, F9).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-106
-- **Fråga:** O är rådatapaketet. P avser bearbetningsbara data i nästa steg. För 6.3 anger den svenska rapporten No och specificerar flera P-attribut bara som ej angivna i regleringen.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna (No-status för 6.3).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-107
-- **Fråga:** Tillämpligt scenario: Rapporterade No, NA och tomma procedurstatusar; Exakt underlag: Knyt bland annat III.3 3.1/3.2/3.5 och III.4 4.5/4.7–4.9 till en konkret regel eller dokumenterad motpartsprocess.; Flik i matrisen: Gränsfall för mätdata v49
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-5; saknad källa: Sveriges rapport (SE_template for reporting.xlsx) med procedurstatusar för tabell III.3–III.4.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-108
-- **Fråga:** Portalen visar de mätpunkter som hör till kunden. Kunden kan välja de egna punkter vars uppgifter ska hämtas. Redovisa mätvärden separat per anläggningsidentitet i leveransen.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Sveriges rapportmall (SE_template for reporting.xlsx).
-- **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 ##### F-109
 - **Fråga:** Publicerat G9 är No. K9 beskriver att tillgången ska avslutas när avtalet upphör och att det sker via meddelande till nätet. Behåll den egna triggern i EU-förfarandet. Lägg ingen artificiell väntan eller kundbegäran före avsändandet.
-- **Ämne/källa:** Sveriges rapportmall till EU
+- **Ämne/källa:** Sveriges rapportmall till EU (L-SK-10)
 - **Tillfälligt val tills svar finns:** Sveriges rapportmall (celler G9/K9).
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-110
-- **Fråga:** Sverige rapporterar ingen separat avisering eftersom nätföretaget också är tillståndsadministratör. Återkalla berörda tillstånd i enlighet med faktisk punkttilldelning. I är det tryckta stegets informations-ID.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Sveriges rapportmall.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-111
-- **Fråga:** Sverige rapporterar No och NA. K47 anger att sammanställningen sker inom en och samma nätföretagsplattform. J47 innehåller bara blanktecken och L47 har inget införandedatum. Leveransskyldigheten i steg 1.12 gäller.
-- **Ämne/källa:** Sveriges rapportmall till EU
-- **Tillfälligt val tills svar finns:** Sveriges rapportmall (J47/K47/L47).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-#### Källa som behövs: UTILTS 25-A-5
-
-##### F-112
-- **Fråga:** Fysisk fältväg: SG11/STS/C601/9015; Fältnummer som tryckt: 535(ommöjligt); Förekomst: 1; Jämförelse: Enbart U3
-- **Ämne/källa:** UTILTS 25-A-5
-- **Tillfälligt val tills svar finns:** Jämförelsen gäller UTILTS 25-A-3 (U3), som inte finns i underlaget; U 25-A-5 har bara revisionsnotering om fält 535.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-113
-- **Fråga:** Tabellgrupp: Mätning och avräkning; Fält: 534; Typ: E66; Status i U3: -; Fysisk fältväg: SG6/RFF+BD/C506/1154; Tryckt jämförelse: Cell enbart i U3
-- **Ämne/källa:** UTILTS 25-A-5
-- **Tillfälligt val tills svar finns:** Cell som bara finns i UTILTS 25-A-3; U3 saknas i underlaget.
-- **Berörda fält (1 rader):** UTILTS 534
-- **Svar:** 
-
-##### F-114
-- **Fråga:** Fysisk fältväg: SG11/STS/C556/9013; Fältnummer som tryckt: 535; Förekomst: 1; Jämförelse: Enbart U3
-- **Ämne/källa:** UTILTS 25-A-5
-- **Tillfälligt val tills svar finns:** UTILTS-anvisningen revision 3 (U3).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-#### Källa som behövs: UTILTS-anvisning 25.A r3 (äldre utgåva)
-
-##### F-115
-- **Fråga:** Bevara samma funktionsgräns för de aktuella E5SE5A-utgåvorna enligt gällande guide. Byt inte statusregeln mot en antagen äldre upplaga på grund av att samma UNH-association används.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Jämförelse mellan 2024-utgåvan, r3 och r5 av UTILTS-guiden; endast 25-A-5 finns i underlaget.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-116
-- **Fråga:** Område: Historiska mätar- och energikontroller; Ansvar: Mottagare och sändare; Villkor: Rätt guideoriginal är styrkt till det faktiska behandlingsfallet.; Bygghantering: R3 har äldre kontrolltext i Bilaga 2. R5 utesluter kontroll mellan mätarställning och energivolym och har E19 utgången. R5 förlägger angivna energikontroller E97/E98/E90 till E30 och aggregat där villkoren gäller.; Tillämpningsgrä
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext); r3 finns inte i underlaget.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-117
-- **Fråga:** Inget ändrat E31-bygge. F534 och aktiva S08-grenar återinförs inte genom den generiska RFF/BD-listan.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** UTILTS 534
-- **Svar:** 
-
-##### F-118
-- **Fråga:** Använd källans egna observationstypsfält vid historisk tolkning. Produktbokens generiska värdeklassning avgör ingen ny fysisk variant.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** S08 516
-- **Svar:** 
-
-##### F-119
-- **Fråga:** Tabellgrupp: Mätning och avräkning; Fält: 534; Typ: S05; Status i U3: -; Fysisk fältväg: SG6/RFF+BD/C506/1154; Tryckt jämförelse: Cell enbart i U3
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** UTILTS 534
-- **Svar:** 
-
-##### F-120
-- **Fråga:** Följ svensk r3 för svenskt historiskt S08. Bind F511, F532 och områdes- och aktörsvillkor till svenska tabellen. AGG-exemplet visar PIA och DTM+368.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Manuellt läst U s.6. S08-tabellerna finns bara i r3. Saknad källa: UTILTS-anvisning 25.A.3 (r3) för historiskt S08.
-- **Berörda fält (1 rader):** S08 260b
-- **Svar:** 
-
-##### F-121
-- **Fråga:** Jämförbara svenska 123 statusceller oförändrade. Enda borttagna raden är F534, redan streck i r3:s båda egna mätkolumner.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Manuellt läst. Jämförelsen mot r3:s statusceller kräver UTILTS 25.A.3 (r3), som saknas.
-- **Berörda fält (1 rader):** UTILTS 534
-- **Svar:** 
-
-##### F-122
-- **Fråga:** Placera orsakstexten i C556/9012 enligt elementordningen vid den historiska tolkningen. Behåll källornas exakta exempel och notera fältpositionsavvikelsen.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** S08-tabellerna i r3 och fältpositionen C556/9012.
-- **Berörda fält (1 rader):** S08 X
-- **Svar:** 
-
-##### F-123
-- **Fråga:** För månadsmätt stående heltal används tolerans 1 vid konstant 1, annars konstantens belopp. För tim/kvart används den kvalificerade upplösningen enligt exemplen och den sista föränderliga siffran. Källans två exempel ger 7140 ±10 och 23456,7 ±0,1. Fastställ tolerans för egen mätare och bedöm på nytt vid byte eller förändring.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** Toleransregler för registervärden (7140 ±10, 23456,7 ±0,1).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-124
-- **Fråga:** Håll den lokala XOR-kontrollen i r3:s egna observationsgrupp och behåll S16:s textvillkor.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** r3:s S08-regler.
-- **Berörda fält (1 rader):** S08 535
-- **Svar:** 
-
-##### F-125
-- **Fråga:** Fysisk fältväg: SG11/STS/C556/9012; Fältnummer som tryckt: 536; Förekomst: 1; Jämförelse: Enbart U3
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: U 25.A r3 (jämförelsen "enbart U3" kan inte prövas). I r5 har fälten 535–538 utgått (U 25.A-5 s.6).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-126
-- **Fråga:** Välj F537 i QTY+194 för accepterad eller F538 i QTY+195 för ej accepterad budvolym för just observationen. För ej accepterad volym kan F535 anges med STS+14 och S16 för överhoppat bud. Med orsakskod krävs F536 orsakstext i egen C556/9012.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: U 25.A r3 (S08-reglerna). Enligt U 25.A-5 s.6 upphör S08 efter 2026-04-14 och fälten 535–538 har utgått.
-- **Berörda fält (1 rader):** S08 537
-- **Svar:** 
-
-##### F-127
-- **Fråga:** Fält 534 i S07: -; väg SG5/SG6/RFF+BD/C506/1154; format an..70, C506/1153=BD och 1154 ej blankt i historiskt S08. Utelämna 534 i S07 enligt egen tryckt streckcell. Eventuella noter för andra varianter tillämpas i deras eget omfång.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: U 25.A r3 s.58. I r5 står 534 inte i fälttabellerna; s.8: "Det är endast i meddelandetyp S08 som referens till budidentitet, fält 534, används."
-- **Berörda fält (1 rader):** S02 534
-- **Svar:** 
-
-##### F-128
-- **Fråga:** Behåll historiskt BPI i r3 och lämna aktiv r5-profil till verifierad motpart eller förtydligande. Använd separat XML-villkor där eget paket stödjer det.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-5; saknad källa: U 25.A r3 (historiskt BPI); den aktiva r5-profilen anges inte i raden.
-- **Berörda fält (1 rader):** UTILTS 311
-- **Svar:** 
-
-##### F-129
-- **Fråga:** Bevara r3-exemplet som historisk EDIFACT och följ separat XML-flödesregel för den angivna FCR-processen.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-5; saknad källa: XML-flödesregeln för FCR-processen (eSett/Svk) och U 25.A r3.
-- **Berörda fält (1 rader):** S08 535
-- **Svar:** 
-
-##### F-130
-- **Fråga:** Behåll aktuella katalograden som tryckt historik. För historisk r3-tråd styr F537/F538 och egen budprocess. Generisk produktpost F516 räcker inte för att välja S08:s fysiska kvantitetsfält.
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** UTILTS r3 med S08 (r5 saknar S08).
-- **Berörda fält (1 rader):** S08 537
-- **Svar:** 
-
-##### F-131
-- **Fråga:** Tabellgrupp: Mätning och avräkning; Fält: 534; Typ: E31; Status i U3: -; Fysisk fältväg: SG6/RFF+BD/C506/1154; Tryckt jämförelse: Cell enbart i U3
-- **Ämne/källa:** UTILTS-anvisning 25.A r3 (äldre utgåva)
-- **Tillfälligt val tills svar finns:** UTILTS-anvisning r3 (U3).
-- **Berörda fält (1 rader):** UTILTS 534
-- **Svar:** 
-
-#### Källa som behövs: eSett/NBS-dokumentation
-
-##### F-132
-- **Fråga:** Utbudsbladet för november 2026 beskriver struktur och tidsserier per intervall. Marknadsaktörens rätt och datafamilj väljs för den egna tjänsten. Underlagen dokumenterar inget exakt HTTP-svar eller schema vid tomt giltigt intervall. Ingen 200/204/404-gren läggs till E73/E74 eller till REST utan endpointens offentliga kontrakt.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett:s utbudsblad november 2026 och Information Service/REST-kontrakt finns inte i underlaget.
-- **Berörda fält (1 rader):** E73 X
-- **Svar:** 
-
-##### F-133
-- **Fråga:** Nätet ska fortfarande rätta och rapportera relevant underlag enligt EIFS. En redan skapad och skickad eSett-faktura görs normalt inte om. Källan anger eSett-fel eller extraordinära omständigheter som undantag, i övrigt bilateral hantering enligt nationella regler. Spara rapportversion, stängd period och fakturastatus separat.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Regeln om att eSett-faktura normalt inte görs om står i eSett:s handbok, som inte finns i underlaget. Handboken (H s.207) definierar bara balansavräkning.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-134
-- **Fråga:** Använd elleverantör RE, MGA, förbrukningstyp och giltighet. NBS anger särskild BRP-kombination per månad för svensk schablonavräkning. ECP publicerar ingående NBS-CONI och NBS-ACK-CONI för struktur samt utgående Consumption MEC Active/Delta. Bevara egen strukturstatus och bevis för leveransperioden.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** NBS-CONI, NBS-ACK-CONI och Consumption MEC Active/Delta beskrivs i eSett:s dokumentation som saknas i underlaget.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-135
-- **Fråga:** Dokumenttypen är E31 och EnergyBusinessProcess är E44. Rollen, partidentiteterna och ECP-profilen konfigureras för sin riktning.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-136
-- **Fråga:** Rapportera Z01 (Normal) från leveransdagen. Välj serie och MEC enligt den giltiga strukturen i eSett.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Berörda fält (1 rader):** Z02 X
-- **Svar:** 
-
-##### F-137
-- **Fråga:** Avläst: NBS 5.6 EN §5.4.3.3 säger svensk sammanlagd produktion <1 MW per RE, produktionstyp och MGA. Den informella svenska översättningens motsvarande Sverige-mening säger per elnätsföretag och nätavräkningsområde.; Dom: Använd avtalsgrundens EN för eSett-dimensionerna. EIFS har eget krav på per elleverantör/BRP och typ. Gör inte nätägarens id till ensam gruppnyckel för en svensk aggregerad produ
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext); i underlaget finns bara TGT-handledningen för NBS.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-138
-- **Fråga:** E02 tillsammans med A04 kan beskriva vanlig uppmätt förbrukning. E01/A04 beskriver total profilerad förbrukning och E01/A15 profilerade nätförluster. Svensk profilavräknad XML kräver BRP enligt §5.2.2. BRS rad 1.5 DSO→elleverantör och 1.6 DSO→BRP ligger utanför eSett. E01 märker inte en svensk PLSI/LPRI/FLSI-rutt eller en faktisk aktiv objektserie.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-139
-- **Fråga:** PLSI tar S03 preliminära månadsandelar per BRP/MGA och typ. LPRI tar E31/E44 kvartens områdesprofil per MGA. FLSI tar E31/E43 slutliga månadsandelar per BRP/MGA och typ. De är tre separata EDIFACT-flöden i Basse. Basse trycker E5SE1B revision 12. E5SE5A:s svenska wireguide kan inte ensam styrka vilken revision eSett har aktiverat.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** S03 X
-- **Svar:** 
-
-##### F-140
-- **Fråga:** Använd avsändarunik TimeSeries ID, en MGA per serie, E17 och korrekt BusinessType (A04, A72 eller B28 i respektive fastställd svensk klass). Det publicerade eSett-exemplet för E02 förmedlar RE som BalanceSupplier; håll verifierad RBR i strukturen. BRS:s separata BalanceResponsible-element är villkorligt och tabellen kräver det för svensk schablonavräkning. Rapportvärden är energi i kWh eller MWh. 
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-141
-- **Fråga:** eSett anger REST-produktionsstart 6 oktober 2026 och parallellgång med SOAP till maj 2027. SOAP:s NoDataFound är dokumenterat i den separata Information Service-guiden. UTILTS E73/E74 har egen Ediel-svarskedja.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-142
-- **Fråga:** Tillämpligt scenario: V44-B11 · G02; Exakt underlag: Knyt PLSI, LPRI eller FLSI till rätt roll, period, avtal och kvitto. Styrk exakt produkt, mottagare och frist för handbokens särredovisade kvartsmätta månadsvolym.; Flik i matrisen: Byggfacit E31 S03 S04 och E74
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-143
-- **Fråga:** Beslut, frist och förväntat utfall eSett 5.6 tabell 6 ger nätägaren 10 dagar efter leveransdagen i Sverige för konsumtion i MGA, sammanslagen produktion i MGA, produktionsenhet och PU–RE-relation när deras krav är uppfyllda. Behörig RE, MGA och giltig RBR för konsumtion eller produktion kontrolleras per strukturtyp. MGA Imbalance Retailer har separat första giltighetsdag tidigast dagen efter ändri
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Raden bygger på eSett NBS Handbook 5.6 tabell 6 (10 dagar, MGA Imbalance Retailer). Saknad källa: eSett NBS Handbook 5.6.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-144
-- **Fråga:** MeteringPointType E18, SettlementMethodType E02 och BusinessType A01. Identifiera serie, part och nätavräkningsområde enligt profilens egna fält.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. MeteringPointType E18, SettlementMethodType E02 och BusinessType A01 hör till NBS BRS. Saknad källa: NBS BRS v4r8B och eSett:s ECP-lista.
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-145
-- **Fråga:** eSett anger helavvisning vid innehållsfel och återföring av fel via ACK eller Online Service. För E73/E74 enligt U5 är mottagaren i stället nätägaren i rätt roll. Tillämpa eSett:s särregel endast när kanalen faktiskt har den rollen och är vald, och håll den skild från BASSE:s paketdistribution.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Helavvisning och återföring via ACK/Online Service och BASSE:s inkommande EDIFACT-kanal finns inte i underlaget. Saknad källa: eSett-dokumentation och BASSE Kom §3.8.
-- **Berörda fält (1 rader):** E73 X
-- **Svar:** 
-
-##### F-146
-- **Fråga:** Kontrollera aktiv DSO i MGA, MGA knutet till rätt MBA, aktiv RE, tillämplig BRP/RBR och rätt consumption MEC med typ och giltighet för leveransperioden. DSO håller strukturen, eSett validerar och aggregerar mot BRP. En annan levande serie kan inte ersätta en ogiltig egen serie bara genom ett formatbyte.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. MGA/MBA/RE/RBR/MEC-validering är eSett:s strukturregler. Saknad källa: eSett NBS Handbook 5.6.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-147
-- **Fråga:** Dela tidsperioden i två separata meddelanden eller två tidsserier i samma meddelande. Knyt Z02 respektive Z01 till sin delperiod. Undvik överlapp och bortfall.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Bytet mellan Z02 och Z01 från 2026-11-01 finns inte i P, U, H eller produktlistan. Saknad källa: det meddelande (eSett/Svk) som anger kodbytet 2026-11-01.
-- **Berörda fält (1 rader):** Z02 X
-- **Svar:** 
-
-##### F-148
-- **Fråga:** Välj faktiskt dataflöde. RECI och MGXI är XML-flöden i eSett:s kommunikationsguide. PLSI (preliminära S03), LPRI (E31 E44 profil) och FLSI (slutliga E31 E43) anges som UTILTS EDIFACT i samma guide.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. RECI, MGXI, PLSI, LPRI och FLSI står i eSett:s kommunikationsguide. Saknad källa: eSett Communication Guide/BASSE.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-149
-- **Fråga:** MEASUREMENT_TYPE E01 tillsammans med CONSUMPTION_TYPE A04 betyder Profiled General. E01/A15 betyder Profiled Grid Losses. Dimensionerna ligger i eSetts utgående datapaket. De är skilda från ett inkommande RECI-fält och från svensk UTILTS PIA. Det äldre publika generiska GDP-exemplet är PT1H med platshållare, ingen bekräftelse av aktiv kvartfil.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. MEASUREMENT_TYPE/CONSUMPTION_TYPE i eSett:s datapaket finns inte i underlaget. Saknad källa: eSett:s beskrivning av datapaket (GDP).
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-150
-- **Fråga:** Gällande 5938–3 anger uppdatering till 45 minuter före leveranskvartens start. Remissen föreslår ett eget framtida intradagsskifte med 30 minuters stängningstid innan 25-minutersstycket ersätter 45-minutersstycket. För en eventuell ny driftregel krävs publicerad slutversion och det praktiska införandebeskedet för intradagsändringen.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: Svenska kraftnäts avtal 5938-3 och remissen om 30/25 minuter. (H s.63 gäller eSett:s stängning, inte RO-planfristen.)
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-151
-- **Fråga:** Tillämpa NBS egna serier, rapportörer och motparter. Förarbetet beskriver ordinarie inrapportering via leverantörens BRP. Särskild ekonomisk kompensation för energidelning behöver separat stöd.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: propositionen om energidelning och NBS-texten om kompensation.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-152
-- **Fråga:** Fråga: NBS XML och direktrapportering; Korsreferens: V17; NBS godkännandefall; NBS XML scheman; Vad som ska verifieras: Välj roller, namespaces, XSD-versioner och tillämpliga fältvillkor enligt avräkningsutbytet. Kräv portalens utfall per meddelandetyp och korrekt registrering hos eSett.; Status eller begränsning: Svenska prov och schemarötter kartlagda. Nio äldre XML-original har validerats med e
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: NBS BRS v4r8B och NBS XML-scheman (XSD).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-153
-- **Fråga:** Fråga: eSett, S04, S01/BSP och S05; Läge: Namngivna distributionsprofiler källstyrkta; Vad som behöver beläggas: Aktivt UNH/BPI och abonnemang per motpart, svenska S01/DGG-rutten samt exakt bilateral S05.; Flik i matrisen: Request, eSett och BSP
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Aktivt UNH/BPI och abonnemang per motpart för S04/S01/S05 hos eSett finns inte i underlaget. Saknad källa: eSett/Basse distributionsprofiler.
-- **Berörda fält (1 rader):** S04 311
-- **Svar:** 
-
-##### F-154
-- **Fråga:** Information Service Guide 8 september 2025 §2.5 PDF12 anger SOAP Fault NoDataFound när inga data finns för begärt tidsintervall, separat från InsufficientPrivileges. Basse Communications §5.1 PDF37 anger ENTSO-E Status Request Document 2.0 i egen Web Service.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: eSett Information Service Guide (2025-09-08) och Basse Communications §5.1.
-- **Berörda fält (1 rader):** E73 X
-- **Svar:** 
-
-##### F-155
-- **Fråga:** Tidigare Minor använder ProductionType Z02 före leveransdygn 1 november 2026 och Z01 från det dygnet. Dela en korsande period i två meddelanden eller två serier med varsitt intervall.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. ProductionType Z02/Z01 och bytet 2026-11-01 finns inte i underlaget. Saknad källa: eSett-meddelandet om ändringen.
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-156
-- **Fråga:** Tillämpligt scenario: Kompatibla flera punkter vid exakt 50 MW; Exakt underlag: Ange vilka punkter som ingår, elområde, BRP, typ, utrustning för realtidsmätning, samma effektgrund och värde samt giltig identitet och rapportkategori per kanal. Ange vem som tar emot strukturrapporten och vilket faktiskt svar som godkänner den.; Flik i matrisen: Regler för UTILTS v47
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Saknad källa: Svenska kraftnäts kommande BRP-avtal bilaga 2 och eSett-besked om struktur vid flera punkter kring 50 MW.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
+#### Källa som behövs: eSett/NBS-dokumentation (L-SK-02)
 
 ##### F-157
 - **Fråga:** Nätavgift och uppmätt energi följer sina egna grunder. Ei beskriver bestående balansansvar för uttagspunkten. NBS-handboken beskriver ordinarie rapportering per aktör och mätserie.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst elmarknadslagen 14 kap. 6 §. Ei:s beskrivning av bestående balansansvar och NBS-handboken saknas. Saknad källa: Ei:s vägledning om energidelning och eSett NBS Handbook.
+- **Ämne/källa:** eSett/NBS-dokumentation (L-SK-02)
 - **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-158
-- **Fråga:** Använd historiskt utdrag och bevara dess plats för marginalpris, budkvantiteter och referens.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Manuellt läst. Historiskt utdrag med marginalpris och budkvantiteter finns inte i underlaget. Saknad källa: det historiska S08/eSett-utdraget som raden avser.
-- **Berörda fält (1 rader):** S08 X
-- **Svar:** 
-
-##### F-159
-- **Fråga:** Område Framtida svensk intradag och eventuell separat bilateral stängning Operativ tolkning och verifierbart utfall SvK:s beslutade införande av 30 minuter på intradagsmarknaden är 9 mars 2027 för svenska budområden, inre svenska gränser och gränser mot Finland respektive Litauen. Övriga förbindelser rullas ut senare enligt SvK. H anger också en planerad ändring från 45 till 25 minuter för bilater
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** 30 minuters intradag från 9 mars 2027 och ändring 45→25 minuter för bilateral rapportering.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-160
-- **Fråga:** A04 för vanlig förbrukning, A72 för avkopplingsbar last, B28 för Large installation consumption. Använd E02 Non-profiled, E17 Consumption och PT15M i den svenska kvartsmätta grenen. A04 kan även användas i andra fall med egna settlement-/assetfält, så kontrollera hela tuplen.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** A04/A72/B28, E02, E17, PT15M i NBS XML.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-161
-- **Fråga:** Fysiskt 0..1. XSD ger Z01 och Z02. Välj kod efter varje leveransintervall när den tidigare Minor-strukturen växlar.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Fysiskt 0..1 och Z01/Z02 i E31-XSD (ebIX 2014pB).
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-162
-- **Fråga:** 5938–3 gäller från 1 september 2026. Byteidentiska avtal, /2702 och NBS 5.6 har lästs om från officiella URL. NMEG:s gällande publicerade BRS är 4.8.B den 16 oktober 2026. Septemberpaketet innehåller 4r8A och tidigare XSD-utgåva. Separera aktuell affärsspecifikation och publicerat schemas läsbevis.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Källornas publiceringsdatum (5938–3, NBS 5.6, BRS 4.8.B).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-163
-- **Fråga:** Skicka vanlig aggregerad förbrukning via RECI E31/E44 med E17, E02, A04 och PT15M om rapportvägen är avtalad. För den kvalificerade svenska produktvägen välj L639Q. Samma 50 MW-anläggning kan omfattas av BRP:s ≥50-gren. Villkoret är den styrkta klassen, inte en härledning av A04 enbart från MW.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** RECI E31/E44 med E17, E02, A04, PT15M och L639Q.
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-164
-- **Fråga:** XSD kan acceptera Z02. Kodvalet strider mot den publicerade leveransdagsregeln. Exakt funktionell eSett-retur eller registrerad MEC för en viss aktör kräver eget bevis.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Z02 mot leveransdagsregeln i eSett XML.
-- **Berörda fält (1 rader):** Z02 X
-- **Svar:** 
-
-##### F-165
-- **Fråga:** Giltiga BRP-nivåers profilerade MEC i området behövs före leveransmånaden. eSett skapar profilserien för MGA och tillhörande preliminära/slutliga andels-MEC efter strukturen. Förlustansvarig BRP tilldelas områdets profilerade obalans. Aktuell RE/BRP-relation, eSett-id och giltighetsperiod är egna bevis.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Profilerade MEC per BRP och eSett:s profilserie.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-166
-- **Fråga:** 1.2 gäller DSO→ISR för uppmätt E02. 1.4 beskriver DSO→ISR för profilerad E01. 1.5 DSO→elleverantör är svensk och utanför eSett. 1.6 DSO→BRP är också utanför eSett och föreslagen att tas bort. För faktisk svensk kvarkraft har eSett en egen uttryckligt dokumenterad EDIFACT-profil. Fastställ motpartens aktiva nationella roll innan val av dataform.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** Rollerna 1.2–1.6 i NBS-modellen och eSett:s EDIFACT-profil för kvarkraft.
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-167
-- **Fråga:** eSett Commissioning Plan 3 april 2023 PDF21–22 binder Preliminary Loadshare per MGA per BRP per Type till det publicerade S04-2. Originalet i Ediel AGG PDF29 visar EDIFACT BGM S04, 23-DDK-S04-S och E5SE5A. Basse paketguide 12 december 2025 PDF194–195 anger egna månadspaketet M–M+1 till BRP, dagligen 04.00 och ingen distribution vid inga rapporterade data. Basse §2.2 har ingen förväntad kvittens på
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett Commissioning Plan och Basse paketguide om S04/Preliminary Loadshare.
-- **Berörda fält (1 rader):** S04 X
 - **Svar:** 
 
 ##### F-168
 - **Fråga:** Tillämpligt scenario: V43-B08–B09; Exakt underlag: Utpekad svensk BSP-mottagarprofil och F311, avtalad S05-produkt och faktisk S04-2-version. För eSett REST återstår endpointens dokumenterade tomretur och registrerat aktörsomfång.; Flik i matrisen: Byggfacit S01 S05 och S06
-- **Ämne/källa:** eSett/NBS-dokumentation
+- **Ämne/källa:** eSett/NBS-dokumentation (L-SK-02)
 - **Tillfälligt val tills svar finns:** Svensk BSP-mottagarprofil, F311 för S05 och eSett REST.
 - **Berörda fält (1 rader):** S05 311
 - **Svar:** 
 
-##### F-169
-- **Fråga:** Område BSP och BRP vid PK51/PK81 Operativ tolkning och verifierbart utfall H använder på vissa ställen äldre samlingsbegrepp för aktörer som lämnar reglerkraftsbud. Gällande BSP-avtal 5937-3 trädde i kraft 1 september 2026. Tillåt bud och leverans först för rätt BSP, produkt- och resurskvalifikation. Kontrollera direkt rapportering per land och tjänst i NBS för aktuell roll. BRP:s egen handel och 
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-1; saknad källa: Svk:s BSP-avtal 5937-3 (i kraft 1 september 2026) och eSett-avtal för BRP. Resten är Gridex operativ tolkning.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-170
-- **Fråga:** Avtalet strukturerar anläggningen i ett produktionsreglerobjekt enligt §2.1.1. Det är en separat BRP-objektregel. Avräkningens mätpunkter och respektive inkommande produkt följer egna faktiska mät-/klassvillkor.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-3; saknad källa: Svk:s balansansvarsavtal (§2.1.1 om produktionsreglerobjekt). NBS-handboken anger inte regeln.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-171
-- **Fråga:** Utläs Z01 efter brytet för leveransdagen. BRP och DSO har egna urval. Guiden anger inga DSO-paket när inget har rapporterats.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-3; saknad källa: eSett Information Service-/BRS-guide för Z01-paket efter strukturbrytet.
-- **Berörda fält (1 rader):** Z01 X
-- **Svar:** 
-
-##### F-172
-- **Fråga:** eSett anger leveransslut vid utgången av oktober 2026 för timprenumerationer när motsvarande kvartspaket finns. Datapaketets leverans är separat från månatliga andelstal och strukturella datapaket. Ett äldre CONS_BRP_MBA_TYPE_HOUR/PT1H-exempel bevisar inte fortsatt tillgänglighet.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: eSett:s besked om leveransslut för timprenumerationer (oktober 2026); NBS 5.6 i underlaget nämner det inte.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-173
-- **Fråga:** Separera E31/E44/E02 som RECI för uppmätt uttag, LPRI E31/E44 för MGA-profil och FLSI E31/E43/E01 för slutandel. Bekräfta egen DSO-/BRP-relation, relevanta identiteter, funktion, giltig MEC och avtalad formatrevision. /2702 och BRS beskriver fält och roller men ingen individuell mottagardriftsättning.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: eSett BRS (/2702) och Basse-mappningen RECI/LPRI/FLSI; finns inte i underlaget.
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-174
-- **Fråga:** Spara avtalsomfattning och giltighet samt vilka uttagspunkter som faktiskt ingår. D8 har egen effektdefinition i B6. K8 pekar på rapporterat reglerobjekt, L8/B13 på A eller I, M8 på elområde, N8 på nätområde och O8 på realtidsmätning. Blankettens A8:P8 har inget separat fält för avtals-ID eller en generell gruppering av alla den juridiska personens uttag.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Svk:s blankett för anläggningsförteckning (A8:P8), NBS BRS och eSett ECP-lista.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-175
-- **Fråga:** Basse §4.4.13 PDF128–129 beskriver det namngivna FCR-paketet i XML som NEG ERRP Reserve Allocation Result Document. Det väljer data med egen RO–BSP-relation och giltighet från BSP Go-live Date +1D. Publicerad medlem Primary Frequency Containment Reserves (FCR) BSP.xml har dokumenttyp A38, process A28, mottagarroll A46 och XML-namnrymd urn:ediel:org:neg:errp:reserveallocationresultdocument:1:0. Pak
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-5; saknad källa: eSett/Basse §4.4.13 (FCR Reserve Allocation Result Document).
-- **Berörda fält (1 rader):** S01 X
-- **Svar:** 
-
-##### F-176
-- **Fråga:** Tillämpligt scenario: V43-B10 · G02; Exakt underlag: Godtagen svensk MEC och leveransintervall runt bytet, original med Z02 före och Z01 från leveransdagen samt kvittens som binder varje utfall.; Flik i matrisen: Gränsfall och felutfall v43
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-5; saknad källa: eSett-dokumentet "Decommissioning of Minor Production" och aktuell MEPI-struktur.
-- **Berörda fält (1 rader):** Z02 X
-- **Svar:** 
-
-##### F-177
-- **Fråga:** Systemregel och verifiering Kräv tillämplig BRS, User Guide, XSD, kommunikationskanal, tillåten part och miljö per utbyte. Håll NBS ACK korrelerat till XML-original och använd det profilstyrda formatet. Aktörstest AGT 1.4.2 publicerades 3 december 2026 och förtydligar att aktören efter AGT behöver kontakta eSett för registrering av identitet och kommunikationsadress. AGT, eSett-registrering och dr
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** AGT NBS 1.4.2 och eSett:s registreringsrutin.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-178
-- **Fråga:** Rapportera EnergyQuantity, leveransperiod, PT15M, positionsordning och registreringstid enligt BRS. Svensk nationell branschregel anger kWh med högst tre decimaler utan avrundning. BRS tillåter KWH/MWH generellt. Status 21/56 används enligt mätkvalitet. Behåll antal mätpunkter och korrigeringsstatus för tillämplig rapportering.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** NBS BRS v4r8B och eSett ECP-lista.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-179
-- **Fråga:** Meddelandetyp NBS-MEPI, kvittenstyp NBS-ACK-MEPI. Autentisk rutt och faktisk retur måste beläggas per aktör.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** NBS BRS och eSett ECP-lista (NBS-MEPI/NBS-ACK-MEPI).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-180
-- **Fråga:** Web Service Guide §2.4–2.5 anger XML-svar eller SOAP Fault. NoDataFound gäller då begärt intervall saknar data, InsufficientPrivileges gäller egna åtkomst- och rollfel, BadRequest gäller bland annat för långt intervall. Dessa är eSett-tjänstens fel och ger ingen E73/E74-kod.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett Web Service Guide §2.4–2.5.
-- **Berörda fält (1 rader):** E73 X
-- **Svar:** 
-
-##### F-181
-- **Fråga:** RECI används med E02/B28 och den egna kvartsmätta strömmen till eSett. Produktvägen L654Q prövas där svensk Ediel-profil används. Den svenska BRP-planen till SvK och DSO-rapporten till eSett får förekomma samtidigt med olika identitets- och datavillkor.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett/NMEG RECI-dokumentation och produktväg L654Q.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-182
-- **Fråga:** 2014pB XSD accepterade NMEG:s och eSetts publika RECI-original lokalt och de separata ändringarna A04/B28/A72 i eSett-exemplets E02-struktur. L654Q som XML BusinessType avvisades. eSetts exempel pekar på ett annat schemaLocation-filnamn, så dess resultat gäller uttryckligt korsval mot 2014pB. Inget exempeldokument bevisar vilket typval, vilken schemaedition eller vilken ECP-mottagning en viss aktö
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** XSD 2014pB, NMEG/eSett RECI-exempel.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-183
-- **Fråga:** eSett anger slutet av oktober 2026 för att avsluta kvarvarande timprenumerationer i den gruppen. Välj dokumenterad kvartsversion. Ett faktiskt beviljat undantag kräver eget besked.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett:s besked om avslut av timprenumerationer oktober 2026.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-184
-- **Fråga:** Basse §3.8 anger e-post för inkommande EDIFACT, med aktörens UTILTS Email och Interchange Party ID. Andra inkommande kanaler kan avvisas. Innehållsfel ger hel avvisning i den publicerade Basse-profilen. ECP-listan visar NBS-RECI på rad61 och saknar egen PLSI/LPRI/FLSI-rad. Basse §3.6 anger EDIFACT-kvittensfamiljen. Aktiv e-post, avsändarkonfiguration, exakt accepterad revision, mottagarens ACK-fac
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett Basse Communication Guidelines §3.6–3.8 och ECP-listan.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-185
-- **Fråga:** Övergångsplanen räknar upp från nätets sida total kvartprofil och preliminära/slutliga andelar inklusive förlustandel. NBS 5.6 och Basse beskriver motsvarande LPRI, PLSI och FLSI. Genomgången gav ingen fjärde rapportgren för delvolymen i svensk profilering. ETG 27 oktober 2023 beskriver ett fältproblem med balansansvarig i summan av preliminära andelstal. Den noteringen gäller innehållet i den ord
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** NBS 5.6, Basse och ETG 2023-10-27.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-186
-- **Fråga:** Använd anläggningstyp, elområde och BRP samt förenlig realtidsmätning. Flera anläggningar med liknande egenskaper får i princip ingå enligt definitionen. Det gemensamma RO-ID:t behöver då vara SvK:s tilldelade ID. Blankettens elområde och nätområde är olika uppgifter. Flera nätområden inom samma elområde avgör därför inte på egen hand om RO:t kan vara gemensamt.
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** SvK-blankett för reglerobjekt, NBS BRS och eSett ECP.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-187
-- **Fråga:** Basse Communication Guidelines §3.5–3.8 PDF26–30 skiljer ingående XML-ACK v6r0 och dokumenterade EDIFACT-ingångar, helavvisning vid innehållsfel och utgående EDIFACT e-post till registrerad UTILTS Email med källans undantag. Basse paketguide PDF23 säger att utgående datapakets attribut täcks av den egna paketguiden och inte av BRS. NBS 5.6 §10.2 binder tillgång till roll, abonnemang och rätt att s
-- **Ämne/källa:** eSett/NBS-dokumentation
-- **Tillfälligt val tills svar finns:** eSett Basse Communication Guidelines och NBS 5.6.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-#### Källa som behövs: Äldre eller andra föreskrifter
+#### Källa som behövs: Äldre eller andra föreskrifter (L-SK-06)
 
 ##### F-188
 - **Fråga:** Område Ursprung och miljöpåverkan Operativ tolkning och verifierbart utfall Versionera föregående års energimix och tillhörande miljöpåverkan per elleverantör. Svensk residualmix används enligt EIFS 2025:4 för tillämplig ursprungsmärkning. Utgåvan gäller sedan 1 februari 2026. Senast 1 juli varje år publiceras eller lämnas uppgifterna enligt reglerna för faktura och hänvisning.
-- **Ämne/källa:** Äldre eller andra föreskrifter
+- **Ämne/källa:** Äldre eller andra föreskrifter (L-SK-06)
+- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext); EIFS 2025:4 saknas i sfs/ och q/.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-189
-- **Fråga:** Nätet rapporterade faktiska summerade timvärden med fortsatt timupplösning senast femte vardagen efter leveransmånaden. Elleverantör fick per BRP, BRP per elleverantör och SvK BRP-total. Detta historiska dataflöde var skilt från S03:s prognos före leveransmånaden. Knyt femte vardagen enbart till det gamla regelverkets egna mätvärden.
-- **Ämne/källa:** Äldre eller andra föreskrifter
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext).
+##### F-189 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Fristen femte vardagen styrks inte.
+- **Ämne/källa:** Äldre eller andra föreskrifter (L-SK-06)
+- **Tillfälligt val tills svar finns:** Fristen femte vardagen styrks inte.
 - **Berörda fält (1 rader):** S03 X
 - **Svar:** 
 
-##### F-190
-- **Fråga:** Använd återställt giltigt referensvärde genom 4:4 först när historikunderlaget är kvalificerat i egen gren. Använd den ursprungliga S02-fristen i 7:10. Vid saknad månadsmätning ger 7:7:s utskick av senaste mätvärde med saknadmarkör inget stöd för att driva in det som faktiskt utfall för fel månad.
-- **Ämne/källa:** Äldre eller andra föreskrifter
-- **Tillfälligt val tills svar finns:** Manuellt läst (regeltext); hänvisade paragrafer kunde inte knytas till en föreskrift i underlaget.
-- **Berörda fält (1 rader):** S02 X
-- **Svar:** 
-
-#### Källa som behövs: Övrigt
-
-##### F-191
-- **Fråga:** Område Faktura när mätvärden eller fakturor saknas, för avtal med ELHANDEL 2025 K Operativ tolkning och verifierbart utfall Beslutsmodellen för 3.5 prövar längre än åtta månader från senaste faktura på uppmätta värden när preliminär fakturering pågått. Prisperioderna bevaras och reduktion 15 procent av skillnaden beräknas vid avstämning enligt villkoret. För helt utebliven fakturering i minst åtta
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Hela regeln bygger på ELHANDEL 2025 K punkt 3.5 och 3.7.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
+#### Källa som behövs: Övrigt (L-SK-01)
 
 ##### F-192
 - **Fråga:** Operativ regel Införd revision ersätter bara läsprojektionen, enligt SYS-30. Vid ändringsfaktura som omfattas av mervärdesskattelagen ska den faktiska ändringen och den särskilda, otvetydiga originalhänvisningen framgå. Skatteverkets normala exempel är originalets löpnummer. En intern främmande nyckel räcker inte som kundens hänvisning. Bind fakturan till utfärdande juridisk person, bokföring och 
-- **Ämne/källa:** Övrigt
+- **Ämne/källa:** Övrigt (L-SK-01)
 - **Tillfälligt val tills svar finns:** Mervärdesskattelagen (2023:200) och Skatteverkets vägledning om ändringsfaktura finns inte i underlaget; bokföringslagen finns.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-193
-- **Fråga:** Timavvecklingsbeskedet omfattar tidsserier med båda versionerna. Använd produktens och mottagarens specifika regler i dessa övriga fall.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Timavvecklingsbeskedet (vilka tidsserier som omfattas) finns inte i underlaget.
+##### F-196 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Att Gridex ska registrera villkoren är ett designval utan källa.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Tillfälligt val tills svar finns:** Att Gridex ska registrera villkoren är ett designval utan källa.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-194
-- **Fråga:** 143 gemensamma egna svenska celler har oförändrad R/D/O/–-status. Exakt en E31-fältrad har försvunnit och hade streck.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Jämförelse U3 mot U5 (143 celler); U3 finns inte i underlaget.
-- **Berörda fält (1 rader):** UTILTS 311
-- **Svar:** 
-
-##### F-195
-- **Fråga:** Kvalificera 50,000 MW i den egna nationella struktureringsgrenen och behåll den separata planeringsprofilen. 5938–3 anmälan om nytt reglerobjekt tre dagar före start. 5938–2 hade 14 dagar och samma gräns.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Balansansvarsavtal 5938-2 och 5938-3 (tre respektive 14 dagar) finns inte i underlaget.
-- **Berörda fält (1 rader):** S02 X
-- **Svar:** 
-
-##### F-196
-- **Fråga:** Registrera villkor och omfattning för ersättningen enligt avtalet med överlåtaren.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Manuellt läst. Ersättning enligt avtal med överlåtaren bygger på vägledningen om energidelning. Saknad källa: vägledningen för energidelning (Ei/Elmarknadsutveckling).
+##### F-197 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Om 20A behöll meningarna i kapitel 7 kan inte avgöras. 19B och 20A finns inte i underlaget.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Tillfälligt val tills svar finns:** Om 20A behöll meningarna i kapitel 7 kan inte avgöras. 19B och 20A finns inte i underlaget.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-197
-- **Fråga:** 19B hade samma preliminära och slutliga mening om separat timmätt månadsvolym. 20A från 1 april 2020 har kvar båda meningarna i kapitel 7. Ändringshistoriken anger samtidigt att profilkompensation avvecklades 1 januari 2020. Samma mening har därmed redan förekommit efter att den historiska rapportvägen stängts.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Handbok 19B och 20A.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-198
-- **Fråga:** Artikel 15a anger rättsförutsättningar för medlemsstaternas införlivande, bl.a. förnybar delning, aktörsskydd, mätuppgifter och kontaktpunkt. Artikel 3.1 gav 17 juli 2026 för artikel 2.5. Svensk rätts ikraftträdandedag följer införandelagen den 1 januari 2027. Direktivet anger ingen svensk Ediel-typ eller aktivering av en viss motpart.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Artikel 15a och 3.1 i ändringsdirektivet.
+##### F-198 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Direktivtexten (art. 15a, art. 3.1 med 17 juli 2026) finns inte i underlaget.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Tillfälligt val tills svar finns:** Direktivtexten (art. 15a, art. 3.1 med 17 juli 2026) finns inte i underlaget.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 ##### F-199
 - **Fråga:** Vägledningen avgränsar detta som otillräckligt beskrivet. Officiell metod, rapporterande roll, produkt, fält, tidsordning och rättelse behöver styrkas för just kompensationen.
-- **Ämne/källa:** Övrigt
+- **Ämne/källa:** Övrigt (L-SK-01)
 - **Tillfälligt val tills svar finns:** Kompensationsmetod mellan elhandlare/BRP vid energidelning.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-200
-- **Fråga:** Identifiering bygger på den samlade verifierade transporten, mottagaridentitet, avsändarens roll och registrerade routingbindningar. Värden som bara finns i nyttolasten får inte ensamma bestämma bolag eller ge tillgång. Är bindningen obestämd sparas ärendet för behörig handläggning utan normal affärseffekt eller fel kvittens till en obestyrkt mottagare. Ett verifierat och uppenbart felskick enligt
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-1; saknad källa: Ediel-avtalet (EDI-avtal) 2026 och 2016 §§2.1–2.2 (ombud). T r7 s.37 §7.3 nämner bara avtalskravet; routingbindningen är Gridex design.
+##### F-200 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Hantering när bindningen är obestämd, alltså att ärendet sparas utan affärseffekt och utan kvittens. Det är Gridex design utan källa.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Tillfälligt val tills svar finns:** Hantering när bindningen är obestämd, alltså att ärendet sparas utan affärseffekt och utan kvittens. Det är Gridex design utan källa.
 - **Berörda fält (1 rader):** S08 X
 - **Svar:** 
 
 ##### F-201
 - **Fråga:** Komposit. Skicka när någon komponent skickas.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-3; T r7 s.12 hänvisar till de internationella syntaxreglerna [7] (ISO 9735/UN/EDIFACT syntax). Saknad källa: ISO 9735 / UNECE syntaxregler för kompositer, som inte finns i underlaget.
-- **Berörda fält (3 rader):** APERAK X, UTILTS X
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-202
-- **Fråga:** Bevara rättelsen som periodkontrollhistorik. Teknikgruppen mars och september 2026 beskriver förenklad avvisning av ställning mot energi. De granskade besluten avgör inte när F530a ska finnas i E30 eller S07.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Teknikgruppens protokoll mars/september 2026 och dokument 3151/3289.
-- **Berörda fält (1 rader):** UTILTS 530
-- **Svar:** 
-
-##### F-203
-- **Fråga:** Äldre länk från E46 gäller från 17 april 2025 och visar 9,7 kr per anläggning som engångskostnad för avslut. Den nu länkade PDF:en från 22 augusti 2025 visar 1,8 kr. Övriga tryckta belopp exklusive moms är 12,1 kr per anläggning för tillgångsbegäran, 2,6 kr per anläggning och månad för tillgång samt 109,2 kr per månad i administration. Kontrollera datum och eget avgiftsunderlag innan operativ anvä
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** manuellt läst; omgång T5-4; saknad källa: Vattenfalls prisbesked (17 april 2025 och 22 augusti 2025).
+##### F-203 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Belopp och giltighetsdatum (9,7 eller 1,8 kr, med flera) finns inte i författning eller H. De kräver nätföretagets egen daterade prislista.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Tillfälligt val tills svar finns:** Belopp och giltighetsdatum (9,7 eller 1,8 kr, med flera) finns inte i författning eller H. De kräver nätföretagets egen daterade prislista.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-204
-- **Fråga:** Krav och tillämpning Svenska kraftnät beskriver ansökan per juridisk person med registreringsbevis, behörig firmatecknare och intresseanmälan för rollerna. En ny roll kan läggas till under ett befintligt avtal. Systemets produktionsaktivering kräver verifierad roll, registrerad Ediel-identitet och behörigt provresultat. Avtal med Svenska kraftnät, bilateral nätägarrelation och kundens godkännande 
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** SvK:s webbsidor om ansökan och Ediel-avtal; EDI-avtal 2026.
+##### F-204 – delvis besvarad
+- **Fråga:** Återstår (källan anger inte): Kraven på registreringsbevis, behörig firmatecknare och intresseanmälan vid ansökan. H s.190 nämner registreringsbevis bara vid överföring av Ediel-id.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Tillfälligt val tills svar finns:** Kraven på registreringsbevis, behörig firmatecknare och intresseanmälan vid ansökan. H s.190 nämner registreringsbevis bara vid överföring av Ediel-id.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-205
-- **Fråga:** Förväntad kontroll Avgränsa först en MIME-entitet för affärsnyttolasten och validera typ och kodning. Bygg SMTP-ämnet av meddelandenamnet och UNB från den fil som skickas i just detta e-postmeddelande. Originalets UNB identifierar utbytet i ack-korrelationen. Validera rå nyttolast efter transportens base64-avkodning. Multipart DSN är en händelse i transportlagret. S/MIME skyddas med rätt yttertyp 
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** RFC för MIME/S-MIME/DSN; Ediel e-postprofil för ämnesrad.
-- **Berörda fält (1 rader):** UNB X
+##### F-563 – ny i omgång 11
+- **Fråga:** Komposit. Skicka när någon komponent skickas.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-206
-- **Fråga:** PDF1 anger modellerna S34U18 och S12U16 och lokal RJ12-port med data var femte sekund efter aktivering. Den publicerade anvisningen säger upp till två dagar för aktivering. Följ gällande en vardag där EIFS gäller och kontrollera faktisk mätmodell, port och produktionsuppdatering. Svenska rapportceller styrker inget nationellt generellt protokoll eller påstådd leverantörsmonopol.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Vattenfalls mätarbeskrivning (PDF1).
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-207
-- **Fråga:** Sveriges rapport anger att det separata förfarandet för N inte är genomfört och motiverar detta med lokalt kundgränssnitt efter kundens begäran. Steg 5.2 och tillgången via ett aktivt gränssnitt är egna skyldigheter. Den svenska rapporteringen anger ingen generell, separat bekräftelse- eller nyckelleverans som kunden måste invänta för att kunna läsa.
-- **Ämne/källa:** Övrigt
-- **Tillfälligt val tills svar finns:** Sveriges rapport (status för N/5.3).
-- **Berörda fält (1 rader):** ALLM X
+##### F-564 – ny i omgång 11
+- **Fråga:** Komposit. Skicka när någon komponent skickas.
+- **Ämne/källa:** Övrigt (L-SK-01)
+- **Berörda fält (1 rader):** APERAK X
 - **Svar:** 
 
 ## 5. Delar av regler som bara delvis är styrkta
 
 #### Delvis styrkt i: Branschbesked och ETG-protokoll
 
-##### F-208
-- **Fråga:** Saknar stöd: Startpunkt för 24 timmar (från mottagen Z03L) och hantering vid helg; själva branschnyheten saknas i underlaget.
-- **Ämne/källa:** Branschbesked och ETG-protokoll – styrkt del: Att Z04L ska skickas inom 24 timmar och Ei:s roll.
+##### F-208 – delvis besvarad
+- **Fråga:** Återstår efter svar: Svensk startpunkt (mottagen Z03L) och helghantering. Branschnyheten finns inte i underlaget.
+- **Ämne/källa:** Branschbesked och ETG-protokoll – styrkt del: Att Z04L ska skickas inom 24 timmar och Ei:s roll.; 24 timmar räknas för steg 1.13–1.19, alltså från den nya leverantörens begäran till mätpunktsadministratören. Fristen ska kunna klaras vilken arbetsdag som hels
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04L X
 - **Svar:** 
 
 #### Delvis styrkt i: EIFS 2025:1
 
-##### F-209
-- **Fråga:** Saknar stöd: GRIDEX: separation från förbrukningsklass och 50 MW-jämförelse.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: 1 MW-gränsen och att H använder märkeffekt.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-210
-- **Fråga:** Saknar stöd: Startpunkt för tre vardagar vid saknad kvittens och automatiskt larm: L-Ei3 respektive Gridex.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: 30-minutersfristen och Z02 inom 30 minuter.
+##### F-210 – delvis besvarad
+- **Fråga:** Återstår efter svar: Uttrycklig startpunkt för de tre vardagarna (L-Ei3). Närmaste stöd är att den räknas från när 30-minutersfristen löpt ut (EDI-avtalet 7.3/7.5). Det automatiska larmet är Gridex design.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: 30-minutersfristen och Z02 inom 30 minuter.; Kvittens ska ske inom 30 minuter från att meddelandet kommit mottagaren tillhanda, alltså när filen nått mottagarens system. Avsändaren ska påtala saknad kvitte
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z01 X
 - **Svar:** 
 
-##### F-211
-- **Fråga:** Saknar stöd: Profil per fakturaperiodsdel och S02-hantering efter Z04C är Gridex designval.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: 40 kalenderdagar; Z06/Z10 efter Z04 med månad.
+##### F-211 – delvis besvarad
+- **Fråga:** Återstår efter svar: Profil per fakturaperiodsdel. Det är ett Gridex-val utan källa.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: 40 kalenderdagar; Z06/Z10 efter Z04 med månad.; Ny S02 ska inte skickas i samband med Z04C. Efter en ny Z04LK kan S02 behöva skickas, beroende på hur datumet ändrats.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-212
-- **Fråga:** Saknar stöd: Att skattereduktionen upphör för el efter 2025-12-31 kräver inkomstskattelagen/SFS 2025:539, som saknas i underlaget.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Anmälningsplikten och kopplingen till skattereduktionen.
+##### F-212 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att skattereduktionen upphör kräver inkomstskattelagen eller SFS 2025:539, som saknas.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Anmälningsplikten och kopplingen till skattereduktionen.; H 26B saknar text om skattereduktion. 25B lade in text om förändringar för mikroproduktion från 2026-01-01, och 26A strök mikroproduktionstexterna i 3.3.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z09D X
 - **Svar:** 
 
-##### F-213
-- **Fråga:** Saknar stöd: Startpunkt för tre vardagar vid saknad kvittens (L-Ei3); "versionerar punktstatus" och kollektiv mätning är Gridex/ej kontrollerat.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Avveckling, historik kvar, Z06F med installationsstatus closed samma dag, kvittens inom 30 minuter.
+##### F-213 – delvis besvarad
+- **Fråga:** Återstår efter svar: Startpunkten för de tre vardagarna (L-Ei3). Att punktstatus versioneras är Gridex design.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Avveckling, historik kvar, Z06F med installationsstatus closed samma dag, kvittens inom 30 minuter.; Kvittensfristen (30 minuter) och kravet att uppmärksamma mottagaren inom tre vardagar är styrkta, som i F-210. När ett flerbostadshus går över till kollektivmät
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z06F X
-- **Svar:** 
-
-##### F-214
-- **Fråga:** Saknar stöd: Ei:s tillsyn mot Ellevio och föreläggandets datum (källa saknas i underlaget, företagsspecifik); exportens utformning för nätrollen är Gridex design.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Format (allmänt använt, maskinläsbart, driftskompatibelt) och minst tre års historik per anläggningsidentitet, EIFS 12 kap. 4–5 §§ s.28.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 ##### F-215
@@ -1517,60 +604,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-216
-- **Fråga:** Saknar stöd: Parten informeras en dag efter godkännande (rapportcell III.2 J48): svenska rapportmallen saknas.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Kalendervecka och 40 kalenderdagar.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** APERAK X
-- **Svar:** 
-
-##### F-217
-- **Fråga:** Saknar stöd: Cell J40 i rapportmallen saknas.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Klockorna en vardag, 09.00 och femte vardagen.
+##### F-221 – delvis besvarad
+- **Fråga:** Återstår efter svar: Ändamål och raderingstid för Gridex ESCO-data efter att tillståndet upphört. Det kräver ett eget beslut.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Nätföretagets register och informationsobjekt C/K.; Ingen fast raderingstid finns. Tillståndet har en ”tidsstämpel för tillståndsgräns” som anger när den berättigade parten ska radera. GDPR kräver radering när än; Uppgifterna i nätföretagets register ska tas bort när de inte längre fyller något syfte för elanvändaren (allmänt råd: tolv månader kan vara rimligt). Den berät
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-218
-- **Fråga:** Saknar stöd: Fysisk port/trådlös enhet och adapter beskrivs i svenska rapporten, som saknas.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Kundgränssnittet och aktivering.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-219
-- **Fråga:** Saknar stöd: Identitetskontroll med "lämplig tillitsnivå" och offentliggörande av förfarande står inte i E; svenska rapporten saknas.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Mina sidor; en vardag.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-220
-- **Fråga:** Saknar stöd: Ei:s sjudagarsvägledning om anvisning och glappets historiska intervall.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Nätets underrättelse, innehåll och notifiering.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-221
-- **Fråga:** Saknar stöd: Ändamål och raderingstid för Gridex ESCO-data efter upphört tillstånd.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Nätföretagets register och informationsobjekt C/K.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-222
-- **Fråga:** Saknar stöd: GRIDEX: statusuppföljning på sändarsidan.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Nätägarens tredagarsfrist.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z03 X
-- **Svar:** 
-
-##### F-223
-- **Fråga:** Saknar stöd: Att E66/nättillstånd inte styr kundgränssnittet och att anslutningsuppgifter hålls skilda från EDIFACT: Gridex design.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Omfattning (12 §), tio sekunder (13 §), en vardag (14 §); EU-förordningens förfarande 5 (aktivera) och 6 (läsa).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** E66 X
 - **Svar:** 
 
 ##### F-224
@@ -1580,9 +618,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-225
-- **Fråga:** Saknar stöd: Startpunkt för tre vardagar (L-Ei3) och larm.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Separat inmatning/uttag, ≥1 MW till eSett, räkneverkskod 901, kvittens inom 30 minuter.
+##### F-225 – delvis besvarad
+- **Fråga:** Återstår efter svar: Startpunkten för de tre vardagarna. Larmregeln finns i T s. 11–12 och §7.7 (negativ CONTRL/APERAK larmas automatiskt), se F-222.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Separat inmatning/uttag, ≥1 MW till eSett, räkneverkskod 901, kvittens inom 30 minuter.; Fristen på 30 minuter räknas från att filen nått mottagarens system.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
@@ -1594,58 +632,30 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** S02 X
 - **Svar:** 
 
-##### F-227
-- **Fråga:** Saknar stöd: Tillämpningsbesked för EU-objekten G6/H6, radering och lagring.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Stopp vid nästkommande dygnsskifte.
+##### F-227 – delvis besvarad
+- **Fråga:** Återstår efter svar: Svensk tillämpning för G6/H6, radering och lagring.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Stopp vid nästkommande dygnsskifte.; EU-objekten G och H har egna attribut för radering och för tillståndets livslängd (tidpunkt då tillståndet ska betraktas som utgånget eller återkallat).
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-228
-- **Fråga:** Saknar stöd: Separat NBS-uppgift och mottagargrind: Gridex.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Svensk frist kl. 09.00 D+1.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-229
-- **Fråga:** Saknar stöd: Diggs lista över godkända lösningar.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tillitsnivå och firmatecknare.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-230
-- **Fråga:** Saknar stöd: Att en ESCO-historikbegäran inte får ge åtkomst till kundgränssnittet genom samma tillstånd: Gridex design.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tio sekunder, en vardag och avgränsning till berörd utrustning (EIFS); EU:s förfaranden för nära realtid.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-231
-- **Fråga:** Saknar stöd: EU-attributets tidformat och rapportens exempel.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tiosekundersregeln.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-232
-- **Fråga:** Saknar stöd: Den svenska tillämpningen från 2027-01-01: löpande 24 timmar utan helgflytt, och gränsen för Z03L mottagen 2026-12-31 (L27-02).
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tredagarsfristen i dag; EU-kravet på 24 timmar.
+##### F-232 – delvis besvarad
+- **Fråga:** Återstår efter svar: Svensk tillämpning med löpande 24 timmar utan helgflytt, och gränsen för Z03L mottagen 2026-12-31. Det finns ingen svensk källa.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tredagarsfristen i dag; EU-kravet på 24 timmar.; EU-kravet är 24 timmar för steg 1.13–1.19, som ska kunna genomföras vilken arbetsdag som helst från 2026-12-31.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04L X
 - **Svar:** 
 
-##### F-233
-- **Fråga:** Saknar stöd: Z04L inom 24 timmar från 2027-01-01 (branschbesked) saknas i underlaget.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tredje dagen.
+##### F-233 – delvis besvarad
+- **Fråga:** Återstår efter svar: Branschbeskedet om Z04L inom 24 timmar från 2027-01-01 finns inte i underlaget. Inget svenskt besked finns om helger eller om Z03L mottagen 2026-12-31.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tredje dagen.; 24 timmar gäller stegen 1.13–1.19 (från den nya leverantörens begäran till registrering) och ska kunna klaras vilken arbetsdag som helst från 2026-12-31.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04L X
 - **Svar:** 
 
-##### F-234
-- **Fråga:** Saknar stöd: Z04L inom 24 timmar från 2027-01-01 och provet för 31 december saknar källa i underlaget.
-- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tredje dagen; SE2 tolv siffror för enskild firma och samordningsnummer; ingen avvisning på tio siffror.
+##### F-234 – delvis besvarad
+- **Fråga:** Återstår efter svar: Branschbeskedet om Z04L inom 24 timmar från 2027-01-01, och provfallet 31 december.
+- **Ämne/källa:** EIFS 2025:1 – styrkt del: Tredje dagen; SE2 tolv siffror för enskild firma och samordningsnummer; ingen avvisning på tio siffror.; Om EIFS-fristen ”tredje dagen” slutar på nyårsafton eller en helgdag får åtgärden vidtas nästa vardag. EU-kravet på 24 timmar (steg 1.13–1.19) gäller från 2026-
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 223
 - **Svar:** 
@@ -1653,211 +663,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 ##### F-235
 - **Fråga:** Saknar stöd: Innehållet i EIFS 2023:1 7 kap. 3–8 §§ (dag 12 och en vardag) finns inte i underlaget.
 - **Ämne/källa:** EIFS 2025:1 – styrkt del: Äldre föreskrift gäller värden före 2025-06-01.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-#### Delvis styrkt i: EU 2023/1162
-
-##### F-236
-- **Fråga:** Saknar stöd: Svenska tabellens "Not specified" står i rapportmallen, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: A+ i Wh.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-237
-- **Fråga:** Saknar stöd: Svenska rapportens kolumner.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Attributet finns.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-238
-- **Fråga:** Saknar stöd: Uppgiften att svensk rapport saknar nationellt wirefält kan inte prövas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Definition av P–.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-239
-- **Fråga:** Saknar stöd: Att egen riktning/mätarprofil används och E66 inte blandas in: Gridex.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: EU-attributet A– i Wh.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** E66 X
-- **Svar:** 
-
-##### F-240
-- **Fråga:** Saknar stöd: Sveriges rapport (anläggnings-ID som exempel).
-- **Ämne/källa:** EU 2023/1162 – styrkt del: EU-attributet F/Slutkund.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-241
-- **Fråga:** Saknar stöd: Svensk rapportkolumn T60 och wireenhet/skala för gränssnittet: Sveriges rapport till kommissionen enligt (EU) 2023/1162 (SE_template for reporting.xlsx) finns inte i underlaget; EU 2023/1162 finns i sfs/ men avgör inte rapportcellerna.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: EU-attributet P+ i W.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-242
-- **Fråga:** Saknar stöd: Cellerna J30 och G10 i den svenska rapportmallen
-- **Ämne/källa:** EU 2023/1162 – styrkt del: EU-kraven för processen
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-243
-- **Fråga:** Saknar stöd: EIFS-rådet anger C ... och K hittades inte i EIFS 2025:1 vid sökning.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: I i III.4 och L i IV.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-244
-- **Fråga:** Saknar stöd: Vilka uppgifter som faktiskt godkänts i Sverige (rapportcellerna).
-- **Ämne/källa:** EU 2023/1162 – styrkt del: I innehåller H:s uppgifter.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-245
-- **Fråga:** Saknar stöd: Att det svenska exemplet använder anläggnings-ID står i rapportmallen, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Identifiering av mätare/punkt.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-246
-- **Fråga:** Saknar stöd: Sveriges N/A-rapportering.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Kryptotext obligatorisk när avkryptering kräver det.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-247
-- **Fråga:** Saknar stöd: J32:s hänvisning till webbflödet står i rapportmallen, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Kundbesked vid ogiltigförklaring.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z15 X
-- **Svar:** 
-
-##### F-248
-- **Fråga:** Saknar stöd: Sveriges rapportcell J45 och kanalvalet kundportal.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Kunden ska få skälet.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-249
-- **Fråga:** Saknar stöd: Aktörens APERAK i eget spår (Gridex)
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Objekt D
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** APERAK X
-- **Svar:** 
-
-##### F-250
-- **Fråga:** Saknar stöd: Cellerna H11/J11 i rapportmallen
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Objekt O
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-251
-- **Fråga:** Saknar stöd: Att punkt-ID inte uppfyller identitetskontroll (Gridex)
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Objekten A och C
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-252
-- **Fråga:** Saknar stöd: Svenska Table IV-rader
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Objekten A–E
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-253
-- **Fråga:** Saknar stöd: Rapportens uppgifter om identitet/behörighet i kundflödet
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Objektets attribut
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-254
-- **Fråga:** Saknar stöd: G10/K10 i svenska rapporten saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Omedelbart och utan onödigt dröjsmål.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z18 X
-- **Svar:** 
-
-##### F-255
-- **Fråga:** Saknar stöd: Fastställande av faktisk enhet i lokal datapaketprofil är Gridex.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: P+ i W och separat enhetsfält.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-256
-- **Fråga:** Saknar stöd: Den svenska rapportens kommentar om rapportstopp
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Raderingsattributet
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-257
-- **Fråga:** Saknar stöd: De tre kategorierna i cell J38 står i Sveriges rapportmall (SE_template for reporting.xlsx), som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Skälet ska anges för kunden.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-258
-- **Fråga:** Saknar stöd: Att J41 inte anger svensk UI-kod står i rapportmallen, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Skälet ska anges tydligt.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** APERAK X
-- **Svar:** 
-
-##### F-259
-- **Fråga:** Saknar stöd: SvK:s uppgift om Ediel-avtal och test per roll.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Testanläggning och SvK:s ansvar.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-260
-- **Fråga:** Saknar stöd: J29 i svenska rapporten saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Tydliga skäl vid ogiltig begäran.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-261
-- **Fråga:** Saknar stöd: Att Sverige inte rapporterar separat överföring mellan nätrollerna står i svenska rapporten, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Underrättelse till administratör av mätuppgifter.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-262
-- **Fråga:** Saknar stöd: Att Sverige inte rapporterar separat J-överföring står i rapportmallen, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Underrättelse vid ogiltigförklaring.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-263
-- **Fråga:** Saknar stöd: Svenska exempelsuffixet och status "No" för förfarande 5.3 står i svenska rapporten, som saknas.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Villkorade behörighetsuppgifter.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-264
-- **Fråga:** Saknar stöd: Skillnaden mellan frekvens, upplösning och första leverans är Gridex tolkning.
-- **Ämne/källa:** EU 2023/1162 – styrkt del: Överföringsplanen gäller framtida data inom tillståndet.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
@@ -1871,13 +676,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z05L X
 - **Svar:** 
 
-##### F-266
-- **Fråga:** Saknar stöd: Ei:s egen beskrivning att 24 timmar bara är en del av bytesprocessen saknas i underlaget.
-- **Ämne/källa:** EU 2026/855 – styrkt del: 24 timmar vilken arbetsdag som helst; Ei:s och Svk:s roller.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
 ##### F-267
 - **Fråga:** Saknar stöd: Vilka tidpunkter som bevaras och att teknisk registrering inte raderas är Gridex designval.
 - **Ämne/källa:** EU 2026/855 – styrkt del: Annullering bara före leveransstart; därefter nytt byte.
@@ -1885,58 +683,30 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-268
-- **Fråga:** Saknar stöd: Branschens 24-timmarsbesked från 1 januari 2027 saknar källa (L27-02).
-- **Ämne/källa:** EU 2026/855 – styrkt del: Datumen 6 maj 2026, 31 december 2026 och 1 juli 2027.
+##### F-268 – delvis besvarad
+- **Fråga:** Återstår efter svar: Branschens besked om 24 timmar från 2027-01-01 (L27-02) saknar källa. Ingen svensk regel anger löpande 24 timmar eller behandlingen av Z03L som tas emot 2026-12-31.
+- **Ämne/källa:** EU 2026/855 – styrkt del: Datumen 6 maj 2026, 31 december 2026 och 1 juli 2027.; 24 timmar gäller för steg 1.13–1.19, alltså från den nya leverantörens begäran till mätpunktsadministratören. Kravet ska kunna klaras vilken arbetsdag som helst
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-269
-- **Fråga:** Saknar stöd: Svensk branschväg från 1 januari 2027 (Z04L inom 24 timmar från godkänd Z03L), "varje arbetsdag" och tillfälligt val om löpande 24 timmar utan helgflytt har ingen källa i underlaget.
-- **Ämne/källa:** EU 2026/855 – styrkt del: EU-datum 31 december 2026 och 24 timmar för steg 1.13–1.19. APERAK 30 minuter: EIFS 2025:1 1 kap. 4 § s.2 "kvittera mottagna meddelanden inom 30 minuter".
+##### F-269 – delvis besvarad
+- **Fråga:** Återstår efter svar: Svensk branschväg (Z04L inom 24 timmar från godkänd Z03L) och ett tillfälligt val om löpande 24 timmar. Det finns ingen källa.
+- **Ämne/källa:** EU 2026/855 – styrkt del: EU-datum 31 december 2026 och 24 timmar för steg 1.13–1.19. APERAK 30 minuter: EIFS 2025:1 1 kap. 4 § s.2 "kvittera mottagna meddelanden inom 30 minuter".; EU-kravet är 24 timmar för steg 1.13–1.19, som ska kunna genomföras vilken arbetsdag som helst från 2026-12-31.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** APERAK X
 - **Svar:** 
 
-##### F-270
-- **Fråga:** Saknar stöd: Uppgiften om TSO–DSO-registrets landlistning finns inte i underlaget
-- **Ämne/källa:** EU 2026/855 – styrkt del: Ei behörig myndighet, datum
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z03L X
-- **Svar:** 
-
-##### F-271
-- **Fråga:** Saknar stöd: Att Gridex knyter varje funktion till svensk roll och organisation är Gridex dokumentationsval.
-- **Ämne/källa:** EU 2026/855 – styrkt del: Myndighetens kartläggning av steg och roller.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-272
-- **Fråga:** Saknar stöd: Branschnotisen om 24 h för Z04L finns inte i underlaget
-- **Ämne/källa:** EU 2026/855 – styrkt del: Steg 1.13–1.19 och 2.1–2.12
+##### F-272 – delvis besvarad
+- **Fråga:** Återstår efter svar: Branschnotisen om 24 timmar för Z04L saknas i underlaget.
+- **Ämne/källa:** EU 2026/855 – styrkt del: Steg 1.13–1.19 och 2.1–2.12; Som F-233: 24 timmar för stegen 1.13–1.19, vilken arbetsdag som helst, från 2026-12-31.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z08H 210
 - **Svar:** 
 
-##### F-273
-- **Fråga:** Saknar stöd: GAIN/LOSS-benämningar och uppdelningen i mottagaruppföljningar är Gridex.
-- **Ämne/källa:** EU 2026/855 – styrkt del: Steg 1.17/1.19 och Z04L/Z05L-flödet.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z04L X
-- **Svar:** 
-
-##### F-274
-- **Fråga:** Saknar stöd: Svensk verkställighet: kanal, meddelande och ansvarig.
-- **Ämne/källa:** EU 2026/855 – styrkt del: Stegens innehåll och ansvariga roller.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-275
-- **Fråga:** Saknar stöd: Krav på bindning av tillstånd, avtal och balansansvar per fall och nationell profil för delavvisning är Gridex.
-- **Ämne/källa:** EU 2026/855 – styrkt del: Upprepning per kund/punkt.
+##### F-275 – delvis besvarad
+- **Fråga:** Återstår efter svar: Nationell profil för delavvisning. Det är ett Gridex-val utan källa.
+- **Ämne/källa:** EU 2026/855 – styrkt del: Upprepning per kund/punkt.; Den nya leverantören ska kontrollera identitet, identifiera avräkningspunkter, säkerställa balansansvar och ha kundens tillstånd. Förfarandet ska kunna upprepas
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
@@ -1950,13 +720,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03L X
 - **Svar:** 
 
-##### F-277
-- **Fråga:** Saknar stöd: iCNF/fCNF, andra stängningen, engångsrättelse, tre dagar för struktur och matchningsregler står i eSett NBS Handbook 5.6, som saknas i underlaget.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: 45 minuter före kvarten (25 min från mars 2027) och rapport från båda parter.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
 ##### F-278
 - **Fråga:** Saknar stöd: Jämförelseordningen punktpopulation/giltighet/status/områdesrelation är Gridex.
 - **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: AI-begäran vid avvikande antal, nät först och sedan BRP, tvådagarsfristen.
@@ -1964,37 +727,23 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-279
-- **Fråga:** Saknar stöd: Kontrollen av separat produktion/förbrukning och område är Gridex.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Avtal med ny BRP, Z09B, månadsskifte och en månads framförhållning; särskild väg via SvK.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-280
-- **Fråga:** Saknar stöd: Göteborg Energis fem arbetsdagar, HEM:s tio, Ei:s bedömning och avvisning när avtal saknas.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Avtalskravet med varje berört nätföretag.
+##### F-280 – delvis besvarad
+- **Fråga:** Återstår efter svar: Göteborg Energis fem arbetsdagar, HEM:s tio arbetsdagar och Ei:s bedömning saknar källa.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Avtalskravet med varje berört nätföretag.; Avsändaren av Z13 förutsätts ha avtal med mottagaren. Saknas avtal avvisas meddelandet med ERC 40 och A903 110 (okänd eller ogiltig avsändare).
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-281
-- **Fråga:** Saknar stöd: Påståendet att Z03C "inte följs av mätvärden" och valet av registerägare står inte så i källan.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Cancellerad ärendereferens används inte för mätvärden (Z05C).
+##### F-281 – delvis besvarad
+- **Fråga:** Återstår efter svar: Valet av registerägare. Det är ett Gridex-val utan källa.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Cancellerad ärendereferens används inte för mätvärden (Z05C).; Cancelleringar (undertyp C, t.ex. Z03C, Z04C, Z05C) följs inte av mätvärden. Avslut (Z05) ska följas av mätvärden.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z03C X
 - **Svar:** 
 
-##### F-282
-- **Fråga:** Saknar stöd: Exakt 157/203 och enobjektport: Gridex.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Datumgränsen dagens datum eller senare.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09FG 216
-- **Svar:** 
-
-##### F-283
-- **Fråga:** Saknar stöd: Sänd snarast efter egen Z04 och provgrenarnas utfall: Gridex.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Giltighetsdatum = egen leveransstart i de beskrivna grenarna.
+##### F-283 – delvis besvarad
+- **Fråga:** Återstår efter svar: ”Snarast efter egen Z04” och provgrenarnas utfall har ingen källa (Gridex).
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Giltighetsdatum = egen leveransstart i de beskrivna grenarna.; När elhandelsföretaget tagit emot en Z04 ska även Z06 och Z10 som avser datum före leveransstart sändas till det framtida elhandelsföretaget, men utan avläsning
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04D 216
 - **Svar:** 
@@ -2006,100 +755,65 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-285
-- **Fråga:** Saknar stöd: Separat nätavtal och punkt-ID för produktionsdel står inte i 1.1.1
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Nätavtal före elprisavtal, anvisning i mellanperioden
+##### F-287 – delvis besvarad
+- **Fråga:** Återstår efter svar: Formatvalideringen (VS-X05) täcks inte av träffen, utan följer de allmänna APERAK-reglerna.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Nätets rimlighetskontroll för punkt och gränspunkt.; Mottagaren kontrollerar vilka serier som saknas och om värden är kvalitetsmärkta eller orimliga. Avvikelser leder till kontakt med nätet inom 12 dagar, inte til
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-286
-- **Fråga:** Saknar stöd: Projektdatum 2023-11-01 för kvartsprofil och Mimer-bekräftelsen saknas i underlaget.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Nätet sänder, eSett tar emot.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-287
-- **Fråga:** Saknar stöd: Mottagarens validering av format, täckning och status (VS-X05) är Gridex; H säger att mottagaren inte ska göra rimlighetsbedömning.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Nätets rimlighetskontroll för punkt och gränspunkt.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-288
-- **Fråga:** Saknar stöd: Att systemleverantör/ombud aldrig registreras som anmälande elleverantör och att accept, anmälan, acceptans och leveransdag hålls isär är Gridex designval.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Omedelbar anmälan, fastkraftsundantaget och 14 månader för Z03LK.
+##### F-288 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att accept, anmälan, acceptans och leveransdag hålls isär är Gridex designval.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Omedelbar anmälan, fastkraftsundantaget och 14 månader för Z03LK.; Anmälande elleverantör är den som ingått elleveransavtalet med elanvändaren. Ett ombud ändrar inte EDI-användarens ansvar och registreras därför inte som anmäla
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-289
-- **Fråga:** Saknar stöd: Spärr vid pågående giltighetstvist är Gridex design
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Omedelbar anmälan, fönster, skriftlig accept
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z03L X
-- **Svar:** 
-
-##### F-290
-- **Fråga:** Saknar stöd: Hänvisningen ”10 kap. 2 §” kunde inte knytas till läst text.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Ordinarie bytesprocess och Z05L gäller även inmatningspunkt.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z05L 209
-- **Svar:** 
-
-##### F-291
-- **Fråga:** Saknar stöd: 15-minuters medeleffekt i MW och eSett:s vidare aggregering kontrollerades inte ordagrant.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Plan per reglerobjekt; DSO-summering per elhandelsföretag, BRP och typ.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-292
-- **Fråga:** Saknar stöd: Behandlings-/bevakningsläge, kontaktbevis och tre separata tidpunkter: Gridex process.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Positivt APERAK är bara första kontrollen; hinder meddelas inom tre dagar på annat sätt (s.89).
+##### F-292 – delvis besvarad
+- **Fråga:** Återstår efter svar: Behandlings- och bevakningsläge, kontaktbevis och tre separata tidpunkter (Gridex process).
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Positivt APERAK är bara första kontrollen; hinder meddelas inom tre dagar på annat sätt (s.89).; Sändaren ska följa upp att positivt APERAK kommer in. Kvittenshanteringen och den bakomliggande APERAK-kontrollen ska vara automatiserade.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-293
-- **Fråga:** Saknar stöd: Rättelse när samma datum inte längre kan sändas, och AI/BI-filens teckenkodning och radslut.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Rättelse med Z09G samma datum.
+##### F-293 – delvis besvarad
+- **Fråga:** Återstår efter svar: Rättelsevägen när datumet har passerat. Teckenkodning och radslut för AI- och BI-filer.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Rättelse med Z09G samma datum.; Z09 kan inte cancelleras. En felaktig Z09F rättas med Z09G med samma datum. Z09F/G får inte vara retroaktiva, så rättelse med samma datum går inte när datumet h
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z09F X
 - **Svar:** 
 
-##### F-294
-- **Fråga:** Saknar stöd: ERC när två LI är lika saknas
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Separat LI mot frånträdande
+##### F-294 – delvis besvarad
+- **Fråga:** Återstår efter svar: ERC när två lika LI förekommer i samma meddelande eller transaktion, eller i separat LI mot frånträdande.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Separat LI mot frånträdande; En ärendedubblett, där samma ärendereferens (226) mottagits tidigare, avvisas med ERC 40/A903 104.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z05L 226
 - **Svar:** 
 
-##### F-295
-- **Fråga:** Saknar stöd: Val av ankare (faktisk sänddag) och jämförelsen med exemplets 211/205 är Gridex tolkning.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Sändning senast hävningsdagen.
+##### F-295 – delvis besvarad
+- **Fråga:** Återstår efter svar: Jämförelsen med exemplets 211/205 finns inte i H. Att den faktiska sänddagen är ankare är Gridex tolkning.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Sändning senast hävningsdagen.; Ett avtal kan aldrig hävas retroaktivt. En hävning kan skickas senast det datum den avser, så sänddagen jämförs med hävningsdatumet.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z08 X
 - **Svar:** 
 
-##### F-296
-- **Fråga:** Saknar stöd: Hur värdena beräknas när föregående år saknas (ny punkt) och att metoden dokumenteras är Gridex.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Tolv månadsvärden i S02 och fristen vid nyanslutning.
+##### F-296 – delvis besvarad
+- **Fråga:** Återstår efter svar: Krav på att dokumentera metoden. Det är ett Gridex-val.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Tolv månadsvärden i S02 och fristen vid nyanslutning.; För en nyansluten månadsavräknad punkt beräknar nätföretaget de tolv kommande månaderna utifrån uppskattad årsförbrukning med en tillförlitlig metod, t.ex. en l
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** S02 520
 - **Svar:** 
 
-##### F-297
-- **Fråga:** Saknar stöd: Samma LI, fält 211 och Z22/Z25-koppling vid hävning samt Gridex bindning.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Tre dagar efter Z03L, samtidigt med Z04L/Z04A, svar på Z08H inom tre dagar.
+##### F-297 – delvis besvarad
+- **Fråga:** Återstår efter svar: Kopplingen Z22/Z25 står inte i H eller Bilaga 4.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Tre dagar efter Z03L, samtidigt med Z04L/Z04A, svar på Z08H inom tre dagar.; Vid hävning bär Z05L samma ärendereferens och samma slutdatum (211) som Z08H. Frister gäller som vid leverantörsbyte.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z05L X
 - **Svar:** 
 
-##### F-298
-- **Fråga:** Saknar stöd: Skyddad handläggningsväg före sändning och bedömning per AI-riktning är Gridex designval.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Tre skyddsgrader; kund-id vid skyddad folkbokföring; sekretessmarkering använder ordinarie uppgifter.
+##### F-298 – delvis besvarad
+- **Fråga:** Återstår efter svar: Skyddad handläggningsväg före sändning och bedömning per AI-riktning (Gridex design).
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Tre skyddsgrader; kund-id vid skyddad folkbokföring; sekretessmarkering använder ordinarie uppgifter.; Vid skyddad identitet bör nätets registrerade kundidentitet användas, annars födelsedatum. Uppgifter om skyddad folkbokföring bör vara behörighetsstyrda till et
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
@@ -2111,30 +825,16 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03C 202
 - **Svar:** 
 
-##### F-300
-- **Fråga:** Saknar stöd: Beräkningsregel för avdrag vid uttag mindre än tilldelad andel, rättad andel och dubblerad hösttimme.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Z05L/Z04D-flödet vid avtalsslut och undantaget från mottagningsplikt vid energidelning.
+##### F-300 – delvis besvarad
+- **Fråga:** Återstår efter svar: Beräkningsregel när uttaget är mindre än den tilldelade andelen och när andelen rättas.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Z05L/Z04D-flödet vid avtalsslut och undantaget från mottagningsplikt vid energidelning.; Mätvärden och andelstal registreras i normaltid utan sommartid, så ingen dubblerad hösttimme uppstår. Avdrag för delad el görs per kvart.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z05L X
 - **Svar:** 
 
-##### F-301
-- **Fråga:** Saknar stöd: Att balansansvarsbyte inte ger brytavläsning och att UTILTS saknar Z09B-ärendereferens står inte i H (Gridex tolkning)
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Z09B per anläggning, APERAK och AI-lista före/efter
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-302
-- **Fråga:** Saknar stöd: H säger inte uttryckligen att förloppet stannar vid positiv APERAK.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Z09F skickas även när metoden redan är kvart.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09FG X
-- **Svar:** 
-
-##### F-303
-- **Fråga:** Saknar stöd: När ny Z03 ska skickas efter återtaget är Gridex villkor.
-- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Återtag av egen Z03 med Z03C och dess frist.
+##### F-303 – delvis besvarad
+- **Fråga:** Återstår efter svar: Ett generellt villkor för när ny Z03 ska skickas. H ger bara ett exempel.
+- **Ämne/källa:** Elmarknadshandboken 26B – styrkt del: Återtag av egen Z03 med Z03C och dess frist.; Efter återtag (Z03C) avbryts processen. En ny Z03 skickas med ny ärendereferens, t.ex. när startdatum ska ändras.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z03L X
 - **Svar:** 
@@ -2162,37 +862,30 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-307
-- **Fråga:** Saknar stöd: Organisatörens uppdrag medför ingen automatisk Z13-behörighet eller tillgång till mätvärden och "okänt underlag lämnas för utredning" är Gridex designval. Obs: deltagargränsen är "eller" mellan omsättning och balansomslutning, i linje med raden.
-- **Ämne/källa:** Elmarknadslagen – styrkt del: Definition (förnybart, överlåtarens huvudsakliga verksamhet), 250/50/43/6 MW, samma elområde, organisatörens sex funktioner och undantag.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z13 X
-- **Svar:** 
-
-##### F-308
-- **Fråga:** Saknar stöd: Riksdagsbeslut 15 juni och publicering 24 juni står inte i underlaget.
-- **Ämne/källa:** Elmarknadslagen – styrkt del: Ikraftträdande och upphävande; utfärdad 2026-06-18.
+##### F-308 – delvis besvarad
+- **Fråga:** Återstår efter svar: Datumet för riksdagsbeslutet (15 juni) finns inte i underlaget.
+- **Ämne/källa:** Elmarknadslagen – styrkt del: Ikraftträdande och upphävande; utfärdad 2026-06-18.; Elmarknadslagen utfärdades 2026-06-18 och publicerades 2026-06-24. Riksdagsbeslutet anges som rskr. 2025/26:386.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-309
-- **Fråga:** Saknar stöd: Märkning av affärshändelse, att ingen automatisk slutsats dras om utsett företag och val av kanal är Gridex designval. Hänvisningen "ellagen 6 kap. 3 §" i grunden är fel – regeln står i elmarknadslagen 10 kap.
-- **Ämne/källa:** Elmarknadslagen – styrkt del: Roller och art. 5.3-undantaget; 10 kap. 4 §.
+##### F-309 – delvis besvarad
+- **Fråga:** Återstår efter svar: Märkning av affärshändelsen och regeln om att ingen automatisk slutsats dras om utsett företag. Det är Gridex-design utan källa.
+- **Ämne/källa:** Elmarknadslagen – styrkt del: Roller och art. 5.3-undantaget; 10 kap. 4 §.; Nätföretaget ska på elproducentens begäran rapportera till det företag producenten har utsett, och kanalen är Ediel. Rätt hänvisning är elmarknadslagen 10 kap. 
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-310
-- **Fråga:** Saknar stöd: Flytt utan byte enligt ELHANDEL 2025 K p. 3.10 saknar källa i underlaget.
-- **Ämne/källa:** Elmarknadslagen – styrkt del: Sex veckor vid leverantörsbyte.
+##### F-310 – delvis besvarad
+- **Fråga:** Återstår efter svar: Innehållet i p. 3.10 om flytt utan byte återges inte.
+- **Ämne/källa:** Elmarknadslagen – styrkt del: Sex veckor vid leverantörsbyte.; Slutfaktura ska lämnas inom sex veckor från avtalets upphörande, och därefter får ingen ytterligare fakturering ske. ELHANDEL 2025 K punkterna 3.3–3.10 är faktu
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-311
-- **Fråga:** Saknar stöd: Att preliminär debitering ska utgå från just kundens förbrukning och dokumentationskravet.
-- **Ämne/källa:** Elmarknadslagen – styrkt del: Skillnaden fastkraftsavtal/fastpris och undantaget från fakturering på uppmätt förbrukning.
+##### F-311 – delvis besvarad
+- **Fråga:** Återstår efter svar: Dokumentationskravet har ingen källa.
+- **Ämne/källa:** Elmarknadslagen – styrkt del: Skillnaden fastkraftsavtal/fastpris och undantaget från fakturering på uppmätt förbrukning.; När mätvärden saknas faktureras beräknade mängder, utom vid fastkraftsavtal. Preliminär fakturering ska baseras på anläggningens historiska förbrukning, alltså 
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
@@ -2234,9 +927,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-317
-- **Fråga:** Saknar stöd: Hur överskott hanteras när andelen överstiger uttaget, och att avdraget inte påverkar energiskatt/nätavgift och BRP.
-- **Ämne/källa:** Elsystemförordningen – styrkt del: Avdrag per kvart; samma elområde (elmarknadslagen 14 kap. 3 §).
+##### F-317 – delvis besvarad
+- **Fråga:** Återstår efter svar: Hur överskott hanteras när andelen är större än uttaget, och om avdraget påverkar energiskatt, nätavgift eller BRP.
+- **Ämne/källa:** Elsystemförordningen – styrkt del: Avdrag per kvart; samma elområde (elmarknadslagen 14 kap. 3 §).; Elleverantören gör avdraget för delad el från elanvändarens totala uppmätta förbrukning vid debitering.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
@@ -2248,25 +941,18 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-319
-- **Fråga:** Saknar stöd: Att EIFS meddelade med stöd av upphävda förordningar fortsätter att gälla oförändrade står i Ei:s föreskriftsregister/webb, som saknas i underlaget.
-- **Ämne/källa:** Elsystemförordningen – styrkt del: Bemyndigandena byter författning 2027-01-01.
+##### F-319 – delvis besvarad
+- **Fråga:** Återstår efter svar: Fortsatt giltighet för EIFS-föreskrifterna (Ei:s register eller webb).
+- **Ämne/källa:** Elsystemförordningen – styrkt del: Bemyndigandena byter författning 2027-01-01.; Beslut enligt den upphävda ellagen gäller fortfarande. Föreskrifter nämns inte uttryckligen.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-320
-- **Fråga:** Saknar stöd: Hantering vid inflyttning (saknad historik, inget visande av föregående innehavares förbrukning, presentation): förordningen anger inget, Gridex design.
-- **Ämne/källa:** Elsystemförordningen – styrkt del: Jämförelse med samma period föregående år och med normaliserad/riktmärkt elanvändare.
+##### F-320 – delvis besvarad
+- **Fråga:** Återstår efter svar: Hur saknad historik och jämförelsen presenteras vid inflyttning (Gridex design).
+- **Ämne/källa:** Elsystemförordningen – styrkt del: Jämförelse med samma period föregående år och med normaliserad/riktmärkt elanvändare.; Historiken avser tiden från att det egna elleveransavtalet respektive elnätsavtalet började gälla, om den perioden är kortare. Föregående innehavares förbruknin
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-321
-- **Fråga:** Saknar stöd: Att Z09F ska användas för kvartsmätning (vägledningen saknas)
-- **Ämne/källa:** Elsystemförordningen – styrkt del: Kvartsunderlag
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09F X
 - **Svar:** 
 
 ##### F-322
@@ -2276,18 +962,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-323
-- **Fråga:** Saknar stöd: Versionering av anmälans uppgifter är Gridex design.
-- **Ämne/källa:** Elsystemförordningen – styrkt del: Tre slags anmälan, hushållsfallet och försäkran.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z15 X
-- **Svar:** 
-
 #### Delvis styrkt i: Generella tekniska regler 24.A
 
-##### F-324
-- **Fråga:** Saknar stöd: Vilket värde CONTRL ska bära när originalets 0026 är tomt; ingen regel i T.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: 0026 används i CONTRL-svar på PRODAT.
+##### F-324 – delvis besvarad
+- **Fråga:** Återstår efter svar: Uttrycklig regel för fallet då originalets 0026 är tomt.
+- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: 0026 används i CONTRL-svar på PRODAT.; Application Reference (0026) i CONTRL ska ha samma värde som i det mottagna meddelandet. Det talar för att ett tomt värde speglas som tomt.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
@@ -2299,20 +978,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-326
-- **Fråga:** Saknar stöd: Uppdelningen transportkvitto/XML-applikationskvitto/marknadsutfall och val av återförsöksregel per detaljprofil är Gridex design.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: Asynkron ECP utan leveransgaranti; kvittens och återsändning i affärsapplikationen.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-327
-- **Fråga:** Saknar stöd: Detaljerna om UCF/UCM/UCS/UCD-positioner och ordning i D.3 står i syntaxreglerna [7] (ISO 9735/UN CONTRL D.3), som saknas i underlaget. Profilval per avtal är Gridex.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: Att D.3/1997 har koderna 4, 7 och 8 och att Ediel avviker med 1/4.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** CONTRL X
-- **Svar:** 
-
 ##### F-328
 - **Fråga:** Saknar stöd: Eget tekniskt utfall per UNB är Gridex datamodell.
 - **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: CONTRL refererar mottaget UNB via 0020.
@@ -2320,23 +985,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03 X
 - **Svar:** 
 
-##### F-329
-- **Fråga:** Saknar stöd: Krav på BSP-produkt- och avtalskvalificering hos Svenska kraftnät saknar källa i underlaget.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: DELFOR/QUOTES i T; APERAK-avsnittet för QUOTES/SLSRPT borttaget.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** APERAK X
-- **Svar:** 
-
-##### F-330
-- **Fråga:** Saknar stöd: Motsägelse mellan T och CP 4.4.7 c; marginaltider A.3.4/A.3.5/A.4.8 kontrollerades inte i denna omgång.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: Föregående CRL och larm.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-331
-- **Fråga:** Saknar stöd: Kvittens och kod när ett giltigt tecken (Å/Ä/Ö) bryter en identifierarregel; att Windows-1252 inte används är härlett.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: ISO 8859-1 för UNOC, styrtecken ger negativt CONTRL, rekommenderad konvertering av diakritik (6.1.1).
+##### F-331 – delvis besvarad
+- **Fråga:** Återstår efter svar: ERC och A903 i APERAK vid brott mot regeln.
+- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: ISO 8859-1 för UNOC, styrtecken ger negativt CONTRL, rekommenderad konvertering av diakritik (6.1.1).; Å, Ä och Ö är förbjudna i alla identifierande fält (dokument-id, transaktions-id, anläggnings-id, serie-id, bud-id, nätområde, mätarnummer) och i subadresser. F; Å, ä och ö får inte användas i anläggnings-id, serie-id och mätarnummer. UNOC/ISO 8859-1 används. Brott mot regeln är ett anvisningsfel och prövas i APERAK, int
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
@@ -2348,9 +999,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** UNB X
 - **Svar:** 
 
-##### F-333
-- **Fråga:** Saknar stöd: Operatörsgrind per klartextsändning är Gridex val; företräde mellan T och CP-SVK v5 4.4.7 c är öppet.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: Kryptering, undantag kvittenser, klartext över TLS, larm.
+##### F-333 – delvis besvarad
+- **Fråga:** Återstår efter svar: Företräde mellan T och CP-SVK v5 4.4.7 c. Operatörsgrinden är ett internt val.
+- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: Kryptering, undantag kvittenser, klartext över TLS, larm.; PRODAT med kundinformation ska krypteras med S/MIME över Internet. Saknas mottagarcertifikat skickas meddelandet i klartext över TLS med automatiskt larm, men b
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
@@ -2369,9 +1020,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** UNB X
 - **Svar:** 
 
-##### F-336
-- **Fråga:** Saknar stöd: REV4-FLOW-04: Svk:s förhandsgodkännande av ombud, anmält ansvarsområde, eget EDI-avtal och skillnaden mellan EDI-avtal 2016 och 2026 §§2.1–2.2.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: REV4-FLOW-05 (separata ECP-endpoints/EIC-V per företrädd aktör), REV4-FLOW-07 (organisatör av energidelning, 14 kap. 9 §) och REV4-FLOW-08 (10 kap. 4 §).
+##### F-336 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att AVTAL 2015/1169 och AVTAL/5686 motsvarar avtalen 2016 och 2026 kan inte bekräftas.
+- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: REV4-FLOW-05 (separata ECP-endpoints/EIC-V per företrädd aktör), REV4-FLOW-07 (organisatör av energidelning, 14 kap. 9 §) och REV4-FLOW-08 (10 kap. 4 §).; Båda EDI-avtalsversionerna kräver Svk:s förhandsgodkännande av ombud, ett anmält och avgränsat ansvarsområde och att ombudet tecknar eget EDI-avtal. AVTAL/5686 
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13 X
 - **Svar:** 
@@ -2383,62 +1034,20 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z09D 226
 - **Svar:** 
 
-##### F-338
-- **Fråga:** Saknar stöd: Val av schema, kvittensreferenser och negativkod per konkret XML-kanal: T hänvisar till Common Nordic XML rules [5] och ENTSO-E Acknowledgement [9], som inte finns i underlaget.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: Två XML-kvittensvarianter (eSett/ENTSO-E respektive CIM IEC 62325-451-1), T §2.3 s.20.
+##### F-339 – delvis besvarad
+- **Fråga:** Återstår efter svar: Utfallet för UNOC:3 utan UNA. ISO 9735 Amd.1 finns inte i underlaget.
+- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: UNA alltid, separatorer enligt UNA; UNA ska alltid skickas med Ediels fasta tecken (: + . ? blank '). CONTRL kontrollerar att separatorerna stämmer med UNA.; UNA ska alltid skickas. UNOC och syntaxversion 3 gäller för UTILTS och PRODAT. Ediel använder bara koderna 1 och 4 i 0083.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** CONTRL X
-- **Svar:** 
-
-##### F-339
-- **Fråga:** Saknar stöd: UNOC:3 utan UNA, 0083=4 och ISO 9735 Amd.1 (ISO 9735 saknas)
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: UNA alltid, separatorer enligt UNA
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** CONTRL X
-- **Svar:** 
-
-##### F-340
-- **Fråga:** Saknar stöd: Versionera XML-schema separat per motpart och process är Gridex designval.
-- **Ämne/källa:** Generella tekniska regler 24.A – styrkt del: XML-deklaration, ingen BOM, ämnesformat, application/xml.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 #### Delvis styrkt i: PRODAT 26.A
 
-##### F-341
-- **Fråga:** Saknar stöd: Felkoden ERC 42 med FTX 216.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 06:00 är fel tidpunkt för Z10 i el.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z04D 216
-- **Svar:** 
-
-##### F-342
-- **Fråga:** Saknar stöd: Påståendet om Handbokens förbud och XOR per dokument kontra flera dokument.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 109 i A903 med A902 40 när 210 och 211 kommer samtidigt i Z09D.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09D 210
-- **Svar:** 
-
-##### F-343
-- **Fråga:** Saknar stöd: UNSM D.97A (C106 villkorat) finns inte i underlaget; källan anger inget värde för A255 när originalet saknar 1004.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 203 obligatoriskt; A255 återger originalets 1004.
+##### F-343 – delvis besvarad
+- **Fråga:** Återstår efter svar: UNSM D.97A (villkorat C106) finns inte i underlaget.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: 203 obligatoriskt; A255 återger originalets 1004.; I TGT behandlas PRODAT utan BGM/1004 som syntaxfel med negativ CONTRL och omsändning. Ingen APERAK skickas, så A255 uppstår inte.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 203
-- **Svar:** 
-
-##### F-344
-- **Fråga:** Saknar stöd: Att 1156 inte ger alternativ källidentitet är Gridex tolkning.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 208 mottagare, 226 i RFF LI högst 35, 260 treställig.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z03C X
-- **Svar:** 
-
-##### F-345
-- **Fråga:** Saknar stöd: Att 1156 är X i varje C506-tillämpning lästes inte; bindning till eget SG16 är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 226 högst 35, 260 treställig, 261 i RFF+ANJ, 262 under NAD Z02.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z03 X
 - **Svar:** 
 
 ##### F-346
@@ -2462,16 +1071,16 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z05L X
 - **Svar:** 
 
-##### F-349
-- **Fråga:** Saknar stöd: Portalens faktiska godkännande, motpartsväg i felgrenen och äldre tillstånds-ID är driftbevis utan källa.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 23-DGI-PRODAT för DGI-fallen och 23-DDQ-PRODAT i C364.
+##### F-349 – delvis besvarad
+- **Fråga:** Återstår efter svar: Portalens faktiska godkännande och motpartsvägen i felgrenen. Det kräver driftbevis.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: 23-DGI-PRODAT för DGI-fallen och 23-DDQ-PRODAT i C364.; Tillstånds-id i TGT 9.1.1/9.2.1 har det fasta värdet TILLST74 och ska registreras i förväg. Tillståndet ska vara aktivt innan testet startar.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 364
 - **Svar:** 
 
-##### F-350
-- **Fråga:** Saknar stöd: Att naturgas utesluter de fyra huvudtyperna och UNB/NAD-kontrollerna lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 23-DGI-PRODAT och energitjänsterollen.
+##### F-350 – delvis besvarad
+- **Fråga:** Återstår efter svar: UNB/NAD-kontroller utöver 311 anges inte.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: 23-DGI-PRODAT och energitjänsterollen.; På naturgasmarknaden används inte Z09D, Z09F, Z09G, Z13, Z14, Z15 och Z18. 311 för gas är 27-DDQ-PRODAT.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 311
 - **Svar:** 
@@ -2483,23 +1092,16 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03L X
 - **Svar:** 
 
-##### F-352
-- **Fråga:** Saknar stöd: Att Z05C saknar 213/214/218/259/242/254/508 kontrollerades inte mot undertypsnoterna. Syskonstatus vid negativ delprojektion är Gridex designfråga.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 240 bara gas, 310 bara vid dödsfall, 319 annan funktion.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z05C X
-- **Svar:** 
-
-##### F-353
-- **Fråga:** Saknar stöd: Raden säger "inget 242" – källan säger "Produktkod 242 Alltid 6113". Raden är fel på den punkten. 217=Z02, 222=M och 254=Z31 kontrollerades inte i avsnittet.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 259=800, 218=9, 214=1.
+##### F-353 – delvis besvarad
+- **Fråga:** Återstår efter svar: 217=Z02 och 254=Z31 anges inte uttryckligen i §2.4.6.2.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Gas timmätt, månadsrapporterad och schablonavräknad (P 26.A r4 avsnitt 2.4.6.2): räkneverkskod 259=800, kapacitet 218=9, konstant 214=1 och produktkod 242=6113.; För en timmätt, månadsrapporterad gasanläggning gäller räkneverkskod 800, kapacitet 9, konstant 1 och produktkod (242) 6113. Frekvensen är M.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04D 214
 - **Svar:** 
 
-##### F-354
-- **Fråga:** Saknar stöd: Att ERC 42 och A904 314 samtidigt ska anges vid globalt sekvensfel står inte i källan.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 27 vid sekvensfel; 34 när någon anläggning kan läsas.
+##### F-354 – delvis besvarad
+- **Fråga:** Återstår efter svar: Om ERC 42/A904 314 ska anges samtidigt.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: 27 vid sekvensfel; 34 när någon anläggning kan läsas.; Vid sekvensfel returneras negativt APERAK med kod 27, och hela meddelandet avvisas. Minst ett ERC-segment skickas per upptäckt fel.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z05C X
 - **Svar:** 
@@ -2511,39 +1113,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z06E 310
 - **Svar:** 
 
-##### F-356
-- **Fråga:** Saknar stöd: Utgående X och ignorerat inkommande F310 är Gridex provgren.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 310 endast vid dödsfall.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z06 310
-- **Svar:** 
-
-##### F-357
-- **Fråga:** Saknar stöd: Att ett extra 310 i Z05C inte ensamt ger negativ APERAK.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 310 utelämnas utanför dödsfall.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z05C 310
-- **Svar:** 
-
-##### F-358
-- **Fråga:** Saknar stöd: Bindning till eget kvalificerat original före sändning är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 321 med DTM+91, utelämnas tills vidare och i Z14N, historisk gräns i Z13VH.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z13VH 321
-- **Svar:** 
-
 ##### F-359
 - **Fråga:** Saknar stöd: Bör kunna representeras fysiskt i rätt produktionsprofil är Gridex.
 - **Ämne/källa:** PRODAT 26.A – styrkt del: 321/323 villkorade; inga i Z14N; N = Z96.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z14N 321
-- **Svar:** 
-
-##### F-360
-- **Fråga:** Saknar stöd: Att E37 inte används i Z18: P s.77 och Bilaga 4 s.125 listar E37 utan att begränsa det till Z15.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: 322 (A74/A75) i Z15 och utelämnad i Z18; 324 under CCI++Z25 i Z15/Z18; 326 DTM+693 villkorat; 327 R i Z15 och Z18.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z15 322
 - **Svar:** 
 
 ##### F-361
@@ -2553,18 +1127,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z09D 207
 - **Svar:** 
 
-##### F-362
-- **Fråga:** Saknar stöd: Behörig felväg när juridisk avsändare inte kan styrkas är Gridex designbeslut (står i raden).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: A207/NAD+FR och A208/NAD+DO med 160/SVK.
+##### F-362 – delvis besvarad
+- **Fråga:** Återstår efter svar: Felväg när den juridiska avsändaren inte kan styrkas, utöver detta. Det är ett Gridex-beslut.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: A207/NAD+FR och A208/NAD+DO med 160/SVK.; Avsändaren ska vara en godkänd aktör i Ediel-registret. Okänd eller ogiltig avsändare ger ERC 40 med A903 110.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-363
-- **Fråga:** Saknar stöd: Fördelningen av 261, XA, UD, IT, IV, 254 och 508 på andra villkor och "subtypsvis sändurval": inte kontrollerad mot källan, Gridex byggbeslut.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: AB begärs; NA är giltig kod.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09FG 261
 - **Svar:** 
 
 ##### F-364
@@ -2574,30 +1141,16 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z05C X
 - **Svar:** 
 
-##### F-365
-- **Fråga:** Saknar stöd: För TGT av en produkt för ombud kan särskild funktionstäckning krävas stöds inte; GT säger att ombud inte berörs i TGT.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: AGT för egen roll; ombudsroll inget AGT; CESAR enbart U5.1.10.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-366
-- **Fråga:** Saknar stöd: REV4-FLOW-01/02: EDI-avtal 2026 (§3.3 90 dagar, §14.1 giltighet). Avtalet saknas i underlaget.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: AGT i produktionsmiljö mot 91100 och möjligheten till gemensam adress.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-367
-- **Fråga:** Saknar stöd: Wirevärde för ”Giltigt tillstånd saknas”.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: B71–B76 i fält 323 och det felaktiga exemplet CAV+A02 direkt under kodlistan.
+##### F-367 – delvis besvarad
+- **Fråga:** Återstår efter svar: Ett wirevärde eller kodbesked från Svk.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: B71–B76 i fält 323 och det felaktiga exemplet CAV+A02 direkt under kodlistan.; Fält 323 har inget wirevärde för ”Giltigt tillstånd saknas” i P 26.A eller 27.A. Det finns bara B71–B76. Närmaste kod är A75 i fält 322, men den kopplas inte ut
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 323
 - **Svar:** 
 
-##### F-368
-- **Fråga:** Saknar stöd: Wirevärde för ”Giltigt tillstånd saknas”.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: B71–B76 och undantaget för icke-fysisk person.
+##### F-368 – delvis besvarad
+- **Fråga:** Återstår efter svar: Det uttryckliga wirevärdet för ”Giltigt tillstånd saknas”. Ingen källa anger mappningen.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: B71–B76 och undantaget för icke-fysisk person.; Fält 323 i Z13/Z14 har bara koderna B71–B76. A75 i fält 322 betyder ”ogiltigt eller saknas”.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13 323
 - **Svar:** 
@@ -2630,9 +1183,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z06E 314
 - **Svar:** 
 
-##### F-373
-- **Fråga:** Saknar stöd: Kompletterande ERC/A904 och avgränsning av fel i läsbart objekt.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Bruten LIN-sekvens ger kod 27 för hela meddelandet.
+##### F-373 – delvis besvarad
+- **Fråga:** Återstår efter svar: Kompletterande ERC/A904 för de okvitterade anläggningarna.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Bruten LIN-sekvens ger kod 27 för hela meddelandet.; Ett avvisat objekt kan få flera ERC/FTX-par, och olika fel rapporteras i olika ERC/FTX. Minst ett fel per avvisad anläggning, i valfri ordning. Kod 34 används n
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z09FG 314
 - **Svar:** 
@@ -2644,74 +1197,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z13 258
 - **Svar:** 
 
-##### F-375
-- **Fråga:** Saknar stöd: Ny ärendereferens för nytt L/LK efter C (Handboken ej läst) och kravet på autentiskt tidigare avslut är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: C-meddelandet använder det annullerade ärendets 226.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z05C X
-- **Svar:** 
-
-##### F-376
-- **Fråga:** Saknar stöd: Företrädet för oanvänt X/D i bilaga 4 lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: CCI Z17 + CAV Z41; 1131/3055/7110 X.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z17 310
-- **Svar:** 
-
-##### F-377
-- **Fråga:** Saknar stöd: Rollval för ESCO-bladets provobjekt (rad 70–76) tills portalacceptans styrkts och separat test av misstänkt DDQ från DGI: Gridex provdesign.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Cellvärdena (sju celler 23-DGI-PRODAT, C364 23-DDQ-PRODAT) och P:s regel för fel/saknad 311.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT 364
-- **Svar:** 
-
-##### F-378
-- **Fråga:** Saknar stöd: Att Z09B kräver eget DTM+157 trots ”Z09 utom Z09D” stämmer; gällandedagens styrning är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: DTM+157 med format 203.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09B X
-- **Svar:** 
-
-##### F-379
-- **Fråga:** Saknar stöd: Att AB är ordinarie sändregel är Gridex val. Bilaga 4 s.122 anger E2SE5A; se fråga i grupp 49.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: E2SE6A, och AB/NA som giltiga koder.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z08 X
-- **Svar:** 
-
-##### F-380
-- **Fråga:** Saknar stöd: Utfall när status saknas eller är fel är härlett ur status D och P s.93; bindning till beständigt händelsebeslut är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: E34 och Z41 vid dödsfall.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09E 223
-- **Svar:** 
-
-##### F-381
-- **Fråga:** Saknar stöd: Kod för kundstatus vid konkurs: H nämner konkurs men P har bara Z41.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: E34 och Z41 vid dödsfall.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09E X
-- **Svar:** 
-
-##### F-382
-- **Fråga:** Saknar stöd: Hänvisningen till Q46 i Gridex kalkyl och utelämnande av 217 i B/D/E kontrollerades inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: E64 i 223 för Z09F, E32 för Z09G, 217 obligatorisk i F/G med kvart resp. nätägaren avgör, Z02 utgått.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT 223
-- **Svar:** 
-
-##### F-383
-- **Fråga:** Saknar stöd: Ingen ersättningsreferens i A255 (SF-02/VD-06), bevarade fakta och öppet beslut utan affärseffekt: Gridex process; fel mottagare enligt L-Svk1.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: ERC 40 med FTX 102 vid oläsbart huvud; avvikande BGM/1225 ger kontakt men inget negativt CONTRL.
+##### F-383 – delvis besvarad
+- **Fråga:** Återstår efter svar: A903-kod för fel mottagare (se F-027).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: ERC 40 med FTX 102 vid oläsbart huvud; avvikande BGM/1225 ger kontakt men inget negativt CONTRL.; Fel mottagare ger negativt APERAK (applikationsfel). A255 är alltid BGM/1004 från det mottagna PRODAT, så någon ersättningsreferens finns inte.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-384
-- **Fråga:** Saknar stöd: Funktionen "Z07" finns inte bland P 26.A:s 13 funktioner (s.14); ACW-bindningen är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: ERC 41 med A904 210 när obligatoriskt startdatum saknas.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z07 210
 - **Svar:** 
 
 ##### F-385
@@ -2721,46 +1211,25 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-386
-- **Fråga:** Saknar stöd: Syskons kvittensrätt och skyddad beslutskedja vid objektsfel: Gridex implementering.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Egen 314, 209 och 211 per LIN i Z05; 258 används inte i Z05 (inga senare register, jfr s.16 "se Bilaga 2").
+##### F-386 – delvis besvarad
+- **Fråga:** Återstår efter svar: Skyddad beslutskedja vid objektsfel. Det är Gridex-implementering.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Egen 314, 209 och 211 per LIN i Z05; 258 används inte i Z05 (inga senare register, jfr s.16 "se Bilaga 2").; När bara en anläggning i ett PRODAT är fel avvisas den anläggningen, och korrekta syskon godkänns (ERC 100 OK i samma APERAK). Hela meddelandet avvisas inte.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z05L X
 - **Svar:** 
 
-##### F-387
-- **Fråga:** Saknar stöd: Felklassningen (tekniskt ogiltig komponent, saknad, dubbel, extra X/506) är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Ett CAV per kvalificerad SG14.
+##### F-387 – delvis besvarad
+- **Fråga:** Återstår efter svar: Kod för okänt element, saknad komponent eller dubblett.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Ett CAV per kvalificerad SG14.; Extra X- eller D-fält vars villkor inte är uppfyllt får inte ge negativt APERAK. Element som varken finns i UN/EDIFACT eller i anvisningarna ska avvisas.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04L X
 - **Svar:** 
 
-##### F-388
-- **Fråga:** Saknar stöd: GRIDEX: att historik inte skrivs om eller lämnas till obehörig leverantör.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: F210 villkorat obligatoriskt i Z06 före leveransstart.
+##### F-388 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att historik inte skrivs om saknar källa (Gridex).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: F210 villkorat obligatoriskt i Z06 före leveransstart.; Ett framtida elhandelsföretag får Z06F med giltighetsdatum för sin egen leveransstart, uppdaterad installationsstatus och ingen avläsning, när händelsen avser t
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z06E 209
-- **Svar:** 
-
-##### F-389
-- **Fråga:** Saknar stöd: Handbokens ”idag eller senare” och övriga ankare lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: F216 med DTM+157 och format 203.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09FG 216
-- **Svar:** 
-
-##### F-390
-- **Fråga:** Saknar stöd: Att F210:s krav avser verklig framtida leveransstart i Z06E-grenen är Gridex tolkning.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: F216 som ändringstidpunkt i Z06.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z06E 216
-- **Svar:** 
-
-##### F-391
-- **Fråga:** Saknar stöd: F261, F513, F254 och FTX/F303 kontrollerades inte. Modellfiguren för Z09B (s.30) är en bild som inte gick att läsa.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: F217 och kundgruppen används inte i Z09B.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09B 217
 - **Svar:** 
 
 ##### F-392
@@ -2770,37 +1239,30 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z06E 222
 - **Svar:** 
 
-##### F-393
-- **Fråga:** Saknar stöd: EU-kedjan F = E + validerad serie (2023/1162 Tabell IV) lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: F325 identifierar tillståndet och F226 ärendet.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 325
-- **Svar:** 
-
-##### F-394
-- **Fråga:** Saknar stöd: C829 i Z09 och separat ERC/A904-rad kontrollerades inte. GRIDEX: separering av Z09D-dokument.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Felaktig LIN-sekvens ger helavvisning med kod 27.
+##### F-394 – delvis besvarad
+- **Fråga:** Återstår efter svar: Om en separat ERC/A904-rad krävs. TGT 5.4.1 visar ERC 41 följt av FTX 210 "och/eller" 211, och det är oklart om det betyder en ERC per fel.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Felaktig LIN-sekvens ger helavvisning med kod 27.; C829 (flera register) används bara i Z04, Z06 och Z10 och alltså inte i Z09.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z09D 314
 - **Svar:** 
 
-##### F-395
-- **Fråga:** Saknar stöd: Giltigt Ediel-id och aktuellt balansansvar kräver extern källa (Edielregistret/eSett).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Format för 260 och kodlisteansvarig 9/89 för 209.
+##### F-395 – delvis besvarad
+- **Fråga:** Återstår efter svar: Källan för aktuellt balansansvar (t.ex. eSett) anges inte.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Format för 260 och kodlisteansvarig 9/89 för 209.; Fält 262 och avsändare/mottagare ska vara giltiga Ediel-id enligt Ediel-registret i Edielportalen, alltså en extern källa. Svk tilldelar Ediel-id.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z09FG 207
 - **Svar:** 
 
-##### F-396
-- **Fråga:** Saknar stöd: Kontroll av produktionsmätning, BRP och nätets egen LI vid mottagning är Gridex kontrollval.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Fält 319 obligatoriskt i Z04D.
+##### F-396 – delvis besvarad
+- **Fråga:** Återstår efter svar: Kontroll av produktionsmätning och nätets eget LI. Det är Gridex-val.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Fält 319 obligatoriskt i Z04D.; Vid mottagning ska anläggningen (319) finnas i mottagarens system, och balansansvarig (262) ska vara ett giltigt Ediel-id.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 319
 - **Svar:** 
 
-##### F-397
-- **Fråga:** Saknar stöd: Övergången S17→S19 och E2SE6A→E2SE7A för pågående energidelningsärenden 2027.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Fältregler för 217/508/222/506/513 i Z13/Z14 enligt P 26.A.
+##### F-397 – delvis besvarad
+- **Fråga:** Återstår efter svar: Övergång för pågående S17-ärenden 2027.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Fältregler för 217/508/222/506/513 i Z13/Z14 enligt P 26.A.; S19 används i Z13, Z14, Z15 och Z18 vid energidelning, och E2SE7A gäller från 2027-04-01. Generellt kan den föregående anvisningen tas emot i två veckor, och vi
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13 217
 - **Svar:** 
@@ -2833,27 +1295,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT 364
 - **Svar:** 
 
-##### F-402
-- **Fråga:** Saknar stöd: B28 och effektmåttet står i NBS BRS, som saknas; H avviker (≥).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Gränsen > 50 MW i P och produktlistan.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-403
-- **Fråga:** Saknar stöd: Att handboken skickar en Z09B per anläggning står inte uttryckligen (H s.97 talar om "de aktuella uttagspunkterna"); enkel per-anläggningsanmälan är Gridex val.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Helavvisning med BGM 27 vid obrukbar LIN-sekvens.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09B X
-- **Svar:** 
-
-##### F-404
-- **Fråga:** Saknar stöd: Om UNB-tiden i exemplet är lokal tid.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Iakttagelsen stämmer: UNB 15:04 och DTM 15:03 den 18 oktober (sommartid).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
 ##### F-405
 - **Fråga:** Saknar stöd: Regeln att framtida version aldrig väljs enbart på indata och att saknad och felaktig uppgift ger olika felutfall är Gridex designval.
 - **Ämne/källa:** PRODAT 26.A – styrkt del: Kapitel 2.2 går före motstridig kontroll i bilaga 4. P s.91: om villkoren i bilaga 4 inte är uppfyllda avvisas anläggningen.
@@ -2861,23 +1302,23 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-406
-- **Fråga:** Saknar stöd: Separata felgrenar (fel händelse, för tidig anvisning, fel aktör) och ramar för version/sändtid: Gridex; ERC per gren anges inte (L-V54-14).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Kontroll av eget område och A209/A226-referenser i APERAK.
+##### F-406 – delvis besvarad
+- **Fråga:** Återstår efter svar: ERC per felgren (fel händelse, för tidig anvisning, fel aktör). Ramar för version och sändtid (L-V54-14).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Kontroll av eget område och A209/A226-referenser i APERAK.; För Z04A ger Bilaga 4 bara kontrollen av fält 260 (anvisad leverantör eller sistahandsleverantör i området), som täcker grenen fel aktör.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04A 260
 - **Svar:** 
 
-##### F-407
-- **Fråga:** Saknar stöd: Lager för testflagga, kvittensbegäran och policy för verklig sändning är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Kuvertkoder för el och gas.
+##### F-407 – delvis besvarad
+- **Fråga:** Återstår efter svar: Lagret för testflagga och kvittensbegäran samt policyn för verklig sändning (Gridex design).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Kuvertkoder för el och gas.; Testindikatorn 0035=1 anges bara för testmeddelanden och utelämnas annars. CONTRL ska alltid begäras (0031=1). APERAK-svaret bör spegla testflaggan. TGT och AGT
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z01 X
 - **Svar:** 
 
-##### F-408
-- **Fråga:** Saknar stöd: PROV: portalens godkännande och motpartsväg i felgrenen. Matchningen mellan 327 och rapportstopp är öppen driftfråga.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Källfastställda delar: 23-DGI-PRODAT, värdet i APERAK vid fel 311, UTC+01.
+##### F-408 – delvis besvarad
+- **Fråga:** Återstår efter svar: Portalens godkännande, motpartsvägen i felgrenen och matchningen mellan 327 och rapportstopp. Det är driftfrågor.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Källfastställda delar: 23-DGI-PRODAT, värdet i APERAK vid fel 311, UTC+01.; I Z15V-testdata är fält 327 (Tjänsten/rapporteringen upphör) dagens datum och fält 326 den första i föregående månad.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 364
 - **Svar:** 
@@ -2889,74 +1330,25 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z01 223
 - **Svar:** 
 
-##### F-410
-- **Fråga:** Saknar stöd: Omvänd namnordning och kravet på accepterat eget Z01-original lästes inte / är Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: NAD+UD med Namn1 och landskod.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z01 227
-- **Svar:** 
-
-##### F-411
-- **Fråga:** Saknar stöd: Utfallet när positivt CONTRL redan sänts och routingfelet upptäcks senare, och när NAD+MR är en korrekt identitet för annan aktör.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Negativt APERAK vid fel mottagare/subadress och negativt CONTRL om ingen applikation nås.
+##### F-411 – delvis besvarad
+- **Fråga:** Återstår efter svar: Uttrycklig regel för fallet när NAD+MR är en korrekt identitet för en annan aktör.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Negativt APERAK vid fel mottagare/subadress och negativt CONTRL om ingen applikation nås.; Fel mottagare ger negativt APERAK, inte CONTRL, så länge meddelandet når en applikation. APERAK ligger på en annan nivå än CONTRL, så ett positivt CONTRL hindra
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** APERAK X
 - **Svar:** 
 
-##### F-412
-- **Fråga:** Saknar stöd: Att även känt dödsfall ska ge 42/310 i Z09 saknar stöd i lästa sidor; Gridex provförväntan.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Ogiltig kod (t.ex. U) i 310 ger felaktigt värde.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09 310
-- **Svar:** 
-
-##### F-413
-- **Fråga:** Saknar stöd: Utfallet "känd death ger 42/310" i Z06 (ej E) står inte i källan.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Okänd kod (U) i 310 ger ERC 42/A904 310.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z06 310
-- **Svar:** 
-
-##### F-414
-- **Fråga:** Saknar stöd: Hantering när UCI-korrelation når flera försök, motsägande kvittenser och oklart SMTP-utfall är Gridex process (SF-04).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Omsändning efter negativt CONTRL och ny BGM efter negativt APERAK.
+##### F-414 – delvis besvarad
+- **Fråga:** Återstår efter svar: UCI-korrelation över flera försök (Gridex process SF-04).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Omsändning efter negativt CONTRL och ny BGM efter negativt APERAK.; Bara en kvittens per meddelande, och motsägande kvittenser är förbjudna. Saknas kvittens ska meddelandet sändas om. Negativt CONTRL och APERAK larmas automatisk
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** CONTRL X
 - **Svar:** 
 
-##### F-415
-- **Fråga:** Saknar stöd: 91109 i TGT och triage vid konflikt mellan flagga och väg är Gridex designval. L-Svk34 avser certifikat och hör inte till raden.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Portalen utan flagga; 91100/PRODAT; bilateral överenskommelse.
+##### F-415 – delvis besvarad
+- **Fråga:** Återstår efter svar: Triage vid konflikt mellan flagga och väg. Det är Gridex-val.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Portalen utan flagga; 91100/PRODAT; bilateral överenskommelse.; Testsystemet använder 91109 som balansansvarig om testdata inte anger något annat.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UNB X
-- **Svar:** 
-
-##### F-416
-- **Fråga:** Saknar stöd: Vänteläge som intern status, hantering av tidig Z04 och sent svar: Gridex process.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Positiva APERAK hanteras automatiskt; inget "väntekö"-APERAK för mottaget men obehandlat PRODAT (s.88).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-417
-- **Fråga:** Saknar stöd: Registrering i provkvitto (Gridex) och TLS-kravet i drift (L-Svk34).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Prov utan nyttolastkryptering via hänglåset.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
-##### F-418
-- **Fråga:** Saknar stöd: Om ett extra sänt fält med falskt villkor ger negativ APERAK hos mottagaren.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: RFF+Z05 ska inte byggas i Z13.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z13 209
-- **Svar:** 
-
-##### F-419
-- **Fråga:** Saknar stöd: Att Z05L ska bära samma LI och 211 kontrollerades inte. Separata led för APP och affärsprojektion är Gridex design.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Riktning för Z08 och koden Z25 för H.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z08 X
 - **Svar:** 
 
 ##### F-420
@@ -2966,9 +1358,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03 X
 - **Svar:** 
 
-##### F-421
-- **Fråga:** Saknar stöd: ”Dubblerad 223 är ej entydig” och egen status/LI för Z14N är Gridex kontroll.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: S17 i Z13/Z14/Z15/Z18, S18 aldrig i Z18, Z96 för Z14N.
+##### F-421 – delvis besvarad
+- **Fråga:** Återstår efter svar: Kontrollen ”dubblerad 223 är ej entydig” och egen LI för Z14N saknar källa.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: S17 i Z13/Z14/Z15/Z18, S18 aldrig i Z18, Z96 för Z14N.; Z14N har transaktionstyp Z96, status A13 (withdrawn) vid aktivt nekande och A76 (timed out) efter 21 dagar, och samma ärendereferens som Z13V.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13 223
 - **Svar:** 
@@ -2978,13 +1370,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Ämne/källa:** PRODAT 26.A – styrkt del: Samma nätområde och ärendereferens som i avsänt Z03.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04L X
-- **Svar:** 
-
-##### F-423
-- **Fråga:** Saknar stöd: Formgiltig extra X ska ej ensamt ge negativ APERAK står inte i källan.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Streck i Z01/Z02; 27 vid sekvensfel.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z01 222
 - **Svar:** 
 
 ##### F-424
@@ -3015,25 +1400,18 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z05LK X
 - **Svar:** 
 
-##### F-428
-- **Fråga:** Saknar stöd: Gasundantaget och skillnaden lagliga/tekniska parter lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: V/S17, VH/S18, N/Z96, 23-DGI-PRODAT.
+##### F-428 – delvis besvarad
+- **Fråga:** Återstår efter svar: Skillnaden mellan lagliga och tekniska parter.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: V/S17, VH/S18, N/Z96, 23-DGI-PRODAT.; Z13, Z14, Z15 och Z18 används inte på naturgasmarknaden.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13V 311
 - **Svar:** 
 
-##### F-429
-- **Fråga:** Saknar stöd: GRIDEX: BGM-partition och kvittensregler för lokal APP-diagnos. Konflikten med E2SE5A på s.122, se grupp 49.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Versionskod och AB/NA.
+##### F-429 – delvis besvarad
+- **Fråga:** Återstår efter svar: BGM-partition och kvittensregler för lokal APP-diagnos (Gridex).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Versionskod och AB/NA.; Versionskoden är E2SE6A från 2026-04-01 och E2SE7A från 2027-04-01. T r7 löser därmed konflikten med E2SE5A på s.122.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** APERAK X
-- **Svar:** 
-
-##### F-430
-- **Fråga:** Saknar stöd: Källan är motsägelsefull: segmentbeskrivningen anger E2SE6A, bilaga 4 E2SE5A.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Versionskoden i UNH väljer profil.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z04LK X
 - **Svar:** 
 
 ##### F-431
@@ -3043,23 +1421,16 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z10M 242
 - **Svar:** 
 
-##### F-432
-- **Fråga:** Saknar stöd: NAD+UD/NAD+IT och anläggningsadress även när den är lika med kundens lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z02: 217 R, 210 och 261 utelämnas.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z01 202
-- **Svar:** 
-
-##### F-433
-- **Fråga:** Saknar stöd: Bindning även via nätägare, leverantör, anläggning och område samt att ingen ERC ges: Gridex.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z04 binds till rätt Z03 via ärendereferens.
+##### F-433 – delvis besvarad
+- **Fråga:** Återstår efter svar: Bindning via nätägare och leverantör, och att ingen ERC ges (Gridex).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Z04 binds till rätt Z03 via ärendereferens.; Z04L/LK binds till sänd Z03 via ärendereferens (226), anläggnings-id (209) och områdes-id (260). Elhandelsföretaget kontrollerar att uppgifterna stämmer med sän
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z03L 202
 - **Svar:** 
 
-##### F-434
-- **Fråga:** Saknar stöd: Bytebunden kvalificerad normalväg och skyddad kontroll av avvikande bevarat Z03-område: Gridex implementering.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z04L/LK ska ha samma nätområde som avsänd Z03.
+##### F-434 – delvis besvarad
+- **Fråga:** Återstår efter svar: Utfallet vid avvikelse och den bytesbundna normalvägen. Det är Gridex-implementering.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Z04L/LK ska ha samma nätområde som avsänd Z03.; Elhandelsföretaget ska kontrollera mottagen Z04L/LK mot uppgifterna i den Z03L/LK som skickats.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z04LK X
 - **Svar:** 
@@ -3085,30 +1456,16 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z09E X
 - **Svar:** 
 
-##### F-438
-- **Fråga:** Saknar stöd: Att Z03LK äger uppgiften vid nyanslutning och att kundens direkta begäran är egen process är Gridex tolkning.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z09F/G under pågående leverans och 513 i Z13/Z14.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09FG 513
-- **Svar:** 
-
-##### F-439
-- **Fråga:** Saknar stöd: Överlåtarens godkännande på Mina sidor (Ei-vägledning).
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z13 i energitjänsterollen.
+##### F-439 – delvis besvarad
+- **Fråga:** Återstår efter svar: Överlåtarens godkännande på Mina sidor. Ei-vägledningen saknas, och H nämner bara elanvändaren.
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Z13 i energitjänsterollen.; Efter Z13 informerar den berättigade parten elanvändaren, som signerar och godkänner på nätföretagets Mina sidor inom 21 dagar. Bara godkända anläggningar bekrä
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13 X
 - **Svar:** 
 
-##### F-440
-- **Fråga:** Saknar stöd: EU-objekt G och kopplingen till EIFS 12:8 lästes inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z13 med 23-DGI-PRODAT.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT 311
-- **Svar:** 
-
-##### F-441
-- **Fråga:** Saknar stöd: Att överlåtaren godkänner på Mina sidor och vägledningens Z09D-tolkning står i vägledningen s.4, som saknas.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z13 med ANJ från behörig energitjänstpart.
+##### F-441 – delvis besvarad
+- **Fråga:** Återstår efter svar: Överlåtarens godkännande och vägledningens tolkning av Z09D (vägledningen s. 4 saknas).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Z13 med ANJ från behörig energitjänstpart.; Elanvändaren godkänner Z13 genom att logga in på nätets Mina sidor inom 21 dagar.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z09D X
 - **Svar:** 
@@ -3120,9 +1477,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z13 202
 - **Svar:** 
 
-##### F-443
-- **Fråga:** Saknar stöd: Om A75 i Z15C ska avvisas.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z15C-exemplet bär A74.
+##### F-443 – delvis besvarad
+- **Fråga:** Återstår efter svar: Svk-besked om A75 är sakligt tillåten i Z15C (återtaget avslut).
+- **Ämne/källa:** PRODAT 26.A – styrkt del: Z15C-exemplet bär A74.; A75 är en giltig kod i fält 322 för Z15, och ingen källa föreskriver avvisning av A75 i Z15C. Byggregel: avvisa inte på kodgrund.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z15C X
 - **Svar:** 
@@ -3146,20 +1503,6 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Ämne/källa:** PRODAT 26.A – styrkt del: Z25 och bilateralt Z23 som 223-koder i Z08.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z08 X
-- **Svar:** 
-
-##### F-447
-- **Fråga:** Saknar stöd: A903 109 gäller dess särskilda kombination kontrollerades inte.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z27 för B; 216/157 obligatoriskt i Z09B; 210/211 hör till Z09D.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09B 223
-- **Svar:** 
-
-##### F-448
-- **Fråga:** Saknar stöd: ”Precis en slutdebiteringsgrund” från Z05LK och bilateral prövning per motpart är Gridex provutfall.
-- **Ämne/källa:** PRODAT 26.A – styrkt del: Z41 vid dödsfall; konkurs kräver besked från förvaltaren; personnummerändring är kundinformationsändring (H 4.4).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
 #### Delvis styrkt i: PRODAT 27.A
@@ -3192,9 +1535,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03 X
 - **Svar:** 
 
-##### F-453
-- **Fråga:** Saknar stöd: REV4-P-14 (spärr för negativ APERAK när juridisk avsändare inte kan styrkas) är Gridex.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: A208-vägen och format.
+##### F-453 – delvis besvarad
+- **Fråga:** Återstår efter svar: REV4-P-14, alltså spärren mot negativt APERAK, är Gridex design och avviker från anvisningens väg.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: A208-vägen och format.; När avsändaren inte kan styrkas som godkänd aktör ger anvisningen negativt APERAK med ERC 40 och A903 110 (okänd eller ogiltig avsändare). Anvisningen anger ing
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
@@ -3206,67 +1549,53 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-455
-- **Fråga:** Saknar stöd: Spegling av UNB/NAD och partiell kvittens per linje (Gridex)
-- **Ämne/källa:** PRODAT 27.A – styrkt del: ACW och A255
+##### F-455 – delvis besvarad
+- **Fråga:** Återstår efter svar: Spegling av UNB och NAD. Ingen källa anger den.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: ACW och A255; Partiell kvittens per anläggning eller transaktion är tillåten, även som flera APERAK på ett PRODAT. Ett APERAK får inte svara på flera PRODAT.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z01 X
 - **Svar:** 
 
-##### F-456
-- **Fråga:** Saknar stöd: Versionsbunden ACW/objektgruppskontroll och att 27/100 inte ger positivt helhetsbesked: Gridex tolkning.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: APERAK för 27.A el har E2SE7A; RFF+Z07/LI enligt §3.5; kod 27 = hela meddelandet avvisas.
+##### F-456 – delvis besvarad
+- **Fråga:** Återstår efter svar: Positivt helhetsbesked och versionsbunden ACW- eller objektgruppskontroll definieras inte.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: APERAK för 27.A el har E2SE7A; RFF+Z07/LI enligt §3.5; kod 27 = hela meddelandet avvisas.; Kod 27 betyder att hela meddelandet avvisas. Kod 34 ska alltid användas om minst en anläggning kan läsas in.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-##### F-457
-- **Fråga:** Saknar stöd: Bevarande av DTM+693: exemplet anger 202706150800 i Z15C men 202706150700 i Z15
-- **Ämne/källa:** PRODAT 27.A – styrkt del: DTM+164 i Z15C
+##### F-457 – delvis besvarad
+- **Fråga:** Återstår efter svar: Uttrycklig regel om att Z15C ska bevara originalets DTM+693 oförändrat.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: DTM+164 bär fält 327 (Tjänsten/rapporteringen upphör) med format 203.; DTM+164 i Z15C; Alla tider ska anges i normaltid. Z15C-exemplet i 27.A gäller ett annat tillstånd (P015855) än Z15-exemplet (P015673), så 0800 och 0700 motsäger inte varandra d
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z15C X
 - **Svar:** 
 
-##### F-458
-- **Fråga:** Saknar stöd: Motpartens igenkänning av äldre ID och LI för ärenden påbörjade före gränsen.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: E2SE7A och tvåveckorsövergången.
+##### F-458 – delvis besvarad
+- **Fråga:** Återstår efter svar: Hur motparten känner igen äldre id och vilket LI som gäller för ärenden som påbörjats före gränsen.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: E2SE7A och tvåveckorsövergången.; Under två veckor efter att en ny anvisning börjar gälla ska aktörer kunna hantera närmast föregående anvisning. Vid omsändning gäller den version som gäller när
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 312
 - **Svar:** 
 
-##### F-459
-- **Fråga:** Saknar stöd: Ingen ERC för överförd överenskommelse
-- **Ämne/källa:** PRODAT 27.A – styrkt del: E34 kräver bilateral överenskommelse
+##### F-459 – delvis besvarad
+- **Fråga:** Återstår efter svar: ERC/A903-kod för avvisning när överenskommelse saknas.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: E34 kräver bilateral överenskommelse; Z09E eller Z06E för annat än dödsfall eller konkurs kräver bilateral överenskommelse per aktör. Utan överenskommelse avvisas meddelandet med negativt APERAK.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z06E 207
 - **Svar:** 
 
-##### F-460
-- **Fråga:** Saknar stöd: Hur konkurs kommuniceras (Gridex val)
-- **Ämne/källa:** PRODAT 27.A – styrkt del: E34/f310 gäller dödsfall
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT 202
-- **Svar:** 
-
-##### F-461
-- **Fråga:** Saknar stöd: Hantering av pågående S17-ärenden vid övergången (L27-03).
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Energidelning från 1 jan i E2SE6A med S17 och 15 min; S18 används ej; S19 i 27.A från 1 april.
+##### F-461 – delvis besvarad
+- **Fråga:** Återstår efter svar: Hantering av pågående S17-ärenden (L27-03). Ingen källa anger den, se F-017.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: Energidelning från 1 jan i E2SE6A med S17 och 15 min; S18 används ej; S19 i 27.A från 1 april.; Från 27.A (2027-04-01) används S19, och S17/S18 används inte. Enligt den allmänna övergångsregeln ska föregående version kunna tas emot i två veckor.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-462
-- **Fråga:** Saknar stöd: Att R bara gäller när överordnad NAD används, och Z14N utan positiva fält
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Fältstatus
+##### F-462 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att R-fält bara gäller när överordnad NAD används är styrkt för 26.A men inte kontrollerat i 27.A.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: Fältstatus; Z14N bär bara LIN, transaktionstyp (Z96), status (A13 eller A76) och ärendereferens (LI), inga positiva fält. Bland annat 209, 302, 321, 325 och elanvändare ski
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z13 209
-- **Svar:** 
-
-##### F-463
-- **Fråga:** Saknar stöd: Format 90/minut för F302 och undantagsregeln för 227 ej kontrollerade
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Fältstatus i Z13/Z14
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z14 249
 - **Svar:** 
 
 ##### F-464
@@ -3283,23 +1612,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z09B 209
 - **Svar:** 
 
-##### F-466
-- **Fråga:** Saknar stöd: Att omvänd namnordning inte ensam får avvisas finns inte i P
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Kontroll av DE1131/3055
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z06E X
-- **Svar:** 
-
-##### F-467
-- **Fråga:** Saknar stöd: Versionsregeln för F312 (E2SE7A mot CAV+Z03 i exemplet) kontrollerades inte.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Kvartskravet och S19 vid energidelning.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z13S 312
-- **Svar:** 
-
-##### F-468
-- **Fråga:** Saknar stöd: Övergången till L639/Z06F respektive L917 bygger på det egna 2020-beskedet, som saknas.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: L403 ogiltig från 2020-01-01; avvisning senast 2020-04-01.
+##### F-468 – delvis besvarad
+- **Fråga:** Återstår efter svar: Det egna 2020-beskedet om övergången till L639/Z06F saknas.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: L403 ogiltig från 2020-01-01; avvisning senast 2020-04-01.; L403 är ogiltig från 2020-01-01. L917 omfattar all schablonavräknad förbrukning, och kombinationen L917 + Z02 ska inte ge negativt APERAK. L639Q avser vanlig kv
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
@@ -3311,9 +1626,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z03 X
 - **Svar:** 
 
-##### F-470
-- **Fråga:** Saknar stöd: Edielnytt 2026-10-01 (ändringstest för energidelning) och datum 1 juli 2027 för sistahandsrollen: källa saknas i underlaget; användning av portalprovdata efter versionsval är Gridex rutin.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Revisionsuppgifterna om fält 513, Z06E efter Z09E och ny transaktionstyp S19 (27.A.0/27.A.1, s.8).
+##### F-470 – delvis besvarad
+- **Fråga:** Återstår efter svar: Edielnytt 2026-10-01 om ändringstest för energidelning finns inte i underlaget.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: Revisionsuppgifterna om fält 513, Z06E efter Z09E och ny transaktionstyp S19 (27.A.0/27.A.1, s.8).; Sistahandsrollen (elmarknadslagen 11 kap. 26–33 §§) träder i kraft 2027-07-01. Vid testets start ska normalt den gällande godkännandeversionen väljas.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 513
 - **Svar:** 
@@ -3325,16 +1640,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-472
-- **Fråga:** Saknar stöd: Att 250 är gråmarkerat i Bilaga 4 s.126 syns inte i textversionen; kräver PDF-vyn.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Status D och regeln om gråmarkerade fält.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z03L 250
-- **Svar:** 
-
-##### F-473
-- **Fråga:** Saknar stöd: Utfallet när förutsättningarna för sistahandsleverantör saknas (P27 §2.1 s.15 säger bara "bör avvisas") samt Gridex rollprövning/tidsgräns.
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Status R i Z04 (s.22), väg SG16/RFF+Z05/1154 "Nätområdesid, 3ställig nätområdeskod, fält 260" (s.79) och villkoret giltigt område för anvisad/sistahandsleverantör (Bilaga 4 s.125).
+##### F-473 – delvis besvarad
+- **Fråga:** Återstår efter svar: ERC/A903 och tidsgräns för avvisningen. Rollprövningen är Gridex design.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: Status R i Z04 (s.22), väg SG16/RFF+Z05/1154 "Nätområdesid, 3ställig nätområdeskod, fält 260" (s.79) och villkoret giltigt område för anvisad/sistahandsleverant; Ett Z04A som gäller sistahandsleverantör bör avvisas om förutsättningarna inte är uppfyllda. Fält 260 prövas mot området där leverantören är sistahandsleverantö
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT 260
 - **Svar:** 
@@ -3346,18 +1654,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z05L 312
 - **Svar:** 
 
-##### F-475
-- **Fråga:** Saknar stöd: Att Z15C ska sändas vid återtaget rapportavslut (Z18) och prövningen före återupptagning
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Z15C är kancellering av ett Z15
+##### F-475 – delvis besvarad
+- **Fråga:** Återstår efter svar: Om regeln gäller ett återtaget Z18 och vilken prövning som krävs innan rapporteringen återupptas.
+- **Ämne/källa:** PRODAT 27.A – styrkt del: Z15C är kancellering av ett Z15; Nätet skickar Z15C till den berättigade parten för att meddela att rapporteringen fortsätter trots skickad Z15V/VH, t.ex. vid ångrat avslut eller felaktig utfly
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** Z15C X
-- **Svar:** 
-
-##### F-476
-- **Fråga:** Saknar stöd: AB/NA-hantering och gasuteslutning ej kontrollerade; bindningskrav är Gridex
-- **Ämne/källa:** PRODAT 27.A – styrkt del: Z70, F204 = O
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09D 202
 - **Svar:** 
 
 ##### F-477
@@ -3369,97 +1670,27 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 
 #### Delvis styrkt i: Svenska kraftnäts avtal och villkor
 
-##### F-478
-- **Fråga:** Saknar stöd: RFC 5652/5280 (SignerInfo, thisUpdate/nextUpdate) saknas i underlaget. Separering av tidsuppgifter är Gridex design.
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor – styrkt del: EnvelopedData utan krav på signatur; CRL-periodicitet.
+##### F-478 – delvis besvarad
+- **Fråga:** Återstår efter svar: RFC 5652/5280 (SignerInfo, thisUpdate/nextUpdate) finns inte i underlaget.
+- **Ämne/källa:** Svenska kraftnäts avtal och villkor – styrkt del: EnvelopedData utan krav på signatur; CRL-periodicitet.; Den förlitande parten ska kontrollera spärrlistans giltighetstid och signaturkedja. CRL följer X.509 version 2.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-479
-- **Fråga:** Saknar stöd: Konflikten med CP §4.4.7 c
-- **Ämne/källa:** Svenska kraftnäts avtal och villkor – styrkt del: Fallback och larm enligt T
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** PRODAT X
-- **Svar:** 
-
 #### Delvis styrkt i: UTILTS 25-A-5
 
-##### F-480
-- **Fråga:** Saknar stöd: Kvart och månad i samma UNH
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: 2379 endast 801/802/804/806
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** E66 X
-- **Svar:** 
-
-##### F-481
-- **Fråga:** Saknar stöd: Metodkoderna E01/E02 per serie lästes inte. Ordet ”kvarstår” betyder här ”gäller fortsatt”, inte öppen fråga.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: 254 R i E74 under CCI+++E02; Z01 vid S03, E44/E43 vid E31.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (2 rader):** E31 254
-- **Svar:** 
-
-##### F-482
-- **Fråga:** Saknar stöd: Att utgående E66 alltid ska ha AB (inte NA) och bindning av skyddat underlag är Gridex val.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: 313 är obligatoriskt; AB betyder begärd APERAK.
+##### F-482 – delvis besvarad
+- **Fråga:** Återstår efter svar: Bindning av skyddat underlag. Det är Gridex-val.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: 313 är obligatoriskt; AB betyder begärd APERAK.; Utgående UTILTS (även E66) ska alltid ha AB i 4343. Mottaget NA får inte avvisas.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-483
-- **Fråga:** Saknar stöd: Utfallet "ERC 41 med A904=530a" vid saknat 530a bygger på Svk28-svaret, som inte finns i underlaget.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: 530a D i E30/E66/S07; noteringen s.96 nämner bara E66 (motsägelse som raden påpekar).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-484
-- **Fråga:** Saknar stöd: Intervallgränsen och att slutet följer på starten i volymserien: Gridex.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: 530a avser tidpunkt för mätarställning.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM 530a
-- **Svar:** 
-
-##### F-485
-- **Fråga:** Saknar stöd: Basse och att distribuerade paket inte kvitteras saknas i underlaget.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: AB alltid.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 313
-- **Svar:** 
-
-##### F-486
-- **Fråga:** Saknar stöd: Elementstatus R och format an..256 i r3: U 25.A r3 finns inte i underlaget.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Att 536 har utgått i gällande revision.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (4 rader):** UTILTS 536
-- **Svar:** 
-
-##### F-487
-- **Fråga:** Saknar stöd: Revision 4:s egen giltighetsperiod och dokumentet självt.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Att revision 4 (daterad 2026-03-31) närmast föregick r5.
+##### F-487 – delvis besvarad
+- **Fråga:** Återstår efter svar: Startdatum för revision 4 och själva dokumentet finns inte i underlaget.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Att revision 4 (daterad 2026-03-31) närmast föregick r5.; 25-A-5 gäller från 2026-10-01 och ersätter 25-A-4, som i den svenska anvisningen är daterad 2026-03-31.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 312
-- **Svar:** 
-
-##### F-488
-- **Fråga:** Saknar stöd: Raden är knuten till fält 509 (Underordnad roll), som inte är BPI – fältkopplingen är fel.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: BPI (311) återges i ERR.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 509
-- **Svar:** 
-
-##### F-489
-- **Fråga:** Saknar stöd: Övriga fält (511, 506, 245/508, 532, 515, 260a, 262) kontrollerades inte rad för rad i S04-tabellen.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: BPI, 502=E04, 223=Z01.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 502
-- **Svar:** 
-
-##### F-490
-- **Fråga:** Saknar stöd: Antalet "SG5 1–2" stöds inte av texten i figur 29 (C 9); FTX står som C 1, inte obligatorisk.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: DM per grupp, ACW-regel, ingen blandning.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
 ##### F-491
@@ -3469,67 +1700,25 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-492
-- **Fråga:** Saknar stöd: Exakt klockslag för växling till FCR XML, sista S08 och historisk hantering per motpart.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Datum för S08:s upphörande.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** S08 X
-- **Svar:** 
-
-##### F-493
-- **Fråga:** Saknar stöd: r3:s toleransregel (PDF137–138) finns inte i underlaget; kolumn AE i Tidsserieprodukter lästes inte för alla elva produkter.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E19 har utgått i r5.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 517
-- **Svar:** 
-
-##### F-494
-- **Fråga:** Saknar stöd: Raden bygger på r3 och tillämpar E90 på E66-produkter, vilket gällande r5 inte stöder. Raden bör rättas.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E90 gäller E30 och aggregat, även maxeffekt.
+##### F-495 – delvis besvarad
+- **Fråga:** Återstår efter svar: Om någon serie har sakligt nollförbud. U och tidsseriekatalogen är inte kontrollerade för detta.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E97 för aggregerade värden; Noll är ett giltigt värde för bortkopplad avkopplingsbar last och för tillfälligt frånkopplad anläggning. H anger inget generellt nollförbud.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 516
 - **Svar:** 
 
-##### F-495
-- **Fråga:** Saknar stöd: Vilka serier som har sakligt nollförbud
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E97 för aggregerade värden
+##### F-496 – delvis besvarad
+- **Fråga:** Återstår efter svar: Jämförelse mot r3, som finns inte i underlaget.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E97 i r5; För en tillfälligt frånkopplad anläggning upprepas den senast kända mätarställningen, så förbrukningen blir 0 för perioden. Metoden får bara användas för tillfä
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 516
 - **Svar:** 
 
-##### F-496
-- **Fråga:** Saknar stöd: Jämförelse mot r3 (saknas); nollförbrukning efter frånkoppling är Gridex tolkning
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E97 i r5
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 516
-- **Svar:** 
-
-##### F-497
-- **Fråga:** Saknar stöd: Att E98-kontrollen gäller de enskilda E66-produkterna bygger på r3 (dokument 3333), som saknas; 25-A-5 nämner bara E30 och aggregerade värden.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: E98 för fel tecken.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 516
-- **Svar:** 
-
-##### F-498
-- **Fråga:** Saknar stöd: Utfall när perioden är läsbar men otillåten (t.ex. start = slut).
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: ERR återger originalets 245 när den finns.
+##### F-498 – delvis besvarad
+- **Fråga:** Återstår efter svar: Uttryckligt utfall för start lika med slut, alltså E50 eller APERAK 42/245.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: ERR återger originalets 245 när den finns.; Start lika med slut är uttryckligen otillåtet. Periodfel kvitteras som UTILTS-ERR med STS+E01::260+41+E50 (ogiltig period). E87 används när antalet observatione
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 245
-- **Svar:** 
-
-##### F-499
-- **Fråga:** Saknar stöd: eSett:s och Basse:s kvittensregler för distribuerade datapaket.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Ediel-kvittenserna CONTRL, APERAK och UTILTS-ERR.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** S01 202
-- **Svar:** 
-
-##### F-500
-- **Fråga:** Saknar stöd: Paketeringsutfallet när ställning utelämnas och en enda månadstransaktion sänds.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: En månadstransaktion med kvartsupplösning är tillåten; ställning kan utelämnas för transformatormätare.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
 ##### F-501
@@ -3539,44 +1728,23 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-502
-- **Fråga:** Saknar stöd: Val mellan ERC 41/42 och prövning av 254 mot egen känd metod är Gridex tillämpning.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: F513 och F254 obligatoriska i S03; 513 alltid förbrukning.
+##### F-502 – delvis besvarad
+- **Fråga:** Återstår efter svar: Prövningen av 254 mot egen känd metod har inget stöd i Bilaga 2. Den är ett internt beslut och bör inte leda till avvisning utan Svk-besked.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: F513 och F254 obligatoriska i S03; 513 alltid förbrukning.; Saknas 254 där fältet är R ges ERC 41. En ogiltig kod (annan än E01 eller E02) ger ERC 42.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 513
 - **Svar:** 
 
-##### F-503
-- **Fråga:** Saknar stöd: Ingen nationell avvisningskod för formatkonflikten i §3.9.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: F530a i SG11 med DTM+597 när ställning skickas.
+##### F-504 – delvis besvarad
+- **Fråga:** Återstår efter svar: Om 530a är tillåtet i E30 och S07. U säger emot sig själv, se F-202.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: F530a krävs när ställning skickas.; Om 530a finns med fel format ges ERC 42 med A904 530a. Om 530a saknas när ställning skickas ges ERC 41. Saknas 530a när villkoret inte gäller är det inget fel (
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 530a
 - **Svar:** 
 
-##### F-504
-- **Fråga:** Saknar stöd: Kvittensgren vid frånvaro eller närvaro av F530a.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: F530a krävs när ställning skickas.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 530a
-- **Svar:** 
-
-##### F-505
-- **Fråga:** Saknar stöd: Tolkningen av F502 som UTILTSPhase och F508
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Fem nycklar i PIA
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 502
-- **Svar:** 
-
-##### F-506
-- **Fråga:** Saknar stöd: Källan motsäger sig själv om 530a i S07 och E30.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Format 597/203 för 530a.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (3 rader):** S07 530a
-- **Svar:** 
-
-##### F-507
-- **Fråga:** Saknar stöd: Gränsfallet vid mottagning av ERR utan 509 (L-Svk24). OBS: regelns ord "normalt underordnad mottagarroll" stämmer inte med källan, som säger att det blir avsändarens (av originalet) roll.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Fält 509 är obligatoriskt (R) i UTILTS ERR, SG2/NAD/3035, värdet hämtas från mottaget meddelande.
+##### F-507 – delvis besvarad
+- **Fråga:** Återstår efter svar: Gränsfallet när ERR tas emot utan 509 (L-Svk24).
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Fält 509 är obligatoriskt (R) i UTILTS ERR, SG2/NAD/3035, värdet hämtas från mottaget meddelande.; I UTILTS-ERR har 509 samma värde som 509 i originalet (NAD+DDQ, leverantörens roll), inte rollen för originalets avsändare.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS ERR 509
 - **Svar:** 
@@ -3609,60 +1777,18 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** Z01 X
 - **Svar:** 
 
-##### F-512
-- **Fråga:** Saknar stöd: Förbudet mot LOC+172 och kravet att styrka aktörsväg före aktivering är Gridex beslut.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Katalogradens värden och fält 533 (LOC+175).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-513
-- **Fråga:** Saknar stöd: Att huvudfel hanteras enligt U §4; U hänvisar i stället till T
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Kontroll enligt bilaga 1
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UNB X
-- **Svar:** 
-
-##### F-514
-- **Fråga:** Saknar stöd: Felorsak E19 är struken i 25-A-5; raden bygger på r3 (3333) s.136–137, som saknas och inte längre gäller.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Kontrollen av differens finns i Bilaga 2.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 517
-- **Svar:** 
-
-##### F-515
-- **Fråga:** Saknar stöd: Att ett enda månads-IDE utan ställning behöver eget besked är Gridex.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Kvart inom månadsperiod vid månadsavräkning.
+##### F-515 – delvis besvarad
+- **Fråga:** Återstår efter svar: Om det behövs ett eget besked. Det är Gridex-val.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Kvart inom månadsperiod vid månadsavräkning.; Ett månads-IDE utan mätarställning ger negativ APERAK (41) och får kvitteras i ett separat meddelande.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** E66 245
 - **Svar:** 
 
-##### F-516
-- **Fråga:** Saknar stöd: Startgräns för hel månad står bara i figur 8 (bild, ej text); ersättningsmetod vid otillräcklig historik i befintlig punkt anges inte.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Märkning 56 vid saknad historik.
+##### F-516 – delvis besvarad
+- **Fråga:** Återstår efter svar: Ersättningsmetod vid ofullständig historik för en etablerad punkt.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Märkning 56 vid saknad historik.; S02 omfattar tolv framtida kalendermånader. Det står i texten i Bilaga 2, inte bara i figur 8. Statuskod 56 används när historik saknas. Uppskattad förbrukning 
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** S02 X
-- **Svar:** 
-
-##### F-517
-- **Fråga:** Saknar stöd: Negativ CONTRL vid samma UNB, positiv APERAK för äldre revision och journalhanteringen är härledning/Gridex design.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Nytt transaktionsnr och bevarad registreringstidpunkt vid omsändning; statuskoderna 125/56/21/46/113 och NULL (REV5-WIRE-02).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 309
-- **Svar:** 
-
-##### F-518
-- **Fråga:** Saknar stöd: 18 siffror utan AI och koderna 9/89 i LOC+172 kontrollerades inte i denna omgång; "735999"-mönstret i svenska rapporten saknas.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Objekt A och UTILTS 209 i LOC+172.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 209
-- **Svar:** 
-
-##### F-519
-- **Fråga:** Saknar stöd: GRIDEX: att alltid sända BGM/1225=9. U s.72 tillåter 5 (Replace) och 9 (Original).
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Originalet utgår, och om båda sänds ligger originalet först; samma anledningskod vid korrigering.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
 ##### F-520
@@ -3672,9 +1798,9 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** S02 311
 - **Svar:** 
 
-##### F-521
-- **Fråga:** Saknar stöd: Betydelsen av J/N/E som riktning och att A17 inte ger profil för E66 står inte i U; E66 för U108Q är öppen (L-Svk27).
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Processtyp endast S01 (vissa)/S05; U108Q har A17 och E66.
+##### F-521 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att A17 inte ger profil för E66, och E66 för U108Q (L-Svk27, se F-006).
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Processtyp endast S01 (vissa)/S05; U108Q har A17 och E66.; Enligt produktlistan har U108Q bara fält 262 (aktör 1 = BR), ingen 510. UT304Q och UT305Q har 262 (BR) och 510 (SU). U108 (S01) står bland borttagna produkter (; J/N/E i kolumnerna TILL_SVK och FRAN_SVK betyder att produkten skickas till eller från Svk (J), inte skickas (N) eller skickas till eller från eSett (E).
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
@@ -3693,105 +1819,28 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-524
-- **Fråga:** Saknar stöd: R3 Bilaga 2 (ställning mot energi, E19).
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: S08 och dess fält har utgått i r5.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 516
-- **Svar:** 
-
-##### F-525
-- **Fråga:** Saknar stöd: C556/1131=SVK används endast med Z01 står bara som exempel (1131 är D utan villkorstext). "Vid direkt rapportering" står inte i källan.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Samma 223 i hela meddelandet; 3055=260; E20, E24, E25, E64, E77 endast i E30.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS ERR 223
-- **Svar:** 
-
-##### F-526
-- **Fråga:** Saknar stöd: De svenska antalen (RFF 0–2) kontrollerades inte i §3.9.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Segmentföljd SEQ, RFF (mätare MG/SE, register AES), MOA, SG10 PRI/CUX, SG11.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-527
-- **Fråga:** Saknar stöd: De svenska antalen (DTM 2, SG1 0–1, SG3 2–3) står inte i diagrammet, som visar standardantal; segmenttabellerna i §5.5 lästes inte.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Segmentordning och SG4 upp till 99999.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-528
-- **Fråga:** Saknar stöd: eSett:s regel om ingen avräkningskorrigering efter fakturering och NBS-undantagen saknas i underlaget.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Senare uppdateringstid (F532) styr rättelse av aggregat.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** S01 245
-- **Svar:** 
-
-##### F-529
-- **Fråga:** Saknar stöd: Svarsform, ERC/F531 och frist när data saknas helt (L-V54-22).
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Svar ska skickas även om informationen tidigare sänts; vanlig APERAK/ERR-hantering.
+##### F-529 – delvis besvarad
+- **Fråga:** Återstår efter svar: Svarsform, ERC och F531 när den begärda serien saknas helt (L-V54-22).
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Svar ska skickas även om informationen tidigare sänts; vanlig APERAK/ERR-hantering.; UTILTS-ERR används för process- och funktionsfel, bland annat när mätvärden saknas bland observationerna (E87). CONTRL, APERAK och UTILTS-ERR skickas inom 30 mi
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** E73 531
 - **Svar:** 
 
-##### F-530
-- **Fråga:** Saknar stöd: Separationen mottagning/beslut/leverans, partiella svar och intern trådkoppling är Gridex design.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Svar även om underlaget redan skickats; samma kvittenslager.
+##### F-530 – delvis besvarad
+- **Fråga:** Återstår efter svar: Separationen mottagning/beslut/leverans, partiella svar och intern trådkoppling (Gridex design).
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Svar även om underlaget redan skickats; samma kvittenslager.; Positivt APERAK betyder att transaktionen kommit in och lagrats. Vid avisering kräver positivt APERAK inte att mätvärdena lagrats. Svar på UTILTS-Request skicka
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS X
 - **Svar:** 
 
-##### F-531
-- **Fråga:** Saknar stöd: Produktlistan anger 262 för vissa E66-produkter (U108Q, UT304Q, UT305Q).
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Tryckt streck för 262 i E66.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** E30 262
-- **Svar:** 
-
-##### F-532
-- **Fråga:** Saknar stöd: Eget F203 och att BPI/versionsprofil/marknad avser eget original är Gridex tolkning.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: UTILTS-ERR begär APERAK.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS 202
-- **Svar:** 
-
-##### F-533
-- **Fråga:** Saknar stöd: Att distribuerade datapaket (S04) inte förväntar kvittens står i Basse §§2.2/3.6, som saknas.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: Vanlig UTILTS-kvittens.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-534
-- **Fråga:** Saknar stöd: Periodseparation och bibehållet mätnr/register/LI är Gridex sammanfattning.
-- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: §3.6.10 Mätarbyte och §3.6.13 UTILTS efter Z06F finns.
+##### F-534 – delvis besvarad
+- **Fråga:** Återstår efter svar: Att LI bevaras är bara indirekt styrkt. Premissen om bibehållet mätarnummer stämmer inte.
+- **Ämne/källa:** UTILTS 25-A-5 – styrkt del: §3.6.10 Mätarbyte och §3.6.13 UTILTS efter Z06F finns.; Vid mätarbyte mellan högupplösta mätare får värdena ligga i samma transaktion bara om upplösningen är oförändrad och varken ställningar eller mätarnummer skicka
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** UTILTS 245
 - **Svar:** 
 
 #### Delvis styrkt i: eSett/NBS-dokumentation
-
-##### F-535
-- **Fråga:** Saknar stöd: Registrering hos eSett av identitet och kommunikationsadress samt kravet att direkt NBS-anslutning kräver båda bevisen.
-- **Ämne/källa:** eSett/NBS-dokumentation – styrkt del: AGT-godkännandet registreras i Edielregistret (eget bevis).
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-536
-- **Fråga:** Saknar stöd: Hänvisning till eSett Online Service vid eget rapportfel, ordning vid återgång och undvikande av dubbel korrigering: Gridex design.
-- **Ämne/källa:** eSett/NBS-dokumentation – styrkt del: D+2 10.00 CE(S)T och svensk slutgräns D+13 00.00 SNT.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-537
-- **Fråga:** Saknar stöd: Att effekt runt 50 MW inte ändrar klass och prövning när flera villkor uppfylls: Gridex / K-03.
-- **Ämne/källa:** eSett/NBS-dokumentation – styrkt del: L640Q för avkopplingsbar last; A72/E02 i NBS-exemplet.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
 
 ##### F-538
 - **Fråga:** Saknar stöd: Start/End och RegistrationDateTime i XML-serien: BRS/XML-anvisningen saknas i underlaget.
@@ -3800,41 +1849,18 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** E31 X
 - **Svar:** 
 
-##### F-539
-- **Fråga:** Saknar stöd: BRS-kravet på BRP i svensk schablonavräknad XML och bilaga A:s kodschema: NBS BRS v4r8B finns inte i underlaget.
-- **Ämne/källa:** eSett/NBS-dokumentation – styrkt del: RE, MGA, förbrukningstyp och giltighet i NBS-strukturen.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
+#### Delvis styrkt i: Övrigt
 
-##### F-540
-- **Fråga:** Saknar stöd: ECP-endpoint, NBS-ACK-RECI och att ECP-värdet ligger utanför BusinessType står i eSett-dokumentation som saknas i underlaget.
-- **Ämne/källa:** eSett/NBS-dokumentation – styrkt del: RECI som NBS-flöde.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-#### Delvis styrkt i: Äldre eller andra föreskrifter
-
-##### F-541
-- **Fråga:** Saknar stöd: Hantering av dubbla timmar vid sommartidens slut, nollförbrukning och odefinierat viktat medelpris är Gridex designval.
-- **Ämne/källa:** Äldre eller andra föreskrifter – styrkt del: Kostnad per giltigt intervall (timme/kvart) ska presenteras.
+##### F-541 – delvis besvarad
+- **Fråga:** Återstår efter svar: Nollförbrukning och odefinierat viktat medelpris. Enligt EIFS 2024:2 4 kap. 2 § gäller fakturaperiodens alla timmar.
+- **Ämne/källa:** Övrigt – styrkt del: Kostnad per giltigt intervall (timme/kvart) ska presenteras.; Mätvärden registreras i normaltid utan sommartid, så ingen dubblerad hösttimme uppstår. Fakturering och visning sker i aktuell tid.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** PRODAT X
 - **Svar:** 
 
-#### Delvis styrkt i: Övrigt
-
-##### F-542
-- **Fråga:** Saknar stöd: GRIDEX: BRP från egen händelse och bindning av 262.
-- **Ämne/källa:** Övrigt – styrkt del: AI-listan används som jämförelse, inte som producerad Z09B.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** Z09B X
-- **Svar:** 
-
-##### F-543
-- **Fråga:** Saknar stöd: Stängning av operativ åtkomst, eget lagringsbeslut och auditspår är Gridex process.
-- **Ämne/källa:** Övrigt – styrkt del: Behandlingsspärr vid begränsning enligt art. 18.
+##### F-543 – delvis besvarad
+- **Fråga:** Återstår efter svar: Eget lagringsbeslut och auditspår (Gridex process).
+- **Ämne/källa:** Övrigt – styrkt del: Behandlingsspärr vid begränsning enligt art. 18.; Vid begränsning enligt GDPR art. 18 får uppgifterna, utom lagring, bara behandlas på de angivna grunderna. Det stöder att den operativa åtkomsten stängs. Mottag
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
@@ -3846,46 +1872,11 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 - **Berörda fält (1 rader):** ALLM X
 - **Svar:** 
 
-##### F-545
-- **Fråga:** Saknar stöd: Att inte koda den som död kund eller utlösa E34 för alla kunder är Gridex skyddsregel.
-- **Ämne/källa:** Övrigt – styrkt del: Elleverantörens konkurs/förlorat balansansvar är en egen lagreglerad process.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** ALLM 207
-- **Svar:** 
-
-##### F-546
-- **Fråga:** Saknar stöd: Tillämpningsbeslutet U4-F-E66-TS-533 (LOC+175, ingen LOC+172) är Gridex tolkning.
-- **Ämne/källa:** Övrigt – styrkt del: Katalogvärdena i raden.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-547
-- **Fråga:** Saknar stöd: Räkningen av 133 rader och S03-raderna är inte kontrollerad
-- **Ämne/källa:** Övrigt – styrkt del: L403–L405 med U83 finns bara bland borttagna produkter
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** E31 X
-- **Svar:** 
-
-##### F-548
-- **Fråga:** Saknar stöd: Avgränsad åtkomst för nyckelhanterare och separat marknadsdataklass för arkivoriginal är Gridex designval.
-- **Ämne/källa:** Övrigt – styrkt del: PIN separat, PKCS#12, ingen arkivering, spärr, förnyelse som ny beställning.
+##### F-548 – delvis besvarad
+- **Fråga:** Återstår efter svar: Avgränsad åtkomst per nyckelhanterare och en separat dataklass för arkivoriginal. Det är Gridex-val.
+- **Ämne/källa:** Övrigt – styrkt del: PIN separat, PKCS#12, ingen arkivering, spärr, förnyelse som ny beställning.; EDI-meddelanden och utväxlingsloggen ska skyddas mot obehörig åtkomst. PIN och certifikat ska förvaras åtskilda, och privata nycklar arkiveras inte.
 - **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
 - **Berörda fält (1 rader):** ALLM X
-- **Svar:** 
-
-##### F-549
-- **Fråga:** Saknar stöd: GRIDEX: separera från H:s E31 XML ≥50 MW och NBS-reglerobjekt; inget automatiskt produktbeslut vid gränsen.
-- **Ämne/källa:** Övrigt – styrkt del: Produktraden för L654Q.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** UTILTS X
-- **Svar:** 
-
-##### F-550
-- **Fråga:** Saknar stöd: Koppla felbeslut till den egna raden är Gridex designval.
-- **Ämne/källa:** Övrigt – styrkt del: Semikolonform och kolumner enligt §3–3.2.
-- **Tillfälligt val tills svar finns:** Den styrkta delen byggs; denna del är LUCKA.
-- **Berörda fält (1 rader):** S06 X
 - **Svar:** 
 
 ## 6. Rättelser att be Ediel om
@@ -3893,37 +1884,132 @@ Underlag: manuell genomgång av alla 1 511 luckrader (2026-12-06) och beviskort 
 ##### F-551 (K-01)
 - **Fråga:** Rättelse: texten "får endast avvisas om fältet saknas" i P 26.A och 27.A Bilaga 4 s. 122 säger emot T 24.A r7 §2.2 ("En utelämnad begäran om APERAK ska inte behandlas som ett fel").
 - **Ämne/källa:** P Bilaga 4 fält 313
-- **Tillfälligt val tills svar finns:** T §2.2 gäller; utelämnad 313 avvisas inte. Raderna har Säkerhet BESLUT, eftersom beslutet i Beslut 2026-12-05 avgör läsningen (S5-11).
+- **Tillfälligt val tills svar finns:** Omgång 11 (svarssyntes F-551): Byggregel: en utelämnad APERAK-begäran är inte skäl för avvisning. Avvisa bara när fältet har ett annat värde än AB eller NA. Ett felaktigt meddelande ges negativt APERAK även om APERAK inte begärts.
+- **Berörda fält (80 rader):** PRODAT Z01 313, PRODAT Z02 313, PRODAT Z03 313, PRODAT Z04 313, PRODAT Z05 313, PRODAT Z06 313, PRODAT Z08 313, PRODAT Z09 313, PRODAT Z10 313, PRODAT Z13 313, PRODAT Z14 313, PRODAT Z15 313, PRODAT Z18 313
 - **Svar:** 
 
 ##### F-552 (K-02)
-- **Fråga:** Rättelse: Bilaga 4 s. 122 listar fortfarande "E2SE5A (elmarknaden)". Gällande profil är E2SE6A och från 2027-04-01 E2SE7A.
+- **Fråga:** Rättelse: Bilaga 4 s. 122 listar fortfarande "E2SE5A (elmarknaden)". Gällande profil är E2SE6A och från 2027-04-01 E2SE7A. Bekräftad i omgång 11 (F-552): Rättelsen bekräftas. Bilaga 4 s. 122 anger fortfarande E2SE5A i både 26.A r4 och 27.A r1. E2SE5A upphörde 2026-04-01. E2SE6A gäller från 2026-04-01 och E2SE7A från 2027-04-01.
 - **Ämne/källa:** P Bilaga 4 fält 312
-- **Tillfälligt val tills svar finns:** E2SE6A (26.A) och E2SE7A (27.A) enligt huvudversionstabellen. Raderna har Säkerhet BESLUT, eftersom beslutet i Beslut 2026-12-05 avgör läsningen (S5-11).
+- **Tillfälligt val tills svar finns:** Omgång 11 (svarssyntes F-430): P 27.A r1 säger emot sig själv. UNH-beskrivningen s. 42 anger E2SE7A för el, och Bilaga 4 s. 122 anger E2SE5A. T 24.A r7 (2026-12-03) är nyast och mest specifik: E2SE5A upphörde 2026-04-01, E2SE6A gäller från 2026-04-01 och E2SE7A från 2027-04-01. Förslag till byggregel: följ T. Bilaga 4 är inaktuell.
+- **Berörda fält (82 rader):** PRODAT 312, PRODAT Z01 312, PRODAT Z02 312, PRODAT Z03 312, PRODAT Z04 312, PRODAT Z05 312, PRODAT Z06 312, PRODAT Z08 312, PRODAT Z09 312, PRODAT Z10 312, PRODAT Z13 312, PRODAT Z14 312, PRODAT Z15 312, PRODAT Z18 312, Z04LK X
 - **Svar:** 
 
 ##### F-553 (K-03)
-- **Fråga:** Rättelse: Elmarknadshandboken 26B s. 146 anger "≥ 50 MW", medan P, katalogen och eSett NBS 5.6 anger "> 50 MW". | Följdfrågor från genomgången: Svk/eSett – Gäller 50 MW-gränsen för L654Q som ”> 50” eller ”≥ 50”, och mäts den per uttagspunkt eller per anläggning? / Raden anger ≥ 50 MW och att exakt 50,000 MW omfattas, medan eSett NBS 5.6 s.33 ("Industry consumption over 50 MW"), P och katalogen anger > 50 MW och Handboken 26B s.146 ≥ 50 MW. Vilken gräns gäller för industriförbrukning, och omfattas exakt 50 MW? / Två uttagsabonnemang i samma industri (30 MW + 20 MW) med samma typ, elområde, BRP och mätning: ska de sammanföras som industriförbrukning över 50 MW (L654Q, P s.71 "> 50 MW") när summan är exakt 50 MW, och vilket daterat besked eller vilken strukturrapport styrker grupperingen?
+- **Fråga:** Rättelse: Elmarknadshandboken 26B s. 146 anger "≥ 50 MW", medan P, katalogen och eSett NBS 5.6 anger "> 50 MW".
 - **Ämne/källa:** Handboken om L654Q
-- **Tillfälligt val tills svar finns:** Strikt > 50 MW. Rader som tillämpar gränsen har Säkerhet HÄRLEDD med K-03, eller BESLUT när beslutet Svk16 avgör.
-- **Berörda fält (9 rader):** ALLM X, E31 X, S02 X, UTILTS X
+- **Tillfälligt val tills svar finns:** Omgång 11 (svarssyntes F-553): Tills Svk/eSett besvarat frågan: bygg L654Q som > 50 MW (exakt 50,000 MW omfattas inte).
+- **Berörda fält (18 rader):** ALLM X, E31 X, PRODAT X, S02 X, UTILTS X, Z04C X, Z04D X, Z04L X, Z06 242
 - **Svar:** 
 
-##### F-554 (K-04)
+##### F-554 (K-04) – delvis besvarad
 - **Fråga:** Förtydligande: Bilaga 2 s. 131 tillåter dygnsupplösning upp till en kalendermånad generellt, medan §3.6.18 s. 47 bara tillåter flera dygn vid månadsavräkning och månadsperiod. Inget svar behövs; kan nämnas för Svk. | Följdfrågor från genomgången: Ediel – Får ett E66-svar på E73 med glapp skickas som flera transaktioner per sammanhängande intervall, eller ska saknade positioner markeras inom en transaktion?
 - **Ämne/källa:** U §3.6.18 mot Bilaga 2
 - **Tillfälligt val tills svar finns:** §3.6.18 gäller; annars UTILTS-ERR E50. Rader som tillämpar §3.6.18 för dygnsupplösning har Säkerhet HÄRLEDD med K-04, eller BESLUT när ett beslut avgör.
-- **Berörda fält (2 rader):** UTILTS 245, UTILTS X
+- **Berörda fält (100 rader):** ALLM X, E30 X, E31 223, E31 508, E66 245, E66 508, E66 X, S01 245, S02 245, S02 508, S02 532, S03 508, S05 508, S07 508, S07 X, UTILTS 205, UTILTS 245, UTILTS 309, UTILTS 311, UTILTS 508, UTILTS 514, UTILTS 515, UTILTS 530a, UTILTS 531, UTILTS 532 …
 - **Svar:** 
 
 ##### F-555 (K-05)
-- **Fråga:** Rättelse: P 26.A r4 och 27.A r1 §2.1 s. 15 trycker transaktionstypen "Z34" för undertyp E, medan §2.6 och Bilaga 4 s. 124 (fält 223) anger E34.
+- **Fråga:** Rättelse: P 26.A r4 och 27.A r1 §2.1 s. 15 trycker transaktionstypen "Z34" för undertyp E, medan §2.6 och Bilaga 4 s. 124 (fält 223) anger E34. Bekräftad i omgång 11 (F-555): Rättelsen bekräftas. §2.1 s. 15 trycker Z34 för undertyp E, men rätt kod är E34 enligt §2.6 och Bilaga 4 fält 223, s. 124.
 - **Ämne/källa:** Transaktionstyp för Z06E (Z34/E34)
 - **Tillfälligt val tills svar finns:** E34 enligt §2.6 och Bilaga 4 s. 124; Gridex sänder aldrig Z34 i fält 223.
+- **Berörda fält (4 rader):** PRODAT Z06 223, PRODAT Z09 223
 - **Svar:** 
 
 ##### F-556 (K-06)
-- **Fråga:** Rättelse: Excelfilen "Uppgifter i PRODAT" (april 2026) har kvar noteringar om "mikroproduktion" (rad 98 fält 319, rad 19 Z09 fält 210, rad 21 Z09 fält 211), medan P 26.A r4 §2.2 s. 21–22 efter ändring 26.A.0 säger "produktion".
+- **Fråga:** Rättelse: Excelfilen "Uppgifter i PRODAT" (april 2026) har kvar noteringar om "mikroproduktion" (rad 98 fält 319, rad 19 Z09 fält 210, rad 21 Z09 fält 211), medan P 26.A r4 §2.2 s. 21–22 efter ändring 26.A.0 säger "produktion". Bekräftad i omgång 11 (F-556): Följ P 26.A r4: reglerna för Z04D och Z09D gäller all produktion. Noteringarna om mikroproduktion i Uppgifter i PRODAT (Q19, Q21, Q98) och i TGT Bilaga 1 (B32, B69) är inaktuella.
 - **Ämne/källa:** Mikroproduktion i "Uppgifter i PRODAT"
 - **Tillfälligt val tills svar finns:** P §2.2 gäller: regeln omfattar all produktion; noteringen i Excelfilen används inte.
+- **Berörda fält (80 rader):** PRODAT Z01 319, PRODAT Z02 319, PRODAT Z03 319, PRODAT Z04 319, PRODAT Z05 319, PRODAT Z06 319, PRODAT Z08 319, PRODAT Z09 319, PRODAT Z10 319, PRODAT Z13 319, PRODAT Z14 319, PRODAT Z15 319, PRODAT Z18 319
+- **Svar:** 
+
+##### F-565 (K-07) – ny i omgång 11
+- **Fråga:** Rättelse: engelska UTILTS-APERAK User Guide (Appendix 2, s. 134) saknar avgränsningen "i E30 och för aggregerade värden" för kontrollerna E90 (rimlighet) och E98 (tecken), som svenska U 25-A-5 s. 132 och ändring 25-A-4 (s. 6: "Energivärden kontrolleras endast i UTILTS E30 och för aggregerade värden, ej annars för enskilda anläggningars värden") har. Be Ediel rätta den engelska versionen.
+- **Ämne/källa:** E90 och E98 mellan svensk och engelsk UTILTS-anvisning
+- **Tillfälligt val tills svar finns:** Svenska U 25-A-5 gäller (nyast och mest specifik): E90 och E98 används bara för E30 och aggregerade värden, inte för E66 eller enskilda anläggningars värden. Kravet på positivt tecken för enskilda mätpunkter (H s. 137) gäller ändå.
+- **Berörda fält (27 rader):** APERAK X, E30 531, E66 X, S01 516, S02 508, S02 515, S02 520, S02 X, S07 X, UTILTS 513, UTILTS 515, UTILTS 516, UTILTS 531, UTILTS X
+- **Svar:** 
+
+##### F-566 (K-08) – ny i omgång 11
+- **Fråga:** Rättelse: i TGT-testfall 9.2.1 anger den svenska handledningen ERC 42, medan den engelska anger ERC 41 för samma fall. Be Ediel rätta den version som är fel.
+- **Ämne/källa:** ERC 41 eller 42 i TGT-testfall 9.2.1
+- **Tillfälligt val tills svar finns:** Kvittera enligt P 26.A/27.A §3.3 (ERC 41 när ett obligatoriskt fält saknas, ERC 42 vid fel innehåll); TGT-provet 9.2.1 jämförs mot svenska handledningen och avvikelsen mot engelsk text rapporteras, inte som fel i Gridex.
+- **Berörda fält (1 rader):** Z15C X
+- **Svar:** 
+
+##### F-567 (K-09) – ny i omgång 11
+- **Fråga:** Rättelse: TGT-handledningen 6.0.6 s. 21 anger "I meddelanden i tester på elmarknanden: 23-DDQ-PRODAT", medan TGT PRODAT Bilaga 1 4-0-5 (D364/C554) och P 26.A anger 23-DGI-PRODAT för energitjänsterollen. Be Ediel rätta handledningen.
+- **Ämne/källa:** 23-DGI-PRODAT eller 23-DDQ-PRODAT i TGT
+- **Tillfälligt val tills svar finns:** Använd 23-DGI-PRODAT för Z13V, Z14V, Z15V och Z18V i energitjänsterollen (testdata och P 26.A är mest specifika).
+- **Berörda fält (1 rader):** PRODAT 364
+- **Svar:** 
+
+##### F-568 (K-10) – ny i omgång 11
+- **Fråga:** Rättelse: TGT UTILTS Bilaga 1 3-1-0-v2026 motsäger sig själv (C189 "Testdata - E66-T", men C190 "23-DDQ-E66-S" och D190 "23-DGI-E66-S" för kvartsvärden). Enligt U 25-A-5 s. 53 betyder -T tim- och kvartsvärden och -S månadsvärden. Be Ediel rätta bilagan.
+- **Ämne/källa:** Suffix -T och -S i TGT UTILTS Bilaga 1
+- **Tillfälligt val tills svar finns:** U s. 53 gäller: kvartsupplösning ger 23-DDQ-E66-T och till ESCO 23-DGI-E66-T.
+- **Berörda fält (1 rader):** E66 311
+- **Svar:** 
+
+##### F-569 (K-11) – ny i omgång 11
+- **Fråga:** Rättelse: U 25-A-5 tabell 3.7.2 s. 59 anger 530a med status D i E30, E66 och S07 ("Anges om mätarställningar skickas"), men SG11/DTM-noten s. 96 säger att segmentet "endast är med i E66 när mätarställningar skickas". Be Ediel rätta noten eller tabellen.
+- **Ämne/källa:** Fält 530a (DTM+597) i E30, E66 och S07
+- **Tillfälligt val tills svar finns:** Tabellen och exemplen gäller (mest specifika): 530a får skickas i E30, E66 och S07 när mätarställning skickas. Mottagaren behandlar fältet som Optional när villkoret inte är uppfyllt (T §7.5) och avvisar inte. För E66 med mätarställning ger saknat 530a ERC 41 med A904 530a.
+- **Berörda fält (4 rader):** S07 530a, UTILTS 530, UTILTS X
+- **Svar:** 
+
+##### F-570 (K-12) – ny i omgång 11
+- **Fråga:** Rättelse: P 27.A r1 §2.3 s. 36 säger "Enbart tidslängd 15 minuter och mätmetod 15 minuter förekommer vid energidelning", men Z13S-exemplet på s. 139 har CAV+Z03 ("nätägaren avgör"). Be Ediel rätta exemplet.
+- **Ämne/källa:** Mätmetod i Z13S-exemplet vid energidelning
+- **Tillfälligt val tills svar finns:** Normtexten §2.3 gäller: vid energidelning (S19) förekommer bara tidslängd 15 minuter och mätmetod 15 minuter; Z03 används inte i Z13S vid energidelning. APERAK-utfallet när Z03 ändå skickas anges inte i källan.
+- **Berörda fält (2 rader):** Z03 X, Z13S 312
+- **Svar:** 
+
+##### F-571 (K-13) – ny i omgång 11
+- **Fråga:** Rättelse: Elmarknadshandboken 26B tryckt s. 96 förbjuder startdatum och slutdatum för avtal "i samma meddelande", medan P 26.A/27.A (modellen s. 30 och Bilaga 4 s. 123) har villkoret per dokument (LIN) och kod 109 i A903. Be Ediel samordna texterna.
+- **Ämne/källa:** Fält 210 och 211 i samma Z09D
+- **Tillfälligt val tills svar finns:** P gäller (nyast och mest specifik): när både 210 och 211 finns i samma dokument (LIN) i Z09D ges ERC 40 med 109 i A903, per anläggning; övriga korrekta anläggningar godkänns och hela meddelandet avvisas inte.
+- **Berörda fält (2 rader):** Z09D 210
+- **Svar:** 
+
+##### F-572 (K-14) – ny i omgång 11
+- **Fråga:** Rättelse: T 24.A r7 (A.3.2.1 s. 44, A.4.5 s. 53) säger att närmast föregående CRL används och att ett larm ges när ny CRL inte kan hämtas, medan CP-SVK ver 5 §4.4.7 c s. 25 säger att certifikatet inte ska godtas. T är också internt motsägelsefull om marginaltider och giltighet (A.3.5 s. 49 mot A.4.8 s. 54). Be Ediel ange vilken regel som har företräde och rätta värdena.
+- **Ämne/källa:** Spärrlista (CRL): T 24.A mot CP-SVK och marginaltider
+- **Tillfälligt val tills svar finns:** T 24.A r7 gäller (nyast och mest specifik för Ediel): använd närmast föregående CRL och larma, som förlitande parts dokumenterade riskbeslut enligt CP §1.3.5. Marginaltider konfigureras, inte hårdkodade.
+- **Berörda fält (9 rader):** ALLM X, APERAK X, PRODAT X, UNB X
+- **Svar:** 
+
+##### F-573 (K-15) – ny i omgång 11
+- **Fråga:** Rättelse: kodlistan för fält 324 (P 26.A/27.A s. 77 och Bilaga 4 s. 125) tillåter E37 utan begränsning, medan modellbilden för Z18 (s. 36) bara har B77–B80 och Handboken s. 203 knyter E37 till Z15. Be Ediel ange om E37 är tillåten i Z18.
+- **Ämne/källa:** E37 i Z18
+- **Tillfälligt val tills svar finns:** Modellbilden och Handboken gäller för Z18: skicka E37 bara i Z15 när nätavtalet upphör, inte i Z18; avvisa inte E37 i en mottagen Z18 på kodgrund.
+- **Berörda fält (1 rader):** Z15 322
+- **Svar:** 
+
+##### F-574 (K-16) – ny i omgång 11
+- **Fråga:** Rättelse: Elmarknadshandboken 26B tryckt s. 113–114 kräver kundstatus i Z09E, Z06E och Z05LK även vid konkurs, men P 26.A/27.A (s. 21, s. 73 och Bilaga 4 s. 124) begränsar fält 310 till dödsfall och har bara koden Z41. Be Ediel ange kod för konkurs eller att 310 utelämnas vid konkurs.
+- **Ämne/källa:** Kundstatus (fält 310) vid konkurs
+- **Tillfälligt val tills svar finns:** P gäller (mest specifik för meddelandet): 310 sätts till Z41 bara vid dödsfall. Konkurs kommuniceras som dödsfall via Z09E/Z06E och Z05LK, men utan 310.
+- **Berörda fält (2 rader):** PRODAT 202, Z09E X
+- **Svar:** 
+
+##### F-575 (K-17) – ny i omgång 11
+- **Fråga:** Rättelse: Tidsserieprodukter 2026-09-28 anger fält 262 för E66-produkterna U108Q, UT304Q och UT305Q och 510 för UT304Q och UT305Q, medan U 25-A-5 s. 51 trycker "-" för 262 i E66. Be Ediel rätta tabellen eller katalogen.
+- **Ämne/källa:** Fält 262 och 510 i E66 för U108Q, UT304Q och UT305Q
+- **Tillfälligt val tills svar finns:** Katalogen gäller per produkt (mest specifik): 262 i E66 godtas för U108Q, UT304Q och UT305Q, och 510 för UT304Q och UT305Q.
+- **Berörda fält (19 rader):** ALLM X, E66 202, E66 X, UTILTS 207, UTILTS 209, UTILTS 245, UTILTS 260a, UTILTS 264, UTILTS 516, UTILTS X
+- **Svar:** 
+
+##### F-576 (K-18) – ny i omgång 11
+- **Fråga:** Rättelse: Elmarknadshandboken 26B s. 152 säger att den summerade kvartsmätta månadsvolymen rapporteras separat ("mer om det i avsnitt 7.2"), men hanteringen togs bort (versionshistorik 23B s. 224) och produkterna utgick 2020 (Tidsserieprodukter 2026-09-28, Borttagna A434–A444). Be Ediel ta bort meningen.
+- **Ämne/källa:** Separat delvolymserie i Handboken s. 152
+- **Tillfälligt val tills svar finns:** Katalogen gäller (nyast och mest specifik): ingen separat delvolymserie byggs; det finns ingen aktiv produkt.
+- **Berörda fält (1 rader):** ALLM X
+- **Svar:** 
+
+##### F-577 (K-19) – ny i omgång 11
+- **Fråga:** Rättelse: EU 2026/855 art. 12 gör 24-timmarskravet för steg 1.13–1.19 i leverantörsbytet tillämpligt från 2026-12-31, medan EIFS 2025:1 11 kap. 6 § och Elmarknadshandboken 26B s. 88 har kvar tredagarsregeln för Z04L/LK. Be Ei och Ediel ange när de svenska texterna ändras.
+- **Ämne/källa:** 24 timmar (EU 2026/855) mot tre dagar (EIFS och Handboken)
+- **Tillfälligt val tills svar finns:** EU-förordningen gäller från 2026-12-31 (nyast och har företräde): steg 1.13–1.19 i leverantörsbytet ska kunna slutföras inom 24 timmar.
+- **Berörda fält (1 rader):** Z03L X
 - **Svar:** 

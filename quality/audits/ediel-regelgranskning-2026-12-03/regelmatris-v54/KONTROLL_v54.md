@@ -131,6 +131,142 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 11: avgränsning, manuell triage av luckorna och svarssyntes
+
+Underlag (scratchpad, inte incheckat): `avgransning_utanfor.tsv` (3 168 poster), `avgransning_kontroll.tsv` (bedömning RÄTT/FEL; 12 poster under `#BEHALL` och följdfrågorna F-102 och F-109 ska stå kvar), `avgransning_fragor.tsv` (197 frågor), `triage_T1.tsv`–`triage_T6.tsv` (manuella beslut för alla 1 511 luckrader) och `syntes_1.tsv`–`syntes_3.tsv` (295 svar). Den skriptgenererade triagen (`triage_lucka_SKRIPT_ej_manuell.tsv`) användes inte.
+Skript: omg11_data.py, stod11.py, omg11_luck.py, omg11_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 11), kontroll11.py med kontroll11_extra.py, stick11.py, doc11.py och fragor/bygg.py (anpassad i omgång 11). Skripten ligger utanför repot och är inte incheckade. Varje ändrad cell och varje arkiverad rad står i `kontroll/ANDRINGAR_omg11.tsv.gz` (12 408 cellskillnader mot omgång 10 efter radkartan, 3 156 arkiverade rader).
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 10 | Omgång 11 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 32 798 | 31 395 | 25 423 | 5 972 |
+| HÄRLEDD | 7 129 | 7 291 | 7 090 | 201 |
+| BESLUT | 1 076 | 1 033 | 574 | 459 |
+| GRIDEX | 476 | 850 | 850 | 0 |
+| PROV | 5 115 | 5 164 | 5 164 | 0 |
+| INFO | 5 170 | 4 541 | 4 541 | 0 |
+| LUCKA | 1 511 | 303 | 302 | 1 |
+| UTANFÖR (arkivet) | – | 3 156 | 3 156 | 0 |
+
+Antalet poster i exporten är 50 577 (omgång 10: 53 275; 3 156 till arkivet och 458 nya rader från delningar).
+
+### Steg 1: avgränsning
+
+3 156 rader är flyttade till arkivfilen, fliken **Utanför avgränsning**, med säkerheten UTANFÖR, en rad per regel med alla kolumner, och till `regler_v54_utanfor.jsonl.gz`. De 12 posterna under `#BEHALL` (mönster A: DGI som berättigad part, B: elhandlarens eSett-etablering och Z09B-tid, C: Z04A om anvisad leverantör och Z03LK/Z04LK) står kvar. Fliken Objekt per förfarande v49 tömdes helt och är borttagen ur v54 (länkar dit är text "Arkiv: Utanför avgränsning"). 16 PROV som prövade en arkiverad regel är okopplade. Av 197 frågor i `avgransning_fragor.tsv` är 194 borttagna ur frågefilen; F-157 (V48-B12 står kvar), F-102 och F-109 står kvar.
+
+| Skäl | Rader |
+|---|---|
+| Ersatt UTILTS-anvisning 25.A r3 | 1 221 |
+| Nätföretagets egna skyldigheter | 707 |
+| Sveriges rapportmall till EU och Ei:s rapportering | 592 |
+| eSett/NBS och balansavräkning | 496 |
+| BRP (balansansvarig part) | 88 |
+| Svenska kraftnäts BRP-avtal eller reglerobjektsavtal | 52 |
+
+### Steg 2: triage (manuella beslut T1–T6)
+
+| Beslut | Rader |
+|---|---|
+| GRIDEX | 372 |
+| DELA | 282 |
+| KÄLLA | 233 |
+| PROV | 177 |
+| HÄRLEDD | 96 |
+| EXTERN | 72 |
+| SAKNAD KÄLLA | 51 |
+| DELA utan citat | 1 |
+
+KÄLLA/HÄRLEDD har citat, dokument och sida ur triagen (`citat_typ` = manuellt utdrag). DELA ger en KÄLLA-del med radens ID och en LUCKA-del `-LUCKA` (när raden redan var en LUCKA-del från omgång 10 heter den nya källdelen `-SVAR`). SAKNAD KÄLLA står kvar som LUCKA, kopplad till en ny post per dokument som saknas (L-SK-01–L-SK-10); EXTERN står kvar som LUCKA, kopplad till posten som triagen anger. Rättelser: T1 grupp 125 (P26-R4-10-GAS-HOUR-MONTH: 242=6113 enligt P 26.A s. 39, "inget 242" borttaget också i kolumnen Indata), T1 grupp 155 (V33-AF-ERR509-LUCKA: BPI hör till fält 311, inte 509; raden är KÄLLA), VE-02 (hänvisningen "ellagen 6 kap. 3 §" rättad till elmarknadslagen 10 kap. 3 §) och FEL-markeringarna i avgränsningskontrollen (12 rader och F-157 kvar). En triagerad DELA-rad utan citat (V49-PRO-III4-12) står kvar som LUCKA.
+
+### Steg 3: svar (syntes 1–3)
+
+Indata: 295 frågor – 97 BESVARAD, 172 DELVIS, 24 MOTSÄGELSE och 2 ÖPPEN. Så fördes de in (en fråga med lucklistepost och flera rader räknas som post):
+
+| Utfall | Frågor |
+|---|---|
+| DELVIS | 143 |
+| BESVARAD | 85 |
+| frågan tas bort (avgränsning); svaret förs in där raden står kvar | 29 |
+| MOTSÄGELSE | 17 |
+| DELVIS: ingen kvarvarande luckrad | 12 |
+| post DELVIS, flera rader | 10 |
+| BESVARAD: ingen kvarvarande luckrad | 8 |
+| post DELVIS, en rad | 5 |
+| MOTSÄGELSE: ingen kvarvarande luckrad | 4 |
+| rättelsepost BESVARAD | 3 |
+| ÖPPEN | 2 |
+| rättelsepost MOTSÄGELSE | 2 |
+| post MOTSÄGELSE, flera rader | 1 |
+| post BESVARAD (stängd) | 1 |
+| rättelsepost DELVIS | 1 |
+
+BESVARAD: luckan är stängd, regeln är det slutliga svaret och raden har KÄLLA (ett citat, en mening) eller HÄRLEDD med citat. DELVIS: den styrkta delen är en egen rad `-SVAR`, luckraden gäller det som återstår; för poster med flera rader står den styrkta delen i lucklistan. MOTSÄGELSE: regeln följer den nyaste och mest specifika källan (HÄRLEDD) och raden har en rättelsepost. Meningar i svaren som är Gridex designval eller anmärkningar om raden ("Raden bör rättas") är inte förda in i regeln utan står i säkerhetsgrunden. Svar på frågor som tagits bort av avgränsningen är införda där raden står kvar.
+
+Nya rättelseposter:
+
+| Post | Ämne | Frågor | Rader |
+|---|---|---|---|
+| K-07 | E90 och E98 mellan svensk och engelsk UTILTS-anvisning | F-494, F-497 | 27 |
+| K-08 | ERC 41 eller 42 i TGT-testfall 9.2.1 | F-443 | 1 |
+| K-09 | 23-DGI-PRODAT eller 23-DDQ-PRODAT i TGT | F-377 | 1 |
+| K-10 | Suffix -T och -S i TGT UTILTS Bilaga 1 | F-034 | 1 |
+| K-11 | Fält 530a (DTM+597) i E30, E66 och S07 | F-483, F-506, F-202 | 4 |
+| K-12 | Mätmetod i Z13S-exemplet vid energidelning | F-467, F-056 | 2 |
+| K-13 | Fält 210 och 211 i samma Z09D | F-031, F-342 | 2 |
+| K-14 | Spärrlista (CRL): T 24.A mot CP-SVK och marginaltider | F-010, F-330, F-479 | 9 |
+| K-15 | E37 i Z18 | F-360 | 1 |
+| K-16 | Kundstatus (fält 310) vid konkurs | F-381, F-460 | 2 |
+| K-17 | Fält 262 och 510 i E66 för U108Q, UT304Q och UT305Q | F-531 | 19 |
+| K-18 | Separat delvolymserie i Handboken s. 152 | F-057 | 1 |
+| K-19 | 24 timmar (EU 2026/855) mot tre dagar (EIFS och Handboken) | F-044 | 1 |
+
+K-01 (F-551), K-02 (F-430, F-552) och K-03 (F-553, F-016: bygg L654Q som > 50 MW) är kompletterade; K-05 och K-06 är bekräftade (F-555, F-556). L-1a3 är besvarad (F-051) och borttagen.
+
+Ändrade befintliga regler: F-413 – utfallet "42/310" i Z06 utanför Z06E är borttaget (V27-E-11, kolumn Utfall och svarsdelen V27-E-11-SVAR: 310 är extra information och ger inte negativt APERAK). F-380 – V27-E-K01: Z09E/Z06E om avliden kund utan 310 ger ERC 41/A904 310, okänd kod ERC 42/A904 310. F-055 – J2 och L-J2: EDI-avtalet §14.3 gäller i två år efter att avtalet upphört och kräver inte två års logg; golvet är 30 dagar (T §7.7.1).
+
+### Eget stickprov på nya KÄLLA-rader
+
+Bedömning: en rad är FEL om citatet saknas, om regeln påstår något som inte står i källan (också Gridex egna satser i en KÄLLA-regel) eller om regeln är en sammanläsning som ska vara HÄRLEDD. Ett påstående som inte står i citatet men på angiven sida är kontrollerat i källtexten.
+
+| Urval | n | FEL | Felklass och åtgärd |
+|---|---|---|---|
+| 1 (seed 2026121111) | 50 | 8 (16 %) | Gridex egna satser i källrader (5), sammanläsning märkt KÄLLA (1), KÄLLA utan citat (1), Gridex-modellering (1). Åtgärd i hela materialet: satser med Gridex egna implementationsord (bevara, binda, hålla isär, validera, i modellen, revisionsbevis) som inte har stöd i citatet eller på angivna sidor är flyttade till en ny GRIDEX-rad `-GRIDEX` (28 rader); triagerade rader utan citat står kvar som LUCKA. |
+| 2 (seed 2026121112) | 50 | 4 (8 %) | Sammanläsning märkt KÄLLA (2), Gridex-sats med källhänvisning sist (1), metamening (1). Åtgärd: triagens KÄLLA-rader med regel i flera delsatser är HÄRLEDD (174 rader); svarssyntesens rader får KÄLLA bara med ett citat och en mening; Gridex-satser prövas utan radens avslutande källista. |
+| 3, slutligt (seed 2026121113) | 50 | **0** (0 %, 95 % KI 0–7,1 %) | – |
+
+Urval 2 och 3 är dragna bland rader som inte ingått i tidigare urval. Bedömningen per rad står i `kontroll/STICKPROV_omg11.tsv`.
+
+### Frågefilen
+
+`FRAGOR_ATT_BESVARA_v54.md`, `FRAGOR_KORT_v54.md` och `fragor_att_besvara_v54.csv` är byggda med fragor/bygg.py från de kvarvarande luckorna och öppna posterna: 280 frågor (omgång 10: 556). Per avsnitt: 1. Frågor till Svenska kraftnät (Ediel) 35; 2. Frågor till Energimarknadsinspektionen 6; 3. Beslut för dig 8; 4. Fält och regler där källan saknas i underlaget 27; 5. Delar av regler som bara delvis är styrkta 185; 6. Rättelser att be Ediel om 19. Besvarade frågor, frågor vars motsägelse blivit rättelsepost och de 194 frågorna utanför avgränsningen är borttagna (K-03 om 50 MW står kvar som rättelse); en fråga som fanns i förra filen har kvar sitt nummer, nya frågor har F-557–F-577.
+
+### Kontrollutfall omgång 11
+
+| Kontroll | Utfall |
+|---|---|
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 547 / **0** av 1 001 |
+| Tabeller / flikar | 480 tabeller, **0** fel; 483 flikar, tömd flik kvar **0** |
+| R/D/O-celler ändrade / Fältkatalogens R/D/O mot §2.2 | **0** av 51 922 / **0** avvikande av 3 063 prövbara |
+| Ändrade celler utan logg (radkartan följd) | **0** |
+| Arkiv: poster = listan minus #BEHALL / i arkivfliken / säkerhet UTANFÖR / kvar i exporten / #BEHALL kvar | ja (3 156) / 3 156 / ja / **0** / 12 av 12 |
+| Triage: rader där nivån inte följer beslutet | **0** av 1 511 |
+| Grupp 125 (242=6113) / grupp 155 (BPI fält 311) / "inget 242" kvar / "ellagen 6 kap. 3 §" kvar | ja / ja / **0** / **0** |
+| Svar: BESVARAD utan svaret som regel eller med lucka kvar, DELVIS utan svarsdel, MOTSÄGELSE utan rättelsepost | **0** |
+| F-413 42/310 kvar / F-380 ERC 41 för 310 / F-055 J2 | **0** / ja / ja |
+| Svarsdelar `-SVAR` utan KÄLLA/HÄRLEDD eller citat / LUCKA med besvarad fråga | **0** av 239 / **0** |
+| Delade rader / fel i delningen | 202 / **0** |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan `citat_typ` / utan plats i grunden | **0** / **0** / **0** / **0** |
+| KÄLLA eller HÄRLEDD med designval / utdrag utan term | **0** / **0** |
+| PROV kopplade utan stöd / pekar på INFO / utan Prövar regel / okänt ID / förväntat ur fel kolumn | **0** / **0** / **0** / **0** / **0** |
+| BESLUT: fält utanför beslutet / ID utanför tabellen / EIFS-text utan frist | **0** / **0** / **0** |
+| LUCKA utan post / ID som saknas i listan / grund utan ID / poster utan rader / antal mot exporten | **0** / **0** / **0** / **0** / **0** (59 poster; i LUCKLISTA.md 59, i arbetsboken 59) |
+| Frågefilen: luckrader utan fråga / frågor utanför avgränsningen / besvarade kvar / md = csv / kortversion = avsnitt 1–3 och 6 | **0** / **0** / **0** / ja / ja |
+| Rättade regler som inte står i exporten | **0** av 825 |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 577 av 50 577, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 10: rättelser efter kontrollen av omgång 9 (K9-01–K9-09)
 
 Underlag: `kontroll/KONTROLL_omg9.md`. Skript: inst.py, provlib.py, infolib.py, omg10_data.py, omg10_luck.py, omg10_write.py (enda skrivaren av arbetsboken och exporten i omgång 10), kontroll10.py och doc10.py, tillsammans med omg9_lib.py, v6lib.py, klass6.py och rdo8.py. Skripten ligger utanför repot och är inte incheckade. Varje ändrad cell står i `kontroll/ANDRINGAR_omg10.tsv.gz` (12 174 cellskillnader mot omgång 9).
@@ -703,6 +839,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 11: omg11_data.py, stod11.py, omg11_luck.py, omg11_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 11), kontroll11.py, kontroll11_extra.py, stick11.py, doc11.py och fragor/bygg.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 10: inst.py, provlib.py, infolib.py, omg10_data.py, omg10_luck.py, omg10_write.py (enda skrivaren av v54 och exporten i omgång 10), kontroll10.py och doc10.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 9: omg9_lib.py, omg9_data.py, omg9_luck.py, omg9_write.py (enda skrivaren av v54 och exporten i omgång 9), kontroll9.py och doc9.py. Skripten ligger utanför repot och är inte incheckade.
@@ -719,20 +857,26 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 10.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 11.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 41877faf9fda18f9dc9870c6109b1c351f60768b90b02f6f7f32e40cf4711531 |
-| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | bf0cc02ba00cf8f1048acb6451acca9e288a494b5c00ec817e5e841f9b189ff7 |
-| regler_v54.jsonl.gz | 6f31fc098ba3b8736d35df7e9b8efa894ea2010eecb600392d8e2bea68a75b2b |
-| regler_v54_meta.json | 7bd74ad94184999ca104cb2b57de24eae2041cef7c14dfe0ea0e64077667b2d9 |
-| regler_v54.csv.gz | 80febcd771d2931a76184d27690dca6daf246f1b2945a028dfe83a88236ba0a3 |
-| JAMFORELSE_INSTRUKTION.md | 391574cda719826362c41a06433c5f980912f962f9dbdb09979d774c38e457a2 |
-| flyttlista_v54.tsv | 79ea3e0ac01c2f3b5427334898a90162fbad6c711ca09ee9eee67a07fd4381fc |
-| LUCKLISTA.md | b2f5f562d0e4e7a42ea8b0cc02ebe99fcb434505a5f1f86095611b867792d5d9 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | c0e8be085bfa542e8b65ee3a648ba1ae53cc386f92ad29d2b9ce4bfef28b1e56 |
+| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | ba04fe7fdb185178387cfb4fc8d5b61650f3d0bcbffa8aeb984991bf98a2f063 |
+| regler_v54.jsonl.gz | 4be28453992f5af411bdee5c2c51b8762fa4e218672ac2079185cc1d01bfc7d9 |
+| regler_v54_meta.json | 02cf5680ed211a8ed7b356255ac724f05e0b15e065fac484ffe071ef691d4a4a |
+| regler_v54.csv.gz | 59051889269af4992ab7d6b99eeb99d9970e3b03d41fe48aa4679850fa3818e3 |
+| regler_v54_utanfor.jsonl.gz | 9ce5f616a6226cbfb8da160b723c0ce5f34da5c168404f47c2d72f94fee1a8a2 |
+| FRAGOR_ATT_BESVARA_v54.md | e0c88fbba65a102de8ef24034abe88132e9c09cdd57fb6db42b173576fbe4286 |
+| FRAGOR_KORT_v54.md | 792b054b94e4bdcd6c0c19c2d44ddab759774d99759df0548e54334d9dbbee07 |
+| fragor_att_besvara_v54.csv | 8b9819ee6bdc5a86c0d4177b25a88aefd3020a48b61915e948734de44f028fd7 |
+| luckor_v54.csv | 928911c6b74ae56e8922299b05ab7a0e7ca18c3311dc40f977c9a981f80be111 |
+| INTYG_v54.md | 464df4a8d10ff4d928de694ae3546d5bab84e49d48f9f0e565df0cded5fb1ff9 |
+| JAMFORELSE_INSTRUKTION.md | 84591c9051f9d0ed8ddf10de9ebfb4db7d548ee2a0000bd1550cad11b0518c35 |
+| flyttlista_v54.tsv | 52d3ca95c9ed08ce213a2feccceaf1a5a979e369e4e852c2a07488c530375b0f |
+| LUCKLISTA.md | 07e24295d5b3b3db546fada2d2051a53ec4d7cf65f501d4eb6f3a7a895a9d72b |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | c55139cc04ff58bc671383112b5194ab45576b6b9a5d0cc9de605c6b77c3ef0b |
+| README.md | 59a8b6358598cce0f280e7ed975e57b016bcf15df45c6bc155e54f6b398fa3fb |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -775,6 +919,9 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 10.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg11.tsv.gz | f1d0d82c9cb5a5dc8e88f6d6b63c18b413120234cc70fbb32906ab978966f4b1 |
+| kontroll/RATTADE_REGLER_omg11.tsv | c9d43a92e0c925212716c0c149a325f287a4b2a89008bdaa0ae7104379dc3f1f |
+| kontroll/STICKPROV_omg11.tsv | 10fe193634834706f95ead90496610543d1da9a11d59580a82ff7e36e7f50540 |
 | kontroll/ANDRINGAR_omg10.tsv.gz | 4339138af8ffeddaf8035038bec2a01df8af73319b2d0b4a967d4d4ea77ad6f4 |
 | kontroll/RATTADE_REGLER_omg10.tsv | f433991daf96f6c7a13c3f76a9d58ae10eb076e1a5e72d181c4214a4c3303abc |
 | kontroll/STICKPROV_omg10.tsv | e286f2c628fe7b4c2db9eda68fea5832cf1ce89ee18b930270766f8c52ff3255 |
