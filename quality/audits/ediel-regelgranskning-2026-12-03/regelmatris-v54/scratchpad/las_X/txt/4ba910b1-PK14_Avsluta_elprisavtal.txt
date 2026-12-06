@@ -1,0 +1,61 @@
+ 1.4 Avsluta elprisavtal
+
+
+
+
+                                                                                                                                                     Avtalsbrott
+                                                                                                                Information om                       föreligger      Begäran om
+                                                                         Leverantörsbyte
+                                                                                                                   förändrad                                          faktura till
+                 Meddelande om                                                                                    kundstatus                                          kund (16)
+                                                                                           1.4.2 Sammanställ                     1.4.3 Kontrollera                                       Fastställa
+                 upphörande av
+                                                                                           info. om förändrad                       ev. brott mot                                        elhandels-
+                  leverans (29)
+     Hantera                                                                                   kundstatus                        tidsbestämt avtal                                         faktura
+  förändringar i
+leveransåtagande
+                                                                              Utflytt                                                                 Avtalsbrott
+                                                      Identifierat                                                                                   föreligger ej
+                                                     behov av att
+                                                   avsluta elprisavtal
+Påkallat kundbehov av
+ att avsluta elprisavtal                                                                                                                                                                   Teckna
+                                      1.4.1
+                                                                                                                                                                                         elprisavtal
+                                    Utvärdera                                                                                                                         Behov av
+                                    behov av                                                                                                                       avtalsförändring
+                                  avtalsförändr.                                                                                                                     hos befintlig
+                                                                                                              1.4.4 Meddela                                           kund (14)
+                                                                                                            elanvändaren om
+                                                                                                                hävning av
+                                                                           Väsentligt                                                                                                 Information om
+                                                                                                                elprisavtal
+                                                                           avtalsbrott                                                                                                   hävning till
+   Identifierat behov
+                                                                                                                                                                                        elanvändare
+hos elhandelsföretag att
+    häva elprisavtal                                                                                         1.4.5 Meddela
+                                                                                                                                                                                           Hantera
+                                                                                                            elnätsföretag om
+                                                                                                                                                                                        förändringar i
+                                                                                                            hävning av avtal                                                          leveransåtagande
+                                                                                                                                                                Meddelande om
+     Hantera                                                                                                                                                      hävning av
+  förändringar i
+                                                                                                                                                                elprisavtal (15)
+leveransåtagande
+                    Meddelande om
+                    cancellering av                                                                             1.4.6 Återta
+                                                                                                                                                                                         Fastställa
+                    upphörande av                                         Behov av att                           elprisavtal                                                             elhandels-
+                                                                                                                                                                     Begäran om
+                     leverans (30)                                           återta                                                                                                        faktura
+                                                                                                                                                                      faktura till
+                                                                           elprisavtal                                                                                kund (16)
+
+
+
+
+                                                                                                                                                                                 PK14_Avsluta_elprisavtal
+

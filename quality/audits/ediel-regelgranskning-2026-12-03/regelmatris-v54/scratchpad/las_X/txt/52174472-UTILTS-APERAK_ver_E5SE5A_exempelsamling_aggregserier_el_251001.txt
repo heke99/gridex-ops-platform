@@ -1,0 +1,2183 @@
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+
+
+
+                   Teknisk Ediel-anvisning
+
+                      UTILTS & APERAK
+
+                 Exempelsamling
+         aggregerade och avräkningsserier
+                 för elmarknaden
+
+
+
+                                         EDIFACT-message:           UTILTS
+                                         EDIFACT-version:           D
+                                         EDIFACT-release:           02B
+                                         Anvisningsversion:         E5SE5A
+                                         Anvisningsrevision:        2
+                                         Giltig fr o m:             Juni 2025
+                                         Status:                    Publicerad
+                                         Datum:                     2025-10-01
+
+
+
+
+UTILTS-APERAK                                                             Sida 1 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                                           Teknisk Ediel-anvisning
+                                                            UTILTS & APERAK
+                                                  Version E5SE5A - giltig fr o m 1 juni 2025
+
+Innehållsförteckning
+Versionshantering ................................................................................................................................................................. 2
+Bilaga 5 – UTILTS EDIFACT-exempel för aggregerade tidsserier ...................................................................................... 5
+Bilaga 6 – APERAK och UTILTS-ERR EDIFACT-exempel för aggregerade tidsserier ................................................... 32
+
+Versionshantering
+Här beskrivs ändringar i omvänd tidsordning efter den version som publicerades 2006-05-11 (E5SE6B, revision 2).
+
+ Rev.datum   Nyheter/rättelser/ändringar/förtydliganden
+ 2025-10-01  Exemplen S01-3 och S08-1 blir inaktuella efter 14 april 2026. Hänvisningar har lagts in till annan
+ Revision 2      Edielanvisning vid exemplen.
+ 2025-03-04  Ändrat kommentarer i exempel S08-1 eftersom det sedan den 28 april 2025 är marginalpris som
+ Revision 1      skickas.
+ 2024-11-28  Bytt ut versionerna E5SE1B och E5SE9B i UNH-segmenten till version E5SE5A som blir giltig från
+ Vers.E5SE5A     den 1 juni 2025.
+ Revision 0  Rättat ett par felaktiga tidpunkter med ”Senaste uppdateringstidpunkt”.
+ 2023-10-30  Rättat exempel E31-5, fel i tidsserieprodukten (ska vara kvartsvärden). Även rättat ett felaktigt
+                 UTITLS-ERR-exempel med felaktig kod i tidsserieprodukten.
+             Ändrat termer gällande avräkningsmetod till Dygnsavräkning respektive Månadsavräkning.
+ 2023-04-28  Lagt till exempel S01-8 för mFRR för kapacitet, aktuellt från oktober 2023.
+             Rättat tecken i exempel S01-7.
+ 2023-03-31  I vissa fall har mottagare eller avsändare ändrats från Svenska kraftnät till eSett.
+ E5SE1B och Uppgift om antal mätpunkter har utgått i exemplen från eSett.
+ E5SE9B      Begreppen ”Timavräkning” och ”Schablonavräkning” har ändrats till ”Dygnsavräkning” respektive
+                 ”Månadsavräkning”.
+             Exemplen E31-1, E31-5 och S01-1 har ändrats från timmar till kvartar.
+             Notera att vissa exempel kvarstår med timvärden.
+             Exempel på begäran om UTILTS har utgått.
+             Rättat felaktig kod i positivt APERAK-exempel.
+ 2023-02-20  I exempel S01-3 har tidsserien med FCR förbrukning utgått, den blir inte aktuell efter månadsskiftet
+                 maj/juni 2023.
+ 2021-01-08  Exemplen E31-6 och S01-5 för Månadsvis tim har utgått.
+ 2019-09-02  Ny version E5SE9B används i följande exempel: S01-3, S01-6, S01-7, S08-1
+ Vers.E5SE9B Exemplet S01-3 har ändrats till ett rent FCR-exempel
+ Revision 0  Exemplet S01-7 har bytts ut mot ett exempel på efterregistrering aFRR.
+             Tidigare version E5SE1B används i alla E31-exempel, i S01-1, S01-4, S01-5, i alla S03-exempel och
+                 i alla S04-exempel,
+             Lagt in notering att S01-5-exemplen kring Månadsvis tim utgår från 2020.
+ 2018-10-01  Lagt in ett nytt exempel med accepterat bud, se S08-1. Det exemplet följer version E5SE9A av
+ Vers.E5SE9A     UTILTS. För övriga exempel gäller fortfarande version E5SE1B.
+ Revision 0
+ 2018-10-01  Ändrat startdatum för S01-7-exemplet från november/december 2018 till kvartal 1 2019.
+ Revision 7
+ 2018-06-01  Har lagt till ett exempel för rapportering av avropad FCR från Svenska kraftnät, S01-7. Aktuellt från
+ Revision 6      november/december 2018.
+             Har uppdaterat första tidsserien för exemplet S01-3 med aktiverad FCR, för FCR-N produktion, med
+                 ny tidsserieprodukt, aktuellt från november/december 2018.
+ 2018-02-09  Har uppdaterat exemplet med FCR (S01-3), en kod i tidsserieprodukten är korrigerad.
+ Revision 5
+ 2017-12-29  Följande exempel har utgått eller ändrats:
+ Revision 4     E31-1 (Endast förbrukningsprofilen återstår)
+                E31-3 (Har utgått)
+                S01-1 (Endast återrapportering av förbrukningsprofilen återstår)
+                S01-3 (Har ersatts med tidsserier med FCR och aFRR-exempel aktuella från april 2018)
+                E74-1 (Har ersatts med begäran av slutliga andelstal)
+             Följande exempel har tillkommit (aktuella från april 2018):
+                S01-6 (Tidsserie per kvart)
+ 2017-02-17  Dokumentet har uppdaterats med anledning av ändrad rapportering från och med 2017-05-01 och
+ Revision 3      2017-08-01. Då upphör rapporteringen av flera serier med anledning av övergången till ny
+                 balansavräkning.
+             Bytt ut exempel på UTILTS-Request – där begärs istället serier från schablonavräkningen.
+             I bilaga 6 har UTILTS-exemplet gjorts om till ett meddelande med slutliga andelstal vilket påverkat
+                 kvittenserna.
+             I övrigt har texten i denna tabell sorterats i omvänd tidsordning.
+
+
+
+
+UTILTS-APERAK                                                             Sida 2 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                               Teknisk Ediel-anvisning
+                                                UTILTS & APERAK
+                                       Version E5SE5A - giltig fr o m 1 juni 2025
+
+2015-04-24  Har ändrat exempel S01-3 där tredje transaktionen har bytt från tidsserieprodukt L316 till S316 och
+Revision 2      fjärde transaktionen har bytt från L317 till S317 (köpt respektive såld produktionsbalanskraft).
+                Notera där också ändringen från kontrollområdet SWE till elområde, i exemplet SE4.
+            I övrigt har endast smärre textändringar gjorts.
+2012-12-17  Har ändrat ”observationsperiod” till ”leveransperiod”
+Revision 1  Lagt in två nya exempel inför Månadsvis timavräkning/timvis schablonavräkning (E31-6 och S01-5)
+2011-04-01  Bytt version i UNH till E5SE1B.
+Vers.E5SE1B Har flyttat alla tidpunkter till efter 1 oktober 2011.
+Revision 0  Har lagt till fem decimaler på priset i exempel S01-4, transaktion 10.
+2011-03-21  Förtydligat i exempel E31-2 att det avvikande antalet mätpunkter avser det faktiska antalet
+Revision 2      mätpunkter.
+            Ändrat exempel S01-3, transaktion 3 och 4 där området SE1 från den 1 april 2011 istället ska vara
+                SWE. Motsvarande ändring har gjorts i exempel S01-4, transaktion 11 och 12.
+            Rättat exempel S01-4, transaktion 1 där tidsperioden var felaktig.
+            Rättat exempel 3 i bilaga 6, referensen ska vara till ett E31-meddelande ej E66.
+2010-03-11  Bytt ut tidsserieprodukten i exempel S06-1, UTILTS Request till Svenska Kraftnät, mot begäran om
+Revision 1      Total produktion per snittområde.
+2010-03-05  Ändringar:
+Vers.E5SE0A     Bytt version i UNH till E5SE0A.
+Revision 0      Lagt till STS+7 (Anledning till transaktionen) i UTILTS-ERR-exemplet.
+2010-01-29  Utöver vissa textändringar och förtydliganden så har UTILTS E31-exemplet i bilaga 6 rättats, där
+Revision 15     saknades tidigare Leverantören. I ett ERR-exempel rättades månad ”12” till ”01”.
+2009-12-01  Bytt plats på NAD+MR och NAD+MS i ett av exemplen för att visa att ordningen inte spelar någon
+Revision 14     roll.
+            I Exempel E31-1 har nätområdet i transaktion 6 ändrats.
+            I Exempel S01-3 har ett positionsnummer rättats och två transaktioner med köpt respektive såld
+                produktionsbalanskraft lagts till.
+            I Exempel S01-4 har transaktionerna 9, 11 och 12 ändrats, SvK anges genomgående i fältet
+                ”köpare”, även när SvK har sålt. Köparen har då en intäkt (positivt belopp). I transaktion 11 och
+                12 har tidsserieprodukterna bytts ut mot Köpt respektive Såld kvarkraft.
+            I övrigt har det förtydligats i exemplen vilken slags tidsserie som skickas i transaktionerna.
+2009-06-25  Tillägg:
+Revision 13 Lagt till ett nytt exempel S03-2 med preliminära andelstal till balansansvarig.
+2009-05-20  Ändringar:
+Revision 12 Ändrat exempel E31-2 (andra transaktionen), fältet med kvantitetskvalitet skickas inte för andelstal
+                enligt rekommendation i UTILTS-anvisningen.
+            Ändrat exempel S01-4 (elfte och tolfte transaktionerna), tidsseriena med både belopp, pris och
+                kvantitet kommer enbart skickas med kvantitet och belopp.
+            I dessa båda transaktioner har ”köpare” och ”säljare” utgått, istället anges ”balansansvarig”. (Detta
+                avses ändras till ”Köpare” och ”Säljare” i en framtida uppdatering av tidsserieproduktlistan.)
+2009-04-24  Rättelse:
+Revision 11 Lagt in Underordnad roll i APERAK-exemplen i bilaga 6 (utom i exempel 4).
+2009-04-01  Ändring:
+Revision 10 I exempel S01-4, tredje transaktionen, har tidsserieprodukten ändrats (PT har ändrats från Z46 till
+                U46)
+            Har ändrat Ediel-id till 10000 för Svenska Kraftnät.
+            Har förtydligat tidsserieprodukterna i enlighet med publicerad förteckning över tidsserieprodukter på
+                www.ediel.se.
+            Tillägg:
+            Lagt till två transaktioner i S01-4 med tidsserieprodukter för både belopp, pris och kvantitet.
+2009-03-18  Ändring:
+Revision 9  I exempel E31-1, andra transaktionen, har Avvikande antal mätpunkter utgått. Detta eftersom
+                uppgiften inte krävs enligt föreskrifterna och heller inte finns med i de av SvK den 16 mars
+                publicerade tidsserieprodukterna. Se också ärende 2008:40 på www.elmarknadsutveckling.se
+            Rättelse:
+            I exempel E31-1, femte transaktionen har koden för Typ av anläggning rättats. Har även förtydligat
+                att energin för första timmen flödar från nätområde TES och under andra timmen flöder till TES.
+            Tillägg:
+            Lagt in nytt exempel, E31-5, på ett frivilligt utbyte av ”Uppmätt utbyte mellan nätområden” mellan
+                nätägare.
+2009-02-19  Rättelser:
+Revision 8  I exempel S01-4, åttonde transaktionen har värdet på beloppet rättats till negativt belopp.
+            I exempel S01-4, tionde transaktionen har ett saknat CUX-segment lagts in.
+2009-01-27  Rättelse:
+Revision 7  I enlighet med ändring i revision 1 så utgår balansansvarig från rapportering av förluster till
+                leverantör i exempel E31-4, (andra transaktionen).
+            Ändring:
+                Ändrat Senaste uppdateringstidpunkt i några exempel för att tydligare markera att den kan vara
+                något annat än senaste mätvärdestidpunkten för de ingående värdena.
+
+
+
+
+UTILTS-APERAK                                                             Sida 3 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                             Teknisk Ediel-anvisning
+                                              UTILTS & APERAK
+                                      Version E5SE5A - giltig fr o m 1 juni 2025
+
+2009-01-08   Rättelser:
+Revision 6   Rättelsen i revision 2, test S03-1, avseende att balansansvarig inte anges för förluster skulle ha
+                 påverkat den andra transaktionen (vilket just gäller för förluster per leverantör), medan däremot
+                 balansansvarig ska anges i den första transaktionen (vilket gäller andelstal för förbrukning per
+                 leverantör och balansansvarig).
+             Lagt in saknad minutangivelse i DTM+324 för första transaktionen i test S01-4
+             Rättat dag 01 till dag 02 i DTM+324 i första transaktionen i test S01-3.
+2008-12-10   Rättelser och ändringar:
+Revision 5   Lagt in saknad kvantitetskvalitet i exempel E31-1 (transaktion 2).
+             Rättat formatkoden i DTM+324 i exempel E31-2 (transaktion 2).
+             Rättat NAD+DDK: till NAD+DDK+ (motsvarande för NAD+DDQ) i exempel E31-3 (transaktion 2)
+                 och i bilaga 6.
+             Lagt in saknad kodlisteidentifierare SVK i BGM-segmentet i exempel S01-1, S01-3, S03-1, S03-2,
+                 S04-2, S06-1.
+             Ändrat tidsserieprodukten i exempel S01-4 (transaktion 4) och i exempel S06-1.
+             Rättat tecken på värdena (till negativt) i exempel S04-2.
+2008-11-13   Rättelser:
+Revision 4   Felaktigt meddelandedatum (en timme fel i förhållande till tidpunkten i aktuell tid i UNB) har rättats
+                 i exempel S01-4, S04-2, E74-1 och S06-1.
+             I exempel S01-3, transaktion 1, har tidsserieprodukten ändrats (PC: Z56 =>X56), jfr publicerad lista
+                 över tidsserieprodukter på Edielportalen.
+2008-10-21   Rättelse:
+Revision 3   I exempel S01-4, transaktion 8 och 9, har MOA+9+… rättats till MOA+9:…
+             Ett nytt exempel, ett negativt APERAK där det var fel i meddelandehuvudet, har lagts in sist i
+                 exempelsamlingen.
+2008-10-02   Två rättelser:
+Revision 2   I exempel S03-1, transaktion 1, har Balansansvarig utgått. Förlusterna anges här per leverantör.
+             I exempel S04-2 har ordningsföljden mellan NAD+DDK och LOC+239 rättats.
+2008-10-01   Exemplen S01-2 och S04-1 har utgått (exempelmeddelandena skickas inte till nätägare).
+Revision 1   Nätområdesid har flyttats från LOC+231 till LOC+239
+             Fältet Registreringstidpunkt har genomgående bytts ut mot Senaste uppdateringstidpunkt, dvs
+                 DTM+597 har ändrats till DTM+368.
+             För tidsserier där antal mätpunkter anges har tidsserieprodukterna bytts ut (dessa är olika beroende
+                 på om antal mätpunkter anges eller inte).
+             I exempel med andelstal har koden för avräkningsmetod rättats från E02 till E01.
+             I exempel E31-1 (fjärde transaktionen) har kvalitetsflaggan saknat underliggande värde lagts in i en
+                 observation. Motsvarande tillägg (i detta fall rättelse) har gjorts i exempel E31-2 (andra
+                 transaktionen).
+             I exempel E31-1 har en ny transaktion (nr 6) lagts in för rapportering av förbrukningsprofilen.
+             I exemplen E31-2, E31-4, S01-4 och S06-1 har Anledning till transaktionen ändrats till
+                 slutavräkning.
+             I exempel E31-4 (andra transaktionen) har aggregeringen av nätförluster rättats från ”Nät+BA+Lev”
+                 till enbart ”Nät+Lev” (se tidsserieprodukten).
+             Lagt till Avräkningsmetod i exemplen S01-1 och S01-3.
+             I exempel S01-3 (andra transaktionen) har Skedet i tidsserieprodukten ändrats till ”Avräkning” och
+                 så har Antal mätpunkter lagts till.
+             Samma ändring har gjorts i S01-4 (första transaktionen).
+             I exempel S01-4 (andra transaktionen) har Skedet i tidsserieprodukten ändrats till ”Avräkning”.
+             I exempel S04-2 (andra och tredje transaktionen) har Skedet i tidsserieprodukten ändrats till
+                 ”Avräkning”.
+             I exempel E74-1 har typen av efterfrågat UTILTS-meddelandetyp flyttats till segmentgrupp 6.
+             I exempel S06-1 har typen av efterfrågat UTILTS-meddelandetyp flyttats till segmentgrupp 6 och
+                 rättats till S01.
+             I bilaga 6, exempel 2, har felet vad gäller antal mätpunkter rättats (avsaknad av fältet antal
+                 mätpunkter är inget anvisningsfel), felet har bytts ut mot att fältet observationsperiod saknas.
+             I bilaga 6, exempel 3, har referensen i UTILTS-ERR till ursprungligt UTILTS-meddelande flyttats
+                 till segmentgrupp 6.
+2008-04-03   Uppdaterat och rättat exemplen med hänsyn till aktuell UTILTS-APERAK-anvisning, t.ex. har hög-
+Revision 0       och låglast tagits bort.
+
+
+
+
+UTILTS-APERAK                                                             Sida 4 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                      Teknisk Ediel-anvisning
+                                       UTILTS & APERAK
+                                Version E5SE5A - giltig fr o m 1 juni 2025
+
+Bilaga 5 – UTILTS EDIFACT-exempel för aggregerade tidsserier
+Meddelandetyper:
+E31 – Aggregerade mätdata, inkl slutliga andelstal
+S01 – Aggregerade värden för avräkning (från Svenska kraftnät/eSett
+S03 – Preliminära andelstal
+S04 – Aggregerade planvärden
+S05 – Aggregerade värden för avräkning (från Balansansvarig)
+S08 – Accepterat bud
+
+ Exempel UTILTS E31 – aggregerade mätdata
+ Ex.   Mottagare     Avräkn.    Rapport Energimängd                          Exempel på
+ Nr                  metod      per       per
+ E31-1    eSett              Dygn            Dygn         Kvart              Förbrukningsprofil
+ E31-2    eSett              Månad           Månad        Månad              Slutliga andelstal
+ E31-4    Elleverantör       Månad           Månad        Månad              Slutliga andelstal
+ E31-5    Nätägare           Dygn            Dygn         Kvart              Aggregerat utbyte mellan
+                                                                             nätområden (skickas efter
+                                                                             bilateral ö.k.)
+
+ Exempel UTILTS S01 – aggregerade värden för avräkning
+ Ex.   Mottagare       Avräkn.   Rapport Energimängd                          Exempel på
+ Nr                    metod     per        per
+ S01-1     Nätägare            Dygn           Dygn          Kvart             Återrapportering
+                                                                              förbrukningsprofil, sänt
+                                                                              från eSett
+ S01-3     Balansansvarig      Dygn           Dygn          Timme             Aktiverad FCR-N
+ S01-4     Balansansvarig      Månad          Månad         Månad             Olika tidsserieprodukter,
+                                                                              sänt från eSett
+ S01-6     Balansansvarig      Dygn           Dygn          Kvart             Tidsserie per kvart
+ S01-7     Balansansvarig      Dygn           Dygn          Timme             Efterregistrering aFRR
+ S01-8     Balansansvarig      Dygn           Dygn          Timme             mFRR, kapacitet
+
+ Exempel UTILTS S03 – preliminära andelstal
+ Ex.   Mottagare     Avräkn.      Rapport                   Energimängd       Exempel på
+ Nr                  metod        per                       per
+ S03-1     Elleverantör       Månad           Månad         Månad             Preliminära andelstal
+ S03-2     eSett              Månad           Månad         Månad             Preliminära andelstal
+ S03-3     Balansansvarig     Månad           Månad         Månad             Preliminära andelstal
+
+ Exempel UTILTS S04 – aggregerade planvärden
+ Ex.   Mottagare       Avräkn.   Rapport Energimängd                          Exempel på
+ Nr                    metod     per       per
+ S04-2     Balansansvarig      Månad          Månad         Månad             Olika tidsserieprodukter
+
+ Exempel UTILTS S08 – accepterat bud
+ Ex.   Mottagare       Avräkn.    Rapport                   Energimängd       Exempel på
+ Nr                    metod      per                       per
+ S08-1     Balansansvarig      Dygn           Dygn          Timme             Accepterad budvolym
+
+
+
+
+UTILTS-APERAK                                                             Sida 5 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+E31-1                                      UTILTS E31
+Från                                       Nätägare
+Till                                       eSett
+Underordnad roll                           Imbalance Settlement Responsible
+Skede                                      Meter Reading
+
+Avräkningsmetod                           Dygnsavräkning
+Rapportering per                          Dygn
+Energimängd per                           Kvart
+
+Exempel på                                rapportering av förbrukningsprofil
+
+ EDIFACT segment                                    Förklaring
+UNA:+.? '
+UNB+UNOC:3+66666:ZZ+71100:ZZ+251102:1607+3314++23-DDX-E31-T++1'
+UNH+1+UTILTS:D:02B:UN:E5SE5A'                    Meddelande=UTILTS
+BGM+E31::260+205436160319+9+AB'                  Meddelandetyp E31
+DTM+137:202511021503:203'                        Meddelandedatum
+DTM+735:?+0100:406'                              Tidzon, +1 tim
+MKS+23+E02::260'                                 Marknad: EL (23)
+                                                 Skede: Mätvärdesrapportering (E02)
+NAD+MS+33333:SVK:260'                            Juridisk avsändare = nätägare
+NAD+MR+71100:SVK:260'                            Juridisk mottagare = eSett
+NAD+DDX'                                         Underordnad roll = Imbalance Settlement
+                                                 Responsible
+1:a transaktionen med förbrukningsprofil för nätområde TEU
+IDE+24+JA200205832133'                          Transaktionsid
+LOC+239+TEU:SVK:260'                            Nätområdsid = TEU
+LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+PIA+1+Z04:PC:SVK:260+Z51:PT:SVK:260+Z02:OT:SVK Tidsserieprodukt för "Förbr.profil per kvart"
+:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'           (M904Q).
+DTM+324:202511010000202511020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                11-01 kl 00:00 – 2025-11-02 kl 00:00
+DTM+354:15:806'                                 Upplösning för hela transaktionen = 15 min
+DTM+368:202511020000:203'                       Senaste uppdateringstidpunkt
+                                                2025-11-02 kl 00:00
+STS+7++E44::260'                                Anledning till transaktionen = avräkning
+MEA+AAZ++KWH'                                   Enhet = KWH
+CCI+++E02::260'                                 Avräkningsmetod
+CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+CCI+++E12::260'                                 Typ av anläggning(ar) (aggregeringskriterie)
+CAV+E17::260'                                   Consumption (förbrukning)
+                                                Antal mätpunkter anges ej.
+Observation
+SEQ++1'                                         Observation nr 1
+QTY+136:-22'                                    Periodisk kvant, uppnådd
+SEQ++2'                                         Observation nr 2
+QTY+136:-11'                                    Periodisk kvant, uppnådd
+STS+8+56'                                       Beräknat värde
+...                                             repetera mängd(timvärde) för varje kvart för
+                                                hela dygnet. Antal rapporterade kvartsvärden
+                                                = 96.
+SEQ++96'                                        Observation nr 96
+QTY+136:-44'                                    Periodisk kvant, uppnådd
+UNT+xxx+1'                                       xxx = number of segments from UNH to UNT
+UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                             Sida 6 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+E31-2                                      UTILTS E31
+
+Från                                       Nätägare
+Till                                       eSett
+Underordnad roll                           Imbalance Settlement Responsible
+Skede                                      Meter Reading
+
+Avräkningsmetod                            Månadsavräknat
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 slutliga andelstal (förbrukning och förluster)
+                                           avvikande antal uttagspunkter
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+66666:ZZ+71100:ZZ+251227:1607+3314++23-DDX-E31-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+E31::260+205436160319+9+AB'                 Meddelandetyp E31
+ DTM+137:202512271503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E02::260'                                Marknad: EL (23)
+                                                 Skede: Mätvärdesrapportering (E02)
+ NAD+MR+71100:SVK:260'                           Juridisk mottagare = eSett
+ NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+ NAD+DDX'                                        Underordnad roll = Imbalance Settlement
+                                                 Responsible
+ 1:a transaktionen för en balansansvarig i angivet nätområde för slutliga andelstal för
+ förbrukning
+ IDE+24+MD200205832151'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Slutliga andelstal för
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           förbr. per BR och NA" (U917).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512010000:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-01 kl 00:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (sch)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ CCI+++Z01:SVK:260'                              Kod för Antal mätpunkter
+ CAV+:::353'                                     Antal mätpunkter = 353 st
+                                                 (defaultantal enligt strukturinformation)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ QTY+136:-138'                                   Periodisk kvant
+ 2:a transaktionen för en annan balansansvarig i angivet nätområde för slutliga andelstal för
+ förbrukning, avvikande antal uttagspunkter
+ IDE+24+MD200205832152'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+88888:SVK:260'                          Balansansvarig = 88888
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Slutliga andelstal för
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           förbr. per BR och NA" (U917).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+
+
+
+
+UTILTS-APERAK                                                             Sida 7 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ DTM+368:202512270800:203'                           Senaste uppdateringstidpunkt
+                                                     2025-12-27 kl 08:00 (ett eller flera av de
+                                                     ingående mätvärdena har denna senare
+                                                     registreringstidpunkt)
+ STS+7++E43::260'                                    Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                       Enhet = KWH
+ CCI+++E02::260'                                     Avräkningsmetod
+ CAV+E01::260'                                       Profiled (sch)
+ CCI+++E12::260'                                     Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                       Consumption (förbrukning)
+ CCI+++Z01:SVK:260'                                  Kod för Antal mätpunkter
+ CAV+:::299'                                         Antal mätpunkter = 299 st
+                                                     (defaultantal enligt strukturinformation)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ QTY+136:-48'                                    Periodisk kvant
+ CCI+++Z01:SVK:260'                              Kod för Antal mätpunkter
+ CAV+:::296'                                     Avvikande antal mätpunkter = 296 st (det
+                                                 faktiska antalet, vilket avviker från
+                                                 defaultantalet under månaden)
+ 3:e transaktionen för samma balansansvarig som föregående transaktion för slutliga andelstal
+ för nätförluster
+ IDE+24+MD200205832153'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+88888:SVK:260'                          Balansansvarig = 88888
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z86:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Slutliga andelstal för
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           förluster per BR och NA" (U918).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512271501:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-27 kl 15:01, i detta fall den
+                                                 tidpunkt då värdet senast uppdaterades.
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (sch)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+                                                 Antal mätpunkter anges ej för förluster
+ Observation
+ SEQ++1'                                         Observation nr 1
+ QTY+136:-9'                                     Periodisk kvant
+ UNT+xxx+1'                                      xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                             Sida 8 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+E31-4                                      UTILTS E31
+
+Från                                       Nätägare
+Till                                       Elleverantör
+Underordnad roll                           Balance Supplier
+Skede                                      Meter Reading
+
+Avräkningsmetod                            Månadsavräknat
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 slutliga andelstal (förbrukning och förluster)
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+66666:ZZ+44444:ZZ+251107:1607+3314++23-DDQ-E31-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+E31::260+205436160319+9+AB'                 Meddelandetyp E31
+ DTM+137:202511071603:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E02::260'                                Marknad: EL (23)
+                                                 Skede: Mätvärdesrapportering (E02)
+ NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+ NAD+MR+33388:SVK:260'                           Juridisk mottagare = elleverantör
+ NAD+DDQ'                                        Underordnad roll = Balance Supplier
+ 1:a transaktionen för en balansansvarig i angivet nätområde för slutliga andelstal för
+ förbrukning
+ IDE+24+ADB200205832151'                         Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ NAD+DDQ+44444:SVK:260'                          Leverantör = 44444
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK Tidsserieprodukt för "Slutliga andelstal per
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           BR, SU och NA" (L917).
+ DTM+324:202510010000202511010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 10-01 kl 00:00 –- 2025-11-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202511010000:203'                       Senaste uppdateringstidpunkt
+                                                 2025-11-01 kl 00:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (sch)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ CCI+++Z01:SVK:260'                              Kod för Antal mätpunkter
+ CAV+:::453'                                     Antal mätpunkter = 453 st
+                                                 (defaultantal enligt strukturinformation)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ QTY+136:-1204'                                  Periodisk kvant
+ 2:a transaktionen för slutliga andelstal för nätförluster
+ IDE+24+ADB200205832152'                         Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDQ+44444:SVK:260'                          Leverantör = 44444
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z86:PT:SVK:260+Z05:OT:SVK Tidsserieprodukt för "Slutliga andelstal
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           förluster per SU och NA" (L918).
+ DTM+324:202510010000202511010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 10-01 kl 00:00 –- 2025-11-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202511071601:203'                       Senaste uppdateringstidpunkt
+                                                 2025-11-07 kl 16:01 (Då förlustserien senast
+                                                 uppdaterades)
+
+
+
+
+UTILTS-APERAK                                                             Sida 9 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+ STS+7++E43::260'                                   Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                      Enhet = KWH
+ CCI+++E02::260'                                    Avräkningsmetod
+ CAV+E01::260'                                      Profiled (sch)
+ CCI+++E12::260'                                    Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                      Consumption (förbrukning)
+                                                    Antal mätpunkter anges ej för förluster
+ Observation
+ SEQ++1'                                            Observation nr 1
+ QTY+136:-8'                                        Periodisk kvant
+ UNT+xxx+1'                                         xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 10 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                         Teknisk Ediel-anvisning
+                                          UTILTS & APERAK
+                                   Version E5SE5A - giltig fr o m 1 juni 2025
+
+E31-5                                             UTILTS E31
+Från                                              Nätägare
+Till                                              Nätägare
+Underordnad roll                                  Meter Data Aggregator
+Skede                                             Meter Reading
+Avräkningsmetod                                   Dygnsavräkning
+Rapportering per                                  Dygn
+Energimängd per                                   Kvart
+Exempel på                                        bilateralt överenskommet utbyte av tidsserie med uppmätt utbyte
+                                                  mellan nätområden
+                                                  Notera att till skillnad från exempel 2b i exempelsamling per
+                                                  objekt så rapporteras här energin summerat och med olika
+                                                  tecken beroende på energiriktningen.
+
+    EDIFACT segment                                         Förklaring
+    UNA:+.? '
+    UNB+UNOC:3+66666:ZZ+44444:ZZ+251102:1607+3314++23-DEA-E31-T++1'
+    UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+    BGM+E31::260+205436160319+9+AB'                 Meddelandetyp E31
+    DTM+137:202511021603:203'                       Meddelandedatum
+    DTM+735:?+0100:406'                             Tidzon, +1 tim
+    MKS+23+E02::260'                                Marknad: EL (23)
+                                                    Skede: Mätvärdesrapportering (E02)
+    NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+    NAD+MR+44444:SVK:260'                           Juridisk mottagare = nätägare
+    NAD+DEA'                                        Underordnad roll = Meter Data Aggregator
+    1:a transaktionen för "Uppmätt utbyte mellan NA".
+    IDE+24+MD200205832138'                          Transaktionsid
+    LOC+232+TES:SVK:260'                            Nätområdeskod – source = TES
+    LOC+233+TET:SVK:260'                            Nätområdsid – sink = TET
+    LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+    PIA+1+Z02:PC:SVK:260+U70:PT:SVK:260+Z07:OT:SVK Tidsserieprodukt för "Uppmätt utbyte mellan
+    :260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'           NA"1 (L120Q)
+    DTM+324:202511010000202511020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                    11-01 kl 00:00 –- 2025-11-02 kl 00:00
+    DTM+354:15:806'                                 Upplösning för hela transaktionen = kvart
+    DTM+368:202511020000:203'                       Senaste uppdateringstidpunkt
+                                                    2025-11-02 kl 00:00
+    STS+7++E44::260'                                Anledning till transaktionen = avräkning
+    MEA+AAZ++KWH'                                   Enhet = KWH
+    CCI+++E02::260'                                 Avräkningsmetod
+    CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+    CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+    CAV+E20::260'                                   Exchange (utbyte)
+    CCI+++Z01:SVK:260'                              Kod för Antal mätpunkter
+    CAV+:::3'                                       Antal mätpunkter = 3 st
+                                                    (defaultantal enligt strukturinformation)
+    Observationer
+    SEQ++1'                                         Observation nr 1
+    QTY+136:-3'                                     Periodisk kvant, uppnådd (ut från nätet TES)
+    SEQ++2'                                         Observation nr 2
+    QTY+136:2'                                      Periodisk kvant, uppnådd (in till nätet TES)
+    ...                                             repetera mängd(timvärde) för varje kvart för
+                                                    hela dygnet. Antal rapporterade kvartsvärden
+                                                    = 96.
+    SEQ++96'                                        Observation nr 96
+    QTY+136:4'                                      Periodisk kvant, uppnådd (in till nätet)
+    UNT+xxx+1'                                      xxx = number of segments from UNH to UNT
+    UNZ+1+3314'
+
+
+1
+    Skulle man komma överens om att inte rapportera "antal mätpunkter" blir PT i tidsserieprodukten "Z70".
+
+
+
+UTILTS-APERAK                                                            Sida 11 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+S01-1                                      UTILTS S01
+
+Från                                       eSett
+Till                                       Nätägare
+Underordnad roll                           Meter Data Aggregator
+Skede                                      Settlement
+
+Avräkningsmetod                            Dygnsavräkning
+Rapportering per                           Dygn
+Energimängd per                            Kvart
+
+Exempel på                                 återrapportering förbrukningsprofil
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+71100:ZZ+44444:ZZ+251102:1607+3314++23-DEA-S01-T++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S01:SVK:260+205436160319+9+AB'              Meddelandetyp S01
+ DTM+137:202511021503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E03::260'                                Marknad: EL (23)
+                                                 Skede: Settlement(E03)
+ NAD+MS+71100:SVK:260'                           Juridisk avsändare = eSett
+ NAD+MR+44444:SVK:260'                           Juridisk mottagare = nätägare
+ NAD+DEA'                                        Underordnad roll = Meter Data Aggregator
+                                                 (nätägare)
+ 1:a transaktionen för förbrukningsprofil för ett nätområde
+ IDE+24+JO200205832133'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid = TEX
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z51:PT:SVK:260+Z02:OT:SVK Tidsserieprodukt för "Förbr.profil per
+ :260+Z54:LOD:SVK:260+Z05:BAP:SVK:260'           kvart, återrapportering" (M346Q).
+ DTM+324:202511010000202511020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-11-02 kl 00:00
+ DTM+354:15:806'                                 Upplösning för hela transaktionen = 15 min
+ DTM+368:202511020000:203'                       Senaste uppdateringstidpunkt
+                                                 2025-11-02 kl 00:00
+ STS+7++E44::260'                                Anledning till transaktionen = avräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ QTY+136:-22'                                    Periodisk kvant, uppnådd
+ SEQ++2'                                         Observation nr 2
+ QTY+136:-11'                                    Periodisk kvant, uppnådd
+ STS+8+56'                                       Beräknat värde
+ ...                                             repetera mängd(timvärde) för varje kvart för
+                                                 hela dygnet. Antal rapporterade kvartsvärden
+                                                 = 96.
+ SEQ++24'                                        Observation nr 96
+ QTY+136:-44'                                    Periodisk kvant, uppnådd
+ UNT+xxx+1'                                      xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 12 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                     Teknisk Ediel-anvisning
+                                      UTILTS & APERAK
+                               Version E5SE5A - giltig fr o m 1 juni 2025
+
+S01-3                                          UTILTS S01
+
+Från                                          Svenska kraftnät
+Till                                          Balansansvarig
+Underordnad roll                              Balance responsible
+Skede                                         Settlement
+
+Avräkningsmetod                               Dygnsavräkning
+Rapportering per                              Dygn
+Energimängd per                               Timme
+Exempel på                                    Aktiverad FCR-N
+
+Notera att exemplet blir inaktuellt efter 14 april 2026. Se då istället Edielanvisningen för bud på XML-format,
+https://www.ediel.se/Portal/Document/3277.
+
+ EDIFACT segment                                       Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+10000:ZZ+44444:ZZ+251002:1507+3314++23-DDK-S01-A52++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S01:SVK:260+205436160319+9+AB'              Meddelandetyp S01
+ DTM+137:202510021603:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E03::260'                                Marknad: EL (23)
+                                                 Skede: Settlement(E03)
+ NAD+MS+10000:SVK:260'                           Juridisk avsändare = Svenska kraftnät
+ NAD+MR+11111:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för FCR-N aktiverad energi, produktion, per elområde
+ IDE+24+MD200205832128'                          Transaktionsid
+ LOC+239+SE3:SVK:260'                            Nätområdsid (Elområde SE3)
+ NAD+DDK+11111:SVK:260'                          Balansansvarig = 11111
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z51:PC:SVK:260+Z88:PT:SVK:260+X17:OT:SVK Tidsserieprodukt för "FCR-N aktiverad
+ :260+Z55:LOD:SVK:260+Z05:BAP:SVK:260'           energi, produktion, per elområde, aktör och
+                                                 timme". (S402)
+ DTM+324:202510010000202510020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 10-01 kl 00:00 –- 2025-10-02 kl 00:00
+ DTM+354:60:806'                                 Upplösning för hela transaktionen = timme
+ DTM+368:202510021500:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-02 kl 16:00
+ STS+7++E44::260'                                Anledning till transaktionen = avräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ MOA+9:-579:EUR'                                 Aktiverad energi, belopp (negativt = utgift)
+ QTY+136:100'                                    Aktiverad energi (positivt = uppreglering)
+ SEQ++2'                                         Observation nr 2
+ MOA+9:445:EUR'                                  Aktiverad energi, belopp (positivt = intäkt)
+ QTY+136:-120'                                   Aktiverad energi (negativt = nedreglering)
+ ...                                             repetera mängd(timvärde) och period för
+                                                 varje timme för hela dygnet. Antal
+                                                 rapporterade par av belopp och kvantiteter =
+                                                 24.
+ SEQ++24'                                        Observation nr 24
+ MOA+9:579:EUR'                                  Aktiverad energi, belopp
+ QTY+136:100'                                    Aktiverad energi
+ UNT+xxx+1'                                      xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 13 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+S01-4                                      UTILTS S01
+
+Från                                       eSett
+Till                                       Balansansvarig
+Underordnad roll                           Balance responsible
+Skede                                      Settlement
+
+Avräkningsmetod                            Månadsavräkning
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 olika tidsserieprodukter:
+                                           Slutliga andelstal i ett nätområde (förbrukning resp. förluster)
+                                           Andelstalsbalans i samma nätområde
+                                           Preliminär schablonleverans i samma nätomr.
+                                                      (förbrukning resp. förluster)
+                                           Kvarkraft i samma nätområde
+                                                      (förbrukning resp. förluster)
+                                           Köpt resp. såld kvarkraftskvantitet & belopp i samma nätområde
+                                                      (belopp och kvantitet i samma observation)
+                                           Schablonavräkningspris per snittområde
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+71100:ZZ+44444:ZZ+251213:1607+3314++23-DDK-S01-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S01:SVK:260+205436160319+9+AB'              Meddelandetyp S01
+ DTM+137:202512131603:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E03::260'                                Marknad: EL (23)
+                                                 Skede: Settlement(E03)
+ NAD+MS+71100:SVK:260'                           Juridisk avsändare = eSett
+ NAD+MR+22222:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för slutliga andelstal för förbrukning i angivet nätområde
+ IDE+24+MD200205832121'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Slutliga andelstal
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           förbr. per BR och NA, totalt,
+                                                 återrapportering" (L354).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512130000:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-13 kl 00:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+136:-138'                                   Periodisk kvant
+ 2:a transaktionen för slutliga andelstal för nätförluster.
+ IDE+24+MD200205832122'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z86:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Slutliga andelstal för
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           förluster per BR och NA, totalt,
+                                                 återrapportering" (L355).
+
+
+
+
+UTILTS-APERAK                                                            Sida 14 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ DTM+324: 202511010000202512010000:719'              Leveransperiod för hela transaktionen 2025-
+                                                     11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                      Upplösning för hela transaktionen = månad
+ DTM+368:202512131601:203'                           Senaste uppdateringstidpunkt
+                                                     2025-12-13 kl 16:01, i detta fall den
+                                                     tidpunkt då värdet senast uppdaterades.
+ STS+7++E43::260'                                    Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                       Enhet = KWH
+ CCI+++E02::260'                                     Avräkningsmetod
+ CAV+E01::260'                                       Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+136:-8'                                     Periodisk kvant
+ 3:e transaktionen för andelstalsbalans.
+ Här anges endast Tidsserieprodukten
+ IDE+24+MD200205832123'                          Transaktionsid
+ ...                                             ...
+ PIA+1+Z04:PC:SVK:260+U46:PT:SVK:260+Z02:OT:SVK Tidsserieprodukt för "Andelstalsbalans per
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           NA" (L359).
+ ...                                             ...
+ 4:e transaktionen för Preliminär schablonleverans förbrukning.
+ Här anges endast Tidsserieprodukten
+ IDE+24+MD200205832124'                          Transaktionsid
+ ...                                             ...
+ PIA+1+Z04:PC:SVK:260+U90:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Prel. schablonleverans
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           per månad per NA och BR, förbr.del" (L479).
+ ...                                             ...
+ 5:e transaktionen för Preliminär schablonleverans förluster.
+ Här anges endast Tidsserieprodukten
+ IDE+24+MD200205832125'                          Transaktionsid
+ ...                                             ...
+ PIA+1+Z04:PC:SVK:260+Z91:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Prel. schablonleverans
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           per månad per NA och BR, förlustdel" (L480).
+ ...                                             ...
+ 6:e transaktionen för Kvarkraft förbrukning.
+ Här anges endast Tidsserieprodukten
+ IDE+24+MD200205832126'                          Transaktionsid
+ ...                                             ...
+ PIA+1+Z61:PC:SVK:260+Z89:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Kvarkraft förbr. per
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           BR och NA" (L363)
+ ...                                             ...
+ 7:e transaktionen för Kvarkraft förluster.
+ Här anges endast Tidsserieprodukten
+ IDE+24+MD200205832127'                          Transaktionsid
+ ...                                             ...
+ PIA+1+Z61:PC:SVK:260+Z87:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Kvarkraft förluster
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           per BR och NA" (L208)
+ ...                                             ...
+ 8:e transaktionen för Köpt kvarkraftsbelopp och kvantitet per nätområde.
+ IDE+24+MD200205832128'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid
+ NAD+BY+71100:SVK:260'                           eSett = 71100 = köpare
+ NAD+SE+55555:SVK:260'                           Balansansvarig = 55555 = säljare
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z61:PC:SVK:260+Z90:PT:SVK:260+Z64:OT:SVK Tidsserieprodukt för "Köpt kvarkraft per BR
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           och NA" (L209).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512131600:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-13 kl 16:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ MOA+9:-579:SEK'                                 Kvarkraftsbelopp
+ QTY+136:100'                                    Kvarkraftskvantitet
+
+
+
+
+UTILTS-APERAK                                                            Sida 15 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+ 9:e transaktionen för Sålt kvarkraftsbelopp och kvantitet per nätområde.
+ IDE+24+MD200205832129'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid
+ NAD+BY+71100:SVK:260'                           eSett = 71100, läggs här i fältet för
+                                                 köpare, men är eg. säljare. Därav positivt
+                                                 belopp – köparen har en intäkt, och negativ
+                                                 volym – köparen säljer volymen, se värdena
+                                                 nedan.
+ NAD+SE+55555:SVK:260'                           Balansansvarig = 55555, läggs här i fältet
+                                                 för säljare, men är eg. köpare – jfr ovan.
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z61:PC:SVK:260+Z91:PT:SVK:260+Z64:OT:SVK Tidsserieprodukt för "Såld kvarkraft per BR
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           och NA" (L210).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512131600:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-13 kl 16:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ MOA+9:666:SEK'                                  Kvarkraftsbelopp
+ QTY+136:-50'                                    Kvarkraftskvantitet
+ 10:e transaktionen för Schablonavräkningspris per snittområde
+ IDE+24+MD200205832130'                          Transaktionsid
+ LOC+239+SN3:SVK:260'                            Nätområdsid – Snittområde SN3
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z58:PC:SVK:260+Z75:PT:SVK:260+Z77:OT:SVK Tidsserieprodukt för "Schablonavräkningspris
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           per CA och månad" (L427).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512010000:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-01 kl 00:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ PRI+CAL:888.12345'                              Schablonavräkningspris
+ CUX+2:SEK'                                      Valuta för priset
+ 11:e transaktionen för Köpt kvarkraft.
+ IDE+24+MD200205832128'                          Transaktionsid
+ LOC+239+SWE:SVK:260'                            Nätområdsid (kontrollområdet Sverige)
+ NAD+BY+71100:SVK:260'                           eSett = 71100 = köpare
+ NAD+SE+55555:SVK:260'                           Balansansvarig = 55555 = säljare
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z61:PC:SVK:260+Z90:PT:SVK:260+Z09:OT:SVK Tidsserieprodukt för "Köpt kvarkraft
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           (UTILTS)". (L517)
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ DTM+368:202512131600:203'                       Senaste uppdateringstidpunkt
+                                                 2025-12-13 kl 16:00
+ STS+7++E43::260'                                Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ MOA+9:-57090:SEK'                               Kvarkraftsbelopp (negativt = utgift)
+ QTY+136:100000'                                 Kvarkraftskvantitet (positivt = köpt kraft)
+ 12:e transaktionen för Såld kvarkraft.
+ IDE+24+MD200205832129'                          Transaktionsid
+
+
+
+
+UTILTS-APERAK                                                            Sida 16 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ LOC+239+SWE:SVK:260'                                Nätområdsid (kontrollområdet Sverige)
+ NAD+BY+71100:SVK:260'                               eSett = 71100, läggs här i fältet för
+                                                     köpare, men är eg. säljare. Därav positivt
+                                                     belopp – köparen har en intäkt, och negativ
+                                                     volym – köparen säljer volymen, se värdena
+                                                     nedan.
+ NAD+SE+55555:SVK:260'                               Balansansvarig = 55555, läggs här i fältet
+                                                     för säljare, men är eg. köpare – jfr ovan.
+ LIN+++8716867000030:::9'                            Generisk produktkod = Energi, aktiv
+ PIA+1+Z61:PC:SVK:260+Z91:PT:SVK:260+Z09:OT:SVK      Tidsserieprodukt för "Såld kvarkraft
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'               (UTILTS)". (L518)
+ DTM+324:202511010000202512010000:719'               Leveransperiod för hela transaktionen 2025-
+                                                     11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+354:1:802'                                      Upplösning för hela transaktionen = månad
+ DTM+368:202512131600:203'                           Senaste uppdateringstidpunkt
+                                                     2025-12-13 kl 16:00
+ STS+7++E43::260'                                    Anledning till transaktionen = slutavräkning
+ MEA+AAZ++KWH'                                       Enhet = KWH
+ CCI+++E02::260'                                     Avräkningsmetod
+ CAV+E01::260'                                       Profiled (månadsavräkning)
+ Observation
+ SEQ++1'                                             Observation nr 1
+ MOA+9:666:SEK'                                      Kvarkraftsbelopp (positivt = intäkt)
+ QTY+136:-2500'                                      Kvarkraftskvantitet (negativt = såld kraft)
+ UNT+xxx+1'                                          xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 17 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                    Teknisk Ediel-anvisning
+                                     UTILTS & APERAK
+                              Version E5SE5A - giltig fr o m 1 juni 2025
+
+S01-6                                        UTILTS S01
+
+Från                                         Svenska kraftnät
+Till                                         Balansansvarig
+Underordnad roll                             Balance responsible
+Skede                                        Settlement
+
+Avräkningsmetod                              Dygnsavräkning
+Rapportering per                             Dygn
+Energimängd per                              Kvart
+Exempel på                                   Tidsserie per kvart (Medelfrekvens per kvart)
+
+Följande exempel är aktuellt från och med april 2018.
+
+ EDIFACT segment                                        Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+10000:ZZ+44444:ZZ+251002:1507+3319++23-DDK-S01-A52++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S01:SVK:260+205436160329+9+AB'              Meddelandetyp S01
+ DTM+137:202510021603:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E03::260'                                Marknad: EL (23)
+                                                 Skede: Settlement(E03)
+ NAD+MS+10000:SVK:260'                           Juridisk avsändare = Svenska kraftnät
+ NAD+MR+11111:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ IDE+24+MD201805632128'                          Transaktionsid
+ LOC+239+NAC:SVK:260'                            Nätområdsid (Nordiska synkronområdet)
+ LIN+++7331507000051:::9'                        Generisk produktkod = Frekvens
+ PIA+1+Z57:PC:SVK:260+Z59:PT:SVK:260+Z60:OT:SVK Tidsserieprodukt för "Medelfrekvens per
+ :260+Z54:LOD:SVK:260+Z03:BAP:SVK:260'           kvart". (S307)
+ DTM+324:202510010000202510020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 10-01 kl 00:00 –- 2025-10-02 kl 00:00
+ DTM+354:15:806'                                 Upplösning för hela transaktionen = kvart
+ DTM+368:202510021500:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-02 kl 16:00
+ STS+7++E44::260'                                Anledning till transaktionen = avräkning
+ MEA+AAZ++HTZ'                                   Enhet = HTZ, Hz
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ QTY+136:49.99'                                  Medelfrekvensen första kvarten
+ SEQ++2'                                         Observation nr 2
+ QTY+136:50.00'                                  Medelfrekvensen andra kvarten
+ ...                                             repetera mängd (kvartsvärde) för varje kvart
+                                                 för hela perioden. Antal rapporterade
+                                                 kvantiteter = 96.
+ SEQ++96'                                        Observation nr 24
+ QTY+136:50.03'                                  Medelfrekvensen sista kvarten
+ UNT+212+1'                                      212 = number of segments from UNH to UNT
+ UNZ+1+3319'
+
+
+
+
+UTILTS-APERAK                                                            Sida 18 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+S01-7                                       UTILTS S01
+
+Från                                        Svenska kraftnät
+Till                                        Balansansvarig
+Underordnad roll                            Balance responsible
+Skede                                       Settlement
+
+Avräkningsmetod                             Dygnsavräkning
+Rapportering per                            Dygn
+Effekt per                                  Timme
+Exempel på                                  Efterregistrering aFRR
+
+Följande exempel är aktuellt från och med version E5SE9B.
+
+ EDIFACT segment                                     Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+10000:ZZ+44444:ZZ+251002:1507+3314++23-DDK-S01-A51++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S01:SVK:260+205436160319+9+AB'              Meddelandetyp S01
+ DTM+137:202510021603:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E03::260'                                Marknad: EL (23)
+                                                 Skede: Settlement(E03)
+ NAD+MS+10000:SVK:260'                           Juridisk avsändare = Svenska kraftnät
+ NAD+MR+11111:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för aFRR köpt uppreglering per elområde
+ IDE+24+MD200205832168'                          Transaktionsid
+ LOC+239+SE3:SVK:260'                            Nätområdsid (Elområde SE3)
+ NAD+BY+10000:SVK:260'                           Svenska kraftnät = 10000 = köpare
+ NAD+SE+11111:SVK:260'                           Balansansvarig = 11111 = säljare
+ LIN+++8716867000016:::9'                        Generisk produktkod = Effekt, aktiv
+ PIA+1+Z54:PC:SVK:260+Z57:PT:SVK:260+X05:OT:SVK Tidsserieprodukt för "Efterregistrering aFRR
+ :260+Z55:LOD:SVK:260+Z05:BAP:SVK:260'           köpt uppreglering per elområde, aktör och
+                                                 timme ". (S427)
+ DTM+324:202510010000202510020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 10-01 kl 00:00 –- 2025-10-02 kl 00:00
+ DTM+354:60:806'                                 Upplösning för hela transaktionen = timme
+ DTM+368:202510021500:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-02 kl 16:00
+ STS+7++E44::260'                                Anledning till transaktionen = avräkning
+ MEA+AAZ++MAW'                                   Enhet = MAW, MW
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ MOA+9:-579:EUR'                                 Köpt uppreglering, belopp (negativt =
+                                                 utgift)
+ QTY+136:100'                                    Köpt uppreglering (positivt = köpt)
+ SEQ++2'                                         Observation nr 2
+ MOA+9:-445:EUR'                                 Köpt uppreglering, belopp
+ QTY+136:120'                                    Köpt uppreglering
+ ...                                             repetera mängd(timvärde) och period för
+                                                 varje timme för hela dygnet. Antal
+                                                 rapporterade par av belopp och kvantiteter =
+                                                 24.
+ SEQ++24'                                        Observation nr 24
+ MOA+9:-579:EUR'                                 Köpt uppreglering, belopp
+ QTY+136:100'                                    Köpt uppreglering
+ 2:a transaktionen för aFRR såld uppreglering per elområde
+ IDE+24+MD200205832629'                          Transaktionsid
+ LOC+239+SE3:SVK:260'                            Nätområdsid (Elområde SE3)
+ NAD+BY+10000:SVK:260'                           Svenska kraftnät = 10000 = köpare
+ NAD+SE+11111:SVK:260'                           Balansansvarig = 11111 = säljare
+
+
+
+
+UTILTS-APERAK                                                            Sida 19 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ LIN+++8716867000016:::9'                            Generisk produktkod = Effekt, aktiv
+ PIA+1+Z54:PC:SVK:260+Z58:PT:SVK:260+X05:OT:SVK      Tidsserieprodukt för "Efterregistrering aFRR
+ :260+Z55:LOD:SVK:260+Z05:BAP:SVK:260'               såld uppreglering per elområde, aktör och
+                                                     timme". (S428)
+ DTM+324:202510010000202510020000:719'               Leveransperiod för hela transaktionen 2025-
+                                                     10-01 kl 00:00 –- 2025-10-02 kl 00:00
+ DTM+354:60:806'                                     Upplösning för hela transaktionen = timme
+ DTM+368:202510021500:203'                           Senaste uppdateringstidpunkt
+                                                     2025-10-02 kl 16:00
+ STS+7++E44::260'                                    Anledning till transaktionen = avräkning
+ MEA+AAZ++MAW'                                       Enhet = MAW
+ CCI+++E02::260'                                     Avräkningsmetod
+ CAV+E02::260'                                       Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                             Observation nr 1
+ MOA+9:579:EUR'                                      Såld uppreglering, belopp (positivt tecken =
+                                                     intäkt)
+ QTY+136:-100'                                       Såld uppreglering, (volymen anges med
+                                                     negativt tecken)
+ SEQ++2'                                             Observation nr 2
+ MOA+9:130:EUR'                                      Såld uppreglering, belopp
+ QTY+136:-60'                                        Såld uppreglering
+ ...                                                 repetera mängd(timvärde) och period för
+                                                     varje timme för hela dygnet. Antal
+                                                     rapporterade par av belopp och kvantiteter =
+                                                     24.
+ SEQ++24'                                            Observation nr 24
+ MOA+9:567:EUR'                                      Såld uppreglering, belopp
+ QTY+136:-90'                                        Såld uppreglering
+ UNT+xxx+1'                                          xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 20 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+S01-8                                       UTILTS S01
+
+Från                                        Svenska kraftnät
+Till                                        Balansansvarig
+Underordnad roll                            Balance responsible
+Skede                                       Settlement
+
+Avräkningsmetod                             Dygnsavräkning
+Rapportering per                            Dygn
+Effekt per                                  Timme
+Exempel på                                  mFRR, köpt och såld kapacitet
+
+Följande exempel används från och med version E5SE9B och blev giltigt från oktober 2023.
+
+ EDIFACT segment                                     Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+10000:ZZ+44444:ZZ+251102:1607+3314++23-DDK-S01-A47++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S01:SVK:260+205436160319+9+AB'              Meddelandetyp S01
+ DTM+137:202511021606:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E03::260'                                Marknad: EL (23)
+                                                 Skede: Settlement(E03)
+ NAD+MS+10000:SVK:260'                           Juridisk avsändare = Svenska kraftnät
+ NAD+MR+11111:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för mFRR köpt kapacitet nedreglering per elområde
+ IDE+24+MD200205832368'                          Transaktionsid
+ LOC+239+SE3:SVK:260'                            Nätområdsid (Elområde SE3)
+ NAD+BY+10000:SVK:260'                           Svenska kraftnät = 10000 = köpare
+ NAD+SE+11111:SVK:260'                           Balansansvarig = 11111 = säljare
+ LIN+++8716867000016:::9'                        Generisk produktkod = Effekt, aktiv
+ PIA+1+Z63:PC:SVK:260+Z96:PT:SVK:260+X05:OT:SVK Tidsserieprodukt för "mFRR kapacitet köpt
+ :260+Z55:LOD:SVK:260+Z05:BAP:SVK:260'           nedreglering per elområde, aktör och timme".
+                                                 (S446)
+ DTM+324:202511010000202511020000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-11-02 kl 00:00
+ DTM+354:60:806'                                 Upplösning för hela transaktionen = timme
+ DTM+368:202511021600:203'                       Senaste uppdateringstidpunkt
+                                                 2025-11-02 kl 16:00
+ STS+7++E44::260'                                Anledning till transaktionen = avräkning
+ MEA+AAZ++MAW'                                   Enhet = MAW, MW
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ MOA+9:-519:EUR'                                 Köpt nedreglering, belopp (negativt =
+                                                 utgift)
+ QTY+136:100'                                    Köpt nedreglering (positivt = köpt)
+ SEQ++2'                                         Observation nr 2
+ MOA+9:-465:EUR'                                 Köpt nedreglering, belopp
+ QTY+136:110'                                    Köpt nedreglering
+ ...                                             repetera mängd(timvärde) och period för
+                                                 varje timme för hela dygnet. Antal
+                                                 rapporterade par av belopp och kvantiteter =
+                                                 24.
+ SEQ++24'                                        Observation nr 24
+ MOA+9:-539:EUR'                                 Köpt nedreglering, belopp
+ QTY+136:103'                                    Köpt nedreglering
+ 2:a transaktionen för mFRR såld kapacitet nedreglering per elområde
+ IDE+24+MD200205833629'                          Transaktionsid
+ LOC+239+SE3:SVK:260'                            Nätområdsid (Elområde SE3)
+ NAD+BY+10000:SVK:260'                           Svenska kraftnät = 10000 = köpare
+ NAD+SE+11111:SVK:260'                           Balansansvarig = 11111 = säljare
+
+
+
+
+UTILTS-APERAK                                                            Sida 21 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ LIN+++8716867000016:::9'                            Generisk produktkod = Effekt, aktiv
+ PIA+1+Z63:PC:SVK:260+Z97:PT:SVK:260+X05:OT:SVK      Tidsserieprodukt för "mFRR kapacitet såld
+ :260+Z55:LOD:SVK:260+Z05:BAP:SVK:260'               nedreglering per elområde, aktör och timme".
+                                                     (S447)
+ DTM+324:202511010000202511020000:719'               Leveransperiod för hela transaktionen 2025-
+                                                     11-01 kl 00:00 –- 2025-11-02 kl 00:00
+ DTM+354:60:806'                                     Upplösning för hela transaktionen = timme
+ DTM+368:202511021500:203'                           Senaste uppdateringstidpunkt
+                                                     2025-11-02 kl 16:00
+ STS+7++E44::260'                                    Anledning till transaktionen = avräkning
+ MEA+AAZ++MAW'                                       Enhet = MAW
+ CCI+++E02::260'                                     Avräkningsmetod
+ CAV+E02::260'                                       Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                             Observation nr 1
+ MOA+9:579:EUR'                                      Såld nedreglering, belopp (positivt tecken =
+                                                     intäkt)
+ QTY+136:-100'                                       Såld nedreglering, (volymen anges med
+                                                     negativt tecken)
+ SEQ++2'                                             Observation nr 2
+ MOA+9:130:EUR'                                      Såld nedreglering, belopp
+ QTY+136:-60'                                        Såld nedreglering
+ ...                                                 repetera mängd(timvärde) och period för
+                                                     varje timme för hela dygnet. Antal
+                                                     rapporterade par av belopp och kvantiteter =
+                                                     24.
+ SEQ++24'                                            Observation nr 24
+ MOA+9:567:EUR'                                      Såld nedreglering, belopp
+ QTY+136:-90'                                        Såld nedreglering
+ UNT+xxx+1'                                          xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 22 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+S03-1                                      UTILTS S03
+
+Från                                       Nätägare
+Till                                       Elleverantör
+Underordnad roll                           Balance Supplier
+Skede                                      Planning
+
+Avräkningsmetod                            Månadsavräknat
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 preliminära andelstal (förbrukning och förluster)
+                                           underordnad roll = elleverantör
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+66666:ZZ+44444:ZZ+251023:1607+3314++23-DDQ-S03-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S03:SVK:260+205436160319+9+AB'              Meddelandetyp S03
+ DTM+137:202510231503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E04::260'                                Marknad: EL (23)
+                                                 Skede: Planning (E04)
+ NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+ NAD+MR+44444:SVK:260'                           Juridisk mottagare = ellev
+ NAD+DDQ'                                        Underordnad roll = Balance Supplier
+ 1:a transaktionen för en balansansvarig och en leverantör i angivet nätområde för preliminära
+ andelstal för förbrukning
+ IDE+24+MD200205832151'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ NAD+DDQ+66666:SVK:260'                          Elleverantör = 66666
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK Tidsserieprodukt för "Preliminära andelstal
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           per BR, SU och NA" (L915).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-12-01 kl 00:00
+ DTM+368:202510231502:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 15:02, dvs då de preliminära
+                                                 andelstalen skapades
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ CCI+++Z01:SVK:260'                              Kod för Antal mätpunkter
+ CAV+:::353'                                     Antal mätpunkter = 353 st
+                                                 (defaultantal enligt strukturinformation)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-138'                                   Periodisk kvant
+ 2:a transaktionen för samma leverantör i angivet nätområde för preliminära andelstal för
+ förluster (balansansvarig anges ej för förluster per leverantör)
+ IDE+24+MD200205832152'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDQ+66666:SVK:260'                          Elleverantör = 66666
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z83:PT:SVK:260+Z05:OT:SVK Tidsserieprodukt för "Preliminära andelstal
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           förluster per SU och NA" (L916).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-12-01 kl 00:00
+
+
+
+
+UTILTS-APERAK                                                            Sida 23 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ DTM+368:202510231502:203'                           Senaste uppdateringstidpunkt
+                                                     2025-10-23 kl 15:02
+ DTM+354:1:802'                                      Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                                 Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                       Enhet = KWH
+ CCI+++E02::260'                                     Avräkningsmetod
+ CAV+E01::260'                                       Profiled (månadsavräkning)
+ CCI+++E12::260'                                     Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                       Consumption (förbrukning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-1380'                                  Periodisk kvant
+ 3:e transaktionen för ett nätområde för totala preliminära andelstal för förbrukning
+ IDE+24+MD200205832153'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z84:PT:SVK:260+Z02:OT:SVK Tidsserieprodukt för "Summa preliminära
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           andelstal per NA" (M350).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-12-01 kl 00:00
+ DTM+368:202510231503:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 15:03
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-54780'                                 Periodisk kvant
+ UNT+xxx+1'                                      xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 24 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+S03-2                                      UTILTS S03
+
+Från                                       Nätägare
+Till                                       eSett
+Underordnad roll                           Imbalance Settlement Responsible
+Skede                                      Planning
+
+Avräkningsmetod                            Månadsavräknat
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 preliminära andelstal (förbrukning och förluster)
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+66666:ZZ+10000:ZZ+251023:1607+3314++23-DDX-S03-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S03:SVK:260+205436160319+9+AB'              Meddelandetyp S03
+ DTM+137:202510231503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E04::260'                                Marknad: EL (23)
+                                                 Skede: Planning (E04)
+ NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+ NAD+MR+71100:SVK:260'                           Juridisk mottagare = eSett
+ NAD+DDX'                                        Underordnad roll = Imbalance Settlement
+                                                 Responsible
+ 1:a transaktionen för en balansansvarig i angivet nätområde för preliminära andelstal för
+ förbrukning
+ IDE+24+MD200205832151'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Prel. andelstal för
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           förbr. per BR och NA" (U915).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+368:202510231503:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 15:03
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++Z01:SVK:260'                              Kod för Antal mätpunkter
+ CAV+:::353'                                     Antal mätpunkter = 353 st
+                                                 (defaultantal enligt strukturinformation)
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (sch)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-138'                                   Periodisk kvant
+ 2:a transaktionen för samma balansansvarig i angivet nätområde för preliminära andelstal för
+ förluster
+ IDE+24+MD200205832152'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z83:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Prel. andelstal för
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           förluster per BR och NA" (U916).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+368:202510231503:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 15:03
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+
+
+
+
+UTILTS-APERAK                                                            Sida 25 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+ STS+7++Z01:SVK:260'                                Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                      Enhet = KWH
+ CCI+++E02::260'                                    Avräkningsmetod
+ CAV+E01::260'                                      Profiled (månadsavräkning)
+ CCI+++E12::260'                                    Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                      Consumption (förbrukning)
+                                                    Antal mätpunkter anges ej för förluster
+ Observation
+ SEQ++1'                                            Observation nr 1 – energimängd
+ QTY+135:-1380'                                     Periodisk kvant
+ UNT+xxx+1'                                         xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 26 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+S03-3                                      UTILTS S03
+
+Från                                       Nätägare
+Till                                       Balansansvarig
+Underordnad roll                           Balance Responsible
+Skede                                      Planning
+
+Avräkningsmetod                            Månadsavräknat
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 preliminära andelstal (förbrukning och förluster)
+                                           underordnad roll = balansansvarig
+
+Notera                                    Samma värden som skickades till leverantören i exempel S03-1
+                                          skickas även här, notera dock skillnaden att tidsserieprodukten
+                                          för förluster är en annan eftersom leverantören inte anges för
+                                          förluster rapporterade till balansansvarig eller eSett, (jfr att
+                                          balansansvarig inte anges för förluster rapporterade till
+                                          leverantören). Transaktionerna kan givetvis skickas i vilken
+                                          ordning som helst. Har den balansansvarige flera leverantörer
+                                          tillkommer en transaktion per leverantör (tidsserieprodukt L915).
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+66666:ZZ+44444:ZZ+251023:1607+3314++23-DDK-S03-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S03:SVK:260+205436160319+9+AB'              Meddelandetyp S03
+ DTM+137:202510231503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E04::260'                                Marknad: EL (23)
+                                                 Skede: Planning (E04)
+ NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+ NAD+MR+44444:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för en balansansvarig i angivet nätområde för preliminära andelstal för
+ förluster (leverantör anges ej för förluster per balansansvarig)
+ IDE+24+MD200205832152'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+44444:SVK:260'                          Balansansvarig = 44444
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z83:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Preliminära andelstal
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           för förluster per BR och NA" (U916).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-12-01 kl 00:00
+ DTM+368:202510231502:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 15:02
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-1380'                                  Periodisk kvant
+ 2:a transaktionen för samma balansansvarig och en leverantör i angivet nätområde för
+ preliminära andelstal för förbrukning
+ IDE+24+MD200205832151'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ NAD+DDK+44444:SVK:260'                          Balansansvarig = 44444
+
+
+
+
+UTILTS-APERAK                                                            Sida 27 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+ NAD+DDQ+66666:SVK:260'                             Elleverantör = 66666
+ LIN+++8716867000030:::9'                           Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK     Tidsserieprodukt för "Preliminära andelstal
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'              per BR, SU och NA" (L915).
+ DTM+324:202511010000202512010000:719'              Leveransperiod för hela transaktionen 2025-
+                                                    11-01 kl 00:00 –- 2025-12-01 kl 00:00
+ DTM+368:20250231502:203'                           Senaste uppdateringstidpunkt
+                                                    2025-10-23 kl 15:02, dvs då de preliminära
+                                                    andelstalen skapades
+ DTM+354:1:802'                                     Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                                Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                      Enhet = KWH
+ CCI+++E02::260'                                    Avräkningsmetod
+ CAV+E01::260'                                      Profiled (månadsavräkning)
+ CCI+++E12::260'                                    Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                      Consumption (förbrukning)
+ CCI+++Z01:SVK:260'                                 Kod för Antal mätpunkter
+ CAV+:::353'                                        Antal mätpunkter = 353 st
+                                                    (defaultantal enligt strukturinformation)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-138'                                   Periodisk kvant
+ 3:e transaktionen för samma nätområde för totala preliminära andelstal för förbrukning
+ IDE+24+MD200205832153'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z84:PT:SVK:260+Z02:OT:SVK Tidsserieprodukt för "Summa preliminära
+ :260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'           andelstal per NA" (M350).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 –- 2025-12-01 kl 00:00
+ DTM+368:202510231503:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 15:03
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E01::260'                                   Profiled (månadsavräkning)
+ CCI+++E12::260'                                 Typ av anläggning(ar)/aggregeringskriterie
+ CAV+E17::260'                                   Consumption (förbrukning)
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-54780'                                 Periodisk kvant
+ UNT+xxx+1'                                      xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 28 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+S04-2                                     UTILTS S04
+Från                                       eSett
+Till                                       Balansansvarig
+Underordnad roll                           Balance responsible
+Skede                                      Planning
+
+Avräkningsmetod                            Månadsavräkning
+Rapportering per                           Månad
+Energimängd per                            Månad
+
+Exempel på                                 olika tidsserieprodukter i ett nätområde
+                                           (prel. andelstal för förbrukning, prel. andelstal för förluster
+                                           och tot.prel andelstal)
+
+ EDIFACT segment                                    Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+71100:ZZ+44444:ZZ+251025:1607+3314++23-DDK-S04-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S04:SVK:260+205436160319+9+AB'              Meddelandetyp S04
+ DTM+137:202510251503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E04::260'                                Marknad: EL (23)
+                                                 Skede: Planning (E04)
+ NAD+MS+71100:SVK:260'                           Juridisk avsändare = eSett
+ NAD+MR+22222:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för prel. andelstal för förbrukning
+ IDE+24+MD200205832148'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Prel. andelstal för
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           förbr. per BR och NA, (Total),
+                                                 återrapportering" (L131).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+368:202510231336:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 13:36.
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-62'                                    Periodisk kvant
+ 2:a transaktionen för prel. andelstal för förluster
+ IDE+24+MD200205832148'                          Transaktionsid
+ LOC+239+TEX:SVK:260'                            Nätområdsid
+ NAD+DDK+55555:SVK:260'                          Balansansvarig = 55555
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z83:PT:SVK:260+Z04:OT:SVK Tidsserieprodukt för "Prel. andelstal för
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'           förluster per BR och NA, (total),
+                                                 återrapportering" (L132).
+ DTM+324:202511010000202512010000:719'           Leveransperiod för hela transaktionen 2025-
+                                                 11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+368:202510231336:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-23 kl 13:36.
+ DTM+354:1:802'                                  Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                             Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                   Enhet = KWH
+ Observation
+ SEQ++1'                                         Observation nr 1 – energimängd
+ QTY+135:-62'                                    Periodisk kvant
+ 3:e transaktionen för tot prel andelstal
+
+
+
+
+UTILTS-APERAK                                                            Sida 29 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ IDE+24+MD200205832143'                              Transaktionsid
+ LOC+239+TEX:SVK:260'                                Nätområdsid
+ LIN+++8716867000030:::9'                            Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+Z84:PT:SVK:260+Z02:OT:SVK      Tidsserieprodukt för "Summa prel. andelstal
+ :260+Z58:LOD:SVK:260+Z05:BAP:SVK:260'               per NA" (L349).
+ DTM+324:202511010000202512010000:719'               Leveransperiod för hela transaktionen 2025-
+                                                     11-01 kl 00:00 – 2025-12-01 kl 00:00
+ DTM+368:202510231336:203'                           Senaste uppdateringstidpunkt
+                                                     2025-10-23 kl 13:36
+ DTM+354:1:802'                                      Upplösning för hela transaktionen = månad
+ STS+7++Z01:SVK:260'                                 Anledning till transaktionen = planering
+ MEA+AAZ++KWH'                                       Enhet = KWH
+ Observation
+ SEQ++1'                                             Observation nr 1 – energimängd
+ QTY+135:-62'                                        Periodisk kvant
+ UNT+xxx+1'                                          xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 30 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                    Teknisk Ediel-anvisning
+                                     UTILTS & APERAK
+                              Version E5SE5A - giltig fr o m 1 juni 2025
+
+S08-1                                        UTILTS S08
+
+Från                                         Svenska kraftnät
+Till                                         Balansansvarig
+Underordnad roll                             Balance responsible
+Skede                                        Operation
+
+Avräkningsmetod                              Dygnsavräkning
+Rapportering per                             Dygn
+Effekt per                                   Timme
+Exempel på                                   Accepterat bud, FCR
+
+Notera att meddelandet, sedan 2025-04-28, innehåller marginalpris och inte budpris. Notera vidare att
+exemplet blir inaktuellt efter 14 april 2026. Se då istället Edielanvisningen för bud på XML-format,
+https://www.ediel.se/Portal/Document/3277.
+
+ EDIFACT segment                                      Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+10000:ZZ+44444:ZZ+251001:2001+3134++23-DDK-S08-A52++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+S08:SVK:260+205466160319+9+AB'              Meddelandetyp S08
+ DTM+137:202510012001:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E05::260'                                Marknad: EL (23)
+                                                 Skede: Operation (E05)
+ NAD+MS+10000:SVK:260'                           Juridisk avsändare = Svenska kraftnät
+ NAD+MR+11111:SVK:260'                           Juridisk mottagare = balansansvarig
+ NAD+DDK'                                        Underordnad roll = Balance responsible
+ 1:a transaktionen för FCR-N accepterat bud i D-1, produktion per elområde
+ IDE+24+MD200205832168'                          Transaktionsid
+ LOC+239+SE3:SVK:260'                            Nätområdsid (Elområde SE3)
+ NAD+BY+10000:SVK:260'                           Svenska kraftnät = 10000 = köpare
+ NAD+SE+11111:SVK:260'                           Balansansvarig = 11111 = säljare
+ LIN+++8716867000016:::9'                        Generisk produktkod = Effekt, aktiv
+ PIA+1+Z51:PC:SVK:260+Z42:PT:SVK:260+X05:OT:SVK Tidsserieprodukt för "FCR-N accepterat bud i
+ :260+Z55:LOD:SVK:260+Z03:BAP:SVK:260'           D-1, produktion, per elområde, aktör och
+                                                 timme". (S420)
+ DTM+324:202510020000202510020300:719'           Leveransperiod för hela transaktionen 2025-
+                                                 10-02 kl 00:00 –- 2025-10-02 kl 03:00
+ DTM+354:60:806'                                 Upplösning för hela transaktionen = timme
+ DTM+368:202510012000:203'                       Senaste uppdateringstidpunkt
+                                                 2025-10-01 kl 21:00
+ STS+7++Z03:SVK:260'                             Anledning till transaktionen = accepterat
+                                                 bud (activated reserve)
+ MEA+AAZ++MAW'                                   Enhet = MAW, MW
+ RFF+BD:MBID123'                                 Referens till Bud-id från budmeddelandet
+                                                 (RFF+PR i QUOTES).
+ CCI+++E02::260'                                 Avräkningsmetod
+ CAV+E02::260'                                   Non-Profiled (dygnsavräkning)
+ Observation
+ SEQ++1'                                         Observation nr 1
+ PRI+CAL:123.5'                                  Marginalpris
+ CUX+2:EUR'                                      Valuta för priset
+ QTY+194:100'                                    Accepterat bud (kod 194)
+ SEQ++2'                                         Observation nr 2
+ PRI+CAL:123.5'                                  Marginalpris
+ CUX+2:EUR'                                      Valuta för priset
+ QTY+195:98'                                     Ej accepterat bud (kod 195)
+ SEQ++3'                                         Observation nr 3
+ PRI+CAL:123.5'                                  Marginalpris
+ CUX+2:EUR'                                      Valuta för priset
+ QTY+195:150'                                    Ej accepterat bud (kod 195)
+ STS+14++S16:::Anledning till överhoppat bud'    Ej accepterat bud, överhoppat bud med
+                                                 orsakstext
+
+
+
+
+UTILTS-APERAK                                                            Sida 31 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                  Teknisk Ediel-anvisning
+                                   UTILTS & APERAK
+                             Version E5SE5A - giltig fr o m 1 juni 2025
+
+ UNT+xxx+1'                                          xxx = number of segments from UNH to UNT
+ UNZ+1+3134'
+
+
+Bilaga 6 – APERAK och UTILTS-ERR EDIFACT-exempel för aggregerade
+tidsserier
+
+Svar på ett UTILTS-E31
+Skickat UTILTS-E31 meddelande, (Slutliga andelstal för olika nätområden)
+ EDIFACT segment                                     Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+66666:ZZ+44444:ZZ+251002:1607+3314++23-DDQ-E31-S++1'
+ UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+ BGM+E31::260+205436160319+9+AB'                 Meddelandetyp E31
+ DTM+137:202510021503:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ MKS+23+E02::260'                                Marknad: EL (23)
+                                                 Skede: Mätvärdesrapportering (E02)
+ NAD+MS+33333:SVK:260'                           Juridisk avsändare = nätägare
+ NAD+MR+54345:SVK:260'                           Juridisk mottagare = elleverantör
+ NAD+DDQ'                                        Underordnad roll = Balance supplier
+ Här börjar första transaktionen
+ IDE+24+MD200205832134'                          Transaktionsid
+ LOC+239+TES:SVK:260'                            Nätområdsid = TES
+ NAD+DDK+11111:SVK:260'                          Balansansvarig = 11111
+ NAD+DDQ+54345:SVK:260'                          Leverantör = 54345
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK Tidsserieprodukt för "Slutliga andelstal per
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           BR, SU och NA " (L917)
+ ...
+ Här börjar andra transaktionen
+ IDE+24+MD200205832136'                          Transaktionsid
+ LOC+239+TEU:SVK:260'                            Nätområdsid = TEU
+ NAD+DDQ+54345:SVK:260'                          Leverantör = 54345
+ NAD+DDK+11111:SVK:260'                          Balansansvarig = 11111
+ LIN+++8716867000030:::9'                        Generisk produktkod = Energi, aktiv
+ PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK Tidsserieprodukt för "Slutliga andelstal per
+ :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           BR, SU och NA" (L917)
+
+ ...
+ UNT+xxx+1'                                          xxx = number of segments from UNH to UNT
+ UNZ+1+3314'
+
+
+Exempel 1
+Positivt APERAK – båda transaktionerna godkända i ursprungligt UTILTS
+ EDIFACT segment                                  Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+44444:ZZ+66666:ZZ+251002:1610+1414++23-DDQ-E31-S++1'
+ UNH+1+APERAK:D:04A:UN:E5SE5A'                   Meddelande=APERAK
+ BGM+312+99900033+9'                             Meddelandetyp 312 (positivt APERAK)
+ DTM+137:202510021510:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ DOC+E31::260+205436160319'                      Referens till UTILTS meddelandetyp och
+                                                 meddelandenummer fr UTILTS BGM-segment.
+ NAD+MS+54345:SVK:260'                           Juridisk avsändare
+ NAD+MR+33333:SVK:260'                           Juridisk mottagare
+ NAD+DDQ'                                        Underordnad roll
+ ERC+100::260'                                   Första transaktionen från UTILTS är godkänd
+ FTX+AAO+++OK'                                   -"-
+ RFF+DM:APE12345'                                APERAKs egna unika transaktionsid
+ RFF+ACW:MD200205832134'                         Referens till första UTILTS-transaktionen
+ ERC+100::260'                                   Andra transaktionen från UTILTS är godkänd
+ FTX+AAO+++OK'                                   -"-
+ RFF+DM:APE12346'                                APERAKs egna unika transaktionsid
+
+
+
+
+UTILTS-APERAK                                                            Sida 32 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+ RFF+ACW:MD200205832136'                            Referens till andra UTILTS-transaktionen
+ UNT+17+1'                                          Antal segment from UNH tom UNT
+ UNZ+1+1414'
+
+
+
+
+UTILTS-APERAK                                                            Sida 33 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                    Teknisk Ediel-anvisning
+                                     UTILTS & APERAK
+                              Version E5SE5A - giltig fr o m 1 juni 2025
+
+Exempel 2
+Negativt APERAK – den första transaktionen i UTILTS-meddelandet är fel, leveransperiod saknas och den
+andra transaktionen är korrekt i ursprungligt UTILTS. Detta resulterar i två APERAK-meddelanden, ett positivt
+APERAK och ett negativt APERAK
+ EDIFACT segment                                      Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+44444:ZZ+66666:ZZ+251002:1610+1414++23-DDQ-E31-S++1'
+ UNH+1+APERAK:D:04A:UN:E5SE5A'                   Meddelande=APERAK
+ BGM+313+99900033+9'                             Meddelandetyp 313 (negativt APERAK)
+ DTM+137:202510021610:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ DOC+E31::260+205436160319'                      Referens till UTILTS meddelandetyp och
+                                                 meddelandenummer fr UTILTS BGM-segment.
+ NAD+MS+54345:SVK:260'                           Juridisk avsändare
+ NAD+MR+33333:SVK:260'                           Juridisk mottagare
+ NAD+DDQ'                                        Underordnad roll
+ ERC+41::260'                                    Första transaktionen i UTILTS MD832134
+                                                 saknar ett fält (felkod 41). Inkorrekt fält
+                                                 pekas ut i FTX.
+ FTX+AAO++245::260+MANDATORY FIELD MISSING'      Fältet Leveransperiod, fält nr 245 saknas.
+ RFF+DM:APE12345'                                APERAKs egna unika transaktionsid
+ RFF+ACW:MD200205832134'                         Referens till första UTILTS-transaktionen
+ UNT+13+1'                                       Antal segment from UNH tom UNT
+ UNZ+1+1414'
+
+ EDIFACT segment                                      Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+44444:ZZ+66666:ZZ+251002:1611+1415++23-DDQ-E31-S++1'
+ UNH+1+APERAK:D:04A:UN:E5SE5A'                   Meddelande=APERAK
+ BGM+312+99900033+9'                             Meddelandetyp 312 (positivt APERAK)
+ DTM+137:202510021611:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ DOC+E31::260+205436160319'                      Referens till UTILTS meddelandetyp och
+                                                 meddelandenummer fr UTILTS BGM-segment.
+ NAD+DDQ'                                        Underordnad roll
+ NAD+MS+54345:SVK:260'                           Juridisk avsändare
+ NAD+MR+33333:SVK:260'                           Juridisk mottagare
+ ERC+100::260'                                   Andra transaktionen i UTILTS är godkänd
+ FTX+AAO+++OK'                                   -"-
+ RFF+DM:APE12346'                                APERAKs egna unika transaktionsid
+ RFF+ACW:MD200205832136'                         Referens till andra UTILTS-transaktionen
+ UNT+13+1'                                       Antal segment from UNH tom UNT
+ UNZ+1+1415'
+
+
+
+
+UTILTS-APERAK                                                            Sida 34 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                     Teknisk Ediel-anvisning
+                                      UTILTS & APERAK
+                               Version E5SE5A - giltig fr o m 1 juni 2025
+
+Exempel 3
+Negativa kvittenser – båda transaktionerna är fel i ursprungligt UTILTS, det ena är ett fel som upptäcks i
+Anvisningskontrollen (=> negativt APERAK), det andra felet upptäcks i Funktionskontrollen (=> negativt
+UTILTS, UTILTS-ERR).
+
+Felet som upptäcks i Anvisningskontrollen gäller att enheten är angiven som ”Z02” vilket är en okänd enhet.
+ EDIFACT segment                                      Förklaring
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+66666:ZZ+251002:1610+1414++23-DDQ-E31-S++1'
+    UNH+1+APERAK:D:04A:UN:E5SE5A'                   Meddelande=APERAK
+    BGM+313+99900033+9'                             Meddelandetyp 313 (negativt APERAK)
+    DTM+137:202510021610:203'                       Meddelandedatum
+    DTM+735:?+0100:406'                             Tidzon, +1 tim
+    DOC+E31::260+205436160319'                      Referens till UTILTS meddelandetyp och
+                                                    meddelandenummer fr UTILTS BGM-segment.
+    NAD+DDQ'                                        Underordnad roll
+    NAD+MS+54345:SVK:260'                           Juridisk avsändare
+    NAD+MR+33333:SVK:260'                           Juridisk mottagare
+    ERC+42::260'                                    Första UTILTS-transaktionen MD832134
+                                                    innehåller ett fel i ett fält (felkod 42).
+                                                    Inkorrekt fält pekas ut i FTX.
+    FTX+AAO++264a::260+INCORRECT DATA Z02'          Fält nr 264a (Unit measurement), innehåller
+                                                    värdet "Z02", vilket är en okänd enhet.2
+    RFF+DM:APE12347'                                APERAKs egna unika transaktionsid
+    RFF+ACW:MD200205832134'                         Referens till första UTILTS-transaktionen
+    UNT+13+1'                                       Antal segment from UNH tom UNT
+    UNZ+1+1414'
+
+Ett energivärde saknas i mottaget UTILTS-E31-meddelande, felet rapporteras med avvisningsorsak E87 för
+”Number of observations does not fit observation period/resolution”.
+ EDIFACT segment                                     Förklaring
+    UNA:+.? '
+    UNB+UNOC:3+44444:ZZ+66666:ZZ+251002:1617+3314++23-DDQ-E31-S++1'
+    UNH+1+UTILTS:D:02B:UN:E5SE5A'                   Meddelande=UTILTS
+    BGM+ERR::260+205436160319+9+AB'                 Dokumenttyp ERR
+    DTM+137:202510021616:203'                       Dokumentdatum
+    DTM+735:?+0100:406'                             Tidzon, UTC+1 tim
+    MKS+23+E02::260'                                Marknad: EL (23)
+                                                    Skede: Mätvärdesrapportering (E02)
+                                                    (ange samma som i avvisat medd)
+    NAD+MS+54345:SVK:260'                           Juridisk avsändare
+    NAD+MR+33333:SVK:260'                           Juridisk mottagare
+    NAD+DDQ'                                        Underordnad roll: Leverantör
+    Här börjar UTILTS-transaktionen
+    IDE+24+MD200205441234'                          Transaktionsid = unikt id för denna UTILTS-
+                                                    transaktion (unik för avsändaren). Angående
+                                                    transaktionsid för avvisat UTILTS se RFF+TN.
+    LOC+239+TEU:SVK:260'                            Nätområdeskod (från mottagen transaktion)
+    NAD+DDK+11111:SVK:260'                          Balansansvarig (från mottagen transaktion)
+    PIA+1+Z04:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK Tidsserieprodukt för "Slutliga andelstal per
+    :260+Z58:LOD:SVK:260+Z04:BAP:SVK:260'           BR, SU och NA" (från mottagen
+                                                    transaktion)(L917)
+    DTM+324:202509010000202510010000:710'           Leveransperiod i refererad transaktion 2025-
+                                                    09-01 kl 00:00 –- 2025-10-01 kl 00:00
+    STS+E01::260+41+E87::260'                       Svarskod (E01) och aktuell avvisningskod
+                                                    (E87 = antal observationer stämmer inte mot
+                                                    leveransperioden & upplösningen)
+    STS+7++E43::260'                                Anledning till transaktionen =
+                                                    slutavräkning, samma som i mottaget
+                                                    meddelande.
+
+
+
+2
+ Enheten Z02 fanns i MSCONS och angav “kWh/h”. Den officiella koden för kWh/h är numera D03 (se
+http://tfig.unece.org/contents/recommendation-20.htm) men i och med införandet av UTILTS används vare sig MWh/h
+eller kWh/h utan istället koderna för MWh respektive kWh.
+
+
+
+UTILTS-APERAK                                                            Sida 35 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                 Teknisk Ediel-anvisning
+                                  UTILTS & APERAK
+                            Version E5SE5A - giltig fr o m 1 juni 2025
+
+ RFF+E31:205436160319'                              Referens till urspr. UTILTS-meddelande.
+                                                    Återfinns i BGM-segm. i urspr. UTILTS.
+ RFF+TN:MD200205832136'                             Referens till urspr. (avvisad) UTILTS-
+                                                    transaktion. (Från UTILTS IDE-segmentet).
+ UNT+18+1'                                          Antal segment from UNH tom UNT
+ UNZ+1+3314'
+
+
+
+
+UTILTS-APERAK                                                            Sida 36 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+                                   Teknisk Ediel-anvisning
+                                    UTILTS & APERAK
+                              Version E5SE5A - giltig fr o m 1 juni 2025
+
+Exempel 4
+Negativt APERAK – fel i huvudet i ursprungligt UTILTS.
+I exemplet antas att fältet Underordnad roll saknades.
+
+ EDIFACT segment                                      Förklaring
+ UNA:+.? '
+ UNB+UNOC:3+44444:ZZ+66666:ZZ+251002:1609+1414++23-DDQ-E31-S++1'
+ UNH+1+APERAK:D:04A:UN:E5SE5A'                   Meddelande=APERAK
+ BGM+313+99900033+9'                             Meddelandetyp 313 (negativt APERAK)
+ DTM+137:202510021609:203'                       Meddelandedatum
+ DTM+735:?+0100:406'                             Tidzon, +1 tim
+ DOC+E31::260+205436160319'                      Referens till UTILTS meddelandetyp och
+                                                 meddelandenummer fr UTILTS BGM-segment.
+ NAD+MS+54345:SVK:260'                           Juridisk avsändare
+ NAD+MR+33333:SVK:260'                           Juridisk mottagare
+ ERC+41::260'                                    I meddelandehuvudet saknades ett fält
+                                                 (felkod 41). Inkorrekt fält pekas ut i FTX.
+ FTX+AAO++509::260+MANDATORY FIELD MISSING'      Fält nr 509 (Underordnad roll) saknas.
+ RFF+DM:APE12347'                                APERAKs egna unika transaktionsid
+                                                 Ingen referens till någon UTILTS-
+                                                 transaktion anges eftersom det var fel i
+                                                 meddelandehuvudet
+ UNT+11+1'                                       Antal segment from UNH tom UNT
+ UNZ+1+1414'
+
+
+
+
+UTILTS-APERAK                                                            Sida 37 av 37
+Dokumentnamn: UTILTS-APERAK_ver_E5SE5A_exempelsamling_aggregserier_el_251001
+Senast uppdaterad: 2025-10-01
+

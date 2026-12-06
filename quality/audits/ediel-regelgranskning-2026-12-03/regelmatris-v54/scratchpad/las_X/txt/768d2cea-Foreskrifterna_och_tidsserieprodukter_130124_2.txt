@@ -1,0 +1,594 @@
+=== BLAD TSP (79x14)
+TSP!C1	Fält
+TSP!K1	Rapporteras
+TSP!A2	Aggregerade (samlade) serier
+TSP!C2	511a
+TSP!D2	511b
+TSP!E2	511c
+TSP!F2	511d
+TSP!G2	511e
+TSP!H2	513.0
+TSP!I2	254.0
+TSP!J2	507a/b
+TSP!K2	Kap i föresk.
+TSP!L2	skickas
+TSP!M2	Anmärkning
+TSP!N2	I exempel
+TSP!A3	Vad en nätägare ska beräkna enligt föreskrifterna
+TSP!B3	Kortkod
+TSP!C3	PC
+TSP!D3	PT
+TSP!E3	OT
+TSP!F3	LOD
+TSP!G3	BAP
+TSP!H3	Typ av anl
+TSP!I3	Avrmetod
+TSP!J3	Ant. mätp
+TSP!K3	och paragraf
+TSP!L3	till
+TSP!N3	(transaktion)
+TSP!A4	Kapitel 4. Beräkning av det samlade energiflödet i mätpunkter
+TSP!A5	1 § Nätkoncessionshavaren ska varje dygn beräkna samlade timmätvärden genom att summera enskilda timmätvärden, med bibehållen energiupplösning, som ska dygnsavräknas inom ett nätavräkningsområde. Antalet mätpunkter som ska ingå i samlade timmätvärden ska registreras. Nätkoncessionshavaren ska varje månad beräkna samlade timmätvärden för timmätta schablonavräknade uttagspunkter genom att summera enskilda timmätvärden, med bibehållen energiupplösning, som ska schablonavräknas inom ett schablonberäkningsområde. Antalet mätpunkter som ska ingå i samlade timmätvärden ska registreras.
+TSP!A7	2 § Nätkoncessionshavaren skall för varje angränsande nätavräkningsområde summera timmätvärden som registreras i gränspunkter. Energiriktningen avgör det tecken som det summerade mätvärdet skall rapporteras med. Positivt mätvärde avser inmatning till och negativt mätvärde avser utmatning från det nätavräkningsområde som redovisas av nätkoncessionshavaren.
+TSP!B7	L120
+TSP!C7	Z02
+TSP!D7	U70
+TSP!E7	Z07
+TSP!F7	Z55
+TSP!G7	Z04
+TSP!H7	Exchange
+TSP!I7	Non-profiled
+TSP!J7	Ja
+TSP!K7	7 §2, §7
+TSP!L7	SvK
+TSP!M7	För rapportering per utländskt nät används istället tidsserieprodukten K120
+TSP!N7	E31-1(5)
+TSP!A9	3 § Nätkoncessionshavaren skall beräkna samlade timmätvärden för inmatningspunkter enligt följande:
+TSP!A10	- för varje elleverantör, ett samlat mätvärde per balansansvarig för de inmatningspunkter där elleverantören köper producerad energi av en elproducent,
+TSP!B10	L633
+TSP!C10	Z01
+TSP!D10	U65
+TSP!E10	Z06
+TSP!F10	Z55
+TSP!G10	Z04
+TSP!H10	Production
+TSP!I10	Non-profiled
+TSP!J10	Ja
+TSP!K10	7 §8
+TSP!L10	Lev
+TSP!A11	- för varje balansansvarig, ett samlat mätvärde per elleverantör för de inmatningspunkter där den balansansvarige har balansansvar för produktionen och
+TSP!B11	L633
+TSP!C11	Z01
+TSP!D11	U65
+TSP!E11	Z06
+TSP!F11	Z55
+TSP!G11	Z04
+TSP!H11	Production
+TSP!I11	Non-profiled
+TSP!J11	Ja
+TSP!K11	7 §3, §8
+TSP!L11	BA
+TSP!A12	- för varje balansansvarig, ett samlat mätvärde för det totala balansansvaret för de inmatningspunkter där den balansansvarige har balansansvar för produktionen.
+TSP!B12	L909
+TSP!C12	Z01
+TSP!D12	U65
+TSP!E12	Z04
+TSP!F12	Z55
+TSP!G12	Z04
+TSP!H12	Production
+TSP!I12	Non-profiled
+TSP!J12	Ja
+TSP!K12	7 §3, §8
+TSP!L12	BA, SvK
+TSP!A14	4 § Nätkoncessionshavaren ska beräkna samlade timmätvärden för uttagspunkter enligt 1 § första stycket enligt följande:
+TSP!M14	Se kommentar längst ner
+TSP!A15	- för varje elleverantör, ett samlat mätvärde per balansansvarig för de uttagspunkter där elleverantören levererar energi till elanvändare,
+TSP!B15	L639
+TSP!C15	Z04
+TSP!D15	U65
+TSP!E15	Z06
+TSP!F15	Z55
+TSP!G15	Z04
+TSP!H15	Consump.
+TSP!I15	Non-profiled
+TSP!J15	Ja
+TSP!K15	7 §9
+TSP!L15	Lev
+TSP!N15	E31-3(2)
+TSP!A16	- för varje balansansvarig, ett samlat mätvärde per elleverantör för de uttagspunkter där den balansansvarige har balansansvar för förbrukning och
+TSP!B16	L639
+TSP!C16	Z04
+TSP!D16	U65
+TSP!E16	Z06
+TSP!F16	Z55
+TSP!G16	Z04
+TSP!H16	Consump.
+TSP!I16	Non-profiled
+TSP!J16	Ja
+TSP!K16	7 §4, §9
+TSP!L16	BA
+TSP!A17	- för varje balansansvarig, ett samlat mätvärde för det totala balansansvaret för de uttagspunkter där den balansansvarige har balansansvar för förbrukning.
+TSP!B17	L905
+TSP!C17	Z04
+TSP!D17	U65
+TSP!E17	Z04
+TSP!F17	Z55
+TSP!G17	Z04
+TSP!H17	Consump.
+TSP!I17	Non-profiled
+TSP!J17	Ja
+TSP!K17	7 §4, §9
+TSP!L17	BA, SvK
+TSP!N17	E31-1(3)
+TSP!A19	5 § Nätkoncessionshavaren ska beräkna samlade timmätvärden för uttagspunkter enligt 1§ andra stycket enligt följande:
+TSP!A20	- för varje elleverantör, ett samlat mätvärde per balansansvarig för de uttagspunkter där elleverantören levererar energi till elanvändare,
+TSP!B20	L403
+TSP!C20	Z04
+TSP!D20	U83
+TSP!E20	Z06
+TSP!F20	Z55
+TSP!G20	Z04
+TSP!H20	Consump.
+TSP!I20	Profiled
+TSP!J20	Ja
+TSP!K20	7 §10
+TSP!L20	Lev
+TSP!A21	- för varje balansansvarig, ett samlat mätvärde per elleverantör för de uttagspunkter där den balansansvarige har balansansvar för förbrukning och
+TSP!B21	L403
+TSP!C21	Z04
+TSP!D21	U83
+TSP!E21	Z06
+TSP!F21	Z55
+TSP!G21	Z04
+TSP!H21	Consump.
+TSP!I21	Profiled
+TSP!J21	Ja
+TSP!K21	7 §10
+TSP!L21	BA
+TSP!N21	E31-6 1
+TSP!A22	- för varje balansansvarig, ett samlat mätvärde för det totala balansansvaret för de uttagspunkter där den balansansvarige har balansansvar för förbrukning.
+TSP!B22	L404
+TSP!C22	Z04
+TSP!D22	U83
+TSP!E22	Z04
+TSP!F22	Z55
+TSP!G22	Z04
+TSP!H22	Consump.
+TSP!I22	Profiled
+TSP!J22	Ja
+TSP!K22	7 §10
+TSP!L22	SvK
+TSP!A24	6 § Nätkoncessionshavaren ska för varje schablonberäkningsområde beräkna förbrukningsprofilen med timupplösning.
+TSP!A25	Vid beräkning av förbrukningsprofilen ska följande uppgifter summeras:
+TSP!A26	- 1. den samlade timavräknade förbrukningen enligt 4 § (negativt tecken),
+TSP!C26	Z04
+TSP!D26	Z65
+TSP!E26	Z02
+TSP!F26	Z55
+TSP!G26	Z04
+TSP!H26	Consump.
+TSP!I26	Non-profiled
+TSP!J26	(nej)
+TSP!M26	(Rapporteras ej)
+TSP!A27	- 2. den samlade utmatningen till angränsande nätavräkningsområden (negativt tecken),
+TSP!C27	Z02
+TSP!D27	Z70
+TSP!E27	Z07
+TSP!F27	Z55
+TSP!G27	Z04
+TSP!H27	Exchange
+TSP!I27	Non-profiled
+TSP!J27	(nej)
+TSP!M27	Enbart ena riktningen (Rapp. ej)
+TSP!A28	- 3. schablonberäkningsområdets samlade inmatning från produktion (positivt tecken) och
+TSP!C28	Z01
+TSP!D28	Z65
+TSP!E28	Z02
+TSP!F28	Z55
+TSP!G28	Z04
+TSP!H28	Production
+TSP!I28	Non-profiled
+TSP!J28	(nej)
+TSP!M28	(Rapporteras ej)
+TSP!A29	- 4. den samlade inmatningen från angränsande nätavräkningsområden (positivt tecken).
+TSP!C29	Z02
+TSP!D29	Z70
+TSP!E29	Z07
+TSP!F29	Z55
+TSP!G29	Z04
+TSP!H29	Exchange
+TSP!I29	Non-profiled
+TSP!J29	(nej)
+TSP!M29	Enbart ena riktningen (Rapp. ej)
+TSP!A30	[Summan]
+TSP!B30	M904
+TSP!C30	Z04
+TSP!D30	Z51
+TSP!E30	Z02
+TSP!F30	Z55
+TSP!G30	Z04
+TSP!H30	Consump.
+TSP!I30	Non-profiled
+TSP!J30	nej
+TSP!K30	7 §6, §12
+TSP!L30	SvK
+TSP!M30	För nät som inte är schablonberäkningsområden och som saknar uppmätta förluster är motsvarigheten tidsserieprodukten M908
+TSP!A32	7 § Nätkoncessionshavaren ska för nätavräkningsområden där samtliga uttagspunkter är timavräknade beräkna nätförlusterna med timupplösning.
+TSP!A33	Vid beräkning av nätförlusterna ska följande uppgifter summeras:
+TSP!A34	- 1. den samlade timavräknade förbrukningen enligt 4 § (negativt tecken),
+TSP!C34	Z04
+TSP!D34	Z65
+TSP!E34	Z02
+TSP!F34	Z55
+TSP!G34	Z04
+TSP!H34	Consump.
+TSP!I34	Non-profiled
+TSP!J34	(nej)
+TSP!M34	(Rapporteras ej)
+TSP!A35	- 2. den samlade utmatningen till angränsande nätavräkningsområden (negativt tecken),
+TSP!C35	Z02
+TSP!D35	Z70
+TSP!E35	Z07
+TSP!F35	Z55
+TSP!G35	Z04
+TSP!H35	Exchange
+TSP!I35	Non-profiled
+TSP!J35	(nej)
+TSP!M35	Enbart ena riktningen (Rapp. ej)
+TSP!A36	- 3. nätavräkningsområdets samlade inmatning från produktion (positivt tecken) och
+TSP!C36	Z01
+TSP!D36	Z65
+TSP!E36	Z02
+TSP!F36	Z55
+TSP!G36	Z04
+TSP!H36	Production
+TSP!I36	Non-profiled
+TSP!J36	(nej)
+TSP!M36	(Rapporteras ej)
+TSP!A37	- 4. den samlade inmatningen från angränsande nätavräkningsområden (positivt tecken).
+TSP!C37	Z02
+TSP!D37	Z70
+TSP!E37	Z07
+TSP!F37	Z55
+TSP!G37	Z04
+TSP!H37	Exchange
+TSP!I37	Non-profiled
+TSP!J37	(nej)
+TSP!M37	Enbart ena riktningen (Rapp. ej)
+TSP!A38	Nätförlusterna ska registreras på den elleverantör respektive den balansansvarige som nätkoncessionshavaren har avtal med. Mätvärden för nätförluster ska registreras med negativt tecken.
+TSP!B38	M906
+TSP!C38	Z04
+TSP!D38	Z76
+TSP!E38	Z04
+TSP!F38	Z55
+TSP!G38	Z04
+TSP!H38	Consump.
+TSP!I38	Non-profiled
+TSP!J38	nej
+TSP!K38	7 §5, §11
+TSP!L38	BA, SvK
+TSP!M38	Per BA
+TSP!N38	E31-1(4)
+TSP!B39	L919
+TSP!C39	Z04
+TSP!D39	Z76
+TSP!E39	Z05
+TSP!F39	Z55
+TSP!G39	Z04
+TSP!H39	Consump.
+TSP!I39	Non-profiled
+TSP!J39	nej
+TSP!K39	7 §11
+TSP!L39	Lev
+TSP!M39	Per Lev (dvs BA anges ej)
+TSP!A41	Kapitel 5. Beräkning av andelstal
+TSP!A42	1 § Nätkoncessionshavaren skall för varje leveransmånad och per schablonberäkningsområde beräkna andelstal i hela kWh.
+TSP!A43	Nätkoncessionshavaren skall registrera antalet uttagspunkter som enligt leveransåtagandet ingår i preliminära och slutliga andelstal.
+TSP!A45	2 § Nätkoncessionshavaren skall beräkna preliminära andelstal för förbrukning den kommande månaden i ett schablonberäkningsområde genom att summera uppskattad förbrukning enligt 3 kap. 4 § för leveransmånaden i de uttagspunkter som skall schablonavräknas. Preliminära andelstal för förbrukning den kommande månaden skall beräknas per:
+TSP!A46	 - elleverantör, med ett andelstal per balansansvarig för de uttagspunkter där elleverantören kommer att leverera el och
+TSP!B46	L915
+TSP!C46	Z04
+TSP!D46	U82
+TSP!E46	Z06
+TSP!F46	Z58
+TSP!G46	Z01
+TSP!H46	Consump.
+TSP!I46	Profiled
+TSP!J46	Ja
+TSP!K46	8 §2
+TSP!L46	Lev
+TSP!N46	S03-1(1)
+TSP!A47	 - balansansvarig, med ett andelstal per elleverantör för vars uttagspunkter den balansansvarige kommer att ta balansansvar.
+TSP!B47	L915
+TSP!C47	Z04
+TSP!D47	U82
+TSP!E47	Z06
+TSP!F47	Z58
+TSP!G47	Z01
+TSP!H47	Consump.
+TSP!I47	Profiled
+TSP!J47	Ja
+TSP!K47	8 §2
+TSP!L47	BA
+TSP!A48	Den balansansvariges totala preliminära andelstal skall även summeras.
+TSP!B48	U915
+TSP!C48	Z04
+TSP!D48	U82
+TSP!E48	Z04
+TSP!F48	Z58
+TSP!G48	Z01
+TSP!H48	Consump.
+TSP!I48	Profiled
+TSP!J48	Ja
+TSP!K48	8 §2
+TSP!L48	SvK
+TSP!N48	S03-2(1)
+TSP!A50	3 § Preliminära andelstal för nätförluster i ett schablonberäkningsområde för den kommande månaden skall utgöras av slutliga andelstal för nätförluster samma månad föregående år.
+TSP!A51	Preliminära andelstal för nätförluster skall redovisas per elleverantör och balansansvarig som kommer att ansvara för elleveransen respektive ta balansansvar för nätförlusterna den kommande leveransmånaden.
+TSP!B51	U916
+TSP!C51	Z04
+TSP!D51	Z83
+TSP!E51	Z04
+TSP!F51	Z58
+TSP!G51	Z01
+TSP!H51	Consump.
+TSP!I51	Profiled
+TSP!J51	nej
+TSP!K51	8 §3
+TSP!L51	BA, SvK
+TSP!M51	Per BA
+TSP!N51	S03-2(2)
+TSP!B52	L916
+TSP!C52	Z04
+TSP!D52	Z83
+TSP!E52	Z05
+TSP!F52	Z58
+TSP!G52	Z01
+TSP!H52	Consump.
+TSP!I52	Profiled
+TSP!J52	nej
+TSP!K52	8 §3
+TSP!L52	Lev
+TSP!M52	Per Lev (dvs BA anges ej)
+TSP!N52	S03-1(2)
+TSP!A54	4 § Totalt preliminära andelstal beräknas genom att summera preliminära andelstal för förbrukning och för förluster i ett schablonberäkningsområde.
+TSP!B54	M350
+TSP!C54	Z04
+TSP!D54	Z84
+TSP!E54	Z02
+TSP!F54	Z58
+TSP!G54	Z01
+TSP!H54	Consump.
+TSP!I54	Profiled
+TSP!J54	nej
+TSP!K54	8 §4
+TSP!L54	Lev, BA
+TSP!N54	S03-1(3)
+TSP!A56	5 § Nätkoncessionshavaren skall för varje leveransmånad beräkna slutliga andelstal för förbrukning i ett schablonberäkningsområde genom att summera energin i de uttagspunkter som skall schablonavräknas.
+TSP!A57	Slutliga andelstal för förbrukning beräknas per:
+TSP!A58	 – elleverantör, med ett andelstal per balansansvarig för de uttagspunkter där elleverantören levererat el och
+TSP!B58	L917
+TSP!C58	Z04
+TSP!D58	U85
+TSP!E58	Z06
+TSP!F58	Z58
+TSP!G58	Z04
+TSP!H58	Consump.
+TSP!I58	Profiled
+TSP!J58	Ja
+TSP!K58	8 §5
+TSP!L58	Lev
+TSP!N58	E31-4(1)
+TSP!A59	 – balansansvarig, med ett andelstal per elleverantör för de uttagspunkter den balansansvarige har balansansvar för.
+TSP!B59	L917
+TSP!C59	Z04
+TSP!D59	U85
+TSP!E59	Z06
+TSP!F59	Z58
+TSP!G59	Z04
+TSP!H59	Consump.
+TSP!I59	Profiled
+TSP!J59	Ja
+TSP!K59	8 §5
+TSP!L59	BA
+TSP!A60	Den balansansvariges totala slutliga andelstal skall även summeras.
+TSP!B60	U917
+TSP!C60	Z04
+TSP!D60	U85
+TSP!E60	Z04
+TSP!F60	Z58
+TSP!G60	Z04
+TSP!H60	Consump.
+TSP!I60	Profiled
+TSP!J60	Ja
+TSP!K60	8 §5
+TSP!L60	SvK
+TSP!N60	E31-2(1,2)
+TSP!A61	Det faktiska antalet uttagspunkter som ingår i beräkningen av slutliga andelstal skall registreras.
+TSP!A63	6 § Nätkoncessionshavaren skall för varje leveransmånad beräkna slutliga andelstal för nätförluster i ett schablonberäkningsområde genom att reducera schablonberäkningsområdets förbrukningsprofil med summan av slutliga andelstal för förbrukning för samma leveransmånad.
+TSP!A64	Slutliga andelstal för nätförluster skall avse den elleverantör och den balansansvarige som ansvarar för elleverans respektive balansansvar för nätförlusterna.
+TSP!B64	U918
+TSP!C64	Z04
+TSP!D64	Z86
+TSP!E64	Z04
+TSP!F64	Z58
+TSP!G64	Z04
+TSP!H64	Consump.
+TSP!I64	Profiled
+TSP!J64	nej
+TSP!K64	8 §6
+TSP!L64	BA, SvK
+TSP!M64	Per BA
+TSP!N64	E31-2(3)
+TSP!B65	L918
+TSP!C65	Z04
+TSP!D65	Z86
+TSP!E65	Z05
+TSP!F65	Z58
+TSP!G65	Z04
+TSP!H65	Consump.
+TSP!I65	Profiled
+TSP!J65	nej
+TSP!K65	8 §6
+TSP!L65	Lev
+TSP!M65	Per Lev (dvs BA anges ej)
+TSP!N65	E31-4(2)
+TSP!A69	Kommentarer
+TSP!A70	Ändringar sedan föregående version (2010-11-12) markeras i rött.
+TSP!A71	Det är endast de tidsserier som finns med i kolumnen Rapporteras som också ska rapporteras i enlighet med föreskrifterna.
+TSP!A72	Listan ovan tar inte med aggregerade tidsserier som ska rapporteras i enlighet med bilaterala överenskommelser och avtal.
+TSP!A73	För en mer komplett lista på tidsserieprodukter, se dokumentet Aktuella tidsserieprodukter på Edielportalen.
+TSP!A74	I de flesta fall ska Antal mätpunkter anges, men för nätförluster, förbrukningsprofilen och totalt preliminära andelstal anges inte antal mätpunkter.
+TSP!A75	Tidsserieprodukterna som anges ovan vid beräkning av timmätta nätförluster och förbrukningsprofilen skickas inte enligt föreskrifterna, men finns med för att beskriva hur sådana tidsserieprodukter ser ut.
+TSP!A76	För beskrivning av de olika koderna i tidsserieprodukten se vidare övriga flikar i arbetsboken.
+TSP!A77	Kolumnen Kortkod anger en kortare beteckning på tidsserieprodukten vilken även återfinns i dokumentet Aktuella tidsserieprodukter på Edielportalen.
+TSP!A78	Kolumnen skickas till anger till vem (vilka) som den aktuella informationen skickas.
+TSP!A79	Angående rapportering av mätvärden för uttagspunkter (kapitel 4, §4) sker denna även per avkopplingsbar förbrukning och per produktionsslag, se vidare aktuell tidsserieproduktkodlista på www.ediel.se.
+=== BLAD PC och PT i detta dokument (26x3)
+PC och PT i detta dokument!A1	PC
+PC och PT i detta dokument!B1	NAMN
+PC och PT i detta dokument!A2	Z01
+PC och PT i detta dokument!B2	Elektrisk produktion
+PC och PT i detta dokument!A3	Z02
+PC och PT i detta dokument!B3	Elektriskt utbyte
+PC och PT i detta dokument!A4	Z04
+PC och PT i detta dokument!B4	Elförbrukning
+PC och PT i detta dokument!A6	PC
+PC och PT i detta dokument!B6	PT
+PC och PT i detta dokument!C6	NAMN
+PC och PT i detta dokument!A7	Z01
+PC och PT i detta dokument!B7	U65
+PC och PT i detta dokument!C7	Uppmätt, inkl. antal
+PC och PT i detta dokument!A8	Z01
+PC och PT i detta dokument!B8	Z65
+PC och PT i detta dokument!C8	Uppmätt
+PC och PT i detta dokument!A9	Z02
+PC och PT i detta dokument!B9	U70
+PC och PT i detta dokument!C9	Fysikaliskt utbyte, inkl. ant.
+PC och PT i detta dokument!A10	Z02
+PC och PT i detta dokument!B10	Z70
+PC och PT i detta dokument!C10	Fysikaliskt utbyte
+PC och PT i detta dokument!A11	Z04
+PC och PT i detta dokument!B11	U65
+PC och PT i detta dokument!C11	Uppmätt utmatning, inkl. antal
+PC och PT i detta dokument!A12	Z04
+PC och PT i detta dokument!B12	U82
+PC och PT i detta dokument!C12	Prel. andelst. förbr, inkl ant
+PC och PT i detta dokument!A13	Z04
+PC och PT i detta dokument!B13	U85
+PC och PT i detta dokument!C13	Slutl andelst, förbr, inkl ant
+PC och PT i detta dokument!A14	Z04
+PC och PT i detta dokument!B14	Z51
+PC och PT i detta dokument!C14	Profil
+PC och PT i detta dokument!A15	Z04
+PC och PT i detta dokument!B15	Z65
+PC och PT i detta dokument!C15	Uppmätt utmatning
+PC och PT i detta dokument!A16	Z04
+PC och PT i detta dokument!B16	Z76
+PC och PT i detta dokument!C16	Uppmätta förluster
+PC och PT i detta dokument!A17	Z04
+PC och PT i detta dokument!B17	Z83
+PC och PT i detta dokument!C17	Preliminära andelstal, förl.
+PC och PT i detta dokument!A18	Z04
+PC och PT i detta dokument!B18	Z84
+PC och PT i detta dokument!C18	Preliminära andelstal, total
+PC och PT i detta dokument!A19	Z04
+PC och PT i detta dokument!B19	Z86
+PC och PT i detta dokument!C19	Slutliga andelstal, förl.
+PC och PT i detta dokument!A20	Z04
+PC och PT i detta dokument!B20	U83
+PC och PT i detta dokument!C20	Månadsvis timmätt (UTILTS)
+PC och PT i detta dokument!A22	Förklaring och kommentarer
+PC och PT i detta dokument!A23	Enligt föreskrifterna ska man för samlade mätvärden lagra inte bara mätvärdet, utan även antalet mätpunkter som det samlade mätvärdet bygger på.
+PC och PT i detta dokument!A24	I de fall man både ska lagra/skicka det samlade mätvärdet och antaluppgiften
+PC och PT i detta dokument!A25	 så finns en separat PC+PT, skild från en tidsserie som enbart innehåller samlade mätvärden och ingen antalsuppgift.
+PC och PT i detta dokument!A26	T.ex. anges ingen antalsuppgift för förluster, eller för Totalt preliminära andelstal i vilket förlusterna utgör en del.
+=== BLAD OT i detta dokument (20x12)
+OT i detta dokument!A1	OT
+OT i detta dokument!B1	NAMN
+OT i detta dokument!C1	OBJEKTTYP_ID
+OT i detta dokument!D1	i fält
+OT i detta dokument!E1	OMRADESTYP_ID_1
+OT i detta dokument!F1	i fält
+OT i detta dokument!G1	OMRADESTYP_ID_2
+OT i detta dokument!H1	i fält
+OT i detta dokument!I1	AKTORSTYP_1
+OT i detta dokument!J1	i fält
+OT i detta dokument!K1	AKTORSTYP_2
+OT i detta dokument!L1	i fält
+OT i detta dokument!A2	Z02
+OT i detta dokument!B2	Nätområde
+OT i detta dokument!E2	NA
+OT i detta dokument!F2	260a
+OT i detta dokument!A3	Z04
+OT i detta dokument!B3	Nätområde Balansansvarig
+OT i detta dokument!E3	NA
+OT i detta dokument!F3	260a
+OT i detta dokument!I3	BR
+OT i detta dokument!J3	262.0
+OT i detta dokument!A4	Z05
+OT i detta dokument!B4	Nätområde Leverantör
+OT i detta dokument!E4	NA
+OT i detta dokument!F4	260a
+OT i detta dokument!I4	SU
+OT i detta dokument!J4	510.0
+OT i detta dokument!A5	Z06
+OT i detta dokument!B5	Nätområde Balansansvarig Leverantör
+OT i detta dokument!E5	NA
+OT i detta dokument!F5	260a
+OT i detta dokument!I5	BR
+OT i detta dokument!J5	262.0
+OT i detta dokument!K5	SU
+OT i detta dokument!L5	510.0
+OT i detta dokument!A6	Z07
+OT i detta dokument!B6	Nätområde Nätområde
+OT i detta dokument!E6	NA
+OT i detta dokument!F6	260b
+OT i detta dokument!G6	NA
+OT i detta dokument!H6	260c
+OT i detta dokument!A13	Förklaring och kommentarer
+OT i detta dokument!A14	Givet en viss OT så ska ett visst antal uppgifter anges, t.ex. ett nätområde och en balansansvarig (OT=Z04).
+OT i detta dokument!A15	Nätområden anges i fält 260a, 260b eller 260c beroende på om det är information per nätområde eller utbyten mellan nätområden.
+OT i detta dokument!A16	För information per en aktör, t.ex. en balansansvarig eller en leverantör, så anges uppgiften om balansansvarig i fält 262 och uppgiften om leverantör i fält 510.
+OT i detta dokument!A17	För information som avser två aktörer så beror placeringen av aktörsuppgifterna på vad som skickas:
+OT i detta dokument!A18	 - Är det fråga om energi, belopp och/eller priser som har köpts eller sålts mellan två parter så läggs uppgift om köpare i fält 524 och uppgift om säljare i fält 525.
+OT i detta dokument!A19	 - Är det enbart frågan om aggregering per flera aktörer, så anges de olika aktörerna i respektive fält.
+OT i detta dokument!A20	För rapportering av samlade mätvärden från nätägare enligt föreskrifterna förekommer inte säljare och köpare.
+=== BLAD LOD och BAP i detta dokument (12x5)
+LOD och BAP i detta dokument!A1	LOD
+LOD och BAP i detta dokument!B1	NAMN
+LOD och BAP i detta dokument!C1	AGGREGERINGSNIVA
+LOD och BAP i detta dokument!D1	UPPLOSNINGSTYP
+LOD och BAP i detta dokument!A2	Z55
+LOD och BAP i detta dokument!B2	0000-00-00  01:00:00
+LOD och BAP i detta dokument!C2	Timme
+LOD och BAP i detta dokument!D2	Fast
+LOD och BAP i detta dokument!A3	Z58
+LOD och BAP i detta dokument!B3	0000-01-00  00:00:00
+LOD och BAP i detta dokument!C3	Månad
+LOD och BAP i detta dokument!D3	Fast
+LOD och BAP i detta dokument!A5	Nedan följer en komplett lista på BAP-koder i SvK:s system
+LOD och BAP i detta dokument!A6	BAP
+LOD och BAP i detta dokument!B6	NAMN
+LOD och BAP i detta dokument!C6	ORDNING
+LOD och BAP i detta dokument!E6	Används i detta dokument
+LOD och BAP i detta dokument!A7	Z04
+LOD och BAP i detta dokument!B7	Mätning/Rapportering
+LOD och BAP i detta dokument!C7	4.0
+LOD och BAP i detta dokument!E7	Ja
+LOD och BAP i detta dokument!A8	Z01
+LOD och BAP i detta dokument!B8	Planering/Handel
+LOD och BAP i detta dokument!C8	2.0
+LOD och BAP i detta dokument!E8	Ja
+LOD och BAP i detta dokument!A9	Z03
+LOD och BAP i detta dokument!B9	Drift
+LOD och BAP i detta dokument!C9	3.0
+LOD och BAP i detta dokument!A10	Z05
+LOD och BAP i detta dokument!B10	Avräkning
+LOD och BAP i detta dokument!C10	5.0
+LOD och BAP i detta dokument!A11	Z51
+LOD och BAP i detta dokument!B11	Strukturering
+LOD och BAP i detta dokument!C11	1.0
+LOD och BAP i detta dokument!A12	Z56
+LOD och BAP i detta dokument!B12	Fakturering
+LOD och BAP i detta dokument!C12	6.0

@@ -1,0 +1,64 @@
+                                                                                                                                                                         Genomföra
+       7.1 Avräkna nät och rapportera mätvärden – dygnsvis                                                                                      Rapporterade              balans-
+                                                                                                                                                 summerade               avräkning
+                                                                                                                                               kvatsvärden till
+                                                                                                                                             systemansvarig (37)
+                                                                                                                                                                        Prognostisera
+                                                                                                                                                                         och planera
+                                                                                                                                                Rapporterade
+                                                                                                                                                 summerade
+                                                                                                                                               kvartvärden till
+                                                                                                                                             balansansvarig (38)
+                                                                            Summerade
+                                                                            kvartsserier                                                                             Rapporterade
+                                                     7.1.3 Beräkna                                               7.1.7 Rapportera                                      summerade
+                                                      summerade                                                     summerade                                       kvartsvärden till
+                                                      kvartsserier                                                  kvartsserier                                    elhandelsföretag
+
+                                                                                                                                                                          Fastställa
+                                                                                                                                                                          elhandels-
+                                                                                                                                               Rapporterade                 faktura
+                            Kvalitetssäkrade
+                             mätvärden från                                                                                                  enskilda mätvärden
+                            elnätsföretag (35)                                                                                                elhandelsföretag
+    Hantera
+   mätvärden –                                        7.1.1 Fördela                                                   7.1.10                                              Fastställa
+    kvart/tim                                      enskilda mätvärden                                               Rapportera                                          elnätsfaktura
+                                                     per inmatnings/                                                 enskilda
+                                                       uttagspunkt                       Enskilda mätserier         mätvärden                    Rapporterade
+                                                                                      per elhandelsföretag och                               enskilda mätvärden
+                                                                                             uttagspunkt                                       till elnätsföretag
+
+
+                                                                                                          Förbruknings-                                                Rapporterade
+                                                                                                              profil                                                enskilda mätvärden
+                                                                                       7.1.4 Beräkna                 7.1.8 Rapportera                                 till elanvändare
+   Uppdaterad                                                                        förbrukningsprofil              förbrukningsprofil
+strukturdata från                                                                                                                                   Rapporterad
+                                                                                                                                                                         Genomföra
+  elnätsföretag                                                                                                                                    förbruknings-
+                                                                                                                                                                          balans-
+                                                                                                                                                      profil till        avräkning
+                                                                                                                                                systemansvarig (39)
+                                                           Enskilda mätvärden
+     Avräkna nät och                                        för gränspunkter                                                                                              Genomföra
+  rapportera mätvärden -                            7.1.2 Fördela                                                7.1.6 Rapportera                                         kvarkrafts-
+        dygnsvis                                                                                                                                                          avräkning
+                                                      enskilda                                                  enskilda mätvärden
+                                                    mätvärden per                                                 till angränsande
+                                                                                                                                             Rapporterade              Avräkna nät och
+                                                     gränspunkt                                                      elnätsföretag
+                                                                                            Summerade mätvärden                           enskilda mätvärden        rapportera mätvärden -
+                              Rapporterade                                                 per nätavräkningsområde                        för gränspunkter till           dygnsvis
+                           enskilda mätvärden                                                                                              elnätsföretag (40)
+                           för gränspunkter till                           7.1.5 Summera                          7.1.9 Rapportera
+                            elnätsföretag (40)                             mätvärden per                       summerade mätvärden                                       Genomföra
+                                                                            gränspunkt &                        per gränspunkt & nät-                                     balans-
+                                                                                                                                                 Rapporterade
+                                                                        nätavräkningsområde                      avräkningsområde                                        avräkning
+                                                                                                                                          summerade mätvärden
+                                                                                                                                          per gränspunkt och nät-
+                                                                                                                                              avräkningsområde
+                                                                                                                                          till systemansvarig (41)
+                                                                                                                                                             PK71_Avrakna_nat_dygnsvis_230923
+
