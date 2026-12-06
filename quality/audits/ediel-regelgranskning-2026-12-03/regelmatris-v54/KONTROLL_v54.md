@@ -131,6 +131,149 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 18: rättelserna efter slutgranskningen av omgång 17
+
+Underlag: `kontroll/SLUTGRANSKNING_v54_omg17.md` (GODKÄND MED RÄTTELSER; R1–R5 och de icke blockerande punkterna S17-05, S17-06, H1 och H2), ägarens svar (`../beslut/svar_2026-12-05.md` med G/Ä/A, `../beslut/verksamhetsbeslut_2026-12-05.md` och `../beslut/agarens_svar_69_v54.csv`), ägarens stående regel att Ediel-källan gäller där ägarens svar avviker, och källtexterna. Skript (scratchpad, inte incheckade): man18.py (manuella beslut), citlib.py (ordagrann sökning av citat), omg18_data.py, luck18.py, omg18_write.py (enda skrivaren av v54 och exporten i omgång 18), bygg18.py, beslut18.py, kontroll18.py med kontroll18_extra.py och kontroll18_fragor.py, och doc18.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz`, `flyttlista_v54.tsv` och kontrollfilerna från omgång 15–17 är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg18.tsv.gz` (231 cellskillnader mot omgång 17), varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg18.tsv` (11 regler), varje ändrad rad i `kontroll/RATTADE_RADER_omg18.tsv` och varje BESLUT-rad med ägarens text i `kontroll/BESLUT_GENOMGANG_omg18.tsv`.
+
+Omgång 18 rättar slutgranskningen av omgång 17 (`kontroll/SLUTGRANSKNING_v54_omg17.md`, GODKÄND MED RÄTTELSER, R1–R5 och de icke blockerande punkterna). 84 rader är ändrade. Nivåbyten: BESLUT → GRIDEX 5, BESLUT → HÄRLEDD 9, HÄRLEDD → BESLUT 1. Testkraven VF-01, VF-02, VF-04, VF-06, VF-08, VF-10, VF-12, VF-14 är HÄRLEDD med märkningen Gridex tolkning, som syskonraderna (S17-01). PF-Z18V-324 har samma nivå och motivering som de andra E30-raderna (S17-02). Ägarens E11 (G) är införd: BGM-id behålls för ett oförändrat PRODAT-meddelande, och för UTILTS gäller källan (313/42/203) enligt ägarens stående regel; raden är BESLUT (S17-03). Historiska beslutshänvisningar och ersatta driftval är strukna ur regel- och kolumntexterna (S17-04). 19 rader i fliken AI BI positionsfacit och 7 V22-C-rader har citat som belägger radens egen regel (S17-05). Ei3 följer ägarens svar Ei nr 3, och ägarens punkter om Gridex interna larm, påminnelser och marginaler (D4, E40, E44, E45, E46) är GRIDEX som D5, D6, D14 och E39 (S17-06).
+
+En rad är BESLUT bara när ägaren själv har gjort valet: en punkt markerad G eller Ä i `../beslut/svar_2026-12-05.md`, ett verksamhetsbeslut i `../beslut/verksamhetsbeslut_2026-12-05.md` eller ägarens svar 2026-12-06 där svaret innehåller valet. Testkrav ur källkontrollen (`svar_2026-12-05_v2.md`, VF-raderna), källkontrollens slutsatser och Gridex tolkningar är aldrig BESLUT. Ägarens punkter vars hela val är Gridex interna design (larm, bevakning, påminnelse, marginal, intern överlämning) är GRIDEX med hänvisning till ägarens punkt.
+
+Per skäl: ANM 5, GLOB 33, S17-01 8, S17-02 1, S17-03 1, S17-04 2, S17-05 26, S17-06 8. GLOB är rader där bara en mening i regel- eller kolumntexten rättades på samma sätt som i de andra raderna med samma mening (historisk beslutshänvisning, ersatt driftval, "Beslut 2026-12-05 (E30/E17/Svk4)" eller Ei3-startpunkten).
+
+Kontroll i omgång 18: inget nytt stickprov (slutgranskningen: rättelserna är mekaniska och avgränsade). Alla 71 BESLUT-rader är lästa mot ägarens text (37 G/Ä-punkter, 4 verksamhetsbeslut, 30 svar 2026-12-06; 0 utan ägarens text), och raderna som R2 och R3 berör är lästa mot källan.
+
+Rättelser i dokumenten (R5): INTYG_v54.md är omskrivet (siffror räknade på exporten efter omgång 18, utlåtandena för omgång 12–17, BESLUT som ägarens egna val, de två påståendena som inte stämde, H1 och Ei3 under "Vad som inte intygas"), LUCKLISTA.md (L-Ei3), FRAGOR_NU_v54.md, PARKERAT_2027_v54.md och RATTELSER_TILL_EDIEL_v54.md (nivåer efter omgång 18), README.md och JAMFORELSE_INSTRUKTION.md.
+
+### Rader med ny nivå, märkning, regeltext eller citat
+
+| Rad | Skäl | Före | Efter | Märkning | Regeltext ändrad | Citat ändrat |
+|---|---|---|---|---|---|---|
+| VF-01 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-01) | nej | ja |
+| VF-02 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-02) | nej | ja |
+| VF-04 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-04) | nej | ja |
+| VF-06 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-06) | nej | ja |
+| VF-08 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-08) | nej | ja |
+| VF-10 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-10) | nej | ja |
+| VF-12 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-12) | nej | ja |
+| VF-14 | S17-01 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (VF-14) | nej | ja |
+| PF-Z18V-324 | S17-02 | BESLUT | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | ja |
+| E11 | S17-03 | HÄRLEDD | BESLUT | Beslut 2026-12-05 (E11) | ja | ja |
+| Z1518-K-F226-ORIGINAL-NOTFOUND | S17-04 | HÄRLEDD | HÄRLEDD | – | nej | nej |
+| Ei3 | S17-06 | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Ei3) | ja | ja |
+| D14 | S17-06 | GRIDEX | GRIDEX | – | ja | nej |
+| EIFS-D-01-04-003 | S17-06 | KÄLLA | KÄLLA | – | nej | nej |
+| D4 | S17-06 | BESLUT | GRIDEX | Gridex eget krav | nej | ja |
+| E40 | S17-06 | BESLUT | GRIDEX | Gridex eget krav | nej | ja |
+| E44 | S17-06 | BESLUT | GRIDEX | Gridex eget krav | nej | nej |
+| E45 | S17-06 | BESLUT | GRIDEX | Gridex eget krav | nej | nej |
+| E46 | S17-06 | BESLUT | GRIDEX | Gridex eget krav | nej | nej |
+| R-ALLM-X-078 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-079 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-084 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-085 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-086 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-087 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-088 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-089 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-090 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-091 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-093 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-094 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-095 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-096 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-097 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-PRODAT-X-506 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-PRODAT-X-507 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-PRODAT-X-508 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| R-ALLM-X-099 | S17-05 | KÄLLA | KÄLLA | – | nej | ja |
+| V22-C-15 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V22-C-16 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V22-C-17 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V22-C-18 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V22-C-19 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V22-C-21 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V22-C-33 | S17-05 | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| V30-TID-KÄLLA-11 | ANM | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Ei2) | nej | nej |
+| V31-AK-Z18V-227-42 | ANM | KÄLLA | KÄLLA | – | nej | ja |
+| V18-Z04LK-12 | ANM | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| E-12-05 | ANM | HÄRLEDD | HÄRLEDD | – | nej | ja |
+| R-UTILTS-X-255 | ANM | KÄLLA | KÄLLA | – | ja | ja |
+| VP-07 | S17-04 | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Svk4) | ja | nej |
+| CONTRL-UNB-0035 | GLOB | KÄLLA | KÄLLA | – | ja | nej |
+| FK-CONTRL-UNB-0035 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Svk32) | nej | nej |
+| FK-PF-Z18V-324 | GLOB | HÄRLEDD | HÄRLEDD | – | nej | nej |
+| FK-U-F-051-1-19/S02 | GLOB | HÄRLEDD | HÄRLEDD | – | nej | nej |
+| KRAV-03B9C54 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (J3) | ja | nej |
+| L654Q-EXAKT | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Svk16) | nej | nej |
+| R-ALLM-X-044 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Ei2, Q-D-03) | ja | nej |
+| R-E30-313-006 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-E30-313-008 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-E31-313-004 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-E31-313-005 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-E31-313-006 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-E31-502-004 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-S01-313-002 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-S02-313-003 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| R-S02-313-004 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| SENERGI-R-Z18-E37 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | nej |
+| U-F-051-1-19/S02 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Svk25) | nej | nej |
+| V15-U-E66-DELNING | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Svk-TD24) | ja | nej |
+| V31-AK-A-F313-MISSING | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| V31-KOM-096 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | nej |
+| V31-KOM-102 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | nej |
+| V31-KOM-108 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | nej |
+| V31-KOM-114 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | nej |
+| V31-KOM-120 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (E30) | nej | nej |
+| V31-S-08 | GLOB | HÄRLEDD | HÄRLEDD | Gridex tolkning 2026-12-06 (Svk4) | ja | nej |
+| V32-AK-APP-F313 | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| V33-AK-HEAD-313-ABSENT | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| V34-AK-HEAD-313-ABSENT | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| V35-AK-HEAD-313-ABSENT | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| V36-AK-HEAD-313-ABSENT | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| V37-L654Q-PRODUCT | GLOB | KÄLLA | KÄLLA | – | nej | nej |
+| Z09D-ONE-DATE-ONLY | GLOB | KÄLLA | KÄLLA | – | ja | nej |
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 17 | Omgång 18 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 31 934 | 31 934 | 25 513 | 6 421 |
+| HÄRLEDD | 7 661 | 7 669 | 7 457 | 212 |
+| BESLUT | 84 | 71 | 71 | 0 |
+| GRIDEX | 955 | 960 | 960 | 0 |
+| PROV | 5 128 | 5 128 | 5 128 | 0 |
+| INFO | 4 522 | 4 522 | 4 522 | 0 |
+| LUCKA | 10 | 10 | 10 | 0 |
+| UTANFÖR (arkivet) | 3 478 | 3 478 | 3 478 | 0 |
+
+### Kontrollutfall omgång 18
+
+| Kontroll | Utfall |
+|---|---|
+| Rader i omgång 18 / per nivå / fel nivå | 84 / BESLUT 1, GRIDEX 6, HÄRLEDD 37, KÄLLA 40 / **0** |
+| BESLUT-rader / utan ägarens text / testkrav som är BESLUT / avvikelser mot BESLUT_GENOMGANG_omg18.tsv | 71 / **0** / **0** / **0** |
+| VF-rader som inte är HÄRLEDD eller KÄLLA (S17-01) | **0** (HÄRLEDD 11, KÄLLA 3) |
+| E37 i Z18: rader per nivå / fel nivå eller märkning / BESLUT med E30 (S17-02) | HÄRLEDD 4, KÄLLA 2 / **0** / **0** |
+| E11 med ägarens G-text som BESLUT, UTILTS enligt källan (S17-03) | ja |
+| "Beslut 2026-12-05 (X)" utan "härlett" i regeltext i KÄLLA/HÄRLEDD / "stängd i omgång" kvar / "Ersatt/Tidigare driftval:" kvar / E30, E17 eller Svk4 som beslut i KÄLLA/HÄRLEDD / märkning "Ägarens beslut 2026-12-06 (F-nnn)." utanför BESLUT (S17-04) | **0** / **0** / **0** / **0** / **0** |
+| Generiska citat i AI BI positionsfacit / Version-citat i fel fält / Z03L-exemplet kvar i V22-C (S17-05) | **0** / **0** / **0** |
+| Ei3 märkt Gridex tolkning med ägarens startpunkt / "sändtid plus 30 minuter" kvar / ägarens interna designpunkter som inte är GRIDEX (S17-06) | ja / **0** / **0** |
+| Nya citat som inte finns ordagrant i källtexterna / Gridex tolkning utan citat och sida / ändrade rader utan rad i RATTADE_RADER_omg18 / L-Ei3 inte rättad | **0** / **0** / **0** / **0** |
+| INTYG: nivåer som inte stämmer med exporten / gamla felaktiga påståenden kvar / H1 med / utlåtandena 12–17 med | **0** / **0** / ja / ja |
+| Ändrade rader omgång 18 / utan logg / loggade men oförändrade | 84 / **0** / **0** |
+| Kontrollerna från omgång 17 (fel nivå, helgflytt, Svk20, spärrlistan, samma text, par, rubrikrader, 314-citat, nya citat) | **0** fel |
+| Kontrollerna från omgång 16 (införda rader, Gridex tolkning, F-018, S07, FP-04, K-19, lucklistan) | **0** fel |
+| Orörda filer ändrade (arkivfilen, utanför-exporten, flyttlistan, kontrollfilerna från omgång 14–17) | **0** |
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 528 / **0** av 989 |
+| Tabeller / R/D/O-celler ändrade / ändrade celler utan logg | 480 tabeller, **0** fel / **0** av 51 930 / **0** |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan plats i grunden / BESLUT utan beslutsmärkning / ID utanför tabellen | **0** / **0** / **0** / **0** / **0** |
+| LUCKA: totalt / utan post / inte parkerad | 10 / **0** / **0** |
+| Omgång 12:s beslut som inte står kvar / metatext i regel / delade rader fel | **0** / **0** / **0** / **0** |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 294 av 50 294, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 17: rättelserna efter slutgranskningen av omgång 16
 
 Underlag: `kontroll/SLUTGRANSKNING_v54_omg16.md` (R1–R7), ägarens svar (`../beslut/svar_2026-12-05.md` med G/Ä/A och `../beslut/agarens_svar_69_v54.csv`), ägarens stående regel att Ediel-källan gäller där ägarens svar avviker (`../beslut/verksamhetsbeslut_2026-12-05.md`, `../beslut/avvikelser_i_svaren.md`), BESLUTSTABELL_v54 och källtexterna. Skript (scratchpad, inte incheckade): man17.py (manuella beslut), citlib.py (ordagrann sökning av citat), omg17_data.py, luck17.py, omg17_write.py (enda skrivaren av v54 och exporten i omgång 17), bygg17.py, stick17.py, kontroll17.py med kontroll17_extra.py och kontroll17_fragor.py, och doc17.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz`, `flyttlista_v54.tsv` och kontrollfilerna från omgång 15 och 16 är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg17.tsv.gz` (810 cellskillnader mot omgång 16), varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg17.tsv` (73 regler) och varje ändrad rad i `kontroll/RATTADE_RADER_omg17.tsv`.
@@ -2589,6 +2732,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 18: man18.py, citlib.py, omg18_data.py, luck18.py, omg18_write.py (enda skrivaren av v54 och exporten i omgång 18), bygg18.py, beslut18.py, kontroll18.py, kontroll18_extra.py, kontroll18_fragor.py och doc18.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 17: man17.py, citlib.py, omg17_data.py, luck17.py, omg17_write.py (enda skrivaren av v54 och exporten i omgång 17), bygg17.py, stick17.py, kontroll17.py, kontroll17_extra.py, kontroll17_fragor.py och doc17.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 16: man16.py, beslut16.py, omg16_data.py, luck16.py, omg16_write.py (enda skrivaren av v54 och exporten i omgång 16), bygg16.py, stick16.py, kontroll16.py, kontroll16_extra.py, kontroll16_fragor.py och doc16.py. Skripten ligger utanför repot och är inte incheckade.
@@ -2619,31 +2764,31 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 17.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 18.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | e83730e56f73e5b3f4e7e13ae87e791b07a5d39d31490a7600be84e8b5017053 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 89a888f3309b1f2d2b665cf584a58af5c5b2d9b51bebd060ba2127de3a72616d |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | fbbee8a726ad9a062043c97c14d021e0fddc3d99c0cbbc0a495b89c30a34037d |
-| regler_v54.jsonl.gz | 09b5de4bcfc4fe8d9446615616694f096541193529cc462509888e82f26f05b3 |
-| regler_v54_meta.json | bc958c9d5517d88d6c6757b3ff580b4e4627a81a687e1a1a13becb358611c575 |
-| regler_v54.csv.gz | 4bb03b1581b0781f3c8ee8f4ad28b35262bd6a2941fe193dc5491201f8d78a30 |
+| regler_v54.jsonl.gz | 5e01ca7769ddcc4ca5eb6a04d21cb107029a0e356a9724510d8d58b4966eea8a |
+| regler_v54_meta.json | e7a38aaece9120cbb2d86ae3020ad07c2b83eba72ee746df2cacf092aceaa92a |
+| regler_v54.csv.gz | 6593003d146306ace79f5c1b04c2497cf26ce61ffc9415e760b777ca830f877b |
 | regler_v54_utanfor.jsonl.gz | 9b3e30f0552de30c4506e3683c4deaa5f442e42f19e1ea15d591c184f78afad6 |
 | FRAGOR_ATT_BESVARA_v54.md | eb268fdc24019368d9243d936f0d28ba8a5811f38712161f4aa8d7bf83c58bd1 |
 | FRAGOR_KORT_v54.md | 30931ae84c3ae6b82c91ccced6752950039b854525f5d22a8e983ae7eafa3273 |
 | fragor_att_besvara_v54.csv | f53157e2525e166b30d4a3699c681144c7c31235771270418a2099162d7fd793 |
-| FRAGOR_NU_v54.md | def07b17300fe614232c8aa32ff0cfbfaa978b319a29ca6b7252169601a4f236 |
+| FRAGOR_NU_v54.md | 586f21be9bf84cb2b9ccc1829c8cb15155845c03d973e7b5350561620cbd0237 |
 | fragor_nu_v54.csv | be5ff9ea941d21d82b1480e70bcd6136b8228a67a1413841f2a09bff68a30fb8 |
-| PARKERAT_2027_v54.md | b52011945f467ed8c64c6e4c51f1181756512b43a9052d5db7bc9bf1719ae46c |
-| RATTELSER_TILL_EDIEL_v54.md | a0c64cdce2915061ec3147bfcb8992f0a910f4a1dfd9a4b5593fbe216911f766 |
+| PARKERAT_2027_v54.md | 8e021cc730c9b99860bff07a1d779ba4aa311031836f3d3acf1df0ed94a1bccd |
+| RATTELSER_TILL_EDIEL_v54.md | a2f5d7ca994383c2fcdb8a2e945f379fd223df7c5fe73e67709f657a456ac43d |
 | OPPNA_FRAGOR_OCH_LUCKOR_v54.md | 15a0594fcf04f31860d27922b79b57ecd1ca438344f6d74594375a4e51fe3a80 |
 | luckor_v54.csv | 502891e2432e5f54e7114292e5f422f52c580157fcfb7d6289dbe59686399813 |
-| INTYG_v54.md | 5ac4ef062ef98cf99967df0f0995dfb35edd585bc4b0843aa83b5a3fac684af2 |
-| JAMFORELSE_INSTRUKTION.md | 47e55c3e1ae03a76760f0714a58da25409ac02497dcdcebe0384afe084024750 |
+| INTYG_v54.md | 815fef492cf1a2c0ac9919fea4deb6fd3b328c86611a73e1e74e9e8d5838d18e |
+| JAMFORELSE_INSTRUKTION.md | 94e7c3214cd02cb4ebe3b0c111c7f8b0b71a2f3ec0ee91818d23b92e5903cebe |
 | flyttlista_v54.tsv | 40df530a1be13e4c87ca21b16e9c393414a5a0c462ff22f5921cda845371bb30 |
-| LUCKLISTA.md | 2c612337859de8b3fe3ac70db2db489f99b7bf5a3c0a4dceb2c7eea399db0ef6 |
+| LUCKLISTA.md | c7b2c2e8a8c94f086b63c08a5cba60cfb51f8ea16f4470fce85fe243dedba386 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | fc84212449643791f16e31096ed045e828eda5ba24491658b071c464a1928163 |
+| README.md | e5ca2e78569402db18ec059cbd69a6b9e1ee2423cf96a94de429797b338b8d60 |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -2686,6 +2831,10 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 17.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg18.tsv.gz | a8460b79b7222f92689ee66fee1f6cef37446978b8c03eec11e03d235bd935b9 |
+| kontroll/RATTADE_REGLER_omg18.tsv | 078c147741e71a240b2d22e9c78b9976e29799f3cd4dcb961b153965a6ef3aa6 |
+| kontroll/RATTADE_RADER_omg18.tsv | 79e203966cca86d87f21acb42a42b875a2bcecf128eab210642f2110bfdffe23 |
+| kontroll/BESLUT_GENOMGANG_omg18.tsv | ab577a963ed14dab09655a5797219381554f50ae7603748a4006c123a6f79b6d |
 | kontroll/ANDRINGAR_omg17.tsv.gz | c07cf9909235e2486eaf80aabc42ab27722dd751d63cbb1c28c4d3c9dd3beee2 |
 | kontroll/RATTADE_REGLER_omg17.tsv | 025ea7c163868440d8428325f0583c5d6af44b75bf3f1f1e693e3505dfe9b35a |
 | kontroll/RATTADE_RADER_omg17.tsv | d0c5fad917be475742439207927716f31f38e5f715c59f5f71eb1bd0ac1a93c6 |
@@ -2727,3 +2876,4 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 17.
 | ../beslut/BESLUTSTABELL_v54.tsv | 23eaf236a79a5a0c5fa3e752fc5526e77728b07037e46e6f8f03f9f9c210452e |
 | kontroll/SLUTGRANSKNING_v54_omg15.md | 6323d6f2a248977a4c90c015435f6352a9db9fcb3fb4711480d207a0f1db2d26 |
 | kontroll/SLUTGRANSKNING_v54_omg16.md | 6d20460777fc9b16c0de11286eef9a3be133d2bcf065611352ce380a4d4373c0 |
+| kontroll/SLUTGRANSKNING_v54_omg17.md | ce87a7b7bec4913661a5586d9813849c4c273ce6635caff492cfdd0c5635c728 |
