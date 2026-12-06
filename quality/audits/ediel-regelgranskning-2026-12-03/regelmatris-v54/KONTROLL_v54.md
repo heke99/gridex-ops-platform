@@ -131,6 +131,137 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 15: ägarens svar på de 69 frågorna
+
+Underlag: ägarens svar 2026-12-06 (`../beslut/agarens_svar_69_v54.csv` och `.md`) och kontrollen av svaren (`kontroll/KONTROLL_AGARSVAR_omg15.tsv`). Regler för införandet: STÄMMER med uttrycklig källa ger KÄLLA eller HÄRLEDD med citat; STÄMMER som Gridex tolkning ger BESLUT med märkningen "Ägarens beslut 2026-12-06 (F-nnn)" och källan som tolkas; DELVIS förs in med den del som stämmer och resten rättad enligt kontrollen; besvarade P-poster får regeln med giltighetsdatum, och P-poster där svaret säger att något saknas står kvar som parkerade; R-posterna står kvar som brev, och matrisen följer den källa svaret anger. Skript (scratchpad, inte incheckade): man15.py (nivåval och regeltexter), omg15_data.py, omg15_luck.py, omg15_write.py (enda skrivaren av v54 och exporten i omgång 15), bygg15.py, stick15.py, kontroll15.py med kontroll15_extra.py och kontroll15_fragor.py, och doc15.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz` och `flyttlista_v54.tsv` är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg15.tsv.gz` (854 cellskillnader mot omgång 14), och varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg15.tsv` (98 regler).
+
+Ägaren har besvarat alla 69 frågor (2026-12-06). Kontrollen av svaren gav 46 STÄMMER med uttrycklig källa, 17 STÄMMER som Gridex tolkning, 6 DELVIS och 0 STÄMMER INTE. 81 luckrader är stängda: KÄLLA 6, HÄRLEDD 18 och BESLUT 57 ("Ägarens beslut 2026-12-06 (F-nnn)"). 34 av BESLUT-raderna hör till frågor med uttrycklig källa men gäller just den punkt som kontrollen anger som Gridex beslut (oftast kodvalet). LUCKA före och efter: 91 → 10; kvar är bara raderna i de parkerade 2027-posterna P-06, P-08, P-11, P-12, P-13, där svaret säger att något fortfarande saknas. Tre GRIDEX-rader till D-frågor (OM-06-LUCKA, VS-4306, V49-SE-R-AGENT) har fått källregel (HÄRLEDD), och 12 rader under K-12 följer ägarens beslut F-063 (R-09; två av dem är BESLUT). DELVIS-svaren är rättade enligt kontrollen (F-006, F-037, F-039, F-040, F-055, F-064), och hänvisningarna §3.5 → §3.3 och H §4.2.2 (F-035) är rättade. Rättelseposterna R-01–R-15 står kvar som brev till Ediel; matrisen följer den källa svaret anger. Inga frågor som behövs nu är obesvarade.
+
+### Svar per fråga
+
+| Fråga | Post | Kontrollen | Införda rader | Nivå efter | Kvar som LUCKA |
+|---|---|---|---|---|---|
+| F-001 | N-01 | uttrycklig | 4 | BESLUT 4 | – |
+| F-002 | N-02 | tolkning | 0 | – | – |
+| F-003 | N-03 | tolkning | 0 | – | – |
+| F-004 | N-04 | tolkning | 1 | BESLUT 1 | – |
+| F-005 | N-05 | tolkning | 2 | BESLUT 2 | – |
+| F-006 | N-06 | DELVIS | 4 | BESLUT 4 | – |
+| F-007 | N-07 | uttrycklig | 1 | BESLUT 1 | – |
+| F-008 | N-08 | tolkning | 1 | BESLUT 1 | – |
+| F-009 | N-09 | uttrycklig | 1 | BESLUT 1 | – |
+| F-010 | N-10 | uttrycklig | 4 | BESLUT 4 | – |
+| F-011 | P-01 | tolkning | 4 | BESLUT 4 | – |
+| F-012 | P-02 | uttrycklig | 5 | BESLUT 2, HÄRLEDD 3 | – |
+| F-013 | klass D | uttrycklig | 0 | – | – |
+| F-014 | N-11, P-03 | uttrycklig | 7 | BESLUT 6, HÄRLEDD 1 | – |
+| F-015 | N-12 | tolkning | 1 | BESLUT 1 | – |
+| F-016 | P-04 | uttrycklig | 10 | BESLUT 10 | – |
+| F-017 | N-13 | uttrycklig | 2 | KÄLLA 2 | – |
+| F-018 | P-05 | uttrycklig | 0 | – | – |
+| F-019 | P-06 | uttrycklig | 1 | HÄRLEDD 1 | Z04A-P27-INJECTION |
+| F-020 | klass D | uttrycklig | 0 | – | – |
+| F-021 | P-07 | uttrycklig | 2 | KÄLLA 2 | – |
+| F-022 | N-14 | tolkning | 1 | BESLUT 1 | – |
+| F-023 | klass D | uttrycklig | 0 | – | – |
+| F-024 | klass D | uttrycklig | 0 | – | – |
+| F-025 | N-15 | tolkning | 2 | BESLUT 2 | – |
+| F-026 | N-16 | uttrycklig | 1 | BESLUT 1 | – |
+| F-027 | N-17 | uttrycklig | 0 | – | – |
+| F-028 | N-18 | tolkning | 1 | BESLUT 1 | – |
+| F-029 | N-19 | tolkning | 1 | BESLUT 1 | – |
+| F-030 | P-08 | tolkning | 0 | – | V48-U01 |
+| F-031 | N-20 | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-032 | N-21 | uttrycklig | 1 | BESLUT 1 | – |
+| F-033 | klass D | uttrycklig | 0 | – | – |
+| F-034 | P-09 | tolkning | 3 | BESLUT 3 | – |
+| F-035 | klass D | tolkning | 0 | – | – |
+| F-036 | P-10 | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-037 | N-22 | DELVIS | 1 | BESLUT 1 | – |
+| F-038 | klass D | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-039 | N-23 | DELVIS | 1 | KÄLLA 1 | – |
+| F-040 | klass D | DELVIS | 0 | – | – |
+| F-041 | N-24 | tolkning | 1 | BESLUT 1 | – |
+| F-042 | klass D | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-043 | N-25 | uttrycklig | 3 | BESLUT 3 | – |
+| F-044 | P-11 | uttrycklig | 0 | – | V48-SE-R-DELEGATION |
+| F-045 | P-12 | uttrycklig | 0 | – | SF-24-LUCKA, V48-AV-F04-LUCKA, V48-AV-R02, FT-07-LUCKA, V48-U07-LUCKA, V48-U08 |
+| F-046 | P-13 | uttrycklig | 0 | – | Z04A-FUTURE-ACTOR |
+| F-047 | klass D | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-048 | klass D | tolkning | 0 | – | – |
+| F-049 | P-14 | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-050 | klass D | uttrycklig | 0 | – | – |
+| F-051 | P-15 | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-052 | klass D | uttrycklig | 0 | – | – |
+| F-053 | klass D | uttrycklig | 0 | – | – |
+| F-054 | N-26 | uttrycklig | 1 | HÄRLEDD 1 | – |
+| F-055 | R-01 | DELVIS | 0 | – | – |
+| F-056 | R-02 | uttrycklig | 0 | – | – |
+| F-057 | R-03 | uttrycklig | 2 | BESLUT 1, KÄLLA 1 | – |
+| F-058 | R-04 | uttrycklig | 0 | – | – |
+| F-059 | R-05 | uttrycklig | 0 | – | – |
+| F-060 | R-06 | uttrycklig | 0 | – | – |
+| F-061 | R-07 | uttrycklig | 0 | – | – |
+| F-062 | R-08 | uttrycklig | 4 | HÄRLEDD 4 | – |
+| F-063 | R-09 | tolkning | 0 | – | – |
+| F-064 | R-10 | DELVIS | 0 | – | – |
+| F-065 | R-11 | uttrycklig | 3 | HÄRLEDD 3 | – |
+| F-066 | R-12 | uttrycklig | 0 | – | – |
+| F-067 | R-13 | uttrycklig | 0 | – | – |
+| F-068 | R-14 | uttrycklig | 0 | – | – |
+| F-069 | R-15 | uttrycklig | 1 | HÄRLEDD 1 | – |
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 14 | Omgång 15 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 31 129 | 31 135 | 25 172 | 5 963 |
+| HÄRLEDD | 7 436 | 7 455 | 7 244 | 211 |
+| BESLUT | 1 033 | 1 092 | 633 | 459 |
+| GRIDEX | 958 | 955 | 955 | 0 |
+| PROV | 5 128 | 5 128 | 5 128 | 0 |
+| INFO | 4 519 | 4 519 | 4 519 | 0 |
+| LUCKA | 91 | 10 | 10 | 0 |
+| UTANFÖR (arkivet) | 3 478 | 3 478 | 3 478 | 0 |
+
+### Kontrollutfall omgång 15
+
+| Kontroll | Utfall |
+|---|---|
+| Svar / kontrollerade / i förteckningen / frågor som saknas / STÄMMER INTE | 69 / 69 / 69 / **0** / **0** |
+| Bedömning i kontrollen | D 6, K 46, T 17 (K uttrycklig, T Gridex tolkning, D DELVIS) |
+| Införda rader / per nivå / fel (nivå, märkning, källa, citat, L-id kvar, förväntat och testfall, fel fråga) / stängda utan införing | 84 / BESLUT 57, HÄRLEDD 21, KÄLLA 6 / **0** / **0** |
+| Införda rader med §3.5 i regel, sida eller citat / KÄLLA eller HÄRLEDD med beslutsord | **0** / **0** |
+| LUCKA: totalt / utan post / flera poster / inte parkerad / utan omgång 15-notering / med Gridex i regeln | 10 / **0** / **0** / **0** / **0** / **0** |
+| Parkerade poster = man15 / stängda P-rader utan giltighet / obesvarade N-frågor | ja (P-06, P-08, P-11, P-12, P-13) / **0** / **0** |
+| GRIDEX-rader till D-frågor fel / tomt E66 som svarsform / D-frågornas arkivrader kvar i arkivet | **0** / **0** / 12 |
+| Orörda filer ändrade (arkivfilen, utanför-exporten, flyttlistan) | **0** |
+| K-12: "Z03 används inte" kvar i KÄLLA, HÄRLEDD eller PROV / rader som blivit BESLUT | **0** / SENERGI-K-Z13S-Z03, V48-U02 |
+| Ändrade rader / utan logg / loggade men oförändrade | 110 / **0** / **0** |
+| fragor_nu_v54.csv: BOM / kolumner / rader = obesvarade / FRAGOR_NU.md | ja / ja / ja (0) / ja |
+| PARKERAT: parkerade / besvarade i tabellen; RÄTTELSER: poster / brevform / rättat underlag | 5 av 5 / 10 av 10; 15 av 15 / ja / ja |
+| Lucklistan: LUCKA utan post / pekar på stängd post / 2027-post utan "2027, parkerad" / poster utan post och utan LUCKA-rader | **0** / **0** / **0** / 24 |
+| Stickprov omgång 15 / fel / rader som inte är införda | 40 / **0** / **0** |
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 528 / **0** av 989 |
+| Tabeller / flikar | 480 tabeller, **0** fel; 483 flikar |
+| R/D/O-celler ändrade / Fältkatalogens R/D/O mot §2.2 | **0** av 51 930 / **0** avvikande |
+| Ändrade celler utan logg | **0** |
+| Arkiv: poster = omgång 11–14 / i arkivfliken / säkerhet UTANFÖR / kvar i exporten | ja (3 478) / 3 478 / ja / **0** |
+| Omgång 12:s beslut som inte står kvar, utom rader som omgång 13–15 ändrat | **0** / **0** / metatext i regel **0** |
+| K-19, K-12, K-16, S12-01, punkt 12 och 13, naturgas (kontrollerna från omgång 13) | fel: **0** |
+| Testceller med annat värde än cellen / från nätägarens blad kvar | **0** av 49 / **0** |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan `citat_typ` / utan plats i grunden | **0** / **0** / **0** / **0** |
+| KÄLLA eller HÄRLEDD med designval / utdrag utan term / ny GRIDEX med citat | **0** / **0** / **0** |
+| PROV kopplade utan stöd / pekar på INFO / utan Prövar regel / okänt ID / förväntat ur fel kolumn | **0** / **0** / **0** / **0** / **0** |
+| INFO-rader som är regler utan nivå eller hänvisning | **0** |
+| BESLUT: utan beslutsmärkning / fält utanför beslutet / ID utanför tabellen / EIFS-text utan frist | **0** / **0** / **0** / **0** |
+| LUCKA utan post i lucklistan / ID som saknas i listan / grund utan ID / poster utan rader / antal mot exporten | **0** / **0** / **0** / **0** / **0** (43 poster; i LUCKLISTA.md 43, i arbetsboken 43) |
+| Delade rader / fel i delningen | 186 / **0** |
+| Rättade regler som inte står i exporten | **0** av 98 |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 294 av 50 294, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD (md, csv, tsv, json) | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 14: frågelistan rensad
 
 Underlag: frågelistan efter omgång 13 (69 frågor, F-001–F-069) och ägarens avgränsning: matrisen gäller DDQ, DGI och Gridex som Ediel-ombud; frågor om 2027 som saknar svar tas inte med nu; Gridex är godkänt i systemtestet (TGT). Skript (scratchpad, inte incheckade): man14.py (klassning och texter), omg14_data.py, omg14_luck.py, omg14_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 14), fragor/bygg14.py, kontroll14.py med kontroll14_extra.py och kontroll14_fragor.py, och doc14.py. Skrivaren utgår från kopior av filerna efter omgång 13. Varje ändrad cell och arkiverad rad står i `kontroll/ANDRINGAR_omg14.tsv.gz` (217 cellskillnader mot omgång 13 efter radkartan, 12 arkiverade rader), och varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg14.tsv` (8 regler).
@@ -1172,6 +1303,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 15: man15.py, omg15_data.py, omg15_luck.py, omg15_write.py (enda skrivaren av v54 och exporten i omgång 15), bygg15.py, stick15.py, kontroll15.py, kontroll15_extra.py, kontroll15_fragor.py och doc15.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 14: man14.py, omg14_data.py, omg14_luck.py, omg14_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 14), fragor/bygg14.py, kontroll14.py, kontroll14_extra.py, kontroll14_fragor.py och doc14.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 13: omg13_data.py, man13.py, omg13_luck.py, omg13_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 13), fragor/bygg.py, kontroll13.py, kontroll13_extra.py, stick13.py, stickbed13.py, view13.py och doc13.py. Skripten ligger utanför repot och är inte incheckade.
@@ -1196,31 +1329,31 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 14.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 15.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 14c341c94a399eb633d76d7502788d04ddc571aa729a22a47fed2566effe91ab |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 5ce124fae4dc88f8af8fbd17e899a87f05fb61a06efbdbea1eb9b3a5530881e1 |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | fbbee8a726ad9a062043c97c14d021e0fddc3d99c0cbbc0a495b89c30a34037d |
-| regler_v54.jsonl.gz | 2a7a060817cd6b5634483901fd2422eb3da30f4a1a1f6b3622e825b9d18eb4e0 |
-| regler_v54_meta.json | ba34cdfbc3ca43a3cf5fe79807a0ff6e5da1fec8a47eec1f0e8053e4dfe03ff6 |
-| regler_v54.csv.gz | 4a655cdf33702b2e9d578f487a10896978d609e043a841e90cd9b1f7f06c7e0a |
+| regler_v54.jsonl.gz | 8bf3f81b69029ddea698e2e3cee42bd182d0d6226e29a95ed5ed522aa4e45ba5 |
+| regler_v54_meta.json | 57b1f858fdf24b1db92e1f7807da7ae7842ffeefc05775d4300c2ef342947318 |
+| regler_v54.csv.gz | 809d6cc2dae7a34b42f17511a7627978fba409d53ec324bf9ea6690769910bd0 |
 | regler_v54_utanfor.jsonl.gz | 9b3e30f0552de30c4506e3683c4deaa5f442e42f19e1ea15d591c184f78afad6 |
 | FRAGOR_ATT_BESVARA_v54.md | eb268fdc24019368d9243d936f0d28ba8a5811f38712161f4aa8d7bf83c58bd1 |
 | FRAGOR_KORT_v54.md | 30931ae84c3ae6b82c91ccced6752950039b854525f5d22a8e983ae7eafa3273 |
 | fragor_att_besvara_v54.csv | f53157e2525e166b30d4a3699c681144c7c31235771270418a2099162d7fd793 |
-| FRAGOR_NU_v54.md | 5a0f04b76110d34f4f15e2791cefd1dd050badcf1e119a526ad993895b69633e |
-| fragor_nu_v54.csv | 24409cb5a69b065519347ba8689fd6b7328057efab485cffbb460153e961a9f0 |
-| PARKERAT_2027_v54.md | 51af31102b5f69000fbf8b87301138cf4ce879b0e296a66fd1fe304f7e18de78 |
-| RATTELSER_TILL_EDIEL_v54.md | cbb303bb084c1d7f250e7d25a3bee0f937cca58d8f8bbec8a0769831b723d428 |
+| FRAGOR_NU_v54.md | 3daf84ef56c063972f28f6abbc093b2df601327b32abd8965e6391f502ec36b3 |
+| fragor_nu_v54.csv | be5ff9ea941d21d82b1480e70bcd6136b8228a67a1413841f2a09bff68a30fb8 |
+| PARKERAT_2027_v54.md | 44eead4f1fb963c887aaf1052d92fa8df7995b72adb6130954157882026cd8d0 |
+| RATTELSER_TILL_EDIEL_v54.md | 9243ce175aa5bdc87509038bae0500df520dceabaee34da705e50eaab75ada83 |
 | OPPNA_FRAGOR_OCH_LUCKOR_v54.md | 15a0594fcf04f31860d27922b79b57ecd1ca438344f6d74594375a4e51fe3a80 |
-| luckor_v54.csv | 5b3f7b23e4ba731b78ab07b617b217ffb2179050ecf53ee8b0dfb01d7d90419f |
-| INTYG_v54.md | 024e855aeec0b3ae315955c73882dac6a1b386c1dceabf7757d32bf3b806fa84 |
-| JAMFORELSE_INSTRUKTION.md | c86e44cced2ecdf8d27823a5f70edeb5338a32c4f0b79e708cefd809da9c6d17 |
+| luckor_v54.csv | 502891e2432e5f54e7114292e5f422f52c580157fcfb7d6289dbe59686399813 |
+| INTYG_v54.md | cb73e73807654a2c7414d57941532176e68d7201bfa4f463989be6dcd9817bf7 |
+| JAMFORELSE_INSTRUKTION.md | 53fbd81880fad0f21f9b0677dff8005f1aeb676cef2879f51611e56033f9e119 |
 | flyttlista_v54.tsv | 40df530a1be13e4c87ca21b16e9c393414a5a0c462ff22f5921cda845371bb30 |
-| LUCKLISTA.md | faebb8c0c7128486e2295ea67ad01ce03ea79ef6057c3f6401d45d2613363cc0 |
+| LUCKLISTA.md | c69bce71036f985da5e4a7364e1dfd1f63d1c22ab2f4acb721bfb53d9e3018f2 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | 921a17451d110335362a16b95a4d688c632cf4c14d61538712b9cc07ccbefd8e |
+| README.md | 6a7bec4c5db28c33f939ed0a2d52996d8c7328e0b9951fc8830430c3b97b83da |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -1263,6 +1396,11 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 14.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg15.tsv.gz | 00990f9d7f95fabc5583fa46a51803763369c62a55b21045f3e43057b6c9a717 |
+| kontroll/RATTADE_REGLER_omg15.tsv | d4bc222f4193084133fc90d6a50c090381a8803b96676c076e3f7009f0900539 |
+| kontroll/AGARSVAR_INFORDA_omg15.tsv | 6216045b5e1b18bb416a2b4bdbe79d3d2bda3f8ab9820400ccba4cdcdfbf93e3 |
+| kontroll/KONTROLL_AGARSVAR_omg15.tsv | f03bb34dee46609b8dbf58cb9d10a0c7749a0ddc1f1e1ad0ea7b40be440705e8 |
+| kontroll/STICKPROV_omg15.tsv | 84fc671f017587bfdbc71f816a42419ed574a216c6be94d48c58753dc9d39111 |
 | kontroll/ANDRINGAR_omg14.tsv.gz | 5484eee56a8dd7f196fca19d0bd51ac3adac544642158d10fbf718f810fe4d03 |
 | kontroll/RATTADE_REGLER_omg14.tsv | 5a5e8f131f52d3cf59bb8a18e51b826625d61e37d93acdf1f4e4a3f57b6b6f6a |
 | kontroll/KLASSNING_FRAGOR_omg14.tsv | c56a57efc3c1e89686a2c459995366d08985d51d9fc5dc74f6875da0fa8b672c |
