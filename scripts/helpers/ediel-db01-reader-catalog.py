@@ -61,6 +61,10 @@ READER_SCOPE_BY_SCHEMA = {
     # system actor (account, membership grant/trigger and protection guard); same reader scope.
     '92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture b47ba9d0 (PR #1293 head a023e55f1, run 47656737514) = 92dcc049 plus the one-off wipe of the
+    # flagged test customers and its storage-deletion queue; same reader scope.
+    'b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
