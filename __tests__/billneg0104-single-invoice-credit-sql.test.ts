@@ -305,3 +305,136 @@ describe('BILLNEG01.04 kredit av enskild faktura', () => {
     expect(await credited()).toMatchObject({ notes: 0 })
   })
 })
+
+// Granskningsfynd 2 på #1304: taket och statusbytet ska bygga på samma storhet,
+// fakturans kvarvarande belopp inkl. moms. Kvar 0,00 betyder alltid 'credited', och
+// en helkredit av en okrediterad giltig faktura nekas aldrig (blandade tecken,
+// öresavvikelse mellan rad och ex+moms, radbelopp med fler än två decimaler).
+describe('BILLNEG01.04 tak och statusbyte är samma villkor', () => {
+  type Line = [ex: string, vat: string, inc: string, rate?: string]
+  let serial = 100
+
+  async function invoiceWith(total: [ex: string, vat: string, inc: string], lines: Line[]) {
+    const invoice = id(serial++)
+    await db.query(`insert into public.customer_invoices(id,company_id,customer_id,source_system,status,currency,issued_at,
+        invoice_number,invoice_reference,amount_ex_vat,vat_amount,amount_inc_vat,due_date,updated_at)
+      values ($1,$2,$3,'manual','overdue','SEK','2026-11-02T08:00:00Z',$4,$5,$6,$7,$8,'2026-11-30','2026-12-01T08:00:00Z')`,
+    [invoice, companyA, customerA, 'F-' + serial, 'ref-' + invoice, ...total])
+    const ids: string[] = []
+    for (const [index, [ex, vat, inc, rate]] of lines.entries()) {
+      const line = id(serial++)
+      ids.push(line)
+      await db.query(`insert into public.customer_invoice_lines(id,company_id,invoice_id,description,amount_ex_vat,vat_amount,
+          amount_inc_vat,vat_rate,sort_order) values ($1,$2,$3,'Rad',$4,$5,$6,$7,$8)`,
+      [line, companyA, invoice, ex, vat, inc, rate ?? '0.25', index + 1])
+    }
+    return { invoice, lines: ids }
+  }
+
+  async function creditOf(invoice: string, key: string, lines?: unknown) {
+    return issue({ invoice, key, lines })
+  }
+
+  it('(a) rader med olika tecken: delkredit som når fakturans belopp gör den krediterad, och helkredit tar exakt återstoden', async () => {
+    const mixed = await invoiceWith(['100.00', '25.00', '125.00'], [['200.00', '50.00', '250.00'], ['-100.00', '-25.00', '-125.00']])
+    const partial = await creditOf(mixed.invoice, 'mixed-amount-01', [{ line_id: mixed.lines[0], amount_ex_vat: '100' }])
+    expect(partial).toMatchObject({ amountIncVat: '-125.00', creditedAmountIncVat: '125.00', remainingAmountIncVat: '0.00',
+      originalStatus: 'credited' })
+    expect(await original(mixed.invoice)).toMatchObject({ status: 'credited', amount_inc_vat: '125.00' })
+    await expect(creditOf(mixed.invoice, 'mixed-amount-02')).rejects.toThrow('single_invoice_credit_original_not_creditable')
+
+    const full = await invoiceWith(['100.00', '25.00', '125.00'], [['200.00', '50.00', '250.00'], ['-100.00', '-25.00', '-125.00']])
+    const receipt = await creditOf(full.invoice, 'mixed-full-0001')
+    expect(receipt).toMatchObject({ mode: 'full', amountExVat: '-100.00', vatAmount: '-25.00', amountIncVat: '-125.00',
+      originalStatus: 'credited', remainingAmountIncVat: '0.00' })
+    expect(receipt.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ originalLineId: full.lines[0], amountIncVat: '-250.00' }),
+      expect.objectContaining({ originalLineId: full.lines[1], amountExVat: '100.00', vatAmount: '25.00', amountIncVat: '125.00' }),
+    ]))
+
+    // Delkredit följd av helkredit på blandade rader: helkrediten tar exakt fakturans återstod.
+    const split = await invoiceWith(['100.00', '25.00', '125.00'], [['200.00', '50.00', '250.00'], ['-100.00', '-25.00', '-125.00']])
+    expect(await creditOf(split.invoice, 'mixed-split-001', [{ line_id: split.lines[0], amount_ex_vat: '40' }]))
+      .toMatchObject({ amountIncVat: '-50.00', remainingAmountIncVat: '75.00', originalStatus: 'overdue' })
+    expect(await creditOf(split.invoice, 'mixed-split-002'))
+      .toMatchObject({ amountIncVat: '-75.00', remainingAmountIncVat: '0.00', originalStatus: 'credited' })
+  })
+
+  it('(b) öresavvikelse mellan radens belopp inkl. moms och ex+moms: helkredit ger exakt fakturans belopp', async () => {
+    const rounded = await invoiceWith(['300.00', '74.99', '374.99'], [['200.00', '50.00', '249.99'], ['100.00', '25.00', '125.00']])
+    const receipt = await creditOf(rounded.invoice, 'ore-full-00001')
+    expect(receipt).toMatchObject({ amountIncVat: '-374.99', creditedAmountIncVat: '374.99', remainingAmountIncVat: '0.00',
+      originalStatus: 'credited' })
+    expect(await original(rounded.invoice)).toMatchObject({ status: 'credited', amount_inc_vat: '374.99' })
+
+    // Delkrediter per rad som tillsammans täcker fakturan ger också 'credited', aldrig kvar 0,00 med öppen status.
+    const parts = await invoiceWith(['300.00', '74.99', '374.99'], [['200.00', '50.00', '249.99'], ['100.00', '25.00', '125.00']])
+    expect(await creditOf(parts.invoice, 'ore-part-00001', [{ line_id: parts.lines[1] }]))
+      .toMatchObject({ amountIncVat: '-125.00', remainingAmountIncVat: '249.99', originalStatus: 'overdue' })
+    expect(await creditOf(parts.invoice, 'ore-part-00002', [{ line_id: parts.lines[0], amount_ex_vat: '200' }]))
+      .toMatchObject({ amountIncVat: '-249.99', remainingAmountIncVat: '0.00', originalStatus: 'credited' })
+  })
+
+  it('(c) radbelopp med tre decimaler: helkredit nekas inte och summerar till fakturans belopp', async () => {
+    const precise = await invoiceWith(['299.996', '75.004', '375.00'], [['199.996', '50.004', '250.000'], ['100.00', '25.00', '125.00']])
+    expect(await creditOf(precise.invoice, 'dec3-full-0001')).toMatchObject({ amountIncVat: '-375.00', remainingAmountIncVat: '0.00',
+      originalStatus: 'credited' })
+
+    const fixture = await invoiceWith(['1447.61', '361.90', '1809.51'], [['1447.608', '361.902', '1809.510']])
+    expect(await creditOf(fixture.invoice, 'dec3-full-0002')).toMatchObject({ amountIncVat: '-1809.51', originalStatus: 'credited' })
+
+    // Avrundning per rad ger 250,02 mot fakturans 250,01: öret justeras så att summan blir exakt.
+    const drift = await invoiceWith(['200.01', '50.00', '250.01'], [['100.005', '25.001', '125.006'], ['100.005', '25.001', '125.006']])
+    const receipt = await creditOf(drift.invoice, 'dec3-full-0003')
+    expect(receipt).toMatchObject({ amountIncVat: '-250.01', remainingAmountIncVat: '0.00', originalStatus: 'credited' })
+    const lineTotals = (receipt.lines as { amountIncVat: string }[]).map(line => line.amountIncVat).sort()
+    expect(lineTotals).toEqual(['-125.00', '-125.01'])
+  })
+
+  it('genererade fakturor och delkrediter: kvar 0,00 är alltid krediterad, och helkredit av återstoden lyckas alltid', async () => {
+    let seed = 1304
+    const next = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+    const money = (scale: number) => (next(40000) / scale).toFixed(scale === 100 ? 2 : 3)
+    for (let round = 0; round < 12; round++) {
+      // 1–3 rader, ibland tre decimaler, ibland en negativ rabattrad, ibland öresavvikelse i radens inkl. moms.
+      const lines: Line[] = []
+      const count = 1 + next(3)
+      for (let n = 0; n < count; n++) {
+        const scale = next(2) ? 100 : 1000
+        const ex = Number(money(scale)) + 1
+        const vat = Number((ex * 0.25).toFixed(scale === 100 ? 2 : 3))
+        const drift = next(3) === 0 ? 0.01 : 0
+        lines.push([ex.toFixed(3), vat.toFixed(3), (ex + vat - drift).toFixed(3)])
+      }
+      if (count > 1 && next(2)) {
+        const [ex, vat] = lines[0].map(Number)
+        lines.push([(-ex / 4).toFixed(2), (-vat / 4).toFixed(2), (-(ex + vat) / 4).toFixed(2)])
+      }
+      const rawInc = lines.reduce((sum, [, , inc]) => sum + Number(inc), 0)
+      const total = rawInc.toFixed(2)
+      const made = await invoiceWith(['0', '0', total], lines)
+      for (let step = 0; step < 3; step++) {
+        const line = made.lines[next(made.lines.length)]
+        const receipt = await creditOf(made.invoice, `prop-${round}-${step}-part`, [{ line_id: line, amount_ex_vat: (1 + next(9000) / 100).toFixed(2) }])
+          .catch((error: Error) => { expect(error.message).toMatch(/single_invoice_credit_(exceeds_remaining|original_not_creditable)/); return null })
+        const state = await original(made.invoice)
+        const sums = await credited(made.invoice)
+        const remaining = (Number(total) + Number(sums.inc)).toFixed(2)
+        expect(Number(remaining)).toBeGreaterThanOrEqual(0)
+        expect(state.status === 'credited', `${remaining} ${JSON.stringify(lines)}`).toBe(remaining === '0.00')
+        if (receipt) expect(receipt.remainingAmountIncVat).toBe(remaining)
+      }
+      if ((await original(made.invoice)).status !== 'credited') {
+        const rest = await creditOf(made.invoice, `prop-${round}-full`)
+        expect(rest, JSON.stringify(lines)).toMatchObject({ remainingAmountIncVat: '0.00', originalStatus: 'credited' })
+        expect((await credited(made.invoice)).inc).toBe((-Number(total)).toFixed(2))
+      }
+    }
+  })
+
+  it('en faktura vars belopp inte kan återges i ören nekas tydligt redan i krediterbarhetskontrollen', async () => {
+    const odd = await invoiceWith(['100.00', '25.004', '125.004'], [['100.00', '25.004', '125.004']])
+    await expect(creditOf(odd.invoice, 'odd-total-00001')).rejects.toThrow('single_invoice_credit_original_not_creditable')
+    expect(await credited(odd.invoice)).toMatchObject({ notes: 0 })
+  })
+})

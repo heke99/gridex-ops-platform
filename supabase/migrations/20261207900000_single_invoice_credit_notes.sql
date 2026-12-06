@@ -7,8 +7,15 @@
 -- ändras inte (BFL: bokföringsunderlaget bevaras). Kvarvarande krediterbart
 -- belopp räknas fram ur tidigare kreditrader.
 --
--- När hela fakturan är krediterad (alla rader helt krediterade, även över flera
--- delkrediter) sätts originalets status till 'credited' i samma transaktion.
+-- Ett enda belopp styr både tak och status: fakturans kvarvarande krediterbara
+-- belopp = originalets amount_inc_vat minus samlad kredit inkl. moms. Krediten
+-- får aldrig överstiga originalets belopp, och när kvarvarande belopp blir 0,00
+-- (även över flera delkrediter) sätts originalets status till 'credited' i samma
+-- transaktion. Radtaken räknas mot ett krediteringsunderlag i hela ören per rad
+-- (single_credit_basis_v1) vars summa är exakt originalets belopp inkl. moms, så
+-- en helkredit tar alltid exakt det som återstår: rader med fler än två
+-- decimaler avrundas och kvarstående öresskillnad läggs öre för öre på raderna.
+-- En faktura som inte kan återges i hela ören nekas redan i krediterbarhetskontrollen.
 -- Endast status, updated_at och updated_by ändras, genom fakturatabellens
 -- vanliga skrivväg: alla befintliga skydds- och följdtriggers (partnerhändelse,
 -- underlagsprojektion, finans-/arkivvakter) körs oförändrade. En delkredit
@@ -138,21 +145,91 @@ CREATE TRIGGER single_credit_series_forward BEFORE UPDATE OR DELETE ON gridex_in
 CREATE TRIGGER single_credit_series_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.single_credit_series
   FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
 
+-- Krediteringsunderlag per rad i hela ören. Radens belopp exkl. moms och moms
+-- avrundas till öre; skillnaden mot fakturans belopp inkl. moms (avrundning på
+-- fakturanivå, öresavvikelse mellan rad och ex+moms) fördelas med ett öre per rad
+-- på momsen (rader utan moms: beloppet exkl. moms), största moms först. Summan av
+-- underlaget är därmed exakt fakturans belopp inkl. moms. Fakturor som inte kan
+-- återges så nekas som ej krediterbara.
+CREATE FUNCTION gridex_invoice_groups.single_credit_basis_v1(p_company_id uuid, p_invoice_id uuid)
+  RETURNS TABLE (basis_line_id uuid, basis_sort_order integer, basis_vat_rate numeric, basis_ex numeric, basis_vat numeric)
+  LANGUAGE plpgsql STABLE SET search_path TO 'pg_catalog' AS $$
+DECLARE
+  total numeric;
+  raw_sum numeric;
+  rounded_sum numeric;
+  line_count integer;
+  eligible integer;
+  diff numeric;
+  steps integer;
+  item record;
+BEGIN
+  SELECT i.amount_inc_vat INTO total FROM public.customer_invoices i
+  WHERE (i.company_id, i.id) = (p_company_id, p_invoice_id);
+  SELECT sum(l.amount_inc_vat), sum(round(l.amount_ex_vat, 2) + round(l.vat_amount, 2)), count(*),
+    count(*) FILTER (WHERE round(l.amount_ex_vat, 2) <> 0 OR round(l.vat_amount, 2) <> 0)
+  INTO raw_sum, rounded_sum, line_count, eligible
+  FROM public.customer_invoice_lines l WHERE (l.company_id, l.invoice_id) = (p_company_id, p_invoice_id);
+  IF total IS NULL OR total <= 0 OR total <> round(total, 2) OR line_count = 0 OR raw_sum IS NULL
+    OR abs(raw_sum - total) > 0.01 OR EXISTS (
+      SELECT FROM public.customer_invoice_lines l WHERE (l.company_id, l.invoice_id) = (p_company_id, p_invoice_id)
+        AND (l.amount_ex_vat IS NULL OR l.vat_amount IS NULL OR l.vat_rate IS NULL OR l.amount_inc_vat IS NULL)) THEN
+    RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
+  END IF;
+  diff := total - rounded_sum;
+  steps := (abs(diff) * 100)::integer;
+  IF steps > eligible THEN
+    RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
+  END IF;
+  FOR item IN
+    WITH base AS (
+      SELECT l.id, l.sort_order, l.vat_rate, round(l.amount_ex_vat, 2) AS ex, round(l.vat_amount, 2) AS vat
+      FROM public.customer_invoice_lines l WHERE (l.company_id, l.invoice_id) = (p_company_id, p_invoice_id)
+    ), ranked AS (
+      SELECT b.*, row_number() OVER (ORDER BY (b.vat <> 0) DESC, abs(b.vat) DESC, abs(b.ex) DESC, b.sort_order, b.id) AS rn
+      FROM base b WHERE b.ex <> 0 OR b.vat <> 0
+    )
+    SELECT b.id, b.sort_order, b.vat_rate,
+      b.ex + CASE WHEN r.rn <= steps AND b.vat = 0 THEN sign(diff) * 0.01 ELSE 0 END AS ex,
+      b.vat + CASE WHEN r.rn <= steps AND b.vat <> 0 THEN sign(diff) * 0.01 ELSE 0 END AS vat
+    FROM base b LEFT JOIN ranked r ON r.id = b.id
+    ORDER BY b.sort_order, b.id
+  LOOP
+    -- Momsen kan bara krediteras tillsammans med radens belopp och har samma tecken.
+    IF (item.ex = 0 AND item.vat <> 0) OR (item.vat <> 0 AND sign(item.vat) <> sign(item.ex)) THEN
+      RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
+    END IF;
+    basis_line_id := item.id;
+    basis_sort_order := item.sort_order;
+    basis_vat_rate := item.vat_rate;
+    basis_ex := item.ex;
+    basis_vat := item.vat;
+    RETURN NEXT;
+  END LOOP;
+END $$;
+
 -- Radvakt: kreditraden hör till originalfakturans rad i samma bolag, har motsatt
--- tecken och den samlade krediten för raden överstiger aldrig originalraden.
+-- tecken mot radens krediteringsunderlag och den samlade krediten för raden
+-- överstiger aldrig underlaget.
 CREATE FUNCTION gridex_invoice_groups.single_credit_line_guard_v1() RETURNS trigger
   LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
 DECLARE
   original public.customer_invoice_lines%ROWTYPE;
+  basis record;
   credited_ex numeric;
   credited_vat numeric;
 BEGIN
   SELECT * INTO original FROM public.customer_invoice_lines l WHERE l.id = NEW.original_line_id FOR UPDATE;
   IF NOT FOUND OR original.company_id IS DISTINCT FROM NEW.company_id
-    OR original.invoice_id IS DISTINCT FROM NEW.original_invoice_id
-    OR original.amount_ex_vat IS NULL OR original.vat_amount IS NULL OR original.amount_ex_vat = 0
-    OR sign(NEW.amount_ex_vat) <> -sign(original.amount_ex_vat)
-    OR (NEW.vat_amount <> 0 AND sign(NEW.vat_amount) <> -sign(original.vat_amount)) THEN
+    OR original.invoice_id IS DISTINCT FROM NEW.original_invoice_id THEN
+    RAISE EXCEPTION 'single_invoice_credit_line_invalid' USING ERRCODE = '23514';
+  END IF;
+  SELECT b.basis_ex AS ex, b.basis_vat AS vat INTO basis
+  FROM gridex_invoice_groups.single_credit_basis_v1(NEW.company_id, NEW.original_invoice_id) b
+  WHERE b.basis_line_id = NEW.original_line_id;
+  IF basis.ex IS NULL OR basis.ex = 0
+    OR sign(NEW.amount_ex_vat) <> -sign(basis.ex)
+    OR (NEW.vat_amount <> 0 AND sign(NEW.vat_amount) <> -sign(basis.vat)) THEN
     RAISE EXCEPTION 'single_invoice_credit_line_invalid' USING ERRCODE = '23514';
   END IF;
   PERFORM 1 FROM gridex_invoice_groups.single_credit_notes n
@@ -162,8 +239,8 @@ BEGIN
   END IF;
   SELECT coalesce(sum(c.amount_ex_vat), 0), coalesce(sum(c.vat_amount), 0) INTO credited_ex, credited_vat
   FROM gridex_invoice_groups.single_credit_note_lines c WHERE c.original_line_id = NEW.original_line_id;
-  IF abs(credited_ex + NEW.amount_ex_vat) > abs(original.amount_ex_vat)
-    OR abs(credited_vat + NEW.vat_amount) > abs(original.vat_amount) THEN
+  IF abs(credited_ex + NEW.amount_ex_vat) > abs(basis.ex)
+    OR abs(credited_vat + NEW.vat_amount) > abs(basis.vat) THEN
     RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
@@ -204,7 +281,8 @@ CREATE CONSTRAINT TRIGGER single_credit_notes_total_guard AFTER INSERT ON gridex
 REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1(),
   gridex_invoice_groups.single_credit_series_forward_v1(),
   gridex_invoice_groups.single_credit_line_guard_v1(),
-  gridex_invoice_groups.single_credit_total_guard_v1()
+  gridex_invoice_groups.single_credit_total_guard_v1(),
+  gridex_invoice_groups.single_credit_basis_v1(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- Utfärdaren. p_lines NULL eller [] ger helkredit av allt som återstår.
@@ -232,7 +310,6 @@ DECLARE
   lines_out jsonb := '[]'::jsonb;
   total_ex numeric := 0;
   total_vat numeric := 0;
-  line_sum numeric;
   credited_total numeric;
   next_number bigint;
   fully_credited boolean;
@@ -317,13 +394,8 @@ BEGIN
     OR nullif(btrim(invoice.invoice_number), '') IS NULL OR coalesce(invoice.amount_inc_vat, 0) <= 0 THEN
     RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
   END IF;
-  SELECT sum(l.amount_inc_vat) INTO line_sum FROM public.customer_invoice_lines l
-  WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id);
-  IF line_sum IS NULL OR abs(line_sum - invoice.amount_inc_vat) > 0.01 OR EXISTS (
-    SELECT FROM public.customer_invoice_lines l WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
-      AND (l.amount_ex_vat IS NULL OR l.vat_amount IS NULL OR l.vat_rate IS NULL)) THEN
-    RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
-  END IF;
+  -- Krediterbarhet: underlaget i hela ören måste kunna byggas (kastar annars 55000).
+  PERFORM 1 FROM gridex_invoice_groups.single_credit_basis_v1(p_company_id, p_original_invoice_id);
   IF credit_mode <> 'full' AND EXISTS (
     SELECT FROM jsonb_array_elements(requested) e WHERE NOT EXISTS (
       SELECT FROM public.customer_invoice_lines l WHERE l.id = (e->>'line_id')::uuid
@@ -332,15 +404,14 @@ BEGIN
   END IF;
 
   FOR line IN
-    SELECT l.id, l.amount_ex_vat AS orig_ex, l.vat_amount AS orig_vat, l.vat_rate,
-      l.amount_ex_vat + coalesce(c.ex, 0) AS rem_ex, l.vat_amount + coalesce(c.vat, 0) AS rem_vat,
-      CASE WHEN credit_mode = 'full' THEN NULL ELSE (SELECT e->>'amount_ex_vat' FROM jsonb_array_elements(requested) e WHERE e->>'line_id' = l.id::text) END AS amount_text
-    FROM public.customer_invoice_lines l
+    SELECT b.basis_line_id AS id, b.basis_ex AS orig_ex, b.basis_vat AS orig_vat, b.basis_vat_rate AS vat_rate,
+      b.basis_ex + coalesce(c.ex, 0) AS rem_ex, b.basis_vat + coalesce(c.vat, 0) AS rem_vat,
+      CASE WHEN credit_mode = 'full' THEN NULL ELSE (SELECT e->>'amount_ex_vat' FROM jsonb_array_elements(requested) e WHERE e->>'line_id' = b.basis_line_id::text) END AS amount_text
+    FROM gridex_invoice_groups.single_credit_basis_v1(p_company_id, p_original_invoice_id) b
     LEFT JOIN LATERAL (SELECT sum(x.amount_ex_vat) AS ex, sum(x.vat_amount) AS vat
-      FROM gridex_invoice_groups.single_credit_note_lines x WHERE x.original_line_id = l.id) c ON true
-    WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
-      AND (credit_mode = 'full' OR EXISTS (SELECT FROM jsonb_array_elements(requested) e WHERE e->>'line_id' = l.id::text))
-    ORDER BY l.sort_order, l.id
+      FROM gridex_invoice_groups.single_credit_note_lines x WHERE x.original_line_id = b.basis_line_id) c ON true
+    WHERE credit_mode = 'full' OR EXISTS (SELECT FROM jsonb_array_elements(requested) e WHERE e->>'line_id' = b.basis_line_id::text)
+    ORDER BY b.basis_sort_order, b.basis_line_id
   LOOP
     IF line.amount_text IS NULL THEN
       portion_ex := line.rem_ex;
@@ -400,20 +471,12 @@ BEGIN
     (e->>'amount_ex_vat')::numeric, (e->>'vat_amount')::numeric, (e->>'amount_ex_vat')::numeric + (e->>'vat_amount')::numeric
   FROM jsonb_array_elements(lines_out) e;
 
-  -- Helkredit (kumulativt): varje originalrad är helt krediterad. Då blir originalet
+  -- Samma storhet som taket ovan: kvarvarande = originalets belopp inkl. moms minus
+  -- samlad kredit. Blir det 0,00 är fakturan helt krediterad och originalet blir
   -- 'credited' i samma transaktion. Bara status och ändringsspår skrivs; belopp
   -- och rader är orörda. Uppdateringen går genom tabellens triggers.
-  SELECT NOT EXISTS (
-      SELECT FROM public.customer_invoice_lines l
-      LEFT JOIN LATERAL (SELECT sum(x.amount_ex_vat) AS ex, sum(x.vat_amount) AS vat
-        FROM gridex_invoice_groups.single_credit_note_lines x WHERE x.original_line_id = l.id) c ON true
-      WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
-        AND (l.amount_ex_vat + coalesce(c.ex, 0) <> 0 OR l.vat_amount + coalesce(c.vat, 0) <> 0)),
-    (SELECT sum(l.amount_inc_vat) FROM public.customer_invoice_lines l
-      WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id))
-    + coalesce((SELECT sum(x.amount_inc_vat) FROM gridex_invoice_groups.single_credit_note_lines x
-      WHERE (x.company_id, x.original_invoice_id) = (p_company_id, p_original_invoice_id)), 0)
-  INTO fully_credited, remaining_after;
+  remaining_after := round(invoice.amount_inc_vat - credited_total + note.amount_inc_vat, 2);
+  fully_credited := remaining_after = 0;
   status_after := invoice.status;
   IF fully_credited THEN
     UPDATE public.customer_invoices i
@@ -451,11 +514,11 @@ CREATE FUNCTION gridex_invoice_groups.single_credit_receipt_v1(
       WHERE (i.company_id, i.id) = (p_note.company_id, p_note.original_invoice_id)),
     'creditedAmountIncVat', (SELECT (-coalesce(sum(n.amount_inc_vat), 0))::text FROM gridex_invoice_groups.single_credit_notes n
       WHERE (n.company_id, n.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)),
-    'remainingAmountIncVat', (SELECT (coalesce(sum(l.amount_inc_vat), 0) + coalesce((SELECT sum(x.amount_inc_vat)
-        FROM gridex_invoice_groups.single_credit_note_lines x
-        WHERE (x.company_id, x.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)), 0))::text
-      FROM public.customer_invoice_lines l
-      WHERE (l.company_id, l.invoice_id) = (p_note.company_id, p_note.original_invoice_id)),
+    'remainingAmountIncVat', (SELECT round(i.amount_inc_vat + coalesce((SELECT sum(n.amount_inc_vat)
+        FROM gridex_invoice_groups.single_credit_notes n
+        WHERE (n.company_id, n.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)), 0), 2)::text
+      FROM public.customer_invoices i
+      WHERE (i.company_id, i.id) = (p_note.company_id, p_note.original_invoice_id)),
     'lines', coalesce((SELECT jsonb_agg(jsonb_build_object('originalLineId', l.original_line_id, 'vatRate', l.vat_rate::text,
         'amountExVat', l.amount_ex_vat::text, 'vatAmount', l.vat_amount::text, 'amountIncVat', l.amount_inc_vat::text)
         ORDER BY l.original_line_id)
