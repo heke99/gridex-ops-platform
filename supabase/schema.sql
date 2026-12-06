@@ -30672,18 +30672,6 @@ END;
 $$;
 
 --
--- Name: deny_single_credit_mutation_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog'
-    AS $$
-BEGIN
-  RAISE EXCEPTION 'single_invoice_credit_immutable' USING ERRCODE = '55000';
-END $$;
-
---
 -- Name: deny_test_replacement_issue_mutation_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -32138,147 +32126,6 @@ CREATE FUNCTION gridex_invoice_groups.review_hash(p_company uuid, p_invoice uuid
    'billingMonth',p_month,'provider',p_provider,'environment',p_environment,
    'snapshot',p_snapshot,'selectedSources',p_intent)::text,'sha256'),'hex')
 $$;
-
---
--- Name: single_credit_line_guard_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE FUNCTION gridex_invoice_groups.single_credit_line_guard_v1() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog'
-    AS $$
-DECLARE
-  original public.customer_invoice_lines%ROWTYPE;
-  credited_ex numeric;
-  credited_vat numeric;
-BEGIN
-  SELECT * INTO original FROM public.customer_invoice_lines l WHERE l.id = NEW.original_line_id FOR UPDATE;
-  IF NOT FOUND OR original.company_id IS DISTINCT FROM NEW.company_id
-    OR original.invoice_id IS DISTINCT FROM NEW.original_invoice_id
-    OR original.amount_ex_vat IS NULL OR original.vat_amount IS NULL OR original.amount_ex_vat = 0
-    OR sign(NEW.amount_ex_vat) <> -sign(original.amount_ex_vat)
-    OR (NEW.vat_amount <> 0 AND sign(NEW.vat_amount) <> -sign(original.vat_amount)) THEN
-    RAISE EXCEPTION 'single_invoice_credit_line_invalid' USING ERRCODE = '23514';
-  END IF;
-  PERFORM 1 FROM gridex_invoice_groups.single_credit_notes n
-  WHERE (n.company_id, n.id, n.original_invoice_id) = (NEW.company_id, NEW.credit_note_id, NEW.original_invoice_id);
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'single_invoice_credit_line_invalid' USING ERRCODE = '23514';
-  END IF;
-  SELECT coalesce(sum(c.amount_ex_vat), 0), coalesce(sum(c.vat_amount), 0) INTO credited_ex, credited_vat
-  FROM gridex_invoice_groups.single_credit_note_lines c WHERE c.original_line_id = NEW.original_line_id;
-  IF abs(credited_ex + NEW.amount_ex_vat) > abs(original.amount_ex_vat)
-    OR abs(credited_vat + NEW.vat_amount) > abs(original.vat_amount) THEN
-    RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END $$;
-
---
--- Name: single_credit_notes; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TABLE gridex_invoice_groups.single_credit_notes (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    original_invoice_id uuid NOT NULL,
-    original_invoice_number text NOT NULL,
-    credit_number text NOT NULL,
-    mode text NOT NULL,
-    idempotency_key text NOT NULL,
-    request_sha256 text NOT NULL,
-    reason text NOT NULL,
-    currency text NOT NULL,
-    amount_ex_vat numeric(14,2) NOT NULL,
-    vat_amount numeric(14,2) NOT NULL,
-    amount_inc_vat numeric(14,2) NOT NULL,
-    issued_by uuid NOT NULL,
-    issued_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT single_credit_notes_check CHECK (((amount_inc_vat < (0)::numeric) AND (amount_inc_vat = (amount_ex_vat + vat_amount)))),
-    CONSTRAINT single_credit_notes_credit_number_check CHECK ((credit_number ~ '^KR-[0-9]{6,}$'::text)),
-    CONSTRAINT single_credit_notes_currency_check CHECK ((currency = 'SEK'::text)),
-    CONSTRAINT single_credit_notes_idempotency_key_check CHECK ((idempotency_key ~ '^[A-Za-z0-9._:-]{8,200}$'::text)),
-    CONSTRAINT single_credit_notes_mode_check CHECK ((mode = ANY (ARRAY['full'::text, 'lines'::text, 'amount'::text]))),
-    CONSTRAINT single_credit_notes_original_invoice_number_check CHECK ((btrim(original_invoice_number) <> ''::text)),
-    CONSTRAINT single_credit_notes_reason_check CHECK (((btrim(reason) <> ''::text) AND (char_length(reason) <= 1000))),
-    CONSTRAINT single_credit_notes_request_sha256_check CHECK ((request_sha256 ~ '^[a-f0-9]{64}$'::text))
-);
-
---
--- Name: single_credit_receipt_v1(gridex_invoice_groups.single_credit_notes, boolean); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE FUNCTION gridex_invoice_groups.single_credit_receipt_v1(p_note gridex_invoice_groups.single_credit_notes, p_existing boolean) RETURNS jsonb
-    LANGUAGE sql STABLE
-    SET search_path TO 'pg_catalog'
-    AS $$
-  SELECT jsonb_build_object(
-    'creditNoteId', p_note.id, 'creditNumber', p_note.credit_number,
-    'originalInvoiceId', p_note.original_invoice_id, 'originalInvoiceNumber', p_note.original_invoice_number,
-    'mode', p_note.mode, 'currency', p_note.currency,
-    'amountExVat', p_note.amount_ex_vat::text, 'vatAmount', p_note.vat_amount::text, 'amountIncVat', p_note.amount_inc_vat::text,
-    'issuedBy', p_note.issued_by, 'issuedAt', p_note.issued_at, 'existing', p_existing,
-    -- Aktuellt läge för originalet: status, samlat krediterat och kvarvarande krediterbart belopp.
-    'originalStatus', (SELECT i.status FROM public.customer_invoices i
-      WHERE (i.company_id, i.id) = (p_note.company_id, p_note.original_invoice_id)),
-    'creditedAmountIncVat', (SELECT (-coalesce(sum(n.amount_inc_vat), 0))::text FROM gridex_invoice_groups.single_credit_notes n
-      WHERE (n.company_id, n.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)),
-    'remainingAmountIncVat', (SELECT (coalesce(sum(l.amount_inc_vat), 0) + coalesce((SELECT sum(x.amount_inc_vat)
-        FROM gridex_invoice_groups.single_credit_note_lines x
-        WHERE (x.company_id, x.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)), 0))::text
-      FROM public.customer_invoice_lines l
-      WHERE (l.company_id, l.invoice_id) = (p_note.company_id, p_note.original_invoice_id)),
-    'lines', coalesce((SELECT jsonb_agg(jsonb_build_object('originalLineId', l.original_line_id, 'vatRate', l.vat_rate::text,
-        'amountExVat', l.amount_ex_vat::text, 'vatAmount', l.vat_amount::text, 'amountIncVat', l.amount_inc_vat::text)
-        ORDER BY l.original_line_id)
-      FROM gridex_invoice_groups.single_credit_note_lines l
-      WHERE (l.company_id, l.credit_note_id) = (p_note.company_id, p_note.id)), '[]'::jsonb))
-$$;
-
---
--- Name: single_credit_series_forward_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE FUNCTION gridex_invoice_groups.single_credit_series_forward_v1() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog'
-    AS $$
-BEGIN
-  IF TG_OP = 'DELETE' OR NEW.company_id IS DISTINCT FROM OLD.company_id OR NEW.last_value <> OLD.last_value + 1 THEN
-    RAISE EXCEPTION 'single_invoice_credit_immutable' USING ERRCODE = '55000';
-  END IF;
-  RETURN NEW;
-END $$;
-
---
--- Name: single_credit_total_guard_v1(); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE FUNCTION gridex_invoice_groups.single_credit_total_guard_v1() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog'
-    AS $$
-DECLARE
-  note gridex_invoice_groups.single_credit_notes%ROWTYPE;
-  original public.customer_invoices%ROWTYPE;
-  sums record;
-  cumulative numeric;
-BEGIN
-  SELECT * INTO note FROM gridex_invoice_groups.single_credit_notes n
-  WHERE (n.company_id, n.id) = (NEW.company_id, NEW.id);
-  SELECT * INTO original FROM public.customer_invoices i
-  WHERE (i.company_id, i.id) = (note.company_id, note.original_invoice_id) FOR UPDATE;
-  SELECT coalesce(sum(l.amount_ex_vat), 0) AS ex, coalesce(sum(l.vat_amount), 0) AS vat, count(*) AS n INTO sums
-  FROM gridex_invoice_groups.single_credit_note_lines l WHERE (l.company_id, l.credit_note_id) = (note.company_id, note.id);
-  SELECT coalesce(-sum(n.amount_inc_vat), 0) INTO cumulative
-  FROM gridex_invoice_groups.single_credit_notes n
-  WHERE (n.company_id, n.original_invoice_id) = (note.company_id, note.original_invoice_id);
-  IF sums.n = 0 OR sums.ex <> note.amount_ex_vat OR sums.vat <> note.vat_amount
-    OR original.amount_inc_vat IS NULL OR cumulative <= 0 OR cumulative > original.amount_inc_vat THEN
-    RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
-  END IF;
-  RETURN NULL;
-END $$;
 
 --
 -- Name: customer_documents; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
@@ -68291,6 +68138,7 @@ CREATE TABLE public.companies (
     esett_status text DEFAULT 'missing'::text,
     technical_contact_name text,
     technical_contact_email text,
+    white_label_platform_id uuid,
     CONSTRAINT companies_billing_provider_environment_check CHECK (((billing_provider_environment IS NULL) OR (billing_provider_environment = ANY (ARRAY['test'::text, 'production'::text])))),
     CONSTRAINT companies_canonical_status_check CHECK ((status = ANY (ARRAY['onboarding'::text, 'active'::text, 'paused'::text, 'suspended'::text, 'archived'::text, 'pending_deletion'::text, 'closed'::text, 'deleted_test_only'::text]))),
     CONSTRAINT companies_customer_number_prefix_check CHECK (((customer_number_prefix IS NULL) OR (customer_number_prefix ~ '^[A-Z0-9]{2,12}$'::text))),
@@ -102250,234 +102098,6 @@ END
 $$;
 
 --
--- Name: gridex_issue_single_invoice_credit_v1(uuid, uuid, uuid, text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.gridex_issue_single_invoice_credit_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_idempotency_key text, p_reason text, p_lines jsonb) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog'
-    AS $_$
-DECLARE
-  invoice public.customer_invoices%ROWTYPE;
-  note gridex_invoice_groups.single_credit_notes%ROWTYPE;
-  reason_value text := nullif(btrim(p_reason), '');
-  requested jsonb;
-  request_digest text;
-  credit_mode text;
-  item jsonb;
-  line record;
-  wanted numeric;
-  portion_ex numeric;
-  portion_vat numeric;
-  lines_out jsonb := '[]'::jsonb;
-  total_ex numeric := 0;
-  total_vat numeric := 0;
-  line_sum numeric;
-  credited_total numeric;
-  next_number bigint;
-  fully_credited boolean;
-  status_after text;
-  remaining_after numeric;
-  conflict_constraint text;
-BEGIN
-  IF auth.role() IS DISTINCT FROM 'service_role'
-    OR p_company_id IS NULL OR p_actor_user_id IS NULL
-    OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'billing_adjustment.full_credit_decide') IS NOT TRUE THEN
-    RAISE EXCEPTION 'single_invoice_credit_forbidden' USING ERRCODE = '42501';
-  END IF;
-  IF p_original_invoice_id IS NULL OR reason_value IS NULL OR char_length(reason_value) > 1000
-    OR coalesce(p_idempotency_key, '') !~ '^[A-Za-z0-9._:-]{8,200}$'
-    OR (p_lines IS NOT NULL AND jsonb_typeof(p_lines) <> 'array') THEN
-    RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-  END IF;
-
-  -- Normalisera begäran: radordning och belopp i kanonisk form.
-  IF p_lines IS NULL OR jsonb_array_length(p_lines) = 0 THEN
-    credit_mode := 'full';
-    requested := '[]'::jsonb;
-  ELSE
-    IF jsonb_array_length(p_lines) > 500 THEN
-      RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-    END IF;
-    credit_mode := 'lines';
-    FOR item IN SELECT value FROM jsonb_array_elements(p_lines) LOOP
-      IF jsonb_typeof(item) <> 'object' OR (SELECT count(*) FROM jsonb_object_keys(item) k WHERE k NOT IN ('line_id','amount_ex_vat')) > 0
-        OR coalesce(item->>'line_id', '') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
-        RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-      END IF;
-      wanted := NULL;
-      IF item ? 'amount_ex_vat' AND jsonb_typeof(item->'amount_ex_vat') <> 'null' THEN
-        IF jsonb_typeof(item->'amount_ex_vat') NOT IN ('string','number')
-          OR (item->>'amount_ex_vat') !~ '^[0-9]{1,12}(\.[0-9]{1,2})?$' THEN
-          RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-        END IF;
-        wanted := (item->>'amount_ex_vat')::numeric;
-        IF wanted <= 0 THEN
-          RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-        END IF;
-        credit_mode := 'amount';
-      END IF;
-      requested := coalesce(requested, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
-        'line_id', lower(item->>'line_id'), 'amount_ex_vat', CASE WHEN wanted IS NULL THEN NULL ELSE round(wanted, 2)::text END));
-    END LOOP;
-    IF (SELECT count(DISTINCT e->>'line_id') FROM jsonb_array_elements(requested) e) <> jsonb_array_length(requested) THEN
-      RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-    END IF;
-    SELECT jsonb_agg(e ORDER BY e->>'line_id') INTO requested FROM jsonb_array_elements(requested) e;
-  END IF;
-  request_digest := encode(sha256(convert_to(jsonb_build_object(
-    'company_id', p_company_id, 'original_invoice_id', p_original_invoice_id,
-    'reason', reason_value, 'lines', requested)::text, 'UTF8')), 'hex');
-
-  -- Lås originalet: alla krediter av samma faktura serialiseras här.
-  SELECT * INTO invoice FROM public.customer_invoices i
-  WHERE (i.company_id, i.id) = (p_company_id, p_original_invoice_id) FOR UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'single_invoice_credit_original_missing' USING ERRCODE = 'P0002';
-  END IF;
-
-  -- Idempotens: samma nyckel och samma begäran ger samma verifikation.
-  SELECT * INTO note FROM gridex_invoice_groups.single_credit_notes n
-  WHERE (n.company_id, n.idempotency_key) = (p_company_id, p_idempotency_key);
-  IF FOUND THEN
-    IF note.request_sha256 IS DISTINCT FROM request_digest OR note.original_invoice_id IS DISTINCT FROM p_original_invoice_id THEN
-      RAISE EXCEPTION 'single_invoice_credit_idempotency_conflict' USING ERRCODE = '23505';
-    END IF;
-    RETURN gridex_invoice_groups.single_credit_receipt_v1(note, true);
-  END IF;
-
-  PERFORM 1 FROM public.companies c WHERE c.id = p_company_id
-    AND c.status IN ('active','onboarding') AND c.is_active AND NOT c.is_paused FOR SHARE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'single_invoice_credit_forbidden' USING ERRCODE = '42501';
-  END IF;
-  IF invoice.source_system IN ('invoice_group_v1','invoice_price_series_test_v1')
-    OR invoice.status NOT IN ('issued','sent','paid','overdue')
-    OR invoice.issued_at IS NULL OR invoice.currency IS DISTINCT FROM 'SEK'
-    OR nullif(btrim(invoice.invoice_number), '') IS NULL OR coalesce(invoice.amount_inc_vat, 0) <= 0 THEN
-    RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
-  END IF;
-  SELECT sum(l.amount_inc_vat) INTO line_sum FROM public.customer_invoice_lines l
-  WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id);
-  IF line_sum IS NULL OR abs(line_sum - invoice.amount_inc_vat) > 0.01 OR EXISTS (
-    SELECT FROM public.customer_invoice_lines l WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
-      AND (l.amount_ex_vat IS NULL OR l.vat_amount IS NULL OR l.vat_rate IS NULL)) THEN
-    RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
-  END IF;
-  IF credit_mode <> 'full' AND EXISTS (
-    SELECT FROM jsonb_array_elements(requested) e WHERE NOT EXISTS (
-      SELECT FROM public.customer_invoice_lines l WHERE l.id = (e->>'line_id')::uuid
-        AND (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id))) THEN
-    RAISE EXCEPTION 'single_invoice_credit_input_invalid' USING ERRCODE = '22023';
-  END IF;
-
-  FOR line IN
-    SELECT l.id, l.amount_ex_vat AS orig_ex, l.vat_amount AS orig_vat, l.vat_rate,
-      l.amount_ex_vat + coalesce(c.ex, 0) AS rem_ex, l.vat_amount + coalesce(c.vat, 0) AS rem_vat,
-      CASE WHEN credit_mode = 'full' THEN NULL ELSE (SELECT e->>'amount_ex_vat' FROM jsonb_array_elements(requested) e WHERE e->>'line_id' = l.id::text) END AS amount_text
-    FROM public.customer_invoice_lines l
-    LEFT JOIN LATERAL (SELECT sum(x.amount_ex_vat) AS ex, sum(x.vat_amount) AS vat
-      FROM gridex_invoice_groups.single_credit_note_lines x WHERE x.original_line_id = l.id) c ON true
-    WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
-      AND (credit_mode = 'full' OR EXISTS (SELECT FROM jsonb_array_elements(requested) e WHERE e->>'line_id' = l.id::text))
-    ORDER BY l.sort_order, l.id
-  LOOP
-    IF line.amount_text IS NULL THEN
-      portion_ex := line.rem_ex;
-      portion_vat := line.rem_vat;
-    ELSE
-      portion_ex := sign(line.orig_ex) * line.amount_text::numeric;
-      IF abs(portion_ex) > abs(line.rem_ex) THEN
-        RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
-      END IF;
-      IF portion_ex = line.rem_ex THEN
-        portion_vat := line.rem_vat;
-      ELSE
-        portion_vat := round(portion_ex * line.vat_rate, 2);
-        IF abs(portion_vat) > abs(line.rem_vat) THEN portion_vat := line.rem_vat; END IF;
-      END IF;
-    END IF;
-    IF portion_ex = 0 THEN
-      IF credit_mode = 'full' THEN CONTINUE; END IF;
-      RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
-    END IF;
-    total_ex := total_ex - portion_ex;
-    total_vat := total_vat - portion_vat;
-    lines_out := lines_out || jsonb_build_array(jsonb_build_object(
-      'original_line_id', line.id, 'vat_rate', line.vat_rate,
-      'amount_ex_vat', -portion_ex, 'vat_amount', -portion_vat));
-  END LOOP;
-
-  SELECT coalesce(-sum(n.amount_inc_vat), 0) INTO credited_total FROM gridex_invoice_groups.single_credit_notes n
-  WHERE (n.company_id, n.original_invoice_id) = (p_company_id, p_original_invoice_id);
-  IF jsonb_array_length(lines_out) = 0 OR total_ex + total_vat >= 0
-    OR credited_total - (total_ex + total_vat) > invoice.amount_inc_vat THEN
-    RAISE EXCEPTION 'single_invoice_credit_exceeds_remaining' USING ERRCODE = '23514';
-  END IF;
-
-  INSERT INTO gridex_invoice_groups.single_credit_series AS s (company_id, last_value) VALUES (p_company_id, 1)
-  ON CONFLICT (company_id) DO UPDATE SET last_value = s.last_value + 1
-  RETURNING s.last_value INTO next_number;
-
-  BEGIN
-    INSERT INTO gridex_invoice_groups.single_credit_notes (company_id, original_invoice_id, original_invoice_number,
-      credit_number, mode, idempotency_key, request_sha256, reason, currency, amount_ex_vat, vat_amount, amount_inc_vat, issued_by)
-    VALUES (p_company_id, p_original_invoice_id, invoice.invoice_number, 'KR-' || lpad(next_number::text, greatest(6, length(next_number::text)), '0'),
-      credit_mode, p_idempotency_key, request_digest, reason_value, 'SEK', total_ex, total_vat, total_ex + total_vat, p_actor_user_id)
-    RETURNING * INTO note;
-  EXCEPTION WHEN unique_violation THEN
-    -- Samma nyckel samtidigt mot en annan faktura (annat radlås) blir en idempotenskonflikt.
-    GET STACKED DIAGNOSTICS conflict_constraint = CONSTRAINT_NAME;
-    IF conflict_constraint = 'single_credit_notes_idempotency_key' THEN
-      RAISE EXCEPTION 'single_invoice_credit_idempotency_conflict' USING ERRCODE = '23505';
-    END IF;
-    RAISE;
-  END;
-
-  INSERT INTO gridex_invoice_groups.single_credit_note_lines (company_id, credit_note_id, original_invoice_id,
-    original_line_id, vat_rate, amount_ex_vat, vat_amount, amount_inc_vat)
-  SELECT p_company_id, note.id, p_original_invoice_id, (e->>'original_line_id')::uuid, (e->>'vat_rate')::numeric,
-    (e->>'amount_ex_vat')::numeric, (e->>'vat_amount')::numeric, (e->>'amount_ex_vat')::numeric + (e->>'vat_amount')::numeric
-  FROM jsonb_array_elements(lines_out) e;
-
-  -- Helkredit (kumulativt): varje originalrad är helt krediterad. Då blir originalet
-  -- 'credited' i samma transaktion. Bara status och ändringsspår skrivs; belopp
-  -- och rader är orörda. Uppdateringen går genom tabellens triggers.
-  SELECT NOT EXISTS (
-      SELECT FROM public.customer_invoice_lines l
-      LEFT JOIN LATERAL (SELECT sum(x.amount_ex_vat) AS ex, sum(x.vat_amount) AS vat
-        FROM gridex_invoice_groups.single_credit_note_lines x WHERE x.original_line_id = l.id) c ON true
-      WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id)
-        AND (l.amount_ex_vat + coalesce(c.ex, 0) <> 0 OR l.vat_amount + coalesce(c.vat, 0) <> 0)),
-    (SELECT sum(l.amount_inc_vat) FROM public.customer_invoice_lines l
-      WHERE (l.company_id, l.invoice_id) = (p_company_id, p_original_invoice_id))
-    + coalesce((SELECT sum(x.amount_inc_vat) FROM gridex_invoice_groups.single_credit_note_lines x
-      WHERE (x.company_id, x.original_invoice_id) = (p_company_id, p_original_invoice_id)), 0)
-  INTO fully_credited, remaining_after;
-  status_after := invoice.status;
-  IF fully_credited THEN
-    UPDATE public.customer_invoices i
-    SET status = 'credited', updated_at = note.issued_at, updated_by = p_actor_user_id
-    WHERE (i.company_id, i.id) = (p_company_id, p_original_invoice_id) AND i.status = invoice.status
-    RETURNING i.status INTO status_after;
-    IF status_after IS DISTINCT FROM 'credited' THEN
-      RAISE EXCEPTION 'single_invoice_credit_original_not_creditable' USING ERRCODE = '55000';
-    END IF;
-  END IF;
-
-  INSERT INTO gridex_invoice_groups.single_credit_events (company_id, credit_note_id, original_invoice_id, action,
-    actor_user_id, idempotency_key, request_sha256, details)
-  VALUES (p_company_id, note.id, p_original_invoice_id, 'single_invoice_credit_issued', p_actor_user_id,
-    p_idempotency_key, request_digest, jsonb_build_object('creditNumber', note.credit_number, 'mode', credit_mode,
-      'originalInvoiceNumber', invoice.invoice_number, 'amountExVat', note.amount_ex_vat, 'vatAmount', note.vat_amount,
-      'amountIncVat', note.amount_inc_vat, 'reason', reason_value, 'lines', lines_out,
-      'originalStatusBefore', invoice.status, 'originalStatusAfter', status_after,
-      'remainingAmountIncVat', remaining_after::text));
-
-  RETURN gridex_invoice_groups.single_credit_receipt_v1(note, false);
-END $_$;
-
---
 -- Name: gridex_json_text(jsonb, text[]); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -107135,8 +106755,14 @@ begin
     paid_at=coalesce(excluded.paid_at, invoice.paid_at),
     source_system=excluded.source_system,
     raw_payload=excluded.raw_payload,
-    updated_at=excluded.updated_at;
+    updated_at=excluded.updated_at
+  -- A credited or cancelled invoice is terminal on the Gridex side: a later
+  -- provider status never reopens it (status, paid_at and mirror fields stay).
+  where invoice.status not in ('credited','cancelled');
 
+  if not found then
+    return 'superseded';
+  end if;
   return 'applied';
 end
 $$;
@@ -137941,6 +137567,24 @@ end;
 $_$;
 
 --
+-- Name: gridex_user_has_white_label_admin_membership(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'auth', 'pg_temp'
+    AS $$
+  select exists (
+    select 1
+    from public.white_label_platform_memberships m
+    where m.white_label_platform_id = p_white_label_platform_id
+      and m.user_id = auth.uid()
+      and m.status = 'active'
+      and m.membership_role in ('owner', 'admin')
+  );
+$$;
+
+--
 -- Name: gridex_validate_commercial_model_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -147337,53 +146981,6 @@ CREATE TABLE gridex_invoice_groups.payment_period_corrections (
     CONSTRAINT payment_period_corrections_review_hash_before_check CHECK ((review_hash_before ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT payment_period_corrections_snapshot_sha256_after_check CHECK ((snapshot_sha256_after ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT payment_period_corrections_snapshot_sha256_before_check CHECK ((snapshot_sha256_before ~ '^[0-9a-f]{64}$'::text))
-);
-
---
--- Name: single_credit_events; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TABLE gridex_invoice_groups.single_credit_events (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    credit_note_id uuid NOT NULL,
-    original_invoice_id uuid NOT NULL,
-    action text NOT NULL,
-    actor_user_id uuid NOT NULL,
-    idempotency_key text NOT NULL,
-    request_sha256 text NOT NULL,
-    details jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT single_credit_events_action_check CHECK ((action = 'single_invoice_credit_issued'::text))
-);
-
---
--- Name: single_credit_note_lines; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TABLE gridex_invoice_groups.single_credit_note_lines (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    credit_note_id uuid NOT NULL,
-    original_invoice_id uuid NOT NULL,
-    original_line_id uuid NOT NULL,
-    vat_rate numeric NOT NULL,
-    amount_ex_vat numeric(14,2) NOT NULL,
-    vat_amount numeric(14,2) NOT NULL,
-    amount_inc_vat numeric(14,2) NOT NULL,
-    CONSTRAINT single_credit_note_lines_amount_ex_vat_check CHECK ((amount_ex_vat <> (0)::numeric)),
-    CONSTRAINT single_credit_note_lines_check CHECK ((amount_inc_vat = (amount_ex_vat + vat_amount))),
-    CONSTRAINT single_credit_note_lines_vat_rate_check CHECK (((vat_rate >= (0)::numeric) AND (vat_rate <= (1)::numeric)))
-);
-
---
--- Name: single_credit_series; Type: TABLE; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TABLE gridex_invoice_groups.single_credit_series (
-    company_id uuid NOT NULL,
-    last_value bigint NOT NULL,
-    CONSTRAINT single_credit_series_last_value_check CHECK ((last_value > 0))
 );
 
 --
@@ -171313,6 +170910,42 @@ CREATE TABLE public.website_public_contract_snapshots (
 COMMENT ON TABLE public.website_public_contract_snapshots IS 'Tenant-bound durable last-known-good Gridex OPS website contract feed. Only service_role may read or mutate it.';
 
 --
+-- Name: white_label_platform_memberships; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.white_label_platform_memberships (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    white_label_platform_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    membership_role text DEFAULT 'admin'::text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    invited_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT white_label_platform_memberships_role_check CHECK ((membership_role = ANY (ARRAY['owner'::text, 'admin'::text, 'viewer'::text]))),
+    CONSTRAINT white_label_platform_memberships_status_check CHECK ((status = ANY (ARRAY['active'::text, 'invited'::text, 'disabled'::text, 'removed'::text])))
+);
+
+--
+-- Name: white_label_platforms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.white_label_platforms (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    slug text,
+    status text DEFAULT 'active'::text NOT NULL,
+    support_email text,
+    billing_email text,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT white_label_platforms_status_check CHECK ((status = ANY (ARRAY['active'::text, 'paused'::text, 'suspended'::text, 'archived'::text])))
+);
+
+--
 -- Name: applied_receipts applied_receipts_pkey; Type: CONSTRAINT; Schema: gridex_ack_authority; Owner: -
 --
 
@@ -174405,62 +174038,6 @@ ALTER TABLE ONLY gridex_invoice_groups.neutral_files
 
 ALTER TABLE ONLY gridex_invoice_groups.payment_period_corrections
     ADD CONSTRAINT payment_period_corrections_pkey PRIMARY KEY (company_id, invoice_id);
-
---
--- Name: single_credit_events single_credit_events_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_events
-    ADD CONSTRAINT single_credit_events_pkey PRIMARY KEY (id);
-
---
--- Name: single_credit_note_lines single_credit_note_lines_once_per_note; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_note_lines
-    ADD CONSTRAINT single_credit_note_lines_once_per_note UNIQUE (credit_note_id, original_line_id);
-
---
--- Name: single_credit_note_lines single_credit_note_lines_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_note_lines
-    ADD CONSTRAINT single_credit_note_lines_pkey PRIMARY KEY (id);
-
---
--- Name: single_credit_notes single_credit_notes_company_id_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_notes
-    ADD CONSTRAINT single_credit_notes_company_id_key UNIQUE (company_id, id);
-
---
--- Name: single_credit_notes single_credit_notes_idempotency_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_notes
-    ADD CONSTRAINT single_credit_notes_idempotency_key UNIQUE (company_id, idempotency_key);
-
---
--- Name: single_credit_notes single_credit_notes_number_key; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_notes
-    ADD CONSTRAINT single_credit_notes_number_key UNIQUE (company_id, credit_number);
-
---
--- Name: single_credit_notes single_credit_notes_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_notes
-    ADD CONSTRAINT single_credit_notes_pkey PRIMARY KEY (id);
-
---
--- Name: single_credit_series single_credit_series_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_series
-    ADD CONSTRAINT single_credit_series_pkey PRIMARY KEY (company_id);
 
 --
 -- Name: sources sources_pkey; Type: CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
@@ -181446,6 +181023,34 @@ ALTER TABLE ONLY public.website_public_contract_snapshots
     ADD CONSTRAINT website_public_contract_snapshots_pkey PRIMARY KEY (cache_key);
 
 --
+-- Name: white_label_platform_memberships white_label_platform_memberships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_pkey PRIMARY KEY (id);
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_user_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_user_key UNIQUE (white_label_platform_id, user_id);
+
+--
+-- Name: white_label_platforms white_label_platforms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platforms
+    ADD CONSTRAINT white_label_platforms_pkey PRIMARY KEY (id);
+
+--
+-- Name: white_label_platforms white_label_platforms_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platforms
+    ADD CONSTRAINT white_label_platforms_slug_key UNIQUE (slug);
+
+--
 -- Name: ack_correlation_source_scope; Type: INDEX; Schema: gridex_ack_authority; Owner: -
 --
 
@@ -181690,36 +181295,6 @@ CREATE INDEX invoice_group_review_window_idx ON gridex_invoice_groups.drafts USI
 --
 
 CREATE INDEX invoice_group_sources_invoice_idx ON gridex_invoice_groups.sources USING btree (company_id, invoice_id);
-
---
--- Name: single_credit_events_note_idx; Type: INDEX; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE INDEX single_credit_events_note_idx ON gridex_invoice_groups.single_credit_events USING btree (company_id, credit_note_id);
-
---
--- Name: single_credit_note_lines_invoice_idx; Type: INDEX; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE INDEX single_credit_note_lines_invoice_idx ON gridex_invoice_groups.single_credit_note_lines USING btree (company_id, original_invoice_id);
-
---
--- Name: single_credit_note_lines_note_idx; Type: INDEX; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE INDEX single_credit_note_lines_note_idx ON gridex_invoice_groups.single_credit_note_lines USING btree (company_id, credit_note_id);
-
---
--- Name: single_credit_note_lines_original_line_idx; Type: INDEX; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE INDEX single_credit_note_lines_original_line_idx ON gridex_invoice_groups.single_credit_note_lines USING btree (original_line_id);
-
---
--- Name: single_credit_notes_original_idx; Type: INDEX; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE INDEX single_credit_notes_original_idx ON gridex_invoice_groups.single_credit_notes USING btree (company_id, original_invoice_id);
 
 --
 -- Name: contract_request_scope; Type: INDEX; Schema: gridex_metering_method_changes; Owner: -
@@ -182350,6 +181925,12 @@ CREATE INDEX companies_operating_environment_idx ON public.companies USING btree
 --
 
 CREATE INDEX companies_production_status_idx ON public.companies USING btree (production_status, live_ediel_enabled);
+
+--
+-- Name: companies_white_label_platform_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX companies_white_label_platform_idx ON public.companies USING btree (white_label_platform_id);
 
 --
 -- Name: company_actor_test_runs_company_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -189984,6 +189565,18 @@ CREATE INDEX idx_fk_website_customer_applications_ce5a594509dd ON public.website
 CREATE INDEX idx_fk_website_customer_applications_d4a4a6e49ef1 ON public.website_customer_applications USING btree (assigned_to);
 
 --
+-- Name: idx_fk_white_label_platform_membershi_ead75c91aa8d; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_fk_white_label_platform_membershi_ead75c91aa8d ON public.white_label_platform_memberships USING btree (invited_by);
+
+--
+-- Name: idx_fk_white_label_platforms_bf780ac1a2ca; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_fk_white_label_platforms_bf780ac1a2ca ON public.white_label_platforms USING btree (created_by);
+
+--
 -- Name: idx_forecast_adjustments_company_run; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -192892,6 +192485,24 @@ CREATE INDEX website_customer_applications_review_idx ON public.website_customer
 --
 
 CREATE INDEX website_public_contract_snapshots_tenant_lookup_idx ON public.website_public_contract_snapshots USING btree (tenant_reference, channel, customer_type, publication_revision DESC NULLS LAST);
+
+--
+-- Name: white_label_platform_memberships_platform_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX white_label_platform_memberships_platform_idx ON public.white_label_platform_memberships USING btree (white_label_platform_id, status);
+
+--
+-- Name: white_label_platform_memberships_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX white_label_platform_memberships_user_idx ON public.white_label_platform_memberships USING btree (user_id, status);
+
+--
+-- Name: white_label_platforms_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX white_label_platforms_status_idx ON public.white_label_platforms USING btree (status, created_at DESC);
 
 --
 -- Name: gridex_api_client_permission_summary_v _RETURN; Type: RULE; Schema: public; Owner: -
@@ -196213,66 +195824,6 @@ CREATE TRIGGER price_timeline_group_invoice_hold BEFORE INSERT OR UPDATE OF comp
 --
 
 CREATE TRIGGER protect_replacement_number_from_credit BEFORE INSERT ON gridex_invoice_groups.full_credit_test_issues FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.fence_test_credit_replacement_number_v1();
-
---
--- Name: single_credit_events single_credit_events_immutable; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_events_immutable BEFORE DELETE OR UPDATE ON gridex_invoice_groups.single_credit_events FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
-
---
--- Name: single_credit_events single_credit_events_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_events_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.single_credit_events FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
-
---
--- Name: single_credit_note_lines single_credit_note_lines_guard; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_note_lines_guard BEFORE INSERT ON gridex_invoice_groups.single_credit_note_lines FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.single_credit_line_guard_v1();
-
---
--- Name: single_credit_note_lines single_credit_note_lines_immutable; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_note_lines_immutable BEFORE DELETE OR UPDATE ON gridex_invoice_groups.single_credit_note_lines FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
-
---
--- Name: single_credit_note_lines single_credit_note_lines_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_note_lines_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.single_credit_note_lines FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
-
---
--- Name: single_credit_notes single_credit_notes_immutable; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_notes_immutable BEFORE DELETE OR UPDATE ON gridex_invoice_groups.single_credit_notes FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
-
---
--- Name: single_credit_notes single_credit_notes_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_notes_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.single_credit_notes FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
-
---
--- Name: single_credit_notes single_credit_notes_total_guard; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE CONSTRAINT TRIGGER single_credit_notes_total_guard AFTER INSERT ON gridex_invoice_groups.single_credit_notes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.single_credit_total_guard_v1();
-
---
--- Name: single_credit_series single_credit_series_forward; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_series_forward BEFORE DELETE OR UPDATE ON gridex_invoice_groups.single_credit_series FOR EACH ROW EXECUTE FUNCTION gridex_invoice_groups.single_credit_series_forward_v1();
-
---
--- Name: single_credit_series single_credit_series_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
---
-
-CREATE TRIGGER single_credit_series_no_truncate BEFORE TRUNCATE ON gridex_invoice_groups.single_credit_series FOR EACH STATEMENT EXECUTE FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1();
 
 --
 -- Name: test_replacement_issues test_replacement_no_truncate; Type: TRIGGER; Schema: gridex_invoice_groups; Owner: -
@@ -200553,6 +200104,12 @@ CREATE TRIGGER gridex_ediel_route_profile_history_trg AFTER INSERT OR UPDATE ON 
 --
 
 CREATE TRIGGER gridex_fill_support_case_public_reference_v1 BEFORE INSERT OR UPDATE OF metadata ON public.customer_cases FOR EACH ROW WHEN ((((new.metadata ->> 'support_case'::text) = 'true'::text) AND (NULLIF(btrim((new.metadata ->> 'support_public_reference'::text)), ''::text) IS NULL))) EXECUTE FUNCTION public.gridex_fill_support_case_public_reference_v1();
+
+--
+-- Name: companies gridex_guard_company_white_label_platform; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_guard_company_white_label_platform BEFORE UPDATE OF white_label_platform_id ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_company_white_label_platform();
 
 --
 -- Name: grid_owner_contact_channels gridex_guard_grid_owner_contact_channel; Type: TRIGGER; Schema: public; Owner: -
@@ -208105,55 +207662,6 @@ ALTER TABLE ONLY gridex_invoice_groups.payment_period_corrections
     ADD CONSTRAINT payment_period_corrections_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES gridex_invoice_groups.drafts(company_id, invoice_id);
 
 --
--- Name: single_credit_events single_credit_events_note_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_events
-    ADD CONSTRAINT single_credit_events_note_fkey FOREIGN KEY (company_id, credit_note_id) REFERENCES gridex_invoice_groups.single_credit_notes(company_id, id) ON DELETE RESTRICT;
-
---
--- Name: single_credit_note_lines single_credit_note_lines_note_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_note_lines
-    ADD CONSTRAINT single_credit_note_lines_note_fkey FOREIGN KEY (company_id, credit_note_id) REFERENCES gridex_invoice_groups.single_credit_notes(company_id, id) ON DELETE RESTRICT;
-
---
--- Name: single_credit_note_lines single_credit_note_lines_original_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_note_lines
-    ADD CONSTRAINT single_credit_note_lines_original_fkey FOREIGN KEY (company_id, original_invoice_id) REFERENCES public.customer_invoices(company_id, id) ON DELETE RESTRICT;
-
---
--- Name: single_credit_note_lines single_credit_note_lines_original_line_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_note_lines
-    ADD CONSTRAINT single_credit_note_lines_original_line_id_fkey FOREIGN KEY (original_line_id) REFERENCES public.customer_invoice_lines(id) ON DELETE RESTRICT;
-
---
--- Name: single_credit_notes single_credit_notes_company_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_notes
-    ADD CONSTRAINT single_credit_notes_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
-
---
--- Name: single_credit_notes single_credit_notes_original_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_notes
-    ADD CONSTRAINT single_credit_notes_original_fkey FOREIGN KEY (company_id, original_invoice_id) REFERENCES public.customer_invoices(company_id, id) ON DELETE RESTRICT;
-
---
--- Name: single_credit_series single_credit_series_company_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE ONLY gridex_invoice_groups.single_credit_series
-    ADD CONSTRAINT single_credit_series_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
-
---
 -- Name: sources sources_billing_underlay_id_fkey; Type: FK CONSTRAINT; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -212058,6 +211566,13 @@ ALTER TABLE ONLY public.companies
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_suspended_by_fkey FOREIGN KEY (suspended_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
+-- Name: companies companies_white_label_platform_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_white_label_platform_id_fkey FOREIGN KEY (white_label_platform_id) REFERENCES public.white_label_platforms(id) ON DELETE SET NULL;
 
 --
 -- Name: company_actor_test_runs company_actor_test_runs_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -219368,6 +218883,34 @@ ALTER TABLE ONLY public.website_customer_applications
     ADD CONSTRAINT website_customer_applications_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
+-- Name: white_label_platform_memberships white_label_platform_memberships_invited_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_invited_by_fkey FOREIGN KEY (invited_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_white_label_platform_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platform_memberships
+    ADD CONSTRAINT white_label_platform_memberships_white_label_platform_id_fkey FOREIGN KEY (white_label_platform_id) REFERENCES public.white_label_platforms(id) ON DELETE CASCADE;
+
+--
+-- Name: white_label_platforms white_label_platforms_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.white_label_platforms
+    ADD CONSTRAINT white_label_platforms_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
 -- Name: applied_receipts; Type: ROW SECURITY; Schema: gridex_ack_authority; Owner: -
 --
 
@@ -220932,30 +220475,6 @@ ALTER TABLE gridex_invoice_groups.neutral_files ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE gridex_invoice_groups.payment_period_corrections ENABLE ROW LEVEL SECURITY;
-
---
--- Name: single_credit_events; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE gridex_invoice_groups.single_credit_events ENABLE ROW LEVEL SECURITY;
-
---
--- Name: single_credit_note_lines; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE gridex_invoice_groups.single_credit_note_lines ENABLE ROW LEVEL SECURITY;
-
---
--- Name: single_credit_notes; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE gridex_invoice_groups.single_credit_notes ENABLE ROW LEVEL SECURITY;
-
---
--- Name: single_credit_series; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
---
-
-ALTER TABLE gridex_invoice_groups.single_credit_series ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: sources; Type: ROW SECURITY; Schema: gridex_invoice_groups; Owner: -
@@ -227698,6 +227217,12 @@ CREATE POLICY gridex_mp_010d8bdf326d05b94c22 ON public.user_permission_overrides
 CREATE POLICY gridex_mp_0182672abcb331cb4c44 ON public.spot_price_intervals FOR INSERT TO authenticated WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
+-- Name: white_label_platform_memberships gridex_mp_01b8379c9889205cf0ca; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_01b8379c9889205cf0ca ON public.white_label_platform_memberships FOR INSERT TO service_role WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: website_application_review_items gridex_mp_01c3cd29967284522a55; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227824,6 +227349,14 @@ CREATE POLICY gridex_mp_096c5a8f44db1ff7a31b ON public.ediel_test_customers FOR 
 CREATE POLICY gridex_mp_0a1f685518dab5e57c86 ON public.billing_underlay_items FOR INSERT TO authenticated WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
 
 --
+-- Name: white_label_platforms gridex_mp_0a627e4ff0a84d95b0ca; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_0a627e4ff0a84d95b0ca ON public.white_label_platforms FOR SELECT TO authenticated USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (EXISTS ( SELECT 1
+   FROM public.white_label_platform_memberships wlm
+  WHERE ((wlm.white_label_platform_id = white_label_platforms.id) AND (wlm.user_id = ( SELECT auth.uid() AS uid)) AND (wlm.status = 'active'::text)))) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
+
+--
 -- Name: platform_actor_contacts gridex_mp_0a74a0276adee66d92c4; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -227924,6 +227457,12 @@ CREATE POLICY gridex_mp_116e85aadf105cc7a797 ON public.grid_owners FOR UPDATE TO
 --
 
 CREATE POLICY gridex_mp_11eef6914657a7931d4b ON public.platform_market_actors FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_12a427e174518f47049d; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_12a427e174518f47049d ON public.white_label_platform_memberships FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: operations_automation_runs gridex_mp_1358ad1e125c8696737f; Type: POLICY; Schema: public; Owner: -
@@ -228490,6 +228029,12 @@ CREATE POLICY gridex_mp_384d5252c67eafa4afa7 ON public.integration_api_rate_limi
 CREATE POLICY gridex_mp_38b8f04d61463c5b4054 ON public.campaign_versions FOR INSERT TO service_role WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
 
 --
+-- Name: white_label_platforms gridex_mp_391eae4c76d71c19230a; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_391eae4c76d71c19230a ON public.white_label_platforms FOR INSERT TO service_role WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: billing_export_run_items gridex_mp_39c7692b64cbd58c10c0; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -228686,6 +228231,12 @@ CREATE POLICY gridex_mp_44dc282512cfae47e6e6 ON public.campaign_versions FOR DEL
 --
 
 CREATE POLICY gridex_mp_450b9a64456e5c2ec1b3 ON public.platform_grid_owners FOR DELETE TO authenticated USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_451a6d8219b37f31faef; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_451a6d8219b37f31faef ON public.white_label_platform_memberships FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: normalized_metering_values gridex_mp_453fe883f8d1df8fad08; Type: POLICY; Schema: public; Owner: -
@@ -229571,6 +229122,12 @@ CREATE POLICY gridex_mp_76cbe00b21dedcebde55 ON public.ediel_routing_decisions F
 CREATE POLICY gridex_mp_76cf71020b9b79fec21f ON public.billing_import_batches FOR SELECT TO service_role USING ((true OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id))));
 
 --
+-- Name: white_label_platforms gridex_mp_771afb7d8e4840f8f9a1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_771afb7d8e4840f8f9a1 ON public.white_label_platforms FOR UPDATE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: customer_site_resolution gridex_mp_7744c129a3b191c8b22c; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230160,6 +229717,12 @@ CREATE POLICY gridex_mp_a2870afa4128459d44e4 ON public.price_plans FOR UPDATE TO
 CREATE POLICY gridex_mp_a2b42027800e73f372db ON public.platform_address_lookup_cache FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
 
 --
+-- Name: white_label_platform_memberships gridex_mp_a2c79b6899fab09477de; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_a2c79b6899fab09477de ON public.white_label_platform_memberships FOR UPDATE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: ediel_messages gridex_mp_a2f857be40f1e68ceb6e; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230218,6 +229781,12 @@ CREATE POLICY gridex_mp_a5cdf95b8fe460854bd5 ON public.company_email_dns_records
 --
 
 CREATE POLICY gridex_mp_a5f744341481a057ba49 ON public.customers FOR INSERT TO service_role WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_a5fcf942276a017a5351; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_a5fcf942276a017a5351 ON public.white_label_platform_memberships FOR DELETE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: webhook_deliveries gridex_mp_a6186c6d84748c343933; Type: POLICY; Schema: public; Owner: -
@@ -230736,6 +230305,12 @@ CREATE POLICY gridex_mp_c0b1359373fd63e8c60f ON public.spot_price_monthly_summar
 CREATE POLICY gridex_mp_c0ebb4512308e76e83d7 ON public.metering_values FOR SELECT TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)) OR (( SELECT auth.role() AS role) = 'service_role'::text) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id)) OR (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)))));
 
 --
+-- Name: white_label_platforms gridex_mp_c1132a0798025fef1ff6; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_c1132a0798025fef1ff6 ON public.white_label_platforms FOR DELETE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: platform_grid_area_geometries gridex_mp_c17b9382c059aa9ca00b; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230868,6 +230443,12 @@ CREATE POLICY gridex_mp_c88610620963c5464869 ON public.ediel_error_code_mappings
 CREATE POLICY gridex_mp_c88edb370e2f9de797f1 ON public.platform_actor_routes FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
 
 --
+-- Name: white_label_platforms gridex_mp_c8fed374f8250c8f69d3; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_c8fed374f8250c8f69d3 ON public.white_label_platforms FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: platform_data_import_runs gridex_mp_ca05971e93568a3d0690; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -230982,6 +230563,12 @@ CREATE POLICY gridex_mp_cfa3d9940938c05005e2 ON public.ediel_message_semantics F
 CREATE POLICY gridex_mp_cfcbcf2425fbc9f1d62e ON public.platform_grid_area_geometries FOR SELECT TO service_role USING (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((( SELECT auth.role() AS role) = 'service_role'::text) OR (( SELECT auth.uid() AS uid) IS NOT NULL))));
 
 --
+-- Name: white_label_platforms gridex_mp_d016eba457bca66775e4; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_d016eba457bca66775e4 ON public.white_label_platforms FOR DELETE TO service_role USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
+
+--
 -- Name: campaign_versions gridex_mp_d07bdcff8cb68ba693bd; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -231078,6 +230665,14 @@ CREATE POLICY gridex_mp_d5bab950bcd84458a6b8 ON public.platform_actor_contact_im
 CREATE POLICY gridex_mp_d5de3fecd20c4a56f964 ON public.price_plan_versions FOR DELETE TO authenticated USING ((( SELECT auth.role() AS role) = 'service_role'::text));
 
 --
+-- Name: white_label_platforms gridex_mp_d659d724e8e9b6c07470; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_d659d724e8e9b6c07470 ON public.white_label_platforms FOR SELECT TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (EXISTS ( SELECT 1
+   FROM public.white_label_platform_memberships wlm
+  WHERE ((wlm.white_label_platform_id = white_label_platforms.id) AND (wlm.user_id = ( SELECT auth.uid() AS uid)) AND (wlm.status = 'active'::text)))) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)));
+
+--
 -- Name: spot_price_sources gridex_mp_d69a559c8a6f2df2b88b; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -231136,6 +230731,12 @@ CREATE POLICY gridex_mp_d98b9ee36b5746b8ddc2 ON public.platform_actor_contact_im
 --
 
 CREATE POLICY gridex_mp_d9a2fca5e9c89052d94c ON public.company_email_settings FOR UPDATE TO service_role USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_read_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR public.gridex_can_write_company(company_id) OR (( SELECT auth.role() AS role) = 'service_role'::text)));
+
+--
+-- Name: white_label_platform_memberships gridex_mp_dabd0b207ba306c666d2; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_dabd0b207ba306c666d2 ON public.white_label_platform_memberships FOR UPDATE TO authenticated USING (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin)) WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: company_email_settings gridex_mp_dc223c70fdd727816062; Type: POLICY; Schema: public; Owner: -
@@ -231537,6 +231138,12 @@ CREATE POLICY gridex_mp_f3de1f1348d6608787ba ON public.customer_data_tasks FOR I
 --
 
 CREATE POLICY gridex_mp_f3efcd3f035867892012 ON public.grid_owner_contact_routes FOR INSERT TO service_role WITH CHECK (((( SELECT auth.role() AS role) = 'service_role'::text) OR ( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_user_can_manage_company(company_id))));
+
+--
+-- Name: white_label_platforms gridex_mp_f47cce367ce3cf0fc59a; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gridex_mp_f47cce367ce3cf0fc59a ON public.white_label_platforms FOR INSERT TO authenticated WITH CHECK (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin));
 
 --
 -- Name: admin_users_audit_events gridex_mp_f4c069fdabb642807952; Type: POLICY; Schema: public; Owner: -
@@ -241137,6 +240744,24 @@ ALTER TABLE public.website_customer_applications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.website_public_contract_snapshots ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: white_label_platform_memberships; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.white_label_platform_memberships ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: white_label_platform_memberships white_label_platform_memberships_select_v2; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY white_label_platform_memberships_select_v2 ON public.white_label_platform_memberships FOR SELECT TO dashboard_user, authenticated, anon, service_role, supabase_privileged_role, authenticator USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (user_id = ( SELECT auth.uid() AS uid)) OR public.gridex_user_has_white_label_admin_membership(white_label_platform_id)));
+
+--
+-- Name: white_label_platforms; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.white_label_platforms ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: SCHEMA gridex_ack_authority; Type: ACL; Schema: -; Owner: -
 --
 
@@ -246884,12 +246509,6 @@ REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_full_credit_intent_mutation_v1
 REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_full_credit_test_issue_mutation_v1() FROM PUBLIC;
 
 --
--- Name: FUNCTION deny_single_credit_mutation_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
---
-
-REVOKE ALL ON FUNCTION gridex_invoice_groups.deny_single_credit_mutation_v1() FROM PUBLIC;
-
---
 -- Name: FUNCTION deny_test_replacement_issue_mutation_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
 --
 
@@ -247002,30 +246621,6 @@ REVOKE ALL ON FUNCTION gridex_invoice_groups.read_test_replacement_group_v1(p_co
 --
 
 REVOKE ALL ON FUNCTION gridex_invoice_groups.require_payment_period_v1(p_company uuid, p_customer uuid, p_snapshot jsonb) FROM PUBLIC;
-
---
--- Name: FUNCTION single_credit_line_guard_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
---
-
-REVOKE ALL ON FUNCTION gridex_invoice_groups.single_credit_line_guard_v1() FROM PUBLIC;
-
---
--- Name: FUNCTION single_credit_receipt_v1(p_note gridex_invoice_groups.single_credit_notes, p_existing boolean); Type: ACL; Schema: gridex_invoice_groups; Owner: -
---
-
-REVOKE ALL ON FUNCTION gridex_invoice_groups.single_credit_receipt_v1(p_note gridex_invoice_groups.single_credit_notes, p_existing boolean) FROM PUBLIC;
-
---
--- Name: FUNCTION single_credit_series_forward_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
---
-
-REVOKE ALL ON FUNCTION gridex_invoice_groups.single_credit_series_forward_v1() FROM PUBLIC;
-
---
--- Name: FUNCTION single_credit_total_guard_v1(); Type: ACL; Schema: gridex_invoice_groups; Owner: -
---
-
-REVOKE ALL ON FUNCTION gridex_invoice_groups.single_credit_total_guard_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION verified_neutral_file_source(p_company uuid, p_invoice uuid, p_issue_hash text); Type: ACL; Schema: gridex_invoice_groups; Owner: -
@@ -256819,13 +256414,6 @@ REVOKE ALL ON FUNCTION public.gridex_issue_nordfin_invoice_numbers_v1(p_company_
 GRANT ALL ON FUNCTION public.gridex_issue_nordfin_invoice_numbers_v1(p_company_id uuid, p_environment text, p_export_item_ids uuid[], p_actor_user_id uuid) TO service_role;
 
 --
--- Name: FUNCTION gridex_issue_single_invoice_credit_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_idempotency_key text, p_reason text, p_lines jsonb); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.gridex_issue_single_invoice_credit_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_idempotency_key text, p_reason text, p_lines jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.gridex_issue_single_invoice_credit_v1(p_company_id uuid, p_original_invoice_id uuid, p_actor_user_id uuid, p_idempotency_key text, p_reason text, p_lines jsonb) TO service_role;
-
---
 -- Name: FUNCTION gridex_json_text(p_payload jsonb, VARIADIC p_keys text[]); Type: ACL; Schema: public; Owner: -
 --
 
@@ -260607,6 +260195,14 @@ GRANT ALL ON FUNCTION public.gridex_user_company_ids() TO authenticated;
 REVOKE ALL ON FUNCTION public.gridex_user_has_role_key(p_role_key text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_user_has_role_key(p_role_key text) TO service_role;
 GRANT ALL ON FUNCTION public.gridex_user_has_role_key(p_role_key text) TO authenticated;
+
+--
+-- Name: FUNCTION gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) TO service_role;
+GRANT ALL ON FUNCTION public.gridex_user_has_white_label_admin_membership(p_white_label_platform_id uuid) TO authenticated;
 
 --
 -- Name: FUNCTION gridex_validate_commercial_model_v1(p_company_id uuid, p_contract_product_version_id uuid); Type: ACL; Schema: public; Owner: -
@@ -265472,6 +265068,20 @@ GRANT ALL ON TABLE public.website_application_review_items TO service_role;
 --
 
 GRANT ALL ON TABLE public.website_public_contract_snapshots TO service_role;
+
+--
+-- Name: TABLE white_label_platform_memberships; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.white_label_platform_memberships TO authenticated;
+GRANT ALL ON TABLE public.white_label_platform_memberships TO service_role;
+
+--
+-- Name: TABLE white_label_platforms; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.white_label_platforms TO authenticated;
+GRANT ALL ON TABLE public.white_label_platforms TO service_role;
 
 --
 -- Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: public; Owner: -

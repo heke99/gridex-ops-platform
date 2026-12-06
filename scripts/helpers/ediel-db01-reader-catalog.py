@@ -69,9 +69,9 @@ READER_SCOPE_BY_SCHEMA = {
     # price-basis contract scope (20261205160000); same reader scope.
     'f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
-    # Genuine CI capture 008fa917 (PR #1304 head c58339f32, run 47682767627) = f3e10bd1 plus BILLNEG01.04
-    # single-invoice full/partial credit notes (20261207900000); same reader scope.
-    '008fa917e50877f17a6fb37c9d381015918d9646cc2adb2ac3e787d4f551e34e':
+    # Genuine CI capture ff862523 (schema batch PR #1313 head 0f61bbd24, run 47700258957) = f3e10bd1 plus
+    # white-label tables (20261207400000) and the provider mirror credited guard (20261207950000); same reader scope.
+    'ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'

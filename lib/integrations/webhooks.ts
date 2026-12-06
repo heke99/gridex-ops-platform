@@ -11,6 +11,7 @@ import { loadExternalTenantReference } from '@/lib/integrations/tenantContext'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 import { assertPublicResponsePayload, PublicPayloadSafetyError } from '@/lib/api/publicPayloadSafety'
 import { postPublicWebhook } from '@/lib/integrations/publicWebhookTransport'
+import { isPermanentWebhookTargetRejection } from '@/lib/integrations/webhookTargetRejection'
 import { PARTNER_API_VERSION } from '@/lib/partner-api/openApi'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
 import { loadWebhookCredentialClients, webhookCredentialDecision } from '@/lib/integrations/webhookCredentialPolicy'
@@ -1036,7 +1037,12 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         })
         deliveryUncertain += 1
       } else {
-        const deadLetter = attempts >= delivery.max_attempts
+        // A target the public-target guard rejects permanently (non-HTTPS,
+        // localhost/.local/.internal, private or loopback address) cannot succeed
+        // on retry: one counted attempt, straight to dead_letter. DNS lookup
+        // failures stay retryable.
+        const permanentTargetRejection = !providerResponded && isPermanentWebhookTargetRejection(error)
+        const deadLetter = permanentTargetRejection || attempts >= delivery.max_attempts
         await finalizeClaimedDelivery(delivery, {
           status: deadLetter ? 'dead_letter' : 'failed',
           attempts,
@@ -1047,7 +1053,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
           response_body: responseBody?.slice(0, 4000) ?? null,
           public_delivery_id: publicDeliveryId,
           request_body_hash: requestBodyHash,
-          failure_reason: errorMessage,
+          failure_reason: permanentTargetRejection ? `target_not_public: ${errorMessage}` : errorMessage,
           locked_at: null,
           locked_by: null,
           target_url: targetUrl,
