@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T19:39:14.906937+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554601920",
+  "generated_at": "2026-12-05T19:01:34.285444+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554405896",
   "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261207200200_audit19_requalify_erasure_plan_writer.sql",
-  "latest_migration_schema_effect": "Replaces gridex_customer_retention_until_v1 (fiscal-year end, 20261207200000) and gridex_customer_erasure_plan_v1 (attachment retention decision, 20261207200100) bodies and requalifies the erasure plan audit19 pin (20261207200200, helper a6cde9c6 -> 6d976b27); no table, grant or owner changes. Captured from PR #1295 head 36684cd69.",
+  "latest_migration": "20261207100300_audit19_requalify_p4_critical_row_change.sql",
+  "latest_migration_schema_effect": "P4 critical-row audit capture (20261207100000), session actor and shared-masterdata scope in gridex_audit_critical_row_change (20261207100100), audit triggers on grid_owners/customer_internal_notes (20261207100200) and AUDIT19 pin requalification a6cde9c6 -> 7075868e (20261207100300), on top of #1291 main f229ff609; captured from PR #1294 head 17cc58f90.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "36684cd69547c5ccb6c363a93be7e1fad4459d55",
-    "source_tree": "b7ce822cb3ff2f0a6940509fc1f6b0ffce867891",
+    "source_head": "17cc58f904f317a7943aa3f26db3d201a4f9d06a",
+    "source_tree": "61a1f6358bc72c897ae3db8a88430d8cb3669acb",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47554601920,
-    "workflow_job_id": 145781828882,
+    "workflow_run_id": 47554405896,
+    "workflow_job_id": 145781218728,
     "attempt": 1,
-    "artifact_id": 15949183210,
-    "artifact_name": "staff-schema-capture-36684cd69547c5ccb6c363a93be7e1fad4459d55",
-    "artifact_archive_sha256": "5e3c2b49ad1f6400b8dcbb34b7ec4988a3ba74efa8bdcf946a0a89e478b4c112",
-    "artifact_archive_bytes": 2317277,
-    "capture_receipt_sha256": "dbdb3972ce2a32f9dde1ae6ece0f4452732335d90b6be17fc6c76bf5b6d54f03",
+    "artifact_id": 15947543475,
+    "artifact_name": "staff-schema-capture-17cc58f904f317a7943aa3f26db3d201a4f9d06a",
+    "artifact_archive_sha256": "66820499ffa2ab16939011d0acadf40d05352607450c1cbf29f326ea61eca6d3",
+    "artifact_archive_bytes": 2318401,
+    "capture_receipt_sha256": "0a30b3a5e190fe18e12fce7e6af337d07249690d960d49ab1c899dd1836405db",
     "raw_output_sha256": {
       "database.types.ts": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-      "schema.sql": "f29ca40e4411cec7229309426a610ffe9f45f7b74f6a351ff05c91e9d012ea74",
-      "schema.fingerprint.json": "828dbc33024838d89adc0d6c12c112fcdfb3a6a735e0dc63b7235aecfed583ca"
+      "schema.sql": "57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f",
+      "schema.fingerprint.json": "e30bd194bf1c6f16330b3a2c0a76392bf340291b83442ac2497e917d5480684d"
     },
-    "schema_fingerprint": "6764b2edd9f3a35a70490ec830f8db54b6783b30eed1de4cdf19771ab8587f76",
-    "actual_capture_completed_at": "2026-12-05T19:39:14.906937+00:00",
+    "schema_fingerprint": "fd1d291f3caf4e4aa3a6aab43b67f73d478ae1f05e97219ee9b606837df83f00",
+    "actual_capture_completed_at": "2026-12-05T19:01:34.285444+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,11 +2300,10 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1793,
-      "sha256": "f5a0e8d4c9429fa520d3a9c5ceacbe99a8688caa8c5bf7b0e34afda65003cfa6"
+      "count": 1794,
+      "sha256": "a41a53c95c9104c7f16baa0fae6004b349c8c085728bdbb5ef0536e2d1830eb8"
     }
-  },
-  "pre_20261207_bfl_retention_fy_36684_active_generated_outputs_origin": {
+  },  "pre_20261207_p4_masterdata_audit_e457f_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "e457f7cf9bda6ead4b3a8c67aded3010dda1380b",
     "source_tree": "c8cc2ac3a2ff61e673b92ffd1400a0f9fe1fdd63",

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { beforeAudit19PlanRequal, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
+import { beforeAudit19P4Forward, beforeAudit19PlanRequal, beforeAudit19UnregForwards } from './helpers/audit19UnregPredecessor'
 
 // COMPONENT: real audit19 helper and real writer sources from the CI capture
 // (supabase/schema.sql), not native replay. The forward's DO blocks run verbatim;
@@ -19,7 +19,8 @@ const planSignature = 'public.gridex_customer_erasure_plan_v1(uuid,uuid)'
 // PR #1295: 20261203020020 body 8a54d493 (pinned by 20261206090000) and 20261207200100 body 7df7038f.
 const planOriginal = readFileSync('supabase/migrations/20261203020020_customer_gdpr_erasure_cases.sql', 'utf8')
 const planForward = readFileSync('supabase/migrations/20261207200100_customer_erasure_plan_attachment_retention_decision.sql', 'utf8')
-const helperPlanRequalHash = '6d976b278e91410cbeaaf8fe9513014333af2d2862b8d9f7aff68d4eaf465281'
+const helperPlanRequalHash = 'cce06369ce1cffc73ab503ec60affe9aab7e08c168e96e87b9fbd205d2b2d5ca'
+const p4Requal = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_customer_support_consumer_contract.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
 // Actual main (after PR #1289, applied in staging and production): 41ae39d2 -> c7b52c76 -> a6cde9c6.
@@ -118,7 +119,7 @@ function stripMaps(source: string) {
     .replace(/\$signatures\$[\s\S]*?\$signatures\$/, '<SIGNATURE_MAP>')
 }
 // schema.sql is the CI capture after both forwards (a6cde9c6); start from the reversed 41ae39d2 main helper.
-// After PR #1295 the capture holds 6d976b27; reverse its single erasure plan pin to a6cde9c6 first.
+// After PR #1295 the capture holds cce06369; reverse its single erasure plan pin to P4's 7075868e first.
 const capturedHelper = beforeAudit19PlanRequal(definition(schema, 'gridex_ediel_retention.audit19_source_contract_v1'))
 const mainHelper = beforeAudit19UnregForwards(capturedHelper)
 // Superseded pre-#1289 helper: rebuilt by removing #1289's exact five-key append.
@@ -202,6 +203,13 @@ async function applyPlanForward() {
   await db.exec('set local check_function_bodies=off')
   await db.exec(planBodyDdl('', body(definition(planForward, 'public.gridex_customer_erasure_plan_v1'))))
 }
+async function applyP4Pin() {
+  // P4 20261207100300 swaps only the critical-row trigger pin (a6cde9c6 -> 7075868e); run its slot verbatim.
+  const tag = /DO \$(audit19_[a-z0-9_]*slot[a-z0-9_]*)\$/.exec(p4Requal)
+  if (!tag) throw new Error('Missing P4 slot')
+  await db.exec(block(tag[1], p4Requal))
+  expect(hash(await source(helper))).toBe('7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded')
+}
 async function applyPlanRequal(includePostcheck = true) {
   await db.exec(block('audit19_requal_preflight', planRequal))
   const snapshot = /CREATE TEMPORARY TABLE gridex_audit19_plan_requal_function_scope\b[\s\S]*?;/.exec(planRequal)
@@ -228,7 +236,8 @@ async function dropHeld() {
 
 describe('audit19 registers the 33 repo-defined audit_logs writers that were never qualified', () => {
   beforeAll(async () => {
-    expect(hash(body(capturedHelper))).toBe(helperFinalMainHash)
+    // The capture may also carry the later P4 pin forward (20261207100300); its exact reversal must reach a6cde9c6.
+    expect(hash(body(beforeAudit19P4Forward(capturedHelper)))).toBe(helperFinalMainHash)
     expect(hash(body(mainHelper))).toBe(helperMainHash)
     expect(hash(body(helperPre1289(mainHelper)))).toBe(helperPre1289Hash)
     db = new PGlite()
@@ -443,6 +452,7 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
   it('erasure plan requalify: the replaced plan body is detected until 20261207200200 runs', async () => {
     await apply()
     await applyRequal()
+    await applyP4Pin()
     await applyPlanForward()
     expect(hash(await source(planSignature))).toBe('7df7038fbed3cc55d92354c95e98d46542b309083b8ed5b627ca91389a89bd04')
     await db.exec('savepoint stale_plan')
@@ -455,6 +465,7 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
   it('erasure plan requalify: changes exactly the plan pin and nothing else', async () => {
     await apply()
     await applyRequal()
+    await applyP4Pin()
     await applyPlanForward()
     const before = await source(helper)
     await applyPlanRequal()
@@ -470,6 +481,7 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
     await apply()
     await rejectedPlanRequal(/audit19_requal_exact_predecessor_helper_required|audit19_requal_exact_repo_source_owner_acl_header_required/)
     await applyRequal()
+    await applyP4Pin()
     await rejectedPlanRequal(/audit19_requal_exact_repo_source_owner_acl_header_required/)
     await applyPlanForward()
     await db.exec(`grant execute on function ${planSignature} to service_role`)
@@ -481,6 +493,7 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
   it('erasure plan requalify: aborts when already applied', async () => {
     await apply()
     await applyRequal()
+    await applyP4Pin()
     await applyPlanForward()
     await applyPlanRequal()
     await rejectedPlanRequal(/audit19_requal_exact_predecessor_helper_required/)
