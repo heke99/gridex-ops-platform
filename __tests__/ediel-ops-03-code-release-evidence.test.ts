@@ -82,9 +82,24 @@ const reviewedCleanReplayPinCurrent = reviewedReplayPinCurrent.replace(
   '2902fdd232d21f0f84dd2ffcd1b5d9b94417213f3e0fd25557c3faf91a27668e',
   '202c07a7a9f0a7ead472217693e6de816e98b5c69d05e1b36da164f55e1f6ca5',
 )
+// Qualify the storage helper pin that admits the white-label capture's clean-replay
+// fingerprint (PR #1297) only within the historical Git port.
+const reviewedWhiteLabelReplayPinCurrent = reviewedCleanReplayPinCurrent.replace(
+  '202c07a7a9f0a7ead472217693e6de816e98b5c69d05e1b36da164f55e1f6ca5',
+  'e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae',
+)
+function reviewedWhiteLabelReplayPinWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '9277be632f4567ed6f8558ef3b5a2997dfafb3be6d58f23d8d6f9bb7ffa7affb') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(reviewedWhiteLabelReplayPinCurrent).length !== 3) throw Error('fixture_reviewed_white_label_replay_pin_inverse_count')
+  const restored = Buffer.from(source.replaceAll(reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent))
+  if (sha256(restored) !== '5d396d3ad5d8d6aeca953b754676a05877e946167e0d346fcae75f41083b9a8a') throw Error('fixture_reviewed_white_label_replay_pin_inverse_digest_mismatch')
+  return restored
+}
 // Invert only the owner-approved quality-release-gates timeout raise (35 -> 50 minutes,
 // 2026-12-06) within the historical Git port. Restored bytes retain every earlier pin.
 function reviewedQualityGatesTimeoutWorkflow(bytes: Buffer) {
+  bytes = reviewedWhiteLabelReplayPinWorkflow(bytes)
   if (sha256(bytes) !== '5d396d3ad5d8d6aeca953b754676a05877e946167e0d346fcae75f41083b9a8a') return bytes
   const source = bytes.toString('utf8')
   const current = '  quality-release-gates:\n', raised = '    timeout-minutes: 50\n'
@@ -937,12 +952,14 @@ it.each([
   ['missing download', (source: string) => source.replace(source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0], '')],
   ['duplicate download', (source: string) => source + source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0]],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = source.includes(reviewedCleanReplayPinCurrent) ? reviewedCleanReplayPinCurrent : reviewedReplayPinCurrent
+    const pin = [reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(reviewedCleanReplayPinCurrent)
-    ? source.replace(reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent)
-    : source.replace(reviewedReplayPinCurrent, reviewedReplayPinPrevious)],
+  ['only one storage wrapper pin', (source: string) => source.includes(reviewedWhiteLabelReplayPinCurrent)
+    ? source.replace(reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent)
+    : source.includes(reviewedCleanReplayPinCurrent)
+      ? source.replace(reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent)
+      : source.replace(reviewedReplayPinCurrent, reviewedReplayPinPrevious)],
 ])('historical workflow port refuses %s without admitting current native proof', (_name, mutate) => {
   const file = '.github/workflows/ops-hardening.yml', source = readFileSync(file, 'utf8'), changed = mutate(source)
   expect(changed).not.toBe(source)
