@@ -3,7 +3,8 @@
 // BILLNEG01.04 concurrency proof: two REAL database connections (two psql sessions against the owned local stack)
 // credit the same single invoice at the same time. The issuer locks the original invoice (FOR UPDATE), so the second
 // transaction waits for the first one's COMMIT and then sees the remaining amount. The first transaction holds its
-// lock with pg_sleep before COMMIT, so the overlap is guaranteed rather than timing luck.
+// lock with pg_sleep before COMMIT; a third connection polls pg_stat_activity and requires A to be in pg_sleep and then B
+// to be waiting on a Lock before anything is released, so the overlap is proven rather than timing luck.
 // Expected: when the sum of the two partial credits exceeds the invoice exactly one succeeds (the other is refused with
 // single_invoice_credit_exceeds_remaining); when the sum fits, both succeed with distinct credit numbers. The total
 // credited amount never exceeds the invoice amount.
@@ -36,8 +37,9 @@ function session(script: string): Promise<Outcome> {
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-function issueScript(c: { companyId: string; invoiceId: string; actor: string; key: string; lineId: string; amount: string; holdSeconds: number }) {
-  return `BEGIN;
+function issueScript(c: { companyId: string; invoiceId: string; actor: string; key: string; lineId: string; amount: string; holdSeconds: number; app: string }) {
+  return `SET application_name = ${literal(c.app)};
+BEGIN;
 SET LOCAL request.jwt.claim.role='service_role';
 SET LOCAL request.jwt.claims='{"role":"service_role"}';
 SELECT public.gridex_issue_single_invoice_credit_v1(${literal(c.companyId)},${literal(c.invoiceId)},${literal(c.actor)},${literal(c.key)},
@@ -60,14 +62,28 @@ async function invoice(companyId: string, customerId: string) {
 const creditedInc = (invoiceId: string) => sql<string>(`SELECT to_jsonb(coalesce(sum(amount_inc_vat),0)::text) FROM gridex_invoice_groups.single_credit_notes WHERE original_invoice_id=${literal(invoiceId)}`)
 const noteCount = (invoiceId: string) => sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_invoice_groups.single_credit_notes WHERE original_invoice_id=${literal(invoiceId)}`)
 
+/** Third connection: waits until a backend with this application_name matches the condition (wait event), or fails. */
+async function waitForBackend(app: string, condition: string, what: string) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const found = sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity WHERE application_name=${literal(app)} AND ${condition}))`)
+    if (found) return
+    await pause(100)
+  }
+  throw new Error(`overlap_not_proven: ${what}`)
+}
+
 async function race(first: string, second: string) {
   const f = await seedNormalSwitchNativeFixture()
   const actor = await nativeUser(f.companyId, [PERMISSION])
   const { invoiceId, lineId } = await invoice(f.companyId, f.customerId)
   const base = { companyId: f.companyId, invoiceId, actor: actor.id, lineId }
-  const a = session(issueScript({ ...base, key: 'race-' + randomUUID(), amount: first, holdSeconds: 2 }))
-  await pause(500) // A holds the invoice lock for 2 s; B starts while A is still uncommitted
-  const b = session(issueScript({ ...base, key: 'race-' + randomUUID(), amount: second, holdSeconds: 0 }))
+  const appA = 'credit-race-a-' + randomUUID(), appB = 'credit-race-b-' + randomUUID()
+  const a = session(issueScript({ ...base, key: 'race-' + randomUUID(), amount: first, holdSeconds: 3, app: appA }))
+  // A has issued its credit (holds the invoice row lock) and sits uncommitted in pg_sleep.
+  await waitForBackend(appA, `wait_event = 'PgSleep'`, 'A never reached its uncommitted hold')
+  const b = session(issueScript({ ...base, key: 'race-' + randomUUID(), amount: second, holdSeconds: 0, app: appB }))
+  // B must really be blocked on A's lock; otherwise the sessions did not overlap and the test proves nothing.
+  await waitForBackend(appB, `wait_event_type = 'Lock'`, 'B never waited for the invoice lock held by A')
   return { results: await Promise.all([a, b]), invoiceId }
 }
 
@@ -83,7 +99,6 @@ describe('BILLNEG01.04 samtidiga krediter av samma faktura (två riktiga anslutn
     expect(ok[0].stdout).toMatch(/KR-\d{6,}/)
     expect(noteCount(invoiceId)).toBe(1)
     expect(Number(creditedInc(invoiceId))).toBe(-187.5)
-    expect(Math.abs(Number(creditedInc(invoiceId)))).toBeLessThanOrEqual(375)
   }, 60000)
 
   it('två delkrediter som ryms: båda lyckas med olika kreditnummer och totalen är summan', async () => {
@@ -95,6 +110,5 @@ describe('BILLNEG01.04 samtidiga krediter av samma faktura (två riktiga anslutn
     expect(new Set(numbers).size).toBe(2)
     expect(noteCount(invoiceId)).toBe(2)
     expect(Number(creditedInc(invoiceId))).toBe(-137.5)
-    expect(Math.abs(Number(creditedInc(invoiceId)))).toBeLessThanOrEqual(375)
   }, 60000)
 })
