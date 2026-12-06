@@ -21,6 +21,7 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 import { approveAndSendReadyInvoicesForMonth as approveMonth } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { previewInvoiceFileSelection, createInvoiceFile } from '@/lib/billing/invoiceFileExport'
@@ -53,6 +54,8 @@ async function buildPricedChain(): Promise<Chain> {
   await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
   await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
   await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+  // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+  await seedCompanyBillingSettingsNative(f.companyId)
   const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
   must(generated.underlays === 1 && generated.readyForPricing === 1, `underlay:${JSON.stringify(generated)}`)
   const underlayId = String(generated.results[0].underlayId)
@@ -327,6 +330,8 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
     await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
     await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
     await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+    // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+    await seedCompanyBillingSettingsNative(f.companyId)
     const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
     const ready = generated.results.find(result => result.status === 'ready_for_pricing')
     must(ready, `underlay:${JSON.stringify(generated)}`)

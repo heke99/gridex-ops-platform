@@ -17,6 +17,7 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 
 const MONTHS: Array<[string, number, number, number]> = [['2026-09', 9, 30, 30], ['2026-10', 10, 1, 31], ['2026-11', 11, 1, 30]]
 
@@ -25,6 +26,8 @@ it('builds three prepared approval graphs and the tenant/actor boundary', async 
   await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
   await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
   await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+  // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+  await seedCompanyBillingSettingsNative(f.companyId)
   const graphs: Array<{ exportItemId: string; preparationEvidenceSha256: string }> = []
   for (const [month, monthNumber, first, last] of MONTHS) {
     for (let day = first; day <= last; day++) {
