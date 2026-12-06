@@ -27,7 +27,8 @@
 --     Fel (PII): hela kroppen ligger i ett EXCEPTION-block som kastar om med samma SQLSTATE och bara egen
 --     kod eller värdefritt MESSAGE plus tabell-/triggernamn; aldrig DETAIL, HINT eller radvärden.
 --     Resultatet innehåller bara antal (och körnings-id), inga kund-, anläggnings- eller mätpunkts-id.
---  2. Målmängd = exakt lista (alla kunder). Inga kunder kvar => no-op (idempotent).
+--  2. Målmängd = exakt lista (alla kunder). Inga kunder kvar => no-op (idempotent). Finns ingen av de
+--     listade kunderna (staging, ren replay) => no-op oavsett andra kunder; finns minst en gäller allt nedan.
 --     Okänd kund, fel antal eller fel bolag => avbrott.
 --  3. Radmängd = FK-hölje (alla scheman, alla FK-åtgärder) från kunderna, plus namngivna icke-FK-
 --     referenser (polymorfa entity_id m.m.). Varje rad i mängden som pekar på en kund, anläggning
@@ -422,6 +423,11 @@ BEGIN
     RAISE EXCEPTION 'test_customer_wipe_expected_list_invalid';
   END IF;
   PERFORM 1 FROM public.customers FOR UPDATE;
+  -- Ingen av de listade kunderna finns (staging, ren replay, omkörning): no-op oavsett andra kunder.
+  -- Inget köas och inget raderas; tabellen och funktionerna ovan skapas ändå.
+  IF EXISTS (SELECT 1 FROM public.customers) AND NOT EXISTS (SELECT 1 FROM public.customers WHERE id = ANY (v_expected)) THEN
+    RETURN jsonb_build_object('noop', true, 'reason', 'no_listed_customers_present');
+  END IF;
   IF EXISTS (SELECT 1 FROM public.customers WHERE id <> ALL (v_expected)) THEN
     RAISE EXCEPTION 'test_customer_wipe_unlisted_customer_exists'
       USING DETAIL = format('unlisted=%s', (SELECT count(*) FROM public.customers WHERE id <> ALL (v_expected)));

@@ -252,6 +252,35 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('is a no-op when none of the listed customers exists, whatever other customers exist (staging, replay)', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(MIGRATION)
+      await db.exec(`set session_replication_role = replica`)
+      await seed(db, 'public.customers', { id: OUTSIDE, company_id: OTHER, is_test_data: false })
+      await db.exec(`set session_replication_role = origin`)
+      const before = (await db.query(`select * from customers order by id`)).rows
+      const audit = await count(db, `select 1 from audit_logs`)
+      const queue = await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1`)
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: true, reason: 'no_listed_customers_present' } })
+      expect((await db.query(`select * from customers order by id`)).rows).toEqual(before)
+      expect(await count(db, `select 1 from audit_logs`)).toBe(audit)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1`)).toBe(queue)
+    })
+  }, 600_000)
+
+  it('still aborts when one listed customer exists together with an unlisted one', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`set session_replication_role = replica`)
+      await db.query(`delete from customers where id <> $1 and id = any($2)`, [C423, Object.keys(TARGETS)])
+      await seed(db, 'public.customers', { id: OUTSIDE, company_id: OTHER, is_test_data: true })
+      await db.exec(`set session_replication_role = origin; savepoint s`)
+      await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_unlisted_customer_exists/)
+      await db.exec('rollback to savepoint s')
+      expect(await count(db, `select 1 from customers`)).toBe(2)
+    })
+  }, 600_000)
+
   it('aborts when any customer outside the list exists, before changing anything', async () => {
     await inTransaction(async (db) => {
       await db.exec(`set session_replication_role = replica`)
