@@ -441,6 +441,21 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('purges target audit rows that mention a root id only inside jsonb, in any letter case, in one scan', async () => {
+    await inTransaction(async (db) => {
+      await plant(db, async () => {
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'note', entity_id: 'free-text', action: 'note.added',
+          metadata: { nested: [{ ref: `x-${SANCTIONED.toUpperCase()}-y` }] }, system_actor: 'fixture', actor_type: 'system' })
+        await db.query(`insert into public.masterdata_audit_log (entity_type, entity_id, action, new_data) values ('note', $1, 'update', $2)`,
+          [uuid(), JSON.stringify({ text: `see ${C423.toUpperCase()}` })])
+      })
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from audit_logs where action = 'note.added'`)).toBe(0)
+      expect(await count(db, `select 1 from masterdata_audit_log`)).toBe(0)
+      expect(await count(db, `select 1 from audit_logs`)).toBe(1)
+    })
+  }, 600_000)
+
   it('skips global tables without tenant/reference columns (e.g. geodata) in the final verification', async () => {
     await inTransaction(async (db) => {
       await db.exec(`create table public.zz_global_geodata (id uuid primary key default gen_random_uuid(), label text, feature jsonb)`)

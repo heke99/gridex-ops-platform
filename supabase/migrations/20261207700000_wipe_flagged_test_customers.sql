@@ -44,9 +44,13 @@
 --     customer_id, site_id, customer_site_id, metering_point_id, entity_id, resource_id, aggregate_id,
 --     external_customer_id) eller en FK mot någon tabell i raderingsmängden, samt revisionstabellerna,
 --     raderingsmängdens tabeller och p_nonfk_refs-tabellerna. Tabeller utan sådana kolumner (global
---     geodata, global prisdata) hoppas över. uuid-kolumner jämförs med likhet mot alla uuid-nyckelvärden,
---     textkolumner med lower(...) = ANY; substring (LIKE ANY mot rot-id: kund, anläggning, mätpunkt) görs
---     bara i revisionstabellerna, raderingsmängdens tabeller och p_nonfk_refs-tabellerna. Inget regexp.
+--     geodata, global prisdata) hoppas över. Likhet: uuid-kolumner mot alla uuid-nyckelvärden och text-
+--     kolumner som heter id eller slutar på _id (lower(...) = ANY); övriga kolumner (action, status ...)
+--     jämförs inte. Substring: ETT skiftlägesokänsligt regex per tabell, concat_ws(' ', text-/jsonb-
+--     kolumner) ~* alternering av rot-id (kund, anläggning, mätpunkt), bara i raderingsmängdens tabeller
+--     och p_nonfk_refs-tabellerna. Revisionstabellerna skannas en gång i purgen; träffarna (nyckel och
+--     company_id) samlas i en temptabell som bolagsspärren och raderingen går mot, och slutkontrollen av
+--     dem gör bara likhetsjämförelser.
 --     lock_timeout 5s och statement_timeout 90s gör att körningen avbryts i stället för att hålla lås.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '90s';
@@ -140,6 +144,43 @@ GRANT EXECUTE ON FUNCTION public.gridex_confirm_customer_test_wipe_storage_v1(js
 -- Raderar alla rader i en mängd (temp-tabell med rel, k) i EN sats: en writable CTE med en DELETE per relation.
 -- RI-kontroller (även RESTRICT, som inte kan fördröjas) körs vid satsens slut och ser då alla raderingar, så
 -- cykler av RESTRICT-/NO ACTION-FK:er inom mängden går igenom. Ingen CASCADE-DDL, inga FK-ändringar.
+-- Predikat (alias x) för "raden finns i mängden p_set": enkel primärnyckel jämförs med likhet
+-- (indexerbart, inga stora kolumner läses); annars jämförs nyckeluttrycket ur wipe_key.
+CREATE FUNCTION pg_temp.gridex_wipe_key_pred_v1(p_rel regclass, p_set regclass) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $kp$
+  SELECT CASE WHEN kc.pkcol IS NOT NULL
+    THEN format('x.%I IN (SELECT (k ->> %L)::%s FROM %s WHERE rel = %s)', kc.pkcol, kc.pkcol, kc.pktype, p_set, p_rel::oid)
+    ELSE format('%s IN (SELECT k FROM %s WHERE rel = %s)', format(kc.expr, 'x'), p_set, p_rel::oid) END
+  FROM wipe_key kc WHERE kc.rel = p_rel
+$kp$;
+
+-- Ett skiftlägesokänsligt regex-predikat (alias x) över alla text-/jsonb-kolumner i en tabell:
+-- concat_ws(' ', ...) ~* $3 (alternering av rot-id). En skanning per tabell, inget lower() per kolumn.
+CREATE FUNCTION pg_temp.gridex_wipe_substring_pred_v1(p_rel regclass) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $sp$
+  SELECT string_agg(format('concat_ws('' '', %s) ~* $3', cols), ' OR ')
+  FROM (SELECT string_agg(format('x.%I::text', attname), ', ' ORDER BY attnum) AS cols
+        FROM (SELECT a.attname, a.attnum, (row_number() OVER (ORDER BY a.attnum) - 1) / 90 AS chunk
+              FROM pg_attribute a
+              WHERE a.attrelid = p_rel AND a.attnum > 0 AND NOT a.attisdropped
+                AND a.atttypid = ANY (ARRAY['text', 'text[]', 'character varying', 'jsonb', 'json']::regtype[])) c
+        GROUP BY chunk) g
+$sp$;
+
+-- Likhetspredikat (alias x): uuid-kolumner mot $1, uuid[] överlapp mot $1, och text-/varchar-kolumner
+-- som heter id eller slutar på _id mot $2 (gemener) och $4 (textnyckelvärden). Övriga kolumner jämförs inte.
+CREATE FUNCTION pg_temp.gridex_wipe_equality_pred_v1(p_rel regclass) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $ep$
+  SELECT string_agg(CASE
+      WHEN a.atttypid = 'uuid'::regtype THEN format('x.%I = ANY ($1)', a.attname)
+      WHEN a.atttypid = 'uuid[]'::regtype THEN format('x.%I && $1', a.attname)
+      ELSE format('lower(x.%I) = ANY ($2) OR x.%I = ANY ($4)', a.attname, a.attname) END, ' OR ' ORDER BY a.attnum)
+  FROM pg_attribute a
+  WHERE a.attrelid = p_rel AND a.attnum > 0 AND NOT a.attisdropped
+    AND (a.atttypid = ANY (ARRAY['uuid', 'uuid[]']::regtype[])
+      OR (a.atttypid = ANY (ARRAY['text', 'character varying']::regtype[]) AND (a.attname = 'id' OR a.attname LIKE '%\_id')))
+$ep$;
+
 CREATE FUNCTION pg_temp.gridex_wipe_delete_set_v1(p_set regclass) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $del$
 DECLARE
@@ -149,10 +190,10 @@ DECLARE
   v_i int := 0;
   v_out jsonb;
 BEGIN
-  FOR r IN EXECUTE format('SELECT DISTINCT s.rel, kc.expr FROM %s s JOIN wipe_key kc ON kc.rel = s.rel ORDER BY 1', p_set) LOOP
+  FOR r IN EXECUTE format('SELECT DISTINCT s.rel FROM %s s ORDER BY 1', p_set) LOOP
     v_i := v_i + 1;
-    v_ctes := v_ctes || format('d%s AS (DELETE FROM %s x WHERE %s IN (SELECT k FROM %s WHERE rel = %s) RETURNING 1)',
-      v_i, r.rel, format(r.expr, 'x'), p_set, r.rel::oid);
+    v_ctes := v_ctes || format('d%s AS (DELETE FROM %s x WHERE %s RETURNING 1)',
+      v_i, r.rel, pg_temp.gridex_wipe_key_pred_v1(r.rel, p_set));
     v_sel := v_sel || format('(%L, (SELECT count(*) FROM d%s))', r.rel::text, v_i);
   END LOOP;
   IF v_i = 0 THEN RETURN '{}'::jsonb; END IF;
@@ -188,10 +229,10 @@ DECLARE
   v_res jsonb;
   v_ids uuid[];
   v_ids_text text[];
-  v_root_patterns text[];
+  v_root_re text;
   v_keytext text[];
   v_substring regclass[];
-  v_dummy text := ' OR (false AND $1 IS NOT NULL AND $2 IS NOT NULL AND $3 IS NOT NULL AND $4 IS NOT NULL)';
+  v_dummy text := ' OR (false AND $1 IS NOT NULL AND $2 IS NOT NULL AND $3::text IS NOT NULL AND $4 IS NOT NULL)';
   v_xid_text text := (mod((pg_current_xact_id()::text)::numeric, 4294967296)::bigint)::text;
   r record;
   v_sql text;
@@ -268,7 +309,11 @@ BEGIN
     SELECT c.oid AS rel,
       coalesce((SELECT 'jsonb_build_object(' || string_agg(format('%L, %%1$s.%I', a.attname, a.attname), ', ' ORDER BY k.o) || ')'
          FROM pg_index i, unnest(i.indkey) WITH ORDINALITY k(n, o) JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.n
-         WHERE i.indrelid = c.oid AND i.indisprimary), 'jsonb_build_object(''ctid'', %1$s.ctid::text)') AS expr
+         WHERE i.indrelid = c.oid AND i.indisprimary), 'jsonb_build_object(''ctid'', %1$s.ctid::text)') AS expr,
+      (SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
+         WHERE i.indrelid = c.oid AND i.indisprimary AND i.indnkeyatts = 1) AS pkcol,
+      (SELECT format_type(a.atttypid, a.atttypmod) FROM pg_index i JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0]
+         WHERE i.indrelid = c.oid AND i.indisprimary AND i.indnkeyatts = 1) AS pktype
     FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace);
 
   INSERT INTO wipe_rows SELECT 'public.customers'::regclass, jsonb_build_object('id', id), 0 FROM unnest(v_targets) id;
@@ -457,30 +502,23 @@ BEGIN
 
   v_ids := ARRAY(SELECT id::uuid FROM wipe_ids);
   v_ids_text := ARRAY(SELECT id FROM wipe_ids);
-  v_root_patterns := ARRAY(SELECT '%' || id::text || '%' FROM unnest(v_root_ids) id);
+  v_root_re := (SELECT string_agg(DISTINCT id::text, '|') FROM unnest(v_root_ids) id);
   v_keytext := ARRAY(SELECT v FROM wipe_keytext);
 
-  -- Likhet på uuid-/textkolumner (entity_id, resource_id, row_id, aggregate_id ...) mot hela id-mängden;
-  -- substring (LIKE ANY, inget regexp) bara mot rot-id i jsonb/text. Revisionstabellerna är små.
-  CREATE TEMP TABLE wipe_audit (rel regclass, k jsonb, PRIMARY KEY (rel, k)) ON COMMIT DROP;
+  -- Varje revisionstabell skannas EN gång: likhet (uuid-kolumner, text-id-kolumner) plus ett enda
+  -- skiftlägesokänsligt regex mot rot-id över alla text-/jsonb-kolumner, plus xmin. Träffarnas nyckel och
+  -- company_id samlas i wipe_audit; bolagsspärren och raderingen går sedan mot den (efter id).
+  CREATE TEMP TABLE wipe_audit (rel regclass, k jsonb, company_id uuid, PRIMARY KEY (rel, k)) ON COMMIT DROP;
   FOREACH v_sql IN ARRAY p_audit_purge_tables LOOP
     IF to_regclass(v_sql) IS NULL THEN CONTINUE; END IF;
-    SELECT string_agg(pred, ' OR ') INTO v_pred FROM (
-      SELECT CASE
-        WHEN a.atttypid = 'uuid'::regtype THEN format('x.%I = ANY ($1)', a.attname)
-        WHEN a.atttypid = 'uuid[]'::regtype THEN format('x.%I && $1', a.attname)
-        WHEN a.atttypid IN ('text'::regtype, 'character varying'::regtype) THEN
-          format('lower(x.%I) = ANY ($2) OR x.%I = ANY ($4) OR lower(x.%I) LIKE ANY ($3)', a.attname, a.attname, a.attname)
-        ELSE format('lower(x.%I::text) LIKE ANY ($3)', a.attname)
-      END AS pred
-      FROM pg_attribute a
-      WHERE a.attrelid = to_regclass(v_sql) AND a.attnum > 0 AND NOT a.attisdropped
-        AND a.atttypid = ANY (ARRAY['uuid', 'uuid[]', 'text', 'text[]', 'character varying', 'jsonb', 'json']::regtype[])
-    ) s;
-    EXECUTE format('INSERT INTO wipe_audit SELECT %s, %s FROM %s x WHERE %s OR x.xmin = %L::xid %s ON CONFLICT DO NOTHING',
-      to_regclass(v_sql)::oid, format((SELECT expr FROM wipe_key WHERE rel = to_regclass(v_sql)), 'x'), to_regclass(v_sql),
-      coalesce(v_pred, 'false'), v_xid_text, v_dummy)
-      USING v_ids, v_ids_text, v_root_patterns, v_keytext;
+    v_pred := concat_ws(' OR ', pg_temp.gridex_wipe_equality_pred_v1(to_regclass(v_sql)),
+      CASE WHEN v_root_re IS NOT NULL THEN pg_temp.gridex_wipe_substring_pred_v1(to_regclass(v_sql)) END);
+    EXECUTE format('INSERT INTO wipe_audit SELECT %s, %s, %s FROM %s x WHERE %s OR x.xmin = %L::xid %s ON CONFLICT DO NOTHING',
+      to_regclass(v_sql)::oid, format((SELECT expr FROM wipe_key WHERE rel = to_regclass(v_sql)), 'x'),
+      CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass(v_sql) AND attname = 'company_id' AND NOT attisdropped)
+        THEN 'x.company_id::uuid' ELSE 'NULL::uuid' END,
+      to_regclass(v_sql), coalesce(nullif(v_pred, ''), 'false'), v_xid_text, v_dummy)
+      USING v_ids, v_ids_text, v_root_re, v_keytext;
   END LOOP;
   -- FK-hölje från träffarna (barn som annars blockerar raderingen, t.ex. gaps/witnesses -> facts).
   v_depth := 0;
@@ -489,21 +527,20 @@ BEGIN
     FOR r IN SELECT f.*, kc.expr AS ckey, kp.expr AS pkey FROM wipe_fk f
              JOIN wipe_key kc ON kc.rel = f.child JOIN wipe_key kp ON kp.rel = f.parent
              WHERE f.parent IN (SELECT DISTINCT rel FROM wipe_audit) LOOP
-      EXECUTE format('INSERT INTO wipe_audit SELECT %s, %s FROM %s x WHERE (%s) IN (SELECT %s FROM %s y WHERE %s IN (SELECT k FROM wipe_audit WHERE rel = %s)) ON CONFLICT DO NOTHING',
-        r.child::oid, format(r.ckey, 'x'), r.child::regclass, r.ccols, r.pcols, r.parent::regclass, format(r.pkey, 'y'), r.parent::oid);
+      EXECUTE format('INSERT INTO wipe_audit SELECT %s, %s, %s FROM %s x WHERE (%s) IN (SELECT %s FROM %s y WHERE %s IN (SELECT k FROM wipe_audit WHERE rel = %s)) ON CONFLICT DO NOTHING',
+        r.child::oid, format(r.ckey, 'x'),
+        CASE WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = r.child AND attname = 'company_id' AND NOT attisdropped)
+          THEN 'x.company_id::uuid' ELSE 'NULL::uuid' END,
+        r.child::regclass, r.ccols, r.pcols, r.parent::regclass, format(r.pkey, 'y'), r.parent::oid);
       GET DIAGNOSTICS v_n = ROW_COUNT; v_added := v_added + v_n;
     END LOOP;
     v_depth := v_depth + 1;
     EXIT WHEN v_added = 0;
     IF v_depth > 64 THEN RAISE EXCEPTION 'test_customer_wipe_audit_closure_unbounded'; END IF;
   END LOOP;
-  -- Ingen träff får tillhöra ett annat bolag (tenant-isolering): då avbryts allt.
-  FOR r IN SELECT DISTINCT w.rel, kc.expr FROM wipe_audit w JOIN wipe_key kc ON kc.rel = w.rel
-           JOIN pg_attribute a ON a.attrelid = w.rel AND a.attname = 'company_id' AND NOT a.attisdropped LOOP
-    EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_audit WHERE rel = %s) AND x.company_id IS NOT NULL AND x.company_id::uuid <> ALL ($1)',
-      r.rel, format(r.expr, 'x'), r.rel::oid) INTO v_n USING v_companies;
-    IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_foreign_company_audit_row %', r.rel; END IF;
-  END LOOP;
+  -- Ingen träff får tillhöra ett annat bolag (tenant-isolering): då avbryts allt (mot temptabellen).
+  SELECT w.rel INTO r FROM wipe_audit w WHERE w.company_id IS NOT NULL AND w.company_id <> ALL (v_companies) LIMIT 1;
+  IF FOUND THEN RAISE EXCEPTION 'test_customer_wipe_foreign_company_audit_row %', r.rel; END IF;
   SET CONSTRAINTS ALL IMMEDIATE;
   FOR r IN SELECT DISTINCT w.rel FROM wipe_audit w JOIN pg_class c ON c.oid = w.rel WHERE c.relforcerowsecurity LOOP
     EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY', r.rel);
@@ -529,8 +566,8 @@ BEGIN
     EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_rows WHERE rel = %s)', r.rel, format(r.expr, 'x'), r.rel::oid) INTO v_n;
     IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_rows_remaining % %', r.rel, v_n; END IF;
   END LOOP;
-  FOR r IN SELECT DISTINCT w.rel, kc.expr FROM wipe_audit w JOIN wipe_key kc ON kc.rel = w.rel LOOP
-    EXECUTE format('SELECT count(*) FROM %s x WHERE %s IN (SELECT k FROM wipe_audit WHERE rel = %s)', r.rel, format(r.expr, 'x'), r.rel::oid) INTO v_n;
+  FOR r IN SELECT DISTINCT w.rel FROM wipe_audit w LOOP
+    EXECUTE format('SELECT count(*) FROM %s x WHERE %s', r.rel, pg_temp.gridex_wipe_key_pred_v1(r.rel, 'wipe_audit'::regclass)) INTO v_n;
     IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_audit_rows_remaining % %', r.rel, v_n; END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM unnest(p_guard_triggers) g
@@ -551,12 +588,14 @@ BEGIN
     IF v_n <> r.before THEN RAISE EXCEPTION 'test_customer_wipe_other_customer_rows_changed %', r.child::regclass; END IF;
   END LOOP;
   -- Katalogdriven referenskontroll (se rubriken för urvalet). Tabeller utan tenant-/referenskolumner
-  -- (global geodata, global prisdata) hoppas över. uuid-kolumner: likhet mot hela id-mängden. Text-
-  -- kolumner: lower(...) = ANY. Substring (LIKE ANY mot rot-id, skiftlägesokänsligt) bara i
-  -- revisionstabellerna, raderingsmängdens tabeller och p_nonfk_refs-tabellerna. En sats per tabell.
-  v_substring := ARRAY(SELECT to_regclass(t) FROM unnest(p_audit_purge_tables) t WHERE to_regclass(t) IS NOT NULL)
-    || ARRAY(SELECT DISTINCT rel FROM wipe_rows)
+  -- (global geodata, global prisdata) hoppas över. Likhet: uuid-kolumner och text-id-kolumner (id, *_id).
+  -- Substring: ett skiftlägesokänsligt regex mot rot-id, en skanning per tabell, bara i raderingsmängdens
+  -- tabeller och p_nonfk_refs-tabellerna. Revisionstabellerna substringskannas INTE igen: deras träffar är
+  -- redan raderade efter id i denna transaktion; här kontrolleras bara likhetskolumnerna.
+  v_substring := ARRAY(SELECT DISTINCT rel FROM wipe_rows)
     || ARRAY(SELECT to_regclass(split_part(t, ':', 1)) FROM unnest(p_nonfk_refs) t WHERE to_regclass(split_part(t, ':', 1)) IS NOT NULL);
+  v_substring := ARRAY(SELECT u FROM unnest(v_substring) u
+                       WHERE u <> ALL (ARRAY(SELECT to_regclass(t) FROM unnest(p_audit_purge_tables) t WHERE to_regclass(t) IS NOT NULL)));
   FOR r IN SELECT c.oid::regclass AS rel, c.oid = ANY (v_substring) AS sub
            FROM pg_class c
            WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relpersistence = 'p'
@@ -565,25 +604,16 @@ BEGIN
              AND NOT (c.oid = ANY (ARRAY(SELECT to_regclass(t) FROM unnest(p_retained_tables) t)))
              AND c.oid <> 'gridex_private.customer_test_wipe_storage_queue_v1'::regclass
              AND (c.oid = ANY (v_substring)
+               OR c.oid = ANY (ARRAY(SELECT to_regclass(t) FROM unnest(p_audit_purge_tables) t))
                OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
                           AND a.attname IN ('company_id', 'customer_id', 'site_id', 'customer_site_id', 'metering_point_id',
                                             'entity_id', 'resource_id', 'aggregate_id', 'external_customer_id'))
                OR EXISTS (SELECT 1 FROM wipe_fk f WHERE f.child = c.oid AND f.parent IN (SELECT DISTINCT rel FROM wipe_rows))) LOOP
-    SELECT string_agg(pred, ' OR ') INTO v_pred FROM (
-      SELECT CASE
-        WHEN a.atttypid = 'uuid'::regtype THEN format('x.%I = ANY ($1)', a.attname)
-        WHEN a.atttypid = 'uuid[]'::regtype THEN format('x.%I && $1', a.attname)
-        WHEN a.atttypid IN ('text'::regtype, 'character varying'::regtype) THEN
-          format('lower(x.%I) = ANY ($2)', a.attname) || CASE WHEN r.sub THEN format(' OR lower(x.%I) LIKE ANY ($3)', a.attname) ELSE '' END
-        WHEN r.sub THEN format('lower(x.%I::text) LIKE ANY ($3)', a.attname)
-      END AS pred
-      FROM pg_attribute a
-      WHERE a.attrelid = r.rel AND a.attnum > 0 AND NOT a.attisdropped
-        AND a.atttypid = ANY (ARRAY['uuid', 'uuid[]', 'text', 'text[]', 'character varying', 'jsonb', 'json']::regtype[])
-    ) s WHERE pred IS NOT NULL;
-    CONTINUE WHEN v_pred IS NULL;
+    v_pred := concat_ws(' OR ', pg_temp.gridex_wipe_equality_pred_v1(r.rel),
+      CASE WHEN r.sub AND v_root_re IS NOT NULL THEN pg_temp.gridex_wipe_substring_pred_v1(r.rel) END);
+    CONTINUE WHEN coalesce(v_pred, '') = '';
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s x WHERE %s %s)', r.rel, v_pred, v_dummy)
-      INTO v_progress USING v_ids, v_ids_text, v_root_patterns, v_keytext;
+      INTO v_progress USING v_ids, v_ids_text, v_root_re, v_keytext;
     IF v_progress THEN RAISE EXCEPTION 'test_customer_wipe_reference_remaining %', r.rel; END IF;
   END LOOP;
 
@@ -697,3 +727,6 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
 
 DROP FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(jsonb, integer, uuid[], text[], text[], text[], text[], text[], text[]);
 DROP FUNCTION pg_temp.gridex_wipe_delete_set_v1(regclass);
+DROP FUNCTION pg_temp.gridex_wipe_key_pred_v1(regclass, regclass);
+DROP FUNCTION pg_temp.gridex_wipe_substring_pred_v1(regclass);
+DROP FUNCTION pg_temp.gridex_wipe_equality_pred_v1(regclass);
