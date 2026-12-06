@@ -69,6 +69,10 @@ READER_SCOPE_BY_SCHEMA = {
     # price-basis contract scope (20261205160000); same reader scope.
     'f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture bf0ebc3c (PR #1297 head aadcea965, run 47694413338) = f3e10bd1 plus the captured
+    # white-label tables (20261207400000); same reader scope.
+    'bf0ebc3c4a29ddb075c2b120fbf13c18c4890c7ba39d5225a9176bf6ff0f2b30':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
