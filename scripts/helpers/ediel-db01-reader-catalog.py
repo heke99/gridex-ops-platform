@@ -53,6 +53,10 @@ READER_SCOPE_BY_SCHEMA = {
     # retention model, the narrow record_target_guard_v1 exception and the AUDIT19 portal keys; same reader scope.
     'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 42bc6c41 (PR #1295 head 1bea3e169, run 47632577111) = d7f592e7 plus the customer retention
+    # fiscal-year/erasure plan forwards (20261207200000..200200); same reader scope.
+    '42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
