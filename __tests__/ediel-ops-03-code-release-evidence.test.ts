@@ -82,7 +82,21 @@ const reviewedCleanReplayPinCurrent = reviewedReplayPinCurrent.replace(
   '2902fdd232d21f0f84dd2ffcd1b5d9b94417213f3e0fd25557c3faf91a27668e',
   '202c07a7a9f0a7ead472217693e6de816e98b5c69d05e1b36da164f55e1f6ca5',
 )
+// Invert only the owner-approved quality-release-gates timeout raise (35 -> 50 minutes,
+// 2026-12-06) within the historical Git port. Restored bytes retain every earlier pin.
+function reviewedQualityGatesTimeoutWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '5d396d3ad5d8d6aeca953b754676a05877e946167e0d346fcae75f41083b9a8a') return bytes
+  const source = bytes.toString('utf8')
+  const current = '  quality-release-gates:\n', raised = '    timeout-minutes: 50\n'
+  if (source.split(raised).length !== 2) throw Error('fixture_reviewed_quality_gates_timeout_inverse_count')
+  const job = source.indexOf(current), at = source.indexOf(raised)
+  if (job < 0 || at < job || /\n  \S/.test(source.slice(job + current.length, at))) throw Error('fixture_reviewed_quality_gates_timeout_inverse_scope')
+  const restored = Buffer.from(source.replace(raised, '    timeout-minutes: 35\n'))
+  if (sha256(restored) !== '2fafcd2cf02586c82272ec086fc2fea908214144215800c03f1f4cac8d219c88') throw Error('fixture_reviewed_quality_gates_timeout_inverse_digest_mismatch')
+  return restored
+}
 function reviewedCleanReplayPinWorkflow(bytes: Buffer) {
+  bytes = reviewedQualityGatesTimeoutWorkflow(bytes)
   if (sha256(bytes) !== '2fafcd2cf02586c82272ec086fc2fea908214144215800c03f1f4cac8d219c88') return bytes
   const source = bytes.toString('utf8')
   if (source.split(reviewedCleanReplayPinCurrent).length !== 3) throw Error('fixture_reviewed_clean_replay_pin_inverse_count')
