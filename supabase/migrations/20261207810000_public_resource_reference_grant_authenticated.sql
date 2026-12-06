@@ -1,0 +1,12 @@
+-- gridex_new_public_resource_reference(text) is the column DEFAULT of
+-- customers.customer_reference, customer_contracts.customer_contract_reference,
+-- customer_sites.facility_reference, powers_of_attorney.power_of_attorney_reference,
+-- customer_portal_completions.completion_reference and
+-- webhook_subscriptions.webhook_subscription_reference. A DEFAULT is evaluated with
+-- the inserting role's privileges, so staff inserts as authenticated that omit the
+-- column (Ediel portal test customer graph) failed with 42501.
+-- The function is VOLATILE, SECURITY INVOKER, search_path pg_catalog/public/pg_temp
+-- and reads no tables: it formats the prefix and gen_random_uuid(). authenticated can
+-- already write these columns explicitly, so the grant adds no capability; RLS and
+-- tenant checks on the INSERT are unchanged. anon and PUBLIC stay revoked.
+grant execute on function public.gridex_new_public_resource_reference(text) to authenticated;
