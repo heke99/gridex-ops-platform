@@ -1,0 +1,4 @@
+431 EIFS-D-11-05-001 KÄLLA APERAK//X gf= P=| Nätföretaget ska efter kontroll av uppgifterna i anmälan enligt 1–4 §§ meddela elleverantören
+432 EIFS-D-11-05-002 KÄLLA APERAK//X gf= P=| att dennes anmälan är fullständig och därför kommer att behandlas vidare, eller
+433 EIFS-D-11-05-003 KÄLLA APERAK//X gf= P=| att dennes anmälan är fullständig, men att anmälan kommer att bevakas avseende registrering av elanvändarens nätavtal, eller
+434 EIFS-D-11-05-004 KÄLLA APERAK//X gf= P=| att dennes anmälan är felaktig och därför inte kan behandlas vidare, och meddela vilka uppgifter i anmälan som är felaktiga eller saknas.

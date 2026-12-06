@@ -1,0 +1,24 @@
+946 V31-AF-A02 KÄLLA PRODAT//X gf= P=| BGM+++34' för behandlat meddelande med minst en inläsbar anläggning, inklusive partiell behandling. BGM+++27' vid belagd exceptionell helavvisning.
+947 V31-AF-A03 KÄLLA PRODAT//X gf= P=| R. När mottagande applikation skapade APERAK.
+948 V31-AF-A04 KÄLLA PRODAT//X gf= P=| O. Faktisk mottagning av det egna PRODAT som kvitteras.
+949 V31-AF-A07 KÄLLA PRODAT//X gf= P=| R. Ackens mottagande aktör enligt Ediel-registret och landskod.
+950 V31-AF-A10 HÄRLEDD PRODAT//X gf= P=| R. 40/41/42 anger negativa utfall. 100 godkänner anläggningen. Separata ERC för separata fel i samma objekt.
+951 V31-AF-A11 KÄLLA PRODAT//X gf= P=| R under ERC 40. Tillåtna A903 är 100, 102 till 110.
+952 V31-AF-A12 KÄLLA PRODAT//X gf= P=| R under ERC 41/42. Välj det felaktiga originalfältets tre första siffror, exempelvis 228 för 228-1.
+953 V31-AF-A13 KÄLLA PRODAT//227 gf= P=| R efter varje ERC. 40 har fast text per A903. 41 saknas-text. 42 felaktigt fältnamn och faktiskt värde. 100 exakt FTX+AAO+++OK'.
+954 V31-AF-F312 HÄRLEDD Z15V//312 gf= P=| R. Använd utgåvans aktuella elprofil, E2SE6A/E2SE7A.
+955 V31-AF-F204 KÄLLA Z15V//204 gf= P=| O. PRODAT 9 för original eller 5 för ersättning enligt §2.6. Bilaga 5 visar 9.
+956 V31-AF-F313 HÄRLEDD Z15V//313 gf= P=| R. §3.2: avsändaren ska begära APERAK i detta scope. BGM AB begär. NA ensam motiverar inget avvisande enligt Bilaga 4.
+957 V31-AF-F205 KÄLLA Z15V//205 gf= P=| R. Korrekt datum/format. Bilaga 4 anger att datumet inte får ligga i framtiden.
+958 V31-AF-F206 KÄLLA Z15V//206 gf= P=| R. Bilaga 4 anger offsetvärdet 1 i Sverige.
+959 V31-AF-F207 HÄRLEDD Z15V//207 gf= P=| R. Giltig legal Ediel-aktör i aktuell riktning.
+960 V31-AF-F208 KÄLLA Z15V//208 gf= P=| R. Giltig egen legal mottagande aktör i riktningen.
+961 V31-AF-F314 KÄLLA Z15V//314 gf= P=| R. Börja med 1 per eget PRODAT/UNH och öka med 1 per LIN.
+962 V31-AF-F209 KÄLLA Z15V//209 gf= P=| R. Eget anläggnings-id, högst 25 tecken. A209 använder det fysiska egna värdet.
+963 V31-AF-F322 KÄLLA Z15V//322 gf= P=| R på Z15, ej Z18. Detaljtabell: A74 och A75 kan förekomma i Z15. A76/A13 hör till annan kontext.
+964 V31-AF-F324 KÄLLA Z15V//324 gf= P=| R. Den gemensamma segmentlistan är B77/B78/B79/B80/E37. Z18-modellen visar B77–B80. Välj efter eget händelseunderlag.
+965 V31-AF-F260 KÄLLA Z15V//260 gf= P=| R. Tre tecken och området ska finnas i mottagarens system enligt Bilaga 4.
+966 V31-AF-F226 KÄLLA Z15V//226 gf= P=| R. Egen Z15 återger samma LI som motsvarande eventuella Z18. Egen Z15C återger LI från det Z15 som annulleras.
+967 V31-AF-F325 KÄLLA Z15V//325 gf= P=| R. Eget tillstånds-id och det ska vara känt hos mottagaren.
+968 V31-AF-F327 HÄRLEDD Z15V//327 gf= P=| R. Egen upphörandetid. För Z15C avser exempeltråden tiden i det egna tidigare Z15 som annulleras.
+969 V31-AF-F227 KÄLLA Z15V//227 gf= P=| R. Egen kund på raden. När 209 eller 226 saknas används kund-id i APERAK-beskrivningen om det finns.

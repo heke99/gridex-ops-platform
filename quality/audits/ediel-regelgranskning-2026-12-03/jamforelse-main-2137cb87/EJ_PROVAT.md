@@ -1,6 +1,10 @@
 # Ej prövade regelrader
 
-En rad är EJ PRÖVAD när granskaren inte kunde knyta den till ett entydigt kodställe, när den kräver ett sammanhang som inte gick att återskapa (till exempel en bilateral behörighet, eller en jämförelse mot det egna originalet i databasen), eller när den hör till ett annat område eller en annan roll.
+En rad står som EJ PRÖVAD av något av följande skäl:
+- granskaren kunde inte knyta raden till ett entydigt kodställe;
+- raden kräver ett sammanhang som inte gick att återskapa, till exempel en bilateral behörighet eller en jämförelse mot det egna originalet i databasen;
+- raden hör till ett annat område;
+- **raden hanns inte med inom tidsramen.**
 
 EJ PRÖVAD räknas aldrig som OK. Varje rads skäl står i `motivering` i `JAMFORELSE_v54_mot_main.jsonl.gz`.
 
@@ -10,19 +14,20 @@ EJ PRÖVAD räknas aldrig som OK. Varje rads skäl står i `motivering` i `JAMFO
 | B1 | 3 | 0 | 0 | 0 | 0 | 3 |
 | B2 | 180 | 272 | 3 | 147 | 19 | 621 |
 | C1 | 793 | 514 | 1 | 304 | 138 | 1750 |
-| C2 | 223 | 400 | 2 | 196 | 144 | 965 |
-| D | 15 | 32 | 0 | 16 | 0 | 63 |
-| E | 107 | 132 | 0 | 5 | 5 | 249 |
-| F | 700 | 471 | 1 | 127 | 3 | 1302 |
-| G | 234 | 96 | 31 | 59 | 1 | 421 |
-| **Totalt** | 2268 | 1932 | 38 | 866 | 310 | 5414 |
+| C2 | 223 | 400 | 2 | 196 | 149 | 970 |
+| D | 15 | 31 | 0 | 16 | 0 | 62 |
+| E | 103 | 131 | 0 | 5 | 5 | 244 |
+| F | 651 | 402 | 1 | 117 | 3 | 1174 |
+| G | 60 | 96 | 31 | 59 | 1 | 247 |
+| **Totalt** | 2041 | 1861 | 38 | 856 | 315 | 5111 |
 
-## Största grupperna och varför de inte prövades
+## Grupper och skäl
 
-- **C1 och C2, flöden och processregler (cirka 1 900 KÄLLA- och HÄRLEDD-rader).** Processregler och tolkningar i flikar som "Flöden och byggregler" saknar en entydig kodpunkt. Hit hör också nätets egna skyldigheter, där Gridex mottagning inte spårades rad för rad, och rader där mottagningskontrollen kräver jämförelse mot Gridex eget original.
-- **GRIDEX-rader (cirka 870).** Gridex egna design- och driftkrav, till exempel larm, bevakning och manuella steg, prövades inte en och en. De bör prövas tillsammans med respektive funktion.
-- **UTILTS (cirka 1 300 rader).** Bygg- och processrader som inte kunde knytas till ett prövat kodställe, elementrader utan fältnummer, nätets skyldigheter samt rader för PRODAT och S01/E30 som ligger i UTILTS-flikar.
-- **APERAK (249 rader).** UTILTS-fältkontroller enligt Bilaga 1 som hör till område F, PRODAT-fältrader som hör till B1, processrader för Z04A, Z15/Z18 och Z25, samt prov utan körbart test.
-- **Version och beslut (421 rader).** 174 provsteg för rollerna nätägare och BRP, 19 manuella portalsteg och 139 beslut och regler vars fältnivå prövas i A–F.
+- **Hanns inte med (cirka 1436 rader).** C1 883 rader (motiveringen anger tidsramen) och F 553 rader (bygg- och processregler i UTILTS-flikar som inte prövades individuellt). Detta är den största gruppen. Raderna bör prövas innan de räknas som byggda.
+- **GRIDEX-rader (cirka 850).** Gridex egna design- och driftkrav, till exempel larm, bevakning och manuella steg, prövades inte en och en. De bör prövas tillsammans med respektive funktion.
+- **Nätets skyldigheter och mätpunktsadministration i C1 (cirka 200).** Gridex mottagning av dem spårades inte rad för rad.
+- **UTILTS-elementrader i F (cirka 340).** Elementrader med svensk status R/D/X men utan fältnummer. Formatet kontrolleras generellt av UNSM-grammatiken, men raderna jämfördes inte en och en.
+- **APERAK (cirka 245).** UTILTS-fältkontroller enligt Bilaga 1 som hör till område F, PRODAT-fältrader som hör till B1, processrader för Z04A, Z15/Z18 och Z25, samt prov utan körbart test.
+- **Version och beslut i G (cirka 250).** 19 manuella portalsteg, 139 beslut och tvärgående regler vars fältnivå prövas i område A–F, samt cirka 90 lag-, föreskrifts- och kodflikskrav (EIFS, elmarknadslagen, transport, AI/BI, fält 227/310) som hör till andra områden.
 
-**Förslag.** Pröva EJ PRÖVAD-raderna när respektive funktion ändå byggs om, i samma PR som rättningen. Då görs prövningen mot den nya regeln i registret.
+**Förslag.** Pröva EJ PRÖVAD-raderna i samma PR som rättar eller bygger om respektive funktion. Då görs prövningen mot den nya regeln i registret. De rader som inte hanns med prövas först.

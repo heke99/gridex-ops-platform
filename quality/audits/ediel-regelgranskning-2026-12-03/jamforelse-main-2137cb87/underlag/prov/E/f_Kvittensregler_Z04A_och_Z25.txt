@@ -1,0 +1,108 @@
+818 V32-AK-T-CCC KÄLLA Z04A//X gf= P=| T7:s segmentstruktur och svenska exempel använder UNH/UCI/UNT.
+819 V32-AK-T-ACK KÄLLA Z04A//X gf= P=| CONTRL ska skickas på APERAK. Ett mottaget CONTRL ska inte självt besvaras med CONTRL.
+820 V32-AK-T-RECEIVE KÄLLA Z04A//X gf= P=| T7:s svenska form anger 1/4. Andra koder behöver bilateral specifikation.
+821 V32-AK-Z04A-F223-41 KÄLLA Z04A//223 gf= P=| ERC 41, A904 223, A905 Transaktionstyp (undertyp) saknas. 34 när minst en rad kan läsas. Återge fysiskt egna A209/A226 och A255.
+822 V32-AK-Z04A-F223-42 KÄLLA Z04A//223 gf= P=| ERC 42, A904 223, A905 Felaktigt Transaktionstyp (undertyp) <faktiskt värde>. Använd 34 när minst en rad kan läsas.
+823 V32-AK-Z04A-F209-41 HÄRLEDD Z04A//209 gf= P=| ERC 41, A904 209, A905 Anläggnings-id saknas och faktiskt egen F227 när tillgänglig. Återge egen A226 och A255. Uteslut A209.
+824 V32-AK-Z04A-F226-41 HÄRLEDD Z04A//226 gf= P=| ERC 41, A904 226, A905 Ärendereferens saknas och faktisk egen F227 när tillgänglig. Återge egen A209 och A255. Uteslut A226.
+825 V32-AK-Z04A-F226-42 HÄRLEDD Z04A//226 gf= P=| ERC 42 och A904 226 vid bevisad fältavvikelse. A226 återger det faktiskt mottagna egna LI, medan A905 anger felvärdet.
+826 V32-AK-Z04A-F260-41 KÄLLA Z04A//260 gf= P=| ERC 41, A904 260, A905 Nätområdesid saknas. Återge endast egna objekt-/ärendereferenser.
+827 V32-AK-Z04A-F260-42 KÄLLA Z04A//260 gf= P=| ERC 42 med A904 260 för belagt fältfel och A905 Felaktigt Nätområdesid <värde>.
+828 V32-AK-Z04A-F262-41 KÄLLA Z04A//262 gf= P=| ERC 41, A904 262 och A905 Balansansvarig saknas. I Z05 avses den frånträdande balansansvarige.
+829 V32-AK-Z04A-F262-42 HÄRLEDD Z04A//262 gf= P=| ERC 42, A904 262 och A905 Felaktigt Balansansvarig <faktiskt värde>.
+830 V32-AK-Z04A-F314-START HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+831 V32-AK-Z04A-F314-LUCKA HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+832 V32-AK-Z04A-F314-ORDNING HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+833 V32-AK-Z04A-MIX KÄLLA Z04A//202 gf= P=| 34, ERC+100::260 och egen A209/A226 per korrekt objekt. Negativ 40/41/42 med rätt FTX per faktiskt felobjekt. Separata APERAK för olika objekt i samma original är möjliga.
+834 V32-AK-Z04A-BOTH-REF HÄRLEDD Z04A//203 gf= P=| Felkedjan är 41/209 respektive 41/226 för obligatoriska fält som faktiskt saknas. Eget känt kund-id i A905 enligt specialregeln.
+835 V32-AK-Z03-Z25-F223-41 KÄLLA Z04A//223 gf= P=| ERC 41, A904 223, A905 Transaktionstyp (undertyp) saknas. 34 när minst en rad kan läsas. Återge fysiskt egna A209/A226 och A255.
+836 V32-AK-Z03-Z25-F223-42 KÄLLA Z04A//223 gf= P=| ERC 42, A904 223, A905 Felaktigt Transaktionstyp (undertyp) <faktiskt värde>. Använd 34 när minst en rad kan läsas.
+837 V32-AK-Z03-Z25-F209-41 HÄRLEDD Z04A//209 gf= P=| ERC 41, A904 209, A905 Anläggnings-id saknas och faktiskt egen F227 när tillgänglig. Återge egen A226 och A255. Uteslut A209.
+838 V32-AK-Z03-Z25-F226-41 HÄRLEDD Z04A//226 gf= P=| ERC 41, A904 226, A905 Ärendereferens saknas och faktisk egen F227 när tillgänglig. Återge egen A209 och A255. Uteslut A226.
+839 V32-AK-Z03-Z25-F226-42 HÄRLEDD Z04A//226 gf= P=| ERC 42 och A904 226 vid bevisad fältavvikelse. A226 återger det faktiskt mottagna egna LI, medan A905 anger felvärdet.
+840 V32-AK-Z03-Z25-F260-41 KÄLLA Z04A//260 gf= P=| ERC 41, A904 260, A905 Nätområdesid saknas. Återge endast egna objekt-/ärendereferenser.
+841 V32-AK-Z03-Z25-F260-42 KÄLLA Z04A//260 gf= P=| ERC 42 med A904 260 för belagt fältfel och A905 Felaktigt Nätområdesid <värde>.
+842 V32-AK-Z03-Z25-F262-41 KÄLLA Z04A//262 gf= P=| ERC 41, A904 262 och A905 Balansansvarig saknas. I Z05 avses den frånträdande balansansvarige.
+843 V32-AK-Z03-Z25-F262-42 HÄRLEDD Z04A//262 gf= P=| ERC 42, A904 262 och A905 Felaktigt Balansansvarig <faktiskt värde>.
+844 V32-AK-Z03-Z25-F314-START HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+845 V32-AK-Z03-Z25-F314-LUCKA HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+846 V32-AK-Z03-Z25-F314-ORDNING HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+847 V32-AK-Z03-Z25-MIX KÄLLA Z04A//202 gf= P=| 34, ERC+100::260 och egen A209/A226 per korrekt objekt. Negativ 40/41/42 med rätt FTX per faktiskt felobjekt. Separata APERAK för olika objekt i samma original är möjliga.
+848 V32-AK-Z03-Z25-BOTH-REF HÄRLEDD Z04A//203 gf= P=| Felkedjan är 41/209 respektive 41/226 för obligatoriska fält som faktiskt saknas. Eget känt kund-id i A905 enligt specialregeln.
+849 V32-AK-Z04-Z25-F223-41 KÄLLA Z04A//223 gf= P=| ERC 41, A904 223, A905 Transaktionstyp (undertyp) saknas. 34 när minst en rad kan läsas. Återge fysiskt egna A209/A226 och A255.
+850 V32-AK-Z04-Z25-F223-42 KÄLLA Z04A//223 gf= P=| ERC 42, A904 223, A905 Felaktigt Transaktionstyp (undertyp) <faktiskt värde>. Använd 34 när minst en rad kan läsas.
+851 V32-AK-Z04-Z25-F209-41 HÄRLEDD Z04A//209 gf= P=| ERC 41, A904 209, A905 Anläggnings-id saknas och faktiskt egen F227 när tillgänglig. Återge egen A226 och A255. Uteslut A209.
+852 V32-AK-Z04-Z25-F226-41 HÄRLEDD Z04A//226 gf= P=| ERC 41, A904 226, A905 Ärendereferens saknas och faktisk egen F227 när tillgänglig. Återge egen A209 och A255. Uteslut A226.
+853 V32-AK-Z04-Z25-F226-42 HÄRLEDD Z04A//226 gf= P=| ERC 42 och A904 226 vid bevisad fältavvikelse. A226 återger det faktiskt mottagna egna LI, medan A905 anger felvärdet.
+854 V32-AK-Z04-Z25-F260-41 KÄLLA Z04A//260 gf= P=| ERC 41, A904 260, A905 Nätområdesid saknas. Återge endast egna objekt-/ärendereferenser.
+855 V32-AK-Z04-Z25-F260-42 KÄLLA Z04A//260 gf= P=| ERC 42 med A904 260 för belagt fältfel och A905 Felaktigt Nätområdesid <värde>.
+856 V32-AK-Z04-Z25-F262-41 KÄLLA Z04A//262 gf= P=| ERC 41, A904 262 och A905 Balansansvarig saknas. I Z05 avses den frånträdande balansansvarige.
+857 V32-AK-Z04-Z25-F262-42 HÄRLEDD Z04A//262 gf= P=| ERC 42, A904 262 och A905 Felaktigt Balansansvarig <faktiskt värde>.
+858 V32-AK-Z04-Z25-F314-START HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+859 V32-AK-Z04-Z25-F314-LUCKA HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+860 V32-AK-Z04-Z25-F314-ORDNING HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+861 V32-AK-Z04-Z25-MIX KÄLLA Z04A//202 gf= P=| 34, ERC+100::260 och egen A209/A226 per korrekt objekt. Negativ 40/41/42 med rätt FTX per faktiskt felobjekt. Separata APERAK för olika objekt i samma original är möjliga.
+862 V32-AK-Z04-Z25-BOTH-REF HÄRLEDD Z04A//203 gf= P=| Felkedjan är 41/209 respektive 41/226 för obligatoriska fält som faktiskt saknas. Eget känt kund-id i A905 enligt specialregeln.
+863 V32-AK-Z05-Z25-F223-41 KÄLLA Z04A//223 gf= P=| ERC 41, A904 223, A905 Transaktionstyp (undertyp) saknas. 34 när minst en rad kan läsas. Återge fysiskt egna A209/A226 och A255.
+864 V32-AK-Z05-Z25-F223-42 KÄLLA Z04A//223 gf= P=| ERC 42, A904 223, A905 Felaktigt Transaktionstyp (undertyp) <faktiskt värde>. Använd 34 när minst en rad kan läsas.
+865 V32-AK-Z05-Z25-F209-41 HÄRLEDD Z04A//209 gf= P=| ERC 41, A904 209, A905 Anläggnings-id saknas och faktiskt egen F227 när tillgänglig. Återge egen A226 och A255. Uteslut A209.
+866 V32-AK-Z05-Z25-F226-41 HÄRLEDD Z04A//226 gf= P=| ERC 41, A904 226, A905 Ärendereferens saknas och faktisk egen F227 när tillgänglig. Återge egen A209 och A255. Uteslut A226.
+867 V32-AK-Z05-Z25-F226-42 HÄRLEDD Z04A//226 gf= P=| ERC 42 och A904 226 vid bevisad fältavvikelse. A226 återger det faktiskt mottagna egna LI, medan A905 anger felvärdet.
+868 V32-AK-Z05-Z25-F260-41 KÄLLA Z04A//260 gf= P=| ERC 41, A904 260, A905 Nätområdesid saknas. Återge endast egna objekt-/ärendereferenser.
+869 V32-AK-Z05-Z25-F260-42 KÄLLA Z04A//260 gf= P=| ERC 42 med A904 260 för belagt fältfel och A905 Felaktigt Nätområdesid <värde>.
+870 V32-AK-Z05-Z25-F262-41 KÄLLA Z04A//262 gf= P=| ERC 41, A904 262 och A905 Balansansvarig saknas. I Z05 avses den frånträdande balansansvarige.
+871 V32-AK-Z05-Z25-F262-42 HÄRLEDD Z04A//262 gf= P=| ERC 42, A904 262 och A905 Felaktigt Balansansvarig <faktiskt värde>.
+872 V32-AK-Z05-Z25-F314-START HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+873 V32-AK-Z05-Z25-F314-LUCKA HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+874 V32-AK-Z05-Z25-F314-ORDNING HÄRLEDD Z04A//314 gf= P=| Bilaga 4 föreskriver 27/helavvisning. BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+875 V32-AK-Z05-Z25-MIX KÄLLA Z04A//202 gf= P=| 34, ERC+100::260 och egen A209/A226 per korrekt objekt. Negativ 40/41/42 med rätt FTX per faktiskt felobjekt. Separata APERAK för olika objekt i samma original är möjliga.
+876 V32-AK-Z05-Z25-BOTH-REF HÄRLEDD Z04A//203 gf= P=| Felkedjan är 41/209 respektive 41/226 för obligatoriska fält som faktiskt saknas. Eget känt kund-id i A905 enligt specialregeln.
+877 V32-AK-Z03-Z25-BILAT-UNKNOWN PROV Z04A//202 gf= P=FK-PF-Z04-Z25-202| Tekniskt CONTRL bedöms på UNSM. Positivt app- eller affärsutfall är öppet till dess villkoret kan styrkas.
+878 V32-AK-Z03-Z25-BILAT-NO HÄRLEDD Z04A//223 gf= P=| Positiv egen verksamhetsbedömning saknar grund. Följ den allmänna negativa APERAK-regeln när tillämpningen identifierar ett faktiskt fel på det egna originalet.
+879 V32-AK-Z03-Z25-BILAT-BRIDGE GRIDEX Z04A//226 gf= P=| F226 ska vara egen giltig ärendereferens. Egen kopiering eller uppföljning kräver ett dokumenterat bilateralt händelsesamband.
+880 V32-AK-Z04-Z25-BILAT-UNKNOWN PROV Z04A//202 gf= P=FK-PF-Z04-Z25-202| Tekniskt CONTRL bedöms på UNSM. Positivt app- eller affärsutfall är öppet till dess villkoret kan styrkas.
+881 V32-AK-Z04-Z25-BILAT-NO HÄRLEDD Z04A//223 gf= P=| Positiv egen verksamhetsbedömning saknar grund. Följ den allmänna negativa APERAK-regeln när tillämpningen identifierar ett faktiskt fel på det egna originalet.
+882 V32-AK-Z04-Z25-BILAT-BRIDGE GRIDEX Z04A//226 gf= P=| F226 ska vara egen giltig ärendereferens. Egen kopiering eller uppföljning kräver ett dokumenterat bilateralt händelsesamband.
+883 V32-AK-Z05-Z25-BILAT-UNKNOWN PROV Z04A//202 gf= P=FK-PF-Z04-Z25-202| Tekniskt CONTRL bedöms på UNSM. Positivt app- eller affärsutfall är öppet till dess villkoret kan styrkas.
+884 V32-AK-Z05-Z25-BILAT-NO HÄRLEDD Z04A//223 gf= P=| Positiv egen verksamhetsbedömning saknar grund. Följ den allmänna negativa APERAK-regeln när tillämpningen identifierar ett faktiskt fel på det egna originalet.
+885 V32-AK-Z05-Z25-BILAT-BRIDGE GRIDEX Z04A//226 gf= P=| F226 ska vara egen giltig ärendereferens. Egen kopiering eller uppföljning kräver ett dokumenterat bilateralt händelsesamband.
+886 V32-AK-Z04A-F302-ALLOWED KÄLLA Z04A//302 gf= P=| Källmässigt F302. Ett eget positivt apputfall kräver även alla övriga tillämpliga villkor.
+887 V32-AK-Z04A-F302-SAME HÄRLEDD Z04A//302 gf= P=| F302 får enligt tillämpningsvillkoret endast anges när datumen avviker. Källan föreskriver ingen entydig negativ kod på det extra fältet.
+888 V32-AK-Z04A-F302-NOSERIES HÄRLEDD Z04A//302 gf= P=| Utanför det nationella sändvillkoret. Pröva eventuella kända extra-fältregler för denna tillämpning.
+889 V32-AK-Z04A-F302-42 KÄLLA Z04A//302 gf= P=| A902 42, A904 302 och A905 Felaktigt Rapportstartdatum <faktiskt värde> vid styrkt fel på appnivån.
+890 V32-AK-Z04A-R2-OK HÄRLEDD Z04A//314 gf= P=| Utelämnat F226/F260/F242 på endast senare register är inte ett brott mot en påhittad repetition av första registrets tabell.
+891 V32-AK-Z04A-R2-F258 HÄRLEDD Z04A//258 gf= P=| 41/A904 258 eller 42/A904 258 enligt generell fältregel när egen brist kan konstateras efter teknisk bedömning.
+892 V32-AK-Z04-Z25-F302-ALLOWED KÄLLA Z04A//302 gf= P=| Källmässigt F302. Ett eget positivt apputfall kräver även alla övriga tillämpliga villkor.
+893 V32-AK-Z04-Z25-F302-SAME HÄRLEDD Z04A//302 gf= P=| F302 får enligt tillämpningsvillkoret endast anges när datumen avviker. Källan föreskriver ingen entydig negativ kod på det extra fältet.
+894 V32-AK-Z04-Z25-F302-NOSERIES HÄRLEDD Z04A//302 gf= P=| Utanför det nationella sändvillkoret. Pröva eventuella kända extra-fältregler för denna tillämpning.
+895 V32-AK-Z04-Z25-F302-42 KÄLLA Z04A//302 gf= P=| A902 42, A904 302 och A905 Felaktigt Rapportstartdatum <faktiskt värde> vid styrkt fel på appnivån.
+896 V32-AK-Z04-Z25-R2-OK HÄRLEDD Z04A//314 gf= P=| Utelämnat F226/F260/F242 på endast senare register är inte ett brott mot en påhittad repetition av första registrets tabell.
+897 V32-AK-Z04-Z25-R2-F258 HÄRLEDD Z04A//258 gf= P=| 41/A904 258 eller 42/A904 258 enligt generell fältregel när egen brist kan konstateras efter teknisk bedömning.
+898 V32-AK-Z03-Z25-F302-OUT KÄLLA Z04A//302 gf= P=| §2.6 räknar endast Z04/Z13/Z14 för F302. Frånvaro är inget obligatoriskt fältfel här.
+899 V32-AK-Z05-Z25-F302-OUT KÄLLA Z04A//302 gf= P=| §2.6 räknar endast Z04/Z13/Z14 för F302. Frånvaro är inget obligatoriskt fältfel här.
+900 V32-AK-Z04A-ROLE-A KÄLLA Z04A//260 gf= P=| Giltig förutsättning för Z04/Z26 i den nationella anvisningsgrenen.
+901 V32-AK-Z04A-ROLE-SL KÄLLA Z04A//260 gf= P=| P27 erkänner egna sistahandsrollen och säger att mottagaren bör avvisa om förutsättningar saknas.
+902 V32-AK-Z04A-ROLE-DENIED HÄRLEDD Z04A//260 gf= P=| P27 §2.1 anger att Z04A bör avvisas. När fel fysiskt område på eget objekt också är belagt prövas A904 260 enligt egen fältregel.
+903 V32-AK-Z04A-ROLE-26-CROSS HÄRLEDD Z04A//223 gf= P=| P26:s egen funktions-/områdeprofil anger anvisad leverantör. Tillämpa den faktiskt aktuella utgåvans villkor.
+904 V32-AK-Z04A-OTHER-BILAT HÄRLEDD Z04A//260 gf=2027-07-01 P=| §2.6 kräver bilateral överenskommelse för övrig egen Z26-användning. Mottaget Z04A tas alltid emot och behandlas till och med 2027-06-30 (Daterad regel med källa (Svk5, se Beslut 2026-12-05); det som källan inte anger för 2027 står i lucklistan L27-04 och tas inte med nu. Tillfälligt val: från 2027-07-01 kontrolleras fält 260 (g
+905 V32-AK-Z04A-MOVE-TIME KÄLLA Z04A//X gf= P=| Vänta på eventuell egen Z03LK. Z04A skickas tidigast dagen efter och HB anger underrättelse inom tre dagar från leveransstart i detta fall.
+906 V32-AK-Z04A-MOVE-SELECTED KÄLLA Z04A//X gf= P=| HB anger att fel anvisning ska kancelleras med egen Z04C från nätföretaget.
+907 V32-AK-Z04A-PRODUCTION KÄLLA Z04A//223 gf= P=| HB säger att Z04A inte får tillämpas på produktionsinflyttning. Egen Z03LK eller separat kvalificerad Z04D styr enligt respektive villkor.
+908 V32-AK-Z04A-C-OWN KÄLLA Z04A//223 gf= P=| BGM Z04 och F223 Z24 för C. Samma F226 som den Z04A som faktiskt kancelleras. Eget nytt dokument-id på C, och dess APERAK refererar C-dokumentet.
+909 V32-AK-Z04A-C-OTHER KÄLLA Z04A//226 gf= P=| Knyt inget återtagande till det avsedda originalet. HB anger att endast elnätsföretaget kan cancellera anvisningsleverans.
+910 V32-AK-Z04A-C-REISSUE KÄLLA Z04A//226 gf= P=| Ny Z04A med annan F226 och eget F203. Följ den separata appkvittensen på vardera PRODAT.
+911 V32-AK-F243-DECOY HÄRLEDD Z04A//243 gf= P=| Primärkällans utförda fältinventering innehåller inget F243. A904 243 är därför inte en dokumenterad PRODAT-fältavvikelse för dessa typer.
+912 V32-AK-APP-27-HEADER HÄRLEDD Z04A//203 gf= P=| A204 27. Om huvud faktiskt inte går att läsa i applikationen är ERC 40/A903 102 en källbelagd feltyp. Separat 41/42 kan gälla konkret huvudfält.
+913 V32-AK-APP-BGM-INVALID KÄLLA Z04A//X gf= P=| §3.5 rekommenderar kontakt med avsändaren. Enbart detta ska inte ge negativt CONTRL.
+914 V32-AK-APP-BAD-ACW HÄRLEDD Z04A//X gf= P=| Ingen välgrundad applikationskorrelation till avsett original. Kontrollera legala FR/DO och egen anläggning/LI som separata bindningar.
+915 V32-AK-APP-BAD-OBJECT HÄRLEDD Z04A//X gf= P=| Källkrävda egna objektreferenser saknas. Positivt eget besked kvalificeras först när de faktiskt refererar kvitterat objekt.
+916 V32-AK-APP-ALT-ERC KÄLLA Z04A//X gf= P=| Tillåtna A902 är 40/41/42/100. 40 använder A903. 41/42 använder eget A904. 100 använder A905 OK.
+917 V32-AK-APP-LATER KÄLLA Z04A//314 gf= P=| Använd 34 i APERAK för bearbetat innehåll. Utred okvitterade anläggningar manuellt enligt §3.5.
+918 V32-AK-APP-REVISION HÄRLEDD Z04A//203 gf= P=| Felaktig tidigare PRODAT som rättas får nytt F203. Faktisk dubblett av BGM följer 40/103, samma ärende 40/104 och liknande från annan aktör 40/106 under respektive faktavillkor.
+919 V32-AK-APP-OPPOSITE KÄLLA Z04A//X gf= P=| Skicka inte motsatt APERAK för den egna tidigare kvittensen. Hantera upptäckten via kontakt och eventuell sakligt tillämplig kancellering.
+920 V32-AK-APP-F311 HÄRLEDD Z04A//311 gf= P=| Bilaga 4 anger förväntad applikationsreferens i APERAK-svarets eget UNB. Identitetsfältet A255 ska oberoende kopiera originalets F203.
+921 V32-AK-APP-F313 KÄLLA Z04A//313 gf= P=| T7 anger att utelämnad begäran inte är ett fel och att självständigt negativt apputfall ska kvitteras. Bilaga 4 anger frånvaro som möjligt avvisningsvillkor.
+922 V32-AK-APP-F312 HÄRLEDD Z04A//312 gf= P=| Använd aktuell versionsspecifikation för den egna kvalificerade profilen och behåll den avvikande Bilaga 4-texten som dokumenterad.
+923 V32-AK-APP-F202-MIX KÄLLA Z04A//202 gf= P=| §2.1 förbjuder blandade PRODAT-funktioner i samma EDIFACT-överföring. UCI bedömer teknisk formatnivå. Eget ACW kan inte kvittera flera ursprung.
+924 V32-AK-APP-F202-NOSUPPORT HÄRLEDD Z04A//202 gf= P=| 40/A903 100 när avsaknad av implementerad typ/funktion är styrkt. Separat 42/223 när en läsbar känd funktion har faktiskt fel undertyp.
+925 V32-AK-APP-WRONG-ACTOR KÄLLA Z04A//207 gf= P=| Fel mottagare ger enligt §3.2 negativ APERAK utan unik kod här. 40/A903 110 hör till okänd/ogiltig avsändare. 40/A903 107 hör till faktisk saknad anläggningsrelation.

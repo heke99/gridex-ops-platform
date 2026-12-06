@@ -1,0 +1,400 @@
+##### Acceptans och gränsfall
+A4-06|PRO|UTILTS|223|Område: UTILTS E31; Krav och förutsättning: U4-F-E31-E43-E02; Indata eller händelse: Välj katalograderna för L917 och L918. Prova E43 i fält 223 och E01 i fält 254 med E02 respektive E03 i MKS/3496.; Förväntad kvittens, status eller effekt: För de angivna kata||TS-R052
+##### Aktuella aggregatprodukter
+V34-TS-007|KÄL|E31|X|Kortkod: K120Q; Beskrivning: Uppmätt utbyte mellan NA och utländskt nätområde, 15 min; Variant: E31; PC F511a: Z02; PT F511b: U70; OT F511c: X07; LOD F511d: Z54; BAP F511e: Z04; F502: E02; F223: E44; F254: E02; F513: E20; F508: 15:806; F506: 8716867000030; Vär||
+V34-TS-008|KÄL|E31|X|Kortkod: K120Q; Beskrivning: Uppmätt utbyte mellan NA och utländskt nätområde, 15 min; Variant: E31; PC F511a: Z02; PT F511b: U70; OT F511c: X07; LOD F511d: Z54; BAP F511e: Z04; F502: E02; F223: E44; F254: E02; F513: E20; F508: 15:806; Värdeordning: 2; Värdety||
+##### Avräkning och rapportering
+H-7.4.3-01|HÄR|UTILTS|X|Avräkningsperiod: Dygn; Ansvarig roll: Elhandelsföretag; Kontroll: Alla nätrelaterade mätvärdesserier finns; När utfallet avviker: Serier saknas från nätavräkningsområdet; Förväntad hantering: Kontrollera kommunikationen och efterlys saknade värden hos nätet. ||
+H-7.4.3-02|HÄR|UTILTS|X|Avräkningsperiod: Dygn; Ansvarig roll: Elhandelsföretag; Kontroll: Alla förväntade BRP-serier finns; När utfallet avviker: Mätvärden från BRP saknas; Förväntad hantering: Efterlys värden hos BRP.; Handboksavsnitt: 7.4.3; Tryckt sida: 165; Utlösande händelse: s||
+##### Bygg varje meddelande
+BYGG-U-01|KÄL|UTILTS|X|Använd UNOC:3 och UTILTS:D:02B:UN:E5SE5A. Paketera tillåtna transaktioner per juridisk mottagare, sändningstid, BPI, typ, klass och profilens kombinationsregler. Lägg aldrig flera UNH–UNT i UTILTS-kuvertet.||
+BYGG-U-02|KÄL|UTILTS|X|Välj BGM-typ och eget dokument-ID. Sänd DTM+137 och DTM+735:?+0100:406. Ange marknad/skede och NAD+MS, NAD+MR och roll-NAD enligt originaltyp, Request eller ERR.||
+##### Byggfacit S01 S05 och S06
+V35-ÖV-02|GRI|S01|X|Flik: Byggregler för avräkning; Datarader: 14; Vad fliken visar: Fält, produkt, tidsperiod, routing, S06 och kvittens.||
+V35-ÖV-03|GRI|S01|X|Flik: Fält i S01 S05 och S06; Datarader: 248; Vad fliken visar: Tryckt status, format, fysisk användning och mottagarvillkor.||
+##### Byggregler UTILTS aggregat
+V34-REGEL-01|KÄL|UTILTS|511|Ordna ett IDE per aggregerad tidsserie. Identifiera den med F511 och de områden och aktörer som OT kräver. Använd F506 som generisk produkt, F245 och F508, F532 som uppdateringstid, F513 och F254 samt F516 i QTY+136 i energigrenen.|UTILTS fält 511 – Nätägaren, DEA, skickar en serie för rät
+V34-REGEL-02|HÄR|UTILTS|502|Använd S03, SCH, F502 E04, F223 Z01, F245/F508 och F532. Bär F515 i QTY+135, F254 Profiled E01 och F513 Consumption E17. F511 ska matcha rätt andelstalsprodukt och OT.|UTILTS fält 502 – Nätägaren, DEA, rapporterar för kommande leveransmånad med rätt identitetsnivå per mottagare|
+##### Byggregler för UTILTS objekt
+V33-BESLUT-02|KÄL|UTILTS|X|Område: E66 och E73; Ansvar: MDR och den avtalade mottagaren av E66 eller S02; Villkor: Rätt aktör behöver validerad serie. E73 har styrkt bilateral grund och rätt efterfrågad familj.; Bygghantering: E66 är validerade mätdata per objekt. E73 kan begära E66 i s|UTILTS – Rätt aktör behöver
+V33-BESLUT-03|HÄR|UTILTS|202|Område: Requestens BGM, BPI och begärd typ; Ansvar: Förfrågans sändare; Villkor: Egen legal aktör, avtal, rätt mål och giltiga data.; Bygghantering: BGM F202 anger E72 eller E73. F503 i SG6/RFF/1153 anger E30, E66 eller S02 enligt tillåten koppling. F311 i UNB|UTILTS fält 202 – Egen lega
+##### Byggregler för avräkning
+V35-REGEL-02|HÄR|S05|502|Välj S05 och `23-DDQ-S05-S` eller den egna processtypen där motpart och produkt stöder den. F502 är E03. F223 följer E44 eller E43. F510 kan behövas i transaktionen enligt OT trots att F509 redan anger roll på dokumentnivån.|S05 fält 502 – Balansansvarig skickar till elleverantör enligt styr
+V35-REGEL-03|KÄL|S01|502|För S01 mot nätägare anges 23-DEA-S01-T där TIM gäller. För BRP finns -S eller kvalificerad processtyp. S05 använder DDQ, -S för tillämpligt SCH eller egen processtyp. Uppgift om processtyp sätts inte i schablonmeddelanden eller i meddelanden till/från nätägar|S01 fält 502 – Den rätta a
+##### Byggregler prognos och bud
+V36-REGEL-01|KÄL|S02|X|Rapportera 12 framtida hela kalendermånader för månadsavräknad punkt enligt EIFS. Vid övertagande senast tre kalenderdagar före leveransstart. Vid påbörjande, även anvisad leverantör, senast fyra vardagar efter leveransstart.|S02 – Nätägaren är MDR och prognosen avser den tillträdande elle
+V36-REGEL-02|HÄR|S02|245|Börjar leveransen på månadens första dag startar S02-perioden där. Annars börjar prognosen den första dagen i nästa hela månad enligt handbokens exempel. Slutet är exklusivt efter 12 månader. Sänd F245 i DTM+324/719 och F508 som DTM+354:1:802.|S02 fält 245 – Leveransstart och den svenska 
+##### E svensk elprocess
+E34-NO-UTILTS-ON-CUSTOMER-ONLY|HÄR|UTILTS|209|En verklig ändring av kunddata via E34 ger egen struktureffekt. Vid faktiskt avslut enligt Z05LK sker ordinarie mätvärdes-/slutdebiteringsprocess för rätt avtalsperiod och part. UTILTS-referens väljs enligt det verkliga PRODAT-ärendet där dess villkor gäller.|UTILTS fält 2
+##### EIFS krav per paragraf
+EIFS-D-07-01-001|KÄL|UTILTS|X|Mätarställningar vid leveransperiodens början och vid leveransperiodens slut ska rapporteras. Tidpunkter för när mätvärdena registrerades ska framgå. Mätarställningar vid periodens början och slut behöver inte rapporteras för elmätare som använder ström- eller||
+EIFS-D-07-01-002|KÄL|UTILTS|X|Vid all rapportering från nätföretaget till elanvändare eller elproducent ska anläggningsidentitet (anläggnings-id) och identitet på nätavräkningsområdet (områdes-id) tydligt anges. Andra beteckningar för uppgifterna får inte användas.||
+##### Exempelvillkor UTILTS objekt
+V33-WIRE-K01|GRI|UTILTS|X|Använd de egna syntetiska utsnitten som fältkontraster. Ge E73/E66 och E73/S02 egna grenar.|UTILTS – V33-WIRE-SYN-E72-E30 · V33-WIRE-SYN-E73-E66 · V33-WIRE-SYN-E73-S02 · V33-WIRE-SYN-E73-BLANDAT |
+V33-WIRE-K02|GRI|UTILTS|X|Bevara tryckt räknare, räkna egna synliga segment och visa synlig kod separat från kommentaren.|UTILTS – V33-WIRE-OBJ-37 · V33-WIRE-OBJ-38 · V33-WIRE-OBJ-39 |
+##### Fem fysiska produktfält
+UTILTS-r5-E31-F511a-DEL|KÄL|UTILTS|511a|Fält 511a i E31: R; väg SG5/PIA/C212[1]/7140. Huvudgrupp som produktion, förbrukning eller utbyte.||
+UTILTS-r5-E31-F511b-DEL|KÄL|UTILTS|511b|Fält 511b i E31: R; väg SG5/PIA/C212[2]/7140. Produktens undertyp. Samma PT kan ha olika betydelse inom olika PC.||
+##### Fem produktfält i avräkning
+UTILTS-r5-S05-F511a-DEL|KÄL|UTILTS|511a|Fält 511a i S05: R; väg SG5/PIA/C212[1]/7140. Huvudgrupp som produktion, förbrukning eller utbyte.||
+UTILTS-r5-S05-F511b-DEL|KÄL|UTILTS|511b|Fält 511b i S05: R; väg SG5/PIA/C212[2]/7140. Produktens undertyp. Samma PT kan ha olika betydelse inom olika PC.||
+##### Flöden och byggregler
+BD-06|HÄR|UTILTS|X|Operativt beslut Aktiv dubblett av samma UNB från samma verifierade avsändare i ett nytt nätförsök får negativ CONTRL på verifierad svarsväg. Intern ombearbetning återanvänder beslut och redan registrerade utkorgsavsikter. Använd nya UNB/BGM/IDE när samma tids||
+BD-07|HÄR|UTILTS|X|Operativt beslut Identifiera familjen från verifierad väg, UNH och BPI. I BGM 313 återges A503 och A504 var för sig när den ursprungliga uppgiften är tillgänglig och kan återges i profilen. DOC utelämnas när båda saknas. Negativt huvudfel utelämnar ACW. Vid tr||
+##### Fält för UTILTS v47
+V47-REV-F01|GRI|UTILTS|X|Identifiera avsändarprofil med styrkt sänddag, eventuellt tillåtet bilateralt avtal och den daterade anvisningen. Vid mottagning med samma wire och övergångsstöd behövs ett eget kvalificerat profilval.|UTILTS – Ett svenskt meddelande använder UTILTS:D:02B:UN:E5SE5A. |
+V47-REV-F02|HÄR|UTILTS|245|Använd format 719 i aktuell guide för avsedd period med två tolvställiga tidpunkter. Bind perioden, originaltypen och transaktionsref till faktiskt avvisad transaktion.|UTILTS fält 245 – Returperioden för berörd ursprungstransaktion kan anges. |
+##### Fält för mätdata v49
+V49-PRO-III2-03|KÄL|PRODAT|311|Z13 med 23-DGI-PRODAT: 311 Application Reference … 23-DGI-PRODAT för PRODAT i elmarknaden.||
+V49-PRO-III2-07|HÄR|Z14|X|Fält 209 (anläggnings-id) skickas i positivt Z14 men inte i Z14N eller Z13.||
+##### Fält för mätvärden v44
+V44-VD08-F01|KÄL|ALLM|X|Håll tidslängd på mätvärde, rapporteringsfrekvens och avräkningsmetod som tre egna uppgifter. Lagra mätvärdets egna datum och klockslag. 3 kap. 1 § omfattar också identiteten för mätvärdena och vilken uttagspunkt och vilket område de hör till.|ALLM – Nätföretaget registrerar individuel
+V44-VD08-F02|HÄR|ALLM|X|Rapportera energivärden i den registrerade upplösningen. Ei klargör att energiupplösning omfattar mätvärdets tidslängd. En registrerad kvart avser 15 minuter även om leveransperiod och sändfrekvens är månad.|ALLM – Enskild energi rapporteras för en mätpunkt där värdena registrerades per 
+##### Fält som styr byggval v43
+V43-F512-E66|HÄR|E66|512|Sänd ett registreringsdatum för transaktionen i SG5/DTM+597 med format 203, även när E66 bara innehåller volymer eller maxeffekt. F530a/F530b är egna uppgifter.|E66 fält 512 – R i E66-kolumnen i §3.7.2 r5 PDF56 och r3 PDF58. Samma uttryckliga SG5-not i båda utgåvorna. |
+V43-F512-S07|HÄR|S07|512|Sänd ett F512 på SG5-nivå med format 203. Även S07 utan ställning har denna tidsuppgift. Kontrollen av SG11-notens motsägelse påverkar inte F512.|S07 fält 512 – R i S07-kolumnen i §3.7.2 r5 PDF56 och r3 PDF58. §3.9 anger typen även utan ställning. |
+##### Fält vid energidelning v48
+V48-UTILTS-F01|HÄR|UTILTS|202|Sätt BGM-typ E66, kodlistansvarig 260 och ett F203 som är unikt över tid för avsändarens UTILTS. Energidelning använder den befintliga rapporttypen. Sänd med funktionskod 9. Mottagaren ska kunna ta emot kod 5.|UTILTS fält 202 – Nätägaren i rollen Metered Data Responsible skickar valider
+V48-UTILTS-F02|HÄR|UTILTS|311|Ange 23-DGI-E66-T för kvart eller annan kvalificerad T-upplösning. 23-DGI-E66-S är den befintliga S-grenen för kvalificerad månads- eller årsserie. F311 väljs med faktisk roll, meddelandetyp och upplösning. Samma BPI kan användas i annan behörig rapportering i|UTILTS fält 311 – Den jur
+##### Fältkontroller UTILTS aggregat
+UTILTS-V34-CHK-41|KÄL|UTILTS|313|Variant: E31/S03/S04/E74; Marknad: SE el; Nivå: APERAK, anvisning; Kod: 41; Villkor: Meddelandet har passerat syntax och den egna svenska typens obligatoriska uppgift saknas.; Positiv kontroll: Egna R och gällande D uppfyllda. F313:s egna undantag bedöms enlig|UTILTS fält 313 – Meddelandet
+UTILTS-V34-CHK-42|HÄR|UTILTS|X|Variant: E31/S03/S04/E74; Marknad: SE el; Nivå: APERAK, anvisning; Kod: 42; Villkor: Ett fält med fördefinierad kod har fel kod i egen profil och position.; Positiv kontroll: Koden finns och är tillämplig i den egna fysiska grenen, t.ex. rätt 7143 per C212.; N|UTILTS – Ett fält med förde
+##### Fältkontroller UTILTS objekt
+UTILTS-V33-B2-E55/E16/E18-båda|KÄL|UTILTS|207|Variant: E30/E66/E72/E73; Marknad: SE el; Nivå: UTILTS-ERR, funktion; Kod: E55/E16/E18; Villkor: Avsändaren prövas mot det berörda objektet och områdets struktur. Kontrollera aktörens faktiska behörighet för request.; Positiv kontroll: Känd behörig aktör i rät|UTILTS f�
+UTILTS-V33-B2-E10-båda|KÄL|UTILTS|209|Variant: E30/E66/E72/E73; Marknad: SE el; Nivå: UTILTS-ERR, funktion; Kod: E10; Villkor: Mätpunkt eller reglerobjekt ska vara känt och giltigt för eget nätområde.; Positiv kontroll: Giltig identitet och känd relation kan tas emot.; Negativ kontroll: Okänt obje|UTILTS fält 209 – 
+##### Fältkontroller för avräkning
+UTILTS-V35-CHK-41|KÄL|UTILTS|X|Variant: S01/S05/S06; Marknad: SE el; Nivå: APERAK, anvisning; Kod: 41; Villkor: Svensk anvisning efter godkänd syntax. Avgör om den faktiska produktens egen obligatoriska gren utlöses.; Positiv kontroll: Eget fält finns där dess gren kräver. En ren pris-/belo|UTILTS – Svensk anvisning ef
+UTILTS-V35-CHK-42|HÄR|UTILTS|X|Variant: S01/S05/S06; Marknad: SE el; Nivå: APERAK, anvisning; Kod: 42; Villkor: Egen fördefinierad kod avviker från styrd svensk kodlista efter lyckad syntax.; Positiv kontroll: Rätt kod för respektive position, t.ex. CAL i egen PRI och CUX-kvalificerare 2.; |UTILTS – Egen fördefinierad k
+##### Fältkontroller prognos och bud
+UTILTS-V36-CHK-41|HÄR|UTILTS|226|Variant: S02/S07/S08; Marknad: SE el; Nivå: APERAK efter syntax; Kod: 41; Villkor: Ett eget kapitel 3.7-fält eller eget obligatoriskt fysiskt element saknas efter godkänd syntax.; Positiv kontroll: Egna R och aktiva D uppfyllda. Varken frivillig S02 F226 eller|UTILTS fält 226 – Ett eget ka
+UTILTS-V36-CHK-42|KÄL|UTILTS|X|Variant: S02/S07/S08; Marknad: SE el; Nivå: APERAK efter syntax; Kod: 42; Villkor: Eget dataelement har fel fördefinierad kod i den egna profilen.; Positiv kontroll: Rätt kod i rätt kvalificerad egen segmentposition.; Negativ kontroll: A902=42 i egen felkodgre|UTILTS – Eget dataelement har f
+##### Fältnoter UTILTS aggregat
+UTILTS-V34-N-B1-PIA-TYPO|KÄL|UTILTS|511a|Bygg PIA, med 7143 i samma C212 som respektive del. Tolka PIS som en tryckt avvikelse, aldrig som segmenttagg.||
+UTILTS-V34-N-SOURCE-CATALOG|GRI|UTILTS|311|Kodlistestatus, faktisk E31-rapportering och E74-behörighet är egna valideringsfakta. Den tryckta kombinationen får inte ensam utlösa aktivt processstöd.||
+##### Fältnoter UTILTS avräkning
+UTILTS-V35-N-F508-PRICE|HÄR|UTILTS|508|Bygg F508 även vid ren pris-/beloppsrapportering och hänför egen observationsupplösning till F245. Bevara diagrammets snävare etikett som källspänning.||
+UTILTS-V35-N-F516-QUANTITY|HÄR|UTILTS|516|Syntesen använder kvantitet, med energi, frekvens eller effekt enligt den valda produkten. Tillämpa inte kWh-decimaler på frekvens/effekt utifrån F516 ensamt. Produktbelägg har de exakta cellerna.||
+##### Fältnoter UTILTS objekt
+UTILTS-N-F513-E19|HÄR|UTILTS|513|Behåll E19 som särskild tillämplig kod i CAV/7111. Kontexten är skild från utgången E19 för kvalitetssamband i ERR.||
+UTILTS-N-MAX-ENERGY|HÄR|UTILTS|516|Bygg maxeffekt enligt specialfiguren och egen §3.7.2/SG11. Håll ordinär E66 för energi separat. Normen ger ingen särskild ERR-kod för jämförelsen av dessa två grenar.||
+##### Fältnoter prognos och bud
+UTILTS-V36-N-S07-F530A|HÄR|UTILTS|530a|Bygg mätarregistreringstid per S07:s specifika status och modell där den egna ställningen används. Bevara källavvikelsen och välj ingen härledd nationell felkod.||
+UTILTS-V36-N-S07-OPTIONAL-METER|KÄL|UTILTS|224|Kräv inte F224 i S07 bara för att en ställning skickas. När det finns ska numret höra till rätt egen registergren.||
+##### Fältskillnader UTILTS r3 och r5
+UTILTS-D-CELLS|KÄL|UTILTS|534|E30/E66 har exakt en rå rad mindre i r5. Samtliga använda fält-ID och statusar är bevarade. Se F534.||
+UTILTS-D-PLAUSIBILITY|HÄR|UTILTS|516|Tillämpa egen fas och eget fält. R5 undantar vanlig E66 energivolym från dessa funktionskontroller. Sändarsidans teckenregel är skild.||
+##### Fältskillnader aggregat r3 r5
+UTILTS-V34-D-WIDTH|HÄR|UTILTS|311|Fältstatus för aggregerade UTILTS följer gällande U 25.A-5 (anvisningsversion E5SE5A, giltig från 2026-10-01); jämförelsen med revision 3 styr inte sändning eller mottagning.||
+UTILTS-V34-D-COPY-SCOPE|HÄR|UTILTS|260a|Datera dem som editionell kontext. S03 är fortsatt alltid E17 och S04 har R (se not) för F260a.||
+##### Fältskillnader avräkning r3 r5
+UTILTS-V35-D-E5SE5A|HÄR|UTILTS|312|UNH transporterar ingen skillnad mellan revisionsnumren. Behåll separat källrevision.||
+UTILTS-V35-D-FÄLTCELLER|HÄR|UTILTS|534|Fältstatus i avräkningsflikarna följer gällande U 25.A-5 (anvisningsversion E5SE5A, giltig från 2026-10-01); jämförelsen med revision 3 styr inte sändning eller mottagning.||
+##### Fältskillnader prognos och bud
+UTILTS-V36-D-CELLS|HÄR|UTILTS|534|86 gemensamma svenska statusceller helt lika. S07 r5 SV stryker sin inaktiva F534-rad, medan U5_EN ännu visar den. S08:s alla 48 historiska rader hör enbart r3 till.||
+UTILTS-V36-D-S07-HOUR|HÄR|UTILTS|508|Behåll aktuell BPI-suffixklass och välj den fysiska upplösningen enligt källan och tillämplig överenskommelse.||
+##### Fältval i rapportprofiler v45
+V45-VD08-F01|HÄR|ALLM|X|Ett preliminärt mätvärde har beräknats av nätföretaget och ska ersättas. Ett slutgiltigt mätvärde har samlats in och klassificerats som slutgiltigt och är godkänt för slutgiltig fakturering.|ALLM – En kvart i den månadsavräknade punktens rapportserie kräver en egen kvalitetsbedömning. |
+V45-VD08-F02|HÄR|ALLM|X|Bibehåll kvartens registrerade tidsupplösning i månadsrapporten. Ange vilket berört värde som är preliminärt och att det ska ersättas med ett slutgiltigt mätvärde. Föreskriften anger de logiska uppgifterna. Exakta datakoder och segment kräver en tillämplig god|ALLM – Det finns ett tillför
+##### Godkännandefall
+R-UTILTS-X-021|KÄL|UTILTS|X|Godkännandetyp: TGT; Fall: U1.1.1; Familj: UTILTS; Aktörsroll: elhandelsföretag; Process: Korrekt UTILTS-S02; Steg eller riktning: a · inbound · Mottagning av UTILTS-S02 · 82 b · outbound · Sändning av CONTRL · 82 c · outbound · Sändning av positiv APERAK · 82|UTILTS – U1.1.1 |
+R-UTILTS-X-022|KÄL|UTILTS|X|Godkännandetyp: TGT; Fall: U1.2.1; Familj: UTILTS; Aktörsroll: elhandelsföretag; Process: Felaktigt UTILTS-S02 – anvisningsfel; Steg eller riktning: a · inbound · Mottagning av felaktigt UTILTS-S02 · 83 b · outbound · Sändning av CONTRL · 83 c · outbound · Sän|UTILTS – U1.2.1 |
+##### Grupper för UTILTS aggregat
+UTILTS-V34-G-UNB|KÄL|UTILTS|311|UNB/0026 med egen BPI för skickad eller efterfrågad serie. Teknisk tabell har D med uttryckligt krav för UTILTS.||
+UTILTS-V34-G-BGM|KÄL|UTILTS|X|Eget E31/S03/S04/E74 i 1001, SVK i 1131 endast S03 och S04, 260 i 3055. Dokument-id, 9, AB.||
+##### Grupper för UTILTS avräkning
+UTILTS-V35-G-UNB|KÄL|UTILTS|311|S01/S05 använder publikt kvalificerad egen BPI. S06 är endast beskriven begäran och BPI speglar S01/S04.||
+UTILTS-V35-G-BGM|KÄL|UTILTS|X|Egen S01/S05/S06. BGM/C002 1131=SVK och 3055=260. Dokument-id, sänd 9 och AB.||
+##### Grupper för UTILTS objekt
+UTILTS-G-UNB|KÄL|UTILTS|X|Välj svensk BPI för rapporten eller den begärda serien. En juridisk mottagare och en UNH–UNT per interchange.||
+UTILTS-G-BGM|KÄL|UTILTS|X|Egen BGM-kod E30/E66/E72/E73, eget dokument-id och original 9. AB för begäran enligt fälttabell.||
+##### Grupper för prognos och bud
+UTILTS-V36-G-BGM|KÄL|UTILTS|X|Eget S02/S07 eller historiskt S08, SVK/260, dokument-id, sänd kod 9 och AB. NA och kod 5 har skild mottagarregel.||
+UTILTS-V36-G-DTM|HÄR|UTILTS|205|F205 i huvudets 137 och svensk normaltid F206 i huvudets 735. UNB-tid har egen teknisk bestämmelse.||
+##### Gränsfall UTILTS aggregat
+V34-GRÄNS-08|GRI|UTILTS|X|Bevara oåtkomlighet och ärende. Exakt funktionsfelkod och operativ retur behöver styrkas för fallet.|UTILTS – Sent request utan data |
+V34-GRÄNS-16|PRO|UTILTS|520|Rapportera utan F520 för andelstalet. Bevara antal godkända punkter separat enligt regel och faktisk produkt.|UTILTS fält 520 – Rapporterat värde med egen kontext |AGG-F520
+##### Gränsfall UTILTS avräkning
+V35-GRÄNS-03|PRO|UTILTS|516|Ange rätt positiva kvantitet respektive negativa köpta belopp, i egen grupp per värdeslag. Behåll F269a i MOA och produktens energienhet i F264.|UTILTS fält 516 – L209 köpt kvarkraft |U35-0025
+V35-GRÄNS-07|KÄL|UTILTS|269a|MOA+9 och egen F269a samt tillämplig F506. F264 utelämnas där guidevillkoret om endast belopp gäller. F508 finns kvar i S01/S05.|UTILTS fält 269a – Ren beloppsgren |
+##### Gränsfall energidelning v48
+V48-UTILTS-G04|HÄR|UTILTS|X|Mottagen E88 i DGI-profil avvisas inte: koden är giltig (U Bil. 1 s. 126) och §3.6.11 medger annan kod efter överenskommelse. Egen sändning till DGI: E23 om inget annat avtalats. Bevara mottagen anledning som metadata.|UTILTS – E88 mottas i en DGI-profil och en tillämplig bilateral överenskom
+V48-UTILTS-G09|HÄR|UTILTS|503|Välj E73 i BGM och E66 i F503. Låt BPI, underordnad roll och F223 avse det begärda E66-svaret. En kvalificerad begäran om en kortare period kan ge ett kortare E66-svar enligt §3.6.18. Kvittera Request och datasvaret som två egna original.|UTILTS fält 503 – En avtalsbehörig DGI vill komple
+##### Gränsfall för UTILTS v47
+V47-F530-S07-FORETRADE|PRO|UTILTS|530|För en generell regel behöver Ediel klargöra förekomsten vid S07 med ställningar, även NULL när uppgiften ska rapporteras. S07 utan ställningar har redan styrkt F512 och F508. E66-beteende kvalificerar inte på egen hand en konkret S07-mottagare.|UTILTS fält 530 – Både svensk och
+V47-REQ-G01|HÄR|UTILTS|245|Exempel 1l trycker två egna ställningsobservationer med QTY+220:NULL och samma register samt en energipost med QTY+136:NULL följt av STS+8+46. Rapporten har F245, objekt och F505. Det är ett befintligt rapportformat för saknade värden som kan höra till ett gil|UTILTS fält 245 – Månadsserie,
+##### Gränsfall för mätdata v49
+V49-PRO-B-F325-FEL|PRO|PRODAT|325|Godkänn inget avslut för fel tillstånd. A902 41/42 och A904 325 gäller när fältfelet faktiskt klassas som saknat respektive felinnehåll. Rent felaktig relation och ett knippe övriga fel har inget uttryckligt universellt ERC-facit i denna tillståndstabell. För |PRODAT fält 325 – Z15/
+##### Gränsfall för mätvärden v44
+V44-G-MANAD-FASTSTALLD|HÄR|UTILTS|520|Ange numerisk QTY+136 och STS+8+56. Fastställandets faktiska beräkningsgrund och rätt till leverans behöver verifieras för den egna punkten.|UTILTS fält 520 – Den beräknade kvantiteten för en månadsavräknad kvart har fastställts enligt en tillämplig b|
+V44-G-DYGN-PREL|HÄR|UTILTS|520|Den egna observationen med ersättningskvantitet använder STS+8+21. Byte enbart av avräkningsmetod till månad eller passage utanför fönstret faller utanför denna gren. En kalenderändring skapar ingen automatisk fastställning.|UTILTS fält 520 – Dygnsavräknad kvart med kvalificerad tempo
+##### Gränsfall för period v45
+V45-PORTAL-G13|PRO|E66|517|Positivt CONTRL om begärt, därefter negativt UTILTS för okänt innehåll, sedan aktörens APERAK. Returens negativa affärsform är avsiktlig i testet. Den ger inget belägg för en särskild kod vid saknad F517, transformatorundantag eller numeriskt preliminärt F520=|E66 fält 517 – Aktören vä
+V45-PORTAL-G16|PRO|E66|520|Ingen allmän positiv eller negativ mottagarkod för numeriskt preliminär E66-månad kan fastställas från testkatalogen. Ett exakt prov kräver eget tillämpat skede, F245/F508, numerisk kvantitet, F520, mottagarprofil samt eget förväntat och faktiskt korrelerat sv|E66 fält 520 – Inget operativ
+##### Gränsfall och felutfall v43
+V43-G-F530A-S07|PRO|S07|530a|För skarpt måste-/felutfall behövs en officiell signal som namnger S07, F530a och SG11 och avgör D-cellens företräde. Bilateralt motpartsbesked eller genuint identifierad mottagarkvittens kvalificerar lokal tillämpning, inte den allmänna normen.|S07 fält 530a – Figur 15 och typmatris har e
+V43-REQ-G02|PRO|E73|209|Begäran APERAK:s DOC gäller E73. Datasvaret har BGM S02, egen F203/F505 och motsvarande BPI. Datasvarets eget ACK använder dess DOC S02 och IDE. Prognosunderlaget prövas enligt egen beräkningsregel.|E73 fält 209 – Giltig E73 går via 23-DDQ-S02-S med eget F209/nätområde och korrekt planeringsper
+##### Gränsfall prognos och bud
+V36-GRÄNS-04|KÄL|S02|X|Sänd 12 månadsenergier och använd status 56 för den egna beräknade prognosen.|S02 – Nytt objekt utan historik |
+V36-GRÄNS-08|KÄL|E73|513|F513 finns som eget R i E73. I S02:s datafältkolumn saknar F513 eget stöd.|E73 fält 513 – Fel fält från E73 i S02 |
+##### Gränsprov för S02 och 50 MW
+L654Q-EXAKT|HÄR|S02|X|Exakt 50,000 MW klassas inte som L654Q. L654Q avser förbrukning över 50 MW (P 26.A r4 §2.6 s. 71 och Tidsserieprodukter 2026-09-28 rad 46: "> 50 MW"). Handbokens "≥ 50 MW" (H 26B s. 146) följs inte; rättelse begärs (K-03).||
+##### Klockor för UTILTS objekt
+V33-TID-01|HÄR|UTILTS|X|Scenario: Vinterdag; Aktuell tid: 2026-02-11T09:00:00+01:00; UNB lokal tid: 260211:0900; Fast normaltid: 202602110900; Antal kvartsvärden i helt normalt mätdygn: 96; Omfång: Samma ögonblick omräknat. Antalet gäller ett helt fast normaltidsdygn.|UTILTS – Vinterdag |
+V33-TID-02|HÄR|UTILTS|X|Scenario: Sommardag; Aktuell tid: 2026-06-11T09:00:00+02:00; UNB lokal tid: 260611:0900; Fast normaltid: 202606110800; Antal kvartsvärden i helt normalt mätdygn: 96; Omfång: Samma ögonblick omräknat. Antalet gäller ett helt fast normaltidsdygn.|UTILTS – Sommardag |
+##### Kodfacit UTILTS aggregat
+UTILTS-V34-CODE-254-E01|KÄL|UTILTS|254|Månadsavräkning. I E31/E74-E31 ihop med E43. S03 beskriver preliminärt planerat underlag med Z01.||
+UTILTS-V34-CODE-513-E17|KÄL|UTILTS|513|Förbrukning. I S03 alltid E17. Vid E74 för S03 väljs den efterfrågade förbrukningsseriens typ.||
+##### Kodfacit UTILTS avräkning
+UTILTS-V35-CODE-223-E44|HÄR|UTILTS|223|Dygnsavräkning. Om F254 är tillämpligt ska CAV E02 motsvara denna gren.||
+UTILTS-V35-CODE-223-E43|KÄL|UTILTS|223|Slutavräkning/andelstal. Om F254 är tillämpligt ska CAV E01 motsvara denna gren.||
+##### Kodfacit för UTILTS objekt
+UTILTS-LIN-8716867000016|HÄR|UTILTS|506|Generisk kod. E66/E73 kräver egen seriens produkt, objekt, riktning och sammanhang.||
+UTILTS-LIN-8716867000023|HÄR|UTILTS|506|Generisk kod. E66/E73 kräver egen seriens produkt, objekt, riktning och sammanhang.||
+##### Kodfacit prognos och bud
+UTILTS-V36-CODE-226-TN|HÄR|UTILTS|226|Frivillig PRODAT-ärendereferens enligt den egna S02-grenen.||
+UTILTS-V36-CODE-527-AES|KÄL|UTILTS|527|Registernummer när S07 skickar ställningar. Normal kvartskod 901 om inget annat avtalats.||
+##### Kontrollfall för UTILTS v47
+V47-T22|HÄR|UTILTS|245|Bygg F245 med 719|UTILTS fält 245 – Formatavvikelse i tryckt ERR-ram |
+##### Krav från kodflikar
+R-UTILTS-X-002|HÄR|UTILTS|X|Positiv CONTRL efter godkänd syntax. APERAK följer som separat applikationskvittens även utan uttrycklig begäran.||
+R-UTILTS-X-003|HÄR|UTILTS|X|APERAK krävs som separat svar på UTILTS-ERR när villkoren är uppfyllda. Provets applikationsutfall kräver fortsatt riktig guidekontroll.||
+##### Kvittens och fel
+U-K-130-1-04|KÄL|UTILTS|207|Bilaga: Bilaga 2, UTILTS-ERR; Tryckt källkolumn 1: Avsändare (fält 207) SG2/NAD+MR/C082/3039; Tryckt källkolumn 2: Kontrollera att avsändaren är giltig i förhållande till nätområde, anläggning och masterdata (strukturinformation) Kod E55 används för felaktig n||
+U-K-130-1-06|KÄL|UTILTS|209|Bilaga: Bilaga 2, UTILTS-ERR; Tryckt källkolumn 1: Anläggningsid (fält 209) SG5/LOC+172/C517/3225 Reglerobjektsid (fält 533) SG5/LOC+175/C517/3225; Tryckt källkolumn 2: Kontrollera att anläggningen/reglerobjektet är känd och giltig i förhållande till nätområde||
+##### Kvittensfält UTILTS aggregat
+V34-AF-T-0083|KÄL|UTILTS|X|1 är positiv teknisk kvittens, 4 negativ. Andra koder kräver bilateral specifikation.||
+V34-AF-T-COUNTS|KÄL|UTILTS|203|UNT räknar segment inkl. UNH/UNT. UNZ räknar meddelanden. Egen referens matchar mot UNH respektive UNB.||
+##### Kvittensfält UTILTS objekt
+V33-AF-T-0083|KÄL|UTILTS|X|1 är positiv teknisk kvittens, 4 negativ. Andra koder kräver bilateral specifikation.||
+V33-AF-T-COUNTS|KÄL|UTILTS|203|UNT räknar segment inkl. UNH/UNT. UNZ räknar meddelanden. Egen referens matchar mot UNH respektive UNB.||
+##### Kvittensfält för avräkning
+V35-AF-A312|KÄL|UTILTS|X|R. Samma giltiga version som eget mottaget original. Om versionen är fel anges den förväntade i negativt APERAK.||
+V35-AF-A504|KÄL|UTILTS|203|Kopiera BGM/1004 från det egna kvitterade dokumentet om det finns. DOC ska skickas när minst typ eller meddelandenummer faktiskt finns.||
+##### Kvittensfält prognos och bud
+V36-AF-A312|KÄL|UTILTS|X|R. Samma giltiga version som eget mottaget original. Om versionen är fel anges den förväntade i negativt APERAK.||
+V36-AF-A504|KÄL|UTILTS|203|Kopiera BGM/1004 från det egna kvitterade dokumentet om det finns. DOC ska skickas när minst typ eller meddelandenummer faktiskt finns.||
+##### Kvittenskoder UTILTS aggregat
+V34-AC-CODE-4|KÄL|UTILTS|X|Teknisk avvisning vid fel i UNSM-syntax.|UTILTS – Egen källa och rätt nivå enligt villkoren. |
+V34-AC-CODE-41|HÄR|UTILTS|X|Obligatoriskt eget fält saknas.|UTILTS – Egen källa och rätt nivå enligt villkoren. |
+##### Kvittenskoder UTILTS objekt
+V33-AC-CODE-4|KÄL|UTILTS|X|Teknisk avvisning vid fel i UNSM-syntax.|UTILTS – Egen källa och rätt nivå enligt villkoren. |
+V33-AC-CODE-41|HÄR|UTILTS|X|Obligatoriskt eget fält saknas.|UTILTS – Egen källa och rätt nivå enligt villkoren. |
+##### Kvittenskoder för avräkning
+V35-AC-CODE-41|HÄR|UTILTS|X|Obligatoriskt eget fält saknas.|UTILTS – Egen källa och rätt nivå enligt villkoren. |
+V35-AC-CODE-41-sts|KÄL|UTILTS|531|Avvisningsstatus i F528. Orsaken i F531 styrs separat.|UTILTS fält 531 – Egen källa och rätt nivå enligt villkoren. |
+##### Kvittenskoder prognos och bud
+V36-AC-CODE-41|HÄR|UTILTS|X|Obligatoriskt eget fält saknas.|UTILTS – Egen källa och rätt nivå enligt villkoren. |
+V36-AC-CODE-41-sts|KÄL|UTILTS|531|Avvisningsstatus i F528. Orsaken i F531 styrs separat.|UTILTS fält 531 – Egen källa och rätt nivå enligt villkoren. |
+##### Kvittensregler UTILTS aggregat
+V34-AK-T-MISSING-M|KÄL|UTILTS|531|Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.|UTILTS fält 531 – Ett fysiskt UNSM-M-segment eller element saknas. |
+V34-AK-T-FORMAT|KÄL|UTILTS|531|Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.|UTILTS fält 531 – Ett dataelement bryter fysiskt UNSM-format. |
+##### Kvittensregler UTILTS objekt
+V33-AK-T-MISSING-M|KÄL|UTILTS|531|Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.|UTILTS fält 531 – Ett fysiskt UNSM-M-segment eller element saknas. |
+V33-AK-T-FORMAT|KÄL|UTILTS|531|Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.|UTILTS fält 531 – Ett dataelement bryter fysiskt UNSM-format. |
+##### Kvittensregler för avräkning
+V35-AK-HEAD-313-NA|KÄL|E30|313|Avsändaren ska skicka AB men mottagaren ska kunna ta emot NA. Ingen avvisning enbart för NA.|E30 fält 313 – En i övrigt giltig UTILTS använder det fysiska värdet NA. |
+V35-AK-HEAD-313-ABSENT|KÄL|E30|313|U-tabeller markerar F313 R och Bilaga 1 har generell 41-regel för saknat R. T7 säger uttryckligen att en utelämnad begäran inte ska behandlas som fel och att ett annat faktiskt fel ska ge egen negativ kvittens.|E30 fält 313 – Det egna huvudet går att läsa men BGM/4343 saknas. |
+##### Kvittensregler för prognos
+V36-AK-HEAD-313-NA|KÄL|E30|313|Avsändaren ska skicka AB men mottagaren ska kunna ta emot NA. Ingen avvisning enbart för NA.|E30 fält 313 – En i övrigt giltig UTILTS använder det fysiska värdet NA. |
+V36-AK-HEAD-313-ABSENT|KÄL|E30|313|U-tabeller markerar F313 R och Bilaga 1 har generell 41-regel för saknat R. T7 säger uttryckligen att en utelämnad begäran inte ska behandlas som fel och att ett annat faktiskt fel ska ge egen negativ kvittens.|E30 fält 313 – Det egna huvudet går att läsa men BGM/4343 saknas. |
+##### Kvittenssamband UTILTS objekt
+V33-S-01|HÄR|UTILTS|503|Varianter: E30, E66, E72, E73; Utlösare: Eget UTILTS-utbyte mottas och teknisk syntax bedöms.; Egen korrelation: UCI återger originalets utbyte. DOC+ACW matchar eget dokument/IDE. ERR använder egna RFF/F503,F504,F529 för avvisat original/IDE.; Felgren: UCI 4 s|UTILTS fält 503 – Eget UTILTS-utbyte
+V33-S-03|HÄR|UTILTS|209|Varianter: E73 → E66; Utlösare: Behörig part med egen överenskommelse begär saknade validerade värden från nätägaren som MDR.; Egen korrelation: DOC E73 och exakt E73-IDE för Requestens APERAK/ERR. E66:s nya data-id används när E66 sedan kvitteras. Begärd F245|UTILTS fält 209 – Behörig 
+##### Kvittenssamband för aggregat
+V34-S-01|HÄR|E31|503|Varianter: Ordinarie svensk E31/S03/S04/E74 EDIFACT; Utlösare: Den faktiska utbytesprofilen är styrkt och saknar separat paket- eller Basse-inflödesregel.; Egen korrelation: CONTRL UCI återger eget UNB. APERAK DOC A503/A504 refererar eget BGM och ACW A505 refe|E31 fält 503 – Den faktiska utbytesprofi
+V34-S-02|HÄR|E74|503|Varianter: E74→E31 och E74→S03; Utlösare: En egen bilateral begäran till nätägaren DEA efterfrågar saknade aggregerade tidsserier.; Egen korrelation: Eget E74-DOC/IDE kvitteras med DOC/ACW respektive ERR F503/F504/F529. Det egna datasvaret har nytt BGM/IDE och|E74 fält 503 – En egen bilateral be
+##### Kvittenssamband för avräkning
+V35-S-01|HÄR|S01|503|Varianter: S01 och S05 i styrkt svensk EDIFACT samt S06-modellen; Utlösare: Egen dokument och transaktion i styrkt ordinarie Ediel-profil.; Egen korrelation: UCI återger eget UNB. APERAK använder eget DOC/A503/A504 och ACW/A505. ERR återger F503/F504/F529. DM |S01 fält 503 – Egen dokument och transak
+V35-S-02|HÄR|S01|531|Varianter: S01 och S05; Utlösare: Kvalificerad egen värdeprofil för mängd, pris eller belopp och eventuellt flera valutor.; Egen korrelation: Håll samtliga värdetyper och valutor bundna till eget IDE, egen observation, produkt och verklig köpare/säljare, före |S01 fält 531 – Kvalificerad egen v�
+##### Kvittenssamband prognos och bud
+V36-S-01|HÄR|S02|505|Varianter: S02 och S07; Utlösare: Eget objektmeddelande med känt UNB, BGM, F505, F209, roll, produkt och rätt utgåva.; Egen korrelation: UCI knyts till eget UNB. DOC/ACW knyts till exakt eget BGM/F203 och IDE. F503/F504/F529 återger samma avvisade eget origina|S02 fält 505 – Eget objektmeddelande me
+V36-S-02|HÄR|S02|245|Varianter: S02 och samhörig E73→S02; Utlösare: Kvalificerad svensk S02-prognos från MDR till DDQ, med eller utan korrekt föregående E73 enligt eget förlopp.; Egen korrelation: Egen E73 begär S02 men kvitteras mot original E73. Egen S02-respons har egen DOC/ACW|S02 fält 245 – Kvalificerad svensk 
+##### Kvittensskillnader aggregat
+V34-AD-E31-E43-E02|KÄL|E31|223|Omfattning: Slutliga andelstal som E31; Bedömning: Kontrollera den egna produktens publicerade kombination och faktiska rutt för F502/F223/F254 separat.||
+V34-AD-U3-U5-F531|HÄR|E30|531|Omfattning: Historiska ändringar i funktionsfel; Bedömning: E31:s kvalificerade egna aggregatvärden kan fortfarande prövas under E90/E97/E98. Beslutsträdet begränsas till faktiska värde-/rollvillkor. Inga sådana fel skapas ur en E74-begäran utan egna observati||
+##### Kvittensskillnader avräkning
+V35-AD-E51|KÄL|S01|515|Omfattning: Valuta och precision i S01/S05; Bedömning: Vid bevisat guidefel välj 41/42 för det konkreta fältet. F531 för ett pris-/beloppsfel kräver egen funktionell grund. Ingen generisk E51 för F522/F523.||
+V35-AD-S05-CATALOG|HÄR|S05|X|Omfattning: S05 och S06 i kodlistan; Bedömning: Använd den dokumenterade formatprofilen. Frånvaro av katalograd får ingen automatisk E29 eller 42/511.||
+##### Kvittensskillnader för prognos
+V36-AD-S02-SCH|KÄL|S02|X|Omfattning: S02 för månads- eller dygnsavräknad punkt; Bedömning: Behåll 23-DDQ-S02-S och månadsupplösning på tillåten S02. Klassificera fel BPI/fel fält separat från okänd bilateral rättighet.||
+V36-AD-S02-FUTURE|HÄR|S02|245|Omfattning: S02 period och uppdateringstid; Bedömning: Pröva datum på rätt fält, föreskriven period och faktisk prognoslogik. Använd 42 när konkret guidefel styrks och E50 när guide passerats men egen funktionell period är fel.||
+##### Källbesked energidelning v48
+V48-B10|HÄR|UTILTS|223|E66 som nätägaren skickar till energitjänsteföretag (DGI) ska ha Anledning till transaktionen E23 Periodic Meter Reading, om inte annat har överenskommits mellan parterna.||
+##### Källbesked för UTILTS v47
+V47-B01|HÄR|UTILTS|X|Välj r5 för ordinarie ny sändning från 1 oktober. Vid omsändning välj utgåvan på sänddagen, med utrymme för kvalificerad bilateral avvikelse. Mottagningsstödet för den föregående giltiga guiden är två veckor under gällande förutsättningar. Båda använder E5SE5A||
+V47-B02|HÄR|UTILTS|245|R3:s E19 för differensen beror på tillämplig mätarkonstant, registeromfång, kvalitetsstatus och tillåten tolerans. R5 har tagit bort energijämförelsen och dess E19. F513 kan fortfarande använda E19 i den avtalade kombinerade anläggningsgrenen.||
+##### Källbesked för mätdata v49
+V49-B02|HÄR|ALLM|X|EU-förordningen trädde i kraft den 5 juli 2023. Artikel 3 tillämpas från 5 januari 2025. EIFS 2025:1 gäller från 1 juni 2025 med egna övergångsvillkor.||
+V49-B05|HÄR|Z13|261|Ange behörig avsändare, nät, kund, överföringsplan, rätt mätperiod, riktning, produkt och tillämpligt syftesfält. Bind avtal/fullmakt i F261 och ärendet i F226. F209 utelämnas i Z13.|Z13 fält 261 – Förfarande 2.3 med Ediel Z13. |
+##### Källbesked för mätvärden v44
+V44-B01|HÄR|ALLM|X|Rapportens energiupplösning följer den registrerade mätningen. En kvartsmätt punkt i förbrukningsprofilen rapporterar sina kvartsvärden månadsvis. Elleverantören, elanvändaren och berättigade parter har egna tillämpningsvillkor.||
+V44-B02|HÄR|ALLM|X|Kvartsavtal som kräver kvartsmätning eller kundens egen begäran har den lagreglerade dygnsgrenen. Ändringsmeddelandet har egen tidsfrist, avräkningsuppgift och ändringstidpunkt. En redan kvartsmätt punkt kan behöva ändra avräkningsmetod.||
+##### Källbesked för period v45
+V45-B03|HÄR|E66|X|Ett samlat månadsmeddelande kan byggas i den dokumenterade dygnsformen med disjunkta dygns-IDE, förutsatt tillämpligt utelämnande av ställningar. Lokal kontroll återläste 31 IDE och 2 976 kvartar i en interchange.||
+##### Källfrågor efter v36
+R-S07-530a-001|HÄR|S07|530a|Fält 530a (SG11/DTM+597, format 203) har status D i E30, E66 och S07 och anges när mätarställningar skickas (U s. 59); för E30 visar exempel 6a fältet vid mätarställningen. I E30 och E66 ger saknat 530a när det krävs negativt APERAK med ERC 41 och A904 530a; f||
+R-E73-X-001|GRI|E73|X|Gridex eget krav: Gridex har aldrig två likalydande E73-begäranden (samma punkt, serie och period) öppna samtidigt, så att ett datasvar alltid kan kopplas till en begäran.||
+##### Källfrågor och byggval v43
+V43-B01|HÄR|UTILTS|X|31 mars daterar r4-posten. Ediel aviserade 1 oktober 2026. R5:s publicerade utgåva börjar gälla samma kalenderdag och använder E5SE5A. Den då publicerade tekniska revision 6 har övergångsregeln i §1.4.||
+V43-B02|HÄR|E66|512|F512 är R i SG5, DTM+597 med format 203. F530a är villkorat på ställning i egen SG11/QTY+220-grupp. Tabell, modeller och E30-exempel belägger användning även utanför E66. Segmentnoten anger enbart E66.||
+##### Källskillnader UTILTS aggregat
+V34-KÄLLSKILLNAD-02|HÄR|UTILTS|X|Markera gränspunkten öppen för L654Q tills den tillämpliga källans kodval styrkts. Annan produkt kan kräva eget beslut även över gränsen.||
+V34-KÄLLSKILLNAD-05|GRI|UTILTS|X|Håll filform och ruttens bevis åtskilda. Äldre tryckt profil motiverar versionsverifiering med motparten.||
+##### Källskillnader UTILTS avräkning
+V35-KÄLLSKILLNAD-02|KÄL|UTILTS|508|Bygg DTM+354 även när transaktionen innehåller endast pris eller belopp i egen produkt. Enhetsvillkor och kvantitetsvillkor läses i respektive gren.||
+V35-KÄLLSKILLNAD-03|HÄR|UTILTS|532|För egen E03-tidsperiod följ gällande gräns. Bevara förslaget som daterat förslag.||
+##### Källskillnader UTILTS objekt
+V33-SKILLNAD-01|HÄR|UTILTS|X|Område: Obligatoriskt datasvar; Avläst: U3/U5 svenska guide säger ska skickas. U5 engelska säger should be sent.; Bygghantering: Använd svenska guidens svarskrav för en giltig bilateral förfrågan.||
+V33-SKILLNAD-02|HÄR|UTILTS|223|Område: E72:s begärda typ; Avläst: Punkten i avsnittet om F223 hänvisar gemensamt till E66 och E30. §3.3 och tabellen avgränsar E72 till E30.; Bygghantering: F503 är E30 i E72. E73 begär E66 eller S02.||
+##### Källskillnader prognos och bud
+V36-KÄLLSKILLNAD-01|HÄR|S07|530a|Bevara bägge fältunderlagen och skilj F512 från F530a. Verifiera exakt krav och tillämplig retur i den egna bilaterala S07-profilen.||
+V36-KÄLLSKILLNAD-02|HÄR|S02|X|Märkning 56 vid saknad historik: I S02 (Förbrukningsprognos per objekt) anges ingen statuskod för anläggningar där det finns äldre mätvärden som används för prognosen. Statuskoden 56 (beräknat) används i S02 när det saknas historik, dvs typiskt för nya anläggn||
+##### Källtolkning för aggregatprov
+V34-WIRE-K02|PRO|E31|223|Behåll E31-T och E31-S och deras egna SG5/PIA/STS/LOC. E31-5 utgör bilateral tillämpning med egna ut-/inmatningsområden.|E31 fält 223 – V34-WIRE-E31-1 · V34-WIRE-E31-2 · V34-WIRE-E31-4 · V34-WIRE-E31-5 |R-E31-223-005
+V34-WIRE-K10|PRO|ERR|245|Bevara 710 i det tryckta exemplet och avbilda 719 i syntetiska källrecept och nya meddelanden.|ERR fält 245 – V34-WIRE-BIL6-3-ERR · V34-WIRE-SYN-E74-E31-SLUT |U-F-067-1-10/ERR
+##### Källtolkning för avräkningsprov
+V35-WIRE-K06|GRI|S05|311|Håll S05:s produkt- och rollvillkor samt publiceringsbevis knutna till S05.|S05 fält 311 – V35-WIRE-SYN-S05-BELOPP · V35-WIRE-SYN-S05-PRICE |
+##### Källtolkning prognos och bud
+V36-WIRE-K01|GRI|S02|209|Bevara ellipsen, nätägarens id-format och de sex synliga SEQ vid återbruk av exemplet.|S02 fält 209 – V36-WIRE-S02-4A |
+V36-WIRE-K02|GRI|S02|515|Validera F245, F508, F514, F515 och F264 inom rätt egen transaktion och håll anläggningens kännedom verifierad separat.|S02 fält 515 – V36-WIRE-SYN-S02-TOLV-89 · V36-WIRE-SYN-S02-TOLV-GS1 · V36-WIRE-SYN-S02-ELVA-MANADER · V36-WIRE|
+##### Marknadens källskillnader v34
+AGG-C-REQUEST-RESPONSE|KÄL|E74|X|Avläst: Handbokens generella efterlysning anger rättningsbesked när tidigare sändning och kvittens finns. Den strukturerade avtalade Request ska enligt U5 besvaras även om samma data redan skickats.; Dom: Behåll svarsskyldigheten i den namngivna Requesten samt||
+##### Marknadens källskillnader v36
+OBJ-C-HISTORIC-MONTH|HÄR|S02|520|Variant: S02; Titel: Prognosens historik när jämförelsemånad saknar avslutat värde; Hantering: Använd kvalificerat vanligt föregående års värde. Om det saknas ska ett beräknat värde gå via dokumenterad metod och egen F520=56. Två år bakåt är publicerat illustr||
+OBJ-C-PERIOD|HÄR|S02|X|Variant: S02; Titel: Generell enmånadstext och explicit specialregel; Hantering: Välj den explicita S02-raden och validera start och antal separat.; Kvarstående bevis: Någon generell enmånadsgräns för S02 styrks inte.||
+##### Marknadens publicerade S02-prov
+OBJ-PROV-U1.2.1|KÄL|S02|264|Variant: S02; Prov id: U1.2.1; Scope: TGT 6.0.6; Roller: Testportalen → elleverantör som testaktör; Ändring: Transaktion 1 saknar F264. Transaktion 2 har 60- eller 15-minutersupplösning i månadsprognos.; Förväntat: CONTRL och ett negativt APERAK med två transa||
+OBJ-PROV-U1.2.1b|KÄL|S02|X|Variant: S02; Prov id: U1.2.1b; Scope: TGT 6.0.6; Roller: Testportalen → elleverantör som testaktör; Ändring: Samma två anvisningsfel som U1.2.1.; Förväntat: CONTRL och två negativa APERAK, ett per transaktion. Samma två egna ERC/Fält och BGM/1001=313.; Kört e||
+##### Marknadsfält UTILTS aggregat
+AGG-F202|KÄL|UTILTS|202|Ange den faktiskt sända dokumentfamiljen. E74 har separat mål i F503.||
+AGG-F205|HÄR|UTILTS|205|Registrera när applikationen skapade meddelandet.||
+##### Marknadsfält UTILTS objekt
+UTILTS-F202-01|KÄL|UTILTS|202|Fält 202 (Dokumentnamn) i E30: R; väg BGM/C002/1001.||
+UTILTS-F203-02|GRI|UTILTS|203|Bevara dokumentets identitet skild från IDE/F505 i varje transaktion.||
+##### Marknadsfält för avräkning
+AVR-F203|KÄL|S01|203|Ange dokumentets id och separata F505-identiteter per transaktion.||
+AVR-F207|KÄL|S01|207|Välj faktisk part i den etablerade S01/S05 relationen. S06 har endast modellerade parter med saknad aktivering.||
+##### Marknadsfält prognos och bud
+OBJ-F202|KÄL|S02|202|Fält 202 (Dokumenttyp) i S02: R; väg BGM/C002/1001 / 1131.||
+OBJ-F311-S02|KÄL|S02|311|Fält 311 (Tillämpningsreferens) i S02: R; väg UNB/0026.||
+##### Marknadsprofiler för aggregat
+UTILTS-V34-P-E31-23-DDQ-E31-S|KÄL|UTILTS|X|Variant: E31; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DDQ-E31-S; Mks skede: E02/E03 enligt användning; Underordnad roll: DDQ; Rollbeskrivning: elleverantör; Riktning: nätägare MDA → elleverantör; Upplösningsklass: SCH, tillämplig andelsta||
+UTILTS-V34-P-E74-23-DDQ-E31-S|HÄR|UTILTS|311|Variant: E74; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DDQ-E31-S; Mks skede: E02/E03 enligt användning; Begärd typ: E31; Underordnad roll: DDQ; Rollbeskrivning: elleverantör; Riktning: elleverantör → nätägare MDA; Upplösningsklass: SCH, ti||
+##### Marknadsprofiler för avräkning
+UTILTS-V35-P-S05-23-DDQ-S05-S|KÄL|UTILTS|X|Variant: S05; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DDQ-S05-S; Mks skede: E03; Underordnad roll: DDQ; Rollbeskrivning: elleverantör; Riktning: balansansvarig → elleverantör; Upplösningsklass: S; Status: SCH med konkret dokumenterad prod||
+UTILTS-V35-P-S05-23-DDQ-S05-<processtyp>|HÄR|UTILTS|X|Variant: S05; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DDQ-S05-<processtyp>; Mks skede: E03; Underordnad roll: DDQ; Rollbeskrivning: elleverantör; Riktning: balansansvarig → elleverantör; Upplösningsklass: processtyp; Status: Produktens ak||
+##### Marknadsprofiler för prognos
+UTILTS-V36-P-S02-23-DDQ-S02-S|HÄR|UTILTS|X|Variant: S02; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DDQ-S02-S; Mks skede: E04; Underordnad roll: DDQ; Rollbeskrivning: ny leverantör; Riktning: nätägare MDR → ny leverantör; Upplösningsklass: SCH, 12 framtida kalendermånader; Status: Do||
+UTILTS-V36-P-S07-23-DDQ-S07-S|HÄR|UTILTS|X|Variant: S07; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DDQ-S07-S; Mks skede: E03; Underordnad roll: DDQ; Rollbeskrivning: elleverantör; Riktning: leverantör → elleverantör; Upplösningsklass: SCH, månad; Status: Tryckt svensk kombination. R||
+##### Marknadsprov prognos och bud
+OBJ-G-APR-OFFSET|HÄR|S02|245|Variant: S02; Indata: Övertagande 2026-04-07; Förväntat: D−3 är 2026-04-04 trots lördag. Full prognosperiod börjar 2026-05-01.; Status: Härlett källgränsfall, ej exekverat mot tjänst|S02 fält 245 – Övertagande 2026-04-07 |
+OBJ-G-EASTER-WORKDAYS|HÄR|S02|X|Variant: S02; Indata: Påbörjande 2026-04-02 i månadsavräknad uttagspunkt; Förväntat: Långfredag 3 april, helg och annandag påsk 6 april räknas bort. Vardagarna är 7, 8, 9, 10 april. Senast 2026-04-10.; Status: Härlett källgränsfall, ej exekverat mot tjänst|S02 – Påbörjande 2026-
+##### Meddelanden och undertyper
+MSG-U-S02|KÄL|S02|202|Familj: UTILTS; Meddelande eller variant: S02; Funktion och kod på tråden: Fält 202=S02; välj BPI per tillämplig typ och roll; Roll eller riktning: MDR → Ny DDQ; Giltighet eller status: 25.A r5; pröva roll, produkt och relation; När den används och vad som byg||
+MSG-U-S03|KÄL|S03|202|Familj: UTILTS; Meddelande eller variant: S03; Funktion och kod på tråden: Fält 202=S03; välj BPI per tillämplig typ och roll; Roll eller riktning: DEA → DDQ, DDK eller DDX; Giltighet eller status: 25.A r5; pröva roll, produkt och relation; När den används och||
+##### Närliggande UTILTS-prov v29
+V29-UTILTS_AGT-UE1|HÄR|UTILTS|X|Publikation: AGT; Meddelande: UTILTS E66-KVART; Aktör under test: energitjänsteföretag; Fall: 3.4.1; Publicerat facit: Positiv CONTRL och negativt UTILTS. Portalen skickar därefter APERAK.|UTILTS – 3.4.1 |
+V29-UTILTS_AGT-UE2|HÄR|UTILTS|X|Publikation: AGT; Meddelande: UTILTS E66-SCH; Aktör under test: energitjänsteföretag; Fall: 3.4.2; Publicerat facit: Positiv CONTRL och negativt UTILTS. Portalen skickar därefter APERAK.|UTILTS – 3.4.2 |
+##### Processkartor steg
+R-UTILTS-X-007|HÄR|UTILTS|X|Processsteg: 6.1.3; Aktivitet: Ersätta eller estimera saknade mätvärden; Roller i delprocessen: Elnätsföretag, eventuellt mätombud; Utlösare i delprocessen: 6.1.2 visar att kvartsvärdet saknas eller är uppenbart felaktigt.; Delprocessens utfall: Insamlade, kva||
+R-UTILTS-X-014|KÄL|UTILTS|X|När mätarställningar rapporteras tillsammans med kvartsvärden anges räkneverkskod 901 i UTILTS; när bara kvartsvärden rapporteras utelämnas räkneverkskoden.||
+##### Produktmål och E74-fält
+V34-MÅL-L915|HÄR|E74|X|Kortkod: L915; Variant: S03; Begäran: E74; F503: S03; F502: E04; F223: Z01; F254: E01; F513: E17; F511: PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'; Områden och aktörer: LOC+239 nätområdes-id · NAD+DDK balansansvarig · N||
+V34-MÅL-L916|HÄR|E74|X|Kortkod: L916; Variant: S03; Begäran: E74; F503: S03; F502: E04; F223: Z01; F254: E01; F513: E17; F511: PIA+1+Z04:PC:SVK:260+Z83:PT:SVK:260+Z05:OT:SVK:260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'; Områden och aktörer: LOC+239 nätområdes-id · NAD+DDQ leverantör; F245: ||
+##### Profiler E30 E66 E72 E73
+UTILTS-P-E66-23-DEA-E66-S|HÄR|E30|X|Variant: E66; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DEA-E66-S; Mks skede: E02/E03 enligt faktisk användning; Underordnad roll: DEA; Rollbeskrivning: Nätägare/aggregator, bl.a. relevant utbytesserie eller vissa övriga E66 till Svenska kr||
+UTILTS-P-E73-23-DEA-E66-S|HÄR|E30|X|Variant: E73; Profil: E5SE5A; Marknad: SE el (23); Applikationsreferens: 23-DEA-E66-S; Mks skede: E02/E03 enligt faktisk användning; Begärd typ: E66; Underordnad roll: DEA; Rollbeskrivning: Nätägare/aggregator, bl.a. relevant utbytesserie eller vissa övriga E6||
+##### Regler för UTILTS v47
+V47-REV-R01|HÄR|UTILTS|X|Skilj r4-postens 31 mars från det daterade införandet av förenklade regler 1 oktober. R5 är faktiskt publicerad från 1 oktober. Guiden ändrades med samma E5SE5A. Ny svensk ordinarie trafik från giltighetsdagen följer den publicerade r5-guiden.|UTILTS – Avsändaren ska sända den aktuella utgå
+V47-REV-R02|HÄR|UTILTS|X|Utgå från aktuell anvisning och välj i en omsändning den utgåva som gäller sänddagen. Ett tillämpligt bilateralt undantag styr det egna fallet. Mottagaren hanterar dessutom närmast föregående giltiga guide under de första två veckorna om överordnade regler med|UTILTS – Meddelandet skicka
+##### Regler för energidelning v48
+V48-PRO-UTILTS-GRANS|KÄL|UTILTS|223|I den dokumenterade UTILTS-energitjänstgrenen är anledning E23 Periodic Meter Reading. S19 kodar PRODAT-undertypen och används inte som UTILTS-anledning. Ingen ny UTILTS-version införs genom detta PRODAT-skifte. A51 tillhör en annan kodlista och är inget energ|UTILTS fält 223 – Tekni
+V48-UTILTS-R01|HÄR|UTILTS|X|Använd befintligt E66-utbyte för den valda mätserien med underordnad roll DGI. Följ svensk E23 som huvudregel och korrekt E66-T för kvart. Håll kopplingen till energidelningen i den faktiska behörigheten och processrelationen.|UTILTS – En elhandlare eller annan aktör tar emot nätägarens m
+##### Regler för mätdata v49
+V49-SE-R-SOURCE-SCOPE|HÄR|ALLM|X|EU 2023/1162 trädde i kraft tjugo dagar efter offentliggörandet och artikel 3 tillämpas från 5 januari 2025. EIFS 2025:1 gäller från 1 juni 2025, och äldre regler gäller för rapportering av mätvärden före den dagen.||
+V49-SE-R-SVK-TEST|HÄR|ALLM|X|Administratörer av mätuppgifter ska ge berättigade parter tillträde till testanläggningar (EU 2023/1162 art. 5.3). Svenska kraftnät ska tillhandahålla och ge tillträde till testanläggningar för kommunikationssystemet (SFS 2026:1522 10 kap.).||
+##### Regler för mätvärden v44
+V44-VD08-R01|HÄR|ALLM|X|Månadsmätt/månadsavräknad och kvartsmätt/månadsavräknad ingår i förbrukningsprofilen och rapporteras månadsvis. Kvartsmätt/dygnsavräknad ligger utanför profilen och rapporteras dygnsvis. Vid kvartsmätning bär även månadsrapporten registrerade kvartsvärden.|ALLM – Individuell svensk ut
+V44-VD08-R02|HÄR|ALLM|X|Förbrukningsprofilen förutsätter högst 63 A huvudsäkring och månadsvis rapportering. Utanför profilen gäller mätning per kvart för uttag om elanvändaren inte begär kortare tidsintervall. Vid högre säkring faller det ordinarie månadsalternativet bort. Gränsen 6|ALLM – Individuell svensk 
+##### Regler för rapportprofiler v45
+V45-VD08-R01|KÄL|ALLM|X|Nätföretaget ska framställa och rapportera ett preliminärt värde med tillförlitlig metod. Leverantörens ordinarie frist är femte vardagen i månaden efter leveransperiodens slut. Berörda värden ska identifieras som preliminära och komma att ersättas.|ALLM – Den individuella månadsrapporten
+V45-VD08-R02|KÄL|ALLM|X|Utgå enligt rådet i första hand från en fördelning av den för perioden uppmätta energimängden. Om även periodens total saknas anger rådet tidigare mätvärden för samma period och samråd. Uppgifter från elanvändaren eller producenten kan bidra om nätföretaget be|ALLM – Mätvärdet behö
+##### Regler som styr byggval v43
+V43-R4-MARS|HÄR|UTILTS|X|Bevara 31 mars som publicerings-/ändringsdatum för den aviserade revisionsposten, och 1 oktober som angiven start för oktoberändringarna. Startdatum för en separat faktisk r4-period har eget bevisbehov.|UTILTS – Marsnyheten hänvisar till en guide daterad 2026-03-31 och säger att den först ska 
+V43-R5-OKTOBER|KÄL|UTILTS|X|Utgå för ordinarie nya svenska oktoberbeslut från det byteverifierade r5-omslaget och dess 1 oktober-giltighet. Portalens äldre katalogdatum eller nyhetens klockslag fastställer inte tidpunkten för en eventuell separat r4-aktivering.|UTILTS – ETG 24 september behandlade den preliminära från
+##### Request och mätvärdesgränser
+V33-GRÄNS-01|KÄL|E73|X|Scenario: Redan sänt identiskt innehåll; Indata: En giltig E73 begär E66 för egen period och samma data har redan skickats.; Förväntat agerande: Skicka datasvaret enligt måltypen. Kvittera requesten på egen nivå.||
+V33-GRÄNS-02|HÄR|E72|X|Scenario: Begäran utom avtalat omfång; Indata: E72 eller E73 har läsbar form men aktören saknar tillämplig bilateral grund.; Förväntat agerande: Pröva den egna funktionella avvisningsgrenen och belagd felkod. Giltig datasvarsgren kräver egen rätt.|E72 – E72 eller E73 har läsbar form men akt�
+##### Request, eSett och BSP
+V37-KV-01|HÄR|E73|503|E73 begär E66 eller S02 och E74 begär E31 eller S03 i sin bilaterala profil. UCI avser det egna kuvertet. APERAK:s transaktionskvittens binder DOC/ACW till begäran. Ett negativt huvud-APERAK utelämnar ACW. En funktionell ERR binder begäran via F503/F504/F529. ||
+V37-KV-02|HÄR|E73|X|V47 anger egna villkor för en beräknad S02, ett E66-NULL i tillämplig månadsserie och status för saknade underliggande värden i E31. En begäran kan vara giltig samtidigt som en kvalificerad dataserie saknas.||
+##### S02 och exakt 50 MW
+V37-S02-SAME-MONTH|GRI|S02|515|Separera prognosmånad, underlagsmånad, faktisk källa och kvalitetsbedömning. Behåll en beräknad historisk månads rättelse och härkomst. En giltig historisk datapunkt är en egen gren från en beräkning i brist på jämförelsemånad.|S02 fält 515 – Månadsavräknad uttagspunkt. |
+V37-S02-REFERENCE-CORRECTION|HÄR|S02|X|Saknas ett mätvärde vid en registreringstidpunkt ska nätföretaget rapportera det senast insamlade mätvärdet tillsammans med information om att mätvärdet saknas.||
+##### S02 prognoskombinationer
+V36-S02-KOMB-001|HÄR|S02|X|Tolv framtida kalendermånader krävs.||
+V36-S02-KOMB-002|HÄR|S02|X|Tolv framtida kalendermånader krävs.||
+##### S07 mätarställning
+V37-F530A-U24_SV|KÄL|S07|530a|Format 597/203 för 530a.||
+V37-F530A-U3_EN|KÄL|S07|530a|Format 597/203 för 530a.||
+##### S07 profilkombinationer
+V36-S07-KOMB-03|KÄL|S07|X|S07 kräver den egna bilaterala överenskommelsen.||
+V36-S07-KOMB-04|KÄL|S07|X|S07 kräver den egna bilaterala överenskommelsen.||
+##### Samband för UTILTS aggregat
+UTILTS-V34-K-E31-ROLE|HÄR|UTILTS|311|MDA är dataansvarig avsändare. Välj DDX/eSett, DDK, DDQ eller DEA enligt faktiskt flöde och egen 23-BPI. E31 kan användas för E02 mätning eller E03 avräkning.|UTILTS fält 311 – Aggregerade mätvärden eller slutliga andelstal lämnas från nätägare som aggregator. |
+UTILTS-V34-K-E31-DAILY|KÄL|UTILTS|311|Ange E44 tillsammans med CCI E02/CAV E02 för dygnsavräkning. Följ högupplösningsklass och tillämplig E31-roll. 15:806 är normal fysisk kvartsupplösning i E31.|UTILTS fält 311 – E31 avser dygnsavräkning eller begäran av sådana redan tillgängliga värden. |
+##### Samband för UTILTS avräkning
+UTILTS-V35-K-S05-FLOW|KÄL|UTILTS|311|S05 med E03. Tryckt BPI 23-DDQ-S05-S eller 23-DDQ-S05-<processtyp>. DDQ är underordnad roll. F510 i SG5 är villkorsstyrd av egen OT.|UTILTS fält 311 – Balansansvarig rapporterar avräkningsvärden till elleverantör. |
+UTILTS-V35-K-PROCESSTYP|HÄR|UTILTS|311|Använd suffix -S vid dokumenterad schablonform, -T bara där dokumenterad egen form använder det och <processtyp> i egna processformer. Välj koden ur tillämplig tidsserieproduktlista.|UTILTS fält 311 – Vald avräkningsprocess kräver identifiering via egen BPI. |
+##### Samband för UTILTS objekt
+UTILTS-K-FLOW-E66|HÄR|UTILTS|311|MDR→mottagare med egen underordnad roll. Ordinarie energi behöver 1..* volymobservationer. Välj låg/hög upplösning eller särskild bilateral maxeffekt.|UTILTS fält 311 – Nätägaren rapporterar validerade värden per objekt. |
+UTILTS-K-FLOW-E73E66|KÄL|UTILTS|202|Sänd E73 till ansvarig MDR med efterfrågad E66:s BPI, skede, orsak och RFF+E66 per transaktion.|UTILTS fält 202 – Behörig mottagare saknar avtalad validerad E66-tidsserie. |
+##### Samband för prognos och bud
+UTILTS-V36-K-S02-FLOW|HÄR|UTILTS|311|MDR → DDQ med BGM S02, BPI 23-DDQ-S02-S, MKS E04 och transaktionsorsak Z01:SVK:260. Ange eget objekt i LOC+172 och eget område i LOC+239.|UTILTS fält 311 – Nätägaren lämnar förbrukningsprognos per objekt till ny leverantör. |
+UTILTS-V36-K-S02-MONTHS|HÄR|UTILTS|245|F245 719 omfattar tolv framtida hela kalendermånader med inklusive start och exklusive slut. F508 1:802. F514 1 till 12 och en egen QTY+135 för varje månad. F532 är egen 368-tid när prognosen uppdaterades.|UTILTS fält 245 – Prognosen byggs för ett eget objekt i Planning. |
+##### Struktur för pris och belopp
+UTILTS-V35-V-S05-kvantitet|HÄR|UTILTS|507a|Variant: S05; Värdeslag: kvantitet; SG11 QTY: Ingår, 136; F516: R inom egen kvantitetsgren; F520: D i tillämplig energikvalitetsgren vid sämre kvalitet, utom andelstal; F507b: D i S05-andelstal enligt PC/PT och avvikelse från eget F507a; SG8 MOA: Utelämna; F52||
+UTILTS-V35-V-S05-pris|HÄR|UTILTS|508|Variant: S05; Värdeslag: pris; SG11 QTY: Utelämna; F516: Utelämna; F520: Utelämna; F507b: Utelämna; SG8 MOA: Utelämna; F522: Utelämna; F269a: Utelämna; SG10 PRI CUX: 1..9 SG10 per SG8, ett PRI och ett efterföljande CUX per grupp; F523: Ange eget pris i varje P||
+##### Svensk energidelning
+ENERGI-UTILTS|KÄL|UTILTS|209|Rapportera kvart enligt tillämplig UTILTS-profil i rollen energitjänsteföretag. Håll behörighet till mätvärden, energidelningsavdrag, avräkning och balansansvar åtskilda som faktiska steg.|UTILTS fält 209 – Faktiskt tillstånd finns för de specificerade objekten och perioden. |
+##### Svenska UTILTS-typer
+V36-TYP-E66|KÄL|UTILTS|X|Validerade objektvärden, egna mottagarrättigheter och produkt.||
+V36-TYP-E73|KÄL|UTILTS|503|Bilateral begäran till nätägaren om E66 eller S02. Ange en efterfrågad typ i F503 och dess profil i UNB/0026.||
+##### Svenska avräkningsprocesser
+AVR-S01-S05-TIME-EDGE|HÄR|S01|206|U5 Bilaga 2 säger att periodslutet inte får vara senare än F532 där skedets undantag inte gäller. Samma tid som periodslut uppfyller ordalydelsen i §3.6.14 och Bilaga 2. Förslag 24 i inledningen beskriver möjlig lättnad till början av sista sekvensen, tidigast|S01 fält 206 – Mät- 
+AVR-S01-PROCESS-ROUTING|HÄR|S01|223|I vissa S01 till BRP och S05 till elleverantör används processtyp i suffixet. S01 schablon till BRP har 23-DDK-S01-S. S01 till nätägare har 23-DEA-S01-T. S05 schablon har 23-DDQ-S05-S. A01, A05, A06, A08, A17, A27, A40, A47, A51, A52, Z05 och preliminära Z12 f|S01 fält 223 – Fysiskt E
+##### Svenska processer för UTILTS
+UTILTS-E66-ROLE|HÄR|UTILTS|202|Rapportera med rätt mottagarroll och profil. DDQ för leverantör, DEC vid direktrapport till kund eller producent för egen anläggning, DGI för ombud/energitjänsteföretag. Vid utkontraktering till mätombud kvarstår nätets rapporteringsansvar.|UTILTS fält 202 – Validerad data finns för
+UTILTS-E66-NET|KÄL|UTILTS|209|Rapportera mätvärdena för punktens nätutbyte. Normalt E44 i F223 om inget annat avtalats. Välj E02 eller E03 i F502 efter användningsskede.|UTILTS fält 209 – E66 avser faktiskt energiutbyte med angränsande nätavräkningsområde för rätt punkt. |
+##### Svenska processer för aggregat
+AGG-S03-ROUTE|HÄR|S03|207|Rapportera förbrukning till leverantör per BRP, till BRP per leverantör, och deras BRP-summa till Svenska kraftnät eller utsedd eSett. Skicka förlustserier för faktiskt avtalad leverantör/BRP. Totalen i nätavräkningsområdet går till leverantör och BRP. L915/L9|S03 fält 207 – Preliminära
+AGG-S03-CORRECTION|HÄR|S03|245|Skicka korrigering enligt det dokumenterade eSett-fönstret så att mottagaren kan kontrollera den. Efter mottagningsgränsen tar eSett inte emot preliminära andelstal för månaden. För handbokens övertagandefall förblir preliminära andelstal oförändrade under den|S03 fält 245 – Första
+##### Svenska prognos- och budflöden
+OBJ-S02-SWITCH|KÄL|S02|202|Rapportera tolv kommande månadsenergier till tillträdande leverantör. S02 är Handbokens prognos per objekt.|S02 fält 202 – Den nya leverantören ska överta uttagen energi i månadsavräknad uttagspunkt. |
+OBJ-S02-START|KÄL|S02|202|Rapportera tolv kommande månadsenergier till den leverantör som levererar uttagen energi.|S02 fält 202 – Elleverantör eller anvisad elleverantör har påbörjat leverans i månadsavräknad uttagspunkt. |
+##### Syntetiska prognos- och budprov
+V36-WIRE-SYN-S02-TOLV-89|PRO|S02|245|Variant: S02; Klass: sammansatt syntetiskt segmentrecept; Iakttagelse: Tolv hela framtida kalendermånader och tolv egna QTY+135. Eget LOC+172 har syntetiskt id under tilldelare 89.; Fysisk kontroll: BGM = S02 · SVK · 260 · V36-FORECAST · 9 · AB MKS = 23 · E04 ||U-F-051-1-17/S02
+V36-WIRE-SYN-S02-TOLV-GS1|PRO|S02|245|Variant: S02; Klass: sammansatt syntetiskt segmentrecept; Iakttagelse: Samma prognoshorisont med syntetiskt 18-siffrigt GS1-id i LOC+172. Ägarskap av anläggningen kräver egen kontext.; Fysisk kontroll: BGM = S02 · SVK · 260 · V36-FORECAST · 9 · AB MKS = 23 · E||U-F-051-1-17/S02
+##### Sändgrindar och bevis
+UT-S01|GRI|S01|X|Grind: Välj svensk tillämpning; Uppgift: Marknad, BGM, 223, UNH/S009, UNB/0026 och referensdag; Byggkrav: Bind publicerad full profil till rätt process och datum. Separera grundkatalog och nationellt fältkrav.; Provad eller läst funktion: Fysisk profil följd a||
+UT-S02|GRI|S02|X|Grind: Bygg komplett nyttolast; Uppgift: Eget LIN/IDE, obligatoriska fält och egna referenser; Byggkrav: Tillämpa fältets värdelista före utgående plan och bevara egen fysisk identitet.; Provad eller läst funktion: Rena meddelandebyggare och förhandskontroller||
+##### Tidsserieproduktens kolumner
+TS2026-KOL-AR|KÄL|S05|X|Anmärkning och ändringshistorik. Kan ange utgång, ersättning, extra meddelandetyp och datum.||
+##### Tidsserieprodukter
+TS-R002|KÄL|UTILTS|X|Produktkod: 5031; B Description: Balansgrundpris; I ProductMessType: UTILTS; J ProductMessName: S01; L LevelOfDetails-UTILTSResolution-Number: 60; M LevelOfDetails-UTILTSResolution-Unit: 806; N UTILTSProductIdentification: 8716867000030; P ReasonForTransaction||
+TS-R007|KÄL|UTILTS|X|Produktkod: K120Q; B Description: Uppmätt utbyte mellan NA och utländskt nätområde, 15 min; I ProductMessType: UTILTS; J ProductMessName: E31; L LevelOfDetails-UTILTSResolution-Number: 15; M LevelOfDetails-UTILTSResolution-Unit: 806; N UTILTSProductIdentificat||
+##### Tryckta BPI för aggregat
+V34-PROFIL-L915-DDQ|HÄR|S03|X|Kortkod: L915; Variant: S03; F311: 23-DDQ-S03-S; F509: DDQ; F502: E04; F223: Z01; Förutsättning: Målets mottagare måste ha rätt serie och bilateralt avtal för E74.||
+V34-PROFIL-L916-DDQ|HÄR|S03|X|Kortkod: L916; Variant: S03; F311: 23-DDQ-S03-S; F509: DDQ; F502: E04; F223: Z01; Förutsättning: Målets mottagare måste ha rätt serie och bilateralt avtal för E74.||
+##### Tryckta S05-korsprodukter
+V35-S05-5031|KÄL|S05|X|Kortkod: 5031; Tryckt S01 rad: Tidsserieprodukter!A2:AR2; Processkod: A06; Variant: S05; F502: E03; F223: E44; BPI kandidat: 23-DDQ-S05-A06; Värdefält: 523; Begränsning: Tryckt möjlighet. S05-riktning, tidsserieprodukt, OT och process måste stödjas för den spe||
+V35-S05-M346Q|KÄL|S05|X|Kortkod: M346Q; Tryckt S01 rad: Tidsserieprodukter!A58:AR58; Processkod: A05; Variant: S05; F502: E03; F223: E44; BPI kandidat: 23-DDQ-S05-A05; Värdefält: 516; Begränsning: Tryckt möjlighet. S05-riktning, tidsserieprodukt, OT och process måste stödjas för den ||
+##### Tryckta UTILTS-objektexempel
+V33-WIRE-OBJ-01|KÄL|UTILTS|X|Variant: E66; Klass: maskerad tryckt ram med matchande räknare; Avläst: 1b på PDF 8. Tryckt UNT 36, synligt räknat 36. Tryckta referenspar och räknare matchar.; Fysisk kontroll: unb_unz_referens_lika = True unh_unt_referens_lika = True unt_tryckt = 36 unt_rakn||
+V33-WIRE-OBJ-02|KÄL|UTILTS|X|Variant: E66; Klass: maskerat tryckt utdrag eller platshållare; Avläst: 1c på PDF 9. Tryckt UNT xxx, synligt räknat 48. tryckt UNT-platshållare; Fysisk kontroll: unb_unz_referens_lika = True unh_unt_referens_lika = True unt_tryckt = xxx unt_raknat_inkl_unh_unt||
+##### Tryckta UTILTS-svarsrelationer
+R-UTILTS-X-463|KÄL|UTILTS|X|Ursprungsfall: V33-WIRE-OBJ-40; Svarsfall: V33-WIRE-OBJ-41; Tryckt berattelse: UTILTS-ERR; Utpekade ursprungstransaktioner i tryck: 1; Tryckt rff e66 matchar bgm original: True; Rff qual: TN; Egna dm: 0; Teknisk ram fullt matchad: True||
+R-UTILTS-X-464|KÄL|UTILTS|X|Ursprungsfall: V33-WIRE-OBJ-40; Svarsfall: V33-WIRE-OBJ-42; Tryckt berattelse: APERAK positiv två transaktioner; Utpekade ursprungstransaktioner i tryck: 1 · 2; Tryckt doc a504 matchar bgm original: True; Tryckt ftx a905 icke identifierande: OK · OK; Rff qual:||
+##### Tryckta affärsreferenser
+R-S02-226-005|KÄL|S02|226|Case: V36-WIRE-S02-4A; Segment: RFF+TN; Framstalld referens: F226, eventuell PRODAT-ärendereferens; Tryckt matchande original: False; Kalla: OBJ-51-PROGNOS · U5-SV-52-Q135||
+##### Tryckta produktjämförelser S03

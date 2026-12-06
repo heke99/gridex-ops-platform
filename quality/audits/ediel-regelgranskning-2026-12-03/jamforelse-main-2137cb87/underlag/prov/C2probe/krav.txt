@@ -1,0 +1,261 @@
+R-Z06F-X-003 | HÄRLEDD | Z06F |  | Fält 254 (avräkningsmetod) är obligatoriskt i Z06F (transaktionstyp E64) och Z06G (E32) och frivilligt i Z06E. Giltiga koder är Z31 (månadsavräkning enligt mätare) och Z32 (dygnsavräkning).
+R-Z06F-X-003-GRIDEX | GRIDEX | Z06F |  | Egen kodkontroll för 254 saknas i basmatrisen PF-Z06F/G-254.
+R-Z06F-X-005 | GRIDEX | Z06F |  | Fyllda X-komponenter bedöms osymmetriskt PF-Z06F/G-242/254
+R-Z06F-X-007 | GRIDEX | Z06F |  | Byggare och faktabunden preflight har olika gränser PF-Z06F/G-217/242/254
+R-Z06F-X-008 | KÄLLA | Z06F |  | Syntax kontrolleras före affärsregler: Ett PRODAT-meddelande kontrolleras först i mottagande EDI-system, där eventuella EDIFACT syntaxfel upptäcks (vid syntax-fel sänds ett negativt CONTRL-meddelande).
+R-Z06F-X-008-LUCKA | GRIDEX | Z06F |  | GRIDEX: att fysisk form, process och LIN väljer regel.
+R-Z10M-242-001 | KÄLLA | Z10M | Fält: 242 produktkod och 254 avräkningsmetod · Fält: 216, 24 | Villkorlig obligatorisk 242 och 254 i Z10.
+R-Z10M-242-001-LUCKA | GRIDEX | Z10M | Fält: 242 produktkod och 254 avräkningsmetod · Fält: 216, 24 | Valet "enligt oberoende historik för egen elmätare" och provgrenarna: Gridex implementering.
+V17-Z10M-20 | HÄRLEDD | Z10M | Fält: 216 SG8/DTM+157/C507/2380 och 2379 | 216 anger mätarbytet klockan 00:00 för elmarknaden
+R-Z10M-216-001 | HÄRLEDD | Z10M | Fält: 216 | Z10M kontrollerar eget obligatoriskt fält 216
+R-Z10M-217-001 | HÄRLEDD | Z10M | Fält: 217 | Z10M kontrollerar eget obligatoriskt fält 217
+R-Z10M-223-001 | HÄRLEDD | Z10M | Fält: 223 | Z10M kontrollerar eget obligatoriskt fält 223
+R-Z10M-508-001 | HÄRLEDD | Z10M | Fält: 508 | Z10M kontrollerar eget obligatoriskt fält 508
+V17-Z10M-32 | HÄRLEDD | Z10M | Fält: 217 CCI++Z04/CAV C889/7111 och 242 produktkompatibilit | 217 kräver giltig egen 7111 och får eget ERC42 vid felaktigt kodvärde
+V17-Z10M-34 | HÄRLEDD | Z10M | Fält: 508 DTM+354/C507/2380, 2379 | 508 avser verkligt vald period och avtal när marknadsvarianten kräver det
+V17-Z10M-36 | HÄRLEDD | Z10M | Fält: 224, 225 och E58/216 | Mätarbyteshändelsen kräver olika och korrelerade gamla samt nya mätarnummer
+V17-Z10M-38 | GRIDEX | Z10M | Fält: BPI, Z10, 223 och skyddad sändregistrering | Behåll skillnaden mellan rent Z10-utkast, mottagning och verkligt utgående producentmandat
+V19-H-TIMER-02 | GRIDEX | Z08H |  | Förväntad gren: H Byggbeslut: Ingen numerisk timer här. Sändning och behörig hävning har separata villkor.
+V19-H-TIMER-03 | GRIDEX | Z08H |  | Förväntad gren: none Byggbeslut: Den ordinarie nationella Z08H-bevakningen startas endast för H.
+V19-H-TIMER-04 | GRIDEX | Z08H |  | Förväntad gren: error Byggbeslut: Spärr i ren policykoppling före uppföljning.
+V19-H-TIMER-05 | GRIDEX | Z08H |  | Förväntad gren: error Byggbeslut: Sändarens bevakning kräver utgående riktning.
+V19-H-TIMER-06 | GRIDEX | Z08H |  | Förväntad gren: error Byggbeslut: Flera fysiska dokument saknar entydig projektion för den egna bevakningen.
+V21-Z08-02 | GRIDEX | Z08 | Fält: källbytes/source_hash, issuer-kvitto, aktör, consumpti | Nationellt giltig hävningsgrund kräver egen autentisk källa och oberoende aktuell prövning
+V21-Z08-04 | GRIDEX | Z08 | Fält: Z08LK Z23, H/LK policy, expectedBusinessResponses | Bilateral positiv fallprofil skapar ingen nationell Z05L-bevakning
+V21-Z08-05 | GRIDEX | Z08 | Fält: profileId, profileBinding, affected period, original a | Bilateral Z08LK kräver egen och aktuell avtalad profil samt rätt aktör
+V21-Z08-06 | GRIDEX | Z08 | Fält: periodId, start/end, source_message_id, initial/origin | Skyddat periodval använder egen startkedja och autentisk avtalsrelation
+R-Z08-223-001 | GRIDEX | Z08 | Fält: F223, Z22/Z23, LI och skyddad ursprungsägare | Korrekt LI och minut kan aldrig ersätta rätt Z05-variant
+V21-Z08-16 | GRIDEX | Z08 | Fält: BGM 1004 och F226 RFF+LI | Samma BGM ersätter aldrig eget F226 i affärskorrelation
+V21-Z08-17 | GRIDEX | Z08 | Fält: 211 DTM+93 A211, lokal minut och UTC | Exakt kvalificerad avslutsminut väljer rätt period i både H och LK
+V21-Z08-20 | GRIDEX | Z08 | Fält: 227 NAD+UD/C082 och 260 RFF+Z05 | Kund och nätområde måste komma från samma egna period
+V21-Z08-22 | GRIDEX | Z08 | Fält: LIN första/senare register, 226 RFF+LI | Senare register får inte överta första registrets ursprungsidentitet
+R-Z08-211-001 | GRIDEX | Z08 | Fält: 41/A211, ACW, Z07, LI | Saknat eget F211 ger avgränsad negativ APERAK
+V21-Z08-24 | GRIDEX | Z08 | Fält: 41/A226, ACW, Z07, LI | Saknat F226 skapar inget LI i negativ APERAK
+V21-Z08-26 | KÄLLA | Z08 | Fält: ACW/BGM, RFF+LI, RFF+Z07 | Negativ APERAK måste ange exakt originaldokument i ACW: 1153 Reference qualifier M an..3 M ACW Reference number to previous message 1154 Reference number R an..35 R Referens till kvitterat PRODAT-meddelande, fält A255.
+V21-Z08-27 | GRIDEX | Z08 | Fält: ACK source candidate, tenant, environment, DTM och ori | Kvittensval kräver entydigt faktiskt original inom eget företag och miljö
+V21-Z08-31 | GRIDEX | Z08 | Fält: source message id, reception classification, immutable | Upprepad källa, ändrade bytes och samma affärsoperation har skilda dubblettgränser
+V21-Z08-33 | GRIDEX | Z08 | Fält: supply_source_transitions, end_receipts/closure_end_re | Beständig egen periodeffekt krävs före positivt skyddat Z05-kvitto
+V21-Z08-35 | GRIDEX | Z08 | Fält: aperak_status rejected/failed, ack_outcome negative | Ordinarie negativ APERAK och bevakningsvyn ska dela betydelse för status
+V21-Z08-K01 | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: BGM Z08/223 Z25, | Z08 (information om avslut av avtal) skickas från leverantören till nätägaren. Undertypen H (hävning av avtal) har transaktionstyp Z25.
+V21-Z08-K01-SVAR | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: BGM Z08/223 Z25, | Z05L som svar på Z08H har samma ärendereferens (LI) och samma slutdatum (211) som Z08H.
+V21-Z08-K02 | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: Z23, tidig hålln | Z08LK bara efter bilateral överenskommelse; H 22A tog bort Z08LK ur tabellen.
+V21-Z08-K02-LUCKA | GRIDEX | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: Z23, tidig hålln | Bindning av godkännande och kvittens till bilateral grund: Gridex implementering.
+V21-Z08-K03 | KÄLLA | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: Fysisk 223 per C | Z25 och bilateralt Z23 som 223-koder i Z08.
+V21-Z08-K03-LUCKA | GRIDEX | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: Fysisk 223 per C | Om blandad sändning (H och LK i samma meddelande) är tillåten.
+V21-Z08-K04 | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 211, 210/216 och | 211 är R, har 203 och hör till direkt SG8. 210 och 216 har streck och ersätter aldrig 211. Särskilda formatfel behåller egen fält- eller teknikklass.
+V21-Z08-K05 | KÄLLA | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 205, 211, sändda | Sändning senast hävningsdagen: Z08 H Sänds från elhandelsföretag till elnätsföretag. Information att ett avtal om elleverans hävs. Senast det datum som hävningen ska ske.
+V21-Z08-K05-LUCKA | GRIDEX | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 205, 211, sändda | Jämförelsen med exemplets 211/205 finns inte i H. Att den faktiska sänddagen är ankare är Gridex tolkning.
+V21-Z08-K05-SVAR | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 205, 211, sändda | Ett avtal kan aldrig hävas retroaktivt. En hävning kan skickas senast det datum den avser, så sänddagen jämförs med hävningsdatumet.
+V21-Z08-K06 | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 314, A204, två o | Sekvensen ska börja på 1 och vara obruten. Vid bruten LIN-sekvens ska hela meddelandet avvisas och APERAK BGM/1225 ha A204 27 enligt P26 r4 s.100 och 122. Vid obruten sekvens med minst en inläsbar anläggning används A204 34. Regis
+V21-Z08-K07 | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 226, 260, 224/30 | Eget LI i SG16 är R och högst 35 tecken. 260 har tre tecken. Båda är egna RFF C506/1154 med oanvänd 1156. Positiv parser och builder ska bevara exakt avkodat LI för ett framtida ärendesvar.
+V21-Z08-K08 | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: CCI Z13/CAV Z25  | Hävningens fysiska fält 223 är CCI Z13 med CAV Z25. CCI Z25 betyder fält 324 om tillståndets upphörande, som har streck i Z08.
+V21-Z08-K09 | KÄLLA | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 209, 227–234, IV | I Z08 är elanvändare (fält 227) och balansansvarig (fält 262) R, fält 229 är D, fält 249 är O och fälten 217, 242, 254, 508, 310, 240 och 261 har streck.
+V21-Z08-K09-LUCKA | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: 209, 227–234, IV | Egen anläggning är R. Valfri IT får endast rätt egen 233 och minst en 234. IV bär egen alternativ adress.
+V21-Z08-K10 | KÄLLA | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: UNSM, UNH/312, U | E2SE6A, och AB/NA som giltiga koder.
+V21-Z08-K10-SVAR | HÄRLEDD | Z08 | Meddelande: Z08 fysisk · Fält eller omfång: UNSM, UNH/312, U | Avsändaren ska begära APERAK (BGM/4343 = AB) i alla PRODAT utom Z01, även i Z08. Koden NA ska ändå kunna tas emot.
+V21-Z08-R01 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: H, elhandlare u | Behåll skyddad prövning och egen sändargräns. Registerförankra uttrycklig produktdirektion vid kommande kvalificering om den inte styrks uppströms.
+V21-Z08-R02 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: LK utgående, Z2 | Behåll egen aktör, autentiskt avtal, scope, operation och slutminut. Blanda inte ihop bi- och nationellt läge.
+V21-Z08-R03 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: BPI 23-DDQ-PROD | Behåll assertPolicyDirection, internal_review och positiv svarsspärr i den verkliga ingressen.
+V21-Z08-R05 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: Nationellt Z08H | Behåll same-point fångstgrenen, exakt ursprungsval och versionerad periodbindning före effekt.
+V21-Z08-R06 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: Bilateral, Z23, | Fortsätt kräva exact-sent LK-basis, profil, hash, period och per-objektkvitterad effekt.
+V21-Z08-R07 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: Negativ prospek | Behåll separat BGM/LI, tenant och miljö, entydig avsändarmatch, eget Z07 och inget påhittat LI.
+V21-Z08-R08 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: Z05L/Z05LK, för | Bevara förstamottagning, dedupe, current replay, unik kvitterad per-operationseffekt och deferPositive.
+V21-Z08-R09 | GRIDEX | Z08 | Meddelande: Z08 förlopp · Fält eller omfång: Villkorad opera | Visa eventuell säker uppfyllelse från ägarens exakta receipt och separat negativ ACK-granskning. Lägg avgränsat komponentprov och ett kvalificerat ägarkvitto före godkännande.
+R-Z08H-X-001 | KÄLLA | Z08H | Gren: Z08H sändningsdag · Situation: Föregående dag före häv | Utlösande händelse: elhandelsföretaget häver avtalet Startpunkt: hävningsdagen Fristvärde: Z08H senast det datum hävningen ska ske (H 26B §10.2.1 s. 193) Enhet: dag Räknesätt: kalenderdag (samma dag) Helgflytt: nej — branschregel 
+R-Z08LK-X-001 | HÄRLEDD | Z08LK | Gren: Gridex bevakningsplan · Situation: Z08LK har ingen nat | Utlösande händelse: leverans avslutas med Z08LK efter bilateral överenskommelse Startpunkt: enligt överenskommelsen Fristvärde: ingen nationell frist; frist enligt bilateral överenskommelse (P 26.A r4 Bil. 4 s. 124: Z23 för Z08 en
+V22-C-11 | HÄRLEDD | Z07 | Fält: BGM/ACW, ERC 100, eget Z07+LI, DSO:s faktiska utsändni | Z03C innan tidigare Z04 sänts får egen positiv APERAK
+V22-C-24 | KÄLLA | Z07 | Fält: F210 DTM+92, ERC41, ACW, Z07, LI | ERC 41 med A904 210 när obligatoriskt startdatum saknas.
+V22-C-24-SVAR | HÄRLEDD | Z07 | Fält: F210 DTM+92, ERC41, ACW, Z07, LI | PRODAT har 13 funktioner, och ”Z07” är inte en av dem. RFF+ACW i APERAK återger BGM/1004 i det kvitterade PRODAT och är obligatoriskt för att matcha PRODAT med APERAK.
+V22-C-R10 | GRIDEX | Z07 | Meddelande: C förlopp · Fält eller omfång: Positiv 100, nega | Bevara fysisk ACW, exakt egen LI och separat domänverkan innan en skyddad positiv kvittens.
+V22-TID-25 | KÄLLA | Z09F | Gren: Källvillkor · Situation: Byte av mätmetod | Ändrat behov av kvartsmätning hanteras genom ordinarie Z09F/G i det beskrivna fallet. Utlösande händelse: avtal som kräver kvartsmätning tecknas under pågående leverans Startpunkt: avtalsstart Fristvärde: i samband med men senast 
+V24-Z09D-03 | GRIDEX | Z09D | Fält: eventId, sourceDigest och separately supplied context | Datumvalidering kräver oberoende eget kontraktsevent
+V24-Z09D-05 | GRIDEX | Z09D | Fält: Event context, route, egna IDs och hash | Rena datumvaktens egen tenant måste jämföras med tilldelad källa
+V24-Z09D-06 | GRIDEX | Z09D | Fält: Event context, route, egna IDs och hash | Rena datumvaktens egen miljö måste jämföras med tilldelad källa
+V24-Z09D-07 | GRIDEX | Z09D | Fält: Event context, route, egna IDs och hash | Rena datumvaktens egen routeprofil måste jämföras med tilldelad källa
+V24-Z09D-08 | GRIDEX | Z09D | Fält: Event context, route, egna IDs och hash | Rena datumvaktens egen kontraktsrevision måste jämföras med tilldelad källa
+V24-Z09D-09 | GRIDEX | Z09D | Fält: Event context, route, egna IDs och hash | Rena datumvaktens egen källhash måste jämföras med tilldelad källa
+V24-Z09D-10 | GRIDEX | Z09D | Fält: FR/DO, own marketRoles, F209+agency, faktisk produktio | Egen juridisk aktör, leverantörsroll och faktisk produktionpunkt är separata kontroller
+V24-Z09D-11 | HÄRLEDD | Z09D | Fält: F210/F211 XOR, format 203, negativ ERC40 / A903 109 nä | Ett eget Z09D-objekt kräver antingen start eller slut i rätt format
+V24-Z09D-12 | KÄLLA | Z09D | Fält: Z03L/LK original, Z09D F211, egen avtalsrelation och e | Har leveransen sökts med Z03L/LK skickas ingen Z09D för avtalsstart. När elprisavtalet med producenten upphör skickar elhandelsföretaget ändå Z09D med slutdatum, oavsett om leveransen sökts med Z03L/LK eller meddelats med Z09D med
+V24-Z09D-13 | GRIDEX | Z09D | Fält: start_event_id, kontraktsrevision, original_id/hash, e | Modellens egen tidigare Z09D-start ger inte rätt att låna en annan BRP vid avslut
+V24-Z09D-14 | GRIDEX | Z09D | Fält: Z04/Z70, egen 209 produktionspunkt, F319 RFF+Z07 förbr | Z04D är en egen mottagningspliktsgren med egen förbrukningslänk
+V24-Z09D-15 | GRIDEX | Z09D | Fält: Z09 outbound, Z04 inbound, Z70 delat men egen produkti | En Z09D eller dess kvittens får aldrig låna Z04D:s egen periodverkan
+V24-Z09D-16 | GRIDEX | Z09D | Fält: provider acceptance, UCI/UNB, requires_contrl, require | SMTP och CONTRL på eget Z09D räcker inte för P-08-bekräftelse
+V24-Z09D-17 | GRIDEX | Z09D | Fält: ERC100, BGM/ACW, Z07, LI och aktörspar | Positiv APERAK bevarar exakt egen Z09D-start
+V24-Z09D-21 | GRIDEX | Z09D | Fält: ACW/BGM, Z07, LI och ERC100 | Egen positiv APERAK kräver egna objektdata även vid fel eget LI
+V24-Z09D-22 | GRIDEX | Z09D | Fält: ACW/BGM, Z07, LI och ERC100 | Egen positiv APERAK kräver egna objektdata även vid saknad egen LI
+V24-Z09D-23 | GRIDEX | Z09D | Fält: ACW/BGM, Z07, LI och ERC100 | Egen positiv APERAK kräver egna objektdata även vid saknad egen punkt med korrekt LI
+V24-Z09D-24 | GRIDEX | Z09D | Fält: companyId, miljö, exact wire och originalkandidater | Endast entydigt eget kvittensursprung i rätt tenant och miljö
+V24-Z09D-26 | HÄRLEDD | Z09D | Fält: Alternativt ERC42/A260, own ACW/LI/point, samma scope  | Eget negativt ACK kan korrelera men ger ingen positiv P-08-bekräftelse
+V24-Z09D-28 | HÄRLEDD | Z09D | Fält: ACW, egen receipt/LI och legal mirror | Positiv APERAK för Z04D kan inte bekräfta eget Z09D-slut
+V24-Z09D-K01 | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F210/F211, F203 | Svensk elleverantör bygger DTM+92/203 för tecknat och DTM+93/203 för upphört produktionsköpsavtal. Eget Z09/9/AB och Z70 med parter och egna objektdata.
+V24-Z09D-K02 | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F210/F211, A204 | TGT 5.4.1 anger negativ APERAK med 34/41 samt eget A904 210 och/eller 211 och svensk saknadtext. 157 får aldrig ersätta villkorsdatumet.
+V24-Z09D-K03 | KÄLLA | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F210/F211, A903 | 109 i A903 med A902 40 när 210 och 211 kommer samtidigt i Z09D.
+V24-Z09D-K03-SVAR | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F210/F211, A903 | Byggregel: när både 210 och 211 finns i samma dokument (LIN) i Z09D ges ERC 40 med 109 i A903, och avvisningen gäller per anläggning. Handbokens förbud finns och gäller per meddelande.
+V24-Z09D-K04 | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: Direkt SG8 F210 | Ett eget DTM+92 eller +93 i direkt SG8 ska vara giltigt kalenderformat 203. Extra kompositer behandlas tekniskt.
+V24-Z09D-K04-GRIDEX | GRIDEX | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: Direkt SG8 F210 | Dubbla samma kvalificerare uppfyller inte 1 i modellen.
+V24-Z09D-K05 | KÄLLA | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F202/F223/F311/ | Z70, F204 = O
+V24-Z09D-K05-SVAR | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F202/F223/F311/ | Z09D ska begära APERAK (AB), eftersom APERAK är obligatoriskt i alla PRODAT utom Z01. AB och NA är giltiga koder. Z09D används inte på naturgasmarknaden.
+V24-Z09D-K06 | KÄLLA | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F207/F208/F209/ | 89/9 och 260 med tre tecken.
+V24-Z09D-K06-LUCKA | GRIDEX | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F207/F208/F209/ | Gridex eget krav: FR/DO/BRP och 226/260/262 inte får lånas från annan källa.
+V24-Z09D-K07 | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F216/F217/F261, | Z09D använder eget datum 210 eller 211. 216, SG14/217, F261 ANJ, SG6 XA samt UD/IT/IV ska utelämnas. Egen kontraktshändelse i källan är ett annat led.
+V24-Z09D-K08 | KÄLLA | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F314/F258, egna | Felaktig LIN-sekvens ger helavvisning med kod 27: Ska börja med 1 för första anläggningen. Varje nytt LIN-segment måste ha ett högre nummer än föregående LIN-segment. Saknas något nummer i sekvensen, de kommer i fel ordning, eller
+V24-Z09D-K08-LUCKA | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F314/F258, egna | ERC-segmentet repeteras för varje fel som upptäcks för en och samma anläggning, och varje ERC-segment följs av ett FTX-segment; varje fel får alltså en egen ERC med eget FTX (A904).
+V24-Z09D-K08-SVAR | HÄRLEDD | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F314/F258, egna | C829 (flera register) används bara i Z04, Z06 och Z10 och alltså inte i Z09.
+V24-Z09D-K09 | GRIDEX | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: Datumkälla, sco | F210/F211 avgörs för egen kvalificerad produktionshändelse, egen produktionspunkt och korrekt miljö, aktör och route. En beskrivande payload räcker ej som källa.
+V24-Z09D-K10 | KÄLLA | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F226 och F209 | Releasetecknet ? och dess hantering i UNA: When used as a release character, ? is not counted in the length of the …
+V24-Z09D-K10-LUCKA | GRIDEX | Z09D | Meddelande: Z09D fysisk · Fält eller omfång: F226 och F209 | Gridex eget krav: Krav på eget legitimt LI och egen anläggningsidentitet.
+V24-Z09D-R01 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: F210 eller F21 | Behåll datum-XOR, exact event kind och exakt egen avtalsgräns genom både fältport och immutable bildning.
+V24-Z09D-R02 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: Tenant, legal  | Bevara immutable event- och kontraktsscope, ägd BRP och routekontroll före bindning och sändning.
+V24-Z09D-R03 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: Tidigare lever | Kvalificera en avgränsad egen normalstartgrund med verkligt eget skickat Z03L/LK och verifierad behörig relation till produktionsavtal, BRP och kundpunkt. Bevara tidigare Z09D-gren och avskilj fall där egen tidigare Z05L redan med
+V24-Z09D-R04 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: Z04D/Z70, own  | Behåll separat faktisk DSO-källa, egen consumption-länk och mottagningspliktsgrund före varje verklig Z04D-period.
+V24-Z09D-R05 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: Provider accep | Bevara fullständigt eget scope, slutlig kvittens och egen registrerad positiv APERAK utan negativa scope, samt en unik ägarbekräftelse.
+V24-Z09D-R06 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: ACW/BGM, Z07,  | Bevara fullständig källbunden guide efter lookup och matcha ett enda skyddat scope före ACK-effect.
+V24-Z09D-R07 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: Ursprungsraw h | Behåll originalets immutable hash och egen kvittensuskrift under rätt tenant. Avvisa negativ-positiv konflikt när samma scope redan har giltigt sparat utfall.
+V24-Z09D-R08 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: captured recei | Bevara faktisk källtid och nuvarande event-revocation. Säkra kvittensordning och historiskt bruten scope innan P-08-confirmation.
+V24-Z09D-R09 | GRIDEX | Z09D | Meddelande: Z09D förlopp · Fält eller omfång: production_con | Bevara unik confirmations-rad. Skyddad periodmutering och reglerad mottagningsplikt kvalificeras genom egna separata källor.
+R-Z09D-X-002 | HÄRLEDD | Z09D | Gren: Z09D sänddag | Sänd i samband med tecknande, senast avtalsstartdagen, när Z09D-start är rätt anmälningsgren. Utlösande händelse: elprisavtal tecknas med producent (mottagningsplikt upphör) Startpunkt: avtalsstart Fristvärde: i samband med teckna
+R-Z09D-X-003 | HÄRLEDD | Z09D | Gren: Z09D sänddag | Sänd senast slutdagen om berörd Z05L saknas. Handbokens brödtext anger D−10 som rekommenderad början. Utlösande händelse: elprisavtal med producent upphör Startpunkt: avtalsslut Fristvärde: tidigast tio dagar före (rekommendation)
+V24-TID-08 | HÄRLEDD | Z09D | Gren: Z09D sänddag | Avtalet upphör enligt redan aviserad Z05L för rätt inmatningspunkt. Handboken anger att Z09D-slut kan utelämnas. Utlösande händelse: elprisavtal med producent upphör Startpunkt: avtalsslut Fristvärde: tidigast tio dagar före (reko
+R-Z04D-X-001 | HÄRLEDD | Z04D | Gren: Z04D nätmeddelande | Handbok §4.1.13 anger −3 till +3 vid denna separata slutgren. Utlösande händelse: Z09D med avtalsslut mottagen och annat elhandelsföretag finns på förbrukningsanläggningen Startpunkt: giltighetsdatum (mottagningsplikten träder i k
+V25-Z09FG-05 | GRIDEX | Z09FG | Fält: 262; 41/A903; ACW/Z07/LI | Fysiskt obligatoriskt fält i egen Z09F
+R-Z09FG-X-001 | GRIDEX | Z09FG | Fält: 216; 41/A903; ACW/Z07/LI · Fält: 226; 41/A903; ACW/Z07 | Fysiskt obligatoriskt fält i egen Z09G
+V25-Z09FG-15 | GRIDEX | Z09FG | Fält: PRODAT Z09 F/G och direction | Bevakning kräver eget utgående F/G-original
+V25-Z09FG-18 | GRIDEX | Z09FG | Fält: F209, F226, original-ACW, RFF+Z07/LI | Eget ACW kräver fortfarande fysikens objekt och LI
+V25-Z09FG-19 | GRIDEX | Z09FG | Fält: Z07/LI, företag och avsändare | Kvalificerad mottagen ACK upprätthåller den egna kvittensens scope
+V25-Z09FG-21 | GRIDEX | Z09FG | Fält: UCI/UNB, teknikutfall och partsriktning | CONTRL gäller exakt egen UNB och teknisk status
+V25-Z09FG-22 | GRIDEX | Z09FG | Fält: Samma bytes/hash eller ändrat innehåll med återanvänd  | Återspelad och muterad kvittens hålls vid första mottagningsvakten
+V25-Z09FG-26 | GRIDEX | Z09FG | Fält: F217 först, F209/agency, UNH och linjeindex | Första fysiska metoden kräver exakta objekt och facet
+V25-Z09FG-30 | GRIDEX | Z09FG | Fält: TM-METHOD40 och affärskatalogens egna svar | Giltighetsdagsbevakning är en intern larmtid
+V25-Z09FG-31 | GRIDEX | Z09FG | Fält: Bolag, eget original, actualAcceptedAt, pending och de | Läst beredskap kräver exakt eget källkonto och källägda klockor
+V25-Z09FG-32 | GRIDEX | Z09FG | Fält: Källoperation, intent, request, immutable hash, UNB/BG | Fryst original kräver egen fysisk och skyddad korrelation
+V25-Z09FG-34 | GRIDEX | Z09FG | Fält: Applied receipt, hash, bedömning, 217, tenant, miljö,  | Senare observation använder samma egna verkställda objekt
+V25-Z09FG-36 | KÄLLA | Z09FG | Fält: Redan kvartsmätt F, nätet behåller metod efter G, Z10  | Z09F skickas även när metoden redan är kvart: Om elnätsföretaget redan tillämpar kvartsmätning på anläggningen ska Z09F ändå skickas för att meddela att elhandelsföretaget behöver kvartsvärden på grund av tecknat avtal.
+V25-Z09FG-36-SVAR | HÄRLEDD | Z09FG | Fält: Redan kvartsmätt F, nätet behåller metod efter G, Z10  | Om kvartsupplösning redan tillämpas skickas ingen Z06F på Z09F, bara positivt APERAK, och förloppet slutar där. Z09G utan ändring besvaras också bara med positivt APERAK.
+V25-Z09FG-K01 | HÄRLEDD | Z09FG | Fält eller omfång: F216/F217/F223 samt teknisk och applicera | Z09F meddelar avtal om kvartsvärden i E64/Z04. Z09G meddelar att behovet upphört i E32/Z03. Båda skickas från elleverantör till nät med eget DTM+157/203 och 23-DDQ-PRODAT/E2SE6A. TGT anger positiv CONTRL samt APERAK 34/100/OK.
+V25-Z09FG-K02 | KÄLLA | Z09FG | Fält eller omfång: F216 direkt SG8 DTM+157/203 · Del: Z09FG  | F216 med DTM+157 och format 203.
+V25-Z09FG-K02-SVAR | HÄRLEDD | Z09FG | Fält eller omfång: F216 direkt SG8 DTM+157/203 · Del: Z09FG  | Z09F och Z09G får inte ha retroaktiv tidpunkt. Önskat datum (F216) ska vara dagens datum eller senare.
+V25-Z09FG-K03 | HÄRLEDD | Z09FG | Fält eller omfång: F210/F211 kontra F216 · Del: Z09FG fysisk | Fält 210 och 211 används inom Z09 bara i Z09D. Z09F och Z09G kräver fält 216. A903-koden 109 (210 och 211 samtidigt) gäller Z09D.
+V25-Z09FG-K03-LUCKA | KÄLLA | Z09FG | Fält eller omfång: F210/F211 kontra F216 · Del: Z09FG fysisk | F/G kräver egen 216 även vid en kvalificerad avtalsstart eller ett avtalsupphörande.
+V25-Z09FG-K04 | HÄRLEDD | Z09FG | Fält eller omfång: E64/Z04 och E32/Z03, obligatoriska och oa | F217 är obligatoriskt i egen F/G-typ. E64 använder Z04 och E32 Z03. Äldre Z02, profil Z01, omkastad metod eller okänd kod räcker inte. X utelämnas vid sändning och ska inte ensamt ge negativ mottagarkvittens.
+V25-Z09FG-K05 | KÄLLA | Z09FG | Fält eller omfång: Profil, anslutningssituation och nätets f | Z09F/G under pågående leverans och 513 i Z13/Z14.
+V25-Z09FG-K05-SVAR | HÄRLEDD | Z09FG | Fält eller omfång: Profil, anslutningssituation och nätets f | Vid nyanslutning skickar elhandelsföretaget behovet av högre upplösning i Z03LK. Elanvändaren kan också begära ändrad tidslängd direkt hos nätet, som en egen process.
+V25-Z09FG-K06 | KÄLLA | Z09FG | Fält eller omfång: F207/F208/F209/F226/F260/F262 · Del: Z09F | Format för 260 och kodlisteansvarig 9/89 för 209.
+V25-Z09FG-K06-SVAR | HÄRLEDD | Z09FG | Fält eller omfång: F207/F208/F209/F226/F260/F262 · Del: Z09F | Fält 262 och avsändare/mottagare ska vara giltiga Ediel-id enligt Ediel-registret i Edielportalen, alltså en extern källa. Svk tilldelar Ediel-id.
+V25-Z09FG-K07 | KÄLLA | Z09FG | Fält eller omfång: O/D/X och uteblivna fält för F/G · Del: Z | AB begärs; NA är giltig kod: Giltiga koder: AB (begäran om APERAK) NA (Positiv APERAK ej nödvändig) … Det är obligatoriskt att begära APERAK i alla PRODAT-meddelanden utom Z01.
+V25-Z09FG-K07-SVAR | HÄRLEDD | Z09FG | Fält eller omfång: O/D/X och uteblivna fält för F/G · Del: Z | RFF+XA bara i Z03. ANJ (261) obligatoriskt i Z01, Z03 och Z13. NAD+UD obligatoriskt i Z01–Z05, Z06E, Z08, Z09E, Z13, Z14, Z15 och Z18 (ej Z14N). NAD+IT obligatoriskt i Z02, Z04, Z05, Z06 och Z14, och får skickas i Z01, Z03 och Z08
+V25-Z09FG-K08 | HÄRLEDD | Z09FG | Fält eller omfång: F314/F258 samt delavvisning F216/F217/F22 | Bruten LIN-sekvens ger kod 27 för hela meddelandet: Ska börja med 1 för första anläggningen. Varje nytt LIN-segment måste ha ett högre nummer än föregående LIN-segment. Saknas något nummer i sekvensen … returneras negativt APERAK 
+V25-Z09FG-K08-LUCKA | HÄRLEDD | Z09FG | Fält eller omfång: F314/F258 samt delavvisning F216/F217/F22 | När ett allvarligt fel avbryter genomgången används kod 34 även om meddelandet innehåller fler anläggningar; för de anläggningar som inte kunde kvitteras ges ingen kompletterande ERC, utan avsändaren kontaktas manuellt.
+V25-Z09FG-K08-SVAR | HÄRLEDD | Z09FG | Fält eller omfång: F314/F258 samt delavvisning F216/F217/F22 | Ett avvisat objekt kan få flera ERC/FTX-par, och olika fel rapporteras i olika ERC/FTX. Minst ett fel per avvisad anläggning, i valfri ordning. Kod 34 används när ett allvarligt fel avbryter genomgången. Avsändaren kontaktas då ma
+V25-Z09FG-K09 | HÄRLEDD | Z09FG | Fält eller omfång: F202/F216/F217/F223 och UNB/UNZ · Del: Z0 | P26:s affärspar är giltiga men hela kuvertet behöver matchande UNB- och UNZ-referens. Bilaga 5 säger att manuellt exempel får innehålla fel och ska kontrolleras mot anvisningen.
+V25-Z09FG-K10 | HÄRLEDD | Z09FG | Fält eller omfång: Kundavtal, aktuell BRP, referens och plan | 216 obligatoriskt; release-tecken
+V25-Z09FG-K10-LUCKA | GRIDEX | Z09FG | Fält eller omfång: Kundavtal, aktuell BRP, referens och plan | Gridex eget krav: Typad F/G-basis och källkrav.
+V25-Z09FG-R01 | GRIDEX | Z09FG | Fält eller omfång: F217/F223 och första CCI/CAV, E64 med Z04 | Låt en framtida mottagande elnätsprofil validera det exakta tuplet i rätt fysisk grupp före positivt svar. Behåll utgående hårda käll- och routekrav.
+V25-Z09FG-R02 | GRIDEX | Z09FG | Fält eller omfång: Tenant, miljö, juridisk aktör, teknisk bä | Kräv aktiv egen leveransrelation och entydig autentisk daterad BRP, egen legal part, scope och profil före tillverkning och provider.
+V25-Z09FG-R03 | KÄLLA | Z09FG | Fält eller omfång: F216 157/203 från egen LIN, eget BGM/UNH, | Datumgränsen dagens datum eller senare: Varken Z09F eller Z09G får innehålla retroaktiv tidpunkt, önskat datum för ändringen får vara dagens datum eller senare.
+V25-Z09FG-R03-SVAR | KÄLLA | Z09FG | Fält eller omfång: F216 157/203 från egen LIN, eget BGM/UNH, | Giltighetsdatum anges som DTM+157 med format 203 och är obligatoriskt i Z09 utom Z09D.
+V25-Z09FG-R04 | GRIDEX | Z09FG | Fält eller omfång: ACW/BGM, 100/41, RFF+Z07/LI, tekniskt UCI | Kräv både guide och exakt ursprungs-/tenant-/partsbindning. Bevara negativa objekt, skilj tekniskt svar och deduplicera äkta byteidentitet vid inkomstägaren.
+V25-Z09FG-R05 | GRIDEX | Z09FG | Fält eller omfång: Z06F/E64 med avläsning, Z06G/E32 utan, F2 | Bind varje effektiv metod till rätt fysiskt första register, egen varaktig effect-receipt och aktiv egen period. Bevara tidigare mätmetod till rätt gräns.
+V25-Z09FG-R06 | GRIDEX | Z09FG | Fält eller omfång: F kräver egen Z04. G accepterar explicit  | Bevara atomär och unik scopekvalificering. Visa G:s metodobservation utan att anta ett ändrat mätläge. Ett oberoende kvitto kräver en beständig effect-källa.
+V25-Z09FG-R07 | GRIDEX | Z09FG | Fält eller omfång: Oförändrad kvart eller annan fortsatt met | Visa väntan som intern och källbunden. Slutbedöm rätt Z10 eller oförändrat på oberoende behöriga fakta. Använd egna EIFS-uppgifter i rätt tillämpligt flöde.
+V25-Z09FG-R08 | GRIDEX | Z09FG | Fält eller omfång: HB:s Z06F-tabell från giltighetsdag, geno | Knyt uppföljningens tidtabell till den egna giltighetsdagen och håll faktiskt mottagningsbevis separat. Låt kvalificerad senare observation avsluta intern väntan utan automatisk omsändning.
+V25-Z09FG-R09 | GRIDEX | Z09FG | Fält eller omfång: Eget Z09G E32/Z03, samma fortfarande till | Bind egen G och behåll exakta ursprungsdatum och händelser. Dokumentera den skyddade källans rättelsetillåtelse separat.
+V25-Z09FG-R10 | GRIDEX | Z09FG | Fält eller omfång: Privat read-RPC, exakt tenant/env, same s | Behåll native read innan en exakt egen tenant- och miljörad används. Visa separat pending, reviewed, fulfilled och tekniska avvisningar källbundet.
+R-Z09F-216-001 | HÄRLEDD | Z09F |  | Utlösande händelse: fullständig Z09F mottagen Startpunkt: mottagningsdagen; om F216 är senare gäller F216 Fristvärde: omedelbart och senast den senare av mottagningsdag + 40 kalenderdagar och begärt giltighetsdatum F216 (EIFS 2025
+R-Z09F-216-002 | HÄRLEDD | Z09F |  | Utlösande händelse: fullständig anmälan enligt 10 kap. 5 § (Z09F/Z09G) mottagen, eller elanvändaren begär ändrad tidslängd Startpunkt: mottagande av fullständig anmälan eller elanvändarens begäran; om F216 är senare gäller F216 Fr
+R-Z09F-216-003 | KÄLLA | Z09F |  | Utlösande händelse: Z09F eller Z09G med önskat giltighetsdatum Startpunkt: sändningsdagen Fristvärde: F216 får vara dagens datum eller senare, aldrig retroaktivt. Felaktig Z09F rättas med Z09G med samma datum (H 26B §4.3.2 s. 104–
+V26-Z09B-03 | GRIDEX | Z09B | Fält: Tenant/site, registrerad legal aktör, supplier, nätpar | Ändringshändelsens legal route stämmer med egen tenant och miljö
+V26-Z09B-04 | GRIDEX | Z09B | Fält: F209, F216, F226, F260, F262 och legal partsfält | Källägda R/D-fält vägras innan fysisk Z09B skapas
+V26-Z09B-05 | GRIDEX | Z09B | Fält: 262 och egen 41/42 i APERAK | Separat nationell appavvisning när BRP saknas
+V26-Z09B-06 | GRIDEX | Z09B | Fält: 216 och egen 41/42 i APERAK | Separat nationell appavvisning när rätt giltighetsdatum saknas
+V26-Z09B-09 | GRIDEX | Z09B | Fält: 209 och egen 41/42 i APERAK | Separat nationell appavvisning när anläggningsidentitet saknas
+V26-Z09B-15 | HÄRLEDD | Z09B | Fält: F216 157/203, 41 och 42 under egen position, kontrast  | Eget giltighetsdatum kan inte hämtas från huvud eller dubbleras
+V26-Z09B-16 | GRIDEX | Z09B | Fält: F262, två NAD+Z02 och egen 100 | Ett fysiskt F262 måste avse exakt en ny BRP på samma objekt
+V26-Z09B-17 | GRIDEX | Z09B | Fält: Brp F262, Z27 samt extra F217 med annat ämne | Z09B:s egen BRP-händelse får inte bli en metodändring
+V26-Z09B-18 | GRIDEX | Z09B | Fält: F226 och applikationsreferens i UNB | Fel affärsprofil i fysiska originalet får inte skapa positiv APERAK
+V26-Z09B-19 | HÄRLEDD | Z09B | Fält: BGM 34/100, ACW, Z07/LI och DTM+178, två speglade part | Positiv APERAK svarar på exakt eget Z09B-dokument och objekt
+V26-Z09B-20 | GRIDEX | Z09B | Fält: ACW/BGM, LI, 216 och immutable originalhash | Fysiska kvittensreferenser är källbundna och hash skiljer samma ID med annan giltighetsminut
+V26-Z09B-21 | GRIDEX | Z09B | Fält: A255 ACW, A209/Z07 och A226 LI | Positivt APERAK kräver eget exakt dokument, LI och objekt
+V26-Z09B-23 | GRIDEX | Z09B | Fält: Tenant, miljö, immutable original, skickat före eget m | Mottagen kvittens blir skyddad först med rätt eget sänt original och faktisk ordning
+V26-Z09B-26 | GRIDEX | Z09B | Fält: Två LIN under ett UNH, egna RFF+Z07/LI, fysisk ackscop | Del-APERAK gäller bara sitt egna objekt
+V26-Z09B-27 | GRIDEX | Z09B | Fält: BGM34, två objekt, 100 respektive 41/A903 262 | Blandad APERAK behåller positivt och negativt eget utfall
+V26-Z09B-28 | HÄRLEDD | Z09B | Fält: BGM 27, F314 LIN-ordning och normal BGM 34/41 | Helt negativ APERAK har en annan statusgrund än ett avvisat eget objekt
+V26-Z09B-30 | GRIDEX | Z09B | Fält: Z09 B/Z27, app-/CONTRL-policy, BP och separat mätvärde | Z09B skapar ingen självständig Z06-, UTILTS- eller leveransperiodgrund
+V26-Z09B-31 | GRIDEX | Z09B | Fält: CONTRL/APERAK pending/received/failed, scope och sourc | Presentationens familjestatus är otillräcklig för BRP-bekräftelse
+V26-Z09B-32 | GRIDEX | Z09B | Fält: Eget 210/DTM92 i Z04 och egen 216/157 i nya Z09B | Z04L ger eget leveransstartunderlag i tillämplig Z09B-gren
+V26-Z09B-33 | GRIDEX | Z09B | Fält: Eget 210/DTM92 i Z04 och egen 216/157 i nya Z09B | Z04LK ger eget leveransstartunderlag i tillämplig Z09B-gren
+V26-Z09B-34 | GRIDEX | Z09B | Fält: Eget 210/DTM92 i Z04 och egen 216/157 i nya Z09B | Z04D ger eget leveransstartunderlag i tillämplig Z09B-gren
+V26-Z09B-35 | HÄRLEDD | Z09B | Fält: Eget 210/DTM92 i Z04 och egen 216/157 i nya Z09B | Har elhandelsföretaget tagit emot en Z04 (L/LK/A/D) senast sista dagen för Z09B inför balansansvarsbytet (i exemplet 31 juli inför 1 september), ska Z09B för den anläggningen skickas senast samma dag med samma startdatum som i Z04
+V26-Z09B-36 | GRIDEX | Z09B | Fält: Rätt BGM, nätpart, punkt och agency, UNH och eget 210 | Föregående Z04 måste vara eget och komplett i dess originalscope
+V26-Z09B-38 | GRIDEX | Z09B | Fält: Periodversion, effectiveAt/effectiveUntil, skyddad his | Daterad BRP-version är deklarerad vid exakt eget ursprung och läses inom egen tenant
+V26-Z09B-40 | GRIDEX | Z09B | Fält: Positiv CONTRL plus positiv APERAK, egen positiv objec | BRP-bekräftelse ägs av exakt oföränderlig ACK-korrelation och egen explicit positiv scope
+V26-Z09B-K01 | KÄLLA | Z09B | Fält eller omfång: F202/F216/F223/F226/F260/F262 och teknisk | Z09 från leverantör till nät, Z27, DTM+157/203, AB.
+V26-Z09B-K01-LUCKA | GRIDEX | Z09B | Fält eller omfång: F202/F216/F223/F226/F260/F262 och teknisk | Gridex eget krav: Egen kontroll av faktisk utgående underrättelse.
+V26-Z09B-K02 | KÄLLA | Z09B | Fält eller omfång: Ny BRP 262 och faktisk leveransrelation · | AI-listan ska inte användas för att automatiskt uppdatera informationen i databasen; upptäckta avvikelser måste utredas innan något uppdateras.
+V26-Z09B-K02-SVAR | HÄRLEDD | Z09B | Fält eller omfång: Ny BRP 262 och faktisk leveransrelation · | AI-listan är en avstämningslista. Den ska inte uppdatera databasen automatiskt och inte användas för balansansvarsbyten. BRP ska därför komma från egen händelse (Z09B).
+V26-Z09B-K03 | HÄRLEDD | Z09B | Fält eller omfång: F262, F226 och F260 i eget dokument · Del | Fält 262 (balansansvarig) är R i Z09 och anges i SG17/NAD+Z02 med giltigt Ediel-id i 3039, 1131 = 160 och 3055 = SVK. SG16/RFF kommer före SG17 i segmentföljden.
+V26-Z09B-K03-GRIDEX | GRIDEX | Z09B | Fält eller omfång: F262, F226 och F260 i eget dokument · Del | Rätt eget BRP-id och aktuellt registrerat ansvar styrks separat.
+V26-Z09B-K04 | HÄRLEDD | Z09B | Fält eller omfång: Eget giltighetsdatum och C507-position ·  | DTM+157 med format 203: SG8/DTM – Giltighetsdatum … Obligatoriskt i Z06 och Z10. Obligatoriskt i PRODAT Z09 utom i Z09D. … 157 Validity start date … 203.
+V26-Z09B-K04-SVAR | HÄRLEDD | Z09B | Fält eller omfång: Eget giltighetsdatum och C507-position ·  | Z09B ska ha DTM+157 (giltighetsdatum, format 203). Fält 216 är obligatoriskt i alla Z09 utom Z09D.
+V26-Z09B-K05 | HÄRLEDD | Z09B | Fält eller omfång: F223 samt F210/F211 kontra F216 · Del: Z0 | Z27 för B; 216/157 obligatoriskt i Z09B; 210/211 hör till Z09D.
+V26-Z09B-K05-SVAR | HÄRLEDD | Z09B | Fält eller omfång: F223 samt F210/F211 kontra F216 · Del: Z0 | A903 109 används när en period anges där endast en tidpunkt förväntas, dvs. när start- och sluttidpunkt inte får skickas tillsammans. Om både fält 210 och 211 finns för en anläggning i Z09D avvisas den anläggningen med A903 109 (p
+V26-Z09B-K06 | KÄLLA | Z09B | Fält eller omfång: F209/F226/F260 med exakt release · Del: Z | Kodlista 9/89: 3055 Code list responsible … 89 Assigned by distributor (net-owner) … 9 GS1 (EAN).
+V26-Z09B-K06-LUCKA | GRIDEX | Z09B | Fält eller omfång: F209/F226/F260 med exakt release · Del: Z | Gridex eget krav: Kontroll av eget LI.
+V26-Z09B-K07 | HÄRLEDD | Z09B | Fält eller omfång: F207/F208/F311/F312 och BGM/4343 · Del: Z | Svenskt Z09B i el använder 23-DDQ-PRODAT och E2SE6A. FR/DO kvalificeras mot juridisk leverantör och nätägare, separat från teknisk UNB. Avsändaren ska begära AB. Mottagaren får inte avvisa enbart för giltigt NA. Gemensamt F204 är 
+V26-Z09B-K08 | KÄLLA | Z09B | Fält eller omfång: Flera egna LIN, A204 27 och C829 · Del: Z | Helavvisning med BGM 27 vid obrukbar LIN-sekvens: Kod 27 skall användas endast om man vid mottagningen av ett PRODAT inte kan läsa in en enda anläggning eller man inte kan konstatera att alla anläggningar fanns med och hela meddel
+V26-Z09B-K08-SVAR | KÄLLA | Z09B | Fält eller omfång: Flera egna LIN, A204 27 och C829 · Del: Z | Efter kontroll av mottagen AI-lista skickas Z09B, en per anläggning, med den nya balansansvariges Ediel-id och datum för förändringen.
+V26-Z09B-K09 | KÄLLA | Z09B | Fält eller omfång: D/O/X, F217/261/513 samt UD/IT/IV · Del:  | F217 och kundgruppen används inte i Z09B.
+V26-Z09B-K09-SVAR | HÄRLEDD | Z09B | Fält eller omfång: D/O/X, F217/261/513 samt UD/IT/IV · Del:  | Fälten 261, 513, 254 och 303 används inte i Z09, alltså inte heller i Z09B. Modellen för Z09B innehåller AnläggningsID, transaktionstyp Z27, ärendereferens, fritext [0..1], giltig från, nätområdesid, balansansvarig och kvittensbeg
+V26-Z09B-K10 | GRIDEX | Z09B | Fält eller omfång: Ny BRP, origin, sändgrind och daterad bek | En egen syntetisk draft visar bara komponentens renderbara form. Skyddad ordinarie väg ska binda exakt egen förändringshändelse till daterad BRP, källa, råbytes och aktuella parter före faktisk transport.
+V26-Z09B-R01 | GRIDEX | Z09B | Fält eller omfång: Eget outboxunderlag, canonical 26A, F209/ | Behåll canonical type, version och route samt exakt source-owned punkt, datum, BRP och eget ärende hela vägen till binding.
+V26-Z09B-R02 | GRIDEX | Z09B | Fält eller omfång: Legal elhandlaraktör och Ediel-ID, kapaci | Behåll hård route innan egen origin. Ägarbedöm explicit okända roller vid generiska intent-källor utan att ersätta kvalificeringen i BRP-porten.
+V26-Z09B-R03 | GRIDEX | Z09B | Fält eller omfång: F262 NAD+Z02/3039:160:SVK, exakt ett eget | Kräv egen entydig och typad BRP där en faktisk B-mottagarprofil bedömer fältet. Behåll den extra utgående fysiska porten och versionerad registreringsgrund.
+V26-Z09B-R04 | GRIDEX | Z09B | Fält eller omfång: Saknade och ogiltiga 209/216/223/226/260/ | Håll rätt ERC/FTX och egna fysiska referenser. När BGM27 redan styr helavvisning ska diagnostiskt LI inte göra reducerad scope till verifierad helstatus i rena konsumenter.
+V26-Z09B-R05 | GRIDEX | Z09B | Fält eller omfång: Eget BGM/ACW, Z07, första fysiska LI, par | Bind det mottagna svarets own ref, scope och legala/tekniska part till exakt oföränderligt sänt original. Läs same-purpose committed kvitto vid replay.
+V26-Z09B-R07 | GRIDEX | Z09B | Fält eller omfång: Separat whole negative, all_answered, all | Visa faktiskt APP-/objektutfall via skyddad scope när det har betydelse. Bevara både receipt-korrelationerna, fysiska originalets hash samt separata negativa och positiva scopeutfall.
+V26-Z09B-R08 | GRIDEX | Z09B | Fält eller omfång: L/LK redan bekräftad normal supply, A anv | Kräv eget bekräftat föregående leveransoriginal och rätt uppslagsgrund per typ. Behåll både dess F210 och det nya originalets egna F216.
+V26-Z09B-R10 | GRIDEX | Z09B | Fält eller omfång: Z09B:s egen ändring, AI-lista, APERAK som | Behåll egen APERAK-affärskvittens, oberoende teknik och egen kvalificering för senare mätvärdes- och strukturflöden.
+R-Z09B-X-001 | GRIDEX | Z09B | Gren: Avslutad relation · Situation: Egen relation avslutas  | Ingen Z09B för denna avslutade leverans.
+R-Z04D-216-001 | HÄRLEDD | Z04D | Gren: Tillkommande efter bytesdag · Situation: Augustitillko | I Z09B för en bekräftad leverans med startdatum efter det planerade balansansvarsbytet anges giltighetsdatum (fält 216) lika med leveransstartdatum.
+R-Z04D-216-001-LUCKA | GRIDEX | Z04D | Gren: Tillkommande efter bytesdag · Situation: Augustitillko | ”Snarast efter egen Z04” och provgrenarnas utfall har ingen källa (Gridex).
+R-Z04D-216-001-SVAR | HÄRLEDD | Z04D | Gren: Tillkommande efter bytesdag · Situation: Augustitillko | När elhandelsföretaget tagit emot en Z04 ska även Z06 och Z10 som avser ett datum före leveransstart sändas till det framtida elhandelsföretaget, men ingen avläsning sänds förrän vid första rapporteringstillfället efter leveransst
+R-Z04D-X-003 | HÄRLEDD | Z04D | Gren: Egen Z04D för mottagningspliktig produktion med annan  | Skicka Z09B snarast från mottagandet med bekräftad startdag och BRP för produktion.
+V27-E-06 | HÄRLEDD | Z07 | Fält: E34/F310 samt ACW+Z07+LI, UCI och egen legal spegling | Egen positiv Z09E-kvittens avser endast den rapporterade begäran
+V27-E-07 | HÄRLEDD | Z09 | Fält: 310 vid exakt egen positiv dödsfallsbedömning | Z09 kräver saknad F310 när egen dödsfallsgrund är fastställd
+V27-E-08 | HÄRLEDD | Z09 | Fält: F310, enda tillåtna faktiska värde och 42/A904 | Ogiltig kod (t.ex. U) i 310 ger felaktigt värde.
+V27-E-08-SVAR | HÄRLEDD | Z09 | Fält: F310, enda tillåtna faktiska värde och 42/A904 | Ett känt dödsfall i Z09E med fält 310 = Z41 är giltigt och ska inte ge 42/310.
+V27-E-09 | HÄRLEDD | Z09 | Fält: F310 får inte produceras, eget inkommande fält ignorer | Z09 separat icke-dödsfall ger utgående X och inkommande ignorerat F310
+V27-E-10 | HÄRLEDD | Z06 | Fält: 310 vid exakt egen positiv dödsfallsbedömning | Z06 kräver saknad F310 när egen dödsfallsgrund är fastställd
+V27-E-11 | HÄRLEDD | Z06 | Fält: F310, enda tillåtna faktiska värde och 42/A904 | Fält 310 (kundstatus) har Z41 som enda giltiga kod och används bara vid dödsfall (Z05LK, Z06E, Z09E). I Z06E ger en okänd kod (t.ex. U) negativt APERAK med ERC 42 och A904 310. I Z06 utanför Z06E är 310 extra information och ska i
+V27-E-11-SVAR | HÄRLEDD | Z06 | Fält: F310, enda tillåtna faktiska värde och 42/A904 | 310 (Kundstatus) används bara i anslutning till dödsfall. I Z06 utanför Z06E är 310 extra information och får inte ge negativt APERAK, inte heller med Z41. Utfallet "42/310" gäller inte där.
+V27-E-12 | KÄLLA | Z06 | Fält: F310 får inte produceras, eget inkommande fält ignorer | 310 endast vid dödsfall: 310 Kundstatus … Fältet används endast i anslutning till dödsfall.
+V27-E-12-SVAR | HÄRLEDD | Z06 | Fält: F310 får inte produceras, eget inkommande fält ignorer | Fält 310 används bara vid dödsfall. Ett inkommande F310 utan dödsfall ska inte avvisas med negativt APERAK, och mottagaren får ignorera det.
+V27-E-16 | HÄRLEDD | Z09E | Fält: END_USER_GROUP och F227/228/231/232/316 | Z09E och Z06E kräver eget NAD+UD även om ren App kan förbise det
+V27-E-23 | GRIDEX | Z09E | Fält: A255 ACW, objektgrupp, eget LI, legal/teknisk part | Z09E:s positiva ACK kräver exakt egen art, legal spegling och Z07
+V27-E-26 | GRIDEX | Z06 | Fält: Egen Z06 inbound, fysisk E34, separat tenantkontroll f | E34-kandidat är en fysisk selektor, ingen kundmutation eller tenantbehörighet
+V27-E-30 | GRIDEX | Z06E | Fält: Objekt-F310, första/later LIN och separat slutlig posi | Negativt svar på blandat Z06E behåller exakt eget andra objekt
+V27-E-32 | GRIDEX | Z09E | Fält: Ursprungsoperation, exakt raw/hash, intent, approved s | Önskad ändring i Z09E är en egen beständig källa och uppföljning
+V27-E-33 | GRIDEX | Z06E | Fält: Kund/site/punkt/tenant, egen source payload hash, peri | Mottagen Z06E kräver oberoende, aktuell klassning för varje fysiskt objekt
+V27-E-38 | GRIDEX | Z09E | Fält: 310, own sender, own ACK-state och affärsgrund | Ingen mottagning eller status triggar kundmutation från egen Z09E ensam
+V27-E-K01 | KÄLLA | Z09E | Fält eller omfång: Z09E F223/310 och APERAK · Del: E fysisk | E34 och Z41 vid dödsfall.
+V27-E-K01-SVAR | HÄRLEDD | Z09E | Fält eller omfång: Z09E F223/310 och APERAK · Del: E fysisk | Ett Z09E eller Z06E om avliden kund utan kundstatus (310) avvisas med negativt APERAK, ERC 41 och A904 310. En okänd kod i 310 ger ERC 42 och A904 310. Enda giltiga kod är Z41. Ett Z09E eller Z06E om konkurs skickas utan 310 och a
+V27-E-K02 | KÄLLA | Z06E | Fält eller omfång: Z06E F310, källföreträde och own-source · | 310 bara vid dödsfall.
+V27-E-K02-LUCKA | GRIDEX | Z06E | Fält eller omfång: Z06E F310, källföreträde och own-source · | GRIDEX: byggmatris, digest och bindningspunkter.
+V27-E-K03 | KÄLLA | Z09E | Fält eller omfång: E34 och bilateral/konkurs · Del: E fysisk | E34 och Z41 vid dödsfall.
+V27-E-K03-SVAR | HÄRLEDD | Z09E | Fält eller omfång: E34 och bilateral/konkurs · Del: E fysisk | Byggregel: kundstatus 310 sätts till Z41 bara vid dödsfall. PRODAT har ingen kod för konkurs.
+V27-E-K05 | HÄRLEDD | Z06E | Fält eller omfång: Z06E/Z09E F216/226/260 · Del: E fysisk | Egen 216/157/203 i direkta SG8 samt egen LI och nätområdesid. F260:s affärskod är treställig även om generella DE1154 tillåter an..35.
+V27-E-K06 | KÄLLA | Z06E | Fält eller omfång: Z06E/Z09E 227/228 och egna partsfält · De | I Z06E är SG17/NAD+UD (elanvändare) obligatorisk; när UD sänds ska kund-id (fält 227) och namn (fält 228) anges.
+V27-E-K06-SVAR | KÄLLA | Z06E | Fält eller omfång: Z06E/Z09E 227/228 och egna partsfält · De | I SG8/LIN/C212 anges anläggnings-id (fält 209) med 3055 = 89 (tilldelat av nätägaren) eller 9 (GS1); 1131 används inte (X).
+V27-E-K06-LUCKA | HÄRLEDD | Z06E | Fält eller omfång: Z06E/Z09E 227/228 och egna partsfält · De | Omvänd namnordning (förnamn i första fältet) får inte ensam leda till avvisning. Regeln finns i både 26.A och 27.A Bilaga 3.
+V27-E-K07 | KÄLLA | Z06E | Fält eller omfång: Z06E F222 och outbound förhandskontroll · | F222 R i Z06 som CCI Z12 och CAV/7110.
+V27-E-K07-LUCKA | GRIDEX | Z06E | Fält eller omfång: Z06E F222 och outbound förhandskontroll · | Gridex eget krav: Riktad positiv och negativ kontroll.
+V27-E-K09 | KÄLLA | Z06E | Fält eller omfång: Z06E/Z09E SG8/SG14, F314 och UNA · Del: E | Bruten LIN-sekvens ger global 27.
+V27-E-K09-LUCKA | GRIDEX | Z06E | Fält eller omfång: Z06E/Z09E SG8/SG14, F314 och UNA · Del: E | GRIDEX: kontroller mot LIN-position och UNA/release-skydd.
+V27-E-K11 | KÄLLA | Z09E | Fält eller omfång: Z09E ordinarie bygger och Z06E mottagaräg | Z09E med E34 och Z41 vid dödsfall.
+V27-E-K11-LUCKA | GRIDEX | Z09E | Fält eller omfång: Z09E ordinarie bygger och Z06E mottagaräg | Gridex eget krav: Skyddad source-, avsikts-, byte- och transportknytning.
+V27-E-R02 | GRIDEX | Z09E | Fält eller omfång: Normal Z09E enligt P26, eget E34-scope, Z | Kräv oberoende händelsetyp och exakt bilateral part/tenant där non-death används. Egen approved-raw gren och strict requested-change E får egna bevisgränser.
+R-Z06E-216-001 | KÄLLA | Z06E | Fält: 210 · Fält: 211 | F216 som ändringstidpunkt i Z06.
+R-Z06E-216-001-SVAR | HÄRLEDD | Z06E | Fält: 210 · Fält: 211 | I Z06/Z10, och därmed i Z06E, är avtal startdatum (210) obligatoriskt när ändringen sker före leveransstart. Meddelandet går då till den framtida leverantören, med dess leveransstart.
+V28-UPPGIFT-23 | GRIDEX | Z07 | Fält: ACW korrekt, men separat F226/Z07, FR/DO, company_id e | APERAK kräver eget objekt, egen part och tenant
+V29-S19-15 | HÄRLEDD | Z09 | Fält: RFF+Z09/F325 skilt från RFF+LI/F226 och BGM/F203 | F325 är tillståndets id och uppstår först i eget godkännande
+V30-DGI-R06 | GRIDEX | Z07 | Fält eller omfång: F203/ACW, F226, Z07 och F325 som egen aff | Knyt affärssvar och ACK till sina rätta respektive original. Inkludera bara kvalificerade egna objektscope och hitta inte på en ersättning vid avsaknad.

@@ -1,0 +1,7 @@
+policy => {"g":"25-A-3","ref":"2026-10-05","code":"E66"}
+badgsrn all issues => []
+ERR no STS E01 => {"cls":"accepted","a":"positive","iss":[]}
+ERR no 4343 => {"cls":"application_rejected","a":"positive","iss":["UTILTS_ACK_REQUEST_MISSING"]}
+1000 IDE => {"cls":"accepted","a":"positive","shouldA":true,"n":1000,"iss":[],"erc":[]}
+mixed res => {"cls":"application_rejected","a":"negative","iss":["UTILTS_PACKAGING_MIXED_RESOLUTIONS:42/508/","UTILTS_PACKAGING_MIXED_RESOLUTIONS:42/508/"]}
+mixed reasons => {"cls":"application_rejected","a":"negative","iss":["UTILTS_PACKAGING_MIXED_REASONS:42/223","UTILTS_PACKAGING_MIXED_REASONS:42/223"]}

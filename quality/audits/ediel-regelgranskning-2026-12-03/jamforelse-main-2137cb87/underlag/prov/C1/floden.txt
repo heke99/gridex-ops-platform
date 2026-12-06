@@ -1,0 +1,369 @@
+BD-02|HÄR|Z01L|Operativt beslut Z01L/LK förutsätter att elhandlaren har avtal med kunden eller fullmakt för förfrågan.
+BD-09|HÄR|ALLM|Om värde saknades vid föreskriven rapportering rapporteras korrigeringen inom en vardag från att värdet blir tillgä
+BD-10|HÄR|ALLM|Operativt beslut Använd slutgiltiga värden för rätt kund i elhandlarens obligatoriska inloggade vy enligt Ei:s vägl
+BD-12|GRI|ALLM|Operativt beslut För TGT välj `test_actor_role`, fall, steg och exakt provkolumn i GP/GU där arbetsboken används.
+SF-03|HÄR|Z04|Byggregel Matcha bolag, parter, original-Z03, LI och objekt.
+SF-09|GRI|ALLM|Ignorera giltig extra data enligt T §7.5 (se SF-09-EDIEL) i ordinarie affärsbeslut och behåll originalet, med separ
+SF-09-EDIEL|KÄL|ALLM|Meddelanden ska accepteras som har med extra information i dataelement och segment som i anvisningarna är klassific
+SF-12|HÄR|ALLM|Format (allmänt använt, maskinläsbart, driftskompatibelt) och minst tre års historik per anläggningsidentitet, EIFS
+SF-13|KÄL|ALLM|Byggregel Enligt bolagets tillämpliga EDI-avtal ska incidentvägen omedelbart meddela den verifierade avsändaren, ta
+SF-14|KÄL|ALLM|Byggregel Enligt bolagets tillämpliga EDI-avtal finns möjlighet till uttrycklig återkallelse utan dröjsmål.
+SF-22|KÄL|ALLM|Byggregel Tillämpa specialkraven i 14 kap. 12–23 §§ när §11 träffar.
+SF-23|HÄR|ALLM|Överlåtaren av rätten till delad el (eller en organisatör av energidelning för dennes räkning) ska tillhandahålla e
+SF-23-GRIDEX|GRI|ALLM|Bevara datakälla och använda revisioner per juridisk part.
+SF-24|KÄL|ALLM|Avdrag per kvart; samma elområde (elmarknadslagen 14 kap. 3 §): Det avdrag som avses i 14 kap. 6 § elmarknadslagen 
+SF-24-LUCKA|HÄR|ALLM|Avdraget vid energidelning beräknas per kvart: avdrag = min(andel × uppmätt inmatning, uppmätt uttag samma kvart); 
+SF-24-SVAR|KÄL|ALLM|Elleverantören gör avdraget för delad el från elanvändarens totala uppmätta förbrukning vid debitering.
+SF-25|HÄR|Z01|Byggregel Matcha Z02 till Z01 med rätt 226, objekt, partsrelation och miljö.
+PK22|GRI|ALLM|Omfattning för elhandel eller ESCO Motpartsgränsyta och villkorad kundprocess för elhandel.
+PK31|GRI|ALLM|Omfattning för elhandel eller ESCO Villkorat marknads- eller avtalstillägg för prognoser och planering.
+PK32|GRI|ALLM|Omfattning för elhandel eller ESCO Villkorade grossistprocesser, bland annat handel via börs, bilateral handel och 
+PK41|GRI|ALLM|Omfattning för elhandel eller ESCO Kärnflöde för elhandel.
+PK43|GRI|ALLM|Omfattning för elhandel eller ESCO Kärnflöde för mottagen nätstruktur och begärd mätförändring.
+PK72|GRI|ALLM|Omfattning för elhandel eller ESCO Motpartsgränsyta för månadsavräkning och kärnflöde för behöriga värden som elhan
+PK81|GRI|ALLM|Omfattning för elhandel eller ESCO Obligatorisk etableringsgränsyta för elhandlaren.
+PK91|GRI|ALLM|Omfattning för elhandel eller ESCO Motpartsgränsyta när nät- och elhandelsfaktura samordnas.
+PK92|GRI|ALLM|Omfattning för elhandel eller ESCO Kärnflöde nedströms för elhandel.
+OM-01|GRI|ALLM|eSett registrerar en ny RE som giltig tidigast 14 dagar efter att all obligatorisk information lämnats. Därefter ka
+OM-04|GRI|ALLM|Systemregel och verifiering Gör en rollprövning för varje verksamhet.
+OM-05|GRI|ALLM|Systemregel och verifiering Etablera egen adapter och godkännande för varje berörd kanal.
+KRAV-53BF18B|HÄR|ALLM|Tillämpning Ei:s officiella publikationssida anger 2025-06-01 och äldre bestämmelser för rapportering av äldre mätp
+KRAV-46C237C|HÄR|ALLM|Tillämpning Tidpunkten då en rapport kom tillhanda utlöser mottagarens 30 minuter enligt EIFS 2025:1 1 kap. 4 §.
+KRAV-2477B7A|GRI|ALLM|Tillämpning Författning och EU-regel anger rättighet och skyldighet.
+ES-02|HÄR|ALLM|Förväntat utfall Nätföretaget publicerar identitets- och godkännandeförfarande, gränssnitt, tidsfrist, onboarding, 
+ES-05|HÄR|ALLM|Förväntat utfall E beskriver ett erbjudet omfång på minst tre föregående år eller elnätsavtalets start om kortare.
+ES-06|HÄR|ALLM|Förväntat utfall Bekräfta anläggningarna som godkänts.
+KRAV-FBCCA89|GRI|ALLM|Skrivning, rättighet och nästa steg För styrkt icke-fysisk kund får syfte utelämnas enligt E.
+KRAV-33EBA0E|GRI|ALLM|Vad måste stämma? Vid varje läsning, API-export eller annan behandling: matcha användare/system, tenant, aktuell be
+KRAV-23797FF|GRI|ALLM|Vad måste stämma? Ärende, tillstånd och observation binds till versions- och källevidens.
+KRAV-C02D659|GRI|ALLM|Beslut i systemet Varken utelämnat syfte för juridisk person, mappningsmiss eller texten ”Giltigt tillstånd saknas”
+KRAV-0D6C2F9|GRI|ALLM|Åtgärd och verifierbart utfall Pröva två självständiga frågor.
+KRAV-9EDA929|GRI|ALLM|Åtgärd och verifierbart utfall Stoppa den åtkomst som vilar på det avslutade tillståndet.
+VE-01-SVAR|HÄR|ALLM|Ediel-avtal med Svk krävs. En befintlig EDI-användare kan få en tillkommande roll, som ska vara godkänd inom 90 dag
+VE-02|KÄL|ALLM|Roller och art. 5.3-undantaget; 10 kap. 4 §.
+VE-02-LUCKA|GRI|ALLM|Gridex eget krav: Märkning av affärshändelsen och regeln om att ingen automatisk slutsats dras om utsett företag.
+VE-02-SVAR|HÄR|ALLM|Nätföretaget (systemansvarig) ska på elproducentens begäran rapportera mätresultaten till ett företag som producent
+VE-04|KÄL|ALLM|Nätföretaget ska tillgängliggöra registret på elanvändarens begäran inom en vardag, och uppgifterna ska tas bort nä
+VE-04-LUCKA|GRI|ALLM|Ändamål och raderingstid för Gridex ESCO-data efter att tillståndet upphört. Det kräver ett eget beslut.
+VE-04-SVAR|HÄR|ALLM|Ingen fast raderingstid finns. Tillståndet har en ”tidsstämpel för tillståndsgräns” som anger när den berättigade p
+VE-04-SVAR2|HÄR|ALLM|Uppgifterna i nätföretagets register ska tas bort när de inte längre fyller något syfte för elanvändaren (allmänt r
+VE-05|GRI|ALLM|Krav och tillämpning Upphör DGI:s Ediel-avtal påverkas hela den DGI-identitetens avtalskedja från verifierat datum.
+VE-06|HÄR|ALLM|Krav och tillämpning Pröva avtalets villkor och faktiskt upphörandedatum före någon marknadsspärr.
+FE-04|HÄR|ALLM|Nätföretaget ska hålla en logg (register) över tillgång till mätuppgifter, hålla den uppdaterad och göra den tillgä
+FE-04-GRIDEX|GRI|ALLM|Koppla loggutdraget till observerad åtkomst och tillstånds-ID när det finns.
+T-01|HÄR|ALLM|Alla aktörer ska använda aktuell version av en Ediel-anvisning och under två veckor från att en ny anvisning börjar
+T-03|HÄR|ALLM|Regel och kontroll Generera alltid UNA med komponentseparator kolon, elementseparator plus, decimaltecken punkt, fr
+T-10|GRI|ALLM|Regel och kontroll Designval: bevara rå mottagen e-post, originalbytes för utbytet och hash i bolags- och miljöbund
+T-17|KÄL|ALLM|Regel och kontroll Registrera och håll aktuella aktörer, ombud, adressuppgifter, kontaktpersoner, teknisk prenumera
+T-19|HÄR|ALLM|Regel och kontroll Den inre EDIFACT-entiteten ska vara `application/EDIFACT` och base64, med frivillig bilagenamnsp
+T-20|HÄR|ALLM|Regel och kontroll Kräv tvingande TLS genom SMTP-kedjans alla led för den automatiska Edieltrafiken som omfattas.
+T-22|GRI|ALLM|Isolera kompatibilitetsprofilen (3DES och RSA, se T-22-EDIEL) till Ediel-adaptern och verifiera stödet med avsedd m
+T-22-EDIEL|HÄR|ALLM|Ett krypterat Ediel-meddelande paketeras som PKCS#7 enveloped-data: datat i PKCS#7-strukturen krypteras med 3DES-ED
+T-23|HÄR|ALLM|Regel och kontroll Slå upp certifikat mot mottagarens registrerade SMTP-adress via katalogattributet `mail`.
+T-36|GRI|ALLM|Regel och kontroll Designval: registrera syntaxkvittens, objektsvis förväntat svar och första faktiskt skickade ter
+T-37|HÄR|ALLM|Regel och kontroll Logga utväxlingens sändning/mottagning, part, interchange-id, meddelandetyp och kvittensstatus.
+T-40|GRI|ALLM|Regel och kontroll Designval: larma på nästan uppnådda kvittensfrister, öppna köärenden, okänt sändutfall, klockavv
+TK-01|GRI|ALLM|Kvittens och behandling Vid transportfel utreds en eventuell DSN i transportlagret.
+TK-09|HÄR|Z01|Ingen APERAK på CONTRL eller APERAK; UTILTS-ERR begär APERAK.
+TK-09-LUCKA|GRI|Z01|Gridex eget krav: Typade länkar och separata rader för lagren.
+KRAV-29E356A|GRI|ALLM|Systemets nästa steg Logga nivå och referens.
+WD-01|HÄR|ALLM|När det gäller Aktör och ny kommunikationsväg läggs upp Beteende För ordinarie Edieltrafik verifieras aktörens avta
+WD-02|GRI|ALLM|När det gäller Registerunderhåll och drift Beteende Varje systemleverantör och aktör har minst en portalinloggning.
+WD-06|HÄR|ALLM|När det gäller Registrerad mottagare har inget lokalt certifikat, ett lokalt certifikat spärras, eller återstående 
+WD-21|KÄL|ALLM|När det gäller En gammal, avtalad EDIFACT-profil använder `UNOB:2` Beteende Tillämpa ISO 646:s svenska representati
+VW-07|HÄR|ALLM|Förväntad kontroll Enligt T har `UNA` sex fasta tjänstetecken.
+VW-11|GRI|ALLM|Förväntad kontroll T A.3.2.2 anger högst en katalogsökning per timme när giltigt lokalt certifikat saknas eller all
+VW-13|HÄR|ALLM|Förväntad kontroll Kontrollera utfärdare, serienummer, signatur, rätt RSA-nyckel, signerade `notBefore/notAfter` oc
+VW-13-GRIDEX|GRI|ALLM|Matcha den registrerade Ediel-adressen mot certifikatets tillämpliga e-postidentitet. Behåll skillnaden mellan mott
+VW-14|KÄL|ALLM|Förväntad kontroll T A.3.3 uppger elva års CA-giltighet.
+VW-15|HÄR|ALLM|PIN separat, PKCS#12, ingen arkivering, spärr, förnyelse som ny beställning.
+VW-15-LUCKA|GRI|ALLM|Gridex eget krav: Avgränsad åtkomst per nyckelhanterare och en separat dataklass för arkivoriginal.
+VW-15-SVAR|HÄR|ALLM|EDI-meddelanden och utväxlingsloggen ska skyddas mot obehörig åtkomst. PIN och certifikat ska förvaras åtskilda, oc
+FW-05|HÄR|ALLM|Av PKCS#7-objektet skapas ett enveloped-only-meddelande enligt S/MIME avsnitt 3.3 (ingen signatur). Spärrlistan (CR
+FW-05-SVAR|HÄR|ALLM|Den förlitande parten ska kontrollera spärrlistans giltighetstid och signaturkedja. CRL följer X.509 version 2.
+FW-06|GRI|ALLM|Kontroll Skilj numerisk trådsyntax från ett alfanumeriskt applikationsfält Tillämpning I svensk UNA är decimalteckn
+FW-08|HÄR|ALLM|ISO 8859-1 för UNOC, styrtecken ger negativt CONTRL, rekommenderad konvertering av diakritik (6.1.1).
+FW-08-LUCKA|HÄR|ALLM|Å, Ä och Ö är giltiga i UNOC men får inte förekomma i identifierande fält (dokument-id, transaktions-id, anläggning
+FW-08-SVAR|HÄR|ALLM|Å, Ä och Ö är förbjudna i alla identifierande fält (dokument-id, transaktions-id, anläggnings-id, serie-id, bud-id,
+FW-08-SVAR2|HÄR|ALLM|Å, ä och ö får inte användas i anläggnings-id, serie-id och mätarnummer. UNOC/ISO 8859-1 används. Brott mot regeln 
+FW-10|GRI|ALLM|Kontroll Håll utväxlingslogg, certifikatlogg och råarkiv skilda Tillämpning T anger minst 30 dagar för utväxlingslo
+RW-05|GRI|ALLM|Förväntad hantering och bevis CP/CPS v5 beskriver en äldre Steria-tjänst.
+RW-06|GRI|ALLM|Förväntad hantering och bevis X.509-certifikatets serienummer är skilt från abonnentens identitetsuppgift eller bre
+RW-07|GRI|ALLM|Förväntad hantering och bevis T beskriver att forcerad CRL-publicering är möjlig mellan ordinarie körningar.
+GW7-05|HÄR|ALLM|En intern systemleverantör registreras som systemleverantör och får ett eget test-Ediel-id (92nnn) för TGT. Aktören
+GW7-05-GRIDEX|GRI|ALLM|Den verksamheten behöver egen verifierad konfiguration med motpart, aktivt prov, godkännandeversion, registrerad ro
+GW7-07|HÄR|ALLM|Exakt regel och verifierbar systemverkan Sändaren genererar ISO 8859-1. Mottagaren använder deklarerad Ediel-syntax
+SYS-04|GRI|ALLM|Modul Parser och renderare Ansvar och gränssnitt Förlustfri tolkning av syntax och referenser.
+SYS-05|GRI|ALLM|Modul Valideringsmotor Ansvar och gränssnitt Syntax, version och fältvillkor, följt av affärsvalidering för identif
+SYS-06|GRI|ALLM|Modul Processmotor Ansvar och gränssnitt Tillämpa tillåtna tillståndsövergångar för leverans, identitets- och mätpu
+SYS-07|GRI|ALLM|Modul Kvittens och överföring Ansvar och gränssnitt Bygg svar enligt vald familjeprofil, korrelera till exakt origi
+SYS-08|GRI|ALLM|Modul Mätvärden och läsmodeller Ansvar och gränssnitt Lagra mätvärden med källbundet revisionsspår.
+SYS-09|GRI|ALLM|Modul Handläggning och drift Ansvar och gränssnitt Visa tekniskt mottagande, status för kvittens, affärstillstånd, 
+SYS-10|GRI|ALLM|Modul Certifiering Ansvar och gränssnitt Isolera lokala prov och TGT i testmiljön.
+SYS-11|GRI|ALLM|Unikhetsvillkor och låsning i databasen ska säkerställa att en giltig övergång verkställs en gång även vid två mott
+SYS-12|GRI|ALLM|Skilj klart nekat transportförsök, mottagande hos transportleverantören, teknisk kvittens, affärskvittens och okänt
+SYS-14|GRI|S08|S08: Gridex eget krav: Hantering när bindningen är obestämd, alltså att ärendet sparas utan affärseffekt och utan k
+SYS-14-SVAR|HÄR|S08|S08: Juridisk avsändare och mottagare anges i NAD, ombud bara i UNB. Mottagaren styr internt på UNB-mottagare, NAD+
+SYS-15|GRI|ALLM|En teknisk serviceidentitet behöver avgränsad rätt att utföra den specifika operationen för rätt bolag och miljö.
+KRAV-F08D019|GRI|ALLM|Nycklar och relationer Bolag, användare, roll, behörighet, giltighetsintervall Viktiga invarianta regler Behörighet
+KRAV-522764E|GRI|ALLM|Nycklar och relationer Marknad, miljö, Ediel-ID, juridisk innehavare, roll, giltighet, källa eller godkännandekvitt
+KRAV-FE590FF|GRI|ALLM|Nycklar och relationer Representerande aktör, representerad aktör, operation, period och verifierad grund Viktiga i
+KRAV-3F2ED1B|GRI|ALLM|Nycklar och relationer Lokalt Ediel-ID, motparts-ID, marknad, familj och process, miljö, subadress och transportkon
+KRAV-F4CE9F1|GRI|ALLM|Nycklar och relationer Källversion, hash, marknad, familj, profil, giltighet, regel-ID Viktiga invarianta regler Et
+KRAV-ADCA0BE|GRI|ALLM|Nycklar och relationer Kund- och anläggningsrelation knuten till bolag, nätområde och tidsintervall Viktiga invaria
+KRAV-091C99C|GRI|ALLM|Nycklar och relationer Ägare, anläggning, avtal, bekräftad marknadsperiod och versionsnummer Viktiga invarianta reg
+KRAV-A07D62D|GRI|ALLM|Nycklar och relationer Berättigad part, nätföretag, kund, tillstånds-ID, skapelsetid, målobjekt, syfte, period och 
+KRAV-CB95DC3|GRI|ALLM|Nycklar och relationer Rättighetsbärare, rättighetskälla, uppgiftstyp, ändamål, period, återkallelse Viktiga invari
+KRAV-FBFAD59|GRI|ALLM|Nycklar och relationer Råa byte, hash, mottagandetid, registrerat transportbevis, tilldelad miljö och mottagare Vik
+KRAV-FCDCED6|GRI|ALLM|Nycklar och relationer Korrelationsnyckel, avsedd avsändare och mottagare, typ, kod, påverkat objekt, beslutstid Vi
+KRAV-52A13F7|GRI|ALLM|Nycklar och relationer Ägare, källa, tidsserieprodukt, mätpunkt eller aggregat, enhet, intervall och revisionsbevis
+KRAV-2C35B9C|GRI|ALLM|Nycklar och relationer Affärsbeslut, exakt fil, miljö, planerad operation, förfallotid, ansvarsroll och effektkvitt
+KRAV-F5AE5BE|GRI|ALLM|Nycklar och relationer Bolag, kundrelation, avtals- och periodversion, valda mätvärdesrevisioner Viktiga invarianta
+SYS-16|GRI|ALLM|Åtgärd Läsa i Mina sidor eller kund-API Kontroll Autentiserad kundrelation, behörigt bolag, rätt mätpunkt och perio
+SYS-17|GRI|ALLM|Åtgärd Köra en ESCO-åtgärd Kontroll Giltig marknadsroll och avtalad representation, giltigt mandat för uppdraget sa
+SYS-18|GRI|ALLM|Åtgärd Importera användar- eller katalogdata Kontroll Validera ägande, behörighet, identifikatorer, datum och källv
+SYS-19|GRI|ALLM|Åtgärd Läsa original, exportera eller ombearbeta Kontroll Separata behörigheter med minsta åtkomst, audit-händelse 
+SYS-20|GRI|ALLM|Åtgärd Köåtgärd eller återkallelse Kontroll Verkställ med aktuellt mandat och beständig versionskontroll.
+SYS-21|GRI|ALLM|Åtgärd Revision och visning av uppgifter Kontroll Använd minst privilegierad lagringsroll.
+SYS-22|GRI|ALLM|Åtgärd Statistik och beräkningar Kontroll Relevanta giltiga observationer knyts till korrekt roll, produkt, riktnin
+SYS-24|GRI|ALLM|Beslut och beständig effekt Fastställ juridiskt bolag, rolltilldelning, aktörs- och motpartsidentitet och operation
+SYS-25|GRI|ALLM|Beslut och beständig effekt Läs den bundna avsikten under rätt bolag och kontrollera aktuell sändbehörighet, profil
+SYS-27|GRI|ALLM|Beslut och beständig effekt Spara mottagandet/försöket spårbart.
+SYS-28|GRI|ALLM|Beslut och beständig effekt Bevara faktiskt mottaget bevis och validera egen syntax.
+SYS-29|GRI|ALLM|Beslut och beständig effekt Beräkna rättigheten för läsningen av verifierad identitet, bolag/miljö, kund/aktör, pun
+SYS-30|GRI|ALLM|Beslut och beständig effekt Spara ny revision och uppdatera utpekade aktuella mätvärden.
+SYS-31|GRI|ALLM|Beslut och beständig effekt Uppdatera tillståndets effektiva slut och policyversion atomärt.
+SYS-32|GRI|ALLM|Beslut och beständig effekt Kontrollera operationen mot aktuellt mandat och dokumentera det nya beviset.
+SYS-33|GRI|ALLM|Beslut och beständig effekt Bevara verksamhetens effekttid, mätperiod, avsändnings- och mottagningstid separat.
+SYS-34|GRI|ALLM|Beslut och beständig effekt Grunda åtkomsten på kombinationen aktör, roll, operation och scope.
+KRAV-9F4977B|GRI|ALLM|Nödvändigt underlag Betrodd ingång/miljö, rå leverans, eventuellt signatur- och certifikatbevis Resultat till nästa
+KRAV-EF60765|GRI|ALLM|Nödvändigt underlag Mottagnings-ID, upplöst scope, aktör och motpart, regelfamilj, säker parserkontext Resultat til
+KRAV-8C4DEA0|GRI|ALLM|Nödvändigt underlag Granskningsbar affärskandidat med kvittensplan, rättighetskällor och förväntad objektversion Re
+KRAV-F9E3A9E|GRI|ALLM|Nödvändigt underlag Utkorgs-ID samt bundna profil-, roll-, certifikat- och endpointversioner Resultat till nästa mo
+KRAV-38D7304|GRI|ALLM|Nödvändigt underlag Verifierad klient, operation, kundrelation eller aktörsmandat, mätpunkt, efterfrågad period, da
+KRAV-9208DCD|GRI|ALLM|Nödvändigt underlag Faktureringsroll, identisk bolagsbindning, giltig leveransrelation, accepterade revisioner och 
+KRAV-4B94F8F|GRI|ALLM|Föreslagen unik begränsning Mottagnings-ID Avsiktlig skillnad Bevara separata transportförsök som har samma nyttola
+KRAV-219455E|GRI|ALLM|Föreslagen unik begränsning Scope, protokollfamilj, verifierad avsändare och mottagare samt tillämplig originalrefe
+KRAV-6CA4FD8|GRI|ALLM|Föreslagen unik begränsning Scope, marknadsroll, verifierad motpartsrelation, affärsobjekt och profilens logiska åt
+KRAV-43F3F4B|GRI|ALLM|Föreslagen unik begränsning Scope, originalnivå, korrelationsnyckel, kvittenstyp och vilken del den avser.
+KRAV-728AA88|GRI|ALLM|Föreslagen unik begränsning Scope, serie, normaliserad intervallstart och längd Avsiktlig skillnad Auktoritativ akt
+KRAV-E6877B2|GRI|ALLM|Föreslagen unik begränsning Scope, uppdragsgivare, ombud, jurisdiktion, aktivitet, marknadsroll och giltighetsinter
+KRAV-521A6FA|GRI|ALLM|Ingest och lagring Matcha oberoende rätt till behandling och rättelse för den tidigare relationen.
+KRAV-E787870|GRI|ALLM|Ingest och lagring Kontrollera objektspecifikt godkännande, V/VH, datatyp, aktör, period och nätavtalets historiska
+KRAV-E5D2078|GRI|ALLM|Ingest och lagring Tillämpa korrekt slutprocess.
+KRAV-D5A3FE4|GRI|ALLM|Ingest och lagring Separat mottagningsbevis.
+KRAV-27FBA14|GRI|ALLM|Visa i handläggning Mottagningstid, maskerade kandidatidentiteter och regel-ID.
+KRAV-93E83AA|GRI|ALLM|Visa i handläggning Felomfattning, fältposition, originalreferens och avsedd kvittens.
+KRAV-709E4B2|GRI|ALLM|Visa i handläggning Senaste bekräftade steg, förväntad svarstyp, fristens källa och tid i lokal vy.
+KRAV-9EB6B47|GRI|ALLM|Visa i handläggning Nyttolastens hash, mottagare, försök och vad transportören faktiskt bekräftat.
+KRAV-A248700|GRI|ALLM|Visa i handläggning Ärendetyp, roll, original, uppgift som saknas och alla relaterade produktions-/testfakta med mi
+KRAV-2292B21|GRI|ALLM|Visa i handläggning Senast verifierad återställningspunkt, upparbetade händelser och köer som behöver stämmas av.
+SYS-35|GRI|ALLM|Systembeslut Tilldela operation per bolag, miljö och vid behov marknadsroll.
+SYS-36|GRI|ALLM|Systembeslut Spara mottagningen före beroende beslut och planera varje tillämplig svarstyp beständigt i utkorgen.
+SYS-38|GRI|ALLM|Systembeslut Gör en ny auktorisering av aktuell identitet, operation, bolag, miljö, roll, ändamål och rättighetsver
+SYS-39|GRI|ALLM|Systembeslut Knyt varje lagringsklass till ansvarig, ändamål, rättslig grund, åtkomst, beslut om bevarandetid och g
+SYS-40|GRI|ALLM|Systembeslut Håll certifierings- och aktiveringsbeslut separat per roll, motpartsrelation, miljö, riktning, profil 
+KRAV-C09ECC8|GRI|ALLM|Får göra inom verifierad kontext Förvalta medlemskap och tilldelningar som den egna rollen får utfärda.
+KRAV-3463B66|GRI|ALLM|Får göra inom verifierad kontext Behandla tilldelade ärenden i aktuell roll och inom uppdraget.
+KRAV-328FB18|GRI|ALLM|Får göra inom verifierad kontext Läsa tillåtna värden för den relation, period, datatyp och användning som gäller.
+KRAV-2226BC1|GRI|ALLM|Får göra inom verifierad kontext Låsa tillåtna underlag för fakturering från rätt elhandelsrelation och revisionsve
+KRAV-6F8451A|GRI|ALLM|Får göra inom verifierad kontext Utföra en avgränsad tjänsteåtgärd enligt verifierad väg, roll, miljö och objekt.
+KRAV-13DB3C8|GRI|ALLM|Får göra inom verifierad kontext Läsa operativ diagnostik för tilldelad uppgift.
+RA-04|HÄR|ALLM|Förväntad hantering Behåll tre separata uppgifter om tid för själva mätintervallet, vad kunden och nätföretaget har
+RA-05|GRI|ALLM|Förväntad hantering Bevara den historiska bevisstatusen.
+BG-01|KÄL|ALLM|Operativ regel Lås reproducerbart bokföringsunderlag och bevara till och med sjunde året efter utgången av det kale
+BG-02|GRI|ALLM|Operativ regel ÖPPEN FRÅGA (J2, till ägaren;
+BG-03|GRI|ALLM|Operativ regel Ange lagringsklass, konkret ändamål, grund, personuppgiftsansvarig, tillåtna operationer, fristens u
+BG-04|KÄL|ALLM|Behandlingsspärr vid begränsning enligt art. 18: Om behandlingen har begränsats i enlighet med punkt 1 får sådana p
+BG-04-LUCKA|GRI|ALLM|Gridex eget krav: Eget lagringsbeslut och auditspår.
+BG-04-SVAR|HÄR|ALLM|Vid begränsning enligt GDPR art. 18 får uppgifterna, utom lagring, bara behandlas på de angivna grunderna. Det stöd
+BG-05|GRI|ALLM|Operativ regel Tillämpa bolags- och miljöavgränsad gallringsjournal på objektlagring, databaser, sökindex, cache, ö
+KRAV-F7977E0|GRI|ALLM|Bygg Källregister, profiler, aktörer, miljöer och syntetisk teststack
+KRAV-BBFD71B|GRI|ALLM|Bygg Originalmottagning, gemensamt kuvert, parser/renderare och kvittensmotor
+KRAV-9E222B4|GRI|ALLM|Bygg Driftövervakning, återställning och prov mot officiella testvägar
+CT-01|GRI|ALLM|Förväntat beteende och bevis Registrera den exakta kombinationen med versioner.
+CT-03|HÄR|ALLM|Endast ett testfall i taget kan vara öppet i testsystemet. Startas flera testfall parallellt och Edielportalen vänt
+CT-03-GRIDEX|GRI|ALLM|Kör sekventiellt i detta läge och som standard för slutgodkännandet. Kontrollera aktuellt portalstöd innan parallel
+CT-07|HÄR|ALLM|AGT för egen roll; ombudsroll inget AGT; CESAR enbart U5.1.10.
+CT-07-SVAR|HÄR|ALLM|Ombud och koncernbolag testas inte i TGT, bara i AGT. Det finns inget särskilt funktionskrav för ombud i TGT.
+BP-02|PRO|Z01|Beslut BD-02 Byggsteg och indata Kör Z01 med endast avtal, endast giltig fullmakt, ingetdera och endast ett underla
+BP-07|PRO|ALLM|Beslut BD-07 Byggsteg och indata Testa negativt huvudfel med endast originaltyp, endast BGM-ID och båda uppgifterna
+BP-09|PRO|ALLM|Beslut BD-09 Byggsteg och indata Välj föreskriftsgren från värdets saknat- eller felstatus, tillgänglighet, mätdygn
+BP-10|PRO|ALLM|Beslut BD-10 Byggsteg och indata Kör samma punkt med föregående kund, ny kund, preliminärt intervall, slutgiltigt v
+BP-12|PRO|ALLM|Beslut BD-12 Byggsteg och indata Välj ett TGT-fall med motsvarande BA-variant och verifiera `test_actor_role`, steg
+MC-07|HÄR|ALLM|Profil Månadsavräkning, rapportering med status Saknat Tillämpning Den bindande fristen löper ut femte vardagen.
+MC-10|HÄR|ALLM|Profil Certifikat och krypterad Ediel-transport Tillämpning Följ det uttryckliga söktaket i A.3.2.2 i de två angivn
+E-01-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten Svensk normaltid vid registrering av mätvärden och andelstal.
+E-01-03|GRI|ALLM|Ägarens beslut om bevarandetid för råfiler, kvittenser, mätvärdeskopior och ärenden som inte är räkenskapsinformati
+E-01-03-SVAR|HÄR|ALLM|Utväxlingsloggen ska sparas minst 30 dagar. Det är ett golv, och inget krav på längre tid finns. Efter att EDI-avta
+E-01-04|HÄR|ALLM|Operativ innebörd för systemet eller motparten Använd godkänt Ediel-format.
+E-03-01|HÄR|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget håller sin uttagspunktsstruktur aktuell, med aktör, anl
+E-03-03|KÄL|ALLM|Operativ innebörd för systemet eller motparten Registreringen binder mätvärde till datum och tid för aktuellt kvart
+E-03-05|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretagets intervall och registreringstid styrs av mätning och må
+E-03-06|KÄL|ALLM|Operativ innebörd för systemet eller motparten Dygnsavräknad kvartspunkt registreras varje kvart och samlas in åtmi
+E-04-01|HÄR|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget bevarar mätvärden enligt registreringen.
+E-04-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten Avvikande registreringstid för månadsavräknad punkt beräknas av nätf
+E-04-04|KÄL|ALLM|Operativ innebörd för systemet eller motparten Månatlig uppskattning utgår från samma period året före.
+E-05-01|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget summerar kvartsvärden per dygn och nätavräkningsområde 
+E-05-05|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget beräknar schablonområdets kvartvisa förbrukningsprofil 
+E-05-07|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget rättar sina samlade värden när mätvärden saknas eller ä
+E-06-01|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget beräknar andelstal i hela kWh per leveransmånad och omr
+E-06-03|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget använder föregående års slutliga nätförlustandel för sa
+E-06-05|HÄR|ALLM|Operativ innebörd för systemet eller motparten Slutliga förbrukningsandelstal använder uppsamlad energi från månads
+E-06-07|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget rättar slutliga andelstal vid saknade/felaktiga värden.
+E-07-01|HÄR|ALLM|Operativ innebörd för systemet eller motparten Enskilda mätvärden behåller registrerad energiupplösning.
+E-07-03|HÄR|ALLM|Operativ innebörd för systemet eller motparten Inmatningsvärden till behöriga mottagare senast 09.00 dagen efter mä
+E-07-04|KÄL|ALLM|Operativ innebörd för systemet eller motparten Dygnsavräknade uttagsvärden till leverantör, kund och godkänd berätt
+E-07-05|KÄL|ALLM|Operativ innebörd för systemet eller motparten Vid saknade slutgiltiga kvartsvärden rapporterar nätföretaget marker
+E-07-06|KÄL|ALLM|Operativ innebörd för systemet eller motparten Vid angivet funktionsundantag för säkerhetskänslig verksamhet beräkn
+E-07-07|HÄR|ALLM|Operativ innebörd för systemet eller motparten Månadsavräknade uttagsvärden till leverantör senast femte vardagen i
+E-07-09|KÄL|ALLM|Operativ innebörd för systemet eller motparten Felaktigt värde kräver redovisning och nya värden inom skälig tid.
+E-07-10|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget rapporterar uppskattad tolv månaders förbrukning vid an
+E-07-11|KÄL|ALLM|Operativ innebörd för systemet eller motparten Kundens nätportal används för mätvärdesdata och informationsutbyte.
+E-07-12|HÄR|ALLM|Operativ innebörd för systemet eller motparten Nätföretagets utbyte med berättigad part sker med godkänt Ediel-form
+E-08-01|KÄL|ALLM|Operativ innebörd för systemet eller motparten Samlade kvartsvärden rapporteras senast 09.00 dagen efter mätdygnet,
+E-08-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten Gränsaggregat rapporteras till Svenska kraftnät eller utsedd part me
+E-08-03|KÄL|ALLM|Operativ innebörd för systemet eller motparten Inmatningsaggregat rapporteras till Svenska kraftnät eller utsedd pa
+E-08-05|HÄR|ALLM|Operativ innebörd för systemet eller motparten Nätförlustaggregat rapporteras till berörd elleverantör samt Svenska
+E-08-06|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget rapporterar förbrukningsprofil per schablonberäkningsom
+E-08-07|KÄL|ALLM|Operativ innebörd för systemet eller motparten Rättade samlade serier rapporteras senast dag 12 om villkoren om tid
+E-09-01|KÄL|ALLM|Operativ innebörd för systemet eller motparten Andelstal i hela kWh per leveransmånad/område med registreringstid o
+E-09-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten Förbrukningens preliminära andelstal rapporteras senast den 24:e mån
+E-09-03|HÄR|ALLM|Operativ innebörd för systemet eller motparten Preliminära nätförlustandelstal rapporteras till motsvarande parter 
+E-09-04|KÄL|ALLM|Operativ innebörd för systemet eller motparten Totalt preliminärt andelstal rapporteras till leverantörer och BRP s
+E-09-05|KÄL|ALLM|Operativ innebörd för systemet eller motparten Slutliga förbrukningsandelstal rapporteras till rätt leverantör, BRP
+E-09-06|KÄL|ALLM|Operativ innebörd för systemet eller motparten Slutliga nätförlustandelstal rapporteras med samma månadsfrist enlig
+E-09-07|KÄL|ALLM|Operativ innebörd för systemet eller motparten Slutliga andelstal rapporteras direkt efter rättning, före preliminä
+E-10-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten Anmäl start/övertagande via Ediel före mottagandet, med giltigt inma
+E-10-03|KÄL|ALLM|Operativ innebörd för systemet eller motparten Anmäl återtagande via Ediel omedelbart efter ånger eller när leveran
+E-10-04|KÄL|ALLM|Operativ innebörd för systemet eller motparten Anmälan om övertagande av balansansvar binder leverantör, nätföretag
+E-10-05|KÄL|ALLM|Operativ innebörd för systemet eller motparten Anmäl ingånget eller avslutat kvartskrävande avtal med punkt, område
+E-10-06|KÄL|ALLM|Omgående anmälan vid mottagningsplikt.
+E-11-01|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget kontrollerar aktör, BRP, tid, punkt, område, kund och t
+E-11-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget kontrollerar leverantörs-ID, BRP, frist, punkt och områ
+E-11-03|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget kontrollerar leverantör, frist, punkt, område och tidsl
+E-11-05|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretagets besked kan vara fullständigt för vidare behandling, fu
+E-11-06|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget bekräftar uttagsleverans senast tredje dagen från fulls
+E-11-07|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget bekräftar mottagen produktion senast tredje dagen från 
+E-11-08|KÄL|ALLM|Operativ innebörd för systemet eller motparten Återtagandebekräftelse vid övertagande senast dagen före avsedd star
+E-11-10|KÄL|ALLM|Operativ innebörd för systemet eller motparten Efter återtaget övertagande meddelas befintlig leverantör senast dag
+E-11-11|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretagets besked om ändrad tidslängd kommer omedelbart och senas
+E-11-12|KÄL|ALLM|Operativ innebörd för systemet eller motparten När uttag startar utan leverantörsanmälan meddelar nätföretaget anvi
+E-11-13|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget meddelar mottagningspliktig leverantör vid första inmat
+E-11-14|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget underrättar Svenska kraftnät eller utsedd part om börja
+E-11-15|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget underrättar Svenska kraftnät eller utsedd part om angiv
+E-11-16|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget lämnar uppgifter om tillkommande/borttagna inmatningspu
+E-12-05|HÄR|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget tillgängliggör minst tre års värden eller sedan nätavta
+E-12-07|KÄL|ALLM|Operativ innebörd för systemet eller motparten Nätföretagets publicerade åtkomstvillkor omfattar tillstånd, identif
+E-12-08|KÄL|ALLM|Operativ innebörd för systemet eller motparten Berättigad part meddelar behov via Ediel med rätt parter, kund, star
+E-12-09|HÄR|ALLM|Operativ innebörd för systemet eller motparten Nätföretaget kontrollerar giltigt tillstånd före och under rapporter
+E-12-10|KÄL|ALLM|Operativ innebörd för systemet eller motparten Kund eller berättigad part kan avsluta.
+E-IK-02|KÄL|ALLM|Operativ innebörd för systemet eller motparten EIFS 2023:1 upphävs med övergångsvillkoret i följande punkt.
+E-IK-03|KÄL|ALLM|Operativ innebörd för systemet eller motparten Rapportering av mätvärden som avser tid före 2025-06-01 omfattas for
+KRAV-01075A2|KÄL|ALLM|Operativ innebörd Ingå leveransavtal med den kund som enligt nätavtalet har uttagsrätt i punkten.
+KRAV-5292764|KÄL|ALLM|Operativ innebörd Möjliggör icke-diskriminerande leverantörsbyte inom tre veckor från begäran och kostnadsfritt byt
+KRAV-C2A98CC|HÄR|ALLM|Operativ innebörd När balansansvaret i en leveranspunkt byts utan samtidigt leverantörsbyte, sker övertagandet från
+KRAV-BA0C01F|HÄR|ALLM|Operativ innebörd Förordningen är publicerad och har trätt i kraft, med 2026-12-31 som första tillämpningsdag för a
+KRAV-3FDB1DE|KÄL|ALLM|Operativ innebörd Erbjud elektronisk faktura.
+KRAV-D7FF4A9|HÄR|ALLM|Operativ innebörd Huvudreglerna börjar tillämpas 2027-01-01. Från den dagen anger 12 kap. 3 § elmarknadslagen möjli
+TD-01|HÄR|ALLM|Tid och följd Svensk normaltid, alltså fast UTC+01:00. Bevara original och zonmarkör, mätperiod och rapporttid som 
+TD-02|KÄL|ALLM|Tid och följd Aktuell svensk tid.
+TD-04|HÄR|ALLM|Tid och följd Dokumentera rättidig sändning och kontrollera kvittensen.
+TD-06|HÄR|ALLM|Tid och följd Klassificera den tid värdet avser, dela period vid behov och välj rätt föreskrift enligt övergången.
+TD-08|GRI|ALLM|Tid och följd Beräkningsunderlag för andelstal och mätvärden som är räkenskapsinformation följer bokföringslagen.
+TF-01|KÄL|Z01L|När den används och beräkning av frist Förfrågan om giltigt nätavtal före respektive Z03L och Z03LK.
+TF-02|KÄL|Z02L|När den används och beräkning av frist Svar inom 30 minuter från respektive Z01. Affärsbeskedets 30 minuter är en s
+TF-03|KÄL|Z03L|Omedelbar anmälan, fönster, skriftlig accept
+TF-03-SVAR|HÄR|Z03L|Elleverantören får inte skicka anmälan medan det pågår en tvist med elanvändaren om avtalets giltighet. Samma gälle
+TF-04|KÄL|Z03LK|När den används och beräkning av frist H:s fönster går från 14 månader före start till inflyttsdagen.
+TF-04-GRIDEX|GRI|Z03LK|Validera villkoren för rätt kund och rätt elnätsavtal.
+TF-05|HÄR|Z03C|När den används och beräkning av frist Skicka omedelbart efter ånger eller kännedom att leverans eller mottagning s
+TF-08|HÄR|Z04L|Till och med 2026-12-30 meddelar nätföretaget den nya elleverantören senast tredje dagen efter mottagen fullständig
+TF-08-LUCKA|BES|Z04L|EU 2026/855 art. 3 tillämpas från 2026-12-31 kl. 00.00: det tekniska bytet (steg 1.13–1.19) ska kunna genomföras in
+TF-08-SVAR|HÄR|Z04L|EU-kravet är 24 timmar för steg 1.13–1.19, som ska kunna genomföras vilken arbetsdag som helst från 2026-12-31.
+TF-09|KÄL|Z04C|När den används och beräkning av frist Återtaget övertagande ska bekräftas senast kalenderdagen före ursprunglig st
+TF-10|HÄR|Z05L|När den används och beräkning av frist Meddela senast tre kalenderdagar efter fullständig övertagandeanmälan. H ang
+TF-11|HÄR|Z05LK|När den används och beräkning av frist Meddela så snart uppgiften är känd vid avslutat nätavtal.
+TF-12|KÄL|Z05C|När den används och beräkning av frist Vid återtaget övertagande senast kalenderdagen före ursprunglig start.
+TM-01|KÄL|ALLM|Frist eller tidsregel Registrering vid varje kvartsskifte.
+TM-02|KÄL|ALLM|Frist eller tidsregel Registrering kl.
+TM-04|HÄR|ALLM|Kvartsvärden rapporteras senast kl. 09.00 dagen efter mätdygnet. Till Svenska kraftnät gäller det inmatningspunkter
+TM-05|KÄL|ALLM|Frist eller tidsregel Separat rapportering senast femte vardagen efter mätdygnet till den i paragrafen angivna kont
+TM-06|HÄR|ALLM|Frist eller tidsregel Skicka preliminärt markerat värde enligt primär frist.
+TM-07|KÄL|ALLM|Frist eller tidsregel Vidta åtgärder så det kan rapporteras senast nästa rapporttillfälle.
+TM-08|HÄR|ALLM|Frist eller tidsregel Senast femte vardagen i efterföljande månad enligt E, med senast insamlade mätvärde och marke
+TM-10|KÄL|ALLM|Frist eller tidsregel För begärda värden enligt 7 kap. 8 § senast vid nätföretagets debitering.
+TM-11|HÄR|ALLM|Frist eller tidsregel Rapportera nya värden och underlag inom skälig tid. Fjorton kalenderdagar är ett allmänt råd 
+TM-13|HÄR|ALLM|Frist eller tidsregel Samla och märk enligt bestämmelsen, rapportera senast kl.
+TM-14|HÄR|ALLM|Frist eller tidsregel Preliminärt senast 24:e i månaden före leverans.
+TM-17|KÄL|ALLM|Frist eller tidsregel Visa faktisk och historisk förbrukning efter inloggning så snart som möjligt efter mottagande
+TM-18|HÄR|ALLM|Frist eller tidsregel Fjärravläst mätare minst kvartalsvis, annars minst årligen.
+TM-20|KÄL|ALLM|Frist eller tidsregel Information om tidsbestämt eget avtal inom fönstret 90–60 dagar före avtalslut, med lagens un
+TM-21|HÄR|Z03C|Frist eller tidsregel För relevant elleverans löper 14 dagar från avtalsingående och tidigast efter föreskriven inf
+TE-01|KÄL|ALLM|Frist och utfall Nätföretaget startar rapportering inom en kalendervecka från kundgodkännande, eller från och med s
+TE-02|KÄL|ALLM|Frist och utfall Före första överföringen och vid löpande rapportering.
+TE-03|KÄL|ALLM|Frist och utfall Tillståndet avslutas vid nätavtalets upphörande eller genom kundens eller ESCO:s avslut.
+TE-05|HÄR|ALLM|Frist och utfall Grafisk tillgång per kalenderdag, vecka, månad och år för minst de senaste två åren eller nätavtal
+TE-06|HÄR|ALLM|Frist och utfall Inom en vardag.
+TE-08|KÄL|ALLM|Frist och utfall Aktivering eller inaktivering inom en vardag från begäran.
+R-ALLM-X-008|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Tre punkttyper.
+R-ALLM-X-009|HÄR|ALLM|Beslut som behöver framgå i systemdesignen 63 A har två olika tillämpningar.
+R-ALLM-X-010|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Ursprungsgarantier och elcertifikat är egna behörighetsgrenar.
+R-ALLM-X-012|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Säkerhetsundantag gäller bestämda funktionskrav.
+R-ALLM-X-013|HÄR|ALLM|Mätarställningar vid periodens början och slut behöver inte rapporteras för elmätare som använder ström- eller spän
+R-ALLM-X-013-GRIDEX|GRI|ALLM|En gemensam flagga `has_transformer` räcker inte för både undantaget för periodgränsens mätarställningar och bedömn
+R-ALLM-X-014|KÄL|ALLM|Beslut som behöver framgå i systemdesignen Stängd punkt och senast kända ställning.
+R-ALLM-X-015|GRI|ALLM|Beslut som behöver framgå i systemdesignen Fel, saknat, preliminärt och slutgiltigt har olika följd.
+R-ALLM-X-016|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Månadsskifte och faktisk avläsning.
+R-ALLM-X-017|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Värdets hela tidslinje.
+R-ALLM-X-018|GRI|ALLM|Beslut som behöver framgå i systemdesignen Skilda tecken och volymmått vid summering. I gränspunktsaggregat avgör e
+R-ALLM-X-019|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Skilda andelstalsnivåer.
+R-ALLM-X-020|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Anvisad leverans med två startklockor.
+R-Z03L-X-001|KÄL|Z03L|Beslut som behöver framgå i systemdesignen Tre utfall för anmälans innehåll och nätavtal.
+R-ALLM-X-021|HÄR|ALLM|Nätföretaget ansvarar för att information i kundgränssnittet uppdateras och är tillgänglig för elanvändaren minst v
+R-ALLM-X-021-SVAR|HÄR|ALLM|Kundgränssnittet får bara öppnas när nätet har aktiverat det på elanvändarens begäran efter identitetskontroll. En 
+VT-22|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Frister från två olika anmälningar.
+VT-23|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Mottagande av kundens ånger jämfört med marknadens stängning.
+VT-24|KÄL|ALLM|En elleverantör med tidsbestämt avtal ska tidigast 90 och senast 60 dagar innan avtalet löper ut informera elanvänd
+VT-24-LUCKA|HÄR|ALLM|Informationen om det nya avtalet ska vara skriftlig, lämnas samlad i ett särskilt meddelande och minst innehålla av
+VT-25|KÄL|ALLM|Äldre föreskrift gäller värden före 2025-06-01: 3. Äldre föreskrifter gäller fortfarande för rapportering av mätvär
+VT-26|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Brytdatum efter granskningsdagen. Gällande mätförordning (1999:716) upph
+VT-27|HÄR|ALLM|Beslut som behöver framgå i systemdesignen Flytta inga marknadsscheman automatiskt vid helg.
+VT-29|GRI|ALLM|Beslut som behöver framgå i systemdesignen Styrkt arkivfrist och separata ändamål.
+FT-01|HÄR|Z03L|EU 2026/855 artikel 3 tillämpas från 31 december 2026. Enligt tabell III.1 steg 1.16 underrättar den nya leverantör
+FT-02|KÄL|ALLM|Annullering bara före leveransstart; därefter nytt byte: En av de viktigaste förutsättningarna för att genomföra fö
+FT-02-LUCKA|GRI|ALLM|Gridex eget krav: Vilka tidpunkter som bevaras och att teknisk registrering inte raderas.
+FT-03|HÄR|Z03L|Händelse, referensdatum och exakt utfall 2026-12-31 till 2027-01-01. H:s ordinarie Z03L-process och branschens publ
+FT-07|KÄL|Z05L|Z05L/Z04D-flödet vid avtalsslut och undantaget från mottagningsplikt vid energidelning.
+FT-07-SVAR|HÄR|Z05L|Mätvärden och andelstal registreras i normaltid utan sommartid, så ingen dubblerad hösttimme uppstår. Avdrag för de
+FT-10|HÄR|ALLM|Händelse, referensdatum och exakt utfall Från 2027-01-01, mätning och fakturering.
+FT-11|KÄL|ALLM|Vid byte av elleverantör ska den frånträdande elleverantören se till att elanvändaren får en slutfaktura inom sex v
+FT-11-LUCKA|GRI|ALLM|Innehållet i p. 3.10 om flytt utan byte återges inte.
+FT-11-SVAR|HÄR|ALLM|Slutfaktura ska lämnas inom sex veckor från avtalets upphörande, och därefter får ingen ytterligare fakturering ske
+FT-12|HÄR|Z03C|Exakt tidsbeslut Digital ånger enligt 2 kap. 10 a § (Lag 2026:246; ikraftträdandedatum framgår inte av underlaget).
+FT-13|HÄR|ALLM|Exakt tidsbeslut Månadsskiftets högst två vardagar gäller exakt en gren.
+RT-02|HÄR|ALLM|Iakttagelse och operativt beslut Efter dag 12 kan en enskild rättning fortfarande vara rättidig.
+RT-03|HÄR|ALLM|Iakttagelse och operativt beslut Svenskt aggregatstopp, eSett-stopp och kundrättning är tre olika tider.
+RT-08|HÄR|ALLM|Iakttagelse och operativt beslut Felredovisning och förhandsavisering.
+RT-10|HÄR|ALLM|Iakttagelse och operativt beslut Rapportstopp, tillståndsstopp och leverans av redan kölagd fil.
+RT-11|BES|Z05C|Iakttagelse och operativt beslut Retroaktivt nytt slutdatum är en ny marknadshändelse.
+RT-12|KÄL|ALLM|Iakttagelse och operativt beslut Mätarställningens referensdatum flyttar inte fysisk händelse.
+RT-14|HÄR|ALLM|Annullering av leverantörsbyte enligt EU 2026/855 tabell III.2 förutsätter att elförsörjningen enligt det nya avtal
+RT-14-GRIDEX|GRI|ALLM|Rättad registrerings- eller fakturapunkt behöver spårbevara det första genomförandet.
+GT7-01|HÄR|ALLM|När klockan startar och vad systemet ska göra Modellera 1.13 som begäran om teknisk registrering och 1.19 som notif
+GT7-02|BES|Z04L|EU 2026/855 art. 3 tillämpas från 2026-12-31 kl. 00.00: det tekniska bytet (steg 1.13–1.19) ska kunna genomföras in
+GT7-02-SVAR|HÄR|Z04L|Till och med 2026-12-30 ska Z04L/LK och Z05L skickas inom tre dagar från mottagen Z03L/LK (Handboken); EIFS anger s
+GT7-03|HÄR|Z03L|En elleverantör ska ges möjlighet att överta leveranserna senast 14 dagar efter en anmälan om byte (elmarknadslagen
+GT7-03-LUCKA|HÄR|Z03L|En elleverantör ska ges möjlighet att överta leveranserna till en elanvändare i dennes uttagspunkt senast 14 dagar 
+GT7-05|HÄR|ALLM|Bemyndigandena byter författning 2027-01-01.
+GT7-05-LUCKA|KÄL|ALLM|Ei:s föreskrifter som meddelats med stöd av bemyndiganden i de upphävda förordningarna gäller oförändrat efter 2027
+GT7-05-SVAR|HÄR|ALLM|Beslut enligt den upphävda ellagen gäller fortfarande. Föreskrifter nämns inte uttryckligen.
+GT7-08|KÄL|ALLM|Samlade kvartsmätvärden ska rapporteras senast kl. 09.00 dagen efter mätdygnet (EIFS 2025:1 8 kap. 1 §).
+GT7-11|HÄR|ALLM|När klockan startar och vad systemet ska göra Behåll den första uppmaningen att vidta rättelse, den senare betalnin
+REV3-FLOW-07|HÄR|ALLM|Klassificera som motpartsråd att behörig firmatecknare kan tilldela andra inom organisationen befogenhet att godkän
+REV3-FLOW-08|HÄR|Z04C|När kunden faktiskt har flyttat ut före den beställda leveransstarten ska nätet skicka Z04C så fort ändringen blir 
+P26P27-Z01-311|KÄL|Z01|Krav-ID: P26P27-Z01-311 Meddelande: Z01 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning en
+P26P27-Z02-311|KÄL|Z02|Krav-ID: P26P27-Z02-311 Meddelande: Z02 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning en
+P26P27-Z03-311|KÄL|Z03|Krav-ID: P26P27-Z03-311 Meddelande: Z03 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning en
+P26P27-Z04-311|KÄL|Z04|Krav-ID: P26P27-Z04-311 Meddelande: Z04 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning en
+P26P27-Z05-311|KÄL|Z05|Krav-ID: P26P27-Z05-311 Meddelande: Z05 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning en

@@ -1,0 +1,9 @@
+BASE-CCI
+CCI++Z04'CAV+Z04' CCI++Z15'CAV+Z32' CCI++Z14'CAV+:::L639Q:8716867000030'
+## Z06F bas: app=accepted aperak=positive errs=[]
+## Z06F 254 i fel position (:::Z32): app=rejected aperak=negative errs=["42/242","41/254"]
+## Z06F 217 i fel position (:::Z04): app=rejected aperak=negative errs=["42/242","41/217"]
+## Z06F 254=Z99: app=rejected aperak=negative errs=["42/242"]
+## Z06F 217=Z02 (giltig kod): app=rejected aperak=negative errs=["42/242"]
+## Z06F 205 år 2099: app=accepted aperak=positive errs=[]
+## Z06F utan 313: app=rejected aperak=negative errs=["41/313"]

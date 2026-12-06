@@ -4,6 +4,8 @@ De här sakfrågorna markerade granskarna som FEL eller SAKNAS I KODEN. Vid den 
 
 Varje sådan rad har fått ett nytt utfall i `JAMFORELSE_v54_mot_main.jsonl.gz`. Skälet står i fältet `fp_skal`, och den ursprungliga bedömningen står kvar i `utfall_granskare`.
 
+Två sakfrågor ändrades vid slutgranskningen. E74 och S07 är inte längre falskt positiva: de står som SAKNAS I KODEN med allvarlighet LÅG, eftersom de är bilaterala och medvetet inte införda. Dessutom fick fem sändningsprov tillbaka utfallet EJ PRÖVAD.
+
 | Sakfråga | Verifierare | Påstående | Nytt utfall (rader) | Skäl |
 |---|---|---|---|---|
 | E-AI-NATFALT | v1 | AI-detalj 12–17 (nätets fält) kontrolleras inte vid mottagning | UTANFÖR-ANM 17 | Nätföretagets skyldighet ligger utanför Gridex roll. UTANFÖR-ANM; en mjuk varning vore ett robusthetsförslag. |
@@ -22,9 +24,7 @@ Varje sådan rad har fått ett nytt utfall i `JAMFORELSE_v54_mot_main.jsonl.gz`.
 | C2-7111-CONTRL | v3 | Produktkod placerad i 7111 (an..3) ger negativ CONTRL i stället för matrisens APERAK 41/242 | OK 70 | Koden följer T 24.A: formatfel i 7111 är syntaxfel och avvisas med CONTRL innan applikationskontroll. Matrisens kombinationsrader (Fältavsteg 242_SAKNAS_I_FÖRSTA_7110, ERC 41) är fel mot källan för alla 70 rader och ska rapporteras separat som matrisfel. |
 | C2-Z04AD-FRIST | v3 | Katalogens frister för nätets Z04A och Z04D avviker från EIFS och handboken | UTANFÖR-ANM 5 | Nätets sändfrist, utanför Gridex roll. Katalogtexten är oprecis men saknar effekt (LÅG om den någon gång används för bevakning). |
 | C2-DATUM-2027-01 | v3 | Rader med giltighet 2027-01-01 som bara fått SAKNAS på grund av datumet | EJ PRÖVAD 3 | Ett datum i raden är ingen avvikelse. Innehållet prövades inte av granskaren, så utfallet ska vara EJ PRÖVAD. |
-| F-E74 | v3 | Ingen E74-byggare (begäran om aggregerade serier) | UTANFÖR-ANM 492 | Valfritt bilateralt meddelande som medvetet inte är infört. Gridex sänder inget felaktigt E74. Det är en funktionslucka, inte ett fel mot källan. |
-| F-S07 | v3 | Ingen S07-byggare | UTANFÖR-ANM 87 | Valfritt bilateralt meddelande som medvetet inte är infört (samma bedömning som F-E74). |
 | F-REGKOD | v3 | Ingen kodlista eller helgtabell för räkneverkstyper (RFF+AES/527) | UTANFÖR-ANM 140 | Kodvalet är nätets skyldighet. Tolkning av tariffperioder för fakturering är ett verksamhetsbehov, inte en Ediel-avvikelse. |
 | C2-MATRIS-225 | v3 | P26-R4-10-NO-OLD-METER: matrisen är inbördes motstridig (regel: 41/225; kolumnen Förväntat källutfall: positiv APERAK eftersom 225 är grått) | – | Behöver inte gör kontrollen frivillig, inte förbjuden. Koden följer regeltexten och §2.2 (R). Matrisens kolumn läser in ett förbud som källan inte har. Raden är inte FEL och ingår inte i radfilen. |
 
-**Omklassade rader totalt:** OK 98, UTANFÖR-ANM 955, AVVIKELSE MOT GRIDEX-KRAV 5, EJ PRÖVAD 6, FEL 2. I antalet ingår också enstaka rader inom bekräftade sakfrågor som inte hörde dit.
+**Omklassade rader totalt i felkontrollen:** OK 98, UTANFÖR-ANM 371, AVVIKELSE MOT GRIDEX-KRAV 5, EJ PRÖVAD 6, FEL 2, SAKNAS I KODEN 579. Enstaka rader inom bekräftade sakfrågor som inte hörde dit ingår också. Slutgranskningen flyttade dessutom 306 rader till UTANFÖR-ANM (`MATRIS_ANMARKNINGAR.md` M11).

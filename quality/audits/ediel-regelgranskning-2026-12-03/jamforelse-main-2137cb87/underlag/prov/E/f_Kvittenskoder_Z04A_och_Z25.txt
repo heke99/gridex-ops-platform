@@ -1,0 +1,7 @@
+937 V32-AC-A903-106 KÄLLA Z04A//X gf= P=| Liknande meddelande mottaget från annan aktör
+938 V32-AC-A903-109 KÄLLA Z04A//X gf= P=| En period anges där endast en dag/tidpunkt förväntas
+939 V32-AC-B27 KÄLLA Z04A//X gf= P=| Ingen inläsbar anläggning eller fullständigheten kan inte säkerställas och hela måste avvisas.
+940 V32-AC-B34 KÄLLA Z04A//X gf= P=| PRODAT bearbetat. Eget objektsvar visar godkänt eller avvisat.
+941 V32-AC-E41 HÄRLEDD Z04A//X gf= P=| Obligatoriska data saknas.
+942 V32-AC-U4 KÄLLA Z04A//X gf= P=| Denna och alla lägre nivåer avvisade.
+943 V32-AC-U7 KÄLLA Z04A//X gf= P=| I Ediel används i UCI/0083 endast kod 1 (nivån och alla lägre nivåer kvitterade) och kod 4 (nivån och alla lägre nivåer avvisade). Kod 7 (nivån kvitterad, nästa nivå kvitterad om den inte uttryckligen avvisats) hör till syntaxreglerna från 1997 och får bara användas efter bilateral överenskommelse.

@@ -1,0 +1,14 @@
+0 FK-AP-PRODAT-A204 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A204 gf=2026-04-01 P=| R. Sätt 27 vid helavvisning, inklusive F314-fel.
+1 FK-AP-PRODAT-A205 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A205 gf=2026-04-01 P=| R. Kvittensens skapandedatum och tid i applikationen.
+2 FK-AP-PRODAT-A901 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A901 gf=2026-04-01 P=| O. Datum/tid då originalet kom mottagaren tillhanda.
+3 FK-AP-PRODAT-A255 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A255 gf=2026-04-01 P=| R. Originalets dokumentnummer.
+4 FK-AP-PRODAT-A207 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A207 gf=2026-04-01 P=| R. Ediel-id, C082/1131=160 och 3055=SVK, plus tvåställig ISO-landskod.
+5 FK-AP-PRODAT-A208 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A208 gf=2026-04-01 P=| R. Ediel-id, C082/1131=160 och 3055=SVK, plus tvåställig ISO-landskod.
+6 FK-AP-PRODAT-A209 KÄLLA APERAK för PRODAT/PRODAT-APERAK/A209 gf=2026-04-01 P=| D. Återge anläggnings-ID från originalets 209 när det finns.
+7 FK-AP-PRODAT-A226 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A226 gf=2026-04-01 P=| D. Alltid positivt. I negativt APERAK när den kvitterade anläggningens original innehåller 226. REV4-P-10: Normal negativ kvittens återger referenserna 209 och 226 när de finns för objektet.
+8 FK-AP-PRODAT-A902 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A902 gf=2026-04-01 P=| R. 100 godkänt, 40 applikationsfel, 41 saknad obligatorisk uppgift, 42 felaktigt fält.
+9 FK-AP-PRODAT-A903 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A903 gf=2026-04-01 P=| D. Särskild FTX-felkod ska anges vid ERC 40. Använd 3055=260. REV4-P-09: Skicka minst ett ERC för en kvitterad anläggning och minst ett vid helavvisning.
+10 FK-AP-PRODAT-A904 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A904 gf=2026-04-01 P=| D. Fältreferens ska anges vid ERC 41 eller 42. Använd 3055=260. REV4-P-09: Skicka minst ett ERC för en kvitterad anläggning och minst ett vid helavvisning.
+11 FK-AP-PRODAT-A905 HÄRLEDD APERAK för PRODAT/PRODAT-APERAK/A905 gf=2026-04-01 P=| R. Första 4440. OK för godkänd anläggning.
+12 FK-AP-PRODAT-UNB0026 KÄLLA APERAK för PRODAT/PRODAT-APERAK/Tekniskt huvud gf=2026-04-01 P=| APERAK-svarets UNB/0026 anger originalets Application Reference när den är rätt. Är originalets kod fel eller saknas anges den kod det borde ha varit.
+13 FK-AP-PRODAT-UNH0057 KÄLLA APERAK för PRODAT/PRODAT-APERAK/Tekniskt huvud gf=2026-04-01 P=| E2SE6A i aktuell profil med APERAK:D:96A:UN.

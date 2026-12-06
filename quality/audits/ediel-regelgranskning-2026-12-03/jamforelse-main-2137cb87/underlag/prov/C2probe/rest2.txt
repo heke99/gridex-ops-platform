@@ -1,0 +1,822 @@
+MSG-P-Z06E | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z06E; Funktion och kod på tråden: BGM/1001=Z06, fält 223=E34; Roll eller riktning: N → EH; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z06F | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z06F; Funktion och kod på tråden: BGM/1001=Z06, fält 223=E64; Roll eller riktning: N → EH; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z06G | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z06G; Funktion och kod på tråden: BGM/1001=Z06, fält 223=E32; Roll eller riktning: N → EH; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z08H | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z08H; Funktion och kod på tråden: BGM/1001=Z08, fält 223=Z25; Roll eller riktning: EH → N; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z08LK | KÄLLA | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z08LK; Funktion och kod på tråden: BGM/1001=Z08, fält 223=Z23; Roll eller riktning: EH → N; Giltighet eller status: Bilateral aktivering; När den används och vad som by
+MSG-P-Z09B | KÄLLA | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z09B; Funktion och kod på tråden: BGM/1001=Z09, fält 223=Z27; Roll eller riktning: EH → N; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z09E | KÄLLA | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z09E; Funktion och kod på tråden: BGM/1001=Z09, fält 223=E34; Roll eller riktning: EH → N; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z09F | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z09F; Funktion och kod på tråden: BGM/1001=Z09, fält 223=E64; Roll eller riktning: EH → N; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z09G | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z09G; Funktion och kod på tråden: BGM/1001=Z09, fält 223=E32; Roll eller riktning: EH → N; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+MSG-P-Z10M | HÄRLEDD | Meddelanden och undertyp | Familj: PRODAT; Meddelande eller variant: Z10M; Funktion och kod på tråden: BGM/1001=Z10, fält 223=E58; Roll eller riktning: N → EH; Giltighet eller status: Gällande 26.A r4 för svensk el; pröva processvillkor;
+SF-16 | KÄLLA | Flöden och byggregler | Byggregel Dela vid ändringsgränsen. Varje transaktion hör till en enda avräkningsmetod. Samma E66-T-meddelande får bära båda ifall det har separata giltiga transaktioner. Utelämna fält 226 och 254 i denna gren.
+PK44 | GRIDEX | Flöden och byggregler | Omfattning för elhandel eller ESCO Kärnflöde för tillämpliga kundändringar, med en bilateral del. Vad att verifiera i systemet Behåll ägarskap per kunduppgift. Ändring av person och ändring av uppgift om samma 
+ES-26 | GRIDEX | Flöden och byggregler | Fält och format `RFF+ANJ` 261, `RFF+LI` 226, `RFF+Z09` 325; kund 227/228/316; adress Användning i de aktuella varianterna Avtalsreferens i Z13. Z14 återger Z13:s ärendereferens. Z15 återger eventuell Z18:s refe
+PA-209 | HÄRLEDD | Flöden och byggregler | Status D Tekniskt fält och behandling SG3/SG4/`RFF+Z07`, C506/1154 = originalets anläggnings-ID, högst 25 tecken. Vid positivt Z13 eller Z14N utan objekt-ID utelämnas A209. Läs P §§3.3 och 3.5 tillsammans enlig
+TF-06 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist Kontrollera vid utgången av dagen för påbörjat uttag om en anmälan enligt 10 kap. 1 § kommit nätet tillhanda. Saknas anmälan anses den anvisade leverantören vara leverantö
+TF-13 | KÄLLA | Flöden och byggregler | När den används och beräkning av frist Informera om dödsfall så snart uppgiften är känd, till aktörerna enligt varje riktning.
+TF-14 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist Strukturändring normalt senast tio dagar efter ändring. Z06F aktiv/stängd vid till- eller frånkoppling senast registreringsdagen enligt sammanställningen. Vid beskriven fr
+TF-15 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist: Sänd besked direkt och senast 40 kalenderdagar efter mottagen fullständig ändringsanmälan eller kundbegäran enligt E. Om önskat giltighetsdatum ligger senare gäller det d
+TF-16 | KÄLLA | Flöden och byggregler | När den används och beräkning av frist Meddela nätföretaget senast det datum då hävningen ska gälla, sedan materiella förutsättningar prövats.
+TF-17 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist Separat BRP-övertagande ska träda i kraft första dagen i kalendermånad och meddelas senast en kalendermånad före. H:s exempel använder 31 juli som sista dag för byte 1 sep
+TF-18 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist H anger senast avtalsstarts- eller avtalsslutsdagen för Z09D. För planerat avtalsslut börjar rekommenderat fönster tio dagar före. Inkommer fristående Z05L som redan inneb
+TF-19 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist När ett avtal som kräver kvartsmätning ingås eller avslutas. H anger i samband med och senast avtalsstart respektive avtalsslut.
+TF-20 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist Vid mätarbyte som innebär ändrat mätarnummer senast tio vardagar efter bytet. Fysisk avläsning vid mätarbyte är en separat händelse.
+TF-27 | HÄRLEDD | Flöden och byggregler | När den används och beräkning av frist Nätföretaget underrättar snarast möjligt med de uppgifter som 9 kap. 5 § anger. H återger en sjudagarstolkning för nätföretagets meddelande. Den anvisade elhandlaren under
+R-Z09D-X-001 | KÄLLA | Flöden och byggregler | Anmälningsplikten och kopplingen till skattereduktionen: En elleverantör som inte omfattas av mottagningsplikt och som avslutar ett avtal om inmatning med en elanvändare som har rätt till skattereduktion för mi
+FT-04 | KÄLLA | Flöden och byggregler | Händelse, referensdatum och exakt utfall Från 2027-01-01. En elhandlare som själv säger upp kundens uttagsleveransavtal ska samma dag anmäla uppsägningen till systemansvarig. Tidpunkten för avtalsuppsägningen s
+FT-05 | HÄRLEDD | Flöden och byggregler | 2027-01-01–2027-06-30: En elleverantör som förlorat balansansvaret får se till att det återställs inom tio vardagar, högst femton kalenderdagar, räknat från dagen efter att den tagit del av eller kunnat ta del 
+FT-05-GRIDEX | GRIDEX | Flöden och byggregler | Följ kvarstående tolkning eller avtalsvillkor separat. Håll kundinformationen och delgivningsbevisen skilda från Z04A och dess kvittenser.
+FT-06 | HÄRLEDD | Flöden och byggregler | Händelse, referensdatum och exakt utfall 2027-06-30 till 2027-07-01. Pröva tre utlösare. Ett faktiskt anvisat avtal den 30 juni byter avtalsvillkor hos den befintliga elhandlaren från 1 juli till ett erbjudande
+P26P27-Z06-311 | KÄLLA | Flöden och byggregler | Krav-ID: P26P27-Z06-311 Meddelande: Z06 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning engelska: Application Reference Tryckt status 26.A r4: R Tryckt status 27.A r1: R Tryckt status E
+P26P27-Z08-311 | KÄLLA | Flöden och byggregler | Krav-ID: P26P27-Z08-311 Meddelande: Z08 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning engelska: Application Reference Tryckt status 26.A r4: R Tryckt status 27.A r1: R Tryckt status E
+P26P27-Z09-311 | KÄLLA | Flöden och byggregler | Krav-ID: P26P27-Z09-311 Meddelande: Z09 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning engelska: Application Reference Tryckt status 26.A r4: R Tryckt status 27.A r1: R Tryckt status E
+P26P27-Z10-311 | KÄLLA | Flöden och byggregler | Krav-ID: P26P27-Z10-311 Meddelande: Z10 Fält eller grupp: 311 Benämning svenska: Application Reference Benämning engelska: Application Reference Tryckt status 26.A r4: R Tryckt status 27.A r1: R Tryckt status E
+EIFS-D-10-04-001 | KÄLLA | EIFS krav per paragraf | Elleverantören ska vid anmälan om övertagande av balansansvar till nätföretaget enligt 8 kap. 27 § ellagen (1997:857) lämna följande uppgifter:
+EIFS-D-10-04-002 | KÄLLA | EIFS krav per paragraf | Anmälande elleverantör (Ediel-id).
+EIFS-D-10-04-003 | KÄLLA | EIFS krav per paragraf | Nätföretagets identitet (Ediel-id).
+EIFS-D-10-04-004 | KÄLLA | EIFS krav per paragraf | Anläggningsidentitet (anläggnings-id).
+EIFS-D-10-04-005 | KÄLLA | EIFS krav per paragraf | Områdesidentitet (områdes-id).
+EIFS-D-10-04-006 | KÄLLA | EIFS krav per paragraf | Ny balansansvarigs identitet (Ediel-id).
+EIFS-D-10-04-007 | KÄLLA | EIFS krav per paragraf | Starttidpunkt för övertagande av balansansvar.
+EIFS-D-10-05-001 | KÄLLA | EIFS krav per paragraf | En elleverantör som med en elanvändare har ingått eller avslutat ett avtal som kräver kvartsmätning ska anmäla följande uppgifter till nätföretaget:
+EIFS-D-11-02-001 | KÄLLA | EIFS krav per paragraf | Nätföretaget ska vid mottagande av anmälan enligt 10 kap. 4 § kontrollera att
+EIFS-D-11-02-006 | KÄLLA | EIFS krav per paragraf | att rätt områdesidentitet har uppgetts (områdes-id).
+EIFS-D-11-03-001 | KÄLLA | EIFS krav per paragraf | Nätföretaget ska vid mottagande av anmälan enligt 10 kap. 5 § kontrollera att
+EIFS-D-11-03-006 | KÄLLA | EIFS krav per paragraf | att tidslängd på mätvärden (kvart eller månad) har angetts.
+EIFS-D-11-04-001 | KÄLLA | EIFS krav per paragraf | Nätföretaget ska vid mottagande av anmälan enligt 10 kap. 6 § kontrollera att
+EIFS-D-11-04-007 | KÄLLA | EIFS krav per paragraf | hänvisning skett till ingånget eller avslutat avtal om inmatning, och
+EIFS-D-11-11-001 | KÄLLA | EIFS krav per paragraf | Efter mottagande av fullständig anmälan enligt 10 kap. 5 §, eller vid begäran från elanvändaren om ändrad tidslängd, ska nätföretaget omedelbart och senast inom 40 kalenderdagar meddela leveransskyldig ellevera
+EIFS-D-11-11-002 | KÄLLA | EIFS krav per paragraf | befintlig elleverantörs identitet (Ediel-id),
+EIFS-D-11-11-003 | KÄLLA | EIFS krav per paragraf | nätföretagets identitet (Ediel-id),
+EIFS-D-11-11-004 | KÄLLA | EIFS krav per paragraf | anläggningsidentitet (anläggnings-id),
+EIFS-D-11-11-005 | KÄLLA | EIFS krav per paragraf | områdesidentitet (områdes-id),
+EIFS-D-11-11-006 | KÄLLA | EIFS krav per paragraf | tidslängd på mätvärden (kvart eller månad),
+EIFS-D-11-11-007 | KÄLLA | EIFS krav per paragraf | avräkningsmetod (dygn eller månad), och
+EIFS-D-11-11-008 | KÄLLA | EIFS krav per paragraf | ändringstidpunkt för byte av tidslängd på mätvärden (kvart eller månad).
+R-Z06F-X-010 | HÄRLEDD | Processkartor steg | Processsteg: 1.1.4; Aktivitet: Uppdatera strukturdata och kundinformation; Roller i delprocessen: Kund och elnätsföretag; Utlösare i delprocessen: Behov av nätavtal, inflytt eller ändring; Delprocessens utfall:
+R-Z08H-226-001 | HÄRLEDD | Processkartor steg | Processsteg: 1.4.5; Aktivitet: Meddela elnätsföretag om hävning av avtal; Roller i delprocessen: Elhandelsföretag; Utlösare i delprocessen: Uppsägning, leverantörsbyte, utflytt, hävning eller återtaget upphöran
+R-Z04A-X-001 | HÄRLEDD | Processkartor steg | Processsteg: 2.1.6; Aktivitet: Utvärdera elhandelsföretag; Roller i delprocessen: Kund, installatör, elnätsföretag och vid avtal elhandelsföretag; Utlösare i delprocessen: Kundens behov av nyanslutning; Delproc
+R-Z06F-X-011 | HÄRLEDD | Processkartor steg | Processsteg: 2.3.2; Aktivitet: Fastställ beslut om tillkoppling; Roller i delprocessen: Elnätsföretaget beslutar; kund eller elhandlare initierar enligt gren; Utlösare i delprocessen: Begäran om tillkoppling el
+R-Z06F-X-012 | HÄRLEDD | Processkartor steg | Avveckling, historik kvar, Z06F med installationsstatus closed samma dag, kvittens inom 30 minuter.
+R-Z06F-X-012-LUCKA | HÄRLEDD | Processkartor steg | EIFS 2025:1 1 kap. 4 § anger ingen starttidpunkt för de tre vardagarna inom vilka mottagaren ska uppmärksammas på saknad kvittens. Tidpunkterna för sändning, tillhanda och kvittens sparas. Enligt Gridex tolknin
+R-Z06F-X-012-SVAR | HÄRLEDD | Processkartor steg | Kvittensfristen (30 minuter) och kravet att uppmärksamma mottagaren inom tre vardagar är styrkta, som i F-210. När ett flerbostadshus går över till kollektivmätning upphör de enskilda nätavtalen och anläggninga
+R-Z09B-X-002 | HÄRLEDD | Processkartor steg | Processsteg: 4.2.3; Aktivitet: Ta fram meddelande om byte av balansansvarig; Roller i delprocessen: Elhandelsföretag, BRP, elnätsföretag och eSett enligt roll; Utlösare i delprocessen: Tecknat avtal om nytt bal
+R-Z09B-X-003 | HÄRLEDD | Processkartor steg | Processsteg: 4.2.4. Aktivitet: Validera och behandla förändrade strukturdata. Roller i delprocessen: Elhandelsföretag, BRP, elnätsföretag och eSett enligt roll. Utlösare i delprocessen: Elnätsföretaget har tagi
+R-Z09B-X-003-GRIDEX | GRIDEX | Processkartor steg | Validera bindningen och tillämpa ändringen för berörd relation.
+P26-R4-E2SE6A-Z04D-F311-HUVUD | KÄLLA | Z04D och Z10M fält | Elens nät-/leverantörsprocess använder 23-DDQ-PRODAT. Gasens motsvarighet använder 27-DDQ-PRODAT.
+P26-R4-E2SE6A-Z04D-F202-HUVUD | KÄLLA | Z04D och Z10M fält | Z04 i Z04D respektive Z10 i Z10M. Transaktionstypen ligger separat i fält 223.
+P26-R4-E2SE6A-Z04D-F203-HUVUD | KÄLLA | Z04D och Z10M fält | Unik identifikation. Omsändning av ett rättat meddelande efter negativ APERAK får nytt fält 203.
+P26-R4-E2SE6A-Z04D-F204-HUVUD | KÄLLA | Z04D och Z10M fält | Fält 204 (Meddelandefunktion) i Z04: O; väg PRODAT/BGM/1225; format an..3.
+P26-R4-E2SE6A-Z04D-F205-HUVUD | KÄLLA | Z04D och Z10M fält | Fält 205 (Meddelandedatum) i Z04: R; väg PRODAT/DTM(C507/2005=137)/C507/2380; format 2379=203, CCYYMMDDHHmm, normaltid.
+P26-R4-E2SE6A-Z04D-F206-HUVUD | KÄLLA | Z04D och Z10M fält | Fält 206 (Tidzon) i Z04: R; väg PRODAT/DTM(C507/2005=ZZZ)/C507/2380; format 2379=805, 2380=1.
+P26-R4-E2SE6A-Z04D-F313-HUVUD | KÄLLA | Z04D och Z10M fält | Ange AB för begäran om APERAK enligt PRODAT:s sändningsregel.
+P26-R4-E2SE6A-Z04D-F314-FÖRSTA | KÄLLA | Z04D och Z10M fält | Alla LIN i meddelandet räknas från 1, med ökning 1 för varje LIN. Räkna även in nya register även om samma 209 upprepas.
+P26-R4-E2SE6A-Z04D-F314-REG2PLUS | KÄLLA | Z04D och Z10M fält | Alla LIN i meddelandet räknas från 1, med ökning 1 för varje LIN. Räkna även in nya register även om samma 209 upprepas.
+P26-R4-E2SE6A-Z04D-F209-FÖRSTA | KÄLLA | Z04D och Z10M fält | Z04D anger produktionsanläggningens id här. Z10M anger berörd anläggning. Samma 209 för samtliga register inom anläggningen.
+P26-R4-E2SE6A-Z04D-F209-REG2PLUS | KÄLLA | Z04D och Z10M fält | Z04D anger produktionsanläggningens id här. Z10M anger berörd anläggning. Samma 209 för samtliga register inom anläggningen.
+P26-R4-E2SE6A-Z04D-F258-FÖRSTA | KÄLLA | Z04D och Z10M fält | När flera register finns har varje register eget LIN och registersekvens 1, 2 osv. Starta om vid ny anläggning. Utelämnas för enregistermätare.
+P26-R4-E2SE6A-Z04D-F258-REG2PLUS | KÄLLA | Z04D och Z10M fält | Eget register-LIN med C829/5495=1 och C829/1082 för detta register. Återstart vid ny anläggning.
+P26-R4-E2SE6A-Z04D-F210-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 210 (Avtal, startdatum) i Z04: R; väg PRODAT/SG8/DTM(C507/2005=92)/C507/2380; format 2379=203, CCYYMMDDHHmm.
+P26-R4-E2SE6A-Z04D-F210-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F211-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 211 (Avtal, slutdatum) i Z04: –; väg PRODAT/SG8/DTM(C507/2005=93)/C507/2380; format 2379=203 i tillämpliga funktioner.
+P26-R4-E2SE6A-Z04D-F212-FÖRSTA | KÄLLA | Z04D och Z10M fält | Frivillig i Z04D om start för första avläsning ska anges. Utelämnas i Z10M.
+P26-R4-E2SE6A-Z04D-F212-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F302-FÖRSTA | KÄLLA | Z04D och Z10M fält | I Z04D anges vid avvikelse från 210 när tim-/kvartserier skickas. Huvudtabellen ger O och §2.6 begränsar användning. Utelämnas i Z10M.
+P26-R4-E2SE6A-Z04D-F302-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F216-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 216 (Giltighetsdatum, giltig från) i Z04: –; väg PRODAT/SG8/DTM(C507/2005=157)/C507/2380; format 2379=203, CCYYMMDDHHmm.
+P26-R4-E2SE6A-Z04D-F213-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Z04D kräver värde per register. Z10M får ange första värdet, vilket aktiverar kravet på egna värden för varje senare register.
+P26-R4-E2SE6A-Z04D-F213-REG2PLUS | KÄLLA | Z04D och Z10M fält | Ange uppskattad årsenergi för detta register.
+P26-R4-E2SE6A-Z04D-F214-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när mätarställningar rapporteras i tillämplig MSCONS/UTILTS. Gassärregler kan föreskriva visst värde.
+P26-R4-E2SE6A-Z04D-F214-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när mätarställningar rapporteras i tillämplig MSCONS/UTILTS. Gassärregler kan föreskriva visst värde.
+P26-R4-E2SE6A-Z04D-F215-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 215 (Konstant för gammal mätare) i Z04: –; väg PRODAT/SG8(LIN)/SG14(CCI/C502/6313=Z03)/CAV/C889/7110[1]; format CAV position 4, an..35. Position 1 är X..
+P26-R4-E2SE6A-Z04D-F217-FÖRSTA | KÄLLA | Z04D och Z10M fält | Ange mätmetoden enligt rätt marknad och egna sakuppgifter. Den svenska elkodlistan i §2.6 innehåller Z01 (månads-/årsmätt), Z03 (nätägaren avgör) och Z04 (kvartsmätt). Z02 är utgången i el. Gas: Z01 månad/år, Z
+P26-R4-E2SE6A-Z04D-F217-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F218-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när tillämpliga mätarställningar skickas. Gasens fiktiva månadsregister enligt §2.4.6.2 har 9.
+P26-R4-E2SE6A-Z04D-F218-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när tillämpliga mätarställningar skickas.
+P26-R4-E2SE6A-Z04D-F219-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 219 (Antal siffror, gammal mätare) i Z04: –; väg PRODAT/SG8(LIN)/SG14(CCI/C502/6313=Z06)/CAV/C889/7110[1]; format CAV position 4, an..35.
+P26-R4-E2SE6A-Z04D-F222-FÖRSTA | KÄLLA | Z04D och Z10M fält | Hur ofta mätvärden lämnas. D för dygn betyder att rapportering sker dagligen. Det anger inte mätmetod eller avräkning. Gas M/Y beroende på månads-/årsavläsning.
+P26-R4-E2SE6A-Z04D-F222-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F223-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F224-FÖRSTA | KÄLLA | Z04D och Z10M fält | Aktuell mätare i Z04D och nya mätaren i Z10M. Nytt och gammalt nummer ska skilja.
+P26-R4-E2SE6A-Z04D-F224-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F225-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 225 (Mätarnummer, gammal mätare) i Z04: –; väg PRODAT/SG8(LIN)/SG16/RFF(C506/1153=Z02)/C506/1154; format 1154 an..35. C506/1156 och 4000 är X..
+P26-R4-E2SE6A-Z04D-F226-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F240-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Utelämna på denna marknad.
+P26-R4-E2SE6A-Z04D-F242-FÖRSTA | KÄLLA | Z04D och Z10M fält | R i Z04D. Z10M el kräver fältet när produktkoden ändrats i samband med bytet. Utelämnas i gasens Z10. Välj produkten som faktiskt gäller för den rapporterade anläggningens aggregat.
+P26-R4-E2SE6A-Z04D-F242-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F254-FÖRSTA | KÄLLA | Z04D och Z10M fält | R i Z04D. Z10M kräver fältet om avräkningsmetoden har ändrats för nya mätaren och/eller nya mätaren är under gränsen för schablon/månadsavräkning.
+P26-R4-E2SE6A-Z04D-F254-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F259-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | El: för register där mätarställningar skickas i UTILTS, och ska bara skickas med sådana ställningar. Gas: respektive fall i §2.4.5–2.4.6.2, 101 för de beskrivna månads-/årsregistren, 800 för timmätt men månadsr
+P26-R4-E2SE6A-Z04D-F259-REG2PLUS | KÄLLA | Z04D och Z10M fält | El: för register där mätarställningar skickas i UTILTS, och ska bara skickas med sådana ställningar. Gas: respektive fall i §2.4.5–2.4.6.2, 101 för de beskrivna månads-/årsregistren, 800 för timmätt men månadsr
+P26-R4-E2SE6A-Z04D-F260-FÖRSTA | KÄLLA | Z04D och Z10M fält | Skicka nätägarens nätavräkningsområde för berörd anläggning.
+P26-R4-E2SE6A-Z04D-F260-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F306-FÖRSTA | KÄLLA | Z04D och Z10M fält | Obligatorisk i Z04D enligt huvudtabellen och §2.6. Utelämnas i Z10M.
+P26-R4-E2SE6A-Z04D-F306-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F319-FÖRSTA | KÄLLA | Z04D och Z10M fält | I elens Z04D anges den förbrukningsanläggning som produktionsanläggningen i LIN/209 är knuten till.
+P26-R4-E2SE6A-Z04D-F319-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z04D-F320-FÖRSTA | KÄLLA | Z04D och Z10M fält | Z10 använder inte fältet. Utanför Z04D:s elprocess. Generellt gas-Z04 kräver det.
+P26-R4-E2SE6A-Z04D-F508-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 508 (Tidslängd, observationsintervall) i Z04: R; väg PRODAT/SG8/DTM(C507/2005=354)/C507/2380; format 2380 antal. 2379=801 år, 802 månader, 804 dagar, 806 minuter. 15:806 kvart. 60:806 tim. 1:802 månad. 1:8
+P26-R4-E2SE6A-Z04D-F508-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F311-HUVUD | KÄLLA | Z04D och Z10M fält | Elens nät-/leverantörsprocess använder 23-DDQ-PRODAT. Gasens motsvarighet använder 27-DDQ-PRODAT.
+P26-R4-E2SE6A-Z10M-F202-HUVUD | KÄLLA | Z04D och Z10M fält | Z04 i Z04D respektive Z10 i Z10M. Transaktionstypen ligger separat i fält 223.
+P26-R4-E2SE6A-Z10M-F203-HUVUD | KÄLLA | Z04D och Z10M fält | Unik identifikation. Omsändning av ett rättat meddelande efter negativ APERAK får nytt fält 203.
+P26-R4-E2SE6A-Z10M-F204-HUVUD | KÄLLA | Z04D och Z10M fält | Fält 204 (Meddelandefunktion) i Z10: O; väg PRODAT/BGM/1225; format an..3.
+P26-R4-E2SE6A-Z10M-F205-HUVUD | KÄLLA | Z04D och Z10M fält | Fält 205 (Meddelandedatum) i Z10: R; väg PRODAT/DTM(C507/2005=137)/C507/2380; format 2379=203, CCYYMMDDHHmm, normaltid.
+P26-R4-E2SE6A-Z10M-F206-HUVUD | KÄLLA | Z04D och Z10M fält | Fält 206 (Tidzon) i Z10: R; väg PRODAT/DTM(C507/2005=ZZZ)/C507/2380; format 2379=805, 2380=1.
+P26-R4-E2SE6A-Z10M-F313-HUVUD | KÄLLA | Z04D och Z10M fält | Ange AB för begäran om APERAK enligt PRODAT:s sändningsregel.
+P26-R4-E2SE6A-Z10M-F314-FÖRSTA | KÄLLA | Z04D och Z10M fält | Alla LIN i meddelandet räknas från 1, med ökning 1 för varje LIN. Räkna även in nya register även om samma 209 upprepas.
+P26-R4-E2SE6A-Z10M-F314-REG2PLUS | KÄLLA | Z04D och Z10M fält | Alla LIN i meddelandet räknas från 1, med ökning 1 för varje LIN. Räkna även in nya register även om samma 209 upprepas.
+P26-R4-E2SE6A-Z10M-F209-FÖRSTA | KÄLLA | Z04D och Z10M fält | Z04D anger produktionsanläggningens id här. Z10M anger berörd anläggning. Samma 209 för samtliga register inom anläggningen.
+P26-R4-E2SE6A-Z10M-F209-REG2PLUS | KÄLLA | Z04D och Z10M fält | Z04D anger produktionsanläggningens id här. Z10M anger berörd anläggning. Samma 209 för samtliga register inom anläggningen.
+P26-R4-E2SE6A-Z10M-F258-FÖRSTA | KÄLLA | Z04D och Z10M fält | När flera register finns har varje register eget LIN och registersekvens 1, 2 osv. Starta om vid ny anläggning. Utelämnas för enregistermätare.
+P26-R4-E2SE6A-Z10M-F258-REG2PLUS | KÄLLA | Z04D och Z10M fält | Eget register-LIN med C829/5495=1 och C829/1082 för detta register. Återstart vid ny anläggning.
+P26-R4-E2SE6A-Z10M-F210-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 210 (Avtal, startdatum) i Z10: D; väg PRODAT/SG8/DTM(C507/2005=92)/C507/2380; format 2379=203, CCYYMMDDHHmm.
+P26-R4-E2SE6A-Z10M-F210-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F211-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 211 (Avtal, slutdatum) i Z10: –; väg PRODAT/SG8/DTM(C507/2005=93)/C507/2380; format 2379=203 i tillämpliga funktioner.
+P26-R4-E2SE6A-Z10M-F212-FÖRSTA | KÄLLA | Z04D och Z10M fält | Frivillig i Z04D om start för första avläsning ska anges. Utelämnas i Z10M.
+P26-R4-E2SE6A-Z10M-F302-FÖRSTA | KÄLLA | Z04D och Z10M fält | I Z04D anges vid avvikelse från 210 när tim-/kvartserier skickas. Huvudtabellen ger O och §2.6 begränsar användning. Utelämnas i Z10M.
+P26-R4-E2SE6A-Z10M-F216-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 216 (Giltighetsdatum, giltig från) i Z10: R; väg PRODAT/SG8/DTM(C507/2005=157)/C507/2380; format 2379=203, CCYYMMDDHHmm.
+P26-R4-E2SE6A-Z10M-F216-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F213-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Z04D kräver värde per register. Z10M får ange första värdet, vilket aktiverar kravet på egna värden för varje senare register.
+P26-R4-E2SE6A-Z10M-F213-REG2PLUS | KÄLLA | Z04D och Z10M fält | Krävs för detta register om fältet fanns på register 1: 213 Uppskattad årsenergi R D D Kan variera för olika register. Skickas i Z06 och Z10 om uppgiften fanns med för register 1.
+P26-R4-E2SE6A-Z10M-F214-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när mätarställningar rapporteras i tillämplig MSCONS/UTILTS. Gassärregler kan föreskriva visst värde.
+P26-R4-E2SE6A-Z10M-F214-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när mätarställningar rapporteras i tillämplig MSCONS/UTILTS. Gassärregler kan föreskriva visst värde.
+P26-R4-E2SE6A-Z10M-F215-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 215 (Konstant för gammal mätare) i Z10: O; väg PRODAT/SG8(LIN)/SG14(CCI/C502/6313=Z03)/CAV/C889/7110[1]; format CAV position 4, an..35. Position 1 är X..
+P26-R4-E2SE6A-Z10M-F215-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F217-FÖRSTA | KÄLLA | Z04D och Z10M fält | Ange mätmetoden enligt rätt marknad och egna sakuppgifter. Den svenska elkodlistan i §2.6 innehåller Z01 (månads-/årsmätt), Z03 (nätägaren avgör) och Z04 (kvartsmätt). Z02 är utgången i el. Gas: Z01 månad/år, Z
+P26-R4-E2SE6A-Z10M-F217-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F218-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när tillämpliga mätarställningar skickas. Gasens fiktiva månadsregister enligt §2.4.6.2 har 9.
+P26-R4-E2SE6A-Z10M-F218-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Krävs för aktuellt register när tillämpliga mätarställningar skickas. Gasens fiktiva månadsregister enligt §2.4.6.2 har 9.
+P26-R4-E2SE6A-Z10M-F219-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 219 (Antal siffror, gammal mätare) i Z10: O; väg PRODAT/SG8(LIN)/SG14(CCI/C502/6313=Z06)/CAV/C889/7110[1]; format CAV position 4, an..35.
+P26-R4-E2SE6A-Z10M-F219-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F222-FÖRSTA | KÄLLA | Z04D och Z10M fält | Hur ofta mätvärden lämnas. D för dygn betyder att rapportering sker dagligen. Det anger inte mätmetod eller avräkning. Gas M/Y beroende på månads-/årsavläsning.
+P26-R4-E2SE6A-Z10M-F222-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F223-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F224-FÖRSTA | KÄLLA | Z04D och Z10M fält | Aktuell mätare i Z04D och nya mätaren i Z10M. Nytt och gammalt nummer ska skilja.
+P26-R4-E2SE6A-Z10M-F224-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F225-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 225 (Mätarnummer, gammal mätare) i Z10: R; väg PRODAT/SG8(LIN)/SG16/RFF(C506/1153=Z02)/C506/1154; format 1154 an..35. C506/1156 och 4000 är X..
+P26-R4-E2SE6A-Z10M-F225-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F226-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F240-FÖRSTA | HÄRLEDD | Z04D och Z10M fält | Utelämna på denna marknad.
+P26-R4-E2SE6A-Z10M-F242-FÖRSTA | KÄLLA | Z04D och Z10M fält | R i Z04D. Z10M el kräver fältet när produktkoden ändrats i samband med bytet. Utelämnas i gasens Z10. Välj produkten som faktiskt gäller för den rapporterade anläggningens aggregat.
+P26-R4-E2SE6A-Z10M-F242-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F254-FÖRSTA | KÄLLA | Z04D och Z10M fält | R i Z04D. Z10M kräver fältet om avräkningsmetoden har ändrats för nya mätaren och/eller nya mätaren är under gränsen för schablon/månadsavräkning.
+P26-R4-E2SE6A-Z10M-F254-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F259-FÖRSTA | KÄLLA | Z04D och Z10M fält | El: för register där mätarställningar skickas i UTILTS, och ska bara skickas med sådana ställningar. Gas: respektive fall i §2.4.5–2.4.6.2, 101 för de beskrivna månads-/årsregistren, 800 för timmätt men månadsr
+P26-R4-E2SE6A-Z10M-F259-REG2PLUS | KÄLLA | Z04D och Z10M fält | El: för register där mätarställningar skickas i UTILTS, och ska bara skickas med sådana ställningar. Gas: respektive fall i §2.4.5–2.4.6.2, 101 för de beskrivna månads-/årsregistren, 800 för timmätt men månadsr
+P26-R4-E2SE6A-Z10M-F260-FÖRSTA | KÄLLA | Z04D och Z10M fält | Skicka nätägarens nätavräkningsområde för berörd anläggning.
+P26-R4-E2SE6A-Z10M-F260-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-E2SE6A-Z10M-F306-FÖRSTA | KÄLLA | Z04D och Z10M fält | Obligatorisk i Z04D enligt huvudtabellen och §2.6. Utelämnas i Z10M.
+P26-R4-E2SE6A-Z10M-F319-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 319 (Referens till anläggning) i Z10: –; väg PRODAT/SG8(LIN)/SG16/RFF(C506/1153=Z07)/C506/1154; format 1154 an..35 med nationellt högst 25 tecken..
+P26-R4-E2SE6A-Z10M-F320-FÖRSTA | KÄLLA | Z04D och Z10M fält | Z10 använder inte fältet. Utanför Z04D:s elprocess. Generellt gas-Z04 kräver det.
+P26-R4-E2SE6A-Z10M-F508-FÖRSTA | KÄLLA | Z04D och Z10M fält | Fält 508 (Tidslängd, observationsintervall) i Z10: R; väg PRODAT/SG8/DTM(C507/2005=354)/C507/2380; format 2380 antal. 2379=801 år, 802 månader, 804 dagar, 806 minuter. 15:806 kvart. 60:806 tim. 1:802 månad. 1:8
+P26-R4-E2SE6A-Z10M-F508-REG2PLUS | HÄRLEDD | Z04D och Z10M fält | Utgå från uppgiften på anläggningens register 1. Fältet behöver inte upprepas för senare register.
+P26-R4-Z10M-242-VILLKOR | KÄLLA | Z04D och Z10M byggvillko | 242 styrs av egen ändring av produktkod
+P27-R1-EXAMPLE-PL-F19 | HÄRLEDD | Z04D och Z10M byggvillko | Samma metod- och produktsamband i de jämförda direkta delarna §2.2 och §2.6. 27.A:s observationstid finns på s.52 och mätmetod på s.58. Produktsidorna 69–71 har samma centrala villkor. Samma två exempel visar o
+V17-Z04D-K01 | GRIDEX | Z04D och Z10M byggvillko | Aktuell kombination saknar egen kodkontroll i Z04D
+V17-Z04D-K02 | GRIDEX | Z04D och Z10M byggvillko | Egen närvaro ger annan plan än ogiltigt innehåll
+V17-Z04D-K03 | GRIDEX | Z04D och Z10M byggvillko | Första register och 506 har olika fysiska ägare
+V17-Z04D-K04 | GRIDEX | Z04D och Z10M byggvillko | 508:s periodformat är egen kontroll
+V17-Z04D-K05 | GRIDEX | Z04D och Z10M byggvillko | Rollrutt, Z70 och AB skiljer representation från svar
+V17-Z04D-K06 | GRIDEX | Z04D och Z10M byggvillko | Positiv lokal APP och D-kapabilitet har egna bevisgränser
+V17-Z04D-K07 | GRIDEX | Z04D och Z10M byggvillko | Kopplad konsumtionspunkt och tillståndsindikering
+V17-Z04D-K08 | GRIDEX | Z04D och Z10M byggvillko | Generell Z04D-renderare saknar obligatoriska utskrifter
+V17-K-Z10M-216 | HÄRLEDD | Z04D och Z10M byggvillko | Validera att första LIN anger eget el-mätarbyte vid 00.00 i fält 216
+V17-K-Z10M-217 | HÄRLEDD | Z04D och Z10M byggvillko | Kontrollera 217:s egen 7111-vokabulär före produktkompatibilitet
+V17-K-Z10M-242 | KÄLLA | Z04D och Z10M byggvillko | Villkorsstyr 242 på ändrad egen elprodukt och bind första fysiska 7110
+V17-K-Z10M-254 | KÄLLA | Z04D och Z10M byggvillko | Villkorsstyr 254 på ändrad egen avräkning eller under egen schablongräns
+V17-K-Z10M-508 | HÄRLEDD | Z04D och Z10M byggvillko | Fält 508 (tidslängd) är R i Z10 och anges i SG8/DTM+354 med 2379 = 801, 802, 804 eller 806; värdet ska vara numeriskt och minst 1.
+V17-K-Z10M-508-GRIDEX | GRIDEX | Z04D och Z10M byggvillko | Validera eget 508 med teknisk form, positiv mängd och tillämplig marknadsvariant.
+V17-K-Z10M-AGARE | GRIDEX | Z04D och Z10M byggvillko | Knyt prospektivt svar och historisk tillämpning till samma egen fysiska källa
+P26-R4-Z10M-E2SE6A-242254-JA-JA-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-JA-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-JA-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-NEJ-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-NEJ-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-NEJ-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-OKÄNT-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-OKÄNT-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-JA-OKÄNT-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-JA-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-JA-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-JA-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-NEJ-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-NEJ-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-NEJ-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-OKÄNT-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-OKÄNT-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-NEJ-OKÄNT-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-JA-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-JA-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-JA-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-NEJ-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-NEJ-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-NEJ-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-OKÄNT-JA | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-OKÄNT-NEJ | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-Z10M-E2SE6A-242254-OKÄNT-OKÄNT-OKÄNT | GRIDEX | Z10M villkor för 242 och | Skicka fält med KRÄVS. Utelämna fält med falskt villkor. Sök bindande värden för de villkor som fortfarande är okända.
+P26-R4-04D-NEW-SOLAR | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 202 209 210 217 223 242 254 319 508; Villkor: Mottagningspliktig elleverantör och solarproduktionen omfattas av rätt avräkningsfall. Rätt punkter oc
+P26-R4-04D-OLD-METHOD | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 217; Villkor: Ny 26.A-trafik och giltig separat EDIFACT-syntax.; Indata: Fält 217=Z02, även med 508=15:806 och giltiga värden i övrigt.
+P26-R4-04D-OLD-PRODUCT | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242; Villkor: Ny 26.A-trafik och giltig separat EDIFACT-syntax.; Indata: CAV+:::L641' under CCI++Z14'.; ERC: 42; FTX-fält: 242
+P26-R4-04D-MISSING-242 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242; Villkor: Giltig syntax och alla övriga fält korrekta.; Indata: Obligatoriska 242 saknas. Ett extrasänt fält 506 i CAV position 5 fyller den int
+P26-R4-04D-UNKNOWN-319 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 209 319; Villkor: Giltig syntax, fysiskt två olika roller. 319:s referens är känd som okänd hos mottagaren.; Indata: LIN/209 angiven och ej blank. R
+P26-R4-04D-MISSING-319 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 319; Villkor: BGM/223 fastställer Z04D.; Indata: Ingen RFF+Z07 i primärt LIN.; ERC: 41; FTX-fält: 319
+P26-R4-04D-MISSING-210 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 210 216; Villkor: Giltig separat syntax. Z04D.; Indata: DTM+157 finns men DTM+92 saknas.; ERC: 41; FTX-fält: 210
+P26-R4-04D-WRONG-SETTLEMENT | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242 254; Villkor: Giltig syntax och korrekt känd L641Q-produktion.; Indata: 242=L641Q, 217=Z04, 254=Z31.; ERC: 42; FTX-fält: 254
+P26-R4-10-SETTLEMENT-ONLY | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242 254; Villkor: Ny mätare under gränsen, 242 och 254 oförändrade.; Indata: Anläggningen kvar på L917/Z31 och faktisk Z01 eller Z04. Skicka 254=Z31
+P26-R4-10-NO-CHANGE-242-254 | KÄLLA | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242 254; Villkor: Ny mätare, 242/254 oförändrade och bevisat ej under gränsen.; Indata: Varken produktkod eller avräkningsmetod i meddelandet.
+P26-R4-10-MISSING-242 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242; Villkor: Ändrad produktkod är belagd, giltig syntax.; Indata: Fält 242 saknas på register 1.; ERC: 41; FTX-fält: 242
+P26-R4-10-MISSING-254 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 254; Villkor: Avräkningssättet har ändrats, giltig syntax.; Indata: Fält 254 saknas på register 1, även om ny produkt finns.; ERC: 41; FTX-fält: 254
+P26-R4-10-UNKNOWN-FACTS | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242 254; Villkor: Historik eller mätarens gränsfaktum saknas.; Indata: Varken 242 eller 254 i den läsbara filen.
+P26-R4-10-EXTRA-FALSE-D | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 242 254; Villkor: Båda D-villkor är dokumenterat falska och syntax godkänd.; Indata: Två läsbara extrafält med valfria sakvärden.
+P26-R4-10-SAME-METERS | KÄLLA | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 224 225; Villkor: Giltig syntax och samma mätar-id i båda tillämpliga RFF.; Indata: MG-id = Z02-id i eget LIN.; ERC: 42; FTX-fält: 224
+P26-R4-10-NO-OLD-METER | KÄLLA | Z04D Z10M förväntade kon | Saknat fält 225 i Z10M, register 1, ger negativ APERAK med ERC 41 och A904=225.
+P26-R4-10-FUTURE-START-MISSING | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 210 216; Villkor: Leveransstart efter den kända mätarändringen, framtida leverantör.; Indata: DTM+157 finns. DTM+92 saknas.; ERC: 41; FTX-fält: 210
+P26-R4-10-ELECTRIC-WRONG-TIME | KÄLLA | Z04D Z10M förväntade kon | 06:00 är fel tidpunkt för Z10 i el: Tidpunkten för mätarbytet anges i fältet Giltighetsdatum. Där ska alltid stå kl 00:00 den aktuella dagen för meddelanden på elmarkanden och 06:00 den aktuella dagen för medde
+P26-R4-10-ELECTRIC-WRONG-TIME-SVAR | HÄRLEDD | Z04D Z10M förväntade kon | Giltighetsdatum (216) i Z10 på elmarknaden ska alltid vara kl 00:00. Ett annat klockslag, till exempel 06:00, är felaktigt innehåll och ger negativt APERAK ERC 42 med A904 216 och texten "Felaktigt <<fältnamn>>
+P26-R4-10-MISSING-259 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 259; Villkor: Aktuellt register har belagda mätarställningar i UTILTS och EDIFACT-syntax är giltig.; Indata: Saknad 259 i eget SG14.; ERC: 41; FTX-f
+P26-R4-10-ZERO-508 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 508; Villkor: Giltig syntax.; Indata: DTM+354:0:806'.; ERC: 42; FTX-fält: 508
+P26-R4-10-UNKNOWN-508-FORMAT | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 508; Villkor: Giltigt avsnitt för syntax. Dataelementformen kan läsas.; Indata: DTM+354:15:203'.; ERC: 42; FTX-fält: 508
+P26-R4-10-REG2-242-IGNORED | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: 2:a+ SG8; Fält: 217 242 254 258; Villkor: Rätt registersekvens till samma anläggning. Korrekta primära värden.; Indata: Extra annat 242 på register 2, i egen syntaktisk
+P26-R4-10-REG2-213-MISSING | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: 2:a+ SG8; Fält: 213; Villkor: Två verkliga register och 213 angivet på register 1.; Indata: Kravfältet 213 saknas på register 2.; ERC: 41; FTX-fält: 213
+P26-R4-10-HEADER-FUTURE-205 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: meddelande; Fält: 205 210 216; Villkor: Säkert framtida DTM+137 i förhållande till mottagningskontrollen och korrekt separat syntax.; Indata: Meddelandets skapandetid l
+P26-R4-10-217-WRONG-COMPONENT | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z10M; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 217; Villkor: Giltig teknisk syntax. Korrekt 6313 men inget värde i 7111.; Indata: CCI++Z04' med CAV+:::Z04' och övrigt formriktigt.; ERC: 41; FTX-f
+P26-R4-04D-WRONG-REASON-E58 | HÄRLEDD | Z04D Z10M förväntade kon | Meddelande: Z04D; Profil: E2SE6A; Omfång: enda/1:a SG8; Fält: 202 223; Villkor: BGM är Z04 och syntax giltig.; Indata: Transaktionstyp E58 i rätt CAV/7111.; ERC: 42; FTX-fält: 223
+V17-Z04D-BYGG-GILTIG | KÄLLA | Z04D utkast och byggstop | Indata: {"length": "15:806", "method": "Z04", "product": "L641Q", "reason": "Z70", "settlement": "Z32", "start": "202612030000:203", "state": "Z12"}; Provets gräns: Eget Z04D-utgående producentunderlag ska bära
+V17-Z04D-BYGG-P130 | HÄRLEDD | Z04D utkast och byggstop | Indata: {"length": "15:806", "method": "Z02", "product": "L641", "reason": "Z70", "settlement": "Z32", "start": "202612030000:203", "state": "Z12"}; Provets gräns: Eget Z04D-utgående producentunderlag ska bära 
+V17-Z04D-BYGG-508-FEL-FORMAT | HÄRLEDD | Z04D utkast och byggstop | Indata: {"length": "15:203", "method": "Z04", "product": "L641Q", "reason": "Z70", "settlement": "Z32", "start": "202612030000:203", "state": "Z12"}; Provets gräns: Eget Z04D-utgående producentunderlag ska bära
+Z08-R-H | KÄLLA | Z08H LK regelmatris | H använder kod Z25
+Z08-R-LK | KÄLLA | Z08H LK regelmatris | LK använder kod Z23 med bilateral överenskommelse
+Z08-R-IT | KÄLLA | Z08H LK regelmatris | IT är valfritt med eget villkor för f233 och 234
+Z08-R-F314 | KÄLLA | Z08H LK regelmatris | A204 27 vid globalt sekvensfel
+Z08-K-LK-FALSE | HÄRLEDD | Z08H LK källbeslut | Avsändaren får inte använda varianten. I tillämplig fältkontroll efter godkänd syntax är Z23 otillåtet innehåll för detta Z08 och den allmänna 42-grenen avser 223. Bilateral sakgrund behöver vara etablerad för 
+Z08-K-LK-UNKNOWN | HÄRLEDD | Z08H LK källbeslut | Ingen styrkt affärsauktoritet. Okänd överenskommelse ger inget automatiskt exakt ERC/A904 enbart från tråden.
+Z08-K-H-WRONG-CODE | HÄRLEDD | Z08H LK källbeslut | Värdet är inte tillåten 223 för Z08.
+Z08-K-H-OTHER-BGM | HÄRLEDD | Z08H LK källbeslut | Z25 ensamt skapar inte Z08H. I Z03/Z04/Z05 kan Z25 beteckna ospecificerad anledning efter eget bilateralt medgivande.
+Z08-K-F223-WRONG-POS | HÄRLEDD | Z08H LK källbeslut | Obligatoriskt f223 finns inte i den egna positionen. Det extra värdet fyller inte den.
+Z08-K-DATE-MISSING | HÄRLEDD | Z08H LK källbeslut | Obligatoriskt 211 saknas.
+Z08-K-DATE-OTHER-ONLY | HÄRLEDD | Z08H LK källbeslut | Andra datum fyller inte föreskrivet 211. A903 109 för en kombination av 210 och 211 i Z09D överförs inte till detta fall.
+Z08-K-DATE-EXAMPLE | HÄRLEDD | Z08H LK källbeslut | Exemplet visar två giltiga olika fält och ett avtalsslut tidigare samma dag. En publicerad tidsrelation belägger inte marknadens allmänna frister.
+Z08-K-LI-MISSING | HÄRLEDD | Z08H LK källbeslut | 41/226. A226 i negativt APERAK får inte fyllas från annan LIN om eget 226 saknades.
+Z08-K-LI-LATE-OWN | HÄRLEDD | Z08H LK källbeslut | Andra SG8 har eget krav 226. Är ingen registergrupp och får inte använda första objektets LI.
+Z08-K-LI-Z05L-MATCH | HÄRLEDD | Z08H LK källbeslut | Samma LI enligt Bilaga 4 på svarande Z05L. Samma slutdatum enligt avgränsad elhandbok. Detta är ett affärssamband mellan två meddelanden.
+Z08-K-LI-Z05L-SAME-NOT-OWN | HÄRLEDD | Z08H LK källbeslut | Enbart LI ger ingen verifierad Z05L-koppling och ingen exakt tillämplig felkod.
+Z08-K-LK-FOLLOWUP | HÄRLEDD | Z08H LK källbeslut | Bilaga 4:s specifika bindningsregel är för Z08H inom en motsvarande Z05L. Affärssvar till LK behöver eget stöd i överenskommelsen.
+Z08-K-ACK-ACW | HÄRLEDD | Z08H LK källbeslut | Rätt meddelandebindning och egen objektsreferens. En senare Z05L har eget 203 när den är mål för eget APERAK.
+Z08-K-OBJ-209-ABSENT | HÄRLEDD | Z08H LK källbeslut | F209 är eget R i SG8 och fylls inte ut av NAD+IT.
+Z08-K-OBJ-UNKNOWN | KÄLLA | Z08H LK källbeslut | 40 med A903 105 enligt aktuell generell kod. §1:s framtida 42/209 följt av 42/260 är inget nuvarande facit.
+Z08-K-IT-233-MISMATCH | HÄRLEDD | Z08H LK källbeslut | 41-grenen gäller frånvaro. Här finns felaktigt värde i 233, vilket ger 42/233.
+Z08-K-IV-NO-DIFF | HÄRLEDD | Z08H LK källbeslut | Frånvaro är förenlig med falskt D-villkor. En felaktig extrasänd X/falsk D får inte ensam medföra negativ APERAK.
+Z08-K-IV-DIFF | HÄRLEDD | Z08H LK källbeslut | Saknat krav för det aktiva D-villkoret. Den grå innehållsraden ändrar inte §2.2:s förekomstkrav.
+Z08-K-REG-258 | HÄRLEDD | Z08H LK källbeslut | Z08 stöder inte register-C829 för att dela upp anläggning. Skilj tillämplighet och fysisk syntax från f314:s helavvisningsregel.
+Z08-K-SEQ-START | HÄRLEDD | Z08H LK källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+Z08-K-SEQ-GAP | HÄRLEDD | Z08H LK källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+Z08-K-SEQ-ORDER | HÄRLEDD | Z08H LK källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+Z08-K-DUP-MSG | KÄLLA | Z08H LK källbeslut | ERC 40 och A903 103 när dubbletten är styrkt.
+Z08-K-DUP-CASE | HÄRLEDD | Z08H LK källbeslut | ERC 40/A903 104. LI-likhet ensam styrker inte ärendedubblett eller ett svar.
+Z08-K-TECH | HÄRLEDD | Z08H LK källbeslut | Teknisk negativ CONTRL. Fältvalideringen får ingen påhittad efterföljande objekts-APERAK.
+Z08-G-SG4 | KÄLLA | Z08 gruppomfång | Meddelandets partgrupper. NAD+FR och NAD+DO, behörig avsändare/mottagare. SG6/RFF+XA används i Z03.
+Z08-G-SG8-DTM | KÄLLA | Z08 gruppomfång | Segmentordning och identifiering via 2005. I Z08 används f211/93 och eventuellt f249/329 enligt separata villkor.
+Z08-G-SG8-SG14 | KÄLLA | Z08 gruppomfång | Ett CCI M1 och ett CAV R1 per förekomst. F223 kräver CCI 6313=Z13 och CAV C889/7111.
+Z08-G-SG8-SG16 | KÄLLA | Z08 gruppomfång | RFF M1 per förekomst. Eget LI och nätområde R, mätarnummer och elhandelsföretagets avtalsnr O.
+Z08-G-SG8-SG17 | KÄLLA | Z08 gruppomfång | NAD M1 per förekomst. UD och Z02 är R. IT är O och IV är D. Välj exakt fysisk kod i NAD/3035.
+V21-MF-14 | KÄLLA | Z08H LK fält i svensk el | Utelämna
+V21-MF-16 | KÄLLA | Z08H LK fält i svensk el | Utelämna
+V21-MF-45 | KÄLLA | Z08H LK fält i svensk el | Utelämna
+Z09D-R-NO-MIX | KÄLLA | Z09D regelmatris | Skilda Z09D-meddelanden för start och slut
+Z09D-R-314 | KÄLLA | Z09D regelmatris | Globalt sekvensfel och helavvisning
+Z09D-R-TGT-BRP | HÄRLEDD | Z09D regelmatris | F262 R och valfritt registrerat testvärde
+Z09D-R-ANNEX | KÄLLA | Z09D regelmatris | Direkt startkuvert och separat efterföljande affärsform
+Z09D-K-START | HÄRLEDD | Z09D källbeslut | Godtagbar startgren enligt s.30/52 och TGT 2.5.3. Positiv APERAK i det publicerade testfallet.
+Z09D-K-END | HÄRLEDD | Z09D källbeslut | Godtagbar slutgren enligt s.30/52 och TGT 5.3.3. Positiv APERAK i det publicerade testfallet.
+Z09D-K-BOTH | HÄRLEDD | Z09D källbeslut | ERC 40 och A903 109. Använd särskild FTX-felkod och separat A204-gren.
+Z09D-K-NONE | HÄRLEDD | Z09D källbeslut | BGM/1225 34, ERC 41, FTX 210 och/eller FTX 211 med respektive feltext. TGT-fallet godtar det dokumenterade valet.
+Z09D-K-157-ONLY | HÄRLEDD | Z09D källbeslut | 216 ersätter inte 210/211 i Z09D. Addera ingen särskild 109 för denna enda kvalificerare. Avgör 41 och eget A904 enligt det saknade datumvillkoret och TGT:s dokumenterade val.
+Z09D-K-DUP-92 | HÄRLEDD | Z09D källbeslut | Samma uppgift två gånger i samma anläggning (LIN), t.ex. två fält 223, två fält 226 eller två DTM+92, är inget CONTRL-fel så länge syntaxen tillåter förekomsterna. I APERAK avvisas anläggningen och övriga korre
+Z09D-K-MIXED-LIN | HÄRLEDD | Z09D källbeslut | Byggregel: avvisa inte hela meddelandet. Kvittera per anläggning. Om blandning ska avvisas, ge 109 i A903 på berörda LIN.
+Z09D-K-LATER-OWN | HÄRLEDD | Z09D källbeslut | Första LIN:s datum tillhör sitt objekt. Fel i andra LIN:s egna datumgren måste hanteras på den egna anläggningen.
+Z09D-K-F217-EXTRA | HÄRLEDD | Z09D källbeslut | Fältets D-villkor är falskt. Utelämna och använd tillämplighetsbilagans regel för överskottsfält.
+Z09D-K-PARTIES | HÄRLEDD | Z09D källbeslut | Formen stämmer med markerade Z09D-partvillkor och tryckt start-exempel.
+Z09D-K-BRP-MISSING | KÄLLA | Z09D källbeslut | Saknat R-fält F262. Att välja en registrerad testaktör fritt upphäver inte närvarokravet.
+Z09D-K-ANJ-EXTRA | HÄRLEDD | Z09D källbeslut | F261 har streck i Z09. Utelämna i sändning. Det kan varken fylla LI, styrka det aktuella produktionsavtalet eller ensamt ge negativ APERAK efter godkänd teknik.
+Z09D-K-LI-MISSING | HÄRLEDD | Z09D källbeslut | ERC 41/A904 226 i egna objektet. APERAK får inte kopiera ett annat objekts A226.
+Z09D-K-ACK-ACW | HÄRLEDD | Z09D källbeslut | Korrelerad kvittens. Z04D:s eget dokument eller LI får ingen kvittensroll på Z09D.
+Z09D-K-TECH-REJECT | KÄLLA | Z09D källbeslut | Negativ CONTRL enligt §3.1. Sätt inget förutbestämt APERAK-resultat på ej behandlat objekt.
+Z09D-K-LIN-SEQ | HÄRLEDD | Z09D källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+Z09D-K-Z03-START | HÄRLEDD | Z09D källbeslut | Handbokens startfall kräver inget ytterligare Z09D där leveransen redan sökts via Z03L/LK.
+Z09D-K-END-SAME | HÄRLEDD | Z09D källbeslut | Mottagningsplikt träder in. Inget vidare affärsmeddelande enligt den dokumenterade grenen. Formell kvittens följer egen teknik.
+Z09D-K-END-DIFFERENT | HÄRLEDD | Z09D källbeslut | Separat Z05L till avträdande leverantör. Z04D till elhandelsföretaget på förbrukningen inom −3/+3 dagar omkring giltighetsdatum.
+Z09D-G-SG4 | KÄLLA | Z09D gruppomfång | NAD M1 för FR och DO. Landskod följer respektive Ediel-id. Z03:s SG6/RFF+XA omfattar inte Z09D.
+Z09D-G-SG8 | HÄRLEDD | Z09D gruppomfång | Egen LIN M1 för varje fristående produktionsanläggning. 314 löper globalt. C829 används inte.
+Z09D-G-SG8-DTM | KÄLLA | Z09D gruppomfång | Eget exakt datumval DTM+92 eller +93 i rätt gren. Diagrammets XOR avser Dokument. Handboken skiljer också händelserna per meddelande.
+Z09D-G-SG8-FTX | HÄRLEDD | Z09D gruppomfång | Generellt diagram ger O1. §2.2:s Z09-kolumn har streck för F303 på objekt. F301 på huvudnivå är egen O.
+Z09D-G-SG8-SG14 | KÄLLA | Z09D gruppomfång | Varje förekomst har CCI M1 och CAV R1. CCI Z13/CAV Z70 används för egen D-undertyp. Mätmetodens CCI Z04 utelämnas.
+Z09D-G-SG8-SG16 | HÄRLEDD | Z09D gruppomfång | Varje RFF är M1. Källan kräver LI och Z05 i egna förekomster. Ingen ANJ, AFF eller 319 i denna tillämpning.
+Z09D-G-SG8-SG17 | KÄLLA | Z09D gruppomfång | NAD M1 per förekomst. I Z09D är NAD+Z02 eget R. UD, IT och IV används inte i denna undertyp.
+Z09D-ELIGIBLE-PRODUCTION-RELATION | HÄRLEDD | Z09D svensk elprocess | Producenten och elhandelsföretaget avtalar om köp av den inmatade elen. Det elhandelsföretag som ska anmäla skickar Z09D för den egna avtalshändelsen. Nätet prövar produktionspunkt, relevant kund-/avtalsförhåll
+Z09D-START-AFTER-MANDATORY | HÄRLEDD | Z09D svensk elprocess | Anmäl den egna avtalsstarten med 210 och undertryck automatisk ny Z03 eller Z04D för precis denna förändring. Bevara den befintliga mottagarrollen, men registrera att mottagandet sker på den avtalade grunden un
+Z09D-START-TAKEOVER-Z03 | HÄRLEDD | Z09D svensk elprocess | Anmäl påbörjandet eller övertagandet före faktisk start via rätt Z03L/LK på inmatningspunkten. Z03 kräver den behöriga producentens identitet/namn/adress, egen balansansvarig och rätt punkt/område. Handboken sä
+Z09D-EIFS-IMMEDIATE | HÄRLEDD | Z09D svensk elprocess | Anmäl omgående med data enligt EIFS. Håll tidpunkten företaget faktiskt ingick eller avslutade avtalet, eventuellt senare giltighetsdatum och nätets tillhanda åtskilda. Handbokens samma-dag- och tiodagarsbeskri
+Z09D-NONMANDATORY-TAX-LITERAL | KÄLLA | Z09D svensk elprocess | När föreskriftens rekvisit gäller för fallet ska leverantören omgående anmäla samma uppgifter som i första stycket. Handbokens bredare produktionsavslut och den utökade mottagningsplikten hos uttagets elleveran
+Z09D-END-TEN-DAY-WINDOW | HÄRLEDD | Z09D svensk elprocess | Skicka slutdatum i 211 senast dagen då avtalet upphör. Handbokens löptext rekommenderar tidigast tio dagar före, och exemplen använder det fönstret. Pröva om en redan inkommit produktions-Z05L täcker just avslu
+Z09D-EXISTING-STOP-SUFFICES | HÄRLEDD | Z09D svensk elprocess | Handboken låter befintligt registrerat produktslut gälla utan en extra Z09D för samma avslut. När relevant Z05L uteblir sänds Z09D med slutdatum för att nätet ska kunna återpröva mottagningsplikten.
+Z09D-END-SAME-SUPPLIER | HÄRLEDD | Z09D svensk elprocess | Mottagningsplikten gäller igen för den kvarstående elleverantören. Registrera det utgående avtalets slut och fortsatt mottagning på rätt grund. Handboken anger ingen vidare Z05L/Z04D i just denna växling.
+Z09D-END-DIFFERENT-SUPPLIER | HÄRLEDD | Z09D svensk elprocess | Registrera produktionsslutet och skicka fristående Z05L till avträdande. Använd nätets egen ärendereferens och Z09D:s giltiga slutgräns där handboksexemplet är tillämpligt. Skicka separat Z04D till den behöriga
+Z09D-INCUMBENT-NOTICE-TAKEOVER | KÄLLA | Z09D svensk elprocess | Meddela befintlig elleverantör enligt EIFS 11:9, med sändande och mottagande aktör, punkt, område, BRP, upphörandeskäl och sluttidpunkt. Håll denna Z05L-gren skild från nätets fristående besked vid registrerat 
+Z09D-Z04D-FIRST-INJECTION | HÄRLEDD | Z09D svensk elprocess | Z04D aviserar mottagningsplikt med f223 Z70 och bland annat inmatningspunkt 209, relaterad uttagspunkt 319 och BRP. Nätet informerar rätt elanvändare i tillämpligt processfall. Ett aktivt särskilt avtal ska bea
+Z09D-CUSTOMER-CHOICE-AFTER-NET-STOP | HÄRLEDD | Z09D svensk elprocess | Vid faktiskt byte kan tidigare produktions-Z05L återtas med Z05C om giltig Z09D eller Z03L inkommer inom gällande frister. Handboken anger att tidigare Z05LK för produktionsanläggningen vid utflytt står kvar nä
+Z09D-BRP-REQUIRED | HÄRLEDD | Z09D svensk elprocess | Ange f262 i SG17 NAD+Z02 med tillämplig kodlista 160 och SVK samt rätt Ediel-id. EIFS 10:6 kräver balansansvarig bland uppgifterna. 11:4 kräver nätets kontroll av angiven balansansvarig.
+Z09D-BRP-Z09B-NORMAL | HÄRLEDD | Z09D svensk elprocess | Anmäl BRP-byte i Z09B med f223 Z27, egen giltighetstid 216 och ny BRP i 262 per berörd punkt. För ordinarie byte gäller månadsskiftes-/framförhållningsreglerna. Behandla andrahändelser och framtida leveranser e
+Z09D-BRP-Z04D-CORRECTION | KÄLLA | Z09D svensk elprocess | Skicka Z09B direkt efter mottagen Z04D med produktionspunktens rätta BRP och f216 lika med Z04D:s startdatum. Handboken säger att nätet godkänner med positiv APERAK när datum matchar och uppdaterar till rätt BR
+Z09D-ONE-DATE-ONLY | KÄLLA | Z09D svensk elprocess | Start använder endast 210, DTM+92, med datum/minut format 203. Slut använder endast 211, DTM+93, i format 203. En separat giltighetsdag 216/DTM+157 utelämnas i Z09D.
+Z09D-WD-CORRECTION | HÄRLEDD | Z09D svensk elprocess | Meddela motsatt avtalsgräns med samma tidigare datum: felaktig 210 rättas först med 211 på samma datum, felaktig 211 rättas med 210 på samma datum. Hantera vid behov den verkliga korrekta avtalsgränsen enligt n
+Z09D-ACK-ORIGINAL | HÄRLEDD | Z09D svensk elprocess | Skilj CONTRL för teknik från APERAK för applikationskontroll. Bind APERAK:s A255 till det autentiska ursprungsdokumentets 203 och, där tillämpligt, A209/A226 till rätt objekt. Kvittens följs vid behov av fristå
+Z09D-MEASUREMENT-DATA-LIMIT | HÄRLEDD | Z09D svensk elprocess | Pröva separata föreskriftskrav för samlad/enskild förändring av rapportering. 26B avsnitt 4.2.2 anger att ett rent BRP-byte enligt Z09B inte behöver eget mätvärde eller Z09B-LI i UTILTS. Z09D-fallen här har ing
+Z09D-LAW-2026-MANDATORY | HÄRLEDD | Z09D svensk elprocess | En elleverantör som levererar el till en elanvändare ska på skäliga villkor ta emot el som matas in från elanvändarens produktions- eller energilagringsanläggning, om inte elanvändaren har avtal med någon annan
+Z09D-LAW-2026-MANDATORY-GRIDEX | GRIDEX | Z09D svensk elprocess | Kontrollera eget avtal och faktisk roll per inmatningspunkt.
+Z09D-PROFILE-SEPARATE | HÄRLEDD | Z09D svensk elprocess | Versionsfamiljen 26.A använder E2SE6A för svensk el från 1 april 2026 och 27.A använder E2SE7A från 1 april 2027. De två frysta PDF-revisionerna r4/r1 är daterade 4 november 2026. Kontrollera f311 23-DDQ-PRODAT
+Z09D-BRP-NATIVE-RELATION | HÄRLEDD | Z09D svensk elprocess | 9 kap. 16 § om mottagningsplikt och 8 kap. 12 § om faktiskt balansansvar gäller parallellt 2026. Från 2027 anger 11 kap. 2 § krav på åtagande vid leverans/mottagning, med egen tidsundantagsregel. 11 kap. 4 § kr
+Z09F-G-R-DTM | KÄLLA | Z09FG regelmatris | Giltig från och gränsen för dagens datum
+Z09F-G-R-F314 | KÄLLA | Z09FG regelmatris | Global sekvens över hela PRODAT
+Z09F-G-K-Z09F-WRONG-METHOD | HÄRLEDD | Z09FG källbeslut | Fel innehåll i det tillämpliga F217. Den andra Z09-undertypens mätmetod är otillämplig här.
+Z09F-G-K-Z09G-WRONG-METHOD | HÄRLEDD | Z09FG källbeslut | Fel innehåll i det tillämpliga F217. Den andra Z09-undertypens mätmetod är otillämplig här.
+Z09F-G-K-F217-G-NOT-Z01 | KÄLLA | Z09FG källbeslut | F217 ska sätta nätägaren att avgöra med Z03: Z09: Obligatorisk i Z09F (kvartsvis mätning) och Z09G (nätägaren avgör).
+Z09F-G-K-F217-MISSING | KÄLLA | Z09FG källbeslut | Obligatoriskt F217 saknas i rätt fältposition.
+Z09F-G-K-F223-MISSING | HÄRLEDD | Z09FG källbeslut | Obligatoriskt transaktionsfält saknas.
+Z09F-G-K-F223-KNOWN-WRONG-BGM | HÄRLEDD | Z09FG källbeslut | Kan vara giltig variant av Z06 för rätt roll och egna fält. Tillämpa Z06:s egna villkor. En lokalt avsedd Z09 kan inte förväntas av en redan annan giltig trådfunktion.
+Z09F-G-K-F216-PAST | KÄLLA | Z09FG källbeslut | Handbokens avtalshändelse får inte byggas med retroaktivt datum. Den visar ingen egen formell ERC för denna specifika affärsgren.
+Z09F-G-K-210-211-EXTRA | HÄRLEDD | Z09FG källbeslut | Utelämna vid byggning. Fältens D-villkor är falskt. Den särskilda A903 109-regeln hör till Z09D.
+Z09F-G-K-MULTI-OWN | HÄRLEDD | Z09FG källbeslut | 41/A904 217 för andra objektet efter godkänd teknik. Första har egen giltig begäran och separat kvittens.
+Z09F-G-K-C829-EXTRA | HÄRLEDD | Z09FG källbeslut | Z09 delar inte upp uppgifterna i C829-register. Egen LIN och egna obligatoriska fält krävs.
+Z09F-G-K-TECH-ref | HÄRLEDD | Z09FG källbeslut | UNZ/0020 ska vara identiskt med UNB/0020. En avvikelse är ett syntaxfel i kuvertet och besvaras med negativ CONTRL (0083 = 4, nivån och alla underliggande nivåer avvisade).
+Z09F-G-K-F-NO-CHANGE | HÄRLEDD | Z09FG källbeslut | Bekräfta eget Z09F med positiv APERAK. Ingen följande Z06F bara för att F meddelats.
+Z09F-G-K-F-CHANGE | HÄRLEDD | Z09FG källbeslut | Nätägarens Z06F med verkligt giltighetsdatum. Själva APERAK på Z09F är separat.
+Z09F-G-K-G-NO-CHANGE | KÄLLA | Z09FG källbeslut | Källans följd är enbart positiv APERAK. Z06G följer ingen automatisk G→G-regel.
+Z09F-G-K-G-CHANGE | HÄRLEDD | Z09FG källbeslut | Z06F. Använd Z10 om mätarbyte behövs. F223 E32 i Z09G gör detta varken till Z06G eller teknisk kvittens.
+Z09F-G-K-METER-CHANGE-BOTH | HÄRLEDD | Z09FG källbeslut | Faktisk uppdatering skickas som Z10 med det egna giltighetsdatumet.
+Z09F-G-K-UNDO-F-PAST | BESLUT | Z09FG källbeslut | Ett felaktigt Z09F rättas med ett Z09G med samma datum och mätmetod Z03 (nätägaren avgör) så länge datumet är i dag eller senare; varken Z09F eller Z09G får ha retroaktiv tidpunkt. När datumet redan har passera
+Z09F-G-K-NO-CUSTOMER | HÄRLEDD | Z09FG källbeslut | Byggvillkoret anger mätpunkt och balansansvarig. Kundens avtalsfakta prövas genom eget underlag.
+Z09F-G-K-NO-METER-DATA | HÄRLEDD | Z09FG källbeslut | Streck i Z09. Utelämna dessa fält. Andra meddelandetyper har egna villkor för återrapportering av faktisk förändring.
+Z09F-G-K-BRP-MISSING | HÄRLEDD | Z09FG källbeslut | Saknat obligatoriskt fält 262.
+Z09F-G-K-LI-MISSING | HÄRLEDD | Z09FG källbeslut | Saknat eget F226. APERAK A226 får inte hämtas från annat objekt.
+Z09F-G-K-LIN-SEQ | HÄRLEDD | Z09FG källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+Z09F-G-G-SG4 | KÄLLA | Z09FG gruppomfång | NAD M1 i FR och DO och eget registrerat Ediel-id. Separata roller från BRP.
+Z09F-G-G-SG8 | HÄRLEDD | Z09FG gruppomfång | LIN M1 per mätpunkt. Egen F314 löper globalt och senare objekt har egna F216/F217/F223 och referenser.
+Z09F-G-G-SG8-DTM | HÄRLEDD | Z09FG gruppomfång | Eget DTM+157 för giltighet med format 203. DTM+92/+93 hör till D under BGM Z09.
+Z09F-G-G-SG8-FTX | HÄRLEDD | Z09FG gruppomfång | Generella diagrammet har O1. Z09-kolumnens F303 har streck och f301 är separat huvudfält.
+Z09F-G-G-SG8-SG14 | KÄLLA | Z09FG gruppomfång | Ett CCI M1 och CAV R1 per förekomst. Egen CCI Z04 för F217 och egen Z13 för F223.
+Z09F-G-G-SG8-SG16 | KÄLLA | Z09FG gruppomfång | Eget RFF+LI och RFF+Z05. RFF M1 per förekomst. ANJ utelämnas.
+Z09F-G-G-SG8-SG17 | KÄLLA | Z09FG gruppomfång | NAD M1 per förekomst. NAD+Z02 för balansansvarig krävs. UD/IT/IV utelämnas.
+Z09FG-AUTH-SUPPLY-AGREEMENT | KÄLLA | Z09FG svensk elprocess | Kontrollera rätt leverantör, elanvändarens verkliga avtal, uttagspunkt, nätområde och nuvarande giltiga leveransrelation. Använd F när kravet på kvart börjar och G när detta avtalskrav upphör. Nätföretaget bedö
+Z09FG-CUSTOMER-DIRECT | HÄRLEDD | Z09FG svensk elprocess | Nätföretaget prövar rätt anläggning och område och ordnar tillämplig kvartsmätning utan särskild kostnad enligt det angivna fallet. Handboken anger dygnsavräkning när kvartsmätning påbörjas på sådan begäran. Nä
+Z09FG-METERING-2026-63A | HÄRLEDD | Z09FG svensk elprocess | Förbrukningsprofilens förbrukningsdel avser huvudsäkring högst 63 A och månadsvis rapportering. Utanför profilen gäller kvart eller kortare begärt intervall. Inom profilen gäller normalt högst en månad, med bin
+Z09FG-METERING-2027 | KÄLLA | Z09FG svensk elprocess | SFS 2026:1522 10 kap. 7–9 §§ bevarar skiljelinjen förbrukningsprofil, högst en månad inom profilen och mätning enligt giltigt avtal eller begäran om timme/kvart. SFS 2026:1281 10:6 bevarar rätten till de uttryc
+Z09FG-F-REQUEST | KÄLLA | Z09FG svensk elprocess | Skicka Z09 med f223 E64, f217 Z04 och f216 DTM+157. Skicka också F om kvart redan används på anläggningen när avtalet kräver det, så att nätföretaget känner till avtalets varaktiga krav. Håll punkt, område, ege
+Z09FG-G-END-REQUEST | KÄLLA | Z09FG svensk elprocess | Skicka Z09 med f223 E32, f217 Z03 och f216 DTM+157. Z03 betyder att nätägaren avgör mätmetod. Nätet gör en egen prövning av kvartskrav i lag, kundens eventuella direktbegäran och kvarvarande avtal.
+Z09FG-THREE-DATES | KÄLLA | Z09FG svensk elprocess | Bevara egen avtalshändelse, dokumenttid f205, faktisk tillhanda och önskad f216. F216 är DTM+157 format 203, operativ ändring i nätets följdmeddelande har eget faktiskt datum. Handboken medger dagens dag eller 
+Z09FG-ERRONEOUS-F-SAME-DATE | HÄRLEDD | Z09FG svensk elprocess | Sänd Z09G för samma tidigare f216 och f217 Z03 för att ta bort det felaktigt anmälda behovet. Om ett verkligt nytt avtal kräver kvart, anmäl giltig ny F för rätt datum. Bevara relation till det föregående ärend
+Z09FG-ERRONEOUS-F-PAST-DATE | HÄRLEDD | Z09FG svensk elprocess | Behåll bevis om det ursprungliga f216 och besluta om en behörig överenskommen rättelse innan en ny marknadsåtgärd. Handboken anger samtidigt samma datum för motgående G och att varken F eller G får vara retroak
+Z09FG-KEEP-SUPPLY-CASE | HÄRLEDD | Z09FG svensk elprocess | Använd rätt Z09F/G för ändrat mätmetodsbehov i stället för att annullera leverantörsbytet enligt 26B. Vid nyanslutning eller ursprunglig Z03L/LK kan mätbegäran lämnas i Z03:s f217 enligt egen process. Hantera e
+Z09FG-NETWORK-INPUT-CHECK | HÄRLEDD | Z09FG svensk elprocess | Kontrollera Ediel-id, punkt, område, giltigt datum och underkod/mätkod. EIFS 10:5 begär anmälande leverantör, nät, punkt, område, tidslängd och datum. PRODAT kräver f262 och egen f226. APERAK binds till dokumen
+Z09FG-CLOCK-REQUEST-WITHIN-40 | KÄLLA | Z09FG svensk elprocess | Vid nödvändiga ändringar genomför nätet omedelbart och senast inom 40 kalenderdagar från mottagandet. Den faktiska ändringen leder till rätt Z06F eller Z10 och motsvarande rapportering.
+Z09FG-CLOCK-FUTURE-AFTER-40 | HÄRLEDD | Z09FG svensk elprocess | Handboken anger att nätet i denna situation har till och med den angivna dagen på sig att uppfylla önskemålet om kvartsvärden. Registrera framtida önskat datum separat från den mottagna anmälan och den fysiska 
+Z09FG-CLOCK-NOTIFICATION-NORM | HÄRLEDD | Z09FG svensk elprocess | Meddela omedelbart och senast inom 40 kalenderdagar. Ange befintlig leverantör, nät, punkt, område, tidslängd kvart/månad, avräkningsmetod dygn/månad och den faktiska eller styrkta ändringstidpunkten. Verifiera
+Z09FG-CLOCK-TABLE-ANCHOR-CONFLICT | HÄRLEDD | Z09FG svensk elprocess | Följ föreskriften och §4.1.14: bevakningsdag = den senare av mottagningsdag + 40 kalenderdagar och F216. Tabellens f216+40 återges bara för spårbarhet. Faktisk Z06F anger den metodändring som verkligen verkstäl
+Z09FG-Z04-EXISTING-METHOD | KÄLLA | Z09FG svensk elprocess | Z04 ska ange då gällande metod och tidslängd. Om ändringen behövs, skickas senare Z06 eller Z10 när den utförs. Handbokens uppföljningsgren väntar sig detta inom 40 kalenderdagar och säger att leverantören kont
+Z09FG-F-ALREADY-QUARTER | HÄRLEDD | Z09FG svensk elprocess | Registrera det nya avtalskravet och återför positiv APERAK. Handboken anger i denna gren enbart positiv APERAK till Z09F och inget nytt Z06F.
+Z09FG-G-KEEP-OR-CHANGE | HÄRLEDD | Z09FG svensk elprocess | Om kvart kvarstår enligt rätt förutsättningar, besvara G enbart med positiv APERAK. Om fysisk mätmetod verkligen ändras, skicka Z06F med gällandedatum eller Z10 om mätarbyte krävs. Styr därefter mätvärdesrappor
+Z09FG-Z06F-FOLLOWUP-READING | HÄRLEDD | Z09FG svensk elprocess | Sänd BGM Z06 med f223 E64, f216 faktisk giltighet, uppdaterad mätmetod och tillämpliga mätdata/avläsningsuppgifter. Validera aktuell profil. Vid faktiskt mätarbyte använd Z10M. Planera mätvärdesrapportering enl
+Z09FG-Z06G-NO-READING | HÄRLEDD | Z09FG svensk elprocess | Sänd BGM Z06 med f223 E32, rätt giltighet och berörda grunddata. En förändring som faktiskt kräver avläsning går via Z06F eller Z10. Ändrad förbrukningsmetod efter Z09G hör därför inte rutinmässigt till Z06G.
+Z09FG-FUTURE-SUPPLIER-FOLLOWUP | KÄLLA | Z09FG svensk elprocess | Ge framtida leverantör uppdatering i tillämplig Z06/Z10-gren med egen leveransstart f210 när guiden kräver det. Håll faktiskt f216, fysisk avläsning och framtida avtalsgräns åtskilda. UTILTS efter Z06F enligt §
+Z09FG-UTILTS-CHANGE-BOUNDARY | KÄLLA | Z09FG svensk elprocess | När metod ändras mellan E66-S och E66-T föreskriver guiden två olika meddelanden med periodgränsen vid faktisk ändring, även mitt i månaden. Ta med all relevant energi, också noll, och använd rätt fält/produkt/
+Z09FG-UTILTS-REFERENCE-SCOPE | HÄRLEDD | Z09FG svensk elprocess | Ange UTILTS RFF+TN f226 i direkt tillämplig E66 när den hör till känt PRODAT-ärende genom rätt f226, eller P om referensen är okänd/konkurrerande enligt guiden. Vid E66-S/E66-T-växling hör referensen till aktue
+Z09FG-ESCO-DATA-ACCESS-LIMIT | HÄRLEDD | Z09FG svensk elprocess | Pröva egen behörighets- och tillståndsprocess enligt EIFS 12 kap. 8–10 §§. Där beskrivs en kalendervecka eller senare giltig tillståndsstart, med särskild 40-dagarsregel om avräkningsmetod måste ändras. Den egn
+Z09FG-SOURCE-EDITION | HÄRLEDD | Z09FG svensk elprocess | Guidefamilj 26.A använder E2SE6A från 1 april 2026 och 27.A använder E2SE7A från 1 april 2027. 26.A.1:s ändringslogg anger att Z02 timmätning utgick i Z09F. Operativa krav i båda granskade utgåvor anger Z04 för
+Z09B-R-DATE | KÄLLA | Z09B regelmatris | Giltighet i egen DTM+157
+Z09B-R-ACK | GRIDEX | Z09B regelmatris | Formell kvittens och separat verklig ändring
+Z09B-R-314 | KÄLLA | Z09B regelmatris | Helavvisning vid fel global sekvens
+Z09B-K-EL-P26 | HÄRLEDD | Z09B källbeslut | Förenlig teknisk variant. Eget aktuell affärsgrund och mottagarbehandling prövas separat.
+Z09B-K-F223-MISSING | HÄRLEDD | Z09B källbeslut | Obligatoriskt F223 saknas.
+Z09B-K-F223-WRONG-CODE | HÄRLEDD | Z09B källbeslut | Felaktigt innehåll inom rätt tillämplighetsbedömning. Ett faktiskt giltigt annat Z09-objekt måste i stället bedömas enligt sin egen undertyp.
+Z09B-K-F216-MISSING | HÄRLEDD | Z09B källbeslut | F216 är obligatoriskt. Tillämpligt eget datum kan inte hämtas från andra kvalificerare.
+Z09B-K-F210-211-EXTRA | HÄRLEDD | Z09B källbeslut | F210/211 har falskt D i Z09B. Det särskilda A903 109-fallet gäller Z09D.
+Z09B-K-F217-EXTRA | HÄRLEDD | Z09B källbeslut | Fältets D-villkor är falskt i Z09B. Ett ensamt extra D-fält ska inte ge negativ APERAK efter godkänd separat teknik.
+Z09B-K-F262-MISSING | HÄRLEDD | Z09B källbeslut | Obligatoriskt F262 saknas. En uppgift i NAD+FR/DO ersätter ingen egen balansansvarig.
+Z09B-K-F262-INVALID | HÄRLEDD | Z09B källbeslut | Ett ogiltigt Ediel-id i fält 262 (balansansvarig) är fel innehåll och ger negativt APERAK med ERC 42 och A904 262.
+Z09B-K-F226-MISSING | HÄRLEDD | Z09B källbeslut | Första anläggningens LI fyller inte saknat F226. Efterföljande negativ APERAK hämtar ingen ersättande A226 från annan LIN.
+Z09B-K-F260-BAD | HÄRLEDD | Z09B källbeslut | Källans feltypexempel använder ERC 42/A904 260.
+Z09B-K-F209-260-UNKNOWN | KÄLLA | Z09B källbeslut | Särskild A903 105 med ERC 40 enligt gällande §3.3. Fält diagnostiseras separat om de själva kan bevisas vara fel.
+Z09B-K-OWN-LIN-READ | HÄRLEDD | Z09B källbeslut | Mottagaren kvitterar första separat och avvisar andra med eget 41/A904 262. A204 34 när minst en läses in och ingen helavvisningsgrund har uppstått.
+Z09B-K-NO-REGISTERS | HÄRLEDD | Z09B källbeslut | Z09 har ingen C829-registerdelning. Korrekt SG8 med eget F209 och globalt F314 behövs.
+Z09B-K-F216-HIST | KÄLLA | Z09B källbeslut | Varslets längd ska i denna villkorade gren inte ensam leda till negativ APERAK. Handbokens elfall anger positiv APERAK om övriga uppgifter är korrekta.
+Z09B-K-SAME-ID | HÄRLEDD | Z09B källbeslut | ERC 40/A903 103 för meddelandedubblett. Rättad omsändning efter negativ APERAK får ny identitet.
+Z09B-K-ACW | HÄRLEDD | Z09B källbeslut | APERAK kopplad till rätt original. Ingen automatiskt anknuten mätvärdesrapportering för enbart denna ändring.
+Z09B-K-LIN-SEQ | HÄRLEDD | Z09B källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+Z09B-K-NO-METER-FOLLOW | HÄRLEDD | Z09B källbeslut | Handboken anger endast APERAK som affärsrespons och ingen UTILTS enbart för förändringen. Teknisk CONTRL gäller separat.
+Z09B-K-TGT-NO-Z09B | HÄRLEDD | Z09B källbeslut | §2.5 räknar Z09B till de funktioner som tills vidare inte ingår i TGT:s testsystem.
+Z09B-G-SG8 | KÄLLA | Z09B gruppomfång | Eget LIN M1 per berörd mätpunkt. Ingen C829-registerdelning. F314 löper över alla LIN.
+Z09B-G-SG8-DTM | KÄLLA | Z09B gruppomfång | Eget giltighetsdatum i DTM+157/203. F210/211 tillhör D i BGM Z09.
+Z09B-G-SG8-FTX | KÄLLA | Z09B gruppomfång | Generell SG8/FTX och modellen visar möjlighet. Fälttabell §2.2 har streck för F303 i Z09. Huvudets F301 är O.
+Z09B-G-SG8-SG14 | KÄLLA | Z09B gruppomfång | CCI M1 och CAV R1 i varje grupp. Konstruktionen Z13 → Z27 används för egen F223. Ingen CCI/mätmetod.
+Z09B-G-SG8-SG16 | KÄLLA | Z09B gruppomfång | RFF M1 per upprepning. Eget LI för F226 och eget Z05 för F260. ANJ och F319 utelämnas.
+Z09B-G-SG8-SG17 | KÄLLA | Z09B gruppomfång | NAD M1 per upprepning. NAD+Z02 för egen balansansvarig är R. Ingen UD, IV eller IT i denna undertyp.
+E34-R-IV | KÄLLA | E regelmatris | Fakturaadress i eget NAD+IV samt ändring till samma adress
+E34-R-TIME | KÄLLA | E regelmatris | Eget giltighetsdatum och eventuell framtida ändringsrelation
+E34-R-SEQ | KÄLLA | E regelmatris | Globalt F314-fel och helavvisning
+E34-R-IV-NOTE | KÄLLA | E regelmatris | IV efter ändring till samma adress: Om fakturaadress har ändrats till att vara samma som elanvändarens adress anges samma adress i bägge fälten.
+E34-K-Z09E-DEATH | KÄLLA | E källbeslut | Källförenlig underfunktion. När det egna objektet är godkänt följer positiv APERAK.
+E34-K-BILAT-OTHER-PARTY | KÄLLA | E källbeslut | Utöver meddelande om dödsfall får koden E34 (Z06E) endast användas efter bilateral överenskommelse.
+E34-K-BILAT-OTHER-PARTY-LUCKA | HÄRLEDD | E källbeslut | Ett Z09E eller Z06E (E34) som avser annat än dödsfall eller konkurs från en motpart utan bilateral överenskommelse avvisas med negativt APERAK. Källan tilldelar ingen kod; enligt Gridex tolkning av kodlistan (ä
+E34-K-BILAT-OTHER-PARTY-SVAR | HÄRLEDD | E källbeslut | Z09E får användas för annat än dödsfall (och konkurs) bara efter bilateral överenskommelse mellan aktörerna, per aktör. Gentemot aktörer utan överenskommelse ska meddelandet avvisas. En Z09E från en avsändare s
+E34-K-Z09E-NONDEATH | HÄRLEDD | E källbeslut | Källkonflikt isolerad. Bilaga 1 använder Z09E endast vid dödsfall och §2.6 tillåter bilateral annan E34 uttryckligen i Z06E. Ingen styrkt teknisk egen väg i detta facit.
+E34-K-BANKRUPTCY | HÄRLEDD | E källbeslut | Teknisk kodtabell har endast Z41 Death. För den egna konflikten krävs en styrkt teknisk utgångspunkt. Ingen särskild konkurskod anges.
+E34-K-F310-MISSED-DEATH | HÄRLEDD | E källbeslut | ERC 41/A904 310 när obligatorisk egenuppgift saknas.
+E34-K-F310-ID | HÄRLEDD | E källbeslut | ERC 42/A904 310 för felaktig kundstatus i tillämpligt fält.
+E34-K-F223-Z34 | HÄRLEDD | E källbeslut | §2.6 och Bilaga 4 tillåter E34 för Z06E/Z09E. Fel värde i eget F223 ger ERC 42/A904 223 när mottagaren har konstaterat just innehållsfelet.
+E34-K-F310-EXTRA | HÄRLEDD | E källbeslut | Kundstatus utelämnas. Extra falskt D kan efter godkänd teknik inte ensamt motivera negativ APERAK.
+E34-K-F216-MISSING | HÄRLEDD | E källbeslut | ERC 41/A904 216. DTM+137, 92 eller 93 ersätter inte eget ändringsdatum.
+E34-K-F210-Z06-FUTURE | HÄRLEDD | E källbeslut | Eget datum och relevant framtida leveransstart krävs som separata data. §2.2 och §2.6 anger båda villkoret för 210.
+E34-K-F210-Z09-EXTRA | HÄRLEDD | E källbeslut | Utelämna i bygge. A903 109 för dubbla avtalsdatum hör till Z09D.
+E34-K-F222-MISSING | KÄLLA | E källbeslut | F222 tryckt R i Z06. E34-kundomfånget bortser inte från obligatoriska fält.
+E34-K-UD-MISSING | HÄRLEDD | E källbeslut | Saknad tillämplig användaruppgift. 41/A904 227 när den identifierade bristen är det egna kund-id:t.
+E34-K-UD-ID-FORMAT | HÄRLEDD | E källbeslut | Felaktigt innehåll i det särskilt verifierade F227 ger 42/A904 227.
+E34-K-IT-Z06-MISSING | HÄRLEDD | E källbeslut | R för F233 i Z06. Vid konstaterad frånvaro är ERC 41/A904 233.
+E34-K-IT-Z09-OMIT | KÄLLA | E källbeslut | Z09-kolumnen har streck för IT och F233/234. Den egna 209 är fortfarande R.
+E34-K-IV-DIFFERENT | HÄRLEDD | E källbeslut | Eget D-villkor uppfyllt. Skicka gatuadress i förekommande fall och tillämpliga postuppgifter.
+E34-K-IV-MERGED | HÄRLEDD | E källbeslut | Bilaga 1 anger samma adress i båda fälten för denna verkliga ändring. Dokumentera det aktuella övergångsvillkoret.
+E34-K-IV-UNCHANGED-SAME | HÄRLEDD | E källbeslut | §2.2:s fakturaadressvillkor är falskt. Bilaga 1:s särskilda ändringsfall utlöses endast vid verklig ändring.
+E34-K-REG2-OWN | HÄRLEDD | E källbeslut | Skicka egna registervärden 213/214/218/259 när respektive uppgift krävs på denna grund. F310 ligger i det egna första registrets gemensamma uppgifter.
+E34-K-LATER-OWN-310 | HÄRLEDD | E källbeslut | Första objektets Z41 täcker inget eget senare dödsfallsobjekt. ERC 41/A904 310 inom rätt kvittensomfång.
+E34-K-AP-ACW | HÄRLEDD | E källbeslut | Formell korrelation. Framtida egna Z06E/Z05LK använder egna PRODAT-dokument.
+E34-K-AP-PARTIAL | HÄRLEDD | E källbeslut | §3.2 bevarar det godkända objektet och avvisar objektet med konstaterat fältfel. En objektsdiagnos utlöser ingen A204 27.
+E34-K-AP-WRONG-RECIPIENT | HÄRLEDD | E källbeslut | Följ den aktuella routinggrenen i §3.2. För hela kombinationen används ingen enda gemensam ERC- eller A903-tilldelning.
+E34-K-SEQ | HÄRLEDD | E källbeslut | Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96). Källan anger funktion 27 (Bil.
+R-Z09E-216-001 | HÄRLEDD | E gruppomfång | Huvudet har skapandedatum 137 och tidzon ZZZ. F216 ligger i objektets SG8.
+R-Z09E-X-001 | HÄRLEDD | E gruppomfång | Generell undantagsfritext i huvudet. SG8/FTX är O i huvudtyp Z06 och har streck i Z09. Ordinarie E34 använder strukturerade uppgifter.
+E34-G-SG4 | KÄLLA | E gruppomfång | Två NAD med FR och DO. Z06E startar från nätföretaget, Z09E från leverantören.
+E34-G-SG4-SG6 | KÄLLA | E gruppomfång | RFF-gruppen i huvudet används för F315 i särskild annan funktion. F315 har streck i båda E-varianterna.
+E34-G-SG8 | HÄRLEDD | E gruppomfång | LIN M1 per eget objekt. Z06E kan representera faktiska flera register. Z09E har ingen C829-multiplicitet.
+E34-G-SG8-DTM | HÄRLEDD | E gruppomfång | F216 i DTM+157. Z06E kan behöva F210 om ändring sker före leveransstart.
+E34-G-SG8-SG12 | HÄRLEDD | E gruppomfång | QTY M1 per grupp. F213 frivilligt i Z06. Streck i Z09E.
+E34-G-SG8-SG14 | HÄRLEDD | E gruppomfång | Ett CCI M1 och ett CAV R1 per grupp. Z13/E34 för F223. Z17/Z41 för styrkt dödsfall F310. Z12 och första CAV/7110 för R-fält 222 i Z06.
+E34-G-SG8-SG16 | KÄLLA | E gruppomfång | Eget LI och Z05. I Z06E gas får RFF+Z06 användas frivilligt enligt §2.2.
+E34-G-SG8-SG17 | KÄLLA | E gruppomfång | NAD M1 per grupp. UD och balansansvarig i båda. IT tillämpligt i Z06E. IV styrs av faktisk fakturaadress och eget fall.
+E34-SEPARATE-LEGAL-RELATIONS | GRIDEX | E svensk elprocess | Verifiera behörig kund, elanvändare eller behörig företrädare i den rätta nät- och elrelationen. Skilj underliggande avtal från meddelandets funktion. Ediel-delen (elnätsavtal krävs för byte) står på E34-SEPARA
+E34-SEPARATE-LEGAL-RELATIONS-EDIEL | KÄLLA | E svensk elprocess | För att kunna byta elhandelsföretag måste elanvändaren ha ett elnätsavtal för den aktuella anläggningen och tidpunkten.
+E34-SUPPLIER-FIRST | HÄRLEDD | E svensk elprocess | Sänd en Z09E med BGM Z09, f223 E34, korrekt NAD+UD och f310 Z41 enligt standardgrenen. Alternativ kontaktväg med nätföretaget beskrivs i 26B. Avvakta nätets faktiska strukturåtgärd och separata besked.
+E34-NETWORK-FIRST | KÄLLA | E svensk elprocess | Registrera verifierade kunduppgifter för rätt juridisk mottagare. 26B §4.4.4 beskriver att nätet informerar via Z06E för elanvändarens samtliga aktiva anläggningar. Rikta varje anläggnings uppgifter endast till
+E34-ACTUAL-AFTER-NETWORK-UPDATE | HÄRLEDD | E svensk elprocess | Nätföretaget kan skicka Z06E på grund av den verkliga uppdateringen och med sin egen källa, riktning, dokumentreferens och tillämpliga kunddata. Registrera APERAK på respektive original och pröva Z06E för sig v
+E34-IDENTITY-CONTINUITY | HÄRLEDD | E svensk elprocess | Knyt den gamla och nya identifieraren till samma styrkta person och rätt leveranspunkt. Behåll de befintliga avtalsförhållandena. Handboken rekommenderar kontakt och anger Z06E om det finns en tillämplig bilate
+E34-Z06E-BILATERAL-EXACT | HÄRLEDD | E svensk elprocess | Båda guidernas bilaga 1 namnger elanvändarens namn/adress och fakturamottagarens namn/adress. Skicka enbart dessa uppgifter i den beskrivna automatiska grenen utöver de obligatoriska fälten i §2.2. Rekommendati
+E34-Z09E-BILATERAL-SOURCE-TENSION | HÄRLEDD | E svensk elprocess | Bevara källskillnaden. Använd den kvalificerade standardgrenen för död och den explicit bilaterala Z06E-grenen för den behöriga kunduppgiften. Vid i övrigt obelagd Z09E får det föreslagna utbytet prövas mot ver
+E34-FIELD310-DEATH-CONDITION | KÄLLA | E svensk elprocess | F310 är tekniskt D i Z05, Z06 och Z09. I ett behörigt dödsfallsobjekt anges SG14/CCI++Z17 följt av CAV+Z41. Övrig giltig E34-hantering har sina egna villkor utan dödskod.
+E34-E34-CONTROLLED-COMBINATION | KÄLLA | E svensk elprocess | Sätt CCI++Z13 och CAV+E34 i f223. BGM/1001 bestämmer Z09 respektive Z06. Vid död anger eget CCI++Z17 och CAV+Z41 f310. RFF+LI f226 och f203 identifierar dokument/ärende för rätt kvittens.
+E34-NAD-UD-MANDATORY | HÄRLEDD | E svensk elprocess | NAD+UD är obligatoriskt i båda varianterna även om huvudtypens grupp i tabellen har D. Använd rätt f227 och relevanta namn-, adress- och landsuppgifter enligt §2.6. Fakturamottagaren har eget IV-gruppvillkor. N
+E34-DATES-DECISION-AND-SEND | KÄLLA | E svensk elprocess | Tabellen anger så fort uppgiften är känd för Z09E och Z06E vid dödsfall. Dokumenttid f205 och mottagningstid har egna ankare. F216 anger relevant giltig ändringstid. F210 i Z06 är ett separat villkor vid ändrin
+E34-ACK-EXACT-ORIGINAL | HÄRLEDD | E svensk elprocess | Skilj CONTRL för syntax från APERAK för applikationskontroll. Använd A255 för original, och tillämpliga egna objektreferenser där meddelandet kräver det. Handboken anger positiv APERAK för behörigt E och negati
+E34-FUTURE-SUPPLIER-AND-PERIOD | KÄLLA | E svensk elprocess | F210 villkorat obligatoriskt i Z06 före leveransstart.
+E34-FUTURE-SUPPLIER-AND-PERIOD-SVAR | KÄLLA | E svensk elprocess | Vid frånkoppling på grund av avtalsbrott (och tillkoppling före ett framtida byte) ska ett eventuellt framtida elhandelsföretag också få Z06F, med giltighetsdatum för sin leveransstart och uppdaterad installati
+E34-CURRENT-AND-FUTURE-AUTHORITY | HÄRLEDD | E svensk elprocess | Tillämpa den före årsskiftet gällande ellagen på behörig kund och leveransrelation, och den nya elmarknadslagen från 1 januari 2027 i sin egen omfattning. Svensk el-PRODAT 26.A/E2SE6A används från 1 april 2026 
+V17-Z04D-VID-GILTIG | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Aktuellt positivt kontrastobjekt; Indata och variant: {}
+V17-Z04D-VID-GILTIG-L633Q | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Aktuellt positivt kontrastobjekt; Indata och variant: {"values": {"product": "L633Q"}}
+V17-Z04D-VID-HISTORISKT-EXEMPEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Syntetisk kombination från s.130; Indata och variant: {"values": {"method": "Z02", "product": "L641"}}
+V17-Z04D-TUPPEL-217-Z02 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"method": "Z02"}}
+V17-Z04D-TUPPEL-217-Z01 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"method": "Z01"}}
+V17-Z04D-TUPPEL-217-Z03 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"method": "Z03"}}
+V17-Z04D-TUPPEL-217-ZZ9 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"method": "ZZ9"}}
+V17-Z04D-TUPPEL-242-L641 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"product": "L641"}}
+V17-Z04D-TUPPEL-242-L918 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"product": "L918"}}
+V17-Z04D-TUPPEL-242-L999Q | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"product": "L999Q"}}
+V17-Z04D-TUPPEL-254-ZZ9 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Oberoende värdekontraster; Indata och variant: {"values": {"settlement": "ZZ9"}}
+V17-Z04D-FORM-217-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"method": null}}
+V17-Z04D-FORM-217-TOM-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"parts217": ["CCI++Z04", "CAV+"]}}
+V17-Z04D-FORM-217-X-1131 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts217": ["CCI++Z04", "CAV+Z04:X"]}}
+V17-Z04D-FORM-217-X-3055 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts217": ["CCI++Z04", "CAV+Z04::9"]}}
+V17-Z04D-FORM-217-CCI-X | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts217": ["CCI++Z04:X", "CAV+Z04"]}}
+V17-Z04D-FORM-217-DUBBEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Motstridiga egna fysiska par; Indata och variant: {"values": {"parts217": ["CCI++Z04", "CAV+Z04", "CCI++Z04", "CAV+ZZ9"]}}
+V17-Z04D-FORM-217-TVA-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Överskriden CAV-kardinalitet; Indata och variant: {"values": {"parts217": ["CCI++Z04", "CAV+Z04", "CAV+Z04"]}}
+V17-Z04D-FORM-217-GEMEN | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Exakt kodform; Indata och variant: {"values": {"method": "z04"}}
+V17-Z04D-FORM-242-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"product": null}}
+V17-Z04D-FORM-242-TOM-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+"]}}
+V17-Z04D-FORM-242-X-1131 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+:X::L641Q"]}}
+V17-Z04D-FORM-242-X-3055 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+::9:L641Q"]}}
+V17-Z04D-FORM-242-CCI-X | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts242": ["CCI++Z14:X", "CAV+:::L641Q"]}}
+V17-Z04D-FORM-242-DUBBEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Motstridiga egna fysiska par; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+:::L641Q", "CCI++Z14", "CAV+:::L641"]}}
+V17-Z04D-FORM-242-TVA-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Överskriden CAV-kardinalitet; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+:::L641Q", "CAV+:::L641Q"]}}
+V17-Z04D-FORM-242-GEMEN | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Exakt kodform; Indata och variant: {"values": {"product": "l641q"}}
+V17-Z04D-FORM-254-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"settlement": null}}
+V17-Z04D-FORM-254-TOM-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"parts254": ["CCI++Z15", "CAV+"]}}
+V17-Z04D-FORM-254-X-1131 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts254": ["CCI++Z15", "CAV+Z32:X"]}}
+V17-Z04D-FORM-254-X-3055 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts254": ["CCI++Z15", "CAV+Z32::9"]}}
+V17-Z04D-FORM-254-CCI-X | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Extra X; Indata och variant: {"values": {"parts254": ["CCI++Z15:X", "CAV+Z32"]}}
+V17-Z04D-FORM-254-DUBBEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Motstridiga egna fysiska par; Indata och variant: {"values": {"parts254": ["CCI++Z15", "CAV+Z32", "CCI++Z15", "CAV+ZZ9"]}}
+V17-Z04D-FORM-254-TVA-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Överskriden CAV-kardinalitet; Indata och variant: {"values": {"parts254": ["CCI++Z15", "CAV+Z32", "CAV+Z32"]}}
+V17-Z04D-FORM-254-GEMEN | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Exakt kodform; Indata och variant: {"values": {"settlement": "z32"}}
+V17-Z04D-FORM-306-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"state": null}}
+V17-Z04D-FORM-306-TOM-CAV | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Obligatorisk närvaro; Indata och variant: {"values": {"parts306": ["CCI++Z07", "CAV+"]}}
+V17-Z04D-FORM-242-BARA-506 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Skilda fysiska komponenter; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+::::8716867000030"]}}
+V17-Z04D-FORM-242-RIKTIG-242-OCH-EXTRA-506 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Skilda fysiska komponenter; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+:::L641Q:8716867000030"]}}
+V17-Z04D-FORM-242-BARA-7111 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Skilda fysiska komponenter; Indata och variant: {"values": {"parts242": ["CCI++Z14", "CAV+Q15"]}}
+V17-Z04D-508-SAKNAS | PROV | Z04D fältprov och beslut | Provgrupp: Tidslängd i egen LIN; Indata och variant: {"values": {"length": null}}
+V17-Z04D-210-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"start": null}}
+V17-Z04D-210-KALENDERFEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"start": "202602300000:203"}}
+V17-Z04D-319-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"linked": null}}
+V17-Z04D-319-TVA | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"secondLinked": "735999999999999968"}}
+V17-Z04D-209-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"point": null}}
+V17-Z04D-306-FEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"state": "ZZ9"}}
+V17-Z04D-LI-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Tillämplig start, status och identitet; Indata och variant: {"values": {"li": null}}
+V17-Z04D-319-SAMMA-SOM-209 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Referensens innebörd; Indata och variant: {"values": {"linked": "735999999999999999"}}
+V17-Z04D-OBJEKT-ANDRA-319-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Två egna anläggningar; Indata och variant: {"objects": [{"length": "15:806", "method": "Z04", "product": "L641Q", "reason": "Z70", "settlement": "Z32", "start": "202612030000:203", "state": "Z12"}, {
+V17-Z04D-313-NA | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"ack": "NA"}
+V17-Z04D-313-XX | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"ack": "XX"}
+V17-Z04D-313-SAKNAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"ack": null}
+V17-Z04D-RUTT-FEL-FYSISK-DGI | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"marker": "23-DGI-PRODAT", "storedMarker": "23-DDQ-PRODAT"}
+V17-Z04D-RUTT-FEL-FYSISK-GAS | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"marker": "27-DDQ-PRODAT", "storedMarker": "23-DDQ-PRODAT"}
+V17-Z04D-RIKTNING-UTGAENDE | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"direction": "outbound"}
+V17-Z04D-223-ALIAS-D | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"values": {"reason": "D"}}
+V17-Z04D-223-DUBBEL | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"values": {"parts223": ["CCI++Z13", "CAV+Z70", "CCI++Z13", "CAV+Z22"]}}
+V17-Z04D-TYP-FEL-FYSISK-Z09 | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"bgm": "Z09", "storedBgm": "Z04"}
+V17-Z04D-TYP-KOMPOSITSKRIVEN-BGM | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"bgm": "Z04D"}
+V17-Z04D-KALLA-UTAN-SYNTETISK-AVL-FLAGGA | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"readings": null}
+V17-Z04D-TEKNIK-UNT-FORE-FALT | HÄRLEDD | Z04D fältprov och beslut | Provgrupp: Fysisk rutt, handling och kvittensbegäran; Indata och variant: {"unt": 1, "values": {"product": null}}
+R-Z06-X-002 | KÄLLA | Z06 publicerat TGT-facit | TGT-fall: 2.1.1; Undertyp: Z06F; Testdatablad: Testkund 1 - 20 - elleverantör; Värde 217: Z04; Värde 242: L639Q; Värde 254: Z32; APERAK BGM/1225: 34; APERAK ERC/9321: 100
+R-Z06-X-003 | KÄLLA | Z06 publicerat TGT-facit | TGT-fall: 2.1.3; Undertyp: Z06G; Testdatablad: Testkund 1 - 20 - elleverantör; Värde 217: Z01; Värde 242: L917; Värde 254: Z31; APERAK BGM/1225: 34; APERAK ERC/9321: 100
+R-Z06-X-004 | KÄLLA | Z06 publicerat TGT-facit | TGT-fall: 5.1.1; Undertyp: Z06F; Testdatablad: Testkund 40 - 65 - nätägare; Värde 217: Z04; Värde 242: L639Q; Värde 254: Z32; APERAK BGM/1225: 34; APERAK ERC/9321: 100
+R-Z06-X-005 | KÄLLA | Z06 publicerat TGT-facit | TGT-fall: 5.1.3; Undertyp: Z06G; Testdatablad: Testkund 40 - 65 - nätägare; Värde 217: Utelämnat; Värde 242: L917; Värde 254: Z31; APERAK BGM/1225: 34; APERAK ERC/9321: 100
+R-Z04D-X-004 | KÄLLA | Z04D och Z10M exempelfäl | Meddelande: Z04D; Profil: E2SE6A; BGM/1001: Z04; BGM/1225: 9; BGM/4343: AB; UNB/0026: 23-DDQ-PRODAT; Valda fältvärden: {"217": "Z02", "222": "D", "223": "Z70", "242": "L641", "254": "Z32", "259": "901"}; Refere
+R-Z04D-X-005 | KÄLLA | Z04D och Z10M exempelfäl | Meddelande: Z10M; Profil: E2SE6A; BGM/1001: Z10; BGM/1225: 9; BGM/4343: AB; UNB/0026: 23-DDQ-PRODAT; Valda fältvärden: {"217": "Z04", "222": "D", "223": "E58", "242": "L639Q", "254": "Z32", "259": "901"}; Refer
+R-Z04D-X-008 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 1.2.5; Meddelande: Z04D; Arbetsblad: Testkund 1 - 20 - elleverantör; Rubrikceller: C434 / C435; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 100; Kodceller och värden: 210 C437 · 10:e i
+R-Z04D-X-009 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 1.4.3; Meddelande: Z04D; Arbetsblad: Testkund 1 - 20 - elleverantör; Rubrikceller: D434 / D435; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 41; FTX-fält: 319; Kodceller och värden: 210
+R-Z04D-X-010 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 4.2.5; Meddelande: Z04D; Arbetsblad: Testkund 40 - 65 - nätägare; Rubrikceller: C440 / C441; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 100; Kodceller och värden: 210 C443 · dagen för
+R-Z04D-161-001 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 2.3.1; Meddelande: Z10M; Arbetsblad: Testkund 1 - 20 - elleverantör; Rubrikceller: F161 / F162; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 100; Kodceller och värden: 210 F164 · streck
+R-Z04D-X-011 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 2.3.2; Meddelande: Z10M; Arbetsblad: Testkund 1 - 20 - elleverantör; Rubrikceller: C409 / C410; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 100; Kodceller och värden: 216 C412 · 28:e i
+R-Z04D-X-012 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 2.4.1; Meddelande: Z10M; Arbetsblad: Testkund 1 - 20 - elleverantör; Rubrikceller: D47 / D48; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 42; FTX-fält: 224; Kodceller och värden: 210 D
+R-Z04D-X-013 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 2.4.2; Meddelande: Z10M; Arbetsblad: Testkund 1 - 20 - elleverantör; Rubrikceller: E161 / E162; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 41; FTX-fält: 214; Kodceller och värden: 210
+R-Z04D-X-014 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 5.2.1; Meddelande: Z10M; Arbetsblad: Testkund 40 - 65 - nätägare; Rubrikceller: D180 / D181; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 100; Kodceller och värden: 210 D183 · tom_cell 
+R-Z04D-X-015 | KÄLLA | AGT och TGT för Z04D Z10 | Testfall: 5.2.2; Meddelande: Z10M; Arbetsblad: Testkund 40 - 65 - nätägare; Rubrikceller: C148 / C149; CONTRL förväntad: True; APERAK BGM/1225: 34; ERC förväntad: 100; Kodceller och värden: 210 C151 · tom_cell 
+R-Z08H-X-002 | HÄRLEDD | Z08H tryckta exempel | DTM+93 visar avtalsavslut 00:00 samma datum som det senare meddelandedatumet 17:15. Den publicerade fältformen utgör ingen allmän behörighets- eller processfrist. Utelämnat NAD+IT är tillåtet i Z08.
+V21-Z08-LK-MED-EGET-314-FEL | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Fysisk LIN-sekvens 1,3 bryter 314. P26 anger A204 27 i APERAK BGM/1225 för det avvisade hela meddelandet. Det här rena LK-provet saknar bilateral grund och undersöker vilken
+V21-Z08-VAG-313-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": null, "krav": "Egen sändning ska ha 313=AB (R). Utelämnad eller tom 313 är inget fel. Ingen avvisning; APERAK sänds ändå (T 24.A rev 7 §2.2 s. 18; VP-07).", "mottagning": "accepted", "rava
+V21-Z08-VAG-313-FEL | PROV | Z08 lokala fältprov | {"a204": "27", "fel": [["42", "313", "PROV-Z08-CASE-1"]], "krav": "Annat värde än AB eller NA i 313: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++313::260+Felaktigt Kvittensbegäran <värde> (Bil. 4 s. 122
+V21-Z08-VAG-312-SAKNAS | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Fysiskt nationellt fält 312 är R. Lagrad E2SE6A får inte ersätta frånvaro.", "mottagning": null, "ravalidering": false}
+V21-Z08-223-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "223", "PROV-Z08-CASE-1"]], "krav": "Egen 223 är R.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-223-TOM | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "CCI finns men värdet är tomt. Teknisk tom CAV kontrolleras före nationellt värde.", "mottagning": null, "ravalidering": null}
+V21-Z08-223-FEL-FALL | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Fysisk nationell kod listas Z25. Observera om normalisering innan validering accepterar små bokstäver.", "mottagning": null, "ravalidering": false}
+V21-Z08-223-TVA-CCI-H-H | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["42", "223", "PROV-Z08-CASE-1"]], "krav": "Dubbla lika 223 i två CCI är fortfarande flera förekomster.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-223-CAV-X-KOMPONENT | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "CAV 1131, 3055 och 7110 har X för 223. Avsändaren har endast eget 7111.", "mottagning": null, "ravalidering": false}
+V21-Z08-223-EFTER-RFF | PROV | Z08 lokala fältprov | {"a204": null, "fel": [], "krav": "SG14 får inte ligga efter SG16 i samma LIN. Nationell fältprojection behöver egen riktig plats.", "mottagning": "not_applicable", "ravalidering": false}
+V21-Z08-DATUM-211-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "211", "PROV-Z08-CASE-1"]], "krav": "Egen 211 R för Z08H.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-DATUM-211-HUVUD | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "211", "PROV-Z08-CASE-1"]], "krav": "Avtalsslut kan inte fyllas av huvudets DTM. Den ligger utanför den egna SG8. Förväntad APERAK: BGM 34; ERC 41 A904 211 \"Avtal, slutdatum sakna
+V21-Z08-DATUM-211-TOM | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Tomt 211 uppfyller inte den obligatoriska fysiska uppgiften. Exakt APP-facit förutsätter läsbart tekniskt segment.", "mottagning": null, "ravalidering": false}
+V21-Z08-DATUM-211-EXTRA-KOMPONENT | PROV | Z08 lokala fältprov | {"a204": null, "fel": [], "krav": "En extra komponent utanför D.97A:s C507 förkastas tekniskt före nationell 211.", "mottagning": "not_applicable", "ravalidering": false}
+V21-Z08-DATUM-211-KALENDERFEL | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["42", "211", "PROV-Z08-CASE-1"]], "krav": "Icke-existerande kalenderdag får inte normaliseras.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-DATUM-211-FORMAT102 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["42", "211", "PROV-Z08-CASE-1"]], "krav": "Egen 211 kräver CCYYMMDDHHMM med 203.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-DATUM-211-DUBBEL-LIKA | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["42", "211", "PROV-Z08-CASE-1"]], "krav": "En entydig DTM förekomst per eget 211.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-DATUM-211-DUBBEL-SKILDA | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["42", "211", "PROV-Z08-CASE-1"]], "krav": "Två olika 211 kan inte representera ett eget slut.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-DATUM-211-RETRO-MOT-205 | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Föregående kalenderdag före 205. Inkommande APP-form och kvalificerad sänd-/periodtid är separata. Källan tillåter ingen retroaktiv hävning.", "mottagning": null, "ravalider
+V21-Z08-DATUM-BARA-210 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "211", "PROV-Z08-CASE-1"]], "krav": "210 har streck och ersätter aldrig 211. Förväntad APERAK: BGM 34; ERC 41 A904 211 \"Avtal, slutdatum saknas\".", "mottagning": "rejected", "rav
+V21-Z08-DATUM-BARA-216 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "211", "PROV-Z08-CASE-1"]], "krav": "En annan DTM ersätter aldrig eget 211.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-DATUM-210-EXTRA-RATT | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "210 har streck även med giltigt 203-format. Inget startankare för hävning.", "mottagning": null, "ravalidering": false}
+V21-Z08-REF-226-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "226", null]], "krav": "Eget LI krävs för Z08. Det binds i ett eventuellt senare Z05L.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-REF-226-DUBBEL-SKILDA | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Två olika LI uppfyller inte entydig egen 226 och kan inte bära ett exakt APERAK-utpekande.", "mottagning": null, "ravalidering": false}
+V21-Z08-REF-226-EFTER-NAD | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "226", null]], "krav": "NAD:s RFF i SG17 uppfyller inte egen SG16-referens.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-REF-226-35 | PROV | Z08 lokala fältprov | {"a204": "34", "erc": "100", "fel": [], "krav": "Nationell 226 tillåter 35 tecken.", "mottagning": "accepted", "ravalidering": true}
+V21-Z08-REF-260-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "260", "PROV-Z08-CASE-1"]], "krav": "Eget 260 är R och källvärdet måste finnas hos mottagaren efter fysisk validering.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-REF-260-EFTER-NAD | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "260", "PROV-Z08-CASE-1"]], "krav": "SG17-RFF kan inte fylla kravet på eget nätområde under SG16.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-REF-260-DUBBEL | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Flera olika nätområden gör eget 260 tvetydigt.", "mottagning": null, "ravalidering": false}
+V21-Z08-REF-260-LANGD-5 | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Nationellt fält 260 har exakt tre tecken. Teknisk RFF har längre ram.", "mottagning": null, "ravalidering": false}
+V21-Z08-REF-224-AVC-FEL-308 | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Nationellt 308 använder RFF+VC. AVC i bred teknisk syntax fyller ingen svensk 308.", "mottagning": null, "ravalidering": null}
+V21-Z08-LIN-BLANDAD-H-C | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["42", "223", "PROV-Z08-CASE-2"]], "krav": "Otillåten 223 i andra objektet får ej döljas bakom giltig H i första.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-LIN-314-HOPP | PROV | Z08 lokala fältprov | {"a204": "27", "fel": [["42", "314", "PROV-Z08-CASE-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D
+V21-Z08-LIN-314-DUBBEL | PROV | Z08 lokala fältprov | {"a204": "27", "fel": [["42", "314", "PROV-Z08-CASE-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D
+V21-Z08-LIN-314-FORSTA-TVA | PROV | Z08 lokala fältprov | {"a204": "27", "fel": [["42", "314", "PROV-Z08-CASE-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D
+V21-Z08-LIN-314-TOM | PROV | Z08 lokala fältprov | {"a204": "27", "fel": [["42", "314", "PROV-Z08-CASE-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D
+V21-Z08-LIN-211-BARA-LIN2 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "211", "PROV-Z08-CASE-1"]], "krav": "Eget 211 kan aldrig lånas av nästa självständiga objekt.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-LIN-211-BARA-LIN1 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "211", "PROV-Z08-CASE-2"]], "krav": "Eget 211 kan aldrig lånas av tidigare självständigt objekt.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-LIN-226-BARA-LIN1 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "226", "PROV-Z08-CASE-1"]], "krav": "Eget 226 följer exakt rätt LIN och kan inte lånas från annan punkt. Förväntad APERAK: BGM 34; ERC 41 A904 226 \"Ärendereferens saknas\".", "mot
+V21-Z08-LIN-260-BARA-LIN1 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "260", "PROV-Z08-CASE-2"]], "krav": "Eget 260 får inte lånas från en tidigare fristående LIN.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-LIN-223-BARA-LIN1 | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "223", "PROV-Z08-CASE-2"]], "krav": "Egen fysiska 223 är R i andra objektet.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-LIN-C829-211-BARA-SENARE | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Otillåten C829 kan inte kvalificera den senare radens 211 som första objektets värde.", "mottagning": null, "ravalidering": false}
+V21-Z08-LIN-C829-211-ENKEL-LIN2 | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Ett ensamt fortsättningsnummer får ej flytta ett senare 211 bakåt.", "mottagning": null, "ravalidering": false}
+V21-Z08-PART-227-228-231-232-316-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "227", "PROV-Z08-CASE-1"], ["41", "228", "PROV-Z08-CASE-1"], ["41", "231", "PROV-Z08-CASE-1"], ["41", "232", "PROV-Z08-CASE-1"]], "krav": "Egen NAD+UD och dess R-barn. Appåtgärden 
+V21-Z08-PART-228-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "228", "PROV-Z08-CASE-1"]], "krav": "Eget namn krävs. Inkommande format och rå sändgrind prövas separat. Förväntad APERAK: BGM 34; ERC 41 A904 228 \"Namn saknas\".", "mottagning": 
+V21-Z08-PART-231-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "231", "PROV-Z08-CASE-1"]], "krav": "Eget postnummer är R även när adressrad är villkorad. Förväntad APERAK: BGM 34; ERC 41 A904 231 \"Postnummer saknas\".", "mottagning": "rejecte
+V21-Z08-PART-232-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "232", "PROV-Z08-CASE-1"]], "krav": "Egen postort är R. Förväntad APERAK: BGM 34; ERC 41 A904 232 \"Postort saknas\".", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-PART-262-SAKNAS | PROV | Z08 lokala fältprov | {"a204": "34", "fel": [["41", "262", "PROV-Z08-CASE-1"]], "krav": "Nuvarande balansansvarig NAD+Z02 är R i Z08.", "mottagning": "rejected", "ravalidering": false}
+V21-Z08-PART-229-OTILLGANGLIG-MEN-SKICKAD | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "229:s källval får inte ersättas med lös fysisk adress när källan valts otillgänglig.", "mottagning": null, "ravalidering": false}
+V21-Z08-PART-IT-233-SAKNAS | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "När IT valts behöver 233 vara samma som egen 209.", "mottagning": null, "ravalidering": false}
+V21-Z08-PART-IV-252-SAKNAS | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Under vald, skild fakturaadress är egen 252 villkorat obligatorisk.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-217-EXTRA | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "217 har streck för Z08 även om koden är giltig för en annan svensk funktion.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-242-254-EXTRA | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "242 och 254 har streck och tillför ingen Z08-produkttyp.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-508-EXTRA | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "508 har streck. Nationellt giltig längd för en annan funktion ändrar ej Z08.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-249-VALFRI | PROV | Z08 lokala fältprov | {"a204": "34", "erc": "100", "fel": [], "krav": "249 är O i Z08:s svenska tabell. Det syntetiska födelsedatumet fungerar endast som formuppgift.", "mottagning": "accepted", "ravalidering": true}
+V21-Z08-EXTRA-310-Z41 | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "310 har streck för Z08 i P26 r4 s.21 och §2.6 s.73. Z08H tillhör inte dödsfallsflödet.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-310-OKAND | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Okänt 310 kan inte bli giltigt Z08-fält trots att det ligger inom tekniskt tillåten CCI-grupp.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-324-E37 | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "E37 kan vara normkod för fält 324 i annan meddelandefunktion. Z08 har streck.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-240-GAS-SERIE | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "240 hör till vissa naturgasfunktioner och har streck i Z08.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-319-ANNAN-PUNKT | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "319 har streck i Z08. 209 och egen anläggning påverkas aldrig av denna främmande referens.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-261-AVTAL | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "261 har streck i Z08 i motsats till det valfria avtalsnumret 308.", "mottagning": null, "ravalidering": false}
+V21-Z08-EXTRA-213-ENERGI | PROV | Z08 lokala fältprov | {"a204": null, "fel": null, "krav": "Årsenergi 213 har streck i Z08.", "mottagning": null, "ravalidering": false}
+V21-Z08-BYGG-H-FULLT-LEGACY | PROV | Z08 lokala byggprov | Komplett syntetisk legacy-kontext med closure Z25 ska rendera Z08/223 Z25 utan det otillämpliga fält 324.
+V21-Z08-BYGG-H-211-SAKNAS | PROV | Z08 lokala byggprov | Eget 211 får inte ersättas av startDate. Fullständig sändkontroll kräver R211.
+V21-Z08-BYGG-H-211-ALIAS | PROV | Z08 lokala byggprov | Dokumenterat endDate för 211, medan startDate med streck får utelämnas.
+V24-TESTCELL-001 | KÄLLA | TGT Z09D testdataceller | Fält: 209; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-002 | KÄLLA | TGT Z09D testdataceller | Fält: 210; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-003 | KÄLLA | TGT Z09D testdataceller | Fält: 211; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-004 | KÄLLA | TGT Z09D testdataceller | Fält: 217; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-005 | KÄLLA | TGT Z09D testdataceller | Fält: 223; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-006 | KÄLLA | TGT Z09D testdataceller | Fält: 260; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-007 | KÄLLA | TGT Z09D testdataceller | Fält: 261; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-008 | KÄLLA | TGT Z09D testdataceller | Fält: 226; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-009 | KÄLLA | TGT Z09D testdataceller | Fält: 227; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-TESTCELL-010 | KÄLLA | TGT Z09D testdataceller | Fält: 262; Typceller: D230; Avläst kod: {"202": "Z09", "223": "Z70", "datumvariant": "210"}; Provdatum i mall: 10:e i nästa månad enligt provmallen för det ifyllda fältet.
+V24-AGT-N8 | HÄRLEDD | Z09D närliggande AGT | Avsnitt: 3.1.7; Aktör: nätägare; Publicerat prov: Ta emot Z09F, sänd positiv CONTRL och negativ APERAK.; Ny provkredit: 0
+V24-AGT-L7 | HÄRLEDD | Z09D närliggande AGT | Avsnitt: 3.2.6; Aktör: elhandelsföretag; Publicerat prov: Sänd Z09F eller Z09G, ta emot positiv CONTRL om begärd samt negativ APERAK.; Ny provkredit: 0
+V24-Z09D-START-VARKEN | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "falt_erc": "41", "fel": null, "felalternativ": ["210", "211"], "krav": "När varken 210 eller 211 finns för eget objekt kräver TGT 5.4.1 negativ APERAK A204 34, ERC 41 och A904 210 o
+V24-Z09D-START-SAKNAT-VARDE | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "F210 saknar datum i C507. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\".", "mottagning": "rejec
+V24-Z09D-START-BLANKT-VARDE | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Blank datakomponent i C507 motsvarar inget giltigt F210. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <v
+V24-Z09D-START-SAKNAT-FORMAT | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Formatkod är obligatorisk i C507. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\".", "mottagning"
+V24-Z09D-START-FORMAT-102 | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Format 102 är ej format 203 för F210. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\".", "mottagn
+V24-Z09D-START-FORMAT-204 | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Format 204 med sekunder är ej 203 för F210. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\".", "m
+V24-Z09D-START-FORMAT-MISMATCH | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Format 203 behöver tolv siffror och giltig tid. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\"."
+V24-Z09D-START-FEL-KALENDER | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Datum på ogiltig skottdag är ej ett giltigt datum. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\
+V24-Z09D-START-FEL-MANAD | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Ogiltig kalendermånad stoppas. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\".", "mottagning": "
+V24-Z09D-START-FEL-TIMME | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "24:00 är ej en giltig timme i 203; nästa kalenderdags 00:00 är separat representation. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"
+V24-Z09D-START-FEL-MINUT | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "210", "PROV-Z09D-LI-1"]], "krav": "Ogiltig minut är ej format 203. Förväntad APERAK: BGM 34; ERC 42 A904 210 \"Felaktigt Avtal, startdatum <värde>\".", "mottagning": 
+V24-Z09D-START-Q-FEL | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": null, "krav": "Kvalificerare 91 fyller varken 210 eller 211. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).", "mottagning": "rejected
+V24-Z09D-START-Q-WHITESPACE | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": null, "krav": "Ledande/avslutande blank ska inte reparera fysisk kvalificerare. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).", "mot
+V24-Z09D-SLUT-VARKEN | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "falt_erc": "41", "fel": null, "felalternativ": ["210", "211"], "krav": "När varken 210 eller 211 finns för eget objekt kräver TGT 5.4.1 negativ APERAK A204 34, ERC 41 och A904 210 o
+V24-Z09D-SLUT-SAKNAT-VARDE | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "F211 saknar datum i C507. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".", "mottagning": "reject
+V24-Z09D-SLUT-BLANKT-VARDE | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Blank datakomponent i C507 motsvarar inget giltigt F211. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <vä
+V24-Z09D-SLUT-SAKNAT-FORMAT | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Formatkod är obligatorisk i C507. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".", "mottagning":
+V24-Z09D-SLUT-FORMAT-102 | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Format 102 är ej format 203 för F211. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".", "mottagni
+V24-Z09D-SLUT-FORMAT-204 | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Format 204 med sekunder är ej 203 för F211. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".", "mo
+V24-Z09D-SLUT-FORMAT-MISMATCH | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Format 203 behöver tolv siffror och giltig tid. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".",
+V24-Z09D-SLUT-FEL-KALENDER | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Datum på ogiltig skottdag är ej ett giltigt datum. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\"
+V24-Z09D-SLUT-FEL-MANAD | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Ogiltig kalendermånad stoppas. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".", "mottagning": "r
+V24-Z09D-SLUT-FEL-TIMME | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "24:00 är ej en giltig timme i 203; nästa kalenderdags 00:00 är separat representation. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"
+V24-Z09D-SLUT-FEL-MINUT | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": [["42", "211", "PROV-Z09D-LI-1"]], "krav": "Ogiltig minut är ej format 203. Förväntad APERAK: BGM 34; ERC 42 A904 211 \"Felaktigt Avtal, slutdatum <värde>\".", "mottagning": "
+V24-Z09D-SLUT-Q-FEL | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": null, "krav": "Kvalificerare 91 fyller varken 210 eller 211. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).", "mottagning": "rejected
+V24-Z09D-SLUT-Q-WHITESPACE | PROV | Z09D lokala fältprov | {"a204": "34", "erc": null, "fel": null, "krav": "Ledande/avslutande blank ska inte reparera fysisk kvalificerare. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).", "mot
+V24-Z09D-HUVUD-311-SAKNAS | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "311 är R. Teknisk ram och svensk Z09D-applikationsprofil är skilda.", "mottagning": null, "ravalidering": false}
+V24-Z09D-HUVUD-311-BLANK | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Blank F311 utgör ingen svensk leverantörsprofil.", "mottagning": null, "ravalidering": false}
+V24-Z09D-HUVUD-DO-SAKNAS | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Juridisk mottagare F208 ska finnas separat från UNB.", "mottagning": null, "ravalidering": false}
+V24-Z09D-HUVUD-DO-AGENCY-FEL | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F208 ska bära rätt identitetslista 160 och SVK.", "mottagning": null, "ravalidering": false}
+V24-Z09D-223-LOWER | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Guidevärdet är fysiskt Z70. Kvalificering får särskilja normalization från norm.", "mottagning": null, "ravalidering": false}
+V24-Z09D-223-BGM-KOD | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Z09D betyder BGM Z09 och fysisk F223 Z70. Ordsträngen Z09D i CAV fyller ej guidevärdet.", "mottagning": null, "ravalidering": false}
+V24-Z09D-223-WRONG-CCI | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F223 finns under CCI Z13. En annan CCI får inte kasta om rollen för CAV.", "mottagning": null, "ravalidering": false}
+V24-Z09D-223-NO-CCI | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Ett ensamt CAV kan inte bilda F223.", "mottagning": null, "ravalidering": false}
+V24-Z09D-223-DUBBEL | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Dubbel förekomst av egen F223 ska synliggöras; den första får inte styra två avsnitt.", "mottagning": null, "ravalidering": false}
+V24-Z09D-223-EXTRA | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Använd CAV-kodkomponent för Z70; CAV:s andra värdekomponenter är X för F223.", "mottagning": null, "ravalidering": false}
+V24-Z09D-FALT-262-KVAL-FEL | PROV | Z09D lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F262 har egen kodlista 160/SVK.", "mottagning": null, "ravalidering": false}
+V24-Z09D-LIN-BRUTEN-HOPP | PROV | Z09D lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09D-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V24-Z09D-LIN-BRUTEN-SAMMA | PROV | Z09D lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09D-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V24-Z09D-LIN-BRUTEN-OMVAND | PROV | Z09D lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09D-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V24-Z09D-LIN-BRUTEN-SAKNAS | PROV | Z09D lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09D-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V25-CELL-001 | KÄLLA | TGT Z09FG testdataceller | Fält: 209; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-002 | KÄLLA | TGT Z09FG testdataceller | Fält: 216; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-003 | KÄLLA | TGT Z09FG testdataceller | Fält: 217; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-004 | KÄLLA | TGT Z09FG testdataceller | Fält: 223; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-005 | KÄLLA | TGT Z09FG testdataceller | Fält: 226; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-006 | KÄLLA | TGT Z09FG testdataceller | Fält: 260; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-007 | KÄLLA | TGT Z09FG testdataceller | Fält: 262; Typceller: E266; Avläst kod: {"202": "Z09", "217": "Z04", "223": "E64"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-008 | KÄLLA | TGT Z09FG testdataceller | Fält: 209; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-009 | KÄLLA | TGT Z09FG testdataceller | Fält: 216; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-010 | KÄLLA | TGT Z09FG testdataceller | Fält: 217; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-011 | KÄLLA | TGT Z09FG testdataceller | Fält: 223; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-012 | KÄLLA | TGT Z09FG testdataceller | Fält: 226; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-013 | KÄLLA | TGT Z09FG testdataceller | Fält: 260; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-CELL-014 | KÄLLA | TGT Z09FG testdataceller | Fält: 262; Typceller: D410; Avläst kod: {"202": "Z09", "217": "Z03", "223": "E32"}; Provdatum i mall: 1:a i nästa månad
+V25-AGT-N8 | HÄRLEDD | AGT Z09FG provgränser | Avsnitt: 3.1.7; Aktör: nätägare; Publicerat facit: Testsystemet skickar Z09F och begär CONTRL. Aktören sänder positiv CONTRL och negativ APERAK när originalets obekanta innehåll ska avvisas.
+V25-AGT-L7 | HÄRLEDD | AGT Z09FG provgränser | Avsnitt: 3.2.6; Aktör: elleverantör; Publicerat facit: Testaktören väljer F eller G. Systemet ger positiv CONTRL om begärd och negativ APERAK på okänt innehåll.
+V25-Z09F-216-IDAG | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": "100", "fel": [], "krav": "Idag är tillåtet enligt HB §4.3.", "mottagning": "accepted", "ravalidering": true}
+V25-Z09F-216-210-ERSATTER | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Avtalsstartdatum 210 tillhör Z09D och fyller inte F216.", "mottagning": null, "ravalidering": false}
+V25-Z09F-216-211-ERSATTER | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Avtalsslutdatum 211 tillhör Z09D och fyller inte F216.", "mottagning": null, "ravalidering": false}
+V25-Z09F-216-210-PLUS | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "210 ska utelämnas även vid egen giltig 216.", "mottagning": null, "ravalidering": false}
+V25-Z09F-216-211-PLUS | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "211 ska utelämnas även vid egen giltig 216.", "mottagning": null, "ravalidering": false}
+V25-Z09F-223-FEL-CCI | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "41", "fel": null, "krav": "CCI Z13 krävs för F223. En annan kvalificerare kan inte fylla fältet.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09F-223-DUBBEL-CAV | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Eget CCI-dokument innehåller två motstridiga CAV. Förekomst och kvittens projiceras separat.", "mottagning": null, "ravalidering": false}
+V25-Z09F-223-KONFLIKT-CAV | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Två egna anledningsgrupper ger motstridiga underformer.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09F-223-KONFLIKT-OMVANT | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Omvänd konflikt får ej avgöras av första/sista gruppen.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09F-223-DUBBEL-LIKA | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Eget transaktionstypfält ska vara entydigt.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09F-223-X | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F223 CAV-komponenter som är X ska utelämnas vid sändning. Mottagaren följer Bilaga 4 vid obrukad data.", "mottagning": null, "ravalidering": false}
+V25-Z09F-PROFIL-311-SAKNAS | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F311 är R.", "mottagning": null, "ravalidering": false}
+V25-Z09F-FALT-262-FEL-KVAL | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "BRP har separat giltig kvalificerare 160/SVK.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09F-FALT-254-EXTRA | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Egen avräkningsmetod skickas av nätet i sina egna ändringsfall. F254 används inte i Z09F/G.", "mottagning": null, "ravalidering": false}
+V25-Z09F-LIN-BRUTEN | PROV | Z09FG lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09FG-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §
+V25-Z09G-216-IDAG | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": "100", "fel": [], "krav": "Idag är tillåtet enligt HB §4.3.", "mottagning": "accepted", "ravalidering": true}
+V25-Z09G-216-210-ERSATTER | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Avtalsstartdatum 210 tillhör Z09D och fyller inte F216.", "mottagning": null, "ravalidering": false}
+V25-Z09G-216-211-ERSATTER | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Avtalsslutdatum 211 tillhör Z09D och fyller inte F216.", "mottagning": null, "ravalidering": false}
+V25-Z09G-216-210-PLUS | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "210 ska utelämnas även vid egen giltig 216.", "mottagning": null, "ravalidering": false}
+V25-Z09G-216-211-PLUS | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "211 ska utelämnas även vid egen giltig 216.", "mottagning": null, "ravalidering": false}
+V25-Z09G-223-FEL-CCI | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "41", "fel": null, "krav": "CCI Z13 krävs för F223. En annan kvalificerare kan inte fylla fältet.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09G-223-DUBBEL-LIKA | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Eget transaktionstypfält ska vara entydigt.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09G-223-X | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F223 CAV-komponenter som är X ska utelämnas vid sändning. Mottagaren följer Bilaga 4 vid obrukad data.", "mottagning": null, "ravalidering": false}
+V25-Z09G-PROFIL-311-SAKNAS | PROV | Z09FG lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F311 är R.", "mottagning": null, "ravalidering": false}
+V25-Z09G-FALT-262-FEL-KVAL | PROV | Z09FG lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "BRP har separat giltig kvalificerare 160/SVK.", "mottagning": "rejected", "ravalidering": false}
+V25-Z09F-BYGG-GEN-216-FUTURE41 | PROV | Z09FG lokala byggprov | Giltighet senare än 40 dagar skiljs från nätets åtgärdsfrist.
+V25-Z09F-BYGG-GEN-216-210-ERSATTNING | PROV | Z09FG lokala byggprov | Ett 210-källvärde utan egen giltighet ska inte ersätta 216 i F/G.
+V25-Z09F-BYGG-GEN-216-211-ERSATTNING | PROV | Z09FG lokala byggprov | Ett 211-källvärde utan egen giltighet ska inte ersätta 216 i F/G.
+V25-Z09G-BYGG-GEN-216-FUTURE41 | PROV | Z09FG lokala byggprov | Giltighet senare än 40 dagar skiljs från nätets åtgärdsfrist.
+V25-Z09G-BYGG-GEN-216-210-ERSATTNING | PROV | Z09FG lokala byggprov | Ett 210-källvärde utan egen giltighet ska inte ersätta 216 i F/G.
+V25-Z09G-BYGG-GEN-216-211-ERSATTNING | PROV | Z09FG lokala byggprov | Ett 211-källvärde utan egen giltighet ska inte ersätta 216 i F/G.
+V26-TGTK-1.3.3 | HÄRLEDD | Z09B närliggande marknad | Variant eller avsnitt: manipulerat Z03; Aktör under test: leverantör; Riktning: ut; Publicerat facit: CONTRL i provkedjan och därefter negativ APERAK med BGM/1225 34. Katalogen listar tre fel i leverantörens mo
+V26-TGTK-4.3.3 | HÄRLEDD | Z09B närliggande marknad | Variant eller avsnitt: manipulerat Z03; Aktör under test: nätägare; Riktning: in; Publicerat facit: CONTRL i provkedjan och därefter negativ APERAK med BGM/1225 34. Nätägaren behöver enligt katalogen rapportera
+V26-TGTC-1-223 | KÄLLA | TGT Z09B kontextceller | TGT-fall: 1.3.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 223; Dataceller: D140; Typceller: D126; APERAK för Z03: {'ERC': '42', 'FTX_kodsystem': 'A904', 'FTX_DE4441': '223'} {'ERC': '41', 'FTX_kod
+V26-TGTC-1-226 | KÄLLA | TGT Z09B kontextceller | TGT-fall: 1.3.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 226; Dataceller: D147; Typceller: D126; APERAK för Z03: {'ERC': '42', 'FTX_kodsystem': 'A904', 'FTX_DE4441': '223'} {'ERC': '41', 'FTX_kod
+V26-TGTC-1-262 | KÄLLA | TGT Z09B kontextceller | TGT-fall: 1.3.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 262; Dataceller: D159; Typceller: D126; APERAK för Z03: {'ERC': '42', 'FTX_kodsystem': 'A904', 'FTX_DE4441': '223'} {'ERC': '41', 'FTX_kod
+V26-Z09B-PROFIL-SAKNAS-311 | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F311 är R i PRODAT.", "mottagning": null, "ravalidering": false}
+V26-Z09B-PROFIL-BGM-SAKNAS-ID | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F203 är meddelandeidentitet skild från LI.", "mottagning": null, "ravalidering": false}
+V26-Z09B-PROFIL-BGM-6 | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Generell F204 beskriver 9 och 5. Kod 6 är en negativ kontrast.", "mottagning": null, "ravalidering": false}
+V26-Z09B-PROFIL-BGM-ACK-TOM | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "fel": null, "krav": "Egen sändning ska ha 313=AB (R). Utelämnad eller tom 313 är inget fel. Ingen avvisning; APERAK sänds ändå (T 24.A rev 7 §2.2 s. 18; VP-07).", "mottagning": "acc
+V26-Z09B-PROFIL-UNK-ACK | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Fel F313 utanför kodlista.", "mottagning": null, "ravalidering": false}
+V26-Z09B-PROFIL-FR-SAKNAS | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F207 kan inte hämtas från teknisk UNB-sändare.", "mottagning": null, "ravalidering": false}
+V26-Z09B-PROFIL-XA-EXTRA | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F315/RFF XA används endast i Z03.", "mottagning": null, "ravalidering": false}
+V26-Z09B-223-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "41", "fel": null, "krav": "F223 är R för eget dokument.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-BLANK | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Tom eller blank CAV 7111 uppfyller inte teknisk obligatorisk komponent.", "mottagning": null, "ravalidering": false, "syntax": false, "tekniskt_besked": "negati
+V26-Z09B-223-OKAND | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Okänd transaktionstyp avgör ingen B-variant.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-LOWER | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Fysisk kod Z27 skrivs med versaler.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-FEL-CCI | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "41", "fel": null, "krav": "Rätt CAV-kod i annan CCI än Z13 uppfyller inte 223.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-ENSAM-CAV | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "CAV behöver egen kvalificerad CCI.", "mottagning": null, "ravalidering": false, "syntax": false, "tekniskt_besked": "negative"}
+V26-Z09B-223-DUBBEL-CAV | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Egen transaktionsgrupp måste vara entydig.", "mottagning": null, "ravalidering": false}
+V26-Z09B-223-DUBBEL-LIKA | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Dubbla egna grupper är inte en enda egen 223.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-DUBBEL-OLIKA | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Oklar undertyp får inte väljas från första CCI.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-DUBBEL-OMVANT | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "42", "fel": null, "krav": "Motprovar omvänt förstaval för egen fysisk anledning.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-223-X | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F223:s oanvända CAV-komponenter ska utelämnas i sändning. Bilaga 4 styr separat mottagningsutfall.", "mottagning": null, "ravalidering": false}
+V26-Z09B-216-210-ERSATTER | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "216", "falt_erc": "41", "fel": null, "krav": "Avtalsstart F210 ersätter inte eget giltighetsdatum och tillhör endast Z09D i Z09.", "mottagning": "rejected", "ravalidering": 
+V26-Z09B-216-211-ERSATTER | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "216", "falt_erc": "41", "fel": null, "krav": "Avtalsslut F211 ersätter inte giltighetsdatum och tillhör endast Z09D i Z09.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-216-210-PLUS | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Giltig 216 får inte medföra att utgående B även bygger F210.", "mottagning": null, "ravalidering": false}
+V26-Z09B-216-211-PLUS | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Giltig 216 får inte medföra att utgående B även bygger F211.", "mottagning": null, "ravalidering": false}
+V26-Z09B-FALT-262-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "41", "fel": null, "krav": "F262 är R och får inte härledas från någon annan part.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-262-BLANK | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Tomt eget BRP-id fyller inte F262. Tekniskt utfall och nationell modell har olika nivåer.", "mottagning": null, "ravalidering": false, "syntax": false, "teknisk
+V26-Z09B-FALT-262-FEL-KVAL | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "Egen kodlistekvalificerare måste vara 160.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-262-FEL-AGENCY | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "Egen kodlisteansvarig måste vara SVK.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-262-UTAN-160 | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "Egen kvalificerare är obligatorisk.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-262-UTAN-SVK | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "Det kvalificerade svenska identitetsfältet anger SVK.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-262-MED-POST | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F262 anger kvalificerat Ediel-id. Obrukade NAD-adressfält ska utelämnas där §2.6 har X.", "mottagning": null, "ravalidering": false}
+V26-Z09B-FALT-262-UNANOTHER | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "41", "fel": null, "krav": "Oanvänt UD och eget F262 får inte fylla varandra.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-262-ERSATTS-RFF | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "41", "fel": null, "krav": "RFF+Z02 är inte F262. Kvalificeraren avser annat fält i annan process.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-209-GS1 | PROV | Z09B lokala fältprov | {"a204": "34", "erc": "100", "fel": [], "krav": "F209 GS1-lista 9 är positiv fysisk form, syntetiskt id med giltig längd/kontrollsiffra.", "mottagning": "accepted", "ravalidering": true}
+V26-Z09B-FALT-209-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "209", "falt_erc": "41", "fel": null, "krav": "F209 är R för eget dokument.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-209-AGENCY-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "209", "falt_erc": "42", "fel": null, "krav": "F209 behöver korrekt vald kodlista.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-209-AGENCY-FEL | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "209", "falt_erc": "42", "fel": null, "krav": "Fel kodlisteansvarig anger ej korrekt GS1/nättilldelning.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-226-BLANK | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "226", "falt_erc": "41", "fel": null, "krav": "Blank LI fyller inte R226.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-226-ESCAPE | PROV | Z09B lokala fältprov | {"a204": "34", "erc": "100", "fel": [], "krav": "Exakt korrekt release bevarar egna tecken i F226 och kvittens.", "mottagning": "accepted", "ravalidering": true}
+V26-Z09B-FALT-260-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "260", "falt_erc": "41", "fel": null, "krav": "Eget nätområde är R och får ej hämtas från annan rad.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-260-BLANK | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "260", "falt_erc": "41", "fel": null, "krav": "Blank nätområdeskod anger inget aktivt eget område.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-261-ERSATTER-LI | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "226", "falt_erc": "41", "fel": null, "krav": "ANJ får aldrig fylla obligatoriskt LI.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-FALT-IT | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Installationsadress har streck. F209 identifierar objektet.", "mottagning": null, "ravalidering": false}
+V26-Z09B-FALT-217 | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "B ska inte sända 217. Metoduppgift och eget balansansvar är två skilda attribut.", "mottagning": null, "ravalidering": false}
+V26-Z09B-FALT-513 | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Egen F513 för riktning har streck i Z09 även för produktionskontrast.", "mottagning": null, "ravalidering": false}
+V26-Z09B-FALT-254 | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "B meddelar ny BRP, inte avräkningsmetod. F254 används i egna typfall.", "mottagning": null, "ravalidering": false}
+V26-Z09B-FALT-FTX | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Diagrammets frivilliga objektsfritext och streck i tabellens F303 redovisas med separat källräckvidd.", "mottagning": null, "ravalidering": null}
+V26-Z09B-LIN-FORSTA-262-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "41", "fel": null, "krav": "Senare BRP får inte fylla den första radens R262.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-LIN-SENARE-262-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "41", "fel": null, "krav": "Första radens BRP får inte fylla senare R262.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-LIN-SENARE-262-FEL | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "262", "falt_erc": "42", "fel": null, "krav": "Egen 262 på andra rad med fel 3055.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-LIN-SENARE-226-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "226", "falt_erc": "41", "fel": null, "krav": "Egen R226 får inte lånas från annan rad.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-LIN-SENARE-260-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "260", "falt_erc": "41", "fel": null, "krav": "Eget nätområde måste finnas i senare dokumentdel.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-LIN-SENARE-223-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "34", "erc": null, "falt": "223", "falt_erc": "41", "fel": null, "krav": "Både första och senare dokument har egen F223.", "mottagning": "rejected", "ravalidering": false}
+V26-Z09B-LIN-B-F-217-SAKNAS | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Egen senare F har eget 217-villkor oavsett första Z27.", "mottagning": null, "ravalidering": false}
+V26-Z09B-LIN-C829 | PROV | Z09B lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F258 har streck i Z09.", "mottagning": null, "ravalidering": false}
+V26-Z09B-LIN-BRUTEN-HOPP | PROV | Z09B lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09B-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V26-Z09B-LIN-BRUTEN-SAMMA | PROV | Z09B lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09B-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V26-Z09B-LIN-BRUTEN-OMVANT | PROV | Z09B lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09B-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V26-Z09B-LIN-BRUTEN-SAKNAS | PROV | Z09B lokala fältprov | {"a204": "27", "erc": null, "fel": [["42", "314", "PROV-Z09B-LI-1"]], "krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3
+V26-Z09B-BYGG-ORD-262-EXTRA-LANGD | PROV | Z09B lokala byggprov | F262-id har an..35 i fysisk väg. Ett längre värde ska stoppas snarare än att förlora en del av egen identitet.
+V26-Z09B-BYGG-GEN-262-EXTRA-LANGD | PROV | Z09B lokala byggprov | F262-id har an..35 i fysisk väg. Ett längre värde ska stoppas snarare än att förlora en del av egen identitet.
+V26-Z09B-BYGG-GEN-216-210-ERSATTER | PROV | Z09B lokala byggprov | Avtalets start 210 får inte fylla B:s giltighetsdatum.
+V26-Z09B-BYGG-GEN-216-211-ERSATTER | PROV | Z09B lokala byggprov | Avtalets slut 211 får inte fylla B:s giltighetsdatum.
+V26-Z09B-BYGG-GEN-223-ANNAN-KONTEXT | PROV | Z09B lokala byggprov | Giltig B-variant och en motstridig F223 från generisk kontext har olika källa.
+V26-Z09B-BYGG-GEN-217-OBRUKAD | PROV | Z09B lokala byggprov | B:s 217 är obrukat även när generisk input fick en metod.
+V27-TGTK-2.1.3 | HÄRLEDD | E närliggande marknadspr | Variant eller avsnitt: Z06G; Aktör under test: elleverantör; Riktning: in; Publicerat facit: CONTRL i steg b utan angiven specifik statuskod, följd av positiv APERAK med BGM/1225 34 och ERC 100.
+V27-TGTK-5.1.3 | HÄRLEDD | E närliggande marknadspr | Variant eller avsnitt: Z06G; Aktör under test: nätägare; Riktning: ut; Publicerat facit: CONTRL i steg b utan angiven specifik statuskod, följd av positiv APERAK med BGM/1225 34 och ERC 100.
+V27-TGTC-1-209 | KÄLLA | TGT E kontextceller | TGT-fall: 2.1.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 209; Dataceller: C267; Typceller: C266; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transakti
+V27-TGTC-1-216 | KÄLLA | TGT E kontextceller | TGT-fall: 2.1.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 216; Dataceller: C273; Typceller: C266; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transakti
+V27-TGTC-1-223 | KÄLLA | TGT E kontextceller | TGT-fall: 2.1.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 223; Dataceller: C280; Typceller: C266; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transakti
+V27-TGTC-1-226 | KÄLLA | TGT E kontextceller | TGT-fall: 2.1.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 226; Dataceller: C287; Typceller: C266; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transakti
+V27-TGTC-1-233 | KÄLLA | TGT E kontextceller | TGT-fall: 2.1.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 233; Dataceller: C294; Typceller: C266; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transakti
+V27-TGTC-1-234 | KÄLLA | TGT E kontextceller | TGT-fall: 2.1.3; Publicerat blad: Testkund 1 - 20 - elleverantör; Fält: 234; Dataceller: C295; Typceller: C266; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transakti
+V27-TGTC-2-209 | KÄLLA | TGT E kontextceller | TGT-fall: 5.1.3; Publicerat blad: Testkund 40 - 65 - nätägare; Fält: 209; Dataceller: C182; Typceller: C181; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transaktions
+V27-TGTC-2-216 | KÄLLA | TGT E kontextceller | TGT-fall: 5.1.3; Publicerat blad: Testkund 40 - 65 - nätägare; Fält: 216; Dataceller: C188; Typceller: C181; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transaktions
+V27-TGTC-2-223 | KÄLLA | TGT E kontextceller | TGT-fall: 5.1.3; Publicerat blad: Testkund 40 - 65 - nätägare; Fält: 223; Dataceller: C195; Typceller: C181; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transaktions
+V27-TGTC-2-226 | KÄLLA | TGT E kontextceller | TGT-fall: 5.1.3; Publicerat blad: Testkund 40 - 65 - nätägare; Fält: 226; Dataceller: C203; Typceller: C181; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transaktions
+V27-TGTC-2-233 | KÄLLA | TGT E kontextceller | TGT-fall: 5.1.3; Publicerat blad: Testkund 40 - 65 - nätägare; Fält: 233; Dataceller: C210; Typceller: C181; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transaktions
+V27-TGTC-2-234 | KÄLLA | TGT E kontextceller | TGT-fall: 5.1.3; Publicerat blad: Testkund 40 - 65 - nätägare; Fält: 234; Dataceller: C211; Typceller: C181; APERAK i egen provtyp: {'ERC': '100', 'FTX_kodsystem': None, 'FTX_DE4441': None}; Avläst transaktions
+V27-Z06E-010 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "310", "falt_erc": "41", "fel": null, "krav": "Känt dödsfall, explicit tomt värde i egen CAV har inget Z41.", "mottagning": null, "ravalidering": null}
+V27-Z06E-011 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "310", "falt_erc": "42", "fel": null, "krav": "Vid kvalificerat dödsfall är Z41 enda giltiga 310-kod.", "mottagning": null, "ravalidering": null}
+V27-Z06E-012 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "310", "falt_erc": "42", "fel": null, "krav": "Kodlistan föreskriver exakt Z41.", "mottagning": null, "ravalidering": null}
+V27-Z06E-036 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "216", "falt_erc": "41", "fel": null, "krav": "Egen 216 är obligatorisk i Z06E och Z09E.", "mottagning": null, "ravalidering": null}
+V27-Z06E-038 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "216", "falt_erc": "42", "fel": null, "krav": "157 kräver 203 CCYYMMDDHHmm.", "mottagning": null, "ravalidering": null}
+V27-Z06E-039 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "216", "falt_erc": "42", "fel": null, "krav": "Ogiltigt kalenderdatum kan inte användas.", "mottagning": null, "ravalidering": null}
+V27-Z06E-044 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "226", "falt_erc": "41", "fel": null, "krav": "Ärendereferens 226 är egen, tom eller saknad medför att bedömningen saknar exakt LI.", "mottagning": null, "ravalidering": null
+V27-Z06E-064 | PROV | E lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F262 BRP är R i båda E-typer och ska inte lånas.", "mottagning": null, "ravalidering": null}
+V27-Z06E-078 | PROV | E lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Senare objekts F216/226/260 och UD fyller inte första objektets fält.", "mottagning": null, "ravalidering": null}
+V27-Z06E-101 | PROV | E lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F222 är R för Z06 även i E. Fysiskt utelämnande ska ge egen obligatorisk diagnos.", "mottagning": null, "ravalidering": null}
+V27-Z06E-103 | PROV | E lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "F222 rapporteringsfrekvens M hör till CAV-komponent 4, inte till 7111.", "mottagning": null, "ravalidering": null}
+V27-Z09E-010 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "310", "falt_erc": "41", "fel": null, "krav": "Känt dödsfall, explicit tomt värde i egen CAV har inget Z41.", "mottagning": null, "ravalidering": null}
+V27-Z09E-011 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "310", "falt_erc": "42", "fel": null, "krav": "Vid kvalificerat dödsfall är Z41 enda giltiga 310-kod.", "mottagning": null, "ravalidering": null}
+V27-Z09E-012 | PROV | E lokala fältprov | {"a204": null, "erc": null, "falt": "310", "falt_erc": "42", "fel": null, "krav": "Kodlistan föreskriver exakt Z41.", "mottagning": null, "ravalidering": null}
+V27-Z06E-GAS-08 | PROV | E lokala fältprov | {"a204": null, "erc": null, "fel": null, "krav": "Rätt elprofil. Gasfält F240 får inte skickas och ignoreras på mottagarsidan.", "mottagning": null, "ravalidering": null}
+V27-Z06E-BYGG-GEN-010 | PROV | E lokala byggprov | När IV-adress är annan och kvalificerad ska egen fakturagrupp hanteras enligt F250-villkoret.
+V27-Z06E-BYGG-GEN-021 | PROV | E lokala byggprov | Separat F210 vid Z06-villkor. För Z09E ska F210 inte skickas.
+V32-WIRE-P26-Z08H | KÄLLA | Tryckta Z04D och Z08H ex | Variant: Z08H; Utgåva: P26; Eget F223: Z25; Tryckt UNT: 15; Läst UNT: 15; UNB/UNZ stämmer: True; UNH/UNT stämmer: True; Maskerad tråd: UNA:+.? 'UNB+UNOC:3+91005:ZZ:PRODAT+91006:ZZ:SCH+261018:1715+9999992++23-DD

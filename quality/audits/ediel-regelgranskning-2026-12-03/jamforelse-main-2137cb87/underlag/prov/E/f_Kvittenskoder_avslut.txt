@@ -1,0 +1,6 @@
+1115 V31-AC-A903-106 KÄLLA ALLM//X gf= P=| Liknande meddelande mottaget från annan aktör
+1116 V31-AC-A903-109 KÄLLA ALLM//X gf= P=| En period anges där endast en dag/tidpunkt förväntas
+1117 V31-AC-B27 KÄLLA ALLM//X gf= P=| Ingen inläsbar anläggning eller fullständigheten kan inte säkerställas och hela måste avvisas.
+1118 V31-AC-B34 KÄLLA PRODAT//X gf= P=| PRODAT bearbetat. Eget objektsvar visar godkänt eller avvisat.
+1119 V31-AC-E41 KÄLLA ALLM//X gf= P=| Obligatoriska data saknas.
+1120 V31-AC-B78 KÄLLA PRODAT//324 gf= P=| Tidstämpeln för avslutande av tillståndet har uppnåtts.

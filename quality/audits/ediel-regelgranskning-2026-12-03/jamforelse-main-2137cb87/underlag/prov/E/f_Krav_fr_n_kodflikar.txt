@@ -1,0 +1,10 @@
+177 R-APERAK-X-001 HÄRLEDD APERAK//X gf= P=| A205 anger APERAK-applikationens skapandetid. A901 anger faktisk ankomst av originalet. Formaten är 203. Guideraderna anger ingen uttrycklig offset för A205/A901.
+178 R-APERAK-X-002 HÄRLEDD APERAK//X gf= P=| Läsbar originalkälla med syntaxfel behöver negativ teknisk CONTRL. Positivt råd ska stoppas.
+179 REK-018 HÄRLEDD APERAK//X gf= P=| Kvittensens egen syntax är fel. Technical CONTRL ska vara negativ.
+180 R-APERAK-X-003 HÄRLEDD APERAK//X gf= P=| Färdigt avgjort utbyte ska inte få ännu en teknisk kvittens.
+181 REK-027 GRIDEX APERAK//X gf= P=| Samma indata två gånger ger samma råd.
+182 REK-057 HÄRLEDD APERAK//X gf= P=| Negativ APERAK kan vara svar på det prövade ERR-originalet. Mottagen APERAK får enbart teknisk CONTRL. Ingen reflexiv APERAK eller UTILTS-ERR.
+183 V22-C-K10 HÄRLEDD APERAK//X gf= P=| I PRODAT anges UNH-versionen E2SE6A för elmarknaden (26.A). BGM/4343 (fält 313) anges med AB (begäran om APERAK) eller NA (positiv APERAK ej nödvändig); det är obligatoriskt att begära APERAK i alla PRODAT utom Z01.
+184 V22-C-K10-LUCKA GRIDEX APERAK//X gf= P=| Gridex eget krav: BGM-partition och kvittensregler för lokal APP-diagnos.
+185 V22-C-K10-SVAR HÄRLEDD APERAK//X gf= P=| Versionskoden är E2SE6A från 2026-04-01 och E2SE7A från 2027-04-01. T r7 löser därmed konflikten med E2SE5A på s.122.
+186 V27-E-37 GRIDEX APERAK//X gf= P=| Slutligt positivt APERAK har egen fysisk scope och beständigt tillämpad källa

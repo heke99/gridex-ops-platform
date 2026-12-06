@@ -1,0 +1,49 @@
+{
+ "2027-03-31": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "sel": "26A",
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "e2se6aAccepted": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-04-01": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "sel": "26A",
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "e2se6aAccepted": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-04-14": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "sel": "26A",
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "e2se6aAccepted": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-04-15": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "sel": "26A",
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "e2se6aAccepted": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2028-01-01": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "sel": "26A",
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "e2se6aAccepted": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "inboundE2SE7A": "ediel_guide_resolution_missing:PRODAT:2027-04-02:E2SE7A",
+ "inboundAperakE2SE7A": "ediel_guide_resolution_missing:APERAK:2027-04-02:E2SE7A"
+}

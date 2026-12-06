@@ -163,7 +163,7 @@ export function evaluateRule<I extends RuleId>(id: I, ctx: CtxOf<I>, at: IsoDate
 ### 2.4 Spårbarhet till APERAK
 
 - `EdielRulebookIssue` i `lib/ediel/rulebook/rulebook.ts:40` och `EdielAperakApplicationError` i `lib/ediel/ack.ts:110` får fälten `ruleId?: string` och `rulePeriodFrom?: string | null`. De är valfria under migreringen och blir obligatoriska när PR 5 är klar.
-- Byggaren av APERAK läser `erc`, `a903`, `a904` och `a905` ur `RuleResult.ack` i stället för att räkna fram dem. `ruleId` skrivs inte ut på tråden. Det sparas i den befintliga beviskedjan för kvittensen, `lib/ediel/core/ackSourceRulePackEvidence.ts` eller dess jsonb-bevis. Om ett nytt kolumnfält behövs görs det som en forward-only-migrering (öppet beslut B6).
+- Byggaren av APERAK läser `erc`, `a903`, `a904` och `a905` ur `RuleResult.ack` i stället för att räkna fram dem. `ruleId` skrivs inte ut på tråden. Det sparas i den befintliga beviskedjan för kvittensen, `lib/ediel/core/ackSourceRulePackEvidence.ts` eller dess jsonb-bevis. Om ett nytt kolumnfält behövs görs det som en forward-only-migrering (öppet beslut AR-B6).
 - En rapport för en kvittens kan då gå `ruleId → regelfil → matrixIds → kalla_sida/citat`.
 
 ## 3. Vad som är data och vad som är kod
@@ -218,7 +218,7 @@ periods: [
 ]
 ```
 
-  Matrisen har två startdatum: 2026-12-31 (EU, `VD01-CAL` BESLUT) och 2027-01-01 (bransch, `BD-03-LUCKA`). Ägaren väljer, se B2. Bytet berör bara regelfilen.
+  Matrisen har två startdatum: 2026-12-31 (EU, `VD01-CAL` BESLUT) och 2027-01-01 (bransch, `BD-03-LUCKA`). Ägaren väljer, se AR-B2. Bytet berör bara regelfilen.
 - **S17→S19.** Det här är inget byte. S17 gäller fortfarande för V-varianterna. S19 tillkommer i 27.A för Z13S/Z14S/Z15S/Z18S, enligt `P27-PF-Z13S-223` med flera. Kodlistan för fält 223 per variant genereras som daterade rader. Att S19 används på tråden kräver dessutom att energidelningsförmågan är aktiverad.
 - **PRODAT 26.A r4.** Revisionen blir en egen period i `guides.json`. Fältmatrisen i dag (`prodat26AFieldMatrix.ts`) ersätts av genererade data med `giltig_till = 2027-03-31`. 27.A-raderna (13 385 med `giltig_fran = 2027-04-01`) genereras i samma steg men får ingen effekt före sitt datum.
 
@@ -227,7 +227,7 @@ periods: [
 - `rules/calendar/swedishHolidays.ts` är **daterad data**: en rad per år och datum (`{date, kind: 'allmän helgdag' | 'midsommarafton' | 'julafton' | 'nyårsafton'}`) för 2026–2030. Raderna genereras av ett skript med påskalgoritmen, men tabellen checkas in och granskas. Algoritmen används inte vid körning.
 - `rules/calendar/sfs1930_173.ts` är det **enda** stället som flyttar en frist: `shiftDeadline(lastDay)` flyttar till nästa vardag om dagen är en lördag, söndag eller någon av dagarna i tabellen ovan.
 - Helgflytt är en egenskap hos regeln. Den gäller frister i EIFS 2025:1 (`P-05-SVAR`, beslut Ei2). Handbokens frister är branschregler och flyttas inte (`VT-27`, metadata för omgång 17). Därför kräver `defineRule` att `holidayShift` anges för varje frist med enheten `calendar_days` eller `business_days`. CI kontrollerar det.
-- `lib/ediel/calendar/marketCalendar.ts` läser i dag DB-tabellen `ediel_market_calendar_entries`. Den börjar läsa kodkalendern, och DB-raderna blir en projektion (B4).
+- `lib/ediel/calendar/marketCalendar.ts` läser i dag DB-tabellen `ediel_market_calendar_entries`. Den börjar läsa kodkalendern, och DB-raderna blir en projektion (AR-B4).
 
 ## 5. Skydd i CI
 
@@ -247,7 +247,7 @@ periods: [
    - `sakerhet` är densamma som i matrisraderna eller strängare;
    - varje fil finns med i `index.ts`.
 3. **Testkrav.** Taggen `// masterplan:` tolkas av `scripts/ediel-masterplan-test-coverage.cjs`. Den utökas till att godta `// ediel-rule: <id>` och lösa upp `mp:`-alias via registret. Varje regel med `sakerhet ∈ {KÄLLA, HÄRLEDD, BESLUT}` och ett `evaluate` eller en handskriven period ska ha minst ett taggat test som anropar koden. Spärrhaken gäller här också: listan över regler som saknar test får bara krympa. Genererade fältrader prövas med ett tabelldrivet test per variant, med TF1/TF2/TF3 ur `testfall`.
-4. **`coverage.json`.** Generatorn skriver **ID-förrådet** (vilka ID som finns, med alias och säkerhetsnivå) till `quality/audits/ediel-masterplan-v2/coverage.rules.generated.json`. Statusfälten (`VERIFIED`/`PASSED`) förblir en granskad handredigering, vilket stämmer med skriptets nuvarande regel att det aldrig skriver `coverage.json`. Om förrådet ska slås ihop med `coverage.json` är beslut B5.
+4. **`coverage.json`.** Generatorn skriver **ID-förrådet** (vilka ID som finns, med alias och säkerhetsnivå) till `quality/audits/ediel-masterplan-v2/coverage.rules.generated.json`. Statusfälten (`VERIFIED`/`PASSED`) förblir en granskad handredigering, vilket stämmer med skriptets nuvarande regel att det aldrig skriver `coverage.json`. Om förrådet ska slås ihop med `coverage.json` är beslut AR-B5.
 5. **SQL-projektionen.** `scripts/generate-ediel-rule-sql-projection.cjs` följer mönstret i `generate-ediel-common-header-source.cjs`: platshållare i en **ny** migrering, input-hashar och vägran att skriva om en publicerad migrering. Den genererar en `IMMUTABLE`-funktion `gridex_ediel_rules.param(rule_id text, key text, at date) returns jsonb` (CASE över perioderna). Funktionen behöver ingen tabell, så RLS påverkas inte. Native-RPC:er som rörs i en PR byter sina `interval '30 minutes'` mot ett anrop till funktionen i en ny migrering. CI jämför hashen av registret med den senast publicerade utgåvan och kräver en ny migrering om de skiljer sig.
 6. **Driftkontroll av generatorn.** CI kör generatorn och sedan `git diff --exit-code lib/ediel/rules/generated`.
 
@@ -265,7 +265,7 @@ Ingen PR ändrar RLS, tenant-logik eller publicerade migreringar.
 **PR 0 – Förutsättning: lås exporten på main**
 - **Filer:** `quality/sources/ediel-regelmatris-v54/regler_v54.jsonl.gz`, `regler_v54_meta.json` (från `claude/tender-hopper-zbpipx`), ny post i `docs/ediel/masterplan-v2/registers/source_manifest.json` med sha256.
 - **Test:** ett hashtest som också kontrollerar att `antal == 50295`.
-- **Risk:** cirka 11 MB binärfil i repot (B1).
+- **Risk:** cirka 11 MB binärfil i repot (AR-B1).
 - **Återställning:** revert.
 
 **PR 1 – Registrets skelett, `defineRule` och kvittensfristen**
@@ -287,7 +287,7 @@ Ingen PR ändrar RLS, tenant-logik eller publicerade migreringar.
   - de som skapar issues i `prodat/prodatBusinessRules.ts` sätter `failureClass`;
   - `mapEdielError.ts` blir alias `err:*` på regel-ID.
 - **Test:** ett golden-test som kör dagens fixturer genom `decideProdatAperak` och kräver identisk ERC/A904/FTX. Ett nytt test kräver att `ruleId` finns på varje fel.
-- **Risk:** en producent som inte sätter `failureClass`. Då faller koden tillbaka på den gamla heuristiken, med varning och en räknare, tills listan är tom. Avvikelsen i `INCORRECT_PERMISSION_STATUS` (41/42) rättas **inte** här, utan i en egen PR efter B7.
+- **Risk:** en producent som inte sätter `failureClass`. Då faller koden tillbaka på den gamla heuristiken, med varning och en räknare, tills listan är tom. Avvikelsen i `INCORRECT_PERMISSION_STATUS` (41/42) rättas **inte** här, utan i en egen PR efter AR-B7.
 - **Återställning:** revert. Reservvägen gör att utdata inte ändras.
 
 **PR 3 – BPI och versionstoken**
@@ -309,7 +309,7 @@ Ingen PR ändrar RLS, tenant-logik eller publicerade migreringar.
   - `calendar/marketCalendar.ts` och `calendar/deadlineCalculator.ts`;
   - `holidayShift` anges per frist.
 - **Test:** karakterisering av `evaluateCanonicalEdielActionDeadline`, tabelltest för helgflytt (julafton, midsommarafton, påsk 2027) och ett test som kräver att handbokens frister **inte** flyttas.
-- **Risk:** `inboundOverdueMonitor.ts:42–43` (24 h jämfört med 3 d och 21 d) ändras **inte** här. Antingen är det GRIDEX-larmtrösklar som ska bli egna GRIDEX-regler, eller så är det fel (B3).
+- **Risk:** `inboundOverdueMonitor.ts:42–43` (24 h jämfört med 3 d och 21 d) ändras **inte** här. Antingen är det GRIDEX-larmtrösklar som ska bli egna GRIDEX-regler, eller så är det fel (AR-B3).
 - **Återställning:** revert. Kalendern i DB finns kvar orörd.
 
 **PR 5 – Fältmatriserna genereras ur v54**
@@ -336,13 +336,13 @@ Ingen PR ändrar RLS, tenant-logik eller publicerade migreringar.
 - **7c:** S19 i kodlistan, bakom spärren för energidelning.
 - **7d:** SQL-projektionen av de nya perioderna i en ny migrering.
 - **Test:** tidsresetester med `at` = 2026-12-30/31, 2027-03-31, 2027-04-01, 2027-04-14 och 2027-04-15. Ett test kräver att S19 ger avvisning när förmågan är `held`.
-- **Risk:** felaktigt startdatum (B2). Utgåvan P 27.A r1 kan rättas före april.
+- **Risk:** felaktigt startdatum (AR-B2). Utgåvan P 27.A r1 kan rättas före april.
 - **Återställning:** ta bort perioden i regelfilen. Koden behöver inte ändras.
 
 ## 7. Icke-mål
 
 - **Ingen behörighet eller tenant-logik i regler.** Rolltillhörighet, ombud, företagskoppling och RLS avgörs som i dag vid körning, i bland annat `lib/ediel/core/tenantResolver.ts` och `actionAccess.ts`. `scope.roles` säger bara vilka roller regeln gäller för. Det är ingen behörighetskontroll, och registret cachar inget per tenant.
-- **DB:n blir inte styrande.** `ediel_rule_packs`, `ediel_code_lists` och `ediel_code_list_values` förblir bevis. Vakten `FORBIDDEN_NORMATIVE_DB_READS` utökas med dessa tabeller och med `ediel_market_calendar_entries` (B4).
+- **DB:n blir inte styrande.** `ediel_rule_packs`, `ediel_code_lists` och `ediel_code_list_values` förblir bevis. Vakten `FORBIDDEN_NORMATIVE_DB_READS` utökas med dessa tabeller och med `ediel_market_calendar_entries` (AR-B4).
 - **Native SQL-kontroller tas inte bort.** De finns kvar men genereras (§5.5). Publicerade migreringar skrivs aldrig om.
 - **Ingen läsning av matrisen vid körning**, och ingen regelmotor som tolkar fri text i matrisen vid körning.
 - **Ingen omskrivning av processmotorerna.** De behåller sin struktur och läser bara parametrar via registret.
@@ -352,15 +352,15 @@ Ingen PR ändrar RLS, tenant-logik eller publicerade migreringar.
 
 | # | Beslut eller risk | Förslag |
 |---|---|---|
-| B1 | Var ska exporten ligga på main (cirka 11 MB gz)? Vill ni ha Git LFS? | `quality/sources/ediel-regelmatris-v54/` med sha256 i `source_manifest.json`, utan LFS, eftersom CI ska kunna köra generatorn |
-| B2 | Startdatum för Z04L 24 h: 2026-12-31 (EU, VD01-CAL) eller 2027-01-01 (bransch, BD-03-LUCKA)? Räknas 24 h i klocktimmar eller "vilken arbetsdag som helst"? | Ägaren väljer. Valet blir en `Period` med `beslut` i `source`. |
-| B3 | Är 24 h för Z04 och Z14 i `inboundOverdueMonitor.ts` en avsiktlig larmtröskel (GRIDEX) eller ett fel jämfört med 3 d och 21 d? | Gör dem till egna GRIDEX-regler om de är avsiktliga, annars rätta dem i en egen PR |
-| B4 | Helgdagskalendern: kod som styrande och DB `ediel_market_calendar_entries` som projektion? | Ja. Projektionen genereras på samma sätt som SQL-projektionen. |
-| B5 | Ska `coverage.json` genereras helt, eller bara ID-förrådet med statusfälten kvar som handgranskning? | Bara förrådet. Det bevarar skriptets regel att godkännande ska vara granskat. |
-| B6 | Ska `ruleId` sparas i befintligt jsonb-bevis eller i en ny kolumn? | Befintligt bevis först. En kolumn bara om rapporter behöver index, och då som forward-only. |
-| B7 | ERC 41 för `INCORRECT_PERMISSION_STATUS`/`_END_REASON` i `mapEdielError.ts` jämfört med matrisens ERC 42 för fel innehåll | Pröva mot källan (P 26.A r4 §3.3) och rätta i en egen PR med test |
-| B8 | Ska `id` vara v54-ID när R-ID inte är stabila? | Använd bara `befintligt_id` som primärt ID. R-rader får bara förekomma i `matrixIds`, ankrade med flik och rad, och registerkontrollen larmar när en ny export numrerar om. |
-| B9 | Namnrymd för alias, med 17 krockande `P-nn` | Inför `mp:`, `key:` och `err:`. Taggen `// masterplan: P-05` tolkas som `mp:P-05`. |
+| AR-B1 | Var ska exporten ligga på main (cirka 11 MB gz)? Vill ni ha Git LFS? | `quality/sources/ediel-regelmatris-v54/` med sha256 i `source_manifest.json`, utan LFS, eftersom CI ska kunna köra generatorn |
+| AR-B2 | Startdatum för Z04L 24 h: 2026-12-31 (EU, VD01-CAL) eller 2027-01-01 (bransch, BD-03-LUCKA)? Räknas 24 h i klocktimmar eller "vilken arbetsdag som helst"? | Ägaren väljer. Valet blir en `Period` med `beslut` i `source`. |
+| AR-B3 | Är 24 h för Z04 och Z14 i `inboundOverdueMonitor.ts` en avsiktlig larmtröskel (GRIDEX) eller ett fel jämfört med 3 d och 21 d? | Gör dem till egna GRIDEX-regler om de är avsiktliga, annars rätta dem i en egen PR |
+| AR-B4 | Helgdagskalendern: kod som styrande och DB `ediel_market_calendar_entries` som projektion? | Ja. Projektionen genereras på samma sätt som SQL-projektionen. |
+| AR-B5 | Ska `coverage.json` genereras helt, eller bara ID-förrådet med statusfälten kvar som handgranskning? | Bara förrådet. Det bevarar skriptets regel att godkännande ska vara granskat. |
+| AR-B6 | Ska `ruleId` sparas i befintligt jsonb-bevis eller i en ny kolumn? | Befintligt bevis först. En kolumn bara om rapporter behöver index, och då som forward-only. |
+| AR-B7 | ERC 41 för `INCORRECT_PERMISSION_STATUS`/`_END_REASON` i `mapEdielError.ts` jämfört med matrisens ERC 42 för fel innehåll | Pröva mot källan (P 26.A r4 §3.3) och rätta i en egen PR med test |
+| AR-B8 | Ska `id` vara v54-ID när R-ID inte är stabila? | Använd bara `befintligt_id` som primärt ID. R-rader får bara förekomma i `matrixIds`, ankrade med flik och rad, och registerkontrollen larmar när en ny export numrerar om. |
+| AR-B9 | Namnrymd för alias, med 17 krockande `P-nn` | Inför `mp:`, `key:` och `err:`. Taggen `// masterplan: P-05` tolkas som `mp:P-05`. |
 | R1 | Generatorns tolkning av fri text (Tillåtna kodvärden, Felkod) | Stoppa genereringen när en rad inte går att tolka, använd overrides med motivering och dela PR 5 per variant |
 | R2 | Prestanda. `rulesFor` anropas per meddelande. | Indexera vid start per (message, variant). Datumvalet är en binärsökning över ett fåtal perioder. Cachen är per process och oberoende av tenant. |
 | R3 | Parallellt arbete i PRODAT-filerna (36 filer med BPI-literaler) | Spärrhaken i stället för en stor PR. En familj per PR. |
