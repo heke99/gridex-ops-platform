@@ -882,7 +882,10 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
     'gridex_correction_process.facts:immutable',
     'gridex_correction_process.facts:zz_process_retention_target',
     'gridex_correction_process.gaps:immutable',
-    'gridex_correction_process.witnesses:immutable'
+    'gridex_correction_process.witnesses:immutable',
+    'gridex_ediel_technical_ack.sources:immutable_rows',
+    'gridex_ediel_inbound_context.receipts:immutable_receipts',
+    'gridex_received_sources.sources:no_evidence_update_delete'
   ]::text[],
   p_nonfk_refs => ARRAY[
     'public.platform_usage_events:customer_id',
@@ -892,7 +895,7 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
     'public.data_quality_issues:entity_id',
     'public.customer_portal_api_access_logs:external_customer_id',
     'public.customer_portal_identities:external_customer_id',
-    'public.domain_events:aggregate_id',
+    'public.domain_events:aggregate_id:keys',
     'public.communication_logs:site_id',
     'public.customer_authorization_documents:site_id',
     'public.customer_info_requests:site_id',

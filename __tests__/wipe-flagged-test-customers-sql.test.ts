@@ -511,6 +511,18 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('deletes domain_events whose text aggregate_id is the id of a deleted contract', async () => {
+    await inTransaction(async (db) => {
+      const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
+      const event = uuid()
+      await plant(db, async () => {
+        await seed(db, 'public.domain_events', { id: event, company_id: B3AD, aggregate_id: contract.toUpperCase(), event_type: 'contract.signed', aggregate_type: 'customer_contract' })
+      })
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from domain_events where id = $1`, [event])).toBe(0)
+    })
+  }, 600_000)
+
   it('deletes mirrored domain_events/event_outbox rows sharing ids with deleted canonical events; other tenants stay', async () => {
     await inTransaction(async (db) => {
       const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
@@ -627,7 +639,7 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
   }, 600_000)
 
   it('names only existing enabled BEFORE DELETE triggers as guards', async () => {
-    expect(GUARDS.length).toBe(24)
+    expect(GUARDS.length).toBe(27)
     for (const guard of GUARDS) {
       const [table, name] = guard.split(':')
       expect(await count(template, `select 1 from pg_trigger where tgrelid = $1::regclass and tgname = $2 and tgenabled = 'O'
