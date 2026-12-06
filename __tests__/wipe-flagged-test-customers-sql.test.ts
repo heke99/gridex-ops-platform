@@ -511,6 +511,34 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('deletes mirrored domain_events/event_outbox rows sharing ids with deleted canonical events; other tenants stay', async () => {
+    await inTransaction(async (db) => {
+      const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
+      const event = uuid()
+      const outbox = uuid()
+      const otherEvent = uuid()
+      await plant(db, async () => {
+        await seed(db, 'public.canonical_domain_events', { id: event, company_id: B3AD, aggregate_type: 'customer_contract', aggregate_id: contract, event_type: 'contract.signed', idempotency_key: uuid() })
+        await seed(db, 'public.canonical_event_outbox', { id: outbox, company_id: B3AD, domain_event_id: event })
+        await seed(db, 'public.domain_events', { id: event, company_id: B3AD, aggregate_id: contract, event_type: 'contract.signed', aggregate_type: 'customer_contract' })
+        await seed(db, 'public.event_outbox', { id: outbox, company_id: B3AD, domain_event_id: event, destination_type: 'internal' })
+        await seed(db, 'public.domain_events', { id: otherEvent, company_id: OTHER, aggregate_id: OTHER_ENTITY, event_type: 'company.updated', aggregate_type: 'company' })
+        await seed(db, 'public.event_outbox', { company_id: OTHER, domain_event_id: otherEvent, destination_type: 'internal' })
+      })
+      const otherBefore = {
+        de: (await db.query(`select * from domain_events where id = $1`, [otherEvent])).rows,
+        eo: (await db.query(`select * from event_outbox where domain_event_id = $1`, [otherEvent])).rows,
+      }
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from canonical_domain_events where id = $1`, [event])).toBe(0)
+      expect(await count(db, `select 1 from canonical_event_outbox where id = $1`, [outbox])).toBe(0)
+      expect(await count(db, `select 1 from domain_events where id = $1`, [event])).toBe(0)
+      expect(await count(db, `select 1 from event_outbox where id = $1 or domain_event_id = $2`, [outbox, event])).toBe(0)
+      expect((await db.query(`select * from domain_events where id = $1`, [otherEvent])).rows).toEqual(otherBefore.de)
+      expect((await db.query(`select * from event_outbox where domain_event_id = $1`, [otherEvent])).rows).toEqual(otherBefore.eo)
+    })
+  }, 600_000)
+
   it('deletes canonical domain events whose aggregate_id is a key of any deleted row (not only roots)', async () => {
     await inTransaction(async (db) => {
       const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
@@ -612,7 +640,10 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       await db.exec('savepoint s')
       const without = MIGRATION.replace("    'public.customer_legal_acceptances:zz_record_retention_target',\n", '')
       expect(without).not.toBe(MIGRATION)
-      await expect(db.exec(without)).rejects.toThrow(/customer_record_native_class_retention_required/)
+      // The guard's own error, prefixed with the blocked table and trigger.
+      const error = await db.exec(without).then(() => null, (e: Error) => e.message)
+      expect(error).toMatch(/customer_record_native_class_retention_required/)
+      expect(error).toMatch(/test_customer_wipe_delete_blocked .*public\.customer_legal_acceptances:zz_record_retention_target/)
       await db.exec('rollback to savepoint s')
       expect(await count(db, `select 1 from customers`)).toBe(8)
     })
@@ -623,7 +654,9 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       await db.exec('savepoint s')
       const without = MIGRATION.replace("    'gridex_correction_process.facts:immutable',\n", '')
       expect(without).not.toBe(MIGRATION)
-      await expect(db.exec(without)).rejects.toThrow(/correction_process_append_only/)
+      const error = await db.exec(without).then(() => null, (e: Error) => e.message)
+      expect(error).toMatch(/correction_process_append_only/)
+      expect(error).toMatch(/test_customer_wipe_delete_blocked .*gridex_correction_process\.facts:immutable/)
       await db.exec('rollback to savepoint s')
       expect(await count(db, `select 1 from customers`)).toBe(8)
     })

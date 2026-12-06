@@ -50,7 +50,11 @@
 --     nyckelmängden ger avbrott direkt (test_customer_wipe_unknown_references). Förkontrollen och
 --     slutverifieringen samlar ALLA träffar och listar dem som schema.tabell.kolumn=antal, aldrig id.
 --     p_nonfk_refs-poster med ":keys" (t.ex. canonical_domain_events.aggregate_id) matchar hela nyckelmängden,
---     inte bara rot-id: allt som rör de raderade raderna raderas.
+--     inte bara rot-id: allt som rör de raderade raderna raderas. Speglade händelser (domain_events,
+--     event_outbox med samma id som raderade canonical-rader) och Ediel-evidens med source_message_id
+--     tas med på samma sätt; FK-höljet expanderas på nytt från de raderna tills mängden är stabil, med
+--     samma bolags- och främmande-ägar-spärrar. Stoppar en trigger en DELETE kastas felet om med
+--     ursprunglig SQLSTATE och text, prefixat test_customer_wipe_delete_blocked <tabell> (schema.tabell:trigger).
 --     Urval för referenskontrollen: endast tabeller med minst en tenant-/referenskolumn (company_id,
 --     customer_id, site_id, customer_site_id, metering_point_id, entity_id, resource_id, aggregate_id,
 --     external_customer_id) eller en FK mot någon tabell i raderingsmängden, samt revisionstabellerna,
@@ -239,6 +243,27 @@ BEGIN
 END
 $hits$;
 
+-- Diagnostik när en trigger stoppar en DELETE: aktiva icke-interna triggers på mängdens tabeller vars
+-- funktion syns i felets kontext, som "schema.tabell:trigger". Felet kastas om med ursprunglig SQLSTATE
+-- och ursprungligt meddelande efter prefixet test_customer_wipe_delete_blocked <tabell> (<triggers>).
+CREATE FUNCTION pg_temp.gridex_wipe_blocked_v1(p_set regclass, p_rel regclass, p_ctx text) RETURNS text
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $blk$
+DECLARE
+  v_out text;
+BEGIN
+  EXECUTE format($q$
+    SELECT string_agg(DISTINCT n.nspname || '.' || c.relname || ':' || t.tgname, ', ')
+    FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+    JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE NOT t.tgisinternal AND t.tgenabled <> 'D'
+      AND (t.tgrelid IN (SELECT DISTINCT rel FROM %s) OR t.tgrelid = $1)
+      AND position(p.proname || '(' IN $2) > 0$q$, p_set) USING p_rel, coalesce(p_ctx, '') INTO v_out;
+  RETURN format('test_customer_wipe_delete_blocked %s (%s)',
+    coalesce((SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = p_rel), p_set::text),
+    coalesce(v_out, 'ingen trigger identifierad'));
+END
+$blk$;
+
 CREATE FUNCTION pg_temp.gridex_wipe_delete_set_v1(p_set regclass) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $del$
 DECLARE
@@ -247,6 +272,11 @@ DECLARE
   v_sel text[] := '{}';
   v_i int := 0;
   v_out jsonb;
+  v_state text;
+  v_msg text;
+  v_detail text;
+  v_hint text;
+  v_ctx text;
 BEGIN
   FOR r IN EXECUTE format('SELECT DISTINCT s.rel FROM %s s ORDER BY 1', p_set) LOOP
     v_i := v_i + 1;
@@ -255,8 +285,15 @@ BEGIN
     v_sel := v_sel || format('(%L, (SELECT count(*) FROM d%s))', r.rel::text, v_i);
   END LOOP;
   IF v_i = 0 THEN RETURN '{}'::jsonb; END IF;
-  EXECUTE format('WITH %s SELECT coalesce(jsonb_object_agg(n, c) FILTER (WHERE c > 0), ''{}'') FROM (VALUES %s) v(n, c)',
-    array_to_string(v_ctes, ', '), array_to_string(v_sel, ', ')) INTO v_out;
+  BEGIN
+    EXECUTE format('WITH %s SELECT coalesce(jsonb_object_agg(n, c) FILTER (WHERE c > 0), ''{}'') FROM (VALUES %s) v(n, c)',
+      array_to_string(v_ctes, ', '), array_to_string(v_sel, ', ')) INTO v_out;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_detail = PG_EXCEPTION_DETAIL,
+      v_hint = PG_EXCEPTION_HINT, v_ctx = PG_EXCEPTION_CONTEXT;
+    RAISE EXCEPTION USING ERRCODE = v_state, DETAIL = v_detail, HINT = v_hint,
+      MESSAGE = pg_temp.gridex_wipe_blocked_v1(p_set, NULL, v_ctx) || ': ' || v_msg;
+  END;
   RETURN v_out;
 END
 $del$;
@@ -285,6 +322,11 @@ DECLARE
   v_root_ids uuid[];
   v_uuid_re text := '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
   v_res jsonb;
+  v_state text;
+  v_msg text;
+  v_detail text;
+  v_hint text;
+  v_ctx text;
   v_key_text text[];
   v_hits text[] := '{}';
   v_mode_keys boolean;
@@ -576,7 +618,13 @@ BEGIN
           v_progress := true;
           v_counts := jsonb_set(v_counts, ARRAY[r.rel::text], to_jsonb(coalesce((v_counts ->> r.rel::text)::bigint, 0) + v_n));
         END IF;
-      EXCEPTION WHEN foreign_key_violation THEN NULL;
+      EXCEPTION
+        WHEN foreign_key_violation THEN NULL;
+        WHEN OTHERS THEN
+          GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_detail = PG_EXCEPTION_DETAIL,
+            v_hint = PG_EXCEPTION_HINT, v_ctx = PG_EXCEPTION_CONTEXT;
+          RAISE EXCEPTION USING ERRCODE = v_state, DETAIL = v_detail, HINT = v_hint,
+            MESSAGE = pg_temp.gridex_wipe_blocked_v1('wipe_rows'::regclass, r.rel, v_ctx) || ': ' || v_msg;
       END;
     END LOOP;
     -- Rader som fortfarande finns.
@@ -855,7 +903,13 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
     'public.canonical_energy_flow_events:site_id',
     'public.normalized_metering_values:site_id',
     'public.metering_points:customer_site_id',
-    'public.canonical_domain_events:aggregate_id:keys'
+    'public.canonical_domain_events:aggregate_id:keys',
+    -- Speglade händelser och evidensrader utan FK som bär id:n från raderade rader.
+    'public.domain_events:id:keys',
+    'public.event_outbox:id:keys',
+    'gridex_received_sources.sources:source_message_id:keys',
+    'gridex_ediel_inbound_context.receipts:source_message_id:keys',
+    'gridex_ediel_technical_ack.sources:source_message_id:keys'
   ]::text[],
   p_storage_refs => ARRAY[
     'public.customer_authorization_documents:storage_bucket:file_path',
@@ -871,6 +925,7 @@ SELECT pg_temp.gridex_wipe_flagged_test_customers_v1(
 
 DROP FUNCTION pg_temp.gridex_wipe_flagged_test_customers_v1(jsonb, integer, uuid[], text[], text[], text[], text[], text[], text[]);
 DROP FUNCTION pg_temp.gridex_wipe_delete_set_v1(regclass);
+DROP FUNCTION pg_temp.gridex_wipe_blocked_v1(regclass, regclass, text);
 DROP FUNCTION pg_temp.gridex_wipe_ref_hits_v1(regclass, boolean, boolean, regclass, uuid[], text[], text, text[]);
 DROP FUNCTION pg_temp.gridex_wipe_key_pred_v1(regclass, regclass);
 DROP FUNCTION pg_temp.gridex_wipe_substring_pred_v1(regclass);
