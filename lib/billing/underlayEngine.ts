@@ -805,9 +805,22 @@ function isPriceTimelineConflict(issue: JsonRecord): boolean {
   return issue.code === "PT409" && issue.message === "billing_price_timeline_changed";
 }
 
+// TERM01.05: the store names the contract whose supply/contract/price basis it refused.
+function isPriceBasisRefusal(issue: JsonRecord): boolean {
+  return issue.code === "23514" && issue.message === "billing_underlay_supply_contract_price_basis_required";
+}
+
+function refusedPriceBasisContract(error: unknown, companyId: string): string | null {
+  return isPriceBasisRefusal(object(error)) ? scopedContract(error, companyId) : null;
+}
+
 function conflictedPriceContract(error: unknown, companyId: string): string | null {
+  return isPriceTimelineConflict(object(error)) ? scopedContract(error, companyId) : null;
+}
+
+function scopedContract(error: unknown, companyId: string): string | null {
   const issue = object(error);
-  if (!isPriceTimelineConflict(issue) || typeof issue.details !== "string") return null;
+  if (typeof issue.details !== "string") return null;
   let scope: JsonRecord;
   try {
     scope = object(JSON.parse(issue.details));
@@ -1702,6 +1715,26 @@ async function generateBillingUnderlaysOnce(
       }
       break;
     } catch (error) {
+      // A refused price basis is isolated on every pass: only that contract is
+      // held for review and the remaining commands are re-sent as a new batch.
+      const basisContractId = refusedPriceBasisContract(error, input.companyId);
+      if (basisContractId && eligibleStores.some(({ underlay }) => underlay.contract_id === basisContractId)) {
+        priceTimelineReviewContracts.add(basisContractId);
+        const refused = eligibleStores.filter(({ underlay }) => underlay.contract_id === basisContractId);
+        eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== basisContractId);
+        for (const { result } of refused) {
+          results.push({
+            ...result,
+            underlayId: null,
+            status: "needs_review",
+            warnings: [
+              ...result.warnings,
+              "billing_underlay_supply_contract_price_basis_required: Avtalets leverans-, avtals- eller prisunderlag täcker inte perioden. Underlaget behöver granskas.",
+            ],
+          });
+        }
+        continue;
+      }
       const contractId = isolateTimelineConflicts ? conflictedPriceContract(error, input.companyId) : null;
       if (!contractId || !eligibleStores.some(({ underlay }) =>
         underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,

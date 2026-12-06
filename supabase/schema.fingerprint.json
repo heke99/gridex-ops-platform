@@ -92,12 +92,12 @@
   ],
   "sections": {
     "columns": {
-      "count": 16174,
-      "sha256": "b6155f6df1a25744e79e9ba0d91581098cfc5814a1debf933382c9fdffcc816d"
+      "count": 16215,
+      "sha256": "41ebd30e2f0fe0a405d1ae038b152398034fe4038753f4edf5af253f02a68bbb"
     },
     "constraints": {
-      "count": 5491,
-      "sha256": "50d709cd56fbeb1cf80226878316db50b4afabdcd2688fb7133a47c8ea4dd042"
+      "count": 5509,
+      "sha256": "33f5c6234e26e602cc87b390c7c1cf533aaa858dbe03dfe17ab8a8af1a58443e"
     },
     "enums": {
       "count": 4,
@@ -108,28 +108,28 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 4882,
-      "sha256": "28c9a92fd70025d6b4765e3d80c94d82d5ae1c23d708b9fb3b4143bac6c2c060"
+      "count": 4910,
+      "sha256": "7d8f44807d9931126706c60588cd7eaacfe66474899445f713ff33ba2e9e5b4f"
     },
     "functions": {
-      "count": 2910,
-      "sha256": "34b0f3c6afa2e936f8758df40a5b79b75841b30d101db0b9b02fa6b03eae4885"
+      "count": 2928,
+      "sha256": "09ffe7ab67be18688510c0a59d7ec6be4aa84eff2265ec827c1a3d278938dd20"
     },
     "indexes": {
-      "count": 3318,
-      "sha256": "d3eeb5e321b2b87fd89a706a0ee55952fdf12f1ca1b6ab2c018d26cbf61485b1"
+      "count": 3326,
+      "sha256": "50043007fe0cabb5c7e52f93b5d7dfa0cab090eeda0e4c9e405834fc2136d674"
     },
     "policies": {
       "count": 2660,
       "sha256": "643377337abd169176f764952e0aea7bfb055cd24a075fc153478bd1b73863f4"
     },
     "relation_grants": {
-      "count": 18307,
-      "sha256": "df696d7ac0b5aaf15249209fce507efaa92a76c26ab7be2223adcdd2ce5557c6"
+      "count": 18342,
+      "sha256": "d69c2bc271f20e2afe1ba89595e6ff5e78aa6b6fe2a9f39576afe0410f140f4a"
     },
     "relations": {
-      "count": 1157,
-      "sha256": "b3497e777fbb20365b46ee041ff7a721483f8d04deb1696a08f735be0aa3f66d"
+      "count": 1161,
+      "sha256": "ad352b1051b9e2ba4ef231b6a5bd6e79f1d50f8f5e82bdff11042fc91203bdad"
     },
     "schema_grants": {
       "count": 237,
@@ -140,9 +140,9 @@
       "sha256": "e088e4cc9c5f4cb64da67b217c57ee4df8ccb2a5d717d5c075ca7212e2064f7a"
     },
     "triggers": {
-      "count": 1859,
-      "sha256": "26346dedcdbd1633f8e39b24906a4b28d4b537ef21d64dcd2892cd1ff9f42859"
+      "count": 1862,
+      "sha256": "5ef812d28c47c1c628eab797bdc7b0c14f237961608f00b0867d7540040848b4"
     }
   },
-  "sha256": "fd1d291f3caf4e4aa3a6aab43b67f73d478ae1f05e97219ee9b606837df83f00"
+  "sha256": "6532d1607114fc89cfa492fc8fd5e0f4059f1b5ce4b0fdb137fce0a182a4b54c"
 }

@@ -34,6 +34,7 @@ export const CANONICAL_EMAIL_EVENT_LABELS: Record<string, string> = {
   'switch.confirmed': 'Leverantörsbyte bekräftat',
   'switch.action_required': 'Komplettering behövs',
   'customer.welcome_active': 'Välkommen som kund',
+  'portal.access_closure_notice': 'Avisering om stängd kundportal',
 }
 
 export type EmailEventRuleRepairReport = {
@@ -58,6 +59,7 @@ export const DEFAULT_EMAIL_EVENT_RULES = [
   { event_key: 'switch.confirmed', template_key: 'switch.confirmed' },
   { event_key: 'switch.action_required', template_key: 'switch.action_required' },
   { event_key: 'customer.welcome_active', template_key: 'customer.welcome_active' },
+  { event_key: 'portal.access_closure_notice', template_key: 'portal.access_closure_notice' },
 ]
 
 const DEFAULT_TEMPLATE_BY_EVENT = new Map(DEFAULT_EMAIL_EVENT_RULES.map((rule) => [rule.event_key, rule.template_key]))
