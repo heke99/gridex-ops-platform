@@ -32,22 +32,22 @@ Flikarna Start här, Flikregister, Ändringar v54, Välj meddelande, Fältuppsla
 | `testfall` | Indata och förväntat utfall. Fältraderna har TF1 (fältet saknas), TF2 (otillåtet värde) och TF3 (Gridex bygger meddelandet). Hänvisningar till VF-, GF-, VT- och VD-fall står efter "Se". |
 | `kalla_dokument`, `kalla_sida`, `kalla_citat` | Källdokument, sida (eller cell) och ordagrant citat ur källan. Alltid ifyllda för KÄLLA och HÄRLEDD. Vad citatet belägger framgår av `citat_typ`. |
 | `citat_typ` | Omgång 9. `statustabell`: fältets rad i §2.2-tabellen (Uppgifter i PRODAT 26-A eller P 27.A r1 s. 14–25); belägger status och notering, efter " … " kan ett utdrag om väg eller format följa. `utdrag`: ordagrant utdrag på angiven sida som innehåller regelns fältnummer, kod, element eller segment (maskinellt filter), eller fallbeskrivning med samma fallnummer. `manuellt utdrag`: utdrag som lästs manuellt mot sidan. `beslut`: citat ur läs- eller kontrollbesluten. Ett `utdrag` belägger fältets väg och namn och ibland inte allt i regeln; läs sidan i `kalla_sida` vid tvekan. |
-| `provar_regel` | Bara för PROV: ID för regeln som testfallet prövar (KÄLLA, HÄRLEDD, BESLUT, GRIDEX eller LUCKA, aldrig INFO), eller `okopplad`. |
+| `provar_regel` | Bara för PROV: ID för regeln som testfallet prövar, eller `okopplad`. Från omgång 10 är ett prov kopplat bara när provraden själv anger regelns ID, fältnummer eller kod och regeln har samma variant (t.ex. Z14VH, inte Z14N eller Z13). `okopplad` betyder att provet prövar meddelandet och fälten enligt indata; det hindrar inte bygget. |
 | `kolumner` | Alla övriga kolumner i flikraden. Det är underlaget när meningarna ovan är för korta. |
 
 ## 3. Säkerhetsnivåer och hur en avvikelse rapporteras
 
-Från omgång 6 bygger säkerheten på innehållet i varje rad. I omgång 9 är slutgranskningens rättelser införda: designval har GRIDEX, EIFS-text som var kopplad till fel beslut har KÄLLA, och varje BESLUT-ID i `sakerhet_grund` finns i beslutstabellen. I omgång 8 är läs- och kontrollbesluten införda (manuell läsning av LUCKA-rader och en kontrollrunda av KÄLLA- och HÄRLEDD-grupper), och nivåerna GRIDEX och PROV är nya.
+Från omgång 6 bygger säkerheten på innehållet i varje rad. I omgång 10 är rader med delvis stöd i källan delade: KÄLLA- eller HÄRLEDD-delen har radens ID och LUCKA-delen samma ID med `-LUCKA`. Jämför koden mot båda raderna. I omgång 9 är slutgranskningens rättelser införda: designval har GRIDEX, EIFS-text som var kopplad till fel beslut har KÄLLA, och varje BESLUT-ID i `sakerhet_grund` finns i beslutstabellen. I omgång 8 är läs- och kontrollbesluten införda (manuell läsning av LUCKA-rader och en kontrollrunda av KÄLLA- och HÄRLEDD-grupper), och nivåerna GRIDEX och PROV är nya.
 
 | Säkerhet | Antal | Betydelse | Om koden avviker |
 |---|---|---|---|
-| `KÄLLA` | 32 756 | Byggbar regel. Ordagrant citat, dokument och sida står i `kalla_citat`, `kalla_dokument` och `kalla_sida`. För PRODAT-fält är den tryckta statusen kontrollerad mot §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
-| `HÄRLEDD` | 7 034 | Entydig sammanläsning av angivna källställen, med citat och sida. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
-| `BESLUT` | 1 129 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
-| `GRIDEX` | 444 | Gridex eget design- eller implementationskrav, inte en Ediel-källregel. | Rapportera som **AVVIKELSE MOT GRIDEX-KRAV**, aldrig som FEL mot Ediel. |
-| `PROV` | 5 063 | Testfall. `provar_regel` anger regeln som prövas (1 746 är `okopplad`). Pekar aldrig på INFO. | Kör testfallet; ett fel rapporteras mot regeln i `provar_regel` med den regelns säkerhet (pekar den på LUCKA rapporteras LUCKA). Ett okopplat prov är ett Gridex regressionsprov och aldrig ensam grund för FEL. |
-| `INFO` | 5 329 | Förklaring, rubrik, navigering, exempelkatalog eller testdata. Ingen byggregel. | Jämför inte. |
-| `LUCKA` | 1 509 | Allt annat. Luckans post står först i `lucka` och i LUCKLISTA.md. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
+| `KÄLLA` | 32 798 | Byggbar regel. Ordagrant citat, dokument och sida står i `kalla_citat`, `kalla_dokument` och `kalla_sida`. För PRODAT-fält är den tryckta statusen kontrollerad mot §2.2-tabellen. | Rapportera som **FEL**. Citera källan. |
+| `HÄRLEDD` | 7 129 | Entydig sammanläsning av angivna källställen, med citat och sida. | Rapportera som **FEL** och ange att regeln är härledd. Läs källorna innan rapporten. |
+| `BESLUT` | 1 076 | Ägarens beslut 2026-12-05 inom vad källan tillåter. ID i `sakerhet_grund`. | Rapportera som **FEL MOT BESLUT** med beslutets ID. |
+| `GRIDEX` | 476 | Gridex eget design- eller implementationskrav, inte en Ediel-källregel. | Rapportera som **AVVIKELSE MOT GRIDEX-KRAV**, aldrig som FEL mot Ediel. |
+| `PROV` | 5 115 | Testfall. `provar_regel` anger regeln som prövas (4 093 är `okopplad`). Pekar aldrig på INFO. | Kör testfallet; ett fel i ett kopplat prov rapporteras mot regeln i `provar_regel` med den regelns säkerhet (pekar den på LUCKA rapporteras LUCKA). Ett okopplat prov prövar meddelandet/fältet enligt indata; det är ett Gridex regressionsprov, hindrar inte bygget och är aldrig ensam grund för FEL. |
+| `INFO` | 5 170 | Förklaring, rubrik, navigering, exempelkatalog eller testdata. Ingen byggregel. | Jämför inte. |
+| `LUCKA` | 1 511 | Allt annat. Luckans post står först i `lucka` och i LUCKLISTA.md. | Kontrollera att koden följer det tillfälliga valet i lucklistan. Rapportera avvikelse som **LUCKA**, aldrig som FEL. |
 
 **Varning.** En rad med LUCKA eller INFO är aldrig ensam grund för FEL. En LUCKA betyder inte att regeln är fel, bara att den inte kunde beläggas; leta efter en KÄLLA-, HÄRLEDD- eller BESLUT-rad för samma meddelande och fält. Om ingen sådan finns, rapportera som LUCKA. En maskinell kontroll av nyckeltermer kan inte se gråmarkering (Bilaga 4) eller källor utanför underlaget (EU 2023/1162, eSett, UN-katalogerna); sådana rader är inte KÄLLA.
 

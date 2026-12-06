@@ -131,6 +131,70 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 10: rättelser efter kontrollen av omgång 9 (K9-01–K9-09)
+
+Underlag: `kontroll/KONTROLL_omg9.md`. Skript: inst.py, provlib.py, infolib.py, omg10_data.py, omg10_luck.py, omg10_write.py (enda skrivaren av arbetsboken och exporten i omgång 10), kontroll10.py och doc10.py, tillsammans med omg9_lib.py, v6lib.py, klass6.py och rdo8.py. Skripten ligger utanför repot och är inte incheckade. Varje ändrad cell står i `kontroll/ANDRINGAR_omg10.tsv.gz` (12 174 cellskillnader mot omgång 9).
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 9 | Omgång 10 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 32 756 | 32 798 | 26 836 | 5 962 |
+| HÄRLEDD | 7 034 | 7 129 | 6 935 | 194 |
+| BESLUT | 1 129 | 1 076 | 617 | 459 |
+| GRIDEX | 444 | 476 | 476 | 0 |
+| PROV | 5 063 | 5 115 | 5 115 | 0 |
+| INFO | 5 329 | 5 170 | 5 170 | 0 |
+| LUCKA | 1 509 | 1 511 | 1 496 | 15 |
+
+Antalet poster är 53 275 (11 nya LUCKA-delar av delade rader).
+
+### Rättelser
+
+| Fynd | Åtgärd | Rader |
+|---|---|---|
+| K9-01 | P-DE-045-22 lyder nu "Element 2005 (Date/time/period) i DTM – Tidzon (fält 206): … Skriv ZZZ i denna instans; övriga DTM-instanser har egna värden", med citat ur DTM – Tidzon på s. 45. Samma fel (fast värde i en elementregel för ett segment som förekommer i flera instanser med olika värden) fanns på andra rader: DTM 2005 och 2379, NAD 3035, RFF 1153, CCI 6313, FTX 4451 och UNH 0054 i PRODAT/APERAK samt UNH 0065/0054 och PIA 7143 (C212) i UTILTS. Alla har fått instansen i regeltexten och i kolumnen Byggbeslut och citerar instansens tabell. | 82 |
+| S8-17 (punkt 3) | P26-R4-E2SE6A-Z10M-F224-FÖRSTA citerar Bilaga 4 (P 26.A r4 s. 125): "224 Meter no. Mätarnummer Ej blankt Z10: fält 224 får ej ha samma värde som fält 225", och §2.2-raden för fält 224. Grannfältsutdraget i Z06E-F-219 är borttaget. Samma mönster (utdrag efter " … " som är §2.2-rad eller notering för ett annat fält och inte nämner radens fält) är borttaget i ytterligare 298 statustabell-citat. | 300 |
+| K9-02 (MC-05) | Nivån HÄRLEDD är rätt mot källan: första meningen är ordagrann (Uppgifter i PRODAT rad 2), men att valet mellan 23-DDQ-PRODAT och 23-DGI-PRODAT följer avsändarens roll är en sammanläsning. Texten i omgång 9-avsnittet nedan är rättad; export och arbetsbok har HÄRLEDD. | 1 |
+| K9-03 (PROV) | Alla 3 317 kopplade PROV är prövade. En koppling behålls bara om provraden uttryckligen anger regelns ID (kolumn med "Regel" i namnet), fältnummer (JSON `falt`/`fel`, A904, "F" eller "fält" + nummer, prov-ID) eller kod (A903, ERC), och regeln har samma variant (exakt undertyp, eller en regel för bara huvudtypen; Z04-Z25 är en egen variant). Behållna: 783. Omkopplade till ett regel-ID som provraden själv anger och som uppfyller villkoren: 239. Okopplade ("okopplad – prövar <meddelande>/<fält> enligt indata"): annan variant 1 299, annat fält 654, varken fält, kod eller regel-ID 342. De 10 i K9-03: 8 okopplade, V30-Z14VH-063 → Z14VH-F-227 (provets egen Regel-ID) och V29-Z14S-006 behåller Z14S-F-321 (provraden anger Z14S-F-321 och kvittensen ERC 41 + A904 321). | 3 317 |
+| K9-08 (BESLUT) | En BESLUT-rad i fältkatalogen ska ha ett beslut som gäller radens fält. E3 (mottagen APERAK 27/34) och E41 (Gridex ERC-bygge med 503, 504, 505, 528, 529, 531 och BGM) var kopplade till fältrader för APERAK och UTILTS-ERR som beslutet inte gäller. Samma prövning av alla beslut (E2, Svk1, Svk3, Svk4, Svk13, Svk15 med flera) gav inga fler. Rader där ett annat beslut gäller fältet behåller det (0); övriga har fältets rad i fälttabellen som citat och HÄRLEDD (38), eller LUCKA L-V54-15 när fältraden inte fanns på angivna sidor (15). | 53 |
+| K9-09 (INFO) | Samma mönster som granskaren: INFO-rad med normativt ord (ska, får inte, måste, krävs, anges, obligatorisk, frivillig, utelämnas, ERC …), imperativ i början (Ange, Knyt, Bygg, Kräv …) eller en EIFS-punkt som börjar med "att". 223 kandidater: 11 KÄLLA (EIFS-text eller §2.2-status, t.ex. Z01L-F-237 och EIFS-D-11-02-006), 12 HÄRLEDD (samma regel finns på en KÄLLA- eller HÄRLEDD-rad), 52 PROV (provfall och provsteg i TGT/AGT-flikar), 32 GRIDEX (Gridex egna implementationsregler, t.ex. "Bevara …"), 52 LUCKA (ingen källtext), 39 INFO med hänvisning till regelraden (fortsättningsnoter P-F-067–069 till P-F-066) och 25 INFO efter prövning (rapporterade värden och navigering). | 223 |
+| Punkt 7 och K9-06 (LUCKA) | LUCKA-rader som följer direkt av §3.3, segmenttabellerna, Bilaga 2 eller §2.2 har KÄLLA eller HÄRLEDD med citat: L-V54-10 → KÄLLA 6, L-V54-12 → HÄRLEDD 6, L-V54-12 → KÄLLA 9, L-V54-14 → HÄRLEDD 23, L-V54-19 → HÄRLEDD 6, L-V54-19 → KÄLLA 6. De 15 raderna i K9-06 är lästa manuellt. | 56 |
+| Punkt 8 (delvis stöd) | De 15 raderna med svar helt eller delvis i källan i `kontroll/STICKPROV_omg9.tsv`: 11 delade i en KÄLLA- eller HÄRLEDD-del med citat (radens ID) och en LUCKA-del (ID + `-LUCKA`, sist i samma flik), 4 stöds helt och har nivå utan delning. **Återstår:** uppskattningsvis 450 LUCKA-rader (95 % KI 290–660, räknat på 30 % av 1 500) med delvis stöd som inte är delade. | 15 |
+
+### Eget stickprov omgång 10
+
+| Urval | n | Utfall |
+|---|---|---|
+| Kvarvarande PROV-kopplingar, seed 2026121010 | 50 | Rätt regel (samma variant och fält, kod eller regel-ID som provraden anger): **50**. Fel: **0** (0 %, 95 % KI 0–7,1 %). Under omgångens gång prövades två tidigare urval på 50; felen där (en prov utan variant kopplad till en Z13S/Z14S-regel, prov vars fält bara stod i gruppnamnet, enstaka koder som "E31" som råkade vara regel-ID) ledde till skärpta villkor innan det slutliga urvalet drogs. |
+
+Bedömningen per rad står i `kontroll/STICKPROV_omg10.tsv`.
+
+### Kontrollutfall omgång 10
+
+| Kontroll | Utfall |
+|---|---|
+| Interna länkar brutna | **0** av 23 596; Prövar regel-länkar till fel rad **0** av 1 022 |
+| Tabeller | 481 tabeller, **0** fel |
+| R/D/O-celler ändrade / Fältkatalogens R/D/O mot §2.2-tabellen | **0** av 53 561 / **0** avvikande av 3 063 prövbara |
+| Ändrade celler utan logg | **0** |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan `citat_typ` | **0** / **0** / **0** |
+| Utdrag utan regelns fältnummer, kod, element eller segment, eller bara sidfot | **0** |
+| K9-01: elementregel med "Skriv alltid" för segment med flera instanser / P-DE-045-22 | **0** / "Element 2005 (Date/time/period) i DTM – Tidzon (fält 206): status M; format an..3. Skriv ZZZ i denna instans; övriga DTM-instanser har egna värden." |
+| S8-17: F224 citerar Bilaga 4 / grannfältsutdrag i Z06E-F-219 | ja / **0** |
+| MC-05: nivå i exporten och i denna fil | HÄRLEDD / HÄRLEDD |
+| PROV kopplade utan stöd (regel-ID, fält eller kod och samma variant) / kopplade / okopplade | **0** / 1 022 / 4 093 |
+| PROV som pekar på INFO / utan Prövar regel / okänt ID / pekar på PROV / förväntat ur fel kolumn | **0** / **0** / **0** / **0** / **0** |
+| INFO med regelmening utan nivå eller hänvisning | **0** |
+| BESLUT i fältkatalogen där beslutet inte gäller fältet / BESLUT-ID utanför beslutstabellen / EIFS-text utan frist | **0** / **0** / **0** |
+| Delade rader / fel i delningen / stickprovsrader med svar som står kvar som LUCKA utan delning | 11 / **0** / **0** |
+| KÄLLA eller HÄRLEDD med designval / med "finns inte i underlaget och prövas separat" | **0** / **0** |
+| LUCKA utan post / ID som saknas i listan / grund utan ID / poster utan rader / antal mot exporten | **0** / **0** / **0** / **0** / **0** (43 poster) |
+| Rättade regler som inte står i exporten | **0** av 93 |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 53 275 av 53 275, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 9: rättelser efter slutgranskningen av omgång 8 (S8-01–S8-17)
 
 Underlag: `kontroll/SLUTGRANSKNING_v54_omg8.md`. Skript: omg9_lib.py, omg9_data.py, omg9_luck.py, omg9_write.py (enda skrivaren av arbetsboken och exporten i omgång 9), kontroll9.py och doc9.py, tillsammans med v6lib.py, klass6.py och rdo8.py. Skripten ligger utanför repot och är inte incheckade. Varje ändrad cell står i `kontroll/ANDRINGAR_omg9.tsv.gz` (58 962 cellskillnader mot omgång 8).
@@ -151,7 +215,7 @@ Underlag: `kontroll/SLUTGRANSKNING_v54_omg8.md`. Skript: omg9_lib.py, omg9_data.
 
 | Fynd | Åtgärd | Rader |
 |---|---|---|
-| S8-01, S8-02 | MC-05: "23-DDQ-PRODAT eller 23-DGI-PRODAT" återställt med fullständigt citat (Uppgifter i PRODAT rad 2; P 26.A r4 s. 17 och 122), nu KÄLLA. BD-04: rollen DGI och DDQ-alternativet står i regeltexten. Alla 87 rättade regler från omgång 8 är genomlästa mot listan över FEL och MOTSÄGELSE: FP-02 fick citatet för A904 vid ERC 41 (s. 95) i stället för fält 260, TM-11 fragmentet "5 §." borttaget, VT-26 meningen om EIFS 2026:8 (utanför underlaget) struken, P26-R4-10-NO-OLD-METER fick §2.2-raden (225 är R i Z10). Övriga kontrollerades mot §2.2 (210/211 i Z05, 313, 209 i Z13/Z14) och EIFS (dag 12, 63 A) utan anmärkning. | 6 |
+| S8-01, S8-02 | MC-05: "23-DDQ-PRODAT eller 23-DGI-PRODAT" återställt med fullständigt citat (Uppgifter i PRODAT rad 2; P 26.A r4 s. 17 och 122). Nivån är HÄRLEDD (rättat i omgång 10; här stod tidigare felaktigt "nu KÄLLA"). BD-04: rollen DGI och DDQ-alternativet står i regeltexten. Alla 87 rättade regler från omgång 8 är genomlästa mot listan över FEL och MOTSÄGELSE: FP-02 fick citatet för A904 vid ERC 41 (s. 95) i stället för fält 260, TM-11 fragmentet "5 §." borttaget, VT-26 meningen om EIFS 2026:8 (utanför underlaget) struken, P26-R4-10-NO-OLD-METER fick §2.2-raden (225 är R i Z10). Övriga kontrollerades mot §2.2 (210/211 i Z05, 313, 209 i Z13/Z14) och EIFS (dag 12, 63 A) utan anmärkning. | 6 |
 | S8-03, S8-04 | KÄLLA- och HÄRLEDD-rader med "Designval", "Gridex design" eller "(ej i källan)" har GRIDEX (24 rader: de 7 i fyndet och samma mönster i övriga rader). Z04L-SWEDISH-24H-2027-01-01 och Z03-SWITCH-2027-24H har LUCKA (L27-02). Ingen KÄLLA- eller HÄRLEDD-rad har kvar sådan text. | 26 |
 | S8-07, S8-08 | BESLUT-rader kopplade till Ei2 eller D14 där regeltexten är ordagrann EIFS-text utan frist i dagar (Ei2) eller kvittensuppföljning (D14) har KÄLLA med EIFS-sidan som citat; 26 EIFS-rader med frist eller kvittens behåller sitt beslut. Varje del av sammansatta beslut-ID finns i beslutstabellen (0 saknas). | 145 |
 | S8-14 | INFO-rader med regelformulering (samma mönster som i granskningen: grunden "Rubrik eller …" och en normativ mening) är prövade: 42 har samma regel som en KÄLLA- eller HÄRLEDD-rad och fick HÄRLEDD med den radens citat, 3 fick KÄLLA ur §2.2 (streck), 3 HÄRLEDD genom riktad sökning, och 52 saknar källtext och har LUCKA (L-V54-14 för felkoder, annars L-V54-01). | 100 |
@@ -639,6 +703,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 10: inst.py, provlib.py, infolib.py, omg10_data.py, omg10_luck.py, omg10_write.py (enda skrivaren av v54 och exporten i omgång 10), kontroll10.py och doc10.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 9: omg9_lib.py, omg9_data.py, omg9_luck.py, omg9_write.py (enda skrivaren av v54 och exporten i omgång 9), kontroll9.py och doc9.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 8: omg8_data.py, omg8_luck.py, omg8_write.py (enda skrivaren av v54 och exporten i omgång 8), rdo8.py, kontroll8.py och doc8.py. Skripten ligger utanför repot och är inte incheckade.
@@ -653,20 +719,20 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 9.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 10.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 1c232f84ec423d29aa31f0ba3218fb2bfd38c8f689691f151e5682b5b15a8073 |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 41877faf9fda18f9dc9870c6109b1c351f60768b90b02f6f7f32e40cf4711531 |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | bf0cc02ba00cf8f1048acb6451acca9e288a494b5c00ec817e5e841f9b189ff7 |
-| regler_v54.jsonl.gz | eb2347348e381920a1ffa466d6c5553664b0a42165dd36444bf1e55c3bc7f376 |
-| regler_v54_meta.json | 195bf104c5d710286d544fc9ff339ffb20a434050c5542aee5d9ed5e0b936af3 |
-| regler_v54.csv.gz | 5b64a1256e726f35a6cfcd2a8df7fbe8339d86707e16ca4ce26eb611bee42a76 |
-| JAMFORELSE_INSTRUKTION.md | e617d95cb2bdf5bd86d746431a7e04727f651edd5e66df443ae3bc030e3caa3b |
+| regler_v54.jsonl.gz | 6f31fc098ba3b8736d35df7e9b8efa894ea2010eecb600392d8e2bea68a75b2b |
+| regler_v54_meta.json | 7bd74ad94184999ca104cb2b57de24eae2041cef7c14dfe0ea0e64077667b2d9 |
+| regler_v54.csv.gz | 80febcd771d2931a76184d27690dca6daf246f1b2945a028dfe83a88236ba0a3 |
+| JAMFORELSE_INSTRUKTION.md | 391574cda719826362c41a06433c5f980912f962f9dbdb09979d774c38e457a2 |
 | flyttlista_v54.tsv | 79ea3e0ac01c2f3b5427334898a90162fbad6c711ca09ee9eee67a07fd4381fc |
-| LUCKLISTA.md | 7c5a2f7a91766ccdd841a723c629310513fbfcef83064307e773c67e4396ade8 |
+| LUCKLISTA.md | b2f5f562d0e4e7a42ea8b0cc02ebe99fcb434505a5f1f86095611b867792d5d9 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | 2e657a133dd34d14fa764e65842d28c989ce60304049abe5466f0c7aec61c1a9 |
+| README.md | c55139cc04ff58bc671383112b5194ab45576b6b9a5d0cc9de605c6b77c3ef0b |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -709,6 +775,10 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 9.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg10.tsv.gz | 4339138af8ffeddaf8035038bec2a01df8af73319b2d0b4a967d4d4ea77ad6f4 |
+| kontroll/RATTADE_REGLER_omg10.tsv | f433991daf96f6c7a13c3f76a9d58ae10eb076e1a5e72d181c4214a4c3303abc |
+| kontroll/STICKPROV_omg10.tsv | e286f2c628fe7b4c2db9eda68fea5832cf1ce89ee18b930270766f8c52ff3255 |
+| kontroll/KONTROLL_omg9.md | 7bda610e55e3ba0b390952b683e406b6ed544b60ce07b143427d8001185db1c6 |
 | kontroll/ANDRINGAR_omg9.tsv.gz | b284052233d2c4eae77e48fec7a4f6ea0df3653ce15e4d7a843b30c175745257 |
 | kontroll/RATTADE_REGLER_omg9.tsv | b6dab99e3854fee3ffd14ac2d904c303fcac03f54ff7909db3bef950454778b5 |
 | kontroll/STICKPROV_omg9.tsv | 23b7dcb341429d6edd32b11b4c599a54cec1bcf575e7a3e04041faefdf9f11f2 |
