@@ -57,6 +57,10 @@ READER_SCOPE_BY_SCHEMA = {
     # fiscal-year/erasure plan forwards (20261207200000..200200); same reader scope.
     '42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 92dcc049 (PR #1298 head 36d326e6c, run 47644296741) = 42bc6c41 plus the customer-data purge
+    # system actor (account, membership grant/trigger and protection guard); same reader scope.
+    '92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
