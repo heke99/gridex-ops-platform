@@ -7,11 +7,18 @@ const actor = '00000000-0000-4000-8000-000000000200'
 const offer = '00000000-0000-4000-8000-000000000300'
 const baseUrl = `https://${project}.supabase.co`
 
-function runRoundtrip(overrides: Record<string, string> = {}, rejectCompany = false) {
+// How the synthetic canonical view reports vat_rate. 'writer' mirrors the
+// real gridex_upsert_internal_contract_offer normalization (schema.sql:
+// percent 1..100 -> fraction, e.g. 25 -> 0.25); 'percent_leak' simulates a
+// regression where the percent unit reaches the canonical row unchanged.
+type CanonicalVat = 'writer' | 'percent_leak'
+
+function runRoundtrip(overrides: Record<string, string> = {}, rejectCompany = false, canonicalVat: CanonicalVat = 'writer') {
   const preloader = `
     const baseUrl = ${JSON.stringify(baseUrl)};
     const offer = ${JSON.stringify(offer)};
     const company = ${JSON.stringify(company)};
+    const canonicalVat = ${JSON.stringify(canonicalVat)};
     let payload;
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(input);
@@ -24,7 +31,9 @@ function runRoundtrip(overrides: Record<string, string> = {}, rejectCompany = fa
         return Response.json({ ok: true, company_id: ${rejectCompany ? 'null' : 'company'}, offer: { id: offer } });
       }
       if (path === '/rest/v1/canonical_internal_contract_offers_v') {
-        return Response.json([{ ...payload, id: offer, company_id: company, contract_product_id: 'product', contract_product_version_id: 'version', version_series_id: 'series', currently_sellable: false }]);
+        const raw = Number(String(payload.vat_rate ?? 25).replace(',', '.'));
+        const vat_rate = canonicalVat === 'writer' && raw > 1 && raw <= 100 ? raw / 100 : raw;
+        return Response.json([{ ...payload, vat_rate, id: offer, company_id: company, contract_product_id: 'product', contract_product_version_id: 'version', version_series_id: 'series', currently_sellable: false }]);
       }
       if (path === '/rest/v1/rpc/gridex_delete_unused_contract') return Response.json({ ok: true });
       throw new Error('Unknown synthetic request');
@@ -70,6 +79,25 @@ describe('staging contract roundtrip guarded writer', () => {
       p_pricing_snapshot: { energy_direction: 'consumption' },
     })
     expect(result.requests[1].query).toMatchObject({ id: `eq.${offer}`, company_id: `eq.${company}` })
+    expect(result.requests[2].body).toEqual({ p_company_id: company, p_actor_user_id: actor, p_offer_id: offer })
+  })
+
+  it('accepts the canonical VAT fraction the writer stores for the percent the admin UI sends', () => {
+    const result = runRoundtrip()
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.requests[0].body.p_payload.vat_rate).toBe(25)
+    expect(result.requests[0].body.p_pricing_snapshot).toMatchObject({ vat_rate: 0.25, vat_rate_percent: 25 })
+  })
+
+  it('fails, and still removes the draft, when the canonical row leaks the percent unit instead of the fraction', () => {
+    const result = runRoundtrip({}, false, 'percent_leak')
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('vat_rate mismatch: expected 0.25, got 25')
+    expect(result.requests.map(request => request.path)).toEqual([
+      '/rest/v1/rpc/gridex_upsert_internal_contract_offer_v2',
+      '/rest/v1/canonical_internal_contract_offers_v',
+      '/rest/v1/rpc/gridex_delete_unused_contract',
+    ])
     expect(result.requests[2].body).toEqual({ p_company_id: company, p_actor_user_id: actor, p_offer_id: offer })
   })
 
