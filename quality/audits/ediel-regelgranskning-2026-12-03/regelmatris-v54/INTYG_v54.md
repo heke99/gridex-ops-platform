@@ -60,7 +60,7 @@ Gränserna är 2 % för KÄLLA och 3 % för HÄRLEDD. Punktskattningarna i de se
 
 - **Inget nytt stickprov.** Slutgranskningen av omgång 17 bedömde rättelserna som mekaniska och avgränsade och angav att det räcker att läsa om alla BESLUT-rader och de rader som R2 och R3 berör.
 - **Alla 71 BESLUT-rader** är lästa mot ägarens text: 0 rader saknar ägarens text, och ingen är ett testkrav (`kontroll/BESLUT_GENOMGANG_omg18.tsv`). Raderna som R2 och R3 berör (PF-Z18V-324, E30-raderna och E11) är lästa mot källan och ägarens text.
-- **Alla maskinella kontroller ger 0 fel** (KONTROLL_v54.md, omgång 18). Bland dem: ingen BESLUT-rad saknar ägarens text eller är ett testkrav; alla VF-rader är HÄRLEDD eller KÄLLA; E37-valet för Z18 har samma nivå i alla rader; ingen rad har "Beslut 2026-12-05 (X, stängd …)", "Ersatt driftval:" eller "Tidigare driftval:"; ingen rad räknar Ei3-fristen från Gridex sändtid plus 30 minuter; nya citat finns ordagrant i källtexterna.
+- **Alla maskinella kontroller ger 0 fel** (KONTROLL_v54.md, omgång 18). Bland dem: ingen BESLUT-rad saknar ägarens text eller är ett testkrav; alla VF-rader är HÄRLEDD eller KÄLLA; ingen rad med E37-valet för Z18 är BESLUT, och alla HÄRLEDD-rader som hänvisar till E30 har märkningen Gridex tolkning (E30); ingen rad har "Beslut 2026-12-05 (X, stängd …)", "Ersatt driftval:" eller "Tidigare driftval:"; ingen rad räknar Ei3-fristen från Gridex sändtid plus 30 minuter; nya citat finns ordagrant i källtexterna.
 - Fältkatalogen och R/D/O stämmer cell för cell mot "Uppgifter i PRODAT" och mot UTILTS §3.7.
 - De maskinella kontrollerna kan inte avgöra om en rad avgör en källkonflikt som ingen har avgjort. Det fångas bara av läsning, som i slutgranskningarna och stickproven ovan.
 
