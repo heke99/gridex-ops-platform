@@ -1,6 +1,6 @@
 # Rättelser till Ediel – byggmatris v54
 
-Brev till Ediel kundtjänst, Svenska kraftnät. Utkast 2026-12-06 (omgång 16). Posterna R-01–R-15 motsvarar frågorna F-055–F-069 i omgång 13. Ägaren har besvarat alla punkter 2026-12-06. Där svaret anger vilken källa som gäller följer matrisen den; för R-08 (fält 530a i S07) och R-11 (spärrlistan) anger svaret inte vilken källa som har företräde, och tillämpningen under punkten är Gridex tolkning (R-08) respektive ägarens tillfälliga driftval Svk34 (R-11). Brevet står kvar, eftersom texterna i handlingarna fortfarande behöver rättas.
+Brev till Ediel kundtjänst, Svenska kraftnät. Utkast 2026-12-06 (omgång 17). Posterna R-01–R-15 motsvarar frågorna F-055–F-069 i omgång 13. Ägaren har besvarat alla punkter 2026-12-06. Där svaret anger vilken källa som gäller följer matrisen den; för R-08 (fält 530a i S07) och R-11 (spärrlistan) anger svaret inte vilken källa som har företräde, och tillämpningen under punkten är Gridex tolkning (R-08) respektive Ediel-anvisningen T, som enligt ägarens stående regel gäller där ägarens svar avviker från Ediel-källan (R-11). Brevet står kvar, eftersom texterna i handlingarna fortfarande behöver rättas.
 
 ---
 
@@ -90,7 +90,7 @@ Så tillämpar vi det: Exakt ett av fält 210 och 211 per LIN i Z09D; båda i sa
 
 T 24.A r7 (A.3.2.1 s. 44 och A.4.5 s. 53) säger att närmast föregående spärrlista används och att larm ges när ny spärrlista inte kan hämtas, medan CP-SVK ver 5 §4.4.7 c s. 25 säger att certifikatet då inte ska godtas. T är också motsägelsefull om marginaltider (A.3.5 s. 49 mot A.4.8 s. 54). Vilken regel har företräde, och vilka marginaltider gäller?
 
-Så tillämpar vi det: TLS, utgående S/MIME och dekryptering hålls åtskilda. Ingen handling avgör företrädet mellan T och CP-SVK-1 v5 §4.4.7 c. Tills vidare följer vi T för utgående S/MIME enligt vårt tillfälliga driftbeslut: kan ny CRL inte hämtas används närmast föregående CRL och administratören larmas.  
+Så tillämpar vi det: TLS, utgående S/MIME och dekryptering hålls åtskilda. Ingen handling avgör företrädet mellan T och CP-SVK-1 v5 §4.4.7 c. För utgående S/MIME följer vi Ediel-anvisningen T 24.A r7 Bilaga A.3.2.1: kan ny CRL inte hämtas används närmast föregående CRL och administratören larmas. Vi ber er bekräfta att T har företräde, eller rätta T eller certifikatpolicyn.  
 (Vår referens: R-11, K-14, tidigare F-065.)
 
 ## R-12. E37 i fält 324 för Z18

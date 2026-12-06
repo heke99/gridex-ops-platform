@@ -1,5 +1,5 @@
 {
- "version": "regelmatris v54, omgång 16",
+ "version": "regelmatris v54, omgång 17",
  "skapad": "2026-12-06",
  "antal": 50294,
  "fil": "regler_v54.jsonl.gz",
@@ -34,8 +34,8 @@
   "KÄLLA": 31934,
   "HÄRLEDD": 7661,
   "GRIDEX": 955,
-  "INFO": 4519,
-  "BESLUT": 87,
+  "INFO": 4522,
+  "BESLUT": 84,
   "LUCKA": 10,
   "PROV": 5128
  },
@@ -44,8 +44,8 @@
    "HÄRLEDD": 7449,
    "KÄLLA": 25513,
    "GRIDEX": 955,
-   "INFO": 4519,
-   "BESLUT": 87,
+   "INFO": 4522,
+   "BESLUT": 84,
    "LUCKA": 10,
    "PROV": 5128
   },
@@ -56,8 +56,8 @@
  },
  "nivaer": {
   "KÄLLA": "byggbar regel; ordagrant citat, dokument och sida i kalla_citat, kalla_dokument och kalla_sida",
-  "HÄRLEDD": "entydig sammanläsning av angivna källor; citat, dokument och sida anges. Omgång 16: eller Gridex tolkning av källan där varken källan entydigt eller ägaren avgör valet; sakerhet_grund börjar då med \"Gridex tolkning 2026-12-06 (F-nnn)\", och regeltexten anger vad som är Gridex tolkning",
-  "BESLUT": "ägarbeslut i Beslut 2026-12-05; varje ID i grunden finns i beslut/BESLUTSTABELL_v54.tsv. Omgång 15: eller ägarens beslut 2026-12-06 (\"Ägarens beslut 2026-12-06 (F-nnn)\" i sakerhet_grund), dvs. ägarens svar på fråga F-nnn i beslut/agarens_svar_69_v54.csv där kontrollen bedömt svaret som Gridex tolkning eller där radens öppna punkt (oftast kodvalet) är Gridex beslut; källan som tolkas står i kalla_dokument och kalla_sida. Omgång 16: BESLUT bara där ägaren själv har gjort valet (Beslut 2026-12-05 eller ägarens svar 2026-12-06); där ägarens svar inte innehåller valet är raden HÄRLEDD med \"Gridex tolkning 2026-12-06 (F-nnn)\" i sakerhet_grund",
+  "HÄRLEDD": "entydig sammanläsning av angivna källor; citat, dokument och sida anges. Omgång 16: eller Gridex tolkning av källan där varken källan entydigt eller ägaren avgör valet; sakerhet_grund börjar då med \"Gridex tolkning 2026-12-06 (F-nnn)\", och regeltexten anger vad som är Gridex tolkning. Omgång 17: helgflytt enligt lag (1930:173) 2 § gäller frister i EIFS 2025:1 (Ei2); handbokens frister är branschregler utan helgflytt",
+  "BESLUT": "ägarbeslut i Beslut 2026-12-05; varje ID i grunden finns i beslut/BESLUTSTABELL_v54.tsv. Omgång 15: eller ägarens beslut 2026-12-06 (\"Ägarens beslut 2026-12-06 (F-nnn)\" i sakerhet_grund), dvs. ägarens svar på fråga F-nnn i beslut/agarens_svar_69_v54.csv där kontrollen bedömt svaret som Gridex tolkning eller där radens öppna punkt (oftast kodvalet) är Gridex beslut; källan som tolkas står i kalla_dokument och kalla_sida. Omgång 16: BESLUT bara där ägaren själv har gjort valet (Beslut 2026-12-05 eller ägarens svar 2026-12-06); där ägarens svar inte innehåller valet är raden HÄRLEDD med \"Gridex tolkning 2026-12-06 (F-nnn)\" i sakerhet_grund. Omgång 17: ägarens beslut 2026-12-05 är svar_2026-12-05.md med G/Ä/A; rader med samma text har samma nivå; där ägarens svar avviker från Ediel-källan gäller källan (ägarens stående regel), och sådana rader är KÄLLA eller HÄRLEDD, inte BESLUT",
   "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel; rader med uttryckligt designval (omgång 9) och INFO-rader som är Gridex egna implementationsregler (omgång 10)",
   "PROV": "testfall. provar_regel anger en regel bara när provraden själv anger regelns ID, fältnummer eller kod och regeln har samma variant (omgång 10); annars \"okopplad\" – provet prövar meddelandet och fälten enligt indata. Ett okopplat prov hindrar inte bygget. Pekar aldrig på INFO",
   "INFO": "förklaring eller navigering, ingen byggregel",
@@ -89,7 +89,7 @@
   "-EDIEL": "Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13)"
  },
  "fragelista": {
-  "omgang": 16,
+  "omgang": 17,
   "N_obesvarade": 0,
   "P_parkerade": 5,
   "R": 15,
