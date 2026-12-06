@@ -393,6 +393,24 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('removes an id-less audit row written by a trigger in a subtransaction of this run (xmin rule), not planted ones', async () => {
+    await inTransaction(async (db) => {
+      await plant(db, async () => {
+        await seed(db, 'public.audit_logs', { company_id: null, entity_type: 'fixture_planted', entity_id: 'n/a', action: 'fixture.planted',
+          system_actor: 'fixture', actor_type: 'system' })
+      })
+      await db.exec(`create function public.zz_fixture_idless_audit() returns trigger language plpgsql as $$ begin
+          insert into public.audit_logs (company_id, entity_type, entity_id, action, system_actor, actor_type)
+          values (null, 'fixture_idless', 'n/a', 'fixture.idless', 'fixture', 'system');
+          return old; end $$;
+        create trigger zz_fixture_idless_audit after delete on public.customer_addresses
+          for each row execute function public.zz_fixture_idless_audit()`)
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from audit_logs where action = 'fixture.idless'`)).toBe(0)
+      expect(await count(db, `select 1 from audit_logs where action = 'fixture.planted'`)).toBe(1)
+    })
+  }, 600_000)
+
   it('removes audit rows for a deleted row with a non-id single-column key, and for composite-key rows via their root id', async () => {
     await inTransaction(async (db) => {
       const seq = uuid()
@@ -712,6 +730,138 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       expect((await db.query<{ c: unknown[] }>(`select public.gridex_claim_customer_test_wipe_storage_v1(500) as c`)).rows[0].c).toHaveLength(0)
       await db.exec(`savepoint s; set local request.jwt.claims = '{"role":"authenticated"}'; set local role authenticated`)
       await expect(db.query(`select public.gridex_claim_customer_test_wipe_storage_v1(10)`)).rejects.toThrow(/permission denied/)
+      await db.exec('rollback to savepoint s')
+    })
+  }, 600_000)
+
+  const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  type PgError = { message: string; code?: string; detail?: string; hint?: string }
+  const failure = (db: PGlite, sql: string) => db.exec(sql).then(() => null, (e: PgError) => e)
+  const expectNoValues = (error: PgError | null, code: string) => {
+    expect(error).not.toBeNull()
+    expect(error!.code).toBe(code)
+    for (const text of [error!.message, error!.detail ?? '', error!.hint ?? '']) expect(text).not.toMatch(UUID_RE)
+  }
+
+  it('re-raises a 23503 in the fallback path with its SQLSTATE and no ids, detail or hint', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create function public.zz_fixture_fk_raise() returns trigger language plpgsql as $$ begin
+          raise exception using errcode = '23503', message = 'fk blocked ' || old.id, detail = old.customer_id::text, hint = old.id::text,
+            constraint = 'zz_fixture_fk', table = 'customer_addresses', schema = 'public';
+        end $$;
+        create trigger zz_fixture_fk_raise before delete on public.customer_addresses for each row execute function public.zz_fixture_fk_raise();
+        savepoint s`)
+      const error = await failure(db, MIGRATION)
+      await db.exec('rollback to savepoint s')
+      expectNoValues(error, '23503')
+      expect(error!.message).toMatch(/test_customer_wipe_delete_blocked/)
+      expect(error!.message).toMatch(/zz_fixture_fk/)
+      expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
+  it('re-raises a 23514 from a non-disabled check trigger with its SQLSTATE, table and trigger but no ids', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create function public.zz_fixture_check_raise() returns trigger language plpgsql as $$ begin
+          raise exception using errcode = '23514', message = 'check failed for ' || old.id, detail = old.id::text, hint = old.customer_id::text,
+            constraint = 'zz_fixture_check', table = 'customer_addresses', schema = 'public';
+        end $$;
+        create trigger zz_fixture_check_raise before delete on public.customer_addresses for each row execute function public.zz_fixture_check_raise();
+        savepoint s`)
+      const error = await failure(db, MIGRATION)
+      await db.exec('rollback to savepoint s')
+      expectNoValues(error, '23514')
+      expect(error!.message).toMatch(/public\.customer_addresses:zz_fixture_check_raise/)
+      expect(error!.message).toMatch(/zz_fixture_check/)
+    })
+  }, 600_000)
+
+  it('re-raises any error outside the delete path with its SQLSTATE and no ids, detail or hint', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create function public.zz_fixture_update_raise() returns trigger language plpgsql as $$ begin
+          raise exception using errcode = 'P0001', message = 'refused ' || new.id || ': "' || new.company_id || '"', detail = new.id::text, hint = new.id::text;
+        end $$;
+        create trigger zz_fixture_update_raise before update on public.customers for each row execute function public.zz_fixture_update_raise();
+        savepoint s`)
+      const error = await failure(db, MIGRATION)
+      await db.exec('rollback to savepoint s')
+      expectNoValues(error, 'P0001')
+      expect(error!.message).toMatch(/public\.customers:zz_fixture_update_raise/)
+    })
+  }, 600_000)
+
+  it('returns only counts (and the run id), never customer, site or metering point ids', async () => {
+    await inTransaction(async (db) => {
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      const payload = { ...(result.rows[0].gridex_wipe_flagged_test_customers_v1 as Record<string, unknown>) }
+      expect(payload).not.toHaveProperty('customer_ids')
+      expect(payload).not.toHaveProperty('site_ids')
+      expect(payload).not.toHaveProperty('metering_point_ids')
+      delete payload.run_id
+      expect(JSON.stringify(payload)).not.toMatch(UUID_RE)
+    })
+  }, 600_000)
+
+  it('aborts when a row in the deletion set has a foreign company in any *_company_id column', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create table public.zz_fixture_transfer (id uuid primary key, customer_id uuid not null references public.customers(id),
+          source_company_id uuid, target_company_id uuid)`)
+      await db.query(`insert into public.zz_fixture_transfer values ($1, $2, $3, $4)`, [uuid(), C423, B3AD, OTHER])
+      await db.exec('savepoint s')
+      const error = await failure(db, MIGRATION)
+      await db.exec('rollback to savepoint s')
+      expect(error?.message).toMatch(/test_customer_wipe_foreign_company_row public\.zz_fixture_transfer/)
+      expect(error?.message).not.toMatch(UUID_RE)
+      expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
+  it('does not queue a storage object that a remaining row still references; counts it as shared', async () => {
+    await inTransaction(async (db) => {
+      const doc = (await db.query<{ storage_path: string }>(`select d.storage_path from customer_contract_documents d
+        join customer_contracts c on c.id = d.customer_contract_id where c.customer_id = $1 limit 1`, [C423])).rows[0]
+      await db.exec(`create table public.zz_fixture_shared_files (id uuid primary key, file_path text not null)`)
+      await db.query(`insert into public.zz_fixture_shared_files values ($1, $2)`, [uuid(), doc.storage_path])
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      const payload = result.rows[0].gridex_wipe_flagged_test_customers_v1 as { deleted: Record<string, number> }
+      expect(payload.deleted.storage_shared_skipped).toBe(1)
+      expect(await count(db, `select 1 from gridex_private.customer_test_wipe_storage_queue_v1 where storage_path = $1`, [doc.storage_path])).toBe(0)
+      expect(await count(db, `select 1 from zz_fixture_shared_files`)).toBe(1)
+    })
+  }, 600_000)
+
+  it('matches non-uuid text key values only on audit rows of the target companies, not on company-less rows', async () => {
+    await inTransaction(async (db) => {
+      const code = 'ZZTEXTKEY-0001'
+      await db.exec(`create table public.zz_fixture_textkey (code text primary key, customer_id uuid not null references public.customers(id))`)
+      await plant(db, async () => {
+        await db.query(`insert into public.zz_fixture_textkey values ($1, $2)`, [code, C423])
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_textkey', entity_id: 'n/a', resource_id: code,
+          action: 'fixture.textkey.target', system_actor: 'fixture', actor_type: 'system' })
+        await seed(db, 'public.audit_logs', { company_id: null, entity_type: 'fixture_textkey', entity_id: 'n/a', resource_id: code,
+          action: 'fixture.textkey.global', system_actor: 'fixture', actor_type: 'system' })
+      })
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from audit_logs where action = 'fixture.textkey.target'`)).toBe(0)
+      expect(await count(db, `select 1 from audit_logs where action = 'fixture.textkey.global'`)).toBe(1)
+    })
+  }, 600_000)
+
+  it('storage RPCs check the caller by session user or JWT role, not the SECURITY DEFINER owner', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(MIGRATION)
+      await db.exec(`do $$ begin if not exists (select 1 from pg_roles where rolname = 'zz_fixture_caller') then create role zz_fixture_caller; end if; end $$;
+        grant execute on function public.gridex_claim_customer_test_wipe_storage_v1(integer) to zz_fixture_caller;
+        grant execute on function public.gridex_confirm_customer_test_wipe_storage_v1(jsonb) to zz_fixture_caller;
+        savepoint s; set local request.jwt.claims = '{"role":"authenticated"}'; set local session authorization zz_fixture_caller`)
+      await expect(db.query(`select public.gridex_claim_customer_test_wipe_storage_v1(10)`)).rejects.toThrow(/customer_test_wipe_storage_service_role_required/)
+      await db.exec('rollback to savepoint s')
+      await db.exec(`savepoint s; set local request.jwt.claims = '{"role":"authenticated"}'; set local session authorization zz_fixture_caller`)
+      await expect(db.query(`select public.gridex_confirm_customer_test_wipe_storage_v1($1::jsonb)`,
+        [JSON.stringify([{ objectId: uuid(), outcome: 'removed' }])])).rejects.toThrow(/customer_test_wipe_storage_service_role_required/)
+      await db.exec('rollback to savepoint s')
+      await db.exec(`savepoint s; set local request.jwt.claims = '{"role":"service_role"}'; set local session authorization zz_fixture_caller`)
+      expect((await db.query<{ c: unknown[] }>(`select public.gridex_claim_customer_test_wipe_storage_v1(10) as c`)).rows[0].c.length).toBeGreaterThan(0)
       await db.exec('rollback to savepoint s')
     })
   }, 600_000)
