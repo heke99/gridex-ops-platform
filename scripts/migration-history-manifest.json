@@ -1076,6 +1076,7 @@
     "20261207200100_customer_erasure_plan_attachment_retention_decision.sql": "08be18157578573311a0fc253e6f89b8830d5293fd1ee020e617b75944c664bd",
     "20261207200200_audit19_requalify_erasure_plan_writer.sql": "62d29c5c3e0798b758c7d328d3c1b15e3ae3dea0dcb1536f789944f533083f16",
     "20261207300000_classify_unclassified_live_public_tables.sql": "7313e2da307ec2ecf990487ff66582f17b1c4b6c23f6d7d06aa582f5d58821ea",
+    "20261207400000_capture_white_label_tables.sql": "3dc813adbafebba6ed735acacc52d2ce9ef486e121ce86dd40c27b7940d15348",
     "20261207500000_customer_data_purge_system_actor.sql": "96f7472ce190dbe49d7dd55095a049307d1a824a61036e2c6dcab7ed5293ebf0",
     "20261207700000_wipe_flagged_test_customers.sql": "3ac63f9105e007ed977297c5a02bf7e1d7ae9960f37567c4f0c73726f28cb1f0",
     "20261207950000_provider_mirror_preserves_credited.sql": "a2b55b44422e74d2835c019ef375a0382c7acf193f936347dbdbc03c854e7fac",
