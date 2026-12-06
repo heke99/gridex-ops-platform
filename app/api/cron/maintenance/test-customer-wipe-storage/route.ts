@@ -7,7 +7,8 @@ import { runTestCustomerWipeStorageJob } from '@/lib/gdpr/testCustomerWipeStorag
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-// Manual, one-off trigger (not scheduled in vercel.json): run after the wipe migration has committed.
+// Scheduled via Vercel cron (vercel.json, GET) after the wipe migration has committed; a no-op when the
+// queue is empty and idempotent, so it is safe to keep scheduled. POST remains for manual triggering.
 // Uses the shared scheduler secret CRON_SECRET (Bearer or x-cron-secret) and the same checks as the
 // other /api/cron routes; no route-specific secret.
 async function run(request: NextRequest) {
@@ -28,6 +29,10 @@ async function run(request: NextRequest) {
     console.error('[test-customer-wipe-storage] failed', { traceId, error })
     return NextResponse.json({ ok: false, error: 'Lagringsrensningen kunde inte köras.', code: 'test_customer_wipe_storage_failed', trace_id: traceId }, { status: 500 })
   }
+}
+
+export async function GET(request: NextRequest) {
+  return run(request)
 }
 
 export async function POST(request: NextRequest) {
