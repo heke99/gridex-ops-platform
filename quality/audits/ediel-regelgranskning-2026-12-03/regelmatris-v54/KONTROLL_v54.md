@@ -131,6 +131,147 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 14: frågelistan rensad
+
+Underlag: frågelistan efter omgång 13 (69 frågor, F-001–F-069) och ägarens avgränsning: matrisen gäller DDQ, DGI och Gridex som Ediel-ombud; frågor om 2027 som saknar svar tas inte med nu; Gridex är godkänt i systemtestet (TGT). Skript (scratchpad, inte incheckade): man14.py (klassning och texter), omg14_data.py, omg14_luck.py, omg14_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 14), fragor/bygg14.py, kontroll14.py med kontroll14_extra.py och kontroll14_fragor.py, och doc14.py. Skrivaren utgår från kopior av filerna efter omgång 13. Varje ändrad cell och arkiverad rad står i `kontroll/ANDRINGAR_omg14.tsv.gz` (217 cellskillnader mot omgång 13 efter radkartan, 12 arkiverade rader), och varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg14.tsv` (8 regler).
+
+De 69 frågorna i omgång 13 är klassade: A (behövs nu) 26, B (2027) 14, C (rättelse) 15 och D (hör inte hit) 14. Avvikelse från utgångspunkten: F-028 är A, inte B (S17 och S18 är transaktionstyperna för datadelning, Z1xV och Z1xVH, som gäller i dag). Delfrågor som flyttats: delfrågan om S19 i Z15C (F-014) är parkerad som P-03, och delfrågan om passerat Z09F i F-020 hör till F-025 (N-15). Frågelistan har 26 frågor som behövs nu (N-01–N-26), 15 parkerade 2027-poster (P-01–P-15) och 15 rättelser (R-01–R-15). Luckrader till D-frågor: 7 är GRIDEX (Gridex val: F-020, F-023, F-038, F-042, F-047; en av dem är en ny rad för AI- och BI-listor) och 12 är flyttade till arkivet som UTANFÖR (F-013, F-033, F-035, F-040, F-048, F-050, F-052, F-053); F-024 hade inga luckrader.
+
+### Klassning per fråga
+
+| Fråga (omgång 13) | Klass | Skäl | Rader (D) | Post |
+|---|---|---|---|---|
+| F-001 | A | Kvittens på PRODAT/UTILTS till fel mottagare; DDQ och DGI tar emot båda i dag och behöver koden. | – | N-01 |
+| F-002 | A | Kvittens när UNB-id är ombytta; gäller varje mottaget meddelande i dag. | – | N-02 |
+| F-003 | A | Flödet för företag som elproducenten utsett (DGI, EIFS 2025:1 7 kap. 12 §) gäller i dag; S17 är transaktionstypen för datadelning (Z1xV), inte bara energidelning. | – | N-03 |
+| F-004 | A | Kvittens vid brott mot paketeringsreglerna i UTILTS och PRODAT; gäller i dag. | – | N-04 |
+| F-005 | A | Felkod för oförenliga fält 311 och 509 i mottagen UTILTS; gäller i dag. | – | N-05 |
+| F-006 | A | Kvittensnivå och kod för fel BPI-suffix och blandade meddelanden i UTILTS; gäller i dag. | – | N-06 |
+| F-007 | A | Kvittens för S02 med negativt värde; DDQ tar emot S02 i dag. | – | N-07 |
+| F-008 | A | Kvittens när UNA anger andra avgränsare; gäller varje utbyte i dag. | – | N-08 |
+| F-009 | A | Kvittens för Å, Ä och Ö i identifierande fält; gäller i dag. | – | N-09 |
+| F-010 | A | Felkod för upprepade uppgifter i en anläggning i PRODAT; gäller i dag. | – | N-10 |
+| F-011 | B | Z04A för sistahandsleverantör gäller från 2027-07-01 (P 27.A). | – | P-01 |
+| F-012 | B | Övergången från S17 till S19 för energidelning 2027-04-01. | – | P-02 |
+| F-013 | D | Gäller nätföretagets eget beteende: vilken kvalitetskod nätet sätter i E66. DDQ tar emot koden enligt kodlistan. | UTANFÖR | – |
+| F-014 | A | Innehållet i ett mottaget Z15C (status, DTM+693, återtaget Z18) gäller DGI i dag. Delfrågan om S19 i Z15C gäller 2027 och är parkerad som egen post. | – | N-11, P-03 |
+| F-015 | A | DGI:s felkod för Z15C med okänd ärendereferens; gäller i dag. | – | N-12 |
+| F-016 | B | 24-timmarskravet vid leverantörsbyte (2027-ändring enligt ägarens avgränsning). | – | P-04 |
+| F-017 | A | Kodning av syftet ”Giltigt tillstånd saknas” (EIFS 2025:1 12 kap.) i PRODAT; gäller tillståndsflödet för DGI i dag. | – | N-13 |
+| F-018 | B | Startpunkten för 24-timmarskravet. | – | P-05 |
+| F-019 | B | Sistahandsleverantör och lagövertagande från 2027-07-01. | – | P-06 |
+| F-020 | D | Teckenkodning och radslut för AI- och BI-listor (filer utanför EDIFACT) är Gridex val: läsaren tål båda. Delfrågan om rättelse av passerat Z09F hör till F-025 (A) och flyttas dit. | GRIDEX | – |
+| F-021 | B | Överlåtarens godkännande vid energidelning (2027). | – | P-07 |
+| F-022 | A | Felkod för Z09E/Z06E (E34) utan bilateral överenskommelse; DDQ tar emot i dag. | – | N-14 |
+| F-023 | D | Frågan gäller nätföretagets svar på E73. Mottagarsidan är Gridex val: Gridex tar emot alla tre svarsformerna och har aldrig två likalydande begäranden öppna. | GRIDEX | – |
+| F-024 | D | Administration av Gridex eget Ediel-avtal; Gridex väljer att skicka nytt Z13 när avtalet återupprättas. Inga LUCKA-rader. | GRIDEX | – |
+| F-025 | A | Rättelse av passerat Z09F; DDQ skickar Z09F i dag. | – | N-15 |
+| F-026 | A | DDQ:s felkod för Z04L/Z04LK som inte borde ha skickats; gäller i dag. | – | N-16 |
+| F-027 | A | Villkoret för fälten 214, 218 och 259 i mottaget Z04; gäller DDQ i dag. | – | N-17 |
+| F-028 | A (utgångspunkt B) | Avvikelse från utgångspunkten (B): S17 är start eller avslut av datadelning (Z1xV) och S18 historiska mätvärden (Z1xVH) enligt PRODAT-APERAK 26.A s. 65. Frågan gäller DGI:s tillståndsflöde i dag, inte energidelning 2027. | – | N-18 |
+| F-029 | A | Felkod för Z15 med ärendereferens och tillstånds-id från olika tillstånd; DGI tar emot Z15 i dag. | – | N-19 |
+| F-030 | B | Retroaktivt startdatum i Z13S med S19 (energidelning, P 27.A). | – | P-08 |
+| F-031 | A | Kvittens för UTILTS utan BPI i UNB 0026; gäller i dag. | – | N-20 |
+| F-032 | A | Innehållet i A509 i negativt UTILTS-APERAK; gäller i dag. | – | N-21 |
+| F-033 | D | Förväntat värde i TGT-portalprovet; Gridex är redan godkänt i systemtestet. | UTANFÖR | – |
+| F-034 | B | Igenkänning av äldre id efter skiftet till E2SE7A 2027-04-01. | – | P-09 |
+| F-035 | D | Z09B i TGT:s testsystem; Gridex är redan godkänt i systemtestet. | UTANFÖR | – |
+| F-036 | B | Fält för andelen vid energidelning (2027). | – | P-10 |
+| F-037 | A | UNB 0026 i CONTRL när originalets 0026 är tomt; gäller i dag. | – | N-22 |
+| F-038 | D | Administration: vilka avtalsnummer Gridex Ediel-avtal har. Gridex för själv sitt avtalsregister. | GRIDEX | – |
+| F-039 | A | Kvittens för PRODAT utan BGM 1004; gäller i dag. | – | N-23 |
+| F-040 | D | TGT/AGT-provfall för E66; Gridex är redan godkänt i systemtestet. | UTANFÖR | – |
+| F-041 | A | Kravet på bilateral överenskommelse för Z26 (Z04A) vid anvisning enligt lag gäller i dag. Delen om sistahandsleverantör (2027) tas inte med. | – | N-24 |
+| F-042 | D | BI-listan är en fil utanför EDIFACT och har ingen kvittens i Ediel; hur Gridex meddelar avvikelser är Gridex val. | GRIDEX | – |
+| F-043 | A | Startpunkten för de tre vardagarna vid saknad kvittens (EIFS 2025:1 1 kap. 4 §); gäller i dag. | – | N-25 |
+| F-044 | B | Ei:s föreskrifter om energidelning (elsystemförordningen 13 kap.). | – | P-11 |
+| F-045 | B | Avdrag vid energidelning (elsystemförordningen 13 kap. 11–12 §§). | – | P-12 |
+| F-046 | B | Offentliggörande av sistahandsleverantör före 2027-07-01. | – | P-13 |
+| F-047 | D | Gridex är Ediel-ombud och använder rollen DGI med tillståndsflödet Z13/Z14; avgifterna följer Gridex egna avtal (utanför Ediel). Gridex val. | GRIDEX | – |
+| F-048 | D | Fakturering utanför Ediel (timviktat medelpris enligt EIFS 2024:2). | UTANFÖR | – |
+| F-049 | B | Mätdata för energidelning enligt direktiv (EU) 2024/1711. | – | P-14 |
+| F-050 | D | Gäller administratören av mätuppgifter (nätföretaget) och vad nätet sänder vid misslyckad sändning. | UTANFÖR | – |
+| F-051 | B | Ersättning mellan aktörer vid energidelning. | – | P-15 |
+| F-052 | D | Administration: handlingar vid ansökan om Ediel-id. Gridex har redan Ediel-id 21660 och rollen DGI. | UTANFÖR | – |
+| F-053 | D | Skattereduktion (Skatteverket), inte en Ediel-fråga. | UTANFÖR | – |
+| F-054 | A | Avveckling av timversionen av E66 till elhandelsföretag påverkar vad DDQ tar emot i dag. | – | N-26 |
+| F-055 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-01 |
+| F-056 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-02 |
+| F-057 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-03 |
+| F-058 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-04 |
+| F-059 | C | Rättelse av TGT-handledningen. Gridex är godkänt i systemtestet, men felet bör rättas för andra aktörer. | – | R-05 |
+| F-060 | C | Rättelse av TGT-handledningen (DGI-fallen). Gridex är godkänt i systemtestet, men felet bör rättas. | – | R-06 |
+| F-061 | C | Rättelse av TGT UTILTS Bilaga 1. Gridex är godkänt i systemtestet, men felet bör rättas. | – | R-07 |
+| F-062 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-08 |
+| F-063 | C | Begäran om rättelse av exemplet i P 27.A (gäller energidelning 2027); rättelsen kan begäras nu. | – | R-09 |
+| F-064 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-10 |
+| F-065 | C | Motsägelse mellan T 24.A r7 och CP-SVK v5 (gäller från 2027-01-07); rättelsen kan begäras nu. | – | R-11 |
+| F-066 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-12 |
+| F-067 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-13 |
+| F-068 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-14 |
+| F-069 | C | Begäran om rättelse av en publicerad Ediel-handling. | – | R-15 |
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 13 | Omgång 14 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 31 129 | 31 129 | 25 166 | 5 963 |
+| HÄRLEDD | 7 436 | 7 436 | 7 225 | 211 |
+| BESLUT | 1 033 | 1 033 | 574 | 459 |
+| GRIDEX | 951 | 958 | 958 | 0 |
+| PROV | 5 128 | 5 128 | 5 128 | 0 |
+| INFO | 4 519 | 4 519 | 4 519 | 0 |
+| LUCKA | 109 | 91 | 91 | 0 |
+| UTANFÖR (arkivet) | 3 466 | 3 478 | 3 478 | 0 |
+
+Antalet poster i exporten är 50 294 (omgång 13: 50 305; 12 till arkivet och en ny rad, R-Z09F-X-001-GRIDEX).
+
+### Arkiverade rader i omgång 14
+
+| Skäl | Rader |
+|---|---|
+| Nätföretagets eget beteende: vilken kvalitetskod nätföretaget sätter i E66 för preliminära kvartsvärden (fråga F-013 i omgång 13, klass D). | 4 |
+| Skattereduktion enligt inkomstskattelagen (Skatteverket), inte Ediel (fråga F-053 i omgång 13, klass D). | 2 |
+| TGT-portalprov (förväntat F520 i portalprovet); Gridex är redan godkänt i systemtestet (fråga F-033 i omgång 13, klass D). | 1 |
+| TGT-omfång för Z09B; Gridex är redan godkänt i systemtestet (fråga F-035 i omgång 13, klass D). | 1 |
+| TGT/AGT-provfall för E66; Gridex är redan godkänt i systemtestet (fråga F-040 i omgång 13, klass D). | 1 |
+| Fakturering utanför Ediel (timviktat medelpris enligt EIFS 2024:2) (fråga F-048 i omgång 13, klass D). | 1 |
+| Administratören av mätuppgifter (nätföretaget): felmeddelande vid misslyckad sändning (fråga F-050 i omgång 13, klass D). | 1 |
+| Administration: handlingar vid ansökan om Ediel-id; Gridex har redan Ediel-id 21660 och rollen DGI (fråga F-052 i omgång 13, klass D). | 1 |
+
+### Kontrollutfall omgång 14
+
+| Kontroll | Utfall |
+|---|---|
+| Klassade frågor / per klass / klassning utan skäl, post eller destination / frågor som saknas | 69 / A 26, B 14, C 15, D 14 / **0** / **0** |
+| Poster / numrering N, P, R | N 26, P 15, R 15 / ja |
+| fragor_nu_v54.csv: utf-8 med BOM / kolumner / rader = N-poster / ifyllda svar / tomma fält / matrisens beteckningar / dubbla texter | ja / ja / ja (26) / **0** / **0** / **0** / **0** |
+| FRAGOR_NU = csv / bara klass A / P-poster i PARKERAT / R-poster i brevet / brevform | ja / ja / 15 av 15 / 15 av 15 / ja |
+| Gamla frågefiler utan markering ERSATT | **0** |
+| LUCKA-rader utan post / med flera poster / grund med fel post / gammalt F-nummer i grunden / postrad som inte är LUCKA / B-rad utan "2027, parkerad" | **0** / **0** / **0** / **0** / **0** / **0** (91 LUCKA-rader: N 42, P 39, R 10) |
+| D-frågornas rader: fel (LUCKA kvar, GRIDEX med citat eller utan krav, UTANFÖR kvar i exporten) / GRIDEX / UTANFÖR / i arkivfliken | **0** / 7 / 12 / 12 |
+| Lucklistan: post med LUCKA-rader utan post i frågelistan / okänd post / F-nummer kvar / 2027-post utan "2027, parkerad" / poster utan post och utan LUCKA-rader | **0** / **0** / **0** / **0** / 7 (L27-01, L-1a6, L-J1, L-J2, K-04, K-05, K-07) |
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 528 / **0** av 989 |
+| Tabeller / flikar | 480 tabeller, **0** fel; 483 flikar |
+| R/D/O-celler ändrade / Fältkatalogens R/D/O mot §2.2 | **0** av 51 929 / **0** avvikande |
+| Ändrade celler utan logg (radkartan följd) | **0** |
+| Arkiv: poster = omgång 11–14 / i arkivfliken / säkerhet UTANFÖR / kvar i exporten | ja (3 478) / 3 478 / ja / **0** |
+| Omgång 12:s beslut som inte står kvar, utom rader som omgång 13 eller 14 ändrat | **0** / **0** / metatext i regel **0** |
+| K-19 (24 timmar och tre dagar), K-12, K-16, S12-01, punkt 12 och 13, naturgas (kontrollerna från omgång 13) | fel: **0** |
+| Testceller med annat värde än cellen / från nätägarens blad kvar | **0** av 49 / **0** |
+| Texten om utelämnat fält 242 (S11-05) | **0** träffar |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan `citat_typ` / utan plats i grunden | **0** / **0** / **0** / **0** |
+| KÄLLA eller HÄRLEDD med designval / utdrag utan term / ny GRIDEX med citat | **0** / **0** / **0** |
+| PROV kopplade utan stöd / pekar på INFO / utan Prövar regel / okänt ID / förväntat ur fel kolumn | **0** / **0** / **0** / **0** / **0** |
+| INFO-rader som är regler utan nivå eller hänvisning | **0** |
+| BESLUT: fält utanför beslutet / ID utanför tabellen / EIFS-text utan frist | **0** / **0** / **0** |
+| LUCKA utan post i lucklistan / ID som saknas i listan / grund utan ID / poster utan rader / antal mot exporten | **0** / **0** / **0** / **0** / **0** (50 poster; i LUCKLISTA.md 50, i arbetsboken 50) |
+| Delade rader / fel i delningen | 186 / **0** |
+| Rättade regler som inte står i exporten | **0** av 8 |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 294 av 50 294, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD (md, csv, tsv, json) | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 13: rättelselistan i slutgranskningen av omgång 12 (sista rättelseomgången)
 
 Underlag: `kontroll/SLUTGRANSKNING_v54_omg12.md` avsnitt 4–10 (GODKÄND MED RÄTTELSER). Skript (scratchpad, inte incheckade): omg13_data.py med man13.py, omg13_luck.py, omg13_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 13), fragor/bygg.py, kontroll13.py med kontroll13_extra.py, stick13.py med stickbed13.py och view13.py, och doc13.py. Skrivaren utgår från kopior av filerna efter omgång 12. Varje ändrad cell och arkiverad rad står i `kontroll/ANDRINGAR_omg13.tsv.gz` (1 122 cellskillnader mot omgång 12 efter radkartan, 278 arkiverade rader), och varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg13.tsv` (218 regler).
@@ -1031,6 +1172,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 14: man14.py, omg14_data.py, omg14_luck.py, omg14_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 14), fragor/bygg14.py, kontroll14.py, kontroll14_extra.py, kontroll14_fragor.py och doc14.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 13: omg13_data.py, man13.py, omg13_luck.py, omg13_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 13), fragor/bygg.py, kontroll13.py, kontroll13_extra.py, stick13.py, stickbed13.py, view13.py och doc13.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 12: omg12_data.py, man12.py, monster12.py, omg12_luck.py, omg12_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 12), kontroll12.py, kontroll12_extra.py, stick12.py, doc12.py och fragor/bygg.py. Skripten ligger utanför repot och är inte incheckade. I omgång 11:s avsnitt nedan är texten om fält 242 skriven som "inget [fält] 242" så att sökningen i S11-05 ger 0 träffar.
@@ -1053,26 +1196,31 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 13.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 14.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | b4e1380d1e76f6c99e19f22a33e5a5f7cbe7d94b5c59388c6e13b68e85fb53b4 |
-| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | 4a49c0b0e92ab8822618c1fa2939d7e0407c1dc454439ef45140a80156450413 |
-| regler_v54.jsonl.gz | a855a2cf6344e6cf23d56aa570ca4f295ca7d5c781ac7300f91112a0669b2c5e |
-| regler_v54_meta.json | 6df5183875a17160d234e54d0342735ca0963b3f84f4f9241d89de51d1f53845 |
-| regler_v54.csv.gz | 183aa866422ab79225c8a7020e9f5c39ab8e8e536b5766e2885a0ecf3b00d283 |
-| regler_v54_utanfor.jsonl.gz | 3f653a144e25392b68d4a2cd823ab79118513498e3360bc7047cc4c9fba0e897 |
-| FRAGOR_ATT_BESVARA_v54.md | fa070b03099b12c129dfb36866e241e4feec80777a89fd661cad2e65f61fdcdc |
-| FRAGOR_KORT_v54.md | 7ee8789c25bcedb76bd37cb453ab81565f7fcf7cf3febdd3c74a13c091e5424c |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 14c341c94a399eb633d76d7502788d04ddc571aa729a22a47fed2566effe91ab |
+| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | fbbee8a726ad9a062043c97c14d021e0fddc3d99c0cbbc0a495b89c30a34037d |
+| regler_v54.jsonl.gz | 2a7a060817cd6b5634483901fd2422eb3da30f4a1a1f6b3622e825b9d18eb4e0 |
+| regler_v54_meta.json | ba34cdfbc3ca43a3cf5fe79807a0ff6e5da1fec8a47eec1f0e8053e4dfe03ff6 |
+| regler_v54.csv.gz | 4a655cdf33702b2e9d578f487a10896978d609e043a841e90cd9b1f7f06c7e0a |
+| regler_v54_utanfor.jsonl.gz | 9b3e30f0552de30c4506e3683c4deaa5f442e42f19e1ea15d591c184f78afad6 |
+| FRAGOR_ATT_BESVARA_v54.md | eb268fdc24019368d9243d936f0d28ba8a5811f38712161f4aa8d7bf83c58bd1 |
+| FRAGOR_KORT_v54.md | 30931ae84c3ae6b82c91ccced6752950039b854525f5d22a8e983ae7eafa3273 |
 | fragor_att_besvara_v54.csv | f53157e2525e166b30d4a3699c681144c7c31235771270418a2099162d7fd793 |
-| luckor_v54.csv | 3dc7771bfed4788b940d3aabf44c9c7f279b7252af0c5cfea3001c2a77aecb4d |
-| INTYG_v54.md | 3cd156b99061aa22ed770274b77377b0f2fccd23066f08ac4dc8f1f8d4603c37 |
-| JAMFORELSE_INSTRUKTION.md | 75c20e89af1cc4b7943ecf462cd9cd4ce17b666eac7dd55d75531ccd4498953d |
-| flyttlista_v54.tsv | b6ae56d953660661724a200fea6377a9146f17381651090cc9fda34259076fcc |
-| LUCKLISTA.md | 8d89196808d0056a665587a2f6aeaa42017b34ee85cd8b8aea5975f55ee62b23 |
+| FRAGOR_NU_v54.md | 5a0f04b76110d34f4f15e2791cefd1dd050badcf1e119a526ad993895b69633e |
+| fragor_nu_v54.csv | 24409cb5a69b065519347ba8689fd6b7328057efab485cffbb460153e961a9f0 |
+| PARKERAT_2027_v54.md | 51af31102b5f69000fbf8b87301138cf4ce879b0e296a66fd1fe304f7e18de78 |
+| RATTELSER_TILL_EDIEL_v54.md | cbb303bb084c1d7f250e7d25a3bee0f937cca58d8f8bbec8a0769831b723d428 |
+| OPPNA_FRAGOR_OCH_LUCKOR_v54.md | 15a0594fcf04f31860d27922b79b57ecd1ca438344f6d74594375a4e51fe3a80 |
+| luckor_v54.csv | 5b3f7b23e4ba731b78ab07b617b217ffb2179050ecf53ee8b0dfb01d7d90419f |
+| INTYG_v54.md | 024e855aeec0b3ae315955c73882dac6a1b386c1dceabf7757d32bf3b806fa84 |
+| JAMFORELSE_INSTRUKTION.md | c86e44cced2ecdf8d27823a5f70edeb5338a32c4f0b79e708cefd809da9c6d17 |
+| flyttlista_v54.tsv | 40df530a1be13e4c87ca21b16e9c393414a5a0c462ff22f5921cda845371bb30 |
+| LUCKLISTA.md | faebb8c0c7128486e2295ea67ad01ce03ea79ef6057c3f6401d45d2613363cc0 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | daffee1f66302380dd28331e5cc16ce16c1652c67238f8316c42a81601e3772b |
+| README.md | 921a17451d110335362a16b95a4d688c632cf4c14d61538712b9cc07ccbefd8e |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -1115,6 +1263,9 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 13.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg14.tsv.gz | 5484eee56a8dd7f196fca19d0bd51ac3adac544642158d10fbf718f810fe4d03 |
+| kontroll/RATTADE_REGLER_omg14.tsv | 5a5e8f131f52d3cf59bb8a18e51b826625d61e37d93acdf1f4e4a3f57b6b6f6a |
+| kontroll/KLASSNING_FRAGOR_omg14.tsv | c56a57efc3c1e89686a2c459995366d08985d51d9fc5dc74f6875da0fa8b672c |
 | kontroll/ANDRINGAR_omg13.tsv.gz | 4523817d3303b18ce7f05070845650e635d0d52df327f48b27d8ee893dc1466f |
 | kontroll/RATTADE_REGLER_omg13.tsv | ddcfd15da5ca6451a6193d8d0895a2bc5e0689d6a1c09a6362111ddd5d9b64cd |
 | kontroll/STICKPROV_omg13.tsv | fdfb58bbd9c48eee32c20badecc651a4cf88f3674b6643289c1ecd2392eaf5bf |

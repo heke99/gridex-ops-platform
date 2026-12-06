@@ -1,3 +1,5 @@
+> **ERSATT 2026-12-06 (omgång 14).** Den här filen gäller inte längre. Frågor som behövs nu: `FRAGOR_NU_v54.md` och `fragor_nu_v54.csv` (N-01–N-26). Parkerat till 2027: `PARKERAT_2027_v54.md` (P-01–P-15). Rättelser: `RATTELSER_TILL_EDIEL_v54.md` (R-01–R-15). Klassningen av alla frågor: `kontroll/KLASSNING_FRAGOR_omg14.tsv`.
+
 # Öppna frågor och rader som inte är styrkta till 100 % — byggmatris v54
 
 Underlag: LUCKLISTA.md och regler_v54.jsonl.gz (2026-12-06). Alla rader som inte är styrkta finns i `luckor_v54.csv`, med en rad per regel eller fält.
