@@ -150,10 +150,12 @@ async function changeAccess(context: StaffCommandContext, input: {
   requirePermission(context, 'users.write')
   const userId = normalizeUserId(input.userId)
   // Systemkonton (fast ID eller app_metadata.system_account) skyddas mot ändring.
-  if (await isSystemAccountUserId(userId)) {
-    throw new StaffCommandError(SYSTEM_ACCOUNT_PROTECTED_CODE, 409, 'Systemkontot för gallring kan inte ändras, stängas av eller tas bort.')
+  // Det fasta ID:t prövas först utan Auth-läsning; Auth-fel stängs (fail closed) som kommandofel.
+  let systemAccount = isSystemAccount(userId)
+  if (!systemAccount) {
+    try { systemAccount = await isSystemAccountUserId(userId) } catch (error) { throw commandError(error) }
   }
-  if (isSystemAccount(userId)) {
+  if (systemAccount) {
     throw new StaffCommandError(SYSTEM_ACCOUNT_PROTECTED_CODE, 409, 'Systemkontot för gallring kan inte ändras, stängas av eller tas bort.')
   }
   if (input.operation === 'disable' && userId === context.actorUserId) {
