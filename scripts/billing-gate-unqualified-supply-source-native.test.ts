@@ -7,7 +7,7 @@
 // blocked/supply_source_unqualified (unit level: __tests__/billing-gate-unqualified-supply-source.test.ts). Since 834400c03 the TS matcher selects a supply period only when market_start_at <= the value's start (finding 001
 // part (b)). The first civil hour therefore finds no supply period: it is stored pending_match / supply_period_missing
 // with one billing_period_missing item and is never billed; the database gate refusal is no longer reached for it.
-// The ingest still completes with all 24 values (the original 001a effect). Ägarbeslut 2026-12: timmen före marknadsstart = pending_match (supply_period_missing).
+// The ingest still completes with all 24 values (the original 001a effect). Ägarbeslut 2026-12-06 (.agent-memory/decisions.md): timmen före marknadsstart = pending_match (supply_period_missing).
 // The database refusal (23514 billing_gate_qualified_supply_source_required, raised by the RPC body of gridex_set_metering_billing_gate when
 // gridex_received_sources.billing_supply_basis_v1 returns no qualified basis) is still reached for a value inside a supply period whose
 // supply source is unqualified: case (g), a confirmed period without market activation.
