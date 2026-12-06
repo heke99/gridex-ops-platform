@@ -65,6 +65,10 @@ READER_SCOPE_BY_SCHEMA = {
     # flagged test customers and its storage-deletion queue; same reader scope.
     'b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture f3e10bd1 (PR #1305 head 337b67ee4, run 47671261101) = b47ba9d0 plus the TERM01.05
+    # price-basis contract scope (20261205160000); same reader scope.
+    'f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
