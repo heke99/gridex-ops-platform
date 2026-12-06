@@ -432,6 +432,56 @@ describe('BILLNEG01.04 tak och statusbyte är samma villkor', () => {
     }
   })
 
+  it('öresfördelningen beror inte på radernas sortering: ändrad sort_order mellan del- och helkredit ger kvar 0,00', async () => {
+    const twin = await invoiceWith(['200.01', '50.00', '250.01'], [['100.005', '25.001', '125.006'], ['100.005', '25.001', '125.006']])
+    expect(await creditOf(twin.invoice, 'sort-part-00001', [{ line_id: twin.lines[0] }]))
+      .toMatchObject({ amountIncVat: '-125.00', remainingAmountIncVat: '125.01', originalStatus: 'overdue' })
+    // Sorteringen kan ändras på en utfärdad faktura; underlaget får inte flytta öret.
+    await db.query(`update public.customer_invoice_lines set sort_order = 3 - sort_order where invoice_id = $1`, [twin.invoice])
+    expect(await creditOf(twin.invoice, 'sort-full-00001'))
+      .toMatchObject({ amountIncVat: '-125.01', remainingAmountIncVat: '0.00', originalStatus: 'credited' })
+    expect(await original(twin.invoice)).toMatchObject({ status: 'credited' })
+  })
+
+  it('radvakten nekar en direkt kreditrad som överskrider radens återstod även när fakturans tak räcker', async () => {
+    // Fast avgift har 100,00 + 25,00 kvar. Beloppet exkl. moms respektive momsen överskrids var för sig;
+    // båda krediterna ryms i fakturans 375,00 men inte i raden.
+    for (const [ex, vat, key] of [['-120.00', '-25.00', 'direct-line-ex01'], ['-100.00', '-30.00', 'direct-line-vat1']]) {
+      const inc = (Number(ex) + Number(vat)).toFixed(2)
+      await expect(db.transaction(async tx => {
+        const note = await tx.query<{ id: string }>(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,
+            original_invoice_number,credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,
+            amount_inc_vat,issued_by)
+          values ($1,$2,'F-100','KR-900001','amount',$5,$3,'x','SEK',$6,$7,$8,$4) returning id`,
+        [companyA, invoiceA, 'd'.repeat(64), actor, key, ex, vat, inc])
+        await tx.query(`insert into gridex_invoice_groups.single_credit_note_lines(company_id,credit_note_id,original_invoice_id,
+            original_line_id,vat_rate,amount_ex_vat,vat_amount,amount_inc_vat) values ($1,$2,$3,$4,0.25,$5,$6,$7)`,
+        [companyA, note.rows[0].id, invoiceA, lineFee, ex, vat, inc])
+      })).rejects.toThrow('single_invoice_credit_exceeds_remaining')
+    }
+    expect(await credited()).toMatchObject({ notes: 0 })
+    expect(await original()).toMatchObject({ status: 'overdue' })
+  })
+
+  it('totaltaket nekar vid commit en direkt kredit inom radens återstod men över fakturans belopp', async () => {
+    // Blandade tecken: hela den positiva raden (250,00) ryms i radtaket men överstiger fakturans 125,00.
+    const mixed = await invoiceWith(['100.00', '25.00', '125.00'], [['200.00', '50.00', '250.00'], ['-100.00', '-25.00', '-125.00']])
+    await expect(db.transaction(async tx => {
+      const note = await tx.query<{ id: string }>(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,
+          original_invoice_number,credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,
+          amount_inc_vat,issued_by)
+        values ($1,$2,'F-X','KR-900002','lines','direct-total-001',$3,'x','SEK',-200.00,-50.00,-250.00,$4) returning id`,
+      [companyA, mixed.invoice, 'e'.repeat(64), actor])
+      await tx.query(`insert into gridex_invoice_groups.single_credit_note_lines(company_id,credit_note_id,original_invoice_id,
+          original_line_id,vat_rate,amount_ex_vat,vat_amount,amount_inc_vat) values ($1,$2,$3,$4,0.25,-200.00,-50.00,-250.00)`,
+      [companyA, note.rows[0].id, mixed.invoice, mixed.lines[0]])
+    })).rejects.toThrow('single_invoice_credit_exceeds_remaining')
+    expect(await credited(mixed.invoice)).toMatchObject({ notes: 0 })
+    // Samma tak via utfärdaren.
+    await expect(creditOf(mixed.invoice, 'mixed-over-0001', [{ line_id: mixed.lines[0] }]))
+      .rejects.toThrow('single_invoice_credit_exceeds_remaining')
+  })
+
   it('en faktura vars belopp inte kan återges i ören nekas tydligt redan i krediterbarhetskontrollen', async () => {
     const odd = await invoiceWith(['100.00', '25.004', '125.004'], [['100.00', '25.004', '125.004']])
     await expect(creditOf(odd.invoice, 'odd-total-00001')).rejects.toThrow('single_invoice_credit_original_not_creditable')

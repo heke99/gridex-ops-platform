@@ -148,7 +148,8 @@ CREATE TRIGGER single_credit_series_no_truncate BEFORE TRUNCATE ON gridex_invoic
 -- Krediteringsunderlag per rad i hela ören. Radens belopp exkl. moms och moms
 -- avrundas till öre; skillnaden mot fakturans belopp inkl. moms (avrundning på
 -- fakturanivå, öresavvikelse mellan rad och ex+moms) fördelas med ett öre per rad
--- på momsen (rader utan moms: beloppet exkl. moms), största moms först. Summan av
+-- på momsen (rader utan moms: beloppet exkl. moms), största moms först och
+-- därefter rad-id, aldrig sort_order. Summan av
 -- underlaget är därmed exakt fakturans belopp inkl. moms. Fakturor som inte kan
 -- återges så nekas som ej krediterbara.
 CREATE FUNCTION gridex_invoice_groups.single_credit_basis_v1(p_company_id uuid, p_invoice_id uuid)
@@ -186,7 +187,8 @@ BEGIN
       SELECT l.id, l.sort_order, l.vat_rate, round(l.amount_ex_vat, 2) AS ex, round(l.vat_amount, 2) AS vat
       FROM public.customer_invoice_lines l WHERE (l.company_id, l.invoice_id) = (p_company_id, p_invoice_id)
     ), ranked AS (
-      SELECT b.*, row_number() OVER (ORDER BY (b.vat <> 0) DESC, abs(b.vat) DESC, abs(b.ex) DESC, b.sort_order, b.id) AS rn
+      -- Bara stabila nycklar: sort_order kan ändras på en utfärdad faktura och får inte flytta öret.
+      SELECT b.*, row_number() OVER (ORDER BY (b.vat <> 0) DESC, abs(b.vat) DESC, abs(b.ex) DESC, b.id) AS rn
       FROM base b WHERE b.ex <> 0 OR b.vat <> 0
     )
     SELECT b.id, b.sort_order, b.vat_rate,
