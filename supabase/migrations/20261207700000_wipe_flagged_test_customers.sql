@@ -14,8 +14,9 @@
 -- funktionen skriver raderas i samma transaktion (ingen omskrivning, ingen placeholder blir synlig).
 -- Ingen PII maskas: rader som rör målmängden RADERAS i public.audit_logs, public.masterdata_audit_log
 -- (om den finns), public.canonical_audit_events och gridex_correction_process.facts. "Rör" = entity_id/
--- resource_id/row_id är något id i den raderade radmängden (alla rader, inte bara rötterna), eller en
--- jsonb-kolumn innehåller ett id ur raderingsmängdens nycklar (skiftlägesokänsligt), eller raden skrevs
+-- resource_id/row_id (uuid- och id-kolumner) är en raderad rads egen identitet (id eller enkolumns-PK,
+-- alla rader, inte bara rötterna), eller en text-/jsonb-kolumn innehåller ett rot-id (kund, anläggning,
+-- mätpunkt; skiftlägesokänsligt), eller raden skrevs
 -- på toppnivå i den egna transaktionen (xmin mot aktuell xid; rader som triggers skriver i
 -- subtransaktioner fångas i stället av id-/jsonb-matchningen). Barnrader till träffarna (gaps/witnesses
 -- mot facts) raderas via FK-höljet. Fastnar raderingen på en FK-cykel (RESTRICT) raderas resten av
@@ -40,16 +41,18 @@
 --     tabell (uuid-, text- och jsonb-kolumner; revisionstabellerna inräknade; endast lagringskön är
 --     undantagen eftersom den bär sökvägarna som app-jobbet behöver), triggertillstånd och FORCE-flaggor
 --     identiska med före, och andra kunders radantal per tabell oförändrade.
---     Förkontroll FÖRE raderingen: rader utanför raderingsmängden med en uuid-kolumn vars värde är ett
---     nyckelvärde i mängden ger avbrott direkt (test_customer_wipe_unknown_references). Förkontrollen och
+--     Nyckelmängd = varje raderad rads egen identitet (kolumnen id eller en enkolumns-PK) plus rot-id;
+--     komponenter i sammansatta nycklar räknas aldrig (de kan vara referenser utan FK, t.ex. meddelande-id).
+--     Förkontroll FÖRE raderingen: rader utanför raderingsmängden med en uuid-kolumn vars värde ligger i
+--     nyckelmängden ger avbrott direkt (test_customer_wipe_unknown_references). Förkontrollen och
 --     slutverifieringen samlar ALLA träffar och listar dem som schema.tabell.kolumn=antal, aldrig id.
---     p_nonfk_refs-poster med ":keys" (t.ex. canonical_domain_events.aggregate_id) matchar alla nyckelvärden
---     i raderingsmängden, inte bara rot-id: allt som rör de raderade raderna raderas.
+--     p_nonfk_refs-poster med ":keys" (t.ex. canonical_domain_events.aggregate_id) matchar hela nyckelmängden,
+--     inte bara rot-id: allt som rör de raderade raderna raderas.
 --     Urval för referenskontrollen: endast tabeller med minst en tenant-/referenskolumn (company_id,
 --     customer_id, site_id, customer_site_id, metering_point_id, entity_id, resource_id, aggregate_id,
 --     external_customer_id) eller en FK mot någon tabell i raderingsmängden, samt revisionstabellerna,
 --     raderingsmängdens tabeller och p_nonfk_refs-tabellerna. Tabeller utan sådana kolumner (global
---     geodata, global prisdata) hoppas över. Likhet: uuid-kolumner mot alla uuid-nyckelvärden och text-
+--     geodata, global prisdata) hoppas över. Likhet: uuid-kolumner mot nyckelmängden och text-
 --     kolumner som heter id eller slutar på _id (lower(...) = ANY); övriga kolumner (action, status ...)
 --     jämförs inte. Substring: ETT skiftlägesokänsligt regex per tabell, concat_ws(' ', text-/jsonb-
 --     kolumner) ~* alternering av rot-id (kund, anläggning, mätpunkt), bara i raderingsmängdens tabeller
@@ -372,10 +375,6 @@ BEGIN
          WHERE i.indrelid = c.oid AND i.indisprimary AND i.indnkeyatts = 1) AS pktype
     FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace);
 
-  CREATE TEMP TABLE wipe_fkcols ON COMMIT DROP AS
-    SELECT DISTINCT c.conrelid AS rel, a.attname
-    FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
-    WHERE c.contype = 'f';
   INSERT INTO wipe_rows SELECT 'public.customers'::regclass, jsonb_build_object('id', id), 0 FROM unnest(v_targets) id;
 
   LOOP
@@ -397,13 +396,13 @@ BEGIN
     v_points := ARRAY(SELECT (k ->> 'id')::uuid FROM wipe_rows WHERE rel = 'public.metering_points'::regclass);
     v_root_ids := v_targets || v_sites || v_points;
     -- Namngivna icke-FK-referenser. Format "schema.tabell:kolumn[:keys][:typkolumn=värde|värde]".
-    -- Utan ":keys" matchas rot-id (kund, anläggning, mätpunkt); med ":keys" matchas alla uuid-nyckelvärden
-    -- i raderingsmängden (icke-FK-nyckelkomponenter, aldrig målbolagens id), skiftlägesokänsligt.
+    -- Utan ":keys" matchas rot-id (kund, anläggning, mätpunkt); med ":keys" matchas varje raderad rads egen
+    -- identitet (id eller enkolumns-PK, aldrig sammansatta nyckelkomponenter eller målbolagens id).
     v_key_text := ARRAY(
-      SELECT DISTINCT lower(e.value) FROM wipe_rows w CROSS JOIN LATERAL jsonb_each_text(w.k) e
-      WHERE e.key <> 'ctid' AND lower(e.value) ~ ('^' || v_uuid_re || '$')
-        AND NOT EXISTS (SELECT 1 FROM wipe_fkcols f WHERE f.rel = w.rel AND f.attname = e.key)
-        AND lower(e.value) <> ALL (v_companies::text[])) || v_root_ids::text[];
+      SELECT DISTINCT lower(q.v) FROM (SELECT CASE WHEN w.k ? 'id' THEN w.k ->> 'id'
+                  WHEN NOT w.k ? 'ctid' AND (SELECT count(*) FROM jsonb_object_keys(w.k)) = 1 THEN (SELECT e.value FROM jsonb_each_text(w.k) e)
+             END AS v FROM wipe_rows w) q
+      WHERE lower(q.v) ~ ('^' || v_uuid_re || '$') AND lower(q.v) <> ALL (v_companies::text[])) || v_root_ids::text[];
     v_added := 0;
     FOREACH v_sql IN ARRAY p_nonfk_refs LOOP
       v_entry := string_to_array(v_sql, ':');
@@ -443,11 +442,15 @@ BEGIN
     RAISE EXCEPTION 'test_customer_wipe_retained_table_in_set';
   END IF;
 
-  -- Nyckelmängd (se steg 7): uuid-nyckelvärden i raderingsmängden och rot-id, utan målbolagens id.
+  -- Nyckelmängd (se steg 7): radernas egen identitet och rot-id, utan målbolagens id.
+  -- Endast radernas egen identitet: kolumnen id, eller värdet i en enkolumns-PK. Komponenter i
+  -- sammansatta nycklar räknas aldrig (de kan vara utåtpekande referenser utan FK, t.ex. meddelande-id);
+  -- sådana rader fångas via rot-id i sina andra komponenter och via FK-höljet.
   CREATE TEMP TABLE wipe_keyvals ON COMMIT DROP AS
-    SELECT DISTINCT e.value AS v FROM wipe_rows w CROSS JOIN LATERAL jsonb_each_text(w.k) e
-    WHERE e.key <> 'ctid' AND e.value IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM wipe_fkcols f WHERE f.rel = w.rel AND f.attname = e.key);
+    SELECT DISTINCT q.v FROM (SELECT CASE WHEN w.k ? 'id' THEN w.k ->> 'id'
+                  WHEN NOT w.k ? 'ctid' AND (SELECT count(*) FROM jsonb_object_keys(w.k)) = 1 THEN (SELECT e.value FROM jsonb_each_text(w.k) e)
+             END AS v FROM wipe_rows w) q
+    WHERE q.v IS NOT NULL;
   CREATE TEMP TABLE wipe_ids (id text PRIMARY KEY) ON COMMIT DROP;
   INSERT INTO wipe_ids SELECT DISTINCT lower(v) FROM wipe_keyvals WHERE lower(v) ~ ('^' || v_uuid_re || '$') ON CONFLICT DO NOTHING;
   INSERT INTO wipe_ids SELECT id::text FROM unnest(v_root_ids) id ON CONFLICT DO NOTHING;
@@ -591,11 +594,9 @@ BEGIN
   END IF;
 
   -- 7. Purga revisionstabellerna. Rader som rör målmängden raderas (inga rader bevaras, ingen maskning).
-  --    Id-mängd (wipe_ids) = alla uuid-värden i raderingsmängdens nycklar (wipe_rows.k): enkla och
-  --    sammansatta primärnycklar, oavsett kolumnnamn. Nyckelkomponenter som är FK-kolumner tas inte med
-  --    (pekar de på en raderad rad finns värdet redan via föräldern; annars är det en delad referens),
-  --    och målbolagens id tas aldrig med. Övriga textnyckelvärden (>= 8 tecken, ej numeriska) matchas
-  --    exakt mot textkolumner. Jämförelsen är skiftlägesokänslig.
+  --    Id-mängd (wipe_ids) = varje raderad rads egen identitet (kolumnen id eller en enkolumns-PK) plus
+  --    rot-id, aldrig målbolagens id och aldrig komponenter i sammansatta nycklar. Övriga textidentiteter
+  --    (>= 8 tecken, ej numeriska) matchas exakt mot textkolumner. Jämförelsen är skiftlägesokänslig.
   --    En revisionsrad rör målmängden om någon uuid-/text-/jsonb-kolumn innehåller ett id ur wipe_ids,
   --    om en textkolumn är lika med ett textnyckelvärde, eller om raden skrevs på toppnivå i denna
   --    transaktion (xmin = aktuell xid). OBS: rader som triggers skriver i subtransaktioner (EXCEPTION-
@@ -761,7 +762,7 @@ BEGIN
     'sites', cardinality(v_sites), 'metering_points', cardinality(v_points), 'deleted', v_counts,
     'storage_queued', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE run_id = v_run));
   DROP TABLE wipe_rows, wipe_fk, wipe_key, wipe_other_counts, wipe_trigger_before, wipe_force_before,
-    wipe_fkcols, wipe_keyvals, wipe_ids, wipe_keytext, wipe_audit;
+    wipe_keyvals, wipe_ids, wipe_keytext, wipe_audit;
   RETURN v_result;
 END
 $wipe$;

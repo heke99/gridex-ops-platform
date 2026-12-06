@@ -393,7 +393,7 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
-  it('removes audit rows that name only a deleted row with a composite or non-id primary key', async () => {
+  it('removes audit rows for a deleted row with a non-id single-column key, and for composite-key rows via their root id', async () => {
     await inTransaction(async (db) => {
       const seq = uuid()
       const key = uuid()
@@ -403,7 +403,9 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       await plant(db, async () => {
         await db.query(`insert into public.zz_fixture_composite values ($1, $2)`, [C423, seq])
         await db.query(`insert into public.zz_fixture_natural values ($1, $2)`, [key, C423])
-        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_composite', entity_id: seq, action: 'fixture.composite', system_actor: 'fixture', actor_type: 'system' })
+        // Composite keys are not row identities; their audit rows are caught through the root-id component.
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_composite', entity_id: seq, action: 'fixture.composite',
+          new_values: { customer_id: C423, seq }, system_actor: 'fixture', actor_type: 'system' })
         await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_natural', entity_id: 'n/a', resource_id: key.toUpperCase(),
           action: 'fixture.natural', system_actor: 'fixture', actor_type: 'system' })
       })
@@ -464,6 +466,28 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       expect(await count(db, `select 1 from audit_logs where action = 'note.added'`)).toBe(0)
       expect(await count(db, `select 1 from masterdata_audit_log`)).toBe(0)
       expect(await count(db, `select 1 from audit_logs`)).toBe(1)
+    })
+  }, 600_000)
+
+  it('a composite key component without FK (message id) does not pull in or flag unrelated rows', async () => {
+    await inTransaction(async (db) => {
+      const message = uuid()
+      await db.exec(`create table public.zz_fixture_supply_end (customer_id uuid not null references public.customers(id),
+          source_message_id uuid not null, primary key (customer_id, source_message_id));
+        create table public.zz_fixture_messages (id uuid primary key, company_id uuid);
+        create table public.zz_fixture_message_refs (id uuid primary key default gen_random_uuid(), company_id uuid, source_message_id uuid)`)
+      await plant(db, async () => {
+        await db.query(`insert into public.zz_fixture_supply_end values ($1, $2)`, [C423, message])
+        await db.query(`insert into public.zz_fixture_messages values ($1, $2)`, [message, B3AD])
+        await db.query(`insert into public.zz_fixture_message_refs (company_id, source_message_id) values ($1, $2)`, [B3AD, message])
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'market_message', entity_id: message, action: 'message.received', system_actor: 'fixture', actor_type: 'system' })
+      })
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8 } })
+      expect(await count(db, `select 1 from public.zz_fixture_supply_end`)).toBe(0)
+      expect(await count(db, `select 1 from public.zz_fixture_messages where id = $1`, [message])).toBe(1)
+      expect(await count(db, `select 1 from public.zz_fixture_message_refs where source_message_id = $1`, [message])).toBe(1)
+      expect(await count(db, `select 1 from audit_logs where action = 'message.received'`)).toBe(1)
     })
   }, 600_000)
 
