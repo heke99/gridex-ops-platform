@@ -106,6 +106,10 @@
       "schedule": "50 1 * * *"
     },
     {
+      "path": "/api/cron/maintenance/test-customer-wipe-storage",
+      "schedule": "20 3 * * *"
+    },
+    {
       "path": "/api/internal/tenant-provisioning/cron",
       "schedule": "7-57/10 * * * *"
     }

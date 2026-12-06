@@ -1,10 +1,25 @@
 // Storage job for migration 20261207700000_wipe_flagged_test_customers: claims queued objects,
 // removes them through the erasure flow's remover and confirms every outcome in the database.
+import { NextRequest } from 'next/server'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+const jobMock = vi.hoisted(() => vi.fn())
+// Calls with injected deps (the job tests) reach the real job; the route calls it without deps and gets the mock.
+vi.mock('@/lib/gdpr/testCustomerWipeStorageJob', async (importActual) => {
+  const actual = await importActual<typeof import('@/lib/gdpr/testCustomerWipeStorageJob')>()
+  return {
+    ...actual,
+    runTestCustomerWipeStorageJob: (input: { limit?: number }, injected?: unknown) =>
+      injected ? actual.runTestCustomerWipeStorageJob(input, injected as never) : jobMock(input),
+  }
+})
+vi.mock('@/lib/automation/locks', () => ({
+  withAutomationLock: async (input: { run: () => Promise<unknown> }) => input.run(),
+}))
 
+import { GET } from '@/app/api/cron/maintenance/test-customer-wipe-storage/route'
 import { runTestCustomerWipeStorageJob, type TestCustomerWipeStorageDeps } from '@/lib/gdpr/testCustomerWipeStorageJob'
 
 function deps(claim: unknown, confirm: unknown = { removed: 1 }) {
@@ -50,12 +65,14 @@ describe('test customer wipe storage job', () => {
 })
 
 describe('test customer wipe storage route', () => {
-  it('uses the shared CRON_SECRET (no route-specific secret) and is not scheduled', async () => {
+  it('uses the shared CRON_SECRET (no route-specific secret) and is scheduled daily via Vercel cron', async () => {
     const { readFileSync } = await import('node:fs')
     const route = readFileSync('app/api/cron/maintenance/test-customer-wipe-storage/route.ts', 'utf8')
     expect(route).toContain("dedicatedSecretEnv: 'CRON_SECRET', allowVercelCron: true")
     expect(route).not.toMatch(/TEST_CUSTOMER_WIPE_STORAGE_SECRET/)
-    expect(readFileSync('vercel.json', 'utf8')).not.toContain('test-customer-wipe-storage')
+    expect(route).toMatch(/export async function GET/)
+    const crons = (JSON.parse(readFileSync('vercel.json', 'utf8')) as { crons: Array<{ path: string; schedule: string }> }).crons
+    expect(crons).toContainEqual({ path: '/api/cron/maintenance/test-customer-wipe-storage', schedule: '20 3 * * *' })
   })
 
   it('accepts only the CRON_SECRET bearer', async () => {
@@ -68,6 +85,26 @@ describe('test customer wipe storage route', () => {
       expect(check('Bearer shared-cron-secret')).toBe(true)
       expect(check('Bearer wrong')).toBe(false)
       expect(check()).toBe(false)
+    } finally {
+      if (previous === undefined) delete process.env.CRON_SECRET
+      else process.env.CRON_SECRET = previous
+    }
+  })
+
+  it('GET rejects missing or wrong bearer with 401 and runs the job for the right one', async () => {
+    const previous = process.env.CRON_SECRET
+    process.env.CRON_SECRET = 'shared-cron-secret'
+    jobMock.mockReset()
+    jobMock.mockResolvedValue({ claimed: 0, confirmed: null })
+    const call = (auth?: string) => GET(new NextRequest('http://localhost/api/cron/maintenance/test-customer-wipe-storage', { headers: auth ? { authorization: auth } : {} }))
+    try {
+      expect((await call()).status).toBe(401)
+      expect((await call('Bearer wrong')).status).toBe(401)
+      expect(jobMock).not.toHaveBeenCalled()
+      const ok = await call('Bearer shared-cron-secret')
+      expect(ok.status).toBe(200)
+      expect(await ok.json()).toEqual({ ok: true, result: { claimed: 0, confirmed: null } })
+      expect(jobMock).toHaveBeenCalledWith({ limit: 100 })
     } finally {
       if (previous === undefined) delete process.env.CRON_SECRET
       else process.env.CRON_SECRET = previous
