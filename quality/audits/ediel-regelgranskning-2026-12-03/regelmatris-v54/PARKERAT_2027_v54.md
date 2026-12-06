@@ -1,6 +1,6 @@
 # Parkerat till 2027 – byggmatris v54
 
-2026-12-06, omgång 18 (nivåer och regler efter rättelserna i omgång 18). Ägaren har besvarat alla 15 parkerade poster. 10 poster är stängda: regeln står i matrisen med giltighetsdatum (tabellen sist). 5 poster står kvar som parkerade, eftersom svaret säger att något fortfarande saknas. Deras rader har säkerheten LUCKA, och säkerhetsgrunden börjar med "2027, parkerad (P-nn)".
+2026-12-06, omgång 19 (ägarens svar L1–L5 på de fem parkerade posterna är införda, kontrollerade mot källan i `../beslut/kontroll_svar_luckor_L1-L5.md`). Ägaren har besvarat alla 15 parkerade poster. 10 poster är stängda: regeln står i matrisen med giltighetsdatum (tabellen sist). 5 poster står kvar som parkerade, eftersom svaret säger att något fortfarande saknas. Deras rader har säkerheten LUCKA, och säkerhetsgrunden börjar med "2027, parkerad (P-nn)".
 
 ## Fortfarande parkerade
 
@@ -9,7 +9,7 @@
 | P-06 | 2027-07-01 | F-019 | 1 |
 | P-08 | 2027-04-01 (P 27.A) | F-030 | 1 |
 | P-11 | 2027 (elsystemförordningen 13 kap.) | F-044 | 1 |
-| P-12 | 2027 (elsystemförordningen 13 kap. 11 §) | F-045 | 6 |
+| P-12 | 2027 (elsystemförordningen 13 kap. 11 §) | F-045 | 3 |
 | P-13 | 2027-07-01 | F-046 | 1 |
 
 ### P-06
@@ -20,6 +20,7 @@ Skickar nätföretaget något PRODAT 2027-07-01 för en kund med anvisat avtal s
 
 - **Ägarens svar och vad som saknas:** Ägarens svar F-019: inget PRODAT 2027-07-01 för kunder som stannar hos anvisad leverantör (stängt på Ö-03). Profilen för övertagande av inmatning enligt elmarknadslagen 11 kap. 28 § saknas fortfarande i Ediel-originalen (fält 513 används inte i Z04, så E18 kan inte markera inmatning).
 - **Berörda meddelanden och fält:** Z04A
+- **Ägarens svar 2026-12-06 (L1):** Från 2027-07-01 omfattar elmarknadslagen 11 kap. 28 § även övertagande av mottagandet av el i en inmatningspunkt. P 27.A anger Z04A med Z26 generellt, men fält 513 är oanvänt i Z04 och ingen publicerad fältprofil eller validerat exempel finns för övertagande av inmatning. Införandelagen 25–26 §§ kräver inget PRODAT för kunder som behåller sin leverantör. Luckan står kvar. (kontrollerat mot källan, se beslut/kontroll_svar_luckor_L1-L5.md)
 - **Rader i matrisen (LUCKA):** Z04A-P27-INJECTION
 - **Stängda rader i posten:** Ö-03 (HÄRLEDD 1)
 
@@ -31,6 +32,7 @@ Får ett Z13S (S19, energidelning) enligt P 27.A ha retroaktivt startdatum i fä
 
 - **Ägarens svar och vad som saknas:** Ägarens svar F-030 (Gridex tolkning): ingen regel om retroaktiv start i Z13S finns; förbudet mot framtida datum gäller bara Z13VH. Tills vidare går en retroaktiv Z13S-start till handläggning utan retroaktiv fakturaeffekt. Regeln saknas fortfarande: ETG 2026-09-24 hänvisar frågan till Elmarknadsutveckling.
 - **Berörda meddelanden och fält:** Z13S
+- **Ägarens svar 2026-12-06 (L2):** Fält 302 är rapportstartdatum (DTM+90, format 203). P 27.A anger ingen regel om retroaktiv start i Z13S; datumgränsen gäller bara Z13VH. Ingen regel gör ett passerat datum i sig till 42/302; ERC 42 med A904 302 gäller bara ett datum som är ogiltigt enligt en tillämplig regel. Tillfälligt val (handläggning) oförändrat. Luckan står kvar. (kontrollerat mot källan, se beslut/kontroll_svar_luckor_L1-L5.md)
 - **Rader i matrisen (LUCKA):** V48-U01
 
 ### P-11
@@ -41,7 +43,9 @@ Har Ei beslutat eller remitterat föreskrifter med stöd av elsystemförordninge
 
 - **Ägarens svar och vad som saknas:** Ägarens svar F-044: ingen EIFS om energidelning var publicerad eller remitterad 2026-12-06; från 2027-01-01 gäller förordningens minimiinnehåll (13 kap. 5–6 §§), kompletteringsrätten (7 §) och registerkravet (9 §). Handläggningsfrist, kvittens, avvisningskod och rättelseförfarande saknas fortfarande.
 - **Berörda meddelanden och fält:** Allmänt (inget enskilt fält)
+- **Ägarens svar 2026-12-06 (L3):** Elhandlaren granskar anmälan, begär komplettering, registrerar och bekräftar till deltagaren (scenario 1–4) eller till deltagaren eller organisatören (scenario 5–6) (Energiföretagens vägledning steg 3; elsystemförordningen 13 kap. 7 och 9 §§): införd som ED-ANM-05 (HÄRLEDD). Ingen Ei-föreskrift eller remiss anger handläggningsfrist, kvittenskod, avvisningsgrund eller rättelseförfarande (kontrollerat 2026-12-06); den delen står kvar. (kontrollerat mot källan, se beslut/kontroll_svar_luckor_L1-L5.md)
 - **Rader i matrisen (LUCKA):** V48-SE-R-DELEGATION
+- **Stängda eller nya rader i omgång 19:** ED-ANM-05 (HÄRLEDD)
 
 ### P-12
 
@@ -51,7 +55,9 @@ Avser Ei att med stöd av elsystemförordningen 13 kap. 12 § föreskriva (a) at
 
 - **Ägarens svar och vad som saknas:** Ägarens svar F-045: avdraget beräknas per kvart, och inget förs över till en annan kvart (elsystemförordningen 13 kap. 11 §: "under samma kvart"). Metod för överskott, flera inmatningspunkter, avrundning och rättelse efter fakturering saknas fortfarande; Ei får föreskriva metod (13 kap. 12 §).
 - **Berörda meddelanden och fält:** Z05L
-- **Rader i matrisen (LUCKA):** SF-24-LUCKA, V48-AV-F04-LUCKA, V48-AV-R02, FT-07-LUCKA, V48-U07-LUCKA, V48-U08
+- **Ägarens svar 2026-12-06 (L4):** Avdrag är huvudregel från 2027-01-01 (elmarknadslagen 14 kap. 6 §); inget avdrag bara i de fyra undantagen. a) Överskott: avdrag högst uttaget samma kvart, överskjutande energi regleras inte mot förvärvaren, och ersättning till överlåtaren är frivillig enligt avtal (Energiföretagens vägledning steg 7): stängt i SF-24-LUCKA, V48-AV-F04-LUCKA och V48-AV-R02 (HÄRLEDD). b–c) Ingen publicerad Ei-metod (13 kap. 12 §) för flera inmatningspunkter eller för omräkning efter fakturering; de står kvar. (kontrollerat mot källan, se beslut/kontroll_svar_luckor_L1-L5.md)
+- **Rader i matrisen (LUCKA):** FT-07-LUCKA, V48-U07-LUCKA, V48-U08
+- **Stängda eller nya rader i omgång 19:** SF-24-LUCKA (HÄRLEDD), V48-AV-F04-LUCKA (HÄRLEDD), V48-AV-R02 (HÄRLEDD)
 
 ### P-13
 
@@ -61,6 +67,7 @@ När och i vilken form ska nätföretagen offentliggöra vilken elleverantör so
 
 - **Ägarens svar och vad som saknas:** Ägarens svar F-046: nätföretaget ska från 2027-07-01 offentliggöra vilken elleverantör som är leveransskyldig sistahandsleverantör (elmarknadslagen 12 kap. 5 §). Datum, form och format saknas fortfarande; Ei planerar föreskrifter under våren 2027.
 - **Berörda meddelanden och fält:** Z04A
+- **Ägarens svar 2026-12-06 (L5):** Skyldigheten att offentliggöra sistahandsleverantören gäller från 2027-07-01 (elmarknadslagen 12 kap. 5 §). Ei har aviserat föreskrifter våren 2027 utan kanal, maskinläsbart format eller ikraftträdandedatum. Luckan står kvar. (kontrollerat mot källan, se beslut/kontroll_svar_luckor_L1-L5.md)
 - **Rader i matrisen (LUCKA):** Z04A-FUTURE-ACTOR
 
 ## Besvarade och stängda i omgång 15

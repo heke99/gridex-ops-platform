@@ -131,6 +131,66 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 19: ägarens svar på luckorna L1–L5
+
+Underlag: `../beslut/agarens_svar_luckor_L1-L5_2026-12-06.md` (ägarens svar), `../beslut/kontroll_svar_luckor_L1-L5.md` (kontrollen mot källan, med ordagranna citat), Energiföretagens vägledning om energidelning 2026-09-21 (steg 3 s. 3–4 och steg 7 s. 5–6), SFS 2026:1281 14 kap. 6 § och SFS 2026:1522 13 kap. 7, 9, 11 och 12 §§. Utgångsläge: commit a85e92a3. Skript (scratchpad, inte incheckade): man19.py (rader och texter), citlib.py (ordagrann sökning; vägledningen och SFS 2026:1281 tillagda), omg19_data.py, luck19.py, poster19.py, omg19_write.py (enda skrivaren av v54 och exporten i omgång 19), bygg19.py, kontroll19.py med kontroll19_extra.py och kontroll19_fragor.py, och doc19.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz`, `flyttlista_v54.tsv` och kontrollfilerna från omgång 15–18 är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg19.tsv.gz` (38 cellskillnader mot omgång 18), varje ändrad eller ny regeltext i `kontroll/RATTADE_REGLER_omg19.tsv` (6 regler) och varje ändrad eller ny rad i `kontroll/RATTADE_RADER_omg19.tsv`.
+
+Omgång 19 för in ägarens svar på de fem kvarvarande luckorna L1–L5 (`../beslut/agarens_svar_luckor_L1-L5_2026-12-06.md`), kontrollerade mot källan i `../beslut/kontroll_svar_luckor_L1-L5.md`. 11 rader är ändrade eller nya; ingen annan rad har ändrats. SF-24-LUCKA, V48-AV-F04-LUCKA och V48-AV-R02 är stängda (LUCKA → HÄRLEDD, L4a): avdrag per kvart = min(andel × inmatning, uttag samma kvart), överskjutande energi regleras inte mot förvärvaren och ger inget avdrag i en annan kvart, och ersättning till överlåtaren är frivillig och ges bara enligt avtal (Energiföretagens vägledning 2026-09-21 steg 7 s. 5–6). De behåller sina ID, även där de slutar på -LUCKA. FT-07-LUCKA och V48-SE-R-DELEGATION är avsmalnade, fem luckor har ägarens svar i grunden, och ED-ANM-05 (HÄRLEDD) är ny: granskning, komplettering, register och bekräftelse av anmälan om energidelning (L3). 7 rader har säkerheten LUCKA (omgång 18: 10).
+
+ED-ANM-05 står sist i tabellen på fliken Beslut 2026-12-05 (rad 183), i samma tabell och med samma kolumner som ED-ANM-01–04, så att inga andra rader flyttas. I exporten står den direkt efter ED-ANM-04.
+
+### Rader som ändrats eller lagts till
+
+| Rad | Ägarens svar | Ändring | Före | Efter | Lucka före | Lucka efter | Regeltext ändrad | Citat ändrat |
+|---|---|---|---|---|---|---|---|---|
+| SF-24-LUCKA | L4a | L4a: stängd | LUCKA | HÄRLEDD | L-V54-01 | – | ja | ja |
+| V48-AV-F04-LUCKA | L4a | L4a: stängd | LUCKA | HÄRLEDD | L-V54-01 | – | ja | ja |
+| V48-AV-R02 | L4a | L4a: stängd | LUCKA | HÄRLEDD | L-V54-01 | – | ja | ja |
+| FT-07-LUCKA | L4 | avsmalnad lucka | LUCKA | LUCKA | L-V54-15 | L-V54-15 | ja | nej |
+| V48-SE-R-DELEGATION | L3 | avsmalnad lucka | LUCKA | LUCKA | L-V54-01 | L-V54-01 | ja | nej |
+| V48-U01 | L2 | anteckning | LUCKA | LUCKA | L-V54-15 | L-V54-15 | nej | nej |
+| Z04A-P27-INJECTION | L1 | anteckning | LUCKA | LUCKA | L-V54-23 | L-V54-23 | nej | nej |
+| Z04A-FUTURE-ACTOR | L5 | anteckning | LUCKA | LUCKA | L-V54-23 | L-V54-23 | nej | nej |
+| V48-U07-LUCKA | L4b | anteckning | LUCKA | LUCKA | L-V54-01 | L-V54-01 | nej | nej |
+| V48-U08 | L4c | anteckning | LUCKA | LUCKA | L-V54-01 | L-V54-01 | nej | nej |
+| ED-ANM-05 | L3 | ny rad (L3) | – | HÄRLEDD | – | – | ny | ny |
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 18 | Omgång 19 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 31 934 | 31 934 | 25 513 | 6 421 |
+| HÄRLEDD | 7 669 | 7 673 | 7 461 | 212 |
+| BESLUT | 71 | 71 | 71 | 0 |
+| GRIDEX | 960 | 960 | 960 | 0 |
+| PROV | 5 128 | 5 128 | 5 128 | 0 |
+| INFO | 4 522 | 4 522 | 4 522 | 0 |
+| LUCKA | 10 | 7 | 7 | 0 |
+| UTANFÖR (arkivet) | 3 478 | 3 478 | 3 478 | 0 |
+
+### Kontrollutfall omgång 19
+
+| Kontroll | Utfall |
+|---|---|
+| Rader i omgång 19 / per nivå / fel nivå | 11 / HÄRLEDD 4, LUCKA 7 / **0** |
+| LUCKA-rader / inte exakt 7 eller inte lika postlistan | 7 / **0** |
+| Rader som skiljer sig från omgång 18 / andra än de 11 listade | 11 / **0** |
+| ED-ANM-05 i exporten (nivå, flik, rad) / fel / i arbetsboken | HÄRLEDD, Beslut 2026-12-05, 183 / **0** / ja |
+| Stängda rader fel / avsmalnade fel / överskottet kvar i FT-07-LUCKA / anteckningar fel | **0** / **0** / **0** / **0** |
+| Nya citat som inte finns ordagrant / ändrade rader utan rad i RATTADE_RADER_omg19 | **0** / **0** |
+| LUCKOR_ATT_KOPIERA: ifyllda svar / felaktig avdragstext kvar / fel | 5 / **0** / **0** |
+| Cheat sheet rad 58 / PARKERAT (svar i 5 poster, P-12 3 rader) / LUCKLISTA / INTYG | **0** / **0** / **0** / **0** |
+| Ändrade rader omgång 19 / utan logg / loggade men oförändrade | 11 / **0** / **0** |
+| Kontrollerna från omgång 18 / 17 / 16 | **0** / **0** / **0** fel |
+| Orörda filer ändrade (arkivfilen, utanför-exporten, flyttlistan, kontrollfilerna från omgång 14–18, ägarens svar och kontrollen L1–L5) | **0** |
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 528 / **0** av 989 |
+| Tabeller / R/D/O-celler ändrade / ändrade celler utan logg | 480 tabeller, **0** fel / **0** av 51 930 / **0** |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan plats i grunden / BESLUT utan beslutsmärkning | **0** / **0** / **0** / **0** |
+| LUCKA: totalt / utan post / inte parkerad / lucklistans antal avviker | 7 / **0** / **0** / **0** |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 295 av 50 295, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 18: rättelserna efter slutgranskningen av omgång 17
 
 Underlag: `kontroll/SLUTGRANSKNING_v54_omg17.md` (GODKÄND MED RÄTTELSER; R1–R5 och de icke blockerande punkterna S17-05, S17-06, H1 och H2), ägarens svar (`../beslut/svar_2026-12-05.md` med G/Ä/A, `../beslut/verksamhetsbeslut_2026-12-05.md` och `../beslut/agarens_svar_69_v54.csv`), ägarens stående regel att Ediel-källan gäller där ägarens svar avviker, och källtexterna. Skript (scratchpad, inte incheckade): man18.py (manuella beslut), citlib.py (ordagrann sökning av citat), omg18_data.py, luck18.py, omg18_write.py (enda skrivaren av v54 och exporten i omgång 18), bygg18.py, beslut18.py, kontroll18.py med kontroll18_extra.py och kontroll18_fragor.py, och doc18.py. Arkivfilen, `regler_v54_utanfor.jsonl.gz`, `flyttlista_v54.tsv` och kontrollfilerna från omgång 15–17 är orörda. Varje ändrad cell står i `kontroll/ANDRINGAR_omg18.tsv.gz` (231 cellskillnader mot omgång 17), varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg18.tsv` (11 regler), varje ändrad rad i `kontroll/RATTADE_RADER_omg18.tsv` och varje BESLUT-rad med ägarens text i `kontroll/BESLUT_GENOMGANG_omg18.tsv`.
@@ -2732,6 +2792,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 19: man19.py, citlib.py, omg19_data.py, luck19.py, poster19.py, omg19_write.py (enda skrivaren av v54 och exporten i omgång 19), bygg19.py, kontroll19.py, kontroll19_extra.py, kontroll19_fragor.py och doc19.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 18: man18.py, citlib.py, omg18_data.py, luck18.py, omg18_write.py (enda skrivaren av v54 och exporten i omgång 18), bygg18.py, beslut18.py, kontroll18.py, kontroll18_extra.py, kontroll18_fragor.py och doc18.py. Skripten ligger utanför repot och är inte incheckade.
 
 Omgång 17: man17.py, citlib.py, omg17_data.py, luck17.py, omg17_write.py (enda skrivaren av v54 och exporten i omgång 17), bygg17.py, stick17.py, kontroll17.py, kontroll17_extra.py, kontroll17_fragor.py och doc17.py. Skripten ligger utanför repot och är inte incheckade.
@@ -2764,31 +2826,31 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 18.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 19.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 89a888f3309b1f2d2b665cf584a58af5c5b2d9b51bebd060ba2127de3a72616d |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 34e0a24d8c15a9081a99799e869cad56e96c634609654bce5623645fd6920b1f |
 | Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | fbbee8a726ad9a062043c97c14d021e0fddc3d99c0cbbc0a495b89c30a34037d |
-| regler_v54.jsonl.gz | 5e01ca7769ddcc4ca5eb6a04d21cb107029a0e356a9724510d8d58b4966eea8a |
-| regler_v54_meta.json | e7a38aaece9120cbb2d86ae3020ad07c2b83eba72ee746df2cacf092aceaa92a |
-| regler_v54.csv.gz | 6593003d146306ace79f5c1b04c2497cf26ce61ffc9415e760b777ca830f877b |
+| regler_v54.jsonl.gz | 3fd3cfcd861e13481ae83472b1b488ff49363658c4e79bfc04ab768f548406ae |
+| regler_v54_meta.json | cf9da6ec770799f2dd22202acde0c6c15c38b5e34e287f29bd4e501681e5f0f3 |
+| regler_v54.csv.gz | d243bd515e668b242cfc8988d0bb0fcfb2e6e31b1bb2582339323670c7f58d76 |
 | regler_v54_utanfor.jsonl.gz | 9b3e30f0552de30c4506e3683c4deaa5f442e42f19e1ea15d591c184f78afad6 |
 | FRAGOR_ATT_BESVARA_v54.md | eb268fdc24019368d9243d936f0d28ba8a5811f38712161f4aa8d7bf83c58bd1 |
 | FRAGOR_KORT_v54.md | 30931ae84c3ae6b82c91ccced6752950039b854525f5d22a8e983ae7eafa3273 |
 | fragor_att_besvara_v54.csv | f53157e2525e166b30d4a3699c681144c7c31235771270418a2099162d7fd793 |
-| FRAGOR_NU_v54.md | 586f21be9bf84cb2b9ccc1829c8cb15155845c03d973e7b5350561620cbd0237 |
+| FRAGOR_NU_v54.md | 26555ff87accbcb1b6697df6938158a7aa5480baabb1765759f8cf7b82f2144b |
 | fragor_nu_v54.csv | be5ff9ea941d21d82b1480e70bcd6136b8228a67a1413841f2a09bff68a30fb8 |
-| PARKERAT_2027_v54.md | 8e021cc730c9b99860bff07a1d779ba4aa311031836f3d3acf1df0ed94a1bccd |
-| RATTELSER_TILL_EDIEL_v54.md | a2f5d7ca994383c2fcdb8a2e945f379fd223df7c5fe73e67709f657a456ac43d |
+| PARKERAT_2027_v54.md | 68750348fad830d193532b91642bb2b25559f8adb26bf4ef4e4d7729b4cc22f6 |
+| RATTELSER_TILL_EDIEL_v54.md | 776f73acbfbd7b40cfab154543449053140a5036005faf15391834b90e66a946 |
 | OPPNA_FRAGOR_OCH_LUCKOR_v54.md | 15a0594fcf04f31860d27922b79b57ecd1ca438344f6d74594375a4e51fe3a80 |
-| luckor_v54.csv | 502891e2432e5f54e7114292e5f422f52c580157fcfb7d6289dbe59686399813 |
-| INTYG_v54.md | 98adfaddc715a322e1f1a6f68f4a8cbc82ceaf0096a7c68842aecd8282213820 |
-| JAMFORELSE_INSTRUKTION.md | 94e7c3214cd02cb4ebe3b0c111c7f8b0b71a2f3ec0ee91818d23b92e5903cebe |
+| luckor_v54.csv | efc7a56d24942138208b7fcf47ae2076be789d7b3ba2f9acf1774adb457f37c4 |
+| INTYG_v54.md | 7dd822ee674b96beeea9e1d01e376b519ede490127ab0ba1c38b9bf9b43baf88 |
+| JAMFORELSE_INSTRUKTION.md | 670a5e96fdc3255f59f4f1aa5c061e016269b13585cfa875d48bd87c6bcf8944 |
 | flyttlista_v54.tsv | 40df530a1be13e4c87ca21b16e9c393414a5a0c462ff22f5921cda845371bb30 |
-| LUCKLISTA.md | c7b2c2e8a8c94f086b63c08a5cba60cfb51f8ea16f4470fce85fe243dedba386 |
-| Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | e5ca2e78569402db18ec059cbd69a6b9e1ee2423cf96a94de429797b338b8d60 |
+| LUCKLISTA.md | 35a7a0b42ba5753a5c75c3d30c79e12fe9707ef9c40a9ee9f93f8d1dd94bd89b |
+| Cheat_sheet_Ediel_Gridex_OPS_v54.md | dd2e6841f49aa34d072f5460eee126643491500b4ff4207153ec21c0532fa13b |
+| README.md | c1f3c97645cab28cefcfba85aa5ebb711e21dab2e2710cc2bf08c0b16ee76f42 |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -2831,6 +2893,9 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 18.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg19.tsv.gz | 5bc2555a077e4873cdf66fd6f4e228741da610ac1932d5a6f5771d203a85c4d8 |
+| kontroll/RATTADE_REGLER_omg19.tsv | 2d219b43de64c3a5cc623ba5eb246cb1805504023ecb6f869d6776affd218dad |
+| kontroll/RATTADE_RADER_omg19.tsv | 92228c2b8e7a7ee0a768ab55b0d52324bb6e7300dfb8a66c7c9783a7f2e61990 |
 | kontroll/ANDRINGAR_omg18.tsv.gz | a8460b79b7222f92689ee66fee1f6cef37446978b8c03eec11e03d235bd935b9 |
 | kontroll/RATTADE_REGLER_omg18.tsv | 078c147741e71a240b2d22e9c78b9976e29799f3cd4dcb961b153965a6ef3aa6 |
 | kontroll/RATTADE_RADER_omg18.tsv | 79e203966cca86d87f21acb42a42b875a2bcecf128eab210642f2110bfdffe23 |
@@ -2877,3 +2942,6 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 18.
 | kontroll/SLUTGRANSKNING_v54_omg15.md | 6323d6f2a248977a4c90c015435f6352a9db9fcb3fb4711480d207a0f1db2d26 |
 | kontroll/SLUTGRANSKNING_v54_omg16.md | 6d20460777fc9b16c0de11286eef9a3be133d2bcf065611352ce380a4d4373c0 |
 | kontroll/SLUTGRANSKNING_v54_omg17.md | ce87a7b7bec4913661a5586d9813849c4c273ce6635caff492cfdd0c5635c728 |
+| LUCKOR_ATT_KOPIERA_v54.md | 67b6f22782c74a1bdbb5340aa85638c5db1d0d49ff709aa927161d61a2725474 |
+| ../beslut/agarens_svar_luckor_L1-L5_2026-12-06.md | 6c6749c103b44bf469280183d794550b13167f6ac1ddba64ad24596e83342efe |
+| ../beslut/kontroll_svar_luckor_L1-L5.md | 994d3b8523d3180978cfbd9e3637ce138cef68c22e0db1b57f9f097ea78e1f6d |

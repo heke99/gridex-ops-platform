@@ -1,7 +1,7 @@
 {
- "version": "regelmatris v54, omgång 18",
+ "version": "regelmatris v54, omgång 19",
  "skapad": "2026-12-06",
- "antal": 50294,
+ "antal": 50295,
  "fil": "regler_v54.jsonl.gz",
  "format": "gzip, JSON Lines: en post per rad",
  "falt": [
@@ -32,22 +32,22 @@
  ],
  "sakerhet": {
   "KÄLLA": 31934,
-  "HÄRLEDD": 7669,
+  "HÄRLEDD": 7673,
   "GRIDEX": 960,
   "INFO": 4522,
   "BESLUT": 71,
-  "LUCKA": 10,
-  "PROV": 5128
+  "PROV": 5128,
+  "LUCKA": 7
  },
  "sakerhet_per_typ": {
   "regel": {
-   "HÄRLEDD": 7457,
+   "HÄRLEDD": 7461,
    "KÄLLA": 25513,
    "GRIDEX": 960,
    "INFO": 4522,
    "BESLUT": 71,
-   "LUCKA": 10,
-   "PROV": 5128
+   "PROV": 5128,
+   "LUCKA": 7
   },
   "fält": {
    "KÄLLA": 6421,
@@ -61,7 +61,7 @@
   "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel; rader med uttryckligt designval (omgång 9) och INFO-rader som är Gridex egna implementationsregler (omgång 10). Omgång 18: hit hör också ägarens G/Ä-punkter vars hela val är Gridex interna design (larm, bevakning, påminnelse, marginal, intern överlämning), med hänvisning till ägarens punkt, till exempel D4, D5, D6, D14, E39, E40, E44, E45 och E46",
   "PROV": "testfall. provar_regel anger en regel bara när provraden själv anger regelns ID, fältnummer eller kod och regeln har samma variant (omgång 10); annars \"okopplad\" – provet prövar meddelandet och fälten enligt indata. Ett okopplat prov hindrar inte bygget. Pekar aldrig på INFO",
   "INFO": "förklaring eller navigering, ingen byggregel",
-  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md. En rad med ID som slutar på -LUCKA är LUCKA-delen av en delad rad (omgång 10); KÄLLA- eller HÄRLEDD-delen har ID utan suffix. Omgång 11: en rad med ID som slutar på -SVAR är den besvarade delen av en rad (svarssyntesen), och LUCKA-delen står kvar på radens ID eller ID-LUCKA. Omgång 12: varje LUCKA-rad pekar på en fråga i frågefilen (\"Fråga i frågefilen: F-nnn\" i sakerhet_grund); en rad med ID som slutar på -GRIDEX är Gridex egna satser som flyttats ur en källrad. Omgång 13: ett ID behålls när radens nivå ändras; suffixet anger varifrån raden kom, inte nivån. Ett ID som slutar på -LUCKA kan därför ha nivån KÄLLA, HÄRLEDD, GRIDEX, INFO, BESLUT eller PROV när luckan senare har besvarats eller bedömts; nivån står alltid i sakerhet. En rad med ID som slutar på -EDIEL är Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13). Omgång 14: frågelistan är rensad; sakerhet_grund börjar med \"Fråga i frågelistan: N-nn\" (behövs nu, FRAGOR_NU_v54.md), \"2027, parkerad (P-nn)\" (PARKERAT_2027_v54.md) eller \"Rättelse till Ediel: R-nn\" (RATTELSER_TILL_EDIEL_v54.md); varje LUCKA-rad pekar på exakt en sådan post. Omgång 15: ägarens svar är införda; kvar som LUCKA är bara raderna i de parkerade 2027-posterna (sakerhet_grund börjar med \"2027, parkerad (P-nn)\")",
+  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md. En rad med ID som slutar på -LUCKA är LUCKA-delen av en delad rad (omgång 10); KÄLLA- eller HÄRLEDD-delen har ID utan suffix. Omgång 11: en rad med ID som slutar på -SVAR är den besvarade delen av en rad (svarssyntesen), och LUCKA-delen står kvar på radens ID eller ID-LUCKA. Omgång 12: varje LUCKA-rad pekar på en fråga i frågefilen (\"Fråga i frågefilen: F-nnn\" i sakerhet_grund); en rad med ID som slutar på -GRIDEX är Gridex egna satser som flyttats ur en källrad. Omgång 13: ett ID behålls när radens nivå ändras; suffixet anger varifrån raden kom, inte nivån. Ett ID som slutar på -LUCKA kan därför ha nivån KÄLLA, HÄRLEDD, GRIDEX, INFO, BESLUT eller PROV när luckan senare har besvarats eller bedömts; nivån står alltid i sakerhet. En rad med ID som slutar på -EDIEL är Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13). Omgång 14: frågelistan är rensad; sakerhet_grund börjar med \"Fråga i frågelistan: N-nn\" (behövs nu, FRAGOR_NU_v54.md), \"2027, parkerad (P-nn)\" (PARKERAT_2027_v54.md) eller \"Rättelse till Ediel: R-nn\" (RATTELSER_TILL_EDIEL_v54.md); varje LUCKA-rad pekar på exakt en sådan post. Omgång 15: ägarens svar är införda; kvar som LUCKA är bara raderna i de parkerade 2027-posterna (sakerhet_grund börjar med \"2027, parkerad (P-nn)\"). Omgång 19: 7 rader efter ägarens svar L1–L5; stängda rader behåller sina ID även där de slutar på -LUCKA",
   "UTANFÖR": "finns bara i arkivet (regler_v54_utanfor.jsonl.gz); utanför avgränsningen DDQ/DGI"
  },
  "citat_typ": {
@@ -89,7 +89,7 @@
   "-EDIEL": "Ediel-delen av en rad som delvis var en Gridex-regel (omgång 13)"
  },
  "fragelista": {
-  "omgang": 18,
+  "omgang": 19,
   "N_obesvarade": 0,
   "P_parkerade": 5,
   "R": 15,

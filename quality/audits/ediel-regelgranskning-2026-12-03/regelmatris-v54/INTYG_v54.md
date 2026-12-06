@@ -1,8 +1,8 @@
-# Intygande: byggmatris v54 (2026-12-06, omgång 18)
+# Intygande: byggmatris v54 (2026-12-06, omgång 19)
 
-Byggmatrisen `Ediel_regelmatris_Gridex_OPS_v54.xlsx` är klar för att bygga Gridex OPS i rollerna elhandelsföretag (DDQ) och energitjänsteföretag (DGI), och som Ediel-ombud, Ediel-id 21660. Den maskinläsbara exporten är `regler_v54.jsonl.gz` och `regler_v54.csv.gz`. Omgång 15 förde in ägarens svar på de 69 frågorna. Omgång 16 och 17 rättade slutgranskningarna av omgång 15 och 16. Omgång 18 rättar det som slutgranskningen av omgång 17 fann (`kontroll/SLUTGRANSKNING_v54_omg17.md`, utlåtande GODKÄND MED RÄTTELSER).
+Byggmatrisen `Ediel_regelmatris_Gridex_OPS_v54.xlsx` är klar för att bygga Gridex OPS i rollerna elhandelsföretag (DDQ) och energitjänsteföretag (DGI), och som Ediel-ombud, Ediel-id 21660. Den maskinläsbara exporten är `regler_v54.jsonl.gz` och `regler_v54.csv.gz`. Omgång 15 förde in ägarens svar på de 69 frågorna. Omgång 16 och 17 rättade slutgranskningarna av omgång 15 och 16. Omgång 18 rättade det som slutgranskningen av omgång 17 fann (`kontroll/SLUTGRANSKNING_v54_omg17.md`, utlåtande GODKÄND MED RÄTTELSER). Omgång 19 för in ägarens svar på de fem kvarvarande luckorna L1–L5.
 
-Siffrorna nedan är räknade på exporten efter omgång 18. Utlåtandena och felandelarna är granskarnas egna och gäller den omgång som granskades.
+Siffrorna nedan är räknade på exporten efter omgång 19 (50 295 rader). Utlåtandena och felandelarna är granskarnas egna och gäller den omgång som granskades.
 
 ## Vad som intygas
 
@@ -11,16 +11,30 @@ Varje rad har en säkerhetsnivå. Antalet rader per nivå:
 | Nivå | Rader | Betydelse |
 |---|---:|---|
 | KÄLLA | 31 934 | Regeln står i Ediel-källan; dokument, sida eller cell och citat anges |
-| HÄRLEDD | 7 669 | Sammanläsning av angivna källor. 210 av raderna är märkta "Gridex tolkning 2026-12-06 (…)": ägaren har inte gjort valet, och valet är Gridex tolkning av källan eller härlett där källorna går isär |
+| HÄRLEDD | 7 673 | Sammanläsning av angivna källor. 210 av raderna är märkta "Gridex tolkning 2026-12-06 (…)": ägaren har inte gjort valet, och valet är Gridex tolkning av källan eller härlett där källorna går isär |
 | BESLUT | 71 | Bara ägarens egna val inom det källan tillåter: punkt markerad G eller Ä i `svar_2026-12-05.md` (37 rader), verksamhetsbeslut 2026-12-05 (4 rader) eller ägarens svar 2026-12-06 där svaret innehåller valet (30 rader, märkta "Ägarens beslut 2026-12-06 (F-nnn)"). Varje rad och ägarens text står i `kontroll/BESLUT_GENOMGANG_omg18.tsv` |
 | GRIDEX | 960 | Gridex eget design- eller implementationskrav, inte en Ediel-regel. Hit hör också ägarens punkter vars hela val är Gridex interna design, till exempel D4, D5, D6, D14, E39, E40, E44, E45 och E46 |
 | PROV | 5 128 | Provfall; kopplat till regel eller märkt med vad det prövar |
 | INFO | 4 522 | Förklaring, rubrik eller navigering |
-| LUCKA | 10 | Parkerad 2027-post där svaret säger att något fortfarande saknas |
+| LUCKA | 7 | Parkerad 2027-post där svaret säger att något fortfarande saknas |
 
 Utanför avgränsningen DDQ/DGI: 3 478 rader med säkerheten UTANFÖR (oförändrat sedan omgång 14), i arkivfilen (fliken Utanför avgränsning) och `regler_v54_utanfor.jsonl.gz`. De ingår inte i bygget.
 
 En rad är BESLUT bara när ägaren själv har gjort valet: en punkt markerad G eller Ä i `../beslut/svar_2026-12-05.md`, ett verksamhetsbeslut i `../beslut/verksamhetsbeslut_2026-12-05.md` eller ägarens svar 2026-12-06 där svaret innehåller valet. Testkrav ur källkontrollen (`svar_2026-12-05_v2.md`, VF-raderna), källkontrollens slutsatser och Gridex tolkningar är aldrig BESLUT. Ägarens punkter vars hela val är Gridex interna design (larm, bevakning, påminnelse, marginal, intern överlämning) är GRIDEX med hänvisning till ägarens punkt. Där ägarens svar avviker från Ediel-källan gäller källan (ägarens stående regel), och sådana rader är KÄLLA eller HÄRLEDD.
+
+## Omgång 19
+
+Omgång 19 för in ägarens svar på de fem kvarvarande luckorna L1–L5 (`../beslut/agarens_svar_luckor_L1-L5_2026-12-06.md`), kontrollerade mot källan i `../beslut/kontroll_svar_luckor_L1-L5.md`. 11 rader är ändrade eller nya; ingen annan rad har ändrats. SF-24-LUCKA, V48-AV-F04-LUCKA och V48-AV-R02 är stängda (LUCKA → HÄRLEDD, L4a): avdrag per kvart = min(andel × inmatning, uttag samma kvart), överskjutande energi regleras inte mot förvärvaren och ger inget avdrag i en annan kvart, och ersättning till överlåtaren är frivillig och ges bara enligt avtal (Energiföretagens vägledning 2026-09-21 steg 7 s. 5–6). De behåller sina ID, även där de slutar på -LUCKA. FT-07-LUCKA och V48-SE-R-DELEGATION är avsmalnade, fem luckor har ägarens svar i grunden, och ED-ANM-05 (HÄRLEDD) är ny: granskning, komplettering, register och bekräftelse av anmälan om energidelning (L3). 7 rader har säkerheten LUCKA (omgång 18: 10).
+
+| Lucka (post) | Ägarens svar, kontrollerat mot källan | Rader |
+|---|---|---|
+| L1 (P-06) | Från 2027-07-01 omfattar elmarknadslagen 11 kap. 28 § även övertagande av mottagandet av el i en inmatningspunkt. P 27.A anger Z04A med Z26 generellt, men fält 513 är oanvänt i Z04 och ingen publicerad fältprofil eller validerat exempel finns för övertagande av inmatning. Införandelagen 25–26 §§ kräver inget PRODAT för kunder som behåller sin leverantör. Luckan står kvar. | LUCKA: Z04A-P27-INJECTION |
+| L2 (P-08) | Fält 302 är rapportstartdatum (DTM+90, format 203). P 27.A anger ingen regel om retroaktiv start i Z13S; datumgränsen gäller bara Z13VH. Ingen regel gör ett passerat datum i sig till 42/302; ERC 42 med A904 302 gäller bara ett datum som är ogiltigt enligt en tillämplig regel. Tillfälligt val (handläggning) oförändrat. Luckan står kvar. | LUCKA: V48-U01 |
+| L3 (P-11) | Elhandlaren granskar anmälan, begär komplettering, registrerar och bekräftar till deltagaren (scenario 1–4) eller till deltagaren eller organisatören (scenario 5–6) (Energiföretagens vägledning steg 3; elsystemförordningen 13 kap. 7 och 9 §§): införd som ED-ANM-05 (HÄRLEDD). Ingen Ei-föreskrift eller remiss anger handläggningsfrist, kvittenskod, avvisningsgrund eller rättelseförfarande (kontrollerat 2026-12-06); den delen står kvar. | LUCKA: V48-SE-R-DELEGATION; omgång 19: ED-ANM-05 (HÄRLEDD) |
+| L4 (P-12) | Avdrag är huvudregel från 2027-01-01 (elmarknadslagen 14 kap. 6 §); inget avdrag bara i de fyra undantagen. a) Överskott: avdrag högst uttaget samma kvart, överskjutande energi regleras inte mot förvärvaren, och ersättning till överlåtaren är frivillig enligt avtal (Energiföretagens vägledning steg 7): stängt i SF-24-LUCKA, V48-AV-F04-LUCKA och V48-AV-R02 (HÄRLEDD). b–c) Ingen publicerad Ei-metod (13 kap. 12 §) för flera inmatningspunkter eller för omräkning efter fakturering; de står kvar. | LUCKA: FT-07-LUCKA, V48-U07-LUCKA, V48-U08; omgång 19: SF-24-LUCKA (HÄRLEDD), V48-AV-F04-LUCKA (HÄRLEDD), V48-AV-R02 (HÄRLEDD) |
+| L5 (P-13) | Skyldigheten att offentliggöra sistahandsleverantören gäller från 2027-07-01 (elmarknadslagen 12 kap. 5 §). Ei har aviserat föreskrifter våren 2027 utan kanal, maskinläsbart format eller ikraftträdandedatum. Luckan står kvar. | LUCKA: Z04A-FUTURE-ACTOR |
+
+Nivåbyten: LUCKA → HÄRLEDD 3 (SF-24-LUCKA, V48-AV-F04-LUCKA, V48-AV-R02), och 1 ny rad (ED-ANM-05, HÄRLEDD). Avsmalnade luckor: FT-07-LUCKA och V48-SE-R-DELEGATION. Ägarens svar i grunden, regeln oförändrad: V48-U01, Z04A-P27-INJECTION, Z04A-FUTURE-ACTOR, V48-U07-LUCKA och V48-U08. Avdrag är huvudregel från 2027-01-01 (elmarknadslagen 14 kap. 6 §); inget avdrag, med handläggning, gäller bara i lagens fyra undantag. De nya citaten (Energiföretagens vägledning 2026-09-21 steg 3 och 7, elsystemförordningen 13 kap. 7 och 9 §§) finns ordagrant i källtexterna. Alla maskinella kontroller ger 0 fel (KONTROLL_v54.md, omgång 19); bland dem att exakt 7 rader är LUCKA, att ED-ANM-05 finns i exporten och i arbetsboken, och att bara de 11 raderna skiljer sig från omgång 18. Inget nytt stickprov: ändringarna gäller 11 rader, och var och en är läst mot ägarens svar och källan.
 
 ## Omgång 18
 
@@ -66,11 +80,13 @@ Gränserna är 2 % för KÄLLA och 3 % för HÄRLEDD. Punktskattningarna i de se
 
 ## Vad som inte intygas
 
-- **LUCKA-rader (10):** de hör till de parkerade 2027-posterna P-06, P-08, P-11, P-12, P-13 i `PARKERAT_2027_v54.md`. Bygg inte regeln förrän det som saknas finns.
+- **LUCKA-rader (7):** de hör till de parkerade 2027-posterna P-06, P-08, P-11, P-12, P-13 i `PARKERAT_2027_v54.md`. Bygg inte regeln förrän det som saknas finns.
 - **Rader utan ordagrant källcitat (21 av de 41 som slutgranskningen av omgång 16 fann):** BESLUT: E6, E22, E38, RT-11; GRIDEX: D4, E40; HÄRLEDD: E1, FT-17-LUCKA, H-7.5.1-09, L654Q-EXAKT, R-Z01-X-002-LUCKA, RT-05, Svk26, Svk28, V31-KOM-076, V31-KOM-078-LUCKA, Z1314-K-TRANS-SWAPPED, Z1518-K-F226-ORIGINAL-NOTFOUND; KÄLLA: EIFS26-8-05, N27-04, VF-05. BESLUT-raderna citerar ägarens text; för KÄLLA-raderna finns källan inte lokalt (EIFS 2026:8, ETG 2026-10-27) eller sammanfattar raden flera exempel; HÄRLEDD- och GRIDEX-raderna har sidhänvisning eller ägarens svar som citat. Utanför de rader som prövats i omgång 16–18 är citaten inte prövade i hela materialet.
 - **Gridex tolkning (210 rader):** ägaren har inte gjort valet. Ägaren kan bekräfta eller ändra valen; listan står i `kontroll/RATTADE_RADER_omg16.tsv`, `kontroll/RATTADE_RADER_omg17.tsv` och `kontroll/RATTADE_RADER_omg18.tsv` (märkning "Gridex tolkning").
 - **Helgflytt:** lag (1930:173) 2 § tillämpas på fristerna i EIFS 2025:1 som Gridex tolkning (Ei2). Ägaren skrev att tillämpningen på varje enskild marknadsfrist behöver Ei-besked; därför lägger Gridex sin egen åtgärd senast den ursprungliga dagen.
 - **Helgflytt vid frister knutna till leveransstarten (H1):** lag (1930:173) 2 § kan flytta sista dagen till eller förbi leveransstarten. Det gäller EIFS 2025:1 10 kap. 3 § andra stycket (återtagande "så långt som möjligt senast samma dag som leveransstart") och 11 kap. 8 § första stycket och 10 § ("senast dagen före leveransstart"). Raderna låter Gridex godta motpartens åtgärd nästa vardag. Det är en bokstavlig tillämpning, och effekten är inte prövad mot Ei-beskedet. Gridex egen åtgärd läggs alltid senast den ursprungliga dagen.
+- **Rader vars ID slutar på -LUCKA:** SF-24-LUCKA och V48-AV-F04-LUCKA är HÄRLEDD sedan omgång 19. ID:t är kvar för att hänvisningarna ska stå fast; säkerheten och kolumnen Lucka avgör, inte ID:t.
+- **Anmälan om energidelning (ED-ANM-05):** handläggningsfrist, kvittenskod, avvisningsgrund och rättelseförfarande saknar källa (V48-SE-R-DELEGATION). Bekräftelsen till deltagaren eller organisatören är inget Ediel-meddelande.
 - **Startpunkten för de tre vardagarna vid utebliven kvittens (Ei3):** källan anger den inte. Gridex följer ägarens svar Ei nr 3 (bevakning från dokumenterad sändning) tills Ei har bekräftat fristankaret.
 - **Hänvisningar av formen "Beslut 2026-12-05 (X, härlett)":** de står kvar i regel- eller kolumntexten i en del KÄLLA- och HÄRLEDD-rader och betyder att regeln är härledd ur beslutstabellen. De är inte ägarens val.
 - **Stickprovens precision:** inget av stickproven är stort nog för att statistiskt visa att felandelen understiger gränserna; de visar punktskattningarna ovan.

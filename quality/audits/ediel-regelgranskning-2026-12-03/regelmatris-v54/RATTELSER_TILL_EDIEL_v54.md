@@ -1,6 +1,6 @@
 # Rättelser till Ediel – byggmatris v54
 
-Brev till Ediel kundtjänst, Svenska kraftnät. Utkast 2026-12-06 (omgång 18). Posterna R-01–R-15 motsvarar frågorna F-055–F-069 i omgång 13. Ägaren har besvarat alla punkter 2026-12-06. Där svaret anger vilken källa som gäller följer matrisen den; för R-08 (fält 530a i S07) och R-11 (spärrlistan) anger svaret inte vilken källa som har företräde, och tillämpningen under punkten är Gridex tolkning (R-08) respektive Ediel-anvisningen T, som enligt ägarens stående regel gäller där ägarens svar avviker från Ediel-källan (R-11). Brevet står kvar, eftersom texterna i handlingarna fortfarande behöver rättas.
+Brev till Ediel kundtjänst, Svenska kraftnät. Utkast 2026-12-06 (omgång 19). Posterna R-01–R-15 motsvarar frågorna F-055–F-069 i omgång 13. Ägaren har besvarat alla punkter 2026-12-06. Där svaret anger vilken källa som gäller följer matrisen den; för R-08 (fält 530a i S07) och R-11 (spärrlistan) anger svaret inte vilken källa som har företräde, och tillämpningen under punkten är Gridex tolkning (R-08) respektive Ediel-anvisningen T, som enligt ägarens stående regel gäller där ägarens svar avviker från Ediel-källan (R-11). Brevet står kvar, eftersom texterna i handlingarna fortfarande behöver rättas.
 
 ---
 
