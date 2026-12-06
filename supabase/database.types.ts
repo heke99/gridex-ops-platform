@@ -105181,6 +105181,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      gridex_claim_customer_test_wipe_storage_v1: {
+        Args: { p_limit: number }
+        Returns: Json
+      }
       gridex_claim_e66_aperak_draft_v1: {
         Args: {
           p_actor: string
@@ -105581,6 +105585,10 @@ export type Database = {
       }
       gridex_confirm_customer_erasure_storage_v1: {
         Args: { p_actor_user_id: string; p_company_id: string; p_results: Json }
+        Returns: Json
+      }
+      gridex_confirm_customer_test_wipe_storage_v1: {
+        Args: { p_results: Json }
         Returns: Json
       }
       gridex_confirm_grid_owner_empty_subaddress: {
