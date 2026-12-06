@@ -467,6 +467,55 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('deletes canonical domain events whose aggregate_id is a key of any deleted row (not only roots)', async () => {
+    await inTransaction(async (db) => {
+      const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
+      const keep = uuid()
+      await plant(db, async () => {
+        await seed(db, 'public.canonical_domain_events', { company_id: B3AD, aggregate_type: 'customer_contract', aggregate_id: contract, event_type: 'contract.signed', idempotency_key: uuid() })
+        await seed(db, 'public.canonical_domain_events', { id: keep, company_id: OTHER, aggregate_type: 'company', aggregate_id: OTHER_ENTITY, event_type: 'company.updated', idempotency_key: uuid() })
+      })
+      const before = (await db.query(`select * from canonical_domain_events where id = $1`, [keep])).rows
+      await db.exec(MIGRATION)
+      expect(await count(db, `select 1 from canonical_domain_events where aggregate_id = $1`, [contract])).toBe(0)
+      expect((await db.query(`select * from canonical_domain_events where id = $1`, [keep])).rows).toEqual(before)
+    })
+  }, 600_000)
+
+  it('pre-check lists every unknown uuid reference outside the deletion set (counts only) before deleting', async () => {
+    await inTransaction(async (db) => {
+      const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
+      await db.exec(`create table public.zz_unknown_a (id uuid primary key default gen_random_uuid(), company_id uuid, ref uuid);
+        create table public.zz_unknown_b (id uuid primary key default gen_random_uuid(), company_id uuid, other_id uuid)`)
+      await db.query(`insert into public.zz_unknown_a (company_id, ref) values ($1, $2)`, [B3AD, contract])
+      await db.query(`insert into public.zz_unknown_b (company_id, other_id) values ($1, $2), ($1, $3)`, [B3AD, SANCTIONED, C423])
+      await db.exec('savepoint s')
+      const error = await db.exec(MIGRATION).then(() => null, (e: Error) => e.message)
+      await db.exec('rollback to savepoint s')
+      expect(error).toMatch(/^test_customer_wipe_unknown_references /)
+      expect(error).toContain('public.zz_unknown_a.ref=1')
+      expect(error).toContain('public.zz_unknown_b.other_id=2')
+      for (const id of [contract, SANCTIONED, C423]) expect(error).not.toContain(id)
+      expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
+  it('final verification collects every remaining reference and lists them with counts only', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create table public.zz_rem_a (id uuid primary key default gen_random_uuid(), entity_id text);
+        create table public.zz_rem_b (id uuid primary key default gen_random_uuid(), entity_id text)`)
+      await db.query(`insert into public.zz_rem_a (entity_id) values ($1)`, [SANCTIONED])
+      await db.query(`insert into public.zz_rem_b (entity_id) values ($1), ($2)`, [C423, C423.toUpperCase()])
+      await db.exec('savepoint s')
+      const error = await db.exec(MIGRATION).then(() => null, (e: Error) => e.message)
+      await db.exec('rollback to savepoint s')
+      expect(error).toMatch(/^test_customer_wipe_reference_remaining /)
+      expect(error).toContain('public.zz_rem_a.entity_id=1')
+      expect(error).toContain('public.zz_rem_b.entity_id=2')
+      for (const id of [SANCTIONED, C423]) expect(error?.toLowerCase()).not.toContain(id)
+    })
+  }, 600_000)
+
   it('skips global tables without tenant/reference columns (e.g. geodata) in the final verification', async () => {
     await inTransaction(async (db) => {
       await db.exec(`create table public.zz_global_geodata (id uuid primary key default gen_random_uuid(), label text, feature jsonb)`)
@@ -488,7 +537,7 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
         { name: 'jsonb in a deletion-set table (other tenant row)', error: /test_customer_wipe_reference_remaining/,
           plant: () => seed(db, 'public.domain_events', { company_id: OTHER, aggregate_id: OTHER_ENTITY, event_type: 'company.note', aggregate_type: 'company',
             payload: { customer: SANCTIONED } }) },
-        { name: 'uuid reference column without FK', error: /test_customer_wipe_reference_remaining/,
+        { name: 'uuid reference column without FK', error: /test_customer_wipe_unknown_references/,
           plant: async () => {
             await db.exec(`create table public.zz_ref_uuid (id uuid primary key default gen_random_uuid(), customer_id uuid)`)
             await db.query(`insert into public.zz_ref_uuid (customer_id) values ($1)`, [SANCTIONED])
