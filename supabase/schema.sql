@@ -98938,6 +98938,55 @@ CREATE FUNCTION public.gridex_get_work_queue(p_company_id uuid, p_limit integer 
 $$;
 
 --
+-- Name: gridex_grant_customer_data_purge_system_actor_trigger_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  PERFORM public.gridex_grant_customer_data_purge_system_actor_v1(NEW.id);
+  RETURN NULL;
+END
+$$;
+
+--
+-- Name: gridex_grant_customer_data_purge_system_actor_v1(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
+  v_membership uuid;
+  v_previous text := current_setting('gridex.system_actor_maintenance', true);
+BEGIN
+  IF p_company_id IS NULL
+     OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id AND c.status IS DISTINCT FROM 'deleted_test_only')
+     OR NOT EXISTS (SELECT FROM auth.users u WHERE u.id = v_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb) THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', pg_catalog.pg_current_xact_id()::text, true);
+  INSERT INTO public.company_memberships (company_id, user_id, role, role_key, membership_role, status, is_active,
+    joined_at, accepted_at, created_by, updated_by, status_reason, metadata)
+  VALUES (p_company_id, v_actor, 'viewer', 'viewer', 'viewer', 'active', true, now(), now(), v_actor, v_actor,
+    'system_account:customer_data_purge', '{"system_account":true,"purpose":"customer_data_purge"}'::jsonb)
+  ON CONFLICT (company_id, user_id) WHERE company_id IS NOT NULL AND user_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_membership;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', coalesce(v_previous, ''), true);
+  IF v_membership IS NULL THEN RETURN false; END IF;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, v_actor, 'company_membership', v_membership::text, 'company_membership.system_actor_granted',
+    jsonb_build_object('user_id', v_actor, 'membership_role', 'viewer', 'purpose', 'customer_data_purge',
+      'source', 'gridex_grant_customer_data_purge_system_actor_v1'));
+  RETURN true;
+END
+$$;
+
+--
 -- Name: gridex_grant_portfolio_settlement_permission(uuid, uuid, text, uuid, uuid, timestamp with time zone, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -113970,6 +114019,38 @@ begin
   end if;
   return new;
 end;
+$$;
+
+--
+-- Name: gridex_protect_customer_data_purge_system_actor_membership_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000d0a1';
+BEGIN
+  -- Enda undantaget: en migration eller plattformsfunktion som i samma transaktion satt
+  -- set_config('gridex.system_actor_maintenance', pg_current_xact_id()::text, true).
+  -- Gäller alla roller, även service_role, postgres och SECURITY DEFINER-kommandon
+  -- som canonical_change_tenant_user_access.
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.user_id IS DISTINCT FROM v_actor THEN RETURN NEW; END IF;
+    IF coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text
+       OR NEW.membership_role IS DISTINCT FROM 'viewer' OR NEW.role IS DISTINCT FROM 'viewer' OR NEW.role_key IS DISTINCT FROM 'viewer' THEN
+      RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
+     AND coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text THEN
+    RAISE EXCEPTION 'customer_data_purge_system_actor_membership_protected' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END
 $$;
 
 --
@@ -199693,6 +199774,12 @@ CREATE TRIGGER gridex_capture_received_prodat_source AFTER INSERT ON public.edie
 CREATE TRIGGER gridex_capture_received_utilts_source AFTER INSERT ON public.ediel_messages FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.capture_utilts_insert_v1();
 
 --
+-- Name: companies gridex_companies_customer_data_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_companies_customer_data_purge_system_actor AFTER INSERT ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1();
+
+--
 -- Name: companies gridex_companies_disposable_status_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -199715,6 +199802,12 @@ CREATE TRIGGER gridex_companies_legal_field_validation BEFORE INSERT OR UPDATE O
 --
 
 CREATE TRIGGER gridex_companies_legal_profile_sync AFTER INSERT OR UPDATE OF name, legal_name, org_number, vat_number, address_line_1, address_line_2, postal_code, city, country_code, primary_contact_name, primary_contact_email, support_email, phone, website, customer_service_hours, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, dispute_resolution_override ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_sync_company_legal_profile_trigger();
+
+--
+-- Name: company_memberships gridex_company_memberships_protect_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_company_memberships_protect_purge_system_actor BEFORE INSERT OR DELETE OR UPDATE ON public.company_memberships FOR EACH ROW EXECUTE FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1();
 
 --
 -- Name: forecast_runs gridex_consumption_forecast_customer_source; Type: TRIGGER; Schema: public; Owner: -
@@ -255455,6 +255548,18 @@ GRANT ALL ON FUNCTION public.gridex_get_work_queue(p_company_id uuid, p_limit in
 GRANT ALL ON FUNCTION public.gridex_get_work_queue(p_company_id uuid, p_limit integer) TO service_role;
 
 --
+-- Name: FUNCTION gridex_grant_customer_data_purge_system_actor_trigger_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_trigger_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid) FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_grant_portfolio_settlement_permission(p_actor_user_id uuid, p_user_id uuid, p_permission text, p_company_id uuid, p_portfolio_id uuid, p_expires_at timestamp with time zone, p_reason text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -257158,6 +257263,12 @@ GRANT ALL ON FUNCTION public.gridex_protect_closed_contract_delete() TO service_
 
 REVOKE ALL ON FUNCTION public.gridex_protect_contract_confirmation_runtime_v2() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_protect_contract_confirmation_runtime_v2() TO service_role;
+
+--
+-- Name: FUNCTION gridex_protect_customer_data_purge_system_actor_membership_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_protect_customer_data_purge_system_actor_membership_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_protect_customer_number(); Type: ACL; Schema: public; Owner: -
