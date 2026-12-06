@@ -1,5 +1,5 @@
 {
- "version": "regelmatris v54, omgång 8",
+ "version": "regelmatris v54, omgång 9",
  "skapad": "2026-12-05",
  "antal": 53264,
  "fil": "regler_v54.jsonl.gz",
@@ -26,27 +26,28 @@
   "kalla_dokument",
   "kalla_sida",
   "kalla_citat",
+  "citat_typ",
   "provar_regel",
   "kolumner"
  ],
  "sakerhet": {
-  "BESLUT": 1274,
-  "KÄLLA": 31946,
-  "HÄRLEDD": 6942,
-  "INFO": 5429,
-  "GRIDEX": 420,
-  "LUCKA": 2210,
-  "PROV": 5043
+  "BESLUT": 1129,
+  "KÄLLA": 32756,
+  "HÄRLEDD": 7034,
+  "INFO": 5329,
+  "GRIDEX": 444,
+  "LUCKA": 1509,
+  "PROV": 5063
  },
  "sakerhet_per_typ": {
   "regel": {
-   "HÄRLEDD": 6786,
-   "KÄLLA": 25984,
-   "INFO": 5429,
-   "GRIDEX": 420,
-   "BESLUT": 762,
-   "LUCKA": 2210,
-   "PROV": 5043
+   "HÄRLEDD": 6878,
+   "KÄLLA": 26794,
+   "INFO": 5329,
+   "GRIDEX": 444,
+   "BESLUT": 617,
+   "LUCKA": 1509,
+   "PROV": 5063
   },
   "fält": {
    "BESLUT": 512,
@@ -57,12 +58,18 @@
  "nivaer": {
   "KÄLLA": "byggbar regel; ordagrant citat, dokument och sida i kalla_citat, kalla_dokument och kalla_sida",
   "HÄRLEDD": "entydig sammanläsning av angivna källor; citat, dokument och sida anges",
-  "BESLUT": "ägarbeslut i Beslut 2026-12-05",
-  "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel (omgång 8)",
-  "PROV": "testfall i provflik, kopplat till regeln det prövar i provar_regel (\"okopplad\" om ingen regel kunde knytas) (omgång 8)",
+  "BESLUT": "ägarbeslut i Beslut 2026-12-05; varje ID i grunden finns i beslut/BESLUTSTABELL_v54.tsv",
+  "GRIDEX": "Gridex eget design- eller implementationskrav, inte en Ediel-källregel; rader med uttryckligt designval (omgång 9)",
+  "PROV": "testfall, kopplat till en byggbar regel (KÄLLA, HÄRLEDD, BESLUT eller GRIDEX) eller en LUCKA-rad i provar_regel; \"okopplad\" om ingen regel för samma fält och variant finns. Pekar aldrig på INFO (omgång 9)",
   "INFO": "förklaring eller navigering, ingen byggregel",
-  "LUCKA": "allt annat; ID i lucka och i LUCKLISTA.md"
+  "LUCKA": "svaret finns inte i underlaget efter riktad sökning; ID i lucka och i LUCKLISTA.md"
  },
- "prov_okopplad": 1655,
+ "citat_typ": {
+  "statustabell": "citatet är fältets rad i §2.2-tabellen (Uppgifter i PRODAT 26-A eller P 27.A r1 s. 14–25) och belägger status och notering; efter \" … \" kan ett utdrag om väg eller format följa",
+  "utdrag": "automatiskt eller riktat ordagrant utdrag; innehåller regelns fältnummer, kod, element eller segment (filtret i omgång 9) eller är manuellt läst",
+  "beslut": "citat ur läs- eller kontrollbesluten (manuellt läst)",
+  "manuellt utdrag": "utdrag som filtret inte godtog och som lästs manuellt mot sidan i omgång 9 (regelns kod står inte i källmeningen, men meningen belägger regeln)"
+ },
+ "prov_okopplad": 1746,
  "luckor": 43
 }
