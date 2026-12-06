@@ -1,14 +1,39 @@
 {
   "comment": "Classification for .github/workflows/native-proofs.yml. Every scripts/**/*native*.test.ts file is either run in a shard, run isolated on its own fresh stack, or listed here as not applicable with a reason. not_applicable is never reported as passed.",
   "isolated": [
-    {"file": "scripts/ediel-at-z05-supplier-native.test.ts", "reason": "whole-database no-effect snapshots exceed the pinned helper maxBuffer on a shared shard database (ENOBUFS)"},
-    {"file": "scripts/ediel-cancellation-public-birth-native.test.ts", "reason": "whole-database no-effect snapshots exceed the pinned helper maxBuffer on a shared shard database (ENOBUFS)"},
-    {"file": "scripts/ediel-z05-public-birth-native.test.ts", "reason": "whole-database no-effect snapshots exceed the pinned helper maxBuffer on a shared shard database (ENOBUFS)"},
-    {"file": "scripts/ediel-tr09-production-family-native.test.ts", "reason": "whole-database grant image snapshot exceeds the pinned helper maxBuffer on a shared shard database (ENOBUFS)"},
-    {"file": "scripts/ediel-classification-copy-retention-native.test.ts", "reason": "permission denied in shard run; isolated run separates cross-suite state from grant drift"},
-    {"file": "scripts/ediel-at-z01-supplier-native.test.ts", "reason": "permission denied in shard run; isolated run separates cross-suite state from grant drift"},
-    {"file": "scripts/db-05-customer-close-due-purge-native.test.ts", "reason": "permission denied in shard run; isolated run separates cross-suite state from grant drift"},
-    {"file": "scripts/ediel-ops04-controlled-send-native.test.ts", "config": "scripts/ediel-ops04-controlled-send-native.config.ts", "reason": "needs its own config, which creates the worker loopback PKI"}
+    {
+      "file": "scripts/ediel-at-z05-supplier-native.test.ts",
+      "reason": "whole-database no-effect snapshots exceed the pinned helper maxBuffer on a shared shard database (ENOBUFS)"
+    },
+    {
+      "file": "scripts/ediel-cancellation-public-birth-native.test.ts",
+      "reason": "whole-database no-effect snapshots exceed the pinned helper maxBuffer on a shared shard database (ENOBUFS)"
+    },
+    {
+      "file": "scripts/ediel-z05-public-birth-native.test.ts",
+      "reason": "whole-database no-effect snapshots exceed the pinned helper maxBuffer on a shared shard database (ENOBUFS)"
+    },
+    {
+      "file": "scripts/ediel-tr09-production-family-native.test.ts",
+      "reason": "whole-database grant image snapshot exceeds the pinned helper maxBuffer on a shared shard database (ENOBUFS)"
+    },
+    {
+      "file": "scripts/ediel-classification-copy-retention-native.test.ts",
+      "reason": "permission denied in shard run; isolated run separates cross-suite state from grant drift"
+    },
+    {
+      "file": "scripts/ediel-at-z01-supplier-native.test.ts",
+      "reason": "permission denied in shard run; isolated run separates cross-suite state from grant drift"
+    },
+    {
+      "file": "scripts/db-05-customer-close-due-purge-native.test.ts",
+      "reason": "permission denied in shard run; isolated run separates cross-suite state from grant drift"
+    },
+    {
+      "file": "scripts/ediel-ops04-controlled-send-native.test.ts",
+      "config": "scripts/ediel-ops04-controlled-send-native.config.ts",
+      "reason": "needs its own config, which creates the worker loopback PKI"
+    }
   ],
   "not_applicable": {
     "scripts/ediel-bilateral-customer-browser-native.test.ts": "needs a producer-prepared disposable browser fixture (owned_disposable_bilateral_fixture_required)",
@@ -27,6 +52,8 @@
     "scripts/ediel-at-z09fg-supplier-composition-native.test.ts": "needs the producer manifest made by ediel-fg-composition-native.yml",
     "scripts/ediel-z04l-z04lk-future-start-native.test.ts": "needs the admitted clock controller and its own config from ediel-z04l-z04lk-future-start-native.yml",
     "scripts/ediel-at-z03c-supplier-boundary-native.test.ts": "needs the clock controller and its own config from ediel-z03c-supplier-boundary-native.yml",
-    "scripts/custody-backup-verify-native.test.ts": "needs a second instance restored from an online backup (scripts/native-stack/custody-backup-restore.sh)"
+    "scripts/custody-backup-verify-native.test.ts": "needs a second instance restored from an online backup (scripts/native-stack/custody-backup-restore.sh)",
+    "scripts/ediel-case-view-native.test.ts": "second phase needs the browser triage fixture from the ops-hardening.yml producer (GRIDEX_EDIEL_CASE_FIXTURE_PATH)",
+    "scripts/ediel-requested-change-browser-native.test.ts": "needs the browser producer test password (GRIDEX_EDIEL_CASE_TEST_PASSWORD); without it, it fails at GoTrue login instead of a guard"
   }
 }

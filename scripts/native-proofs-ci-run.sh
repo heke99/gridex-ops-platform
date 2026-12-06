@@ -27,12 +27,12 @@ export GRIDEX_STAFF_CUSTOMER_RETENTION_READ_SQL="$m/20261004205603_staff_custome
 export GRIDEX_STAFF_ATTACHMENT_CARRIER_SQL="$m/20261004205816_support_attachment_quarantine_carrier.sql"
 
 # Loopback mail harness (scripts/native-stack/mail-up.sh pattern): throwaway CA,
-# GreenMail SMTPS 3465 / IMAPS 3993 on 127.0.0.1, trusted only via NODE_EXTRA_CA_CERTS.
+# auth disabled as scripts/helpers/natMailFixture.ts expects, GreenMail SMTPS 3465 / IMAPS 3993 on 127.0.0.1, trusted only via NODE_EXTRA_CA_CERTS.
 pki="$RUNNER_TEMP/native-proofs-pki"
 bash scripts/native-stack/gen-pki.sh "$pki" > /dev/null 2>&1
 docker rm -f native-proofs-mail > /dev/null 2>&1 || true
 docker run -d --name native-proofs-mail --network host -v "$pki/server.p12:/home/greenmail/greenmail.p12:ro" \
-  -e GREENMAIL_OPTS='-Dgreenmail.setup.test.all -Dgreenmail.hostname=127.0.0.1 -Dgreenmail.tls.keystore.file=/home/greenmail/greenmail.p12 -Dgreenmail.tls.keystore.password=changeit -Dgreenmail.users=mailer:mailpw@localhost,second:secondpw@localhost' \
+  -e GREENMAIL_OPTS='-Dgreenmail.setup.test.all -Dgreenmail.auth.disabled -Dgreenmail.hostname=127.0.0.1 -Dgreenmail.tls.keystore.file=/home/greenmail/greenmail.p12 -Dgreenmail.tls.keystore.password=changeit -Dgreenmail.users=mailer:mailpw@localhost,second:secondpw@localhost' \
   greenmail/standalone:2.1.3 > /dev/null
 for _ in $(seq 1 60); do
   (exec 3<>/dev/tcp/127.0.0.1/3993) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/3465) 2>/dev/null && break
