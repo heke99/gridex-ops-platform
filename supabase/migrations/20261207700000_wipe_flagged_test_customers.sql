@@ -40,8 +40,16 @@
 --     tabell (uuid-, text- och jsonb-kolumner; revisionstabellerna inräknade; endast lagringskön är
 --     undantagen eftersom den bär sökvägarna som app-jobbet behöver), triggertillstånd och FORCE-flaggor
 --     identiska med före, och andra kunders radantal per tabell oförändrade.
+--     Urval för referenskontrollen: endast tabeller med minst en tenant-/referenskolumn (company_id,
+--     customer_id, site_id, customer_site_id, metering_point_id, entity_id, resource_id, aggregate_id,
+--     external_customer_id) eller en FK mot någon tabell i raderingsmängden, samt revisionstabellerna,
+--     raderingsmängdens tabeller och p_nonfk_refs-tabellerna. Tabeller utan sådana kolumner (global
+--     geodata, global prisdata) hoppas över. uuid-kolumner jämförs med likhet mot alla uuid-nyckelvärden,
+--     textkolumner med lower(...) = ANY; substring (LIKE ANY mot rot-id: kund, anläggning, mätpunkt) görs
+--     bara i revisionstabellerna, raderingsmängdens tabeller och p_nonfk_refs-tabellerna. Inget regexp.
+--     lock_timeout 5s och statement_timeout 90s gör att körningen avbryts i stället för att hålla lås.
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '300s';
+SET LOCAL statement_timeout = '90s';
 
 CREATE TABLE IF NOT EXISTS gridex_private.customer_test_wipe_storage_queue_v1 (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -178,6 +186,12 @@ DECLARE
   v_root_ids uuid[];
   v_uuid_re text := '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
   v_res jsonb;
+  v_ids uuid[];
+  v_ids_text text[];
+  v_root_patterns text[];
+  v_keytext text[];
+  v_substring regclass[];
+  v_dummy text := ' OR (false AND $1 IS NOT NULL AND $2 IS NOT NULL AND $3 IS NOT NULL AND $4 IS NOT NULL)';
   v_xid_text text := (mod((pg_current_xact_id()::text)::numeric, 4294967296)::bigint)::text;
   r record;
   v_sql text;
@@ -441,24 +455,32 @@ BEGIN
   INSERT INTO wipe_keytext SELECT DISTINCT v FROM wipe_keyvals
     WHERE lower(v) !~ ('^' || v_uuid_re || '$') AND length(v) >= 8 AND v !~ '^[0-9.+-]+$' ON CONFLICT DO NOTHING;
 
+  v_ids := ARRAY(SELECT id::uuid FROM wipe_ids);
+  v_ids_text := ARRAY(SELECT id FROM wipe_ids);
+  v_root_patterns := ARRAY(SELECT '%' || id::text || '%' FROM unnest(v_root_ids) id);
+  v_keytext := ARRAY(SELECT v FROM wipe_keytext);
+
+  -- Likhet på uuid-/textkolumner (entity_id, resource_id, row_id, aggregate_id ...) mot hela id-mängden;
+  -- substring (LIKE ANY, inget regexp) bara mot rot-id i jsonb/text. Revisionstabellerna är små.
   CREATE TEMP TABLE wipe_audit (rel regclass, k jsonb, PRIMARY KEY (rel, k)) ON COMMIT DROP;
   FOREACH v_sql IN ARRAY p_audit_purge_tables LOOP
     IF to_regclass(v_sql) IS NULL THEN CONTINUE; END IF;
     SELECT string_agg(pred, ' OR ') INTO v_pred FROM (
       SELECT CASE
-        WHEN a.atttypid = 'uuid'::regtype THEN format('x.%I::text IN (SELECT id FROM wipe_ids)', a.attname)
+        WHEN a.atttypid = 'uuid'::regtype THEN format('x.%I = ANY ($1)', a.attname)
+        WHEN a.atttypid = 'uuid[]'::regtype THEN format('x.%I && $1', a.attname)
         WHEN a.atttypid IN ('text'::regtype, 'character varying'::regtype) THEN
-          format('x.%I IN (SELECT v FROM wipe_keytext) OR EXISTS (SELECT 1 FROM regexp_matches(lower(x.%I::text), %L, ''g'') m JOIN wipe_ids w ON w.id = m[1])',
-            a.attname, a.attname, v_uuid_re)
-        ELSE format('EXISTS (SELECT 1 FROM regexp_matches(lower(x.%I::text), %L, ''g'') m JOIN wipe_ids w ON w.id = m[1])', a.attname, v_uuid_re)
+          format('lower(x.%I) = ANY ($2) OR x.%I = ANY ($4) OR lower(x.%I) LIKE ANY ($3)', a.attname, a.attname, a.attname)
+        ELSE format('lower(x.%I::text) LIKE ANY ($3)', a.attname)
       END AS pred
       FROM pg_attribute a
       WHERE a.attrelid = to_regclass(v_sql) AND a.attnum > 0 AND NOT a.attisdropped
         AND a.atttypid = ANY (ARRAY['uuid', 'uuid[]', 'text', 'text[]', 'character varying', 'jsonb', 'json']::regtype[])
     ) s;
-    EXECUTE format('INSERT INTO wipe_audit SELECT %s, %s FROM %s x WHERE %s OR x.xmin = %L::xid ON CONFLICT DO NOTHING',
+    EXECUTE format('INSERT INTO wipe_audit SELECT %s, %s FROM %s x WHERE %s OR x.xmin = %L::xid %s ON CONFLICT DO NOTHING',
       to_regclass(v_sql)::oid, format((SELECT expr FROM wipe_key WHERE rel = to_regclass(v_sql)), 'x'), to_regclass(v_sql),
-      coalesce(v_pred, 'false'), v_xid_text);
+      coalesce(v_pred, 'false'), v_xid_text, v_dummy)
+      USING v_ids, v_ids_text, v_root_patterns, v_keytext;
   END LOOP;
   -- FK-hölje från träffarna (barn som annars blockerar raderingen, t.ex. gaps/witnesses -> facts).
   v_depth := 0;
@@ -528,26 +550,41 @@ BEGIN
       r.child::regclass, r.ccols, r.ncols, r.ccols, r.pcols, r.parent::regclass) INTO v_n USING v_root_ids;
     IF v_n <> r.before THEN RAISE EXCEPTION 'test_customer_wipe_other_customer_rows_changed %', r.child::regclass; END IF;
   END LOOP;
-  -- Katalogdriven referenskontroll: INGEN tabell (revisionstabellerna inräknade) får innehålla ett id ur
-  -- wipe_ids (raderade kund-/anläggnings-/mätpunkts-id och alla uuid-nyckelvärden i raderingsmängden) som
-  -- text i någon uuid-, text- eller jsonb-kolumn, oavsett skiftläge. Endast lagringskön undantas (den bär
-  -- sökvägarna som app-jobbet behöver innan objekten raderas).
-  FOR r IN SELECT a.attrelid::regclass AS rel, a.attname, a.atttypid
-           FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
-           WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+  -- Katalogdriven referenskontroll (se rubriken för urvalet). Tabeller utan tenant-/referenskolumner
+  -- (global geodata, global prisdata) hoppas över. uuid-kolumner: likhet mot hela id-mängden. Text-
+  -- kolumner: lower(...) = ANY. Substring (LIKE ANY mot rot-id, skiftlägesokänsligt) bara i
+  -- revisionstabellerna, raderingsmängdens tabeller och p_nonfk_refs-tabellerna. En sats per tabell.
+  v_substring := ARRAY(SELECT to_regclass(t) FROM unnest(p_audit_purge_tables) t WHERE to_regclass(t) IS NOT NULL)
+    || ARRAY(SELECT DISTINCT rel FROM wipe_rows)
+    || ARRAY(SELECT to_regclass(split_part(t, ':', 1)) FROM unnest(p_nonfk_refs) t WHERE to_regclass(split_part(t, ':', 1)) IS NOT NULL);
+  FOR r IN SELECT c.oid::regclass AS rel, c.oid = ANY (v_substring) AS sub
+           FROM pg_class c
+           WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND c.relpersistence = 'p'
              AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace, 'pg_toast'::regnamespace)
              AND c.relnamespace::regnamespace::text NOT IN ('auth', 'storage', 'vault', 'supabase_migrations', 'realtime', 'net', 'cron', 'extensions', 'graphql', 'pgsodium', 'supabase_functions')
-             AND c.relpersistence = 'p' AND NOT c.relispartition
-             AND a.atttypid = ANY (ARRAY['uuid', 'uuid[]', 'text', 'text[]', 'character varying', 'jsonb', 'json']::regtype[])
              AND NOT (c.oid = ANY (ARRAY(SELECT to_regclass(t) FROM unnest(p_retained_tables) t)))
-             AND c.oid <> 'gridex_private.customer_test_wipe_storage_queue_v1'::regclass LOOP
-    IF r.atttypid = 'uuid'::regtype THEN
-      EXECUTE format('SELECT count(*) FROM %s x WHERE x.%I::text IN (SELECT id FROM wipe_ids)', r.rel, r.attname) INTO v_n;
-    ELSE
-      EXECUTE format('SELECT count(*) FROM %s x WHERE EXISTS (SELECT 1 FROM regexp_matches(lower(x.%I::text), %L, ''g'') m JOIN wipe_ids w ON w.id = m[1])',
-        r.rel, r.attname, v_uuid_re) INTO v_n;
-    END IF;
-    IF v_n > 0 THEN RAISE EXCEPTION 'test_customer_wipe_reference_remaining %.%', r.rel, r.attname; END IF;
+             AND c.oid <> 'gridex_private.customer_test_wipe_storage_queue_v1'::regclass
+             AND (c.oid = ANY (v_substring)
+               OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                          AND a.attname IN ('company_id', 'customer_id', 'site_id', 'customer_site_id', 'metering_point_id',
+                                            'entity_id', 'resource_id', 'aggregate_id', 'external_customer_id'))
+               OR EXISTS (SELECT 1 FROM wipe_fk f WHERE f.child = c.oid AND f.parent IN (SELECT DISTINCT rel FROM wipe_rows))) LOOP
+    SELECT string_agg(pred, ' OR ') INTO v_pred FROM (
+      SELECT CASE
+        WHEN a.atttypid = 'uuid'::regtype THEN format('x.%I = ANY ($1)', a.attname)
+        WHEN a.atttypid = 'uuid[]'::regtype THEN format('x.%I && $1', a.attname)
+        WHEN a.atttypid IN ('text'::regtype, 'character varying'::regtype) THEN
+          format('lower(x.%I) = ANY ($2)', a.attname) || CASE WHEN r.sub THEN format(' OR lower(x.%I) LIKE ANY ($3)', a.attname) ELSE '' END
+        WHEN r.sub THEN format('lower(x.%I::text) LIKE ANY ($3)', a.attname)
+      END AS pred
+      FROM pg_attribute a
+      WHERE a.attrelid = r.rel AND a.attnum > 0 AND NOT a.attisdropped
+        AND a.atttypid = ANY (ARRAY['uuid', 'uuid[]', 'text', 'text[]', 'character varying', 'jsonb', 'json']::regtype[])
+    ) s WHERE pred IS NOT NULL;
+    CONTINUE WHEN v_pred IS NULL;
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s x WHERE %s %s)', r.rel, v_pred, v_dummy)
+      INTO v_progress USING v_ids, v_ids_text, v_root_patterns, v_keytext;
+    IF v_progress THEN RAISE EXCEPTION 'test_customer_wipe_reference_remaining %', r.rel; END IF;
   END LOOP;
 
   -- Föräldralösa lagringsobjekt: objekt i p_orphan_buckets som ingen kvarvarande rad refererar (någon

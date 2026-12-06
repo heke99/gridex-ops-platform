@@ -311,9 +311,9 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
 
   it('aborts if any wiped id is still present anywhere at the final verification', async () => {
     await inTransaction(async (db) => {
-      // A row outside the FK/non-FK graph that still holds a wiped customer id as text must abort the run.
-      await db.exec(`create table public.zz_stray_ref (id uuid primary key default gen_random_uuid(), note text, blob jsonb)`)
-      await db.query(`insert into public.zz_stray_ref (note, blob) values ($1, $2)`, ['$'.concat(SANCTIONED), JSON.stringify({ seen: SANCTIONED })])
+      // A row outside the FK/non-FK graph whose reference column still holds a wiped customer id must abort the run.
+      await db.exec(`create table public.zz_stray_ref (id uuid primary key default gen_random_uuid(), entity_id text, blob jsonb)`)
+      await db.query(`insert into public.zz_stray_ref (entity_id, blob) values ($1, $2)`, [SANCTIONED, JSON.stringify({ seen: SANCTIONED })])
       await db.exec('savepoint s')
       await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_reference_remaining/)
       await db.exec('rollback to savepoint s')
@@ -393,8 +393,8 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
         await db.query(`insert into public.zz_fixture_composite values ($1, $2)`, [C423, seq])
         await db.query(`insert into public.zz_fixture_natural values ($1, $2)`, [key, C423])
         await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_composite', entity_id: seq, action: 'fixture.composite', system_actor: 'fixture', actor_type: 'system' })
-        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_natural', entity_id: 'n/a', action: 'fixture.natural',
-          new_values: { natural_key: key }, system_actor: 'fixture', actor_type: 'system' })
+        await seed(db, 'public.audit_logs', { company_id: B3AD, entity_type: 'fixture_natural', entity_id: 'n/a', resource_id: key.toUpperCase(),
+          action: 'fixture.natural', system_actor: 'fixture', actor_type: 'system' })
       })
       await db.exec(MIGRATION)
       expect(await count(db, `select 1 from audit_logs where action in ('fixture.composite', 'fixture.natural')`)).toBe(0)
@@ -432,12 +432,49 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
 
   it('final verification is case-insensitive: an upper-case wiped id still aborts', async () => {
     await inTransaction(async (db) => {
-      await db.exec(`create table public.zz_stray_upper (id uuid primary key default gen_random_uuid(), note text)`)
-      await db.query(`insert into public.zz_stray_upper (note) values ($1)`, [`ref ${SANCTIONED.toUpperCase()}`])
+      await db.exec(`create table public.zz_stray_upper (id uuid primary key default gen_random_uuid(), entity_id text)`)
+      await db.query(`insert into public.zz_stray_upper (entity_id) values ($1)`, [SANCTIONED.toUpperCase()])
       await db.exec('savepoint s')
       await expect(db.exec(MIGRATION)).rejects.toThrow(/test_customer_wipe_reference_remaining/)
       await db.exec('rollback to savepoint s')
       expect(await count(db, `select 1 from customers`)).toBe(8)
+    })
+  }, 600_000)
+
+  it('skips global tables without tenant/reference columns (e.g. geodata) in the final verification', async () => {
+    await inTransaction(async (db) => {
+      await db.exec(`create table public.zz_global_geodata (id uuid primary key default gen_random_uuid(), label text, feature jsonb)`)
+      await db.query(`insert into public.zz_global_geodata (label, feature) values ($1, $2)`, [SANCTIONED, JSON.stringify({ near: SANCTIONED })])
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8 } })
+      expect(await count(db, `select 1 from public.zz_global_geodata`)).toBe(1)
+    })
+  }, 600_000)
+
+  it('still aborts on a remaining root id in a uuid column or in jsonb, in audit and referenced tables', async () => {
+    await inTransaction(async (db) => {
+      const cases: Array<{ name: string; plant: () => Promise<unknown>; error: RegExp }> = [
+        { name: 'audit uuid column (other tenant)', error: /test_customer_wipe_(reference_remaining|foreign_company_audit_row)/,
+          plant: () => seed(db, 'public.canonical_audit_events', { company_id: OTHER, aggregate_id: SANCTIONED, event_type: 'x', aggregate_type: 'customer', idempotency_key: uuid() }) },
+        { name: 'audit jsonb (other tenant)', error: /test_customer_wipe_(reference_remaining|foreign_company_audit_row)/,
+          plant: () => seed(db, 'public.audit_logs', { company_id: OTHER, entity_type: 'company', entity_id: OTHER_ENTITY, action: 'company.note',
+            new_values: { mentions: SANCTIONED.toUpperCase() }, system_actor: 'fixture', actor_type: 'system' }) },
+        { name: 'jsonb in a deletion-set table (other tenant row)', error: /test_customer_wipe_reference_remaining/,
+          plant: () => seed(db, 'public.domain_events', { company_id: OTHER, aggregate_id: OTHER_ENTITY, event_type: 'company.note', aggregate_type: 'company',
+            payload: { customer: SANCTIONED } }) },
+        { name: 'uuid reference column without FK', error: /test_customer_wipe_reference_remaining/,
+          plant: async () => {
+            await db.exec(`create table public.zz_ref_uuid (id uuid primary key default gen_random_uuid(), customer_id uuid)`)
+            await db.query(`insert into public.zz_ref_uuid (customer_id) values ($1)`, [SANCTIONED])
+          } },
+      ]
+      for (const c of cases) {
+        await db.exec('savepoint c')
+        await plant(db, async () => { await c.plant() })
+        await expect(db.exec(MIGRATION), c.name).rejects.toThrow(c.error)
+        await db.exec('rollback to savepoint c')
+        expect(await count(db, `select 1 from customers`), c.name).toBe(8)
+      }
     })
   }, 600_000)
 
