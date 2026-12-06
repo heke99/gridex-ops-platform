@@ -14,6 +14,7 @@ import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispatchEnabled } from '@/lib/billing/providers/registry'
 import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 
 const MONTH = '2026-11'
@@ -87,8 +88,12 @@ describe.sequential('TERM03.05 / OPS-1811B-15: two-company supplier switch on on
       const priced = await calculatePricingPreviewForUnderlay({ companyId: f.companyId, billingUnderlayId: underlayId, persist: true })
       must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
       await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
-      sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
-      // Each company saves its own payment terms and invoice profile through the OPS writer before preparing.
+      sql(`UPDATE public.customer_contracts SET invoice_recipient='Synthetic Own Customer',invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+      // Each company connects its own invoice provider (readiness freezes terms only for a company with a ready connection)
+      // and saves its own payment terms and invoice profile through the OPS writer before preparing.
+      await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
+      await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
+      await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
       const settings = await seedCompanyBillingSettingsNative(f.companyId)
       const prepared = await prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
       expect([prepared.created, prepared.failed, prepared.errors], JSON.stringify(prepared)).toEqual([1, 0, []])
