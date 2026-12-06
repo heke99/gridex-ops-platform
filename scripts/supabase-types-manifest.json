@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-06T00:25:47.232904+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47584126328",
+  "generated_at": "2026-12-06T10:05:21.309328+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47632577111",
   "sha256": "4143370bb8ed486cbae5e74cb491c51e704fc352b1fd3f55fd9fb1f1e10a4950",
-  "latest_migration": "20261207110100_audit19_qualify_portal_retention_consumers.sql",
-  "latest_migration_schema_effect": "Portal/application retention model (20261207110000: policies, closure/notice tables, classify/dry-run/purge/closure RPCs, narrow system-account exception in record_target_guard_v1) and AUDIT19 qualification of its five audit_logs writers (20261207110100, helper 7075868e -> 9954ae92), on top of #1294 main b415301e7; captured from PR #1292 head 68cb8d292.",
+  "latest_migration": "20261207200200_audit19_requalify_erasure_plan_writer.sql",
+  "latest_migration_schema_effect": "Replaces gridex_customer_retention_until_v1 (fiscal-year end, 20261207200000) and gridex_customer_erasure_plan_v1 (attachment retention decision, 20261207200100) bodies and requalifies the erasure plan audit19 pin (20261207200200, helper 9954ae92 -> 3b85cfa6); no table, grant or owner changes. On top of #1292 main b2cf87a6c; captured from PR #1295 head 1bea3e169.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "1bea3e1695a0fba5e9bed0b89769be91ddccc857",
+    "source_tree": "4d7a8f9d5e745ca1791f80bbcdd341a0bb11a20e",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47632577111,
+    "workflow_job_id": 146028270355,
+    "attempt": 1,
+    "artifact_id": 15982420668,
+    "artifact_name": "staff-schema-capture-1bea3e1695a0fba5e9bed0b89769be91ddccc857",
+    "artifact_archive_sha256": "baf6400ac47e13c632cd962809fde684889a13979d43a0cb00915536e1e19445",
+    "artifact_archive_bytes": 2329403,
+    "capture_receipt_sha256": "399be71b540450125fe3fbee2ddb53e13b23bad0f4d146e16a6357e1e3050374",
+    "raw_output_sha256": {
+      "database.types.ts": "4143370bb8ed486cbae5e74cb491c51e704fc352b1fd3f55fd9fb1f1e10a4950",
+      "schema.sql": "42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0",
+      "schema.fingerprint.json": "7dc949de00f3f93f30553c99192ef567e1ca524bd20ebe1a174b746fee67ecfc"
+    },
+    "schema_fingerprint": "32cd93aaf0d75d7fa105af674ac4a5f094435a736575ad7c755fd4471fc497ef",
+    "actual_capture_completed_at": "2026-12-06T10:05:21.309328+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1799,
+      "sha256": "f7d5d5af59ad80ae4945cde03090e7c905384def661df6e3523d6e60aa3d4816"
+    }
+  },
+  "pre_20261207_portal_retention_68cb8_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "68cb8d292cca390c5261f79d2740299d84e0a152",
     "source_tree": "618ef1eb1895ff1774f56ca73028a9d5a5272daa",
