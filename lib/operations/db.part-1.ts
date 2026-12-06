@@ -1,6 +1,7 @@
 // Extracted from db.ts; keep public imports on the facade module.
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { supabaseService } from '@/lib/supabase/service'
+import { mintPublicResourceReference } from '@/lib/supabase/publicResourceReference'
 
 
 
@@ -284,10 +285,14 @@ export async function savePowerOfAttorney(
     return data as PowerOfAttorneyRow;
   }
 
+  // New rows only: the column DEFAULT is service_role-only, so mint the public
+  // reference server-side and keep the INSERT itself on the caller's client (RLS).
+  const powerOfAttorneyReference = await mintPublicResourceReference("poa");
   const { data, error } = await supabase
     .from("powers_of_attorney")
     .insert({
       ...payload,
+      power_of_attorney_reference: powerOfAttorneyReference,
       created_by: actorId,
     })
     .select("*")
