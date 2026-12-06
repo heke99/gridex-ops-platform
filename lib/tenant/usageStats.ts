@@ -1,4 +1,5 @@
 import { getActiveCustomerCounts } from '@/lib/analytics/customerPortfolio'
+import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
 import { unstable_cache } from 'next/cache'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -54,12 +55,13 @@ function isMissingRelationError(error: unknown): boolean {
   )
 }
 
-async function safeCount(table: string, filters: Array<{ column: string; value: string | number | boolean | null }> = []): Promise<number> {
+async function safeCount(table: string, filters: Array<{ column: string; value: string | number | boolean | null }> = [], options: { excludeSystemAccounts?: boolean } = {}): Promise<number> {
   try {
     let query = supabaseService.from(table).select('id', { count: 'exact', head: true })
     for (const filter of filters) {
       query = filter.value === null ? query.is(filter.column, null) : query.eq(filter.column, filter.value)
     }
+    if (options.excludeSystemAccounts) query = excludeSystemAccounts(query)
     const { count, error } = await query
     if (error) {
       if (isMissingRelationError(error)) return 0
@@ -256,8 +258,8 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         safeCount('customer_info_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
         safeCount('supplier_switch_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
         safeCount('billing_export_run_items', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'blocked' }]),
-        safeCount('company_memberships', [{ column: 'company_id', value: companyId }]),
-        safeCount('company_memberships', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'active' }]),
+        safeCount('company_memberships', [{ column: 'company_id', value: companyId }], { excludeSystemAccounts: true }),
+        safeCount('company_memberships', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'active' }], { excludeSystemAccounts: true }),
         safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }]),
         safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }, { column: 'is_billable', value: true }]),
         safeLatestTimestamp('platform_usage_events', companyId, 'occurred_at'),
