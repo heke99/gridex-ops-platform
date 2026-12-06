@@ -7,7 +7,10 @@
 // blocked/supply_source_unqualified (unit level: __tests__/billing-gate-unqualified-supply-source.test.ts). Since 834400c03 the TS matcher selects a supply period only when market_start_at <= the value's start (finding 001
 // part (b)). The first civil hour therefore finds no supply period: it is stored pending_match / supply_period_missing
 // with one billing_period_missing item and is never billed; the database gate refusal is no longer reached for it.
-// The ingest still completes with all 24 values (the original 001a effect). Owner to confirm pending_match over blocked.
+// The ingest still completes with all 24 values (the original 001a effect). Ägarbeslut 2026-12: timmen före marknadsstart = pending_match (supply_period_missing).
+// The database refusal (23514 billing_gate_qualified_supply_source_required, raised by the RPC body of gridex_set_metering_billing_gate when
+// gridex_received_sources.billing_supply_basis_v1 returns no qualified basis) is still reached for a value inside a supply period whose
+// supply source is unqualified: case (g), a confirmed period without market activation.
 import { createHash, randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import nodemailer from 'nodemailer'
@@ -96,7 +99,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number) {
 }
 
 // ---- Supply: real Z03 (fixture) + synthetic grid-owner Z04 L + real activation ----
-async function activatedSupply(startDate: string): Promise<{ f: Ground; periodId: string }> {
+async function activatedSupply(startDate: string, activate = true): Promise<{ f: Ground; periodId: string }> {
   for (const [name, value] of Object.entries(SMTP_ENV)) vi.stubEnv(name, value)
   const f = await seedNormalSwitchNativeFixture({ requestedStartDate: startDate, provider: email => {
     vi.spyOn(nodemailer, 'createTransport').mockImplementation((() => ({ sendMail: async () => ({ accepted: [email], rejected: [], messageId: `<synthetic-${randomUUID()}@example.invalid>`, response: '250 synthetic' }) })) as unknown as typeof nodemailer.createTransport)
@@ -121,6 +124,7 @@ async function activatedSupply(startDate: string): Promise<{ f: Ground; periodId
   must(!periods.error && periods.data?.length === 1, `supply_period_count:${periods.error?.message ?? periods.data?.length}`)
   const period = periods.data[0] as { id: string; status: string; start_date: string; contract_id: string }
   must(period.status === 'confirmed_by_grid_owner' && period.start_date === startDate && period.contract_id === f.contractId, `supply_period_state:${JSON.stringify(period)}`)
+  if (!activate) return { f, periodId: period.id }
   await advanceSupplyMarketDeadlines({ actorUserId: f.actorUserId, companyId: f.companyId, limit: 10 })
   must(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.normal_supply_activations WHERE company_id=${literal(f.companyId)} AND period_id=${literal(period.id)}`) === 1, 'supply_not_activated')
   return { f, periodId: period.id }
@@ -199,7 +203,7 @@ async function winterTenant(): Promise<NonNullable<typeof S.winter>> {
   return S.winter
 }
 
-describe('billing gate: a database refusal for an unqualified supply source blocks one value, not the UTILTS ingest (sim 001a)', () => {
+describe('billing gate: the hour before market start is pending_match, and a database refusal for an unqualified supply source blocks the value, not the UTILTS ingest (sim 001a)', () => {
   it(`(b) winter start ${WINTER_START} (CET, market start = local midnight): E66 for the start day, all 24 values billable, no open item`, async () => {
     const winter = await winterTenant()
     const { f, periodId, received } = winter
@@ -290,6 +294,23 @@ describe('billing gate: a database refusal for an unqualified supply source bloc
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}`)).toBe(0)
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_invoices WHERE company_id=${literal(f.companyId)}`)).toBe(0)
     expect(values(f.companyId).find(row => row.period_start === BEFORE_MARKET_START)).toMatchObject({ billing_status: 'pending_match', supply_period_id: null })
+  })
+  it('(g) value inside a supply period without a qualified supply source: the database refuses (23514), the value is blocked/supply_source_unqualified, ingest completes, one billing_gate_blocked item', async () => {
+    // Confirmed by the grid owner (Z04 processed, normal_switch_confirmations exists) but never activated: no normal_supply_activations row,
+    // so gridex_received_sources.billing_supply_basis_v1 returns NULL and gridex_set_metering_billing_gate raises
+    // billing_gate_qualified_supply_source_required (ERRCODE 23514) from its function body for an eligible gate. The TS gate cannot see this.
+    const { f, periodId } = await activatedSupply(WINTER_START, false)
+    expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.normal_supply_activations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+    const received = await receiveHourlyE66(f, 2026, 10, 28)
+    expect(received.readIn).toBe(HOURS)
+    expect(await ingest(f, received)).toEqual({ error: null, returned: HOURS })
+    const rows = values(f.companyId)
+    expect(rows).toHaveLength(HOURS)
+    expect(tally(rows)).toEqual({ 'blocked/blocked': HOURS })
+    expect(rows.every(row => row.supply_period_id === periodId && row.reasons.includes('supply_source_unqualified'))).toBe(true)
+    const items = openItems(f.companyId)
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ issue_type: 'billing_gate_blocked', ids: { meteringPointId: f.pointId, supplyPeriodIds: [periodId], reasonCodes: ['supply_source_unqualified'] } })
   })
   // (e) Any other database refusal still aborts: asserted at unit level in
   // __tests__/billing-gate-unqualified-supply-source.test.ts ('still fails on any other database refusal');
