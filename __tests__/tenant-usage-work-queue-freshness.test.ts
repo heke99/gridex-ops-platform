@@ -66,6 +66,10 @@ vi.mock('@/lib/supabase/service', async () => {
               const argument = value.slice(dot + 1)
               if (operator === 'eq') rows = rows.filter(row => String(row[field]) === argument)
               else if (operator === 'is' && argument === 'null') rows = rows.filter(row => row[field] === null)
+              else if (operator === 'not' && argument.startsWith('in.(') && argument.endsWith(')')) {
+                const excluded = argument.slice(4, -1).split(',')
+                rows = rows.filter(row => !excluded.includes(String(row[field])))
+              }
               else throw new Error('Unsupported synthetic usage query: ' + field + '=' + value)
             }
             if (request.method === 'HEAD') {

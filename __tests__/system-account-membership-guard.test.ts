@@ -3,8 +3,8 @@
 // plattformsflagga; nekandet sker före varje databasskrivning.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), audit: vi.fn() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mocks.rpc, from: mocks.from } }))
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), audit: vi.fn(), getUserById: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mocks.rpc, from: mocks.from, auth: { admin: { getUserById: mocks.getUserById } } } }))
 vi.mock('@/lib/auth/companyInvitationFlow', () => ({ provisionCompanyInvitation: vi.fn() }))
 vi.mock('@/lib/tenant/governance', () => ({ logTenantGovernanceEvent: mocks.audit, requireCompanyOperationalForWrites: vi.fn().mockResolvedValue({ name: 'Synthetic' }) }))
 
@@ -27,6 +27,8 @@ const contexts = [
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.rpc.mockResolvedValue({ data: { user_id: SYS, role_key: 'company_admin', membership_role: 'company_admin', status: 'active' }, error: null })
+  // Vanliga medlemmar: Auth-kontot finns och är inte märkt som systemkonto.
+  mocks.getUserById.mockImplementation(async (id: string) => ({ data: { user: { id, app_metadata: {} } }, error: null }))
   mocks.from.mockImplementation(() => { throw new Error('unexpected database read') })
 })
 

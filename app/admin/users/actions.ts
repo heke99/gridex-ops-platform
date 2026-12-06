@@ -9,6 +9,7 @@ import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { requireRoleIdByKeyOrName } from '@/lib/rbac/resolveRoleId'
 import { assertSupabaseAdminHealth } from '@/lib/supabase/adminHealth'
 import { runCanonicalPlatformAccessCommand } from '@/lib/admin/platformUserAccess'
+import { assertEmailIsNotSystemAccount, requireVisibleAuthUser } from '@/lib/auth/systemAccountGuard'
 import {
   findAuthUserByEmail,
   getBaseAppUrl,
@@ -261,6 +262,7 @@ export async function sendAdminPasswordResetAction(
     await requirePlatformAdminActionAccess()
     const email = normalizeEmail(formData.get('email'))
     if (!email) return { ok: false, message: 'E-post saknas.' }
+    await assertEmailIsNotSystemAccount(email)
 
     await sendPasswordResetEmailForKnownUser({
       email,
@@ -286,6 +288,7 @@ export async function sendAdminConfirmationEmailAction(
     await requirePlatformAdminActionAccess()
     const email = normalizeEmail(formData.get('email'))
     if (!email) return { ok: false, message: 'E-post saknas.' }
+    await assertEmailIsNotSystemAccount(email)
 
     await sendConfirmationEmailForKnownUser({
       email,
@@ -315,6 +318,7 @@ export async function setUserRoleAction(
     const roleKey = normalizeText(formData.get('role_key')) || normalizeText(formData.get('role'))
 
     if (!userId) return { ok: false, message: 'Användar-id saknas.' }
+    await requireVisibleAuthUser(userId)
 
     const resolvedRoleId = await resolveRoleId({ roleId, roleKey })
 
@@ -375,6 +379,7 @@ export async function setUserPermissionOverridesAction(
     const denyRaw = normalizeText(formData.get('deny_permissions'))
 
     if (!userId) return { ok: false, message: 'Användar-id saknas.' }
+    await requireVisibleAuthUser(userId)
 
     const allowKeys = allowRaw.split(',').map((value) => value.trim()).filter(Boolean)
     const denyKeys = denyRaw.split(',').map((value) => value.trim()).filter(Boolean)
@@ -448,6 +453,7 @@ export async function deactivateUserAccessAction(
 
     const userId = normalizeText(formData.get('user_id'))
     if (!userId) return { ok: false, message: 'Användar-id saknas.' }
+    await requireVisibleAuthUser(userId)
 
     const actorUserId = await getCurrentActorUserId()
     if (!actorUserId) throw new Error('Aktörens Auth-identitet kunde inte verifieras.')
@@ -502,6 +508,7 @@ export async function deleteUserCompletelyAction(
 
     const userId = normalizeText(formData.get('user_id'))
     if (!userId) return { ok: false, message: 'Användar-id saknas.' }
+    await requireVisibleAuthUser(userId)
 
     const actorUserId = await getCurrentActorUserId()
     if (actorUserId && actorUserId === userId) {
