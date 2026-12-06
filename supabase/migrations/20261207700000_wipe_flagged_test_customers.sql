@@ -310,7 +310,9 @@ BEGIN
       USING v_run;
   END LOOP;
 
-  -- 5. Lyft namngivna spärrar.
+  -- 5. Lyft namngivna spärrar. ALTER TABLE vägrar (55006) om tabellen har köade fördröjda
+  --    triggerhändelser; SET CONSTRAINTS ALL IMMEDIATE avfyrar dem först. Gäller bara denna transaktion.
+  SET CONSTRAINTS ALL IMMEDIATE;
   FOREACH v_sql IN ARRAY p_guard_triggers LOOP
     v_entry := string_to_array(v_sql, ':');
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass(v_entry[1]) AND tgname = v_entry[2] AND tgenabled = 'O' AND NOT tgisinternal) THEN
@@ -381,6 +383,7 @@ BEGIN
   FOREACH v_sql IN ARRAY p_audit_purge_tables LOOP
     IF to_regclass(v_sql) IS NULL THEN CONTINUE; END IF;
     IF (SELECT relforcerowsecurity FROM pg_class WHERE oid = to_regclass(v_sql)) THEN
+      SET CONSTRAINTS ALL IMMEDIATE;
       EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY', to_regclass(v_sql));
       v_forced := v_forced || to_regclass(v_sql);
     END IF;
@@ -404,11 +407,14 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT;
     v_counts := jsonb_set(v_counts, ARRAY['purged:' || v_sql], to_jsonb(v_n));
   END LOOP;
+  -- Köade fördröjda händelser från raderingarna avfyras innan ALTER TABLE (annars 55006).
+  SET CONSTRAINTS ALL IMMEDIATE;
   FOR v_pass IN 1 .. cardinality(v_forced) LOOP
     EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', v_forced[v_pass]);
   END LOOP;
 
   -- Slå på spärrarna igen.
+  SET CONSTRAINTS ALL IMMEDIATE;
   FOREACH v_sql IN ARRAY p_guard_triggers LOOP
     v_entry := string_to_array(v_sql, ':');
     EXECUTE format('ALTER TABLE %s ENABLE TRIGGER %I', v_entry[1]::regclass, v_entry[2]);

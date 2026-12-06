@@ -314,6 +314,22 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('re-enables guards on a table with pending deferred trigger events (no 55006)', async () => {
+    await inTransaction(async (db) => {
+      // A deferred constraint trigger queues an event per deleted row; ALTER TABLE ... ENABLE TRIGGER on
+      // that table must not run while events are pending (production dry run failed with 55006).
+      await db.exec(`create function public.zz_fixture_deferred_noop() returns trigger language plpgsql as $$ begin return null; end $$;
+        create constraint trigger zz_fixture_deferred after delete on public.customer_addresses
+          deferrable initially deferred for each row execute function public.zz_fixture_deferred_noop()`)
+      const before = await triggerStates(db)
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8 } })
+      expect(await count(db, `select 1 from customer_addresses`)).toBe(0)
+      expect(await triggerStates(db)).toEqual(before)
+      expect(await count(db, `select 1 from pg_class where oid = 'gridex_correction_process.facts'::regclass and relforcerowsecurity`)).toBe(1)
+    })
+  }, 600_000)
+
   it('names only existing enabled BEFORE DELETE triggers as guards', async () => {
     expect(GUARDS.length).toBe(22)
     for (const guard of GUARDS) {
