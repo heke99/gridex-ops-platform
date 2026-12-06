@@ -12,6 +12,9 @@ export const audit19RequalHelperHash = 'a6cde9c6e7a7681fab5745a15625963b6d12b594
 
 const unreg = readFileSync('supabase/migrations/20261206090000_audit19_qualify_unregistered_audit_writers.sql', 'utf8')
 const requal = readFileSync('supabase/migrations/20261206090100_audit19_requalify_changed_customer_writers.sql', 'utf8')
+// P4 (20261207100300) then swaps only the gridex_audit_critical_row_change pin: a6cde9c6 -> 7075868e.
+export const audit19P4HelperHash = '7075868e336cba380091c97b6ea4765f3d4e18ac744bb15b2181977baf7c0ded'
+const p4 = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 
 function hash(value: string) { return createHash('sha256').update(value).digest('hex') }
 function body(sql: string) {
@@ -34,8 +37,17 @@ function reverse(source: string, pairs: Array<[string, string]>) {
   return restored
 }
 
-/** Returns the helper definition before 20261206090000 if `captured` is its exact a6cde9c6 post-image. */
-export function beforeAudit19UnregForwards(captured: string) {
+/** Returns the a6cde9c6 helper if `captured` is the exact P4 7075868e post-image. */
+export function beforeAudit19P4Forward(captured: string) {
+  if (hash(body(captured)) !== audit19P4HelperHash) return captured
+  const restored = reverse(captured, [[constant(p4, 'new_pin'), constant(p4, 'old_pin')]])
+  if (hash(body(restored)) !== audit19RequalHelperHash) throw new Error('audit19 P4 pin reversal is not a6cde9c6')
+  return restored
+}
+
+/** Returns the helper definition before 20261206090000 if `captured` is its exact a6cde9c6 (or P4 7075868e) post-image. */
+export function beforeAudit19UnregForwards(input: string) {
+  const captured = beforeAudit19P4Forward(input)
   if (hash(body(captured)) !== audit19RequalHelperHash) return captured
   const afterUnreg = reverse(captured, [
     [constant(requal, 'new_pin_0'), constant(requal, 'old_pin_0')],

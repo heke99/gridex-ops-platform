@@ -45,9 +45,9 @@ READER_SCOPE_BY_SCHEMA = {
     # audit19_source_contract_v1 body changed (20261206090000/090100); same reader scope.
     'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
-    # Genuine CI capture 9b86fbf9 (BILLNEG01.04 PR #1304 head 3ec4e2d2e, run 47554323279) = c7756e00 plus the
-    # private single-invoice credit tables and issuer (20261206100000); same reader scope.
-    '9b86fbf9448dfbdd1a329cd505c2b4b3d796c82726d67b120e5de64ee2559f87':
+    # Genuine CI capture 57f286d3 (PR #1294 P4 head 17cc58f90, run 47554405896) = c7756e00 plus the P4
+    # critical-row audit triggers/function body, audit_logs policy and AUDIT19 pin; same reader scope.
+    '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
