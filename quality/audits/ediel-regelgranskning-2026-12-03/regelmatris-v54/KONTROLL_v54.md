@@ -153,7 +153,7 @@ Antalet poster i exporten är 50 572 (omgång 11: 50 577; 32 till arkivet och 27
 
 ### Steg 1: omläsningen A och B
 
-Beslut per rad efter sammanvägning (en rad som båda läsarna läst får det strängaste beslutet; där båda gav olika RÄTTA eller RÄTTA mot SÄNK_HÄRLEDD valdes texten manuellt): OK 532, RÄTTA 174, SÄNK_HÄRLEDD 44, GRIDEX 1, LUCKA 2. Manuella val: UA-311-LUCKA (A); UTILTS-OPEN-U4 (A, INFO); UTILTS-V35-K-F516-LIMIT (A, INFO); V21-Z08-K08 (A); V26-Z09B-35 (A); V26-Z09B-K02 (A); V27-E-11 (B, HÄRLEDD); V30-DGI-12 (B, HÄRLEDD); V30-DGI-K01-SVAR (B); V31-AK-Z15C-226-LINK (B, HÄRLEDD); V32-S-01-SVAR (B, HÄRLEDD); WIRE3-09 (B); Z09F-G-K-TECH-ref (B).
+Beslut per rad efter sammanvägning (en rad som båda läsarna läst får det strängaste beslutet; där båda gav olika RÄTTA eller RÄTTA mot SÄNK_HÄRLEDD valdes texten manuellt): OK 532, RÄTTA 174, SÄNK_HÄRLEDD 44, LUCKA 2, GRIDEX 1. Manuella val: UA-311-LUCKA (A); UTILTS-OPEN-U4 (A, INFO); UTILTS-V35-K-F516-LIMIT (A, INFO); V21-Z08-K08 (A); V26-Z09B-35 (A); V26-Z09B-K02 (A); V27-E-11 (B, HÄRLEDD); V30-DGI-12 (B, HÄRLEDD); V30-DGI-K01-SVAR (B); V31-AK-Z15C-226-LINK (B, HÄRLEDD); V32-S-01-SVAR (B, HÄRLEDD); WIRE3-09 (B); Z09F-G-K-TECH-ref (B).
 
 - RÄTTA: regeln är den nya texten och förväntat beteende och testfallets facit följer den. Anvisningar i texten är utförda i stället för att stå i regeln ("Nivå HÄRLEDD" sätter nivån; "Regeln oförändrad. Förväntat beteende: …" ändrar bara förväntat beteende; "Testfallets indata ska vara …" ändrar indata; giltighet och koppling till K-19 är satta). Satser i den gamla regeln som läsaren kallar Gridex egna krav är flyttade till en GRIDEX-rad `-GRIDEX` (27 rader).
 - SÄNK_HÄRLEDD: KÄLLA blir HÄRLEDD. GRIDEX: ACK-P-16. LUCKA: Z04A-BILAT-CLARIFICATION (fråga till Svenska kraftnät).
@@ -193,11 +193,11 @@ Bedömning: FEL om regeln eller det förväntade beteendet påstår något som i
 
 | Urval | Population | Bedömda | FEL (felandel) | OK-ANM | Fel |
 |---|---|---|---|---|---|
-| urval 1 (seed 2026121201) | RÄTTA/ny KÄLLA | 60 | **2** (3.3 %; 95 % KI 0,9–11,4 %) | 4 | KÄLLA för en sammanläsning: steg 1.13–1.19 (bilagan), "vilken arbetsdag som helst" (art. 1) och tillämpningsdagen (art. 12) i EU 2026/855. Rättat: HÄRLEDD, kopplad till K-19 (mönsterrättelse).; KÄLLA med en egen slutsats ("hänvisningen på s. 36 är inaktuell; Bilaga 2 innehåller ingen sådan kontroll"). Rättat: HÄRLEDD (mönsterrättelse). |
-| urval 1 (seed 2026121201) | HÄRLEDD | 40 | **1** (2.5 %; 95 % KI 0,4–12,9 %) | 8 | "Direkta PDF-exempel hör till egen källklass" står inte i källan (fel som påpekades redan i omgång 11 men stod kvar). Rättat: meningen borttagen. |
-| urval 2 (seed 2026121202), efter mönsterrättelsen | RÄTTA/ny KÄLLA | 60 | **2** (3.3 %; 95 % KI 0,9–11,4 %) | 7 | KÄLLA för en regel som läser ihop P 26.A och Uppgifter i PRODAT. Mönsterrättelsen missade raden eftersom dokumentnamnet "P 26.A r4" inte räknades som dokument. Rättat i hela materialet: HÄRLEDD.; Samma fel som V18-Z04L-K06 (TGT Bilaga 1 och P 26.A). Rättat: HÄRLEDD. |
-| urval 3 (seed 2026121203), avbrutet | RÄTTA/ny KÄLLA | 33 | **1** (3.0 %; 95 % KI 0,5–15,3 %) | 0 | Fel i den egna rättelsen S11-01: en tom cell i TGT-raden gjorde att fel kolumn lästes (värdet blev "|"). Rättat i alla 113 testceller (radens celler delas på "|"). Urval 3 avbröts; mönsterrättelsen hade dessutom sänkt cellcitat till HÄRLEDD, vilket är rättat. |
-| urval 4 (seed 2026121204), slutligt | RÄTTA/ny KÄLLA | 60 | **1** (1.7 %; 95 % KI 0,3–8,9 %) | 8 | KÄLLA för en regel som läser ihop Z13S-exemplet (s. 139) och normtexten §2.3 (s. 36); citatet var bara kodlistan. Rättat: HÄRLEDD med citat ur §2.3 (också ENERGI-QUARTER). |
+| urval 1 (seed 2026121201) | RÄTTA/ny KÄLLA | 60 | **2** (3,3 %; 95 % KI 0,9–11,4 %) | 4 | KÄLLA för en sammanläsning: steg 1.13–1.19 (bilagan), "vilken arbetsdag som helst" (art. 1) och tillämpningsdagen (art. 12) i EU 2026/855. Rättat: HÄRLEDD, kopplad till K-19 (mönsterrättelse).; KÄLLA med en egen slutsats ("hänvisningen på s. 36 är inaktuell; Bilaga 2 innehåller ingen sådan kontroll"). Rättat: HÄRLEDD (mönsterrättelse). |
+| urval 1 (seed 2026121201) | HÄRLEDD | 40 | **1** (2,5 %; 95 % KI 0,4–12,9 %) | 8 | "Direkta PDF-exempel hör till egen källklass" står inte i källan (fel som påpekades redan i omgång 11 men stod kvar). Rättat: meningen borttagen. |
+| urval 2 (seed 2026121202), efter mönsterrättelsen | RÄTTA/ny KÄLLA | 60 | **2** (3,3 %; 95 % KI 0,9–11,4 %) | 7 | KÄLLA för en regel som läser ihop P 26.A och Uppgifter i PRODAT. Mönsterrättelsen missade raden eftersom dokumentnamnet "P 26.A r4" inte räknades som dokument. Rättat i hela materialet: HÄRLEDD.; Samma fel som V18-Z04L-K06 (TGT Bilaga 1 och P 26.A). Rättat: HÄRLEDD. |
+| urval 3 (seed 2026121203), avbrutet | RÄTTA/ny KÄLLA | 33 | **1** (3,0 %; 95 % KI 0,5–15,3 %) | 0 | Fel i den egna rättelsen S11-01: en tom cell i TGT-raden gjorde att fel kolumn lästes (värdet blev "|"). Rättat i alla 113 testceller (radens celler delas på "|"). Urval 3 avbröts; mönsterrättelsen hade dessutom sänkt cellcitat till HÄRLEDD, vilket är rättat. |
+| urval 4 (seed 2026121204), slutligt | RÄTTA/ny KÄLLA | 60 | **1** (1,7 %; 95 % KI 0,3–8,9 %) | 8 | KÄLLA för en regel som läser ihop Z13S-exemplet (s. 139) och normtexten §2.3 (s. 36); citatet var bara kodlistan. Rättat: HÄRLEDD med citat ur §2.3 (också ENERGI-QUARTER). |
 
 Åtgärder efter urval 1 och 2 (felandel 3,3 %, över 2 %): mönsterrättelse i alla rader som ändrats i omgång 11 eller 12 – KÄLLA blir HÄRLEDD när regeln läser ihop flera dokument eller flera sidor i flera delsatser eller drar en egen slutsats, och för EU 2026/855-regeln om 24 timmar (EU 2026/855: steg 1.13–1.19 (bilagan) och tillämpningsdagen (art. 12) läses ihop: 2, regeln innehåller en egen slutsats: 6, regeln läser ihop flera sidor i flera delsatser: 23, regeln läser ihop flera dokument i flera delsatser: 13). Urval 2 visade att dokumenträkningen missade dokumentnamn utan ord ("P 26.A r4"); det rättades. Urval 3 avbröts när ett fel i den egna rättelsen av testcellerna (tom cell) hittades; rättat i alla 113 testceller, och cellcitat sänks inte längre. Urval 1–3 drogs bland rader som inte ingått i tidigare urval; urval 3 och 4 omfattar också rader som rättats enligt rättelselistan, eftersom RÄTTA-poolen (179 rader) inte räckte till ett fjärde urval om 60.
 
@@ -211,7 +211,7 @@ Bedömning: FEL om regeln eller det förväntade beteendet påstår något som i
 | Ändrade celler utan logg (radkartan följd) | **0** |
 | Arkiv: poster = omgång 11 + 12 / i arkivfliken / säkerhet UTANFÖR / kvar i exporten | ja (3 188) / 3 188 / ja / **0** |
 | Omläsning A/B: rader där beslutet inte är infört / metatext i regel | **0** av 753 / **0** |
-| Luckgenomgång: rader där beslutet inte är infört / "Återstår" på rad som inte är LUCKA / GRIDEX med citat | **0** av 303 / **0** / **25** |
+| Luckgenomgång: rader där beslutet inte är infört / "Återstår" på rad som inte är LUCKA / ny GRIDEX med citat | **0** av 303 / **0** / **0** (25 äldre GRIDEX-rader har kvar ett kontextcitat; de är inte ändrade) |
 | Frågefilen: BEHÅLL saknas / annan fråga som egen / numrering F-001– / ifyllda svar / dubbla texter / Gridex-påståenden | **0** / **0** / ja / **0** / **0** / **0** |
 | LUCKA-rader utan fråga / med flera frågor / grund utan frågenummer / frågerad som inte är LUCKA | **0** / **0** / **0** / **0** (110 LUCKA-rader, 67 frågor) |
 | md = csv (full och kort) | ja / ja |
@@ -219,7 +219,7 @@ Bedömning: FEL om regeln eller det förväntade beteendet påstår något som i
 | K-16: konkurs avvisas för saknad 310 / V27-E-K01-SVAR kopplad | **0** / ja |
 | K-12: Z03 "godtas" i Z13S i KÄLLA, HÄRLEDD eller PROV | **0** |
 | K-19: rader utan koppling / "tre vardagar" för Z04L / giltig från 2027 utan slut | **0** / **0** / **0** (GT7-02-SVAR giltig till 2026-12-30, BD-03-SVAR giltig från 2026-12-31) |
-| Texten om utelämnat fält 242 (S11-05) i matris, arkiv, exporter och dokument | **2** träffar |
+| Texten om utelämnat fält 242 (S11-05) i matris, arkiv, exporter och dokument | **0** träffar |
 | VE-03 Gridex-satser / V30-DGI motsägelse / V17-Z04D-KALLA-OPAK-SAKNAS / naturgas arkiverad | **0** / **0** / PROV / ja |
 | Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan `citat_typ` / utan plats i grunden | **0** / **0** / **0** / **0** |
 | KÄLLA eller HÄRLEDD med designval / utdrag utan term | **0** / **0** |
@@ -974,7 +974,7 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 12.
 | FRAGOR_KORT_v54.md | e3dcf9be1496267701533ef0d3b0a98df98a3e5e543d1da9fe534d05eeecb4db |
 | fragor_att_besvara_v54.csv | 98a92b4aa9f4c5276f20dcd5c8fe013e3a8cd555948283272f7e5a1be7b10a5d |
 | luckor_v54.csv | c32c85fbab7609e0aa5feac6e528b4662e2507fdfa8fe94468a4c10c21f4cbb9 |
-| INTYG_v54.md | 204639667ca132afa85b0a0e99fb28d006fd808d66a11e54a9b6092984757bf7 |
+| INTYG_v54.md | 7fb3a039d3afda4cafca5fe3b53932256decc1f2a97e63d78f481cce2fdfdf84 |
 | JAMFORELSE_INSTRUKTION.md | c928784e751a3ed8a7797d95645dc151d966422122a3bd6d47395ab2dc93e8dc |
 | flyttlista_v54.tsv | 35d5b47a160ccea104e10a992d1336e255ed81e817b07cb657df0ec3029fc936 |
 | LUCKLISTA.md | 2e1d5014faaefc1583d5796ba763b0fc4439b5ab7c530f1f8ebe9c7c855cb59e |

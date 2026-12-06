@@ -20,8 +20,8 @@ Utanför avgränsningen DDQ/DGI: 3 188 rader med säkerheten UTANFÖR (3 156 fr�
 
 Det egna stickprovet i omgång 12 lästes rad för rad mot källtexten:
 
-- **Rader med RÄTTA eller ny KÄLLA i omgång 12:** det slutliga urvalet (urval 4) gav 1 fel av 60 (1.7 %, 95 % KI 0,3–8,9 %). Före det gav urval 1 och 2 vardera 2 fel av 60 (3,3 %); felklasserna (KÄLLA för en sammanläsning, egen slutsats i en KÄLLA-rad) rättades i alla rader som ändrats i omgång 11 och 12, och urval 3 avbröts när ett fel i den egna rättelsen av testcellerna hittades och rättades.
-- **HÄRLEDD:** 1 fel av 40 (2.5 %, 95 % KI 0,4–12,9 %); felet är rättat.
+- **Rader med RÄTTA eller ny KÄLLA i omgång 12:** det slutliga urvalet (urval 4) gav 1 fel av 60 (1,7 %, 95 % KI 0,3–8,9 %). Före det gav urval 1 och 2 vardera 2 fel av 60 (3,3 %); felklasserna (KÄLLA för en sammanläsning, egen slutsats i en KÄLLA-rad) rättades i alla rader som ändrats i omgång 11 och 12, och urval 3 avbröts när ett fel i den egna rättelsen av testcellerna hittades och rättades.
+- **HÄRLEDD:** 1 fel av 40 (2,5 %, 95 % KI 0,4–12,9 %); felet är rättat.
 - Felandelarna ligger under gränserna 2 % och 3 %, men de övre gränserna i konfidensintervallen gör det inte. Bedömningen per rad står i `kontroll/STICKPROV_omg12.tsv`.
 
 Därutöver gäller:
