@@ -108006,6 +108006,17 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_issue_single_invoice_credit_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_idempotency_key: string
+          p_lines: Json
+          p_original_invoice_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       gridex_json_text: {
         Args: { p_keys: string[]; p_payload: Json }
         Returns: string
