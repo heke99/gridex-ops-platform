@@ -55,9 +55,9 @@ const capturedTestWipeSchema = 'b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d1
 // PR #1305 head 337b67ee4 (TERM01.05 price-basis contract scope 20261205160000 over b47ba9d0); writer closure
 // and CONTRL compared below.
 const capturedTerm0105Schema = 'f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7'
-// PR #1304 head 40a5dd915 (BILLNEG01.04 single-invoice credit notes 20261207600000 over f3e10bd1); writer closure
+// PR #1304 head c58339f32 (BILLNEG01.04 single-invoice credit notes 20261207900000 over f3e10bd1); writer closure
 // and CONTRL compared below.
-const capturedCreditSchema = '1cd25140c2e8ff84b4d120ca1d48f0e9e2f03ef459f894d4a9185447ed739c94'
+const capturedCreditSchema = '008fa917e50877f17a6fb37c9d381015918d9646cc2adb2ac3e787d4f551e34e'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -1280,7 +1280,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     termContrlUnchanged: true,
     creditWriterProfile: true,
     creditSchema: capturedCreditSchema,
-    // 1cd25140 (PR #1304) only adds the single-invoice credit-note objects (BILLNEG01.04); nothing in the f3e10bd1
+    // 008fa917 (PR #1304) only adds the single-invoice credit-note objects (BILLNEG01.04); nothing in the f3e10bd1
     // catalog is modified. Writers and CONTRL unchanged.
     creditChangedCount: 50,
     creditChangedListSha256: 'd6c909ebe4dfce8c83c0a5cb6b10696c5f960241b8a563568f5af6086b93f34e',
