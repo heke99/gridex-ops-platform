@@ -50,9 +50,10 @@ function functionDefinition(name: string): string {
   return tail.slice(0, end + tag[1].length + 1);
 }
 
+// 10 since P4 (20261207100100) adds the restrictive company-less platform-admin read policy.
 function auditLogPolicies(): string[] {
   const policies = schema.match(/^CREATE POLICY \S+ ON public\.audit_logs .*;$/gm) ?? [];
-  if (policies.length !== 9) throw new Error(`audit_logs policy count changed: ${policies.length}`);
+  if (policies.length !== 10) throw new Error(`audit_logs policy count changed: ${policies.length}`);
   return policies;
 }
 

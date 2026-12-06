@@ -102,6 +102,10 @@
       "schedule": "40 1 * * *"
     },
     {
+      "path": "/api/cron/gdpr/portal-retention",
+      "schedule": "50 1 * * *"
+    },
+    {
       "path": "/api/internal/tenant-provisioning/cron",
       "schedule": "7-57/10 * * * *"
     }

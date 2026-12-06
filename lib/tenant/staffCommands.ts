@@ -11,6 +11,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { COMPANY_USER_ROLE_OPTIONS, resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
 import { logTenantGovernanceEvent, requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { assertCompanyRoleChangeAllowed } from '@/lib/tenant/roleChangeGuard'
+import { isSystemAccount, SYSTEM_ACCOUNT_PROTECTED_CODE } from '@/lib/tenant/systemAccounts'
 
 /** Explicit actor supplied by a trusted OPS or staff-API adapter; no session fallback. */
 export type StaffCommandContext = {
@@ -91,7 +92,7 @@ function commandError(error: unknown): Error {
     staff_permission_denied: 403, staff_role_ceiling_exceeded: 403,
     staff_self_disable_forbidden: 409, staff_last_admin_required: 409,
     staff_user_not_found: 404, staff_invalid_user_state: 409,
-    staff_role_not_assignable: 422, staff_self_role_change_forbidden: 409, staff_company_not_operational: 409,
+    staff_role_not_assignable: 422, staff_system_account_protected: 409, staff_self_role_change_forbidden: 409, staff_company_not_operational: 409,
     last_active_admin_cannot_be_removed_or_downgraded: 409,
     last_functioning_admin_cannot_be_removed_or_downgraded: 409,
     last_active_owner_cannot_be_removed_or_downgraded: 409,
@@ -150,7 +151,10 @@ async function changeAccess(context: StaffCommandContext, input: {
   const userId = normalizeUserId(input.userId)
   // Systemkonton (fast ID eller app_metadata.system_account) skyddas mot ändring.
   if (await isSystemAccountUserId(userId)) {
-    throw new StaffCommandError('staff_system_account_protected', 409, 'Systemkontot för gallring kan inte ändras, stängas av eller tas bort.')
+    throw new StaffCommandError(SYSTEM_ACCOUNT_PROTECTED_CODE, 409, 'Systemkontot för gallring kan inte ändras, stängas av eller tas bort.')
+  }
+  if (isSystemAccount(userId)) {
+    throw new StaffCommandError(SYSTEM_ACCOUNT_PROTECTED_CODE, 409, 'Systemkontot för gallring kan inte ändras, stängas av eller tas bort.')
   }
   if (input.operation === 'disable' && userId === context.actorUserId) {
     throw new StaffCommandError('staff_self_disable_forbidden', 409, 'Du kan inte stänga av dig själv.')

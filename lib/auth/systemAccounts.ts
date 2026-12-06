@@ -3,10 +3,19 @@
 // användare. Kontona kan saknas i databasen; allt här är rena filter och fungerar
 // därför oavsett om kontot har skapats.
 
+/**
+ * Gallringscronens utförare (customer_data_purge_system_actor). Dess
+ * bolagsmedlemskap underhålls bara av migrationer och plattformens egna
+ * funktioner (20261207500000); inget medlemsflöde i appen får ändra, stänga av
+ * eller ta bort kontot.
+ */
+export const CUSTOMER_DATA_PURGE_SYSTEM_ACCOUNT_ID = '7e5e0000-0000-4000-8000-00000000d0a1'
+
+export const SYSTEM_ACCOUNT_PROTECTED_CODE = 'staff_system_account_protected'
+
 /** Kända systemkonto-ID. Används i databasfilter där app_metadata inte går att läsa. */
 export const SYSTEM_ACCOUNT_USER_IDS: readonly string[] = Object.freeze([
-  // Gallringscronens utförare (customer_data_purge_system_actor).
-  '7e5e0000-0000-4000-8000-00000000d0a1',
+  CUSTOMER_DATA_PURGE_SYSTEM_ACCOUNT_ID,
 ])
 
 const SYSTEM_ACCOUNT_ID_SET = new Set(SYSTEM_ACCOUNT_USER_IDS)
@@ -57,4 +66,8 @@ type NotInQuery<Q> = { not: (column: string, operator: string, value: string) =>
 export function excludeSystemAccounts<Q extends NotInQuery<Q>>(query: Q, column = 'user_id'): Q {
   if (SYSTEM_ACCOUNT_USER_IDS.length === 0) return query
   return query.not(column, 'in', systemAccountIdInList())
+}
+
+export function assertNotSystemAccount(userId: string | null | undefined): void {
+  if (isSystemAccountId(userId)) throw new Error(SYSTEM_ACCOUNT_PROTECTED_CODE)
 }
