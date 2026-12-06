@@ -1,6 +1,6 @@
 # Parkerat till 2027 – byggmatris v54
 
-2026-12-06, omgång 15. Ägaren har besvarat alla 15 parkerade poster. 10 poster är stängda: regeln står i matrisen med giltighetsdatum (tabellen sist). 5 poster står kvar som parkerade, eftersom svaret säger att något fortfarande saknas. Deras rader har säkerheten LUCKA, och säkerhetsgrunden börjar med "2027, parkerad (P-nn)".
+2026-12-06, omgång 16 (nivåer och regler efter rättelserna i omgång 16). Ägaren har besvarat alla 15 parkerade poster. 10 poster är stängda: regeln står i matrisen med giltighetsdatum (tabellen sist). 5 poster står kvar som parkerade, eftersom svaret säger att något fortfarande saknas. Deras rader har säkerheten LUCKA, och säkerhetsgrunden börjar med "2027, parkerad (P-nn)".
 
 ## Fortfarande parkerade
 
