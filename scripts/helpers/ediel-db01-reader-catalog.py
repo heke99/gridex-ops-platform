@@ -49,9 +49,17 @@ READER_SCOPE_BY_SCHEMA = {
     # critical-row audit triggers/function body, audit_logs policy and AUDIT19 pin; same reader scope.
     '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
-    # Genuine CI capture a552c730 (run 47584613716, head be25b1102) = 57f286d3 plus the test-customer
-    # wipe storage queue table and its two service_role functions; same reader scope.
-    'a552c730a31dbd86ec269c1fff3bd8f110533d8666bbd9f43163eabf7b53a3a7':
+    # Genuine CI capture d7f592e7 (PR #1292 head 68cb8d292, run 47584126328) = 57f286d3 plus the portal/application
+    # retention model, the narrow record_target_guard_v1 exception and the AUDIT19 portal keys; same reader scope.
+    'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 42bc6c41 (PR #1295 head 1bea3e169, run 47632577111) = d7f592e7 plus the customer retention
+    # fiscal-year/erasure plan forwards (20261207200000..200200); same reader scope.
+    '42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 92dcc049 (PR #1298 head 36d326e6c, run 47644296741) = 42bc6c41 plus the customer-data purge
+    # system actor (account, membership grant/trigger and protection guard); same reader scope.
+    '92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'

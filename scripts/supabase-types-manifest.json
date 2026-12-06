@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-06T01:36:37.694772+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47584613716",
-  "sha256": "91f79e4aba3d76a09a115c685fb5fdf4b8c7379773d83867fcf6d12f7ca50e24",
-  "latest_migration": "20261207120000_wipe_flagged_test_customers.sql",
-  "latest_migration_schema_effect": "Adds gridex_private.customer_test_wipe_storage_queue_v1 (RLS, no grants) and service_role-only gridex_claim_/gridex_confirm_customer_test_wipe_storage_v1 (20261207120000); the data wipe itself is a guarded owner-only no-op on fresh install (no customers).",
+  "generated_at": "2026-12-06T11:37:39.318312+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47644296741",
+  "sha256": "acfc96f81521ca0c343b18db19e4cc1f4bcba6c8b130740e8beaf570f3daf381",
+  "latest_migration": "20261207500000_customer_data_purge_system_actor.sql",
+  "latest_migration_schema_effect": "Customer-data purge system actor (20261207500000: service account, viewer membership grant/trigger and protection guard) on top of #1295 main 95850c878; captured from PR #1298 head 36d326e6c.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "be25b1102015312fc94533d8f4288013da4f8e52",
-    "source_tree": "e80289bb7dd74416a838dc0c7e3f282483420455",
+    "source_head": "36d326e6c4b5227dcac76f001ddd9921e97664b0",
+    "source_tree": "e0542bae557570afd57ac1573b2fa922c2f40c92",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 47584613716,
-    "workflow_job_id": 145876625069,
+    "workflow_run_id": 47644296741,
+    "workflow_job_id": 146065555117,
     "attempt": 1,
-    "artifact_id": 15963976580,
-    "artifact_name": "staff-schema-capture-be25b1102015312fc94533d8f4288013da4f8e52",
-    "artifact_archive_sha256": "8967135f7c05aa2daee5faf3d0250599a141194fdd39f3d6834b8b12aa1f12ce",
-    "artifact_archive_bytes": 2319423,
-    "capture_receipt_sha256": "e8994cd339fbe2c7b1811e3a156994e2c1be8c9cbb6eb8d6ee2998066b47f882",
+    "artifact_id": 15985493076,
+    "artifact_name": "staff-schema-capture-36d326e6c4b5227dcac76f001ddd9921e97664b0",
+    "artifact_archive_sha256": "c556b0f89ff1c22b57c6368ff7f94af8aeb57bc269e8e99cb1e3f6521b9a7539",
+    "artifact_archive_bytes": 2330549,
+    "capture_receipt_sha256": "8c35b9bad5949fb722e921ab30def1fdab18ff0c17c31c7e25987719f933c296",
     "raw_output_sha256": {
-      "database.types.ts": "91f79e4aba3d76a09a115c685fb5fdf4b8c7379773d83867fcf6d12f7ca50e24",
-      "schema.sql": "a552c730a31dbd86ec269c1fff3bd8f110533d8666bbd9f43163eabf7b53a3a7",
-      "schema.fingerprint.json": "cf68076de69c8065eaa6ff2bac8ee305de19707b30c15a98636ae4ba02c3eeaf"
+      "database.types.ts": "acfc96f81521ca0c343b18db19e4cc1f4bcba6c8b130740e8beaf570f3daf381",
+      "schema.sql": "92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb",
+      "schema.fingerprint.json": "5328a12ae15d1b24b2dbbb27ac733dcffa04ee22be6784d6f1f4b683f9e0c1cb"
     },
-    "schema_fingerprint": "c9a5f0af7e322967d520280eed8c5f011a898105663e570a715f83bebd3c2449",
-    "actual_capture_completed_at": "2026-12-06T01:36:37.694772+00:00",
+    "schema_fingerprint": "e85ac6056f111a46c3421c1a5fd3fa9ba96a1b03ad23cf5f621b933ad149c8ad",
+    "actual_capture_completed_at": "2026-12-06T11:37:39.318312+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,11 +2300,79 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1795,
-      "sha256": "3a3e12a986a1ec2b004c7a1f13f066501b60d69cfe746f831bf0b9a4e374b51f"
+      "count": 1800,
+      "sha256": "5959aa330a9c1e0c1c55524888d8c9fef2299edc6e3e3eadd78e26ba785185b3"
     }
   },
-  "pre_20261207_wipe_test_customers_active_generated_outputs_origin": {
+  "pre_20261206_sysactor_bfl_42bc6_active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "1bea3e1695a0fba5e9bed0b89769be91ddccc857",
+    "source_tree": "4d7a8f9d5e745ca1791f80bbcdd341a0bb11a20e",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47632577111,
+    "workflow_job_id": 146028270355,
+    "attempt": 1,
+    "artifact_id": 15982420668,
+    "artifact_name": "staff-schema-capture-1bea3e1695a0fba5e9bed0b89769be91ddccc857",
+    "artifact_archive_sha256": "baf6400ac47e13c632cd962809fde684889a13979d43a0cb00915536e1e19445",
+    "artifact_archive_bytes": 2329403,
+    "capture_receipt_sha256": "399be71b540450125fe3fbee2ddb53e13b23bad0f4d146e16a6357e1e3050374",
+    "raw_output_sha256": {
+      "database.types.ts": "4143370bb8ed486cbae5e74cb491c51e704fc352b1fd3f55fd9fb1f1e10a4950",
+      "schema.sql": "42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0",
+      "schema.fingerprint.json": "7dc949de00f3f93f30553c99192ef567e1ca524bd20ebe1a174b746fee67ecfc"
+    },
+    "schema_fingerprint": "32cd93aaf0d75d7fa105af674ac4a5f094435a736575ad7c755fd4471fc497ef",
+    "actual_capture_completed_at": "2026-12-06T10:05:21.309328+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1799,
+      "sha256": "f7d5d5af59ad80ae4945cde03090e7c905384def661df6e3523d6e60aa3d4816"
+    }
+  },
+  "pre_20261207_portal_retention_68cb8_active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "68cb8d292cca390c5261f79d2740299d84e0a152",
+    "source_tree": "618ef1eb1895ff1774f56ca73028a9d5a5272daa",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47584126328,
+    "workflow_job_id": 145875086191,
+    "attempt": 1,
+    "artifact_id": 15961630044,
+    "artifact_name": "staff-schema-capture-68cb8d292cca390c5261f79d2740299d84e0a152",
+    "artifact_archive_sha256": "f838dde002eaaf85fa89b18c2b0c4d5bc9fc02c7c033abbac70a4dfe989bc52e",
+    "artifact_archive_bytes": 2328884,
+    "capture_receipt_sha256": "19e2b411159c90ba85ca3a635c83efa8b4dde0a4933c5acb0d87941dbcab69ca",
+    "raw_output_sha256": {
+      "database.types.ts": "4143370bb8ed486cbae5e74cb491c51e704fc352b1fd3f55fd9fb1f1e10a4950",
+      "schema.sql": "d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d",
+      "schema.fingerprint.json": "c55f04963e8d6e12c8adb4b63bfabc9ee0d630372a4a95ee2f484970b45b700a"
+    },
+    "schema_fingerprint": "6de5f7b667966d441b25740155bdc91649894c34f87fe2b9a29c04e27637477a",
+    "actual_capture_completed_at": "2026-12-06T00:25:47.232904+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1796,
+      "sha256": "61689f6e4658485776f567a5f8bf2574a1b5e4799cdd08697f879ae8e9ecf176"
+    }
+  },
+  "pre_20261207_portal_retention_17cc5_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "17cc58f904f317a7943aa3f26db3d201a4f9d06a",
     "source_tree": "61a1f6358bc72c897ae3db8a88430d8cb3669acb",

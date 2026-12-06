@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
+import { listRetentionCronCompanyIds } from '@/lib/gdpr/retentionCronCompanies'
 import { supabasePurgeStorage, type Rpc } from '@/lib/gdpr/customerDataFileDeletionJob'
 import { readCustomerDataPurgeCronConfig, runCustomerDataPurgeForCompanies } from '@/lib/gdpr/customerDataPurgeCron'
 
@@ -10,28 +11,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
-const COMPANY_PAGE_SIZE = 250
-const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-
-async function listPurgeCompanyIds(): Promise<string[]> {
-  const ids: string[] = []
-  let after: string | undefined
-  for (;;) {
-    let query = supabaseService.from('companies').select('id').neq('status', 'deleted_test_only').order('id').limit(COMPANY_PAGE_SIZE)
-    if (after !== undefined) query = query.gt('id', after)
-    const { data, error } = await query
-    if (error) throw error
-    if (!Array.isArray(data) || data.length === 0) return ids
-    for (const row of data) {
-      const id = row?.id
-      if (typeof id !== 'string' || !POSTGRES_UUID.test(id) || (after !== undefined && id <= after)) {
-        throw new Error('customer_data_purge_invalid_company_selection')
-      }
-      ids.push(id)
-      after = id
-    }
-  }
-}
+const listPurgeCompanyIds = () => listRetentionCronCompanyIds('customer_data_purge_invalid_company_selection')
 
 const serviceRpc: Rpc = async <T,>(fn: string, args: Record<string, unknown>) => {
   const { data, error } = await supabaseService.rpc(fn as never, args as never)
