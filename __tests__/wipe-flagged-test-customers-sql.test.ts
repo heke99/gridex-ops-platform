@@ -859,6 +859,70 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  describe('storage queue conditions (isolated)', () => {
+    const QUEUE = 'gridex_private.customer_test_wipe_storage_queue_v1'
+    const POA_CUSTOMER = '423929a5-8ab5-468b-add4-8d107380ee29'
+    const queued = (db: PGlite, path: string) => count(db, `select 1 from ${QUEUE} where storage_path = $1`, [path])
+    // powers_of_attorney.company_id is nulled so the row carries a path but no company_id of its own.
+    async function poaPath(db: PGlite, path: string, company: string | null) {
+      await db.query(`update powers_of_attorney set document_path = $1, company_id = $2 where customer_id = $3`, [path, company, POA_CUSTOMER])
+    }
+    const run = async (db: PGlite) =>
+      ((await db.exec(MIGRATION)).filter((r) => r.rows.length)[0].rows[0].gridex_wipe_flagged_test_customers_v1 as { deleted: Record<string, number> })
+
+    it('queues an object whose path carries a target company prefix (no company_id on the row)', async () => {
+      await inTransaction(async (db) => {
+        await db.exec('alter table powers_of_attorney alter column company_id drop not null')
+        await poaPath(db, `${B3AD}/poa-prefix.pdf`, null)
+        await run(db)
+        expect(await queued(db, `${B3AD}/poa-prefix.pdf`)).toBe(1)
+      })
+    }, 600_000)
+
+    it('does not queue an object with neither a target prefix nor a target company_id, even if a deleted row points at it', async () => {
+      await inTransaction(async (db) => {
+        await db.exec('alter table powers_of_attorney alter column company_id drop not null')
+        await poaPath(db, `${OTHER}/poa-foreign.pdf`, null)
+        await db.query(`insert into storage.objects (bucket_id, name) values ('customer-documents', $1)`, [`${OTHER}/poa-foreign.pdf`])
+        await run(db)
+        expect(await queued(db, `${OTHER}/poa-foreign.pdf`)).toBe(0)
+        expect(await count(db, `select 1 from storage.objects where name = $1`, [`${OTHER}/poa-foreign.pdf`])).toBe(1)
+      })
+    }, 600_000)
+
+    it('queues an object by the row company_id alone when the path has no target prefix', async () => {
+      await inTransaction(async (db) => {
+        await poaPath(db, `legacy/poa-by-company.pdf`, B3AD)
+        await run(db)
+        expect(await queued(db, `legacy/poa-by-company.pdf`)).toBe(1)
+      })
+    }, 600_000)
+
+    it('skips an object also referenced by another company, counted as storage_shared_skipped', async () => {
+      await inTransaction(async (db) => {
+        await poaPath(db, `${B3AD}/poa-shared-company.pdf`, B3AD)
+        await db.exec(`create table public.zz_fixture_other_company_files (id uuid primary key, company_id uuid not null, file_path text not null)`)
+        await db.query(`insert into public.zz_fixture_other_company_files values ($1, $2, $3)`, [uuid(), OTHER, `${B3AD}/poa-shared-company.pdf`])
+        const payload = await run(db)
+        expect(payload.deleted.storage_shared_skipped).toBe(1)
+        expect(await queued(db, `${B3AD}/poa-shared-company.pdf`)).toBe(0)
+      })
+    }, 600_000)
+
+    it('skips an object also referenced by a remaining row of another table, but keeps an unrelated one queued', async () => {
+      await inTransaction(async (db) => {
+        await poaPath(db, `${B3AD}/poa-shared-remaining.pdf`, B3AD)
+        // Any customer outside the 8 listed would abort the run, so the remaining referrer is a plain table.
+        await db.exec(`create table public.zz_fixture_remaining_files (id uuid primary key, storage_key text not null)`)
+        await db.query(`insert into public.zz_fixture_remaining_files values ($1, $2)`, [uuid(), `${B3AD}/poa-shared-remaining.pdf`])
+        const payload = await run(db)
+        expect(payload.deleted.storage_shared_skipped).toBe(1)
+        expect(await queued(db, `${B3AD}/poa-shared-remaining.pdf`)).toBe(0)
+        expect(await count(db, `select 1 from ${QUEUE} where source_table = 'public.customer_invoices'`)).toBe(8)
+      })
+    }, 600_000)
+  })
+
   it('matches non-uuid text key values only on audit rows of the target companies, not on company-less rows', async () => {
     await inTransaction(async (db) => {
       const code = 'ZZTEXTKEY-0001'
