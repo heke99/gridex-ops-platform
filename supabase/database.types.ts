@@ -9049,6 +9049,7 @@ export type Database = {
           updated_by: string | null
           vat_number: string | null
           website: string | null
+          white_label_platform_id: string | null
         }
         Insert: {
           actor_role?: string | null
@@ -9196,6 +9197,7 @@ export type Database = {
           updated_by?: string | null
           vat_number?: string | null
           website?: string | null
+          white_label_platform_id?: string | null
         }
         Update: {
           actor_role?: string | null
@@ -9343,6 +9345,7 @@ export type Database = {
           updated_by?: string | null
           vat_number?: string | null
           website?: string | null
+          white_label_platform_id?: string | null
         }
         Relationships: [
           {
@@ -9351,6 +9354,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "invoice_provider_catalog"
             referencedColumns: ["provider"]
+          },
+          {
+            foreignKeyName: "companies_white_label_platform_id_fkey"
+            columns: ["white_label_platform_id"]
+            isOneToOne: false
+            referencedRelation: "white_label_platforms"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -86949,6 +86959,89 @@ export type Database = {
         }
         Relationships: []
       }
+      white_label_platform_memberships: {
+        Row: {
+          created_at: string
+          id: string
+          invited_by: string | null
+          membership_role: string
+          metadata: Json
+          status: string
+          updated_at: string
+          user_id: string
+          white_label_platform_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invited_by?: string | null
+          membership_role?: string
+          metadata?: Json
+          status?: string
+          updated_at?: string
+          user_id: string
+          white_label_platform_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invited_by?: string | null
+          membership_role?: string
+          metadata?: Json
+          status?: string
+          updated_at?: string
+          user_id?: string
+          white_label_platform_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "white_label_platform_memberships_white_label_platform_id_fkey"
+            columns: ["white_label_platform_id"]
+            isOneToOne: false
+            referencedRelation: "white_label_platforms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      white_label_platforms: {
+        Row: {
+          billing_email: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          metadata: Json
+          name: string
+          slug: string | null
+          status: string
+          support_email: string | null
+          updated_at: string
+        }
+        Insert: {
+          billing_email?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          metadata?: Json
+          name: string
+          slug?: string | null
+          status?: string
+          support_email?: string | null
+          updated_at?: string
+        }
+        Update: {
+          billing_email?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          metadata?: Json
+          name?: string
+          slug?: string | null
+          status?: string
+          support_email?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       actor_electricity_scope_classification_v: {
@@ -104909,6 +105002,7 @@ export type Database = {
           updated_by: string | null
           vat_number: string | null
           website: string | null
+          white_label_platform_id: string | null
         }
         SetofOptions: {
           from: "*"
@@ -111824,6 +111918,10 @@ export type Database = {
       gridex_user_company_ids: { Args: never; Returns: string[] }
       gridex_user_has_role_key: {
         Args: { p_role_key: string }
+        Returns: boolean
+      }
+      gridex_user_has_white_label_admin_membership: {
+        Args: { p_white_label_platform_id: string }
         Returns: boolean
       }
       gridex_user_is_platform_admin: { Args: never; Returns: boolean }
