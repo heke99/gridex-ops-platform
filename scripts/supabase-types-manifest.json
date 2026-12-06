@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-05T19:01:34.285444+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47554405896",
-  "sha256": "742d44e20b602e00d6bd41e42ce03c3cb872bfa8bc585bc4e10a5742b46d600c",
-  "latest_migration": "20261207100300_audit19_requalify_p4_critical_row_change.sql",
-  "latest_migration_schema_effect": "P4 critical-row audit capture (20261207100000), session actor and shared-masterdata scope in gridex_audit_critical_row_change (20261207100100), audit triggers on grid_owners/customer_internal_notes (20261207100200) and AUDIT19 pin requalification a6cde9c6 -> 7075868e (20261207100300), on top of #1291 main f229ff609; captured from PR #1294 head 17cc58f90.",
+  "generated_at": "2026-12-06T00:50:49.908033+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47584516462",
+  "sha256": "1f05c1fe3ba32e0daab8af9670b7ad28bb53988cf3b5d2976143f7933b5f426e",
+  "latest_migration": "20261207500000_customer_data_purge_system_actor.sql",
+  "latest_migration_schema_effect": "Dedicated non-login customer-data purge system actor with viewer memberships, grant function, companies AFTER INSERT trigger and all-role insert/update/delete membership protection trigger with transaction-local maintenance path (20261207500000), on top of P4 critical-row audit (20261207100000..100300); captured from PR #1298 merge head 8ce5f7f42.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "8ce5f7f4289005e8f9a3d3a05e5fdece9ed5f936",
+    "source_tree": "d45f7b43c96e4f1921d7786c2a3c5b73efafb4ba",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47584516462,
+    "workflow_job_id": 145876323803,
+    "attempt": 1,
+    "artifact_id": 15961938141,
+    "artifact_name": "staff-schema-capture-8ce5f7f4289005e8f9a3d3a05e5fdece9ed5f936",
+    "artifact_archive_sha256": "5a649cd8a00a3b46f2787df514c25a2c585c062d01ad625539ae26a72e95098c",
+    "artifact_archive_bytes": 2319555,
+    "capture_receipt_sha256": "ada2624cade4d58befd318d2877c6a7279b898418251f79e6612eb178c83324a",
+    "raw_output_sha256": {
+      "database.types.ts": "1f05c1fe3ba32e0daab8af9670b7ad28bb53988cf3b5d2976143f7933b5f426e",
+      "schema.sql": "1c40aa0a6062dec52e5a57eb7a9ec7c39a38f9d812cb220ceb42176992828691",
+      "schema.fingerprint.json": "e9948825efb3fea3b0ddbff4b588d7ec02af933095a29289d754f61fdee79495"
+    },
+    "schema_fingerprint": "6e973d237b57dbe111a11786e8dbc5cf338268b3def977348c8f567a8b7a1de9",
+    "actual_capture_completed_at": "2026-12-06T00:50:49.908033+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1795,
+      "sha256": "204246ad3328ef5bbbd1f83156f0292e2d8c66f2aa87df366086b9c9cddf42a5"
+    }
+  },
+  "pre_20261207_purge_system_actor_main_p4_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "17cc58f904f317a7943aa3f26db3d201a4f9d06a",
     "source_tree": "61a1f6358bc72c897ae3db8a88430d8cb3669acb",
