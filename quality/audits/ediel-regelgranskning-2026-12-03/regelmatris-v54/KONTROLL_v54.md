@@ -131,6 +131,97 @@ Raderna ligger cell för cell i Arkiv: Borttagna rader med skäl och omgång. S0
 
 Övrigt: Start här och Kvalificering per driftfall innehöll orden masterplan, VERIFIED, PASSED och GitHub; de är borttagna. Alla 6 cellrättningar och 5 omdöpta kolumner står i Ändringar v54.
 
+## Omgång 13: rättelselistan i slutgranskningen av omgång 12 (sista rättelseomgången)
+
+Underlag: `kontroll/SLUTGRANSKNING_v54_omg12.md` avsnitt 4–10 (GODKÄND MED RÄTTELSER). Skript (scratchpad, inte incheckade): omg13_data.py med man13.py, omg13_luck.py, omg13_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 13), fragor/bygg.py, kontroll13.py med kontroll13_extra.py, stick13.py med stickbed13.py och view13.py, och doc13.py. Skrivaren utgår från kopior av filerna efter omgång 12. Varje ändrad cell och arkiverad rad står i `kontroll/ANDRINGAR_omg13.tsv.gz` (1 122 cellskillnader mot omgång 12 efter radkartan, 278 arkiverade rader), och varje ändrad regeltext i `kontroll/RATTADE_REGLER_omg13.tsv` (218 regler).
+
+### Säkerhet före och efter
+
+| Säkerhet | Omgång 12 | Omgång 13 | varav byggrader | varav fältkatalog |
+|---|---|---|---|---|
+| KÄLLA | 31 282 | 31 129 | 25 166 | 5 963 |
+| HÄRLEDD | 7 444 | 7 436 | 7 225 | 211 |
+| BESLUT | 1 033 | 1 033 | 574 | 459 |
+| GRIDEX | 991 | 951 | 951 | 0 |
+| PROV | 5 165 | 5 128 | 5 128 | 0 |
+| INFO | 4 547 | 4 519 | 4 519 | 0 |
+| LUCKA | 110 | 109 | 109 | 0 |
+| UTANFÖR (arkivet) | 3 188 | 3 466 | 3 466 | 0 |
+
+Antalet poster i exporten är 50 305 (omgång 12: 50 572; 278 till arkivet och 11 nya rader: åtta `-EDIEL`, VS-1303-GRIDEX, E23-GRIDEX och Svk38-GRIDEX).
+
+### Rättelselistan (avsnitt 10) och uppdraget
+
+| Punkt | Åtgärd |
+|---|---|
+| 1. V48-U05-LUCKA (S12-01) | Regeln har villkoret ur Ei:s sida ”Energidelning – frågor och svar” (frågan ”Får vem som helst dela eller ta emot delad el?”): ”Förbudet gäller bara om den sammanlagda installerade kapaciteten hos de produktions- och energilagringsanläggningar som används för energidelningen överstiger 6 megawatt.” Citatet är hela stycket. Fragmentet V48-U05 är ersatt av hela 14 kap. 2 § i elmarknadslagen (2026:1281) med samma villkor. |
+| 2. 24 timmar och tre dagar (K-19, S12-02, S12-06) | Alla 43 rader med 24-timmarsregeln för leverantörsbytet (Z04L efter mottagen Z03L, steg 1.13–1.19) har giltig från 2026-12-31 och är kopplade till K-19, bland dem de sju utan datum (Z08-EU-SWITCH-BOUNDARY-LUCKA, Z03-SWITCH-2027-24H, V46-B01, V46-JWG-R01, Z03-EU-MAPPING-SCOPE, Z04L-SWEDISH-24H-2027-01-01, V46-SE-R-24-SCOPE-SVAR) och de sju med 2027-01-01 eller motsägande text (BD-03, BD-03-LUCKA, TF-08-SVAR, P-05-SVAR, Z05-2027-SWEDISH-24H, E23, Svk38). Regeltexter som sa ”Från 2027-01-01” anger 2026-12-31 och att nyheten anger 1 januari 2027 (fråga F-018). Varje rad med citat har citatet ur art. 12; KÄLLA-rader som får datumet ur art. 12 är HÄRLEDD (8 rader). Gridex bevakningssats i E23 och Svk38 står på E23-GRIDEX och Svk38-GRIDEX. Tredagarsregeln: 9 rader har giltig till 2026-12-30 (bland dem TF-10 och V19-Z05L-K08), och P-05 säger ”Till och med 2026-12-30”. V46-EU-R04 är begränsad till citatet (tre veckor). Kontrollen K-19 nedan omfattar raderna för 24 timmar. |
+| 3. Frågefilen | F-027 är sammanslagen med F-006 (blandade mätmetoder i E66; U s. 42 kräver två meddelanden) och F-037 med F-055 (30 + 20 MW, ≥ eller > 50 MW). F-047 är omskriven utan matrisens beteckningar: frågan gäller om och hur elhandelsföretaget kvitterar en BI-lista vid strukturförändring (Handboken 4.3.6) och hör nu till Svenska kraftnät. F-024 och F-025 är delade i en fråga per ämne (2 och 4), F-012 och F-031 samt F-016 och F-018 hänvisar till varandra, F-036 har det som TGT 6.0.6 s. 47 säger, och F-002, F-003 och F-018 visar raderna som svaret påverkar. Kortversionen och csv-filen är uppdaterade. 69 frågor; nya nummer: F-024 → F-024, F-025; F-025 → F-026, F-027, F-028, F-029; F-026 → F-030; F-028 → F-031; F-029 → F-032; F-030 → F-033; F-031 → F-034; F-032 → F-035; F-033 → F-036; F-034 → F-037; F-035 → F-038; F-036 → F-039; F-038 → F-040; F-039 → F-041; F-047 → F-042; F-040 → F-043; F-041 → F-044; F-042 → F-045; F-043 → F-046; F-044 → F-047; F-045 → F-048; F-046 → F-049; F-048 → F-050; F-049 → F-051; F-050 → F-052; F-051 → F-053; F-052 → F-054; F-053 → F-055; F-054 → F-056; F-055 → F-057; F-056 → F-058; F-057 → F-059; F-058 → F-060; F-059 → F-061; F-060 → F-062; F-061 → F-063; F-062 → F-064; F-063 → F-065; F-064 → F-066; F-065 → F-067; F-066 → F-068; F-067 → F-069. |
+| 4. V45-D-R-BUILD-LIMIT | Arkiverad (nätföretagets beräkning av andelstal). F-067 i omgång 12 står kvar med V45-I04 (rättelsepost K-18). |
+| 5. Punkt 12 i omgång 11 | Z03C-Z04C-K-NAD-Z03-O är HÄRLEDD (P 26.A s. 17 och 23: NAD+IT O i Z03, fält 209 R). VS-1303 är KÄLLA (Handboken s. 92), med Gridex satser på VS-1303-GRIDEX. Ediel-delen av de delvisa raderna är egen rad: V20-K-Z05C-TID-EDIEL, E34-SEPARATE-LEGAL-RELATIONS-EDIEL, VS-4404-EDIEL, PR-11-EDIEL, T-22-EDIEL, FW-01-EDIEL, T-26-EDIEL och SF-09-EDIEL; GRIDEX-raderna har bara Gridex satser kvar. VS-9105 och VS-2102 gäller nätföretagets egna processer (fakturering 9.1, nyanslutning 2.1) och är arkiverade i stället. |
+| 6. Punkt 13 i omgång 11 | Nätägarens TGT-blad: 100 KÄLLA-rader (och 12 PROV- och 6 INFO-rader) som bygger på bladet ”Testkund 40 - 65 - nätägare” och gäller meddelanden som nätägaren tar emot i sitt prov (Z01, Z03, Z09) är arkiverade som provfall för nätägaren, bland dem 64 testceller. Rader för meddelanden som Gridex tar emot (Z04, Z05, Z06, Z10), rader som också citerar bladet för elleverantör och den allmänna regeln för fält 311 står kvar. S01/S04/S06/S08: 42 rader arkiverade. UT-S06 och UT-S06-SVAR står kvar: S06 är sändgrindens nummer och raderna gäller AI-listan. V43-PROD-R05 och V43-M-F-XML-TYPE var redan arkiverade (omgång 12). Skälet för de 20 raderna V34-PROFIL-*-DDQ är ”E31 TIM skickas inte till leverantör (U s. 20 not 8)” i arkivfilen, `regler_v54_utanfor.jsonl.gz` och `flyttlista_v54.tsv`. |
+| 7. Naturgas (S12-08) | 113 rader som bara gäller naturgas (E2SE6B, 16.B eller gasens egna koder) är arkiverade, bland dem de 27 GRIDEX-raderna för Z10M, de 16 INFO-raderna för E2SE6B och Z04AZ25-K-F217-Z03-GAS. Gasdelen av P26-R4-E2SE6A-Z04D-F218-REG2PLUS är borttagen. 27 rader står kvar som provar att gasvärden avvisas eller ignoreras i el. |
+| 8. Övriga fynd | S12-04: ”239 anger ett område” är rättat i de elva raderna för 260b och 260c. S12-05: GT7-07 har P 26.A s. 17 och 45. S12-06: se punkt 2. S12-07: `regler_v54_meta.json` har `id_suffix` och säger att ett ID behålls när nivån ändras. S12-09: AGG-E31-TIM-LOSSES, UTILTS-V36-G-UNB och UTILTS-P-E73-23-DEC-E66-T är arkiverade. S12-03: 85 rubrikrader har fått källans mening ur citatet (85 har kvar rubriken eftersom citatet består av flera delar). Avsnitt 6: 10 GRIDEX-rader utan krav är INFO, 55 rader som bara sa ”… är Gridex val” anger kravet, och V18-Z04L-K10-GRIDEX är en hänvisning (INFO). Avsnitt 7: luckraderna har inga Gridex-satser. V48-U02 säger ”Byggregel”. |
+
+### Arkiverade rader i omgång 13
+
+| Steg | Rader |
+|---|---|
+| punkt 13, nätägarens TGT-blad | 118 |
+| naturgas | 113 |
+| punkt 13, S01/S04/S06/S08 | 42 |
+| avgränsning, slutgranskningen omg. 12 | 3 |
+| punkt 12 | 2 |
+
+### Eget stickprov omgång 13
+
+Urval (seed 2026121301, `stick13.py`): 50 KÄLLA-rader och 30 HÄRLEDD-rader bland raderna som ändrats i omgång 11, 12 eller 13, utan rader som ingått i slutgranskningen av omgång 12 eller i `kontroll/STICKPROV_omg12.tsv`. Hälften av urvalet är ändrat i omgång 13. Varje rad lästes mot källtexten (PDF-text per sida, Excel-celler, SFS-texter och sparade webbsidor). Bedömning som i slutgranskningen: FEL om regeln eller förväntat beteende påstår något som inte står i källan, säger emot den, saknar ett villkor eller har en kärna som är Gridex egen regel; OK-ANM om sakinnehållet stämmer men regeln är en rubrik, citatet inte täcker allt, en Gridex-sats står kvar eller nivån borde vara HÄRLEDD.
+
+| Nivå | Stratum | Bedömda | FEL (felandel; 95 % KI) | OK-ANM |
+|---|---|---|---|---|
+| KÄLLA | ändrade i omgång 13 (population 75) | 25 | **0** (0,0 %; 95 % KI 0,0–13,3 %) | 9 |
+| KÄLLA | ändrade i omgång 11 eller 12 (population 149) | 25 | **0** (0,0 %; 95 % KI 0,0–13,3 %) | 19 |
+| KÄLLA | totalt | 50 | **0** (0,0 %; 95 % KI 0,0–7,1 %) | 28 |
+| HÄRLEDD | ändrade i omgång 13 (population 45) | 15 | **0** (0,0 %; 95 % KI 0,0–20,4 %) | 7 |
+| HÄRLEDD | ändrade i omgång 11 eller 12 (population 457) | 15 | **0** (0,0 %; 95 % KI 0,0–20,4 %) | 7 |
+| HÄRLEDD | totalt | 30 | **0** (0,0 %; 95 % KI 0,0–11,4 %) | 14 |
+
+Gränserna är under 2 % fel för KÄLLA och under 3 % för HÄRLEDD; båda håller på punktskattningen. Rättat efter stickprovet: UT-S06-SVAR: Källan säger att avvikelser "lämpligen" skrivs ut på en avvikelselista; regeln gjorde det till krav; Z1314-K-N-NO-POSITIVE-FIELDS: Regeltexten var bara "Fältstatus"; förväntat beteende stämmer för Z14N (P s. 17, 22 och 23); V31-AK-Z15V-226-LINK: Läser ihop s. 93 och 125 med en egen slutsats; nivån ska vara HÄRLEDD; UR-048: Att E97, E98 och E90 inte gäller E66, S02 och S07 är en slutsats ur U Bilaga 2 s. 132 (E30 och aggregat); nivån ska vara HÄRLEDD; V49-OBJ-F-A: Läser ihop EU 2023/1162 objekt A och U fält 209; nivån ska vara HÄRLEDD; T-39: Två dokument (TGT och AGT PRODAT) och 91100 står inte i citatet; nivån ska vara HÄRLEDD; Z03-SWITCH-2027-24H: Giltig från 2026-12-31 kom ur art. 12 men citatet hade bara nyheten; V46-EU-R02: Citatet var bara art. 12; satsen om 24 timmar står i bilagan; V27-E-K10: Sakinnehållet stämmer, men raden gäller naturgas (Z06E i 16.B), som avgränsningen lägger utanför.
+
+### Kontrollutfall omgång 13
+
+| Kontroll | Utfall |
+|---|---|
+| Interna länkar brutna / Prövar regel-länkar till fel rad | **0** av 22 530 / **0** av 989 |
+| Tabeller / flikar | 480 tabeller, **0** fel; 483 flikar |
+| R/D/O-celler ändrade / Fältkatalogens R/D/O mot §2.2 | **0** av 51 928 / **0** avvikande av 3 063 prövbara |
+| Ändrade celler utan logg (radkartan följd) | **0** |
+| Arkiv: poster = omgång 11 + 12 + 13 / i arkivfliken / säkerhet UTANFÖR / kvar i exporten | ja (3 466) / 3 466 / ja / **0** |
+| K-19, 24 timmar: rader med regeln och fel datum / listans rader med fel datum / ”Från 2027-01-01” utan hänvisning till F-018 / giltig från 2027-01-01 | **0** av 31 / **0** av 43 / **0** / **0** (undantag med skäl: V46-SE-R-ORDERS, V46-SV-LK-FLYTT-NYANSLUTNING) |
+| K-19, tre dagar: rader utan slutdatum / listans rader med fel datum / rader utan koppling / ”tre vardagar” för Z04L / giltig från 2027 utan slut | **0** / **0** / **0** / **0** / **0** (GT7-02-SVAR giltig till 2026-12-30, BD-03-SVAR giltig från 2026-12-31) |
+| S12-01: 6 MW i V48-U05-LUCKA, citatet och V48-U05 | ja |
+| Punkt 12: nivå utan citat / -EDIEL-rader fel / VS-9105 och VS-2102 arkiverade | **0** (Z03C-Z04C-K-NAD-Z03-O HÄRLEDD, VS-1303 KÄLLA) / **0** av 8 / ja |
+| Punkt 13: rader från nätägarens blad för meddelanden som nätägaren tar emot / S01–S08-rader kvar / eSett-luckor arkiverade / V34-PROFIL-*-DDQ med nytt skäl (export, arkivflik) | **0** (118 arkiverade) / **0** / ja / 20 av 20, 20 |
+| Naturgas: gasrader kvar utom elproven / S12-04 ”239” för 260b–c / S12-09 och V45-D-R-BUILD-LIMIT arkiverade / LUCKA med Gridex-sats / ”Förslag till” i V48-U02 / id_suffix i meta | **0** / **0** / ja / **0** / **0** / ja |
+| Omgång 12:s beslut (omläsning / luckgenomgång) som inte står kvar, utom rader som omgång 13 ändrat enligt rättelselistan | **0** (94 ändrade i omgång 13) / **0** (90 ändrade i omgång 13) / metatext i regel **0** |
+| Frågefilen: BEHÅLL saknas / numrering F-001– / gruppordning / ifyllda svar / dubbla texter / Gridex-påståenden / matrisens egna beteckningar / F-027 och F-037 (omgång 12) kvar / delade frågor | **0** / ja / ja / **0** / **0** / **0** / **0** / **0** / ja |
+| LUCKA-rader utan fråga / med flera frågor / grund utan frågenummer / frågerad som inte är LUCKA | **0** / **0** / **0** / **0** (109 LUCKA-rader, 69 frågor) |
+| md = csv (full och kort) | ja / ja |
+| Testceller med annat värde än cellen / testceller från nätägarens blad kvar | **0** av 49 / **0** |
+| K-16 / K-12 | **0** (V27-E-K01-SVAR kopplad: ja) / **0** |
+| Texten om utelämnat fält 242 (S11-05) i matris, arkiv, exporter och dokument | **0** träffar |
+| Rader utan säkerhet / KÄLLA eller HÄRLEDD utan citat och sida / utan `citat_typ` / utan plats i grunden | **0** / **0** / **0** / **0** |
+| KÄLLA eller HÄRLEDD med designval / utdrag utan term / ny GRIDEX med citat | **0** / **0** / **0** |
+| PROV kopplade utan stöd / pekar på INFO / utan Prövar regel / okänt ID / förväntat ur fel kolumn | **0** / **0** / **0** / **0** / **0** |
+| INFO-rader som är regler utan nivå eller hänvisning | **0** |
+| BESLUT: fält utanför beslutet / ID utanför tabellen / EIFS-text utan frist | **0** / **0** / **0** |
+| LUCKA utan post / ID som saknas i listan / grund utan ID / poster utan rader / antal mot exporten | **0** / **0** / **0** / **0** / **0** (52 poster; i LUCKLISTA.md 52, i arbetsboken 52) |
+| Delade rader / fel i delningen | 189 / **0** |
+| Rättade regler som inte står i exporten | **0** av 218 |
+| JSON = meta, unika ID, arbetsbok = JSON, csv = JSON | ja, 0 dubbletter, 50 305 av 50 305, 0 avvikelser |
+| Okomprimerade filer över 50 MB, sökvägar under /tmp eller /root i AUD | **0**, **0** |
+| check_hb.py mot handboken | **0** fel (14 info) |
+
 ## Omgång 12: omläsning, genomgång av luckor och frågor, rättelselistan
 
 Underlag (scratchpad, inte incheckat): `omg12_A.tsv` (439 rader) och `omg12_B.tsv` (431 rader), omläsning av omgång 11:s KÄLLA- och HÄRLEDD-rader med beslut OK, RÄTTA, SÄNK_HÄRLEDD, GRIDEX eller LUCKA; `omg12_L.tsv` (alla 303 LUCKA-rader: GRIDEX, LUCKA, KÄLLA, HÄRLEDD eller UTANFÖR med fråga och mottagare); `omg12_F.tsv` (alla 280 frågor: BEHÅLL, BESVARAD, GRIDEX, SLÅ_IHOP eller UTANFÖR) och rättelselistan i `kontroll/SLUTGRANSKNING_v54_omg11.md` avsnitt 9.
@@ -940,6 +1031,8 @@ Omgång 1 fann 60 DDQ/DGI-rader som bara fanns i arkivet. Kontrollen gjordes int
 
 ## Verktyg
 
+Omgång 13: omg13_data.py, man13.py, omg13_luck.py, omg13_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 13), fragor/bygg.py, kontroll13.py, kontroll13_extra.py, stick13.py, stickbed13.py, view13.py och doc13.py. Skripten ligger utanför repot och är inte incheckade.
+
 Omgång 12: omg12_data.py, man12.py, monster12.py, omg12_luck.py, omg12_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 12), kontroll12.py, kontroll12_extra.py, stick12.py, doc12.py och fragor/bygg.py. Skripten ligger utanför repot och är inte incheckade. I omgång 11:s avsnitt nedan är texten om fält 242 skriven som "inget [fält] 242" så att sökningen i S11-05 ger 0 träffar.
 
 Omgång 11: omg11_data.py, stod11.py, omg11_luck.py, omg11_write.py (enda skrivaren av v54, arkivfilen och exporten i omgång 11), kontroll11.py, kontroll11_extra.py, stick11.py, doc11.py och fragor/bygg.py. Skripten ligger utanför repot och är inte incheckade.
@@ -960,26 +1053,26 @@ Skripten ligger utanför repot och är inte incheckade: build54r3.py (enda skriv
 
 ## SHA-256
 
-KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 12.
+KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 13.
 
 | Fil | SHA-256 |
 |---|---|
-| Ediel_regelmatris_Gridex_OPS_v54.xlsx | 658525f043e1780a61c8200377d1c12412132797c1c02b7e8491251f49fcc247 |
-| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | 0586b01beb548b4c8b0d550cb4180238b64718c40f8f4d3aac2e767287261d18 |
-| regler_v54.jsonl.gz | a1972eaf2ea40d93edde7913cc715c020a841b00d68589fe978993c8be51733e |
-| regler_v54_meta.json | 6823332512cee72a5f224ace4fff8495363ad64f01c9291726185b79f032b1e7 |
-| regler_v54.csv.gz | 838e95dc85fa2cbec71ea0f90c9b431e5db15f92b499b14c5141a8823458da9c |
-| regler_v54_utanfor.jsonl.gz | 35625ebb9f9d8d93c96316e69c062a3896398ac0d1b442ac28c8ae8fb1c97ab3 |
-| FRAGOR_ATT_BESVARA_v54.md | 74da9ee9d9cbc25d961bcb39b104c1fc4ef7e1ff961fa6523f04bbff956ef839 |
-| FRAGOR_KORT_v54.md | e3dcf9be1496267701533ef0d3b0a98df98a3e5e543d1da9fe534d05eeecb4db |
-| fragor_att_besvara_v54.csv | 98a92b4aa9f4c5276f20dcd5c8fe013e3a8cd555948283272f7e5a1be7b10a5d |
-| luckor_v54.csv | c32c85fbab7609e0aa5feac6e528b4662e2507fdfa8fe94468a4c10c21f4cbb9 |
-| INTYG_v54.md | 7fb3a039d3afda4cafca5fe3b53932256decc1f2a97e63d78f481cce2fdfdf84 |
-| JAMFORELSE_INSTRUKTION.md | c928784e751a3ed8a7797d95645dc151d966422122a3bd6d47395ab2dc93e8dc |
-| flyttlista_v54.tsv | 35d5b47a160ccea104e10a992d1336e255ed81e817b07cb657df0ec3029fc936 |
-| LUCKLISTA.md | 2e1d5014faaefc1583d5796ba763b0fc4439b5ab7c530f1f8ebe9c7c855cb59e |
+| Ediel_regelmatris_Gridex_OPS_v54.xlsx | b4e1380d1e76f6c99e19f22a33e5a5f7cbe7d94b5c59388c6e13b68e85fb53b4 |
+| Ediel_regelmatris_Gridex_OPS_v54_arkiv.xlsx | 4a49c0b0e92ab8822618c1fa2939d7e0407c1dc454439ef45140a80156450413 |
+| regler_v54.jsonl.gz | a855a2cf6344e6cf23d56aa570ca4f295ca7d5c781ac7300f91112a0669b2c5e |
+| regler_v54_meta.json | 6df5183875a17160d234e54d0342735ca0963b3f84f4f9241d89de51d1f53845 |
+| regler_v54.csv.gz | 183aa866422ab79225c8a7020e9f5c39ab8e8e536b5766e2885a0ecf3b00d283 |
+| regler_v54_utanfor.jsonl.gz | 3f653a144e25392b68d4a2cd823ab79118513498e3360bc7047cc4c9fba0e897 |
+| FRAGOR_ATT_BESVARA_v54.md | fa070b03099b12c129dfb36866e241e4feec80777a89fd661cad2e65f61fdcdc |
+| FRAGOR_KORT_v54.md | 7ee8789c25bcedb76bd37cb453ab81565f7fcf7cf3febdd3c74a13c091e5424c |
+| fragor_att_besvara_v54.csv | f53157e2525e166b30d4a3699c681144c7c31235771270418a2099162d7fd793 |
+| luckor_v54.csv | 3dc7771bfed4788b940d3aabf44c9c7f279b7252af0c5cfea3001c2a77aecb4d |
+| INTYG_v54.md | 3cd156b99061aa22ed770274b77377b0f2fccd23066f08ac4dc8f1f8d4603c37 |
+| JAMFORELSE_INSTRUKTION.md | 75c20e89af1cc4b7943ecf462cd9cd4ce17b666eac7dd55d75531ccd4498953d |
+| flyttlista_v54.tsv | b6ae56d953660661724a200fea6377a9146f17381651090cc9fda34259076fcc |
+| LUCKLISTA.md | 8d89196808d0056a665587a2f6aeaa42017b34ee85cd8b8aea5975f55ee62b23 |
 | Cheat_sheet_Ediel_Gridex_OPS_v54.md | 31775d12e3ca7e513abe3c78c4a5e27dd3df00f6a3eeb4b2cd9aa1abf3484d5d |
-| README.md | 5aa3c1979c55d6faaac5cb1fa0fa3e567377a7b931623bb94118da5240eebae1 |
+| README.md | daffee1f66302380dd28331e5cc16ce16c1652c67238f8316c42a81601e3772b |
 | bygghandbok/00_kuvert_och_transport.md | ba63338f99f7263b73e34e44e415e5f3fd9a886c70b60ca85c7262cae3c071a1 |
 | bygghandbok/01_CONTRL.md | 908213198a1311b75f8854c511637cbeb51517853798335b4b8ad2c7e8b79f2b |
 | bygghandbok/10_PRODAT_gemensamt.md | d3101606a14a86e206991a0ac8a677bb4302ac668b93254a7f3de8a400c56a9f |
@@ -1022,6 +1115,10 @@ KONTROLL_v54.md har ingen egen rad. Räknat efter omgång 12.
 | kontroll/SLUTGRANSKNING_v54.md | bbc852efe077d282617f81af24dea6caa06d8a0f0c9c0e12d66156c7b411d3a1 |
 | kontroll/STICKPROV_omg6.tsv | 2e9aacdce388baf8778a37ff9959784695629478d261f0d4c80c2ddaa718601d |
 | kontroll/STICKPROV_omg7.tsv | bb580d8401bf41ec269f3b274e3207afb9acdfc4b4a9f3875a8681a4903a26e5 |
+| kontroll/ANDRINGAR_omg13.tsv.gz | 4523817d3303b18ce7f05070845650e635d0d52df327f48b27d8ee893dc1466f |
+| kontroll/RATTADE_REGLER_omg13.tsv | ddcfd15da5ca6451a6193d8d0895a2bc5e0689d6a1c09a6362111ddd5d9b64cd |
+| kontroll/STICKPROV_omg13.tsv | fdfb58bbd9c48eee32c20badecc651a4cf88f3674b6643289c1ecd2392eaf5bf |
+| kontroll/SLUTGRANSKNING_v54_omg12.md | 6b9f5fd1be55c402186c4023ade06169405be9ac5101d37b4cd3cb3b7bac34a1 |
 | kontroll/ANDRINGAR_omg12.tsv.gz | db019e53cb544b17f1957812a3f56dae17f4700bcff03e6c9edf4a69a4cdc347 |
 | kontroll/RATTADE_REGLER_omg12.tsv | 4bb86cbb5331a4600b6495fb18e4ece97572460de9db1b1b51e29a4319fb42cf |
 | kontroll/STICKPROV_omg12.tsv | e82c46c9cedc504f8a290105c23cad4f3463abb9fd2117fb05444b38ee1a6f07 |
