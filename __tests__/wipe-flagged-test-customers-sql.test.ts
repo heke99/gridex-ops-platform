@@ -491,6 +491,26 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
     })
   }, 600_000)
 
+  it('a borrowed identity (PK = message id with FK to a message outside the set) does not flag other rows', async () => {
+    await inTransaction(async (db) => {
+      const message = uuid()
+      await db.exec(`create table public.zz_fixture_messages (id uuid primary key, company_id uuid);
+        create table public.zz_fixture_transitions (source_message_id uuid primary key references public.zz_fixture_messages(id),
+          customer_id uuid not null references public.customers(id));
+        create table public.zz_fixture_message_refs (id uuid primary key default gen_random_uuid(), company_id uuid, source_message_id uuid)`)
+      await plant(db, async () => {
+        await db.query(`insert into public.zz_fixture_messages values ($1, $2)`, [message, B3AD])
+        await db.query(`insert into public.zz_fixture_transitions values ($1, $2)`, [message, C423])
+        await db.query(`insert into public.zz_fixture_message_refs (company_id, source_message_id) values ($1, $2)`, [B3AD, message])
+      })
+      const [result] = (await db.exec(MIGRATION)).filter((r) => r.rows.length)
+      expect(result.rows[0]).toMatchObject({ gridex_wipe_flagged_test_customers_v1: { noop: false, customers: 8 } })
+      expect(await count(db, `select 1 from public.zz_fixture_transitions`)).toBe(0)
+      expect(await count(db, `select 1 from public.zz_fixture_messages where id = $1`, [message])).toBe(1)
+      expect(await count(db, `select 1 from public.zz_fixture_message_refs where source_message_id = $1`, [message])).toBe(1)
+    })
+  }, 600_000)
+
   it('deletes canonical domain events whose aggregate_id is a key of any deleted row (not only roots)', async () => {
     await inTransaction(async (db) => {
       const contract = (await db.query<{ id: string }>(`select id from customer_contracts where customer_id = $1`, [C423])).rows[0].id
@@ -517,8 +537,9 @@ describe('wipe test customers migration (all 8 listed customers)', () => {
       const error = await db.exec(MIGRATION).then(() => null, (e: Error) => e.message)
       await db.exec('rollback to savepoint s')
       expect(error).toMatch(/^test_customer_wipe_unknown_references /)
-      expect(error).toContain('public.zz_unknown_a.ref=1')
-      expect(error).toContain('public.zz_unknown_b.other_id=2')
+      // Diagnostics name the deleted source relation whose identity was hit (target.column<-source=count).
+      expect(error).toContain('public.zz_unknown_a.ref<-public.customer_contracts=1')
+      expect(error).toContain('public.zz_unknown_b.other_id<-public.customers=2')
       for (const id of [contract, SANCTIONED, C423]) expect(error).not.toContain(id)
       expect(await count(db, `select 1 from customers`)).toBe(8)
     })

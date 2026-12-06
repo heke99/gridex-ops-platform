@@ -42,7 +42,10 @@
 --     undantagen eftersom den bär sökvägarna som app-jobbet behöver), triggertillstånd och FORCE-flaggor
 --     identiska med före, och andra kunders radantal per tabell oförändrade.
 --     Nyckelmängd = varje raderad rads egen identitet (kolumnen id eller en enkolumns-PK) plus rot-id;
---     komponenter i sammansatta nycklar räknas aldrig (de kan vara referenser utan FK, t.ex. meddelande-id).
+--     komponenter i sammansatta nycklar räknas aldrig (de kan vara referenser utan FK, t.ex. meddelande-id),
+--     och inte heller lånade identiteter: en PK-/id-kolumn som själv ingår i en FK (t.ex. PK =
+--     source_message_id med FK mot ediel_messages) bär förälderns identitet.
+--     Förkontrollens fel anger källrelationen per träff: målrel.kolumn<-källrel=antal (inga id).
 --     Förkontroll FÖRE raderingen: rader utanför raderingsmängden med en uuid-kolumn vars värde ligger i
 --     nyckelmängden ger avbrott direkt (test_customer_wipe_unknown_references). Förkontrollen och
 --     slutverifieringen samlar ALLA träffar och listar dem som schema.tabell.kolumn=antal, aldrig id.
@@ -286,6 +289,8 @@ DECLARE
   v_hits text[] := '{}';
   v_mode_keys boolean;
   v_filter text;
+  v_a record;
+  v_h record;
   v_ids uuid[];
   v_ids_text text[];
   v_root_re text;
@@ -375,6 +380,10 @@ BEGIN
          WHERE i.indrelid = c.oid AND i.indisprimary AND i.indnkeyatts = 1) AS pktype
     FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace);
 
+  CREATE TEMP TABLE wipe_fkcols ON COMMIT DROP AS
+    SELECT DISTINCT c.conrelid AS rel, a.attname
+    FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+    WHERE c.contype = 'f';
   INSERT INTO wipe_rows SELECT 'public.customers'::regclass, jsonb_build_object('id', id), 0 FROM unnest(v_targets) id;
 
   LOOP
@@ -399,9 +408,10 @@ BEGIN
     -- Utan ":keys" matchas rot-id (kund, anläggning, mätpunkt); med ":keys" matchas varje raderad rads egen
     -- identitet (id eller enkolumns-PK, aldrig sammansatta nyckelkomponenter eller målbolagens id).
     v_key_text := ARRAY(
-      SELECT DISTINCT lower(q.v) FROM (SELECT CASE WHEN w.k ? 'id' THEN w.k ->> 'id'
-                  WHEN NOT w.k ? 'ctid' AND (SELECT count(*) FROM jsonb_object_keys(w.k)) = 1 THEN (SELECT e.value FROM jsonb_each_text(w.k) e)
-             END AS v FROM wipe_rows w) q
+      SELECT DISTINCT lower(q.v) FROM (SELECT w.rel, w.k ->> i.col AS v FROM wipe_rows w
+        CROSS JOIN LATERAL (SELECT CASE WHEN w.k ? 'id' THEN 'id'
+          WHEN NOT w.k ? 'ctid' AND (SELECT count(*) FROM jsonb_object_keys(w.k)) = 1 THEN (SELECT o FROM jsonb_object_keys(w.k) o) END AS col) i
+        WHERE i.col IS NOT NULL AND NOT EXISTS (SELECT 1 FROM wipe_fkcols f WHERE f.rel = w.rel AND f.attname = i.col)) q
       WHERE lower(q.v) ~ ('^' || v_uuid_re || '$') AND lower(q.v) <> ALL (v_companies::text[])) || v_root_ids::text[];
     v_added := 0;
     FOREACH v_sql IN ARRAY p_nonfk_refs LOOP
@@ -446,11 +456,18 @@ BEGIN
   -- Endast radernas egen identitet: kolumnen id, eller värdet i en enkolumns-PK. Komponenter i
   -- sammansatta nycklar räknas aldrig (de kan vara utåtpekande referenser utan FK, t.ex. meddelande-id);
   -- sådana rader fångas via rot-id i sina andra komponenter och via FK-höljet.
+  -- Lånad identitet räknas inte: är PK-/id-kolumnen själv en FK-kolumn (t.ex. PK = source_message_id med FK
+  -- mot ediel_messages) är värdet förälderns identitet. Ligger föräldern i wipe_rows kommer värdet med därifrån.
   CREATE TEMP TABLE wipe_keyvals ON COMMIT DROP AS
-    SELECT DISTINCT q.v FROM (SELECT CASE WHEN w.k ? 'id' THEN w.k ->> 'id'
-                  WHEN NOT w.k ? 'ctid' AND (SELECT count(*) FROM jsonb_object_keys(w.k)) = 1 THEN (SELECT e.value FROM jsonb_each_text(w.k) e)
-             END AS v FROM wipe_rows w) q
+    SELECT DISTINCT q.rel AS src, q.v FROM (SELECT w.rel, w.k ->> i.col AS v FROM wipe_rows w
+        CROSS JOIN LATERAL (SELECT CASE WHEN w.k ? 'id' THEN 'id'
+          WHEN NOT w.k ? 'ctid' AND (SELECT count(*) FROM jsonb_object_keys(w.k)) = 1 THEN (SELECT o FROM jsonb_object_keys(w.k) o) END AS col) i
+        WHERE i.col IS NOT NULL AND NOT EXISTS (SELECT 1 FROM wipe_fkcols f WHERE f.rel = w.rel AND f.attname = i.col)) q
     WHERE q.v IS NOT NULL;
+  -- Källrelation per id (bara för diagnostik i förkontrollen).
+  CREATE TEMP TABLE wipe_idsrc ON COMMIT DROP AS
+    SELECT DISTINCT lower(v) AS id, src FROM wipe_keyvals
+    WHERE lower(v) ~ ('^' || v_uuid_re || '$') AND lower(v) <> ALL (v_companies::text[]);
   CREATE TEMP TABLE wipe_ids (id text PRIMARY KEY) ON COMMIT DROP;
   INSERT INTO wipe_ids SELECT DISTINCT lower(v) FROM wipe_keyvals WHERE lower(v) ~ ('^' || v_uuid_re || '$') ON CONFLICT DO NOTHING;
   INSERT INTO wipe_ids SELECT id::text FROM unnest(v_root_ids) id ON CONFLICT DO NOTHING;
@@ -490,7 +507,20 @@ BEGIN
       CASE WHEN EXISTS (SELECT 1 FROM wipe_rows WHERE rel = r.rel) THEN ' AND NOT (' || pg_temp.gridex_wipe_key_pred_v1(r.rel, 'wipe_rows'::regclass) || ')' ELSE '' END)
       INTO v_progress USING v_ids;
     IF v_progress THEN
-      v_hits := v_hits || pg_temp.gridex_wipe_ref_hits_v1(r.rel, false, true, 'wipe_rows'::regclass, v_ids, v_ids_text, v_root_re, v_keytext);
+      -- Diagnostik: målrel.kolumn<-källrel=antal (källrel = raderad tabell vars identitet träffades), inga id.
+      FOR v_a IN SELECT at.attname, at.atttypid,
+                 (SELECT format('%s.%s', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = r.rel) AS name
+               FROM pg_attribute at
+               WHERE at.attrelid = r.rel AND at.attnum > 0 AND NOT at.attisdropped AND at.atttypid = ANY (ARRAY['uuid', 'uuid[]']::regtype[])
+               ORDER BY at.attnum LOOP
+        FOR v_h IN EXECUTE format('SELECT (SELECT format(''%%s.%%s'', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = s.src) AS src, count(*) AS n
+                                 FROM %s x JOIN wipe_idsrc s ON %s WHERE true%s GROUP BY s.src ORDER BY 1',
+                   r.rel,
+                   CASE WHEN v_a.atttypid = 'uuid'::regtype THEN format('s.id = x.%I::text', v_a.attname) ELSE format('s.id = ANY (x.%I::text[])', v_a.attname) END,
+                   CASE WHEN EXISTS (SELECT 1 FROM wipe_rows WHERE rel = r.rel) THEN ' AND NOT (' || pg_temp.gridex_wipe_key_pred_v1(r.rel, 'wipe_rows'::regclass) || ')' ELSE '' END) LOOP
+          v_hits := v_hits || format('%s.%s<-%s=%s', v_a.name, v_a.attname, v_h.src, v_h.n);
+        END LOOP;
+      END LOOP;
     END IF;
   END LOOP;
   IF cardinality(v_hits) > 0 THEN
@@ -762,7 +792,7 @@ BEGIN
     'sites', cardinality(v_sites), 'metering_points', cardinality(v_points), 'deleted', v_counts,
     'storage_queued', (SELECT count(*) FROM gridex_private.customer_test_wipe_storage_queue_v1 WHERE run_id = v_run));
   DROP TABLE wipe_rows, wipe_fk, wipe_key, wipe_other_counts, wipe_trigger_before, wipe_force_before,
-    wipe_keyvals, wipe_ids, wipe_keytext, wipe_audit;
+    wipe_fkcols, wipe_keyvals, wipe_idsrc, wipe_ids, wipe_keytext, wipe_audit;
   RETURN v_result;
 END
 $wipe$;
