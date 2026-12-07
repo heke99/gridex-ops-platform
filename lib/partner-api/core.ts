@@ -20,7 +20,8 @@ import {
 import { supabaseService } from '@/lib/supabase/service'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { partnerMeasurementAfterFilter, readCompletePartnerMeasurements } from './measurementRead'
+import { partnerMeasurementAfterFilter, partnerMeasurementsWithinSupply, readCompletePartnerMeasurements, readPartnerSupplyWindows } from './measurementRead'
+import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -1092,22 +1093,30 @@ async function measurements(request: NextRequest, siteReference: string) {
       : ['1h', 'PT1H', 'hourly']
     // Validate the query before any customer/site lookup (API-107).
     const site = await resolveSite(context.client.company_id, siteReference)
-    const rows = await readCompletePartnerMeasurements((after, size) => {
+    const owner = { companyId: context.client.company_id, customerId: typeof site.customer_id === 'string' ? site.customer_id : null }
+    // The site customer's supply windows bound the read to its own candidates.
+    const windows = await readPartnerSupplyWindows(owner)
+    const bounds = supplyWindowBounds(windows)
+    const scanned = !bounds ? [] : await readCompletePartnerMeasurements((after, size) => {
       let query = supabaseService
         .from('normalized_metering_values')
-        .select('id,period_start,period_end,resolution,quantity_kwh,unit,direction,quality_status')
+        .select('id,company_id,customer_id,metering_point_id,period_start,period_end,resolution,quantity_kwh,unit,direction,quality_status')
         .eq('company_id', context.client.company_id)
         .eq('customer_site_id', site.id)
         .eq('revision_status', 'current')
         .gte('period_start', stockholmDayStartUtc(from).toISOString())
         .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
         .in('resolution', resolutionValues)
+        .gte('period_start', bounds.from)
+      if (bounds.to) query = query.lt('period_start', bounds.to)
       if (after) query = query.or(partnerMeasurementAfterFilter(after))
       return query
         .order('period_start', { ascending: true })
         .order('id', { ascending: true })
         .limit(size)
     })
+    // Only the site customer's own deliveries are returned.
+    const rows = partnerMeasurementsWithinSupply(owner, scanned, windows)
     const values = rows.map((row) => ({
       timestamp: row.period_start,
       period_end: row.period_end,

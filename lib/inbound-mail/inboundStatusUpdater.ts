@@ -7,6 +7,9 @@ import {
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
+import { receivedUtiltsHasCanonicalMeteringWriter } from '@/lib/ediel/utilts/inboundBusinessOutcome'
+import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveAssignedSupplyBirthProfile } from '@/lib/inbound-mail/assignedSupplyBirthProfile'
@@ -302,14 +305,6 @@ function parseEdielDate(value: string | null | undefined): string | null {
   const iso = `${year}-${month}-${day}T${hour}:${minute}:${second}.000Z`
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
-}
-
-function firstDate(parsed: ParsedEdifactEnvelope, keys: string[]): string | null {
-  for (const key of keys) {
-    const date = parseEdielDate(parsed.dates[key]?.[0])
-    if (date) return date
-  }
-  return null
 }
 
 async function updateInboundEmailStatusOnly(input: {
@@ -887,7 +882,25 @@ async function updateMeteringPermissionFromZ14(input: {
   }
 }
 
-async function importUtiltsMeteringValue(input: {
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
+/** The canonical processor resolves a received message's policy on its admission date: the
+ * Europe/Stockholm date of the stored reception time. Null when that time cannot be read. */
+async function receivedAdmissionDate(companyId: string, edielMessageId: string | null | undefined): Promise<string | null> {
+  if (!edielMessageId) return null
+  const { data, error } = await (tenantDb(companyId).from('ediel_messages').select('message_received_at') as ScopedSelect)
+    .eq('id', edielMessageId)
+    .maybeSingle()
+  const receivedAt = (data as { message_received_at?: unknown } | null)?.message_received_at
+  if (error || typeof receivedAt !== 'string' || !Number.isFinite(Date.parse(receivedAt))) return null
+  return stockholmBusinessDate(new Date(receivedAt))
+}
+
+/** The mail stage never writes metering values. E30/E66 values have one writer, the canonical
+ * processor after storage (flows/utiltsDataRequest -> gridex_persist_utilts_consumption_v1), which
+ * binds each series to its own period and resolution. A matched UTILTS without a canonical metering
+ * writer (decided by its canonical policy, failing closed) is held with an operator task instead. */
+async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
   companyId: string
   parsed: ParsedEdifactEnvelope
   outboundMatch: InboundEntityMatch
@@ -897,98 +910,36 @@ async function importUtiltsMeteringValue(input: {
   actorUserId?: string | null
 }) {
   if (input.parsed.messageFamily !== 'UTILTS') return
+  const messageCode = parsedMessageCode(input.parsed)
+  // Fails closed: without a readable admission date there is no proven writer.
+  const admissionDate = await receivedAdmissionDate(input.companyId, input.inboundEdielMessageId)
+  if (admissionDate && receivedUtiltsHasCanonicalMeteringWriter({
+    messageCode,
+    applicationReference: input.parsed.applicationReference ?? null,
+    referenceDate: admissionDate,
+  })) return
 
   const context = matchedContext({ outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch })
-  if (input.meteringPointMatch.status !== 'matched' || !context.meteringPointId) {
-    await createInboundMailTask({
-      companyId: input.companyId,
-      title: 'UTILTS mottagen men mätpunkt kunde inte matchas säkert',
-      description: 'Mätvärden importeras inte automatiskt utan säker mätpunkt. Matcha manuellt i Inbound Mail Engine.',
-      priority: 'high',
-      taskType: 'ediel_utilts_meter_value_review',
-      metadata: { ...input.responsePayload, sourceId: input.outboundMatch.entityId ?? input.parsed.interchangeReference ?? input.parsed.transactionReference ?? 'utilts_missing_metering_point' },
-      actorUserId: input.actorUserId ?? null,
-    })
-    return
-  }
-
-  const quantity = input.parsed.quantities.find((item) => item.value !== null)
-  if (!quantity) {
-    await createInboundMailTask({
-      companyId: input.companyId,
-      customerId: context.customerId,
-      siteId: context.siteId,
-      meteringPointId: context.meteringPointId,
-      title: 'UTILTS mottagen utan läsbart mätvärde',
-      description: 'Parsern hittade ingen QTY-rad med numeriskt värde. Kontrollera raw UTILTS innan import.',
-      priority: 'high',
-      taskType: 'ediel_utilts_meter_value_review',
-      metadata: { ...input.responsePayload, sourceId: input.outboundMatch.entityId ?? input.parsed.interchangeReference ?? input.parsed.transactionReference ?? 'utilts_missing_qty' },
-      actorUserId: input.actorUserId ?? null,
-    })
-    return
-  }
-
-  const periodStart = firstDate(input.parsed, ['163', '194', '356', '324', '238']) ?? nowIso()
-  const periodEnd = firstDate(input.parsed, ['164', '206', '357', '265']) ?? periodStart
-  const readAt = firstDate(input.parsed, ['354', '597', '137', '238']) ?? periodEnd
-  const canonicalDedupeKey = [
-    input.parsed.interchangeReference,
-    input.parsed.transactionReference,
-    input.parsed.messageCode,
-    context.meteringPointId,
-    quantity.qualifier,
-    quantity.rawValue,
-    periodStart,
-    periodEnd,
-  ].filter(Boolean).join('|')
-
-  const existing = await supabaseService
-    .from('metering_values')
-    .select('id')
-    .eq('company_id', input.companyId)
-    .eq('canonical_dedupe_key', canonicalDedupeKey)
-    .maybeSingle()
-  if (existing.error) console.warn('[inbound-mail] Kunde inte kontrollera UTILTS dedupe', safeDbError(existing.error))
-  if ((existing.data as { id?: string } | null)?.id) return
-
-  const outbound = matchedOutboundRow(input.outboundMatch)
-  const { error } = await supabaseService.from('metering_values').insert({
-    company_id: input.companyId,
-    customer_id: context.customerId,
-    site_id: context.siteId,
-    metering_point_id: context.meteringPointId,
-    source_request_id: input.outboundMatch.entityId ?? null,
-    grid_owner_id: context.gridOwnerId,
-    reading_type: quantity.qualifier ?? 'consumption',
-    value_kwh: quantity.value,
-    quality_code: input.parsed.references.Z30?.[0] ?? input.parsed.references.Z31?.[0] ?? null,
-    read_at: readAt,
-    period_start: periodStart,
-    period_end: periodEnd,
-    source_system: 'ediel_utilts_inbound_mail',
-    raw_payload: input.responsePayload,
-    source_ediel_message_id: input.inboundEdielMessageId ?? null,
-    canonical_dedupe_key: canonicalDedupeKey,
-    is_current: true,
-    value_status: 'current',
-    created_by: input.actorUserId ?? null,
+  await createInboundMailTask({
+    companyId: input.companyId,
+    customerId: context.customerId,
+    siteId: context.siteId,
+    meteringPointId: context.meteringPointId,
+    title: `UTILTS ${messageCode} hålls: inga mätvärden sparas`,
+    description: `UTILTS ${messageCode} har ingen kanonisk skrivare för mätvärden. Meddelandet är sparat och behandlas av den kanoniska UTILTS-processen, men inga mätvärden har skrivits. Granska innehållet manuellt.`,
+    priority: 'high',
+    taskType: 'ediel_utilts_meter_value_review',
+    metadata: {
+      ...input.responsePayload,
+      sourceId: input.inboundEdielMessageId ?? input.outboundMatch.entityId ?? input.parsed.interchangeReference ?? 'utilts_no_canonical_metering_writer',
+      holdReason: 'utilts_no_canonical_metering_writer',
+      messageCode,
+      inboundEdielMessageId: input.inboundEdielMessageId ?? null,
+      quantityCount: input.parsed.quantities.filter((item) => item.value !== null).length,
+      outbound: matchedOutboundRow(input.outboundMatch),
+    },
+    actorUserId: input.actorUserId ?? null,
   })
-
-  if (error) {
-    await createInboundMailTask({
-      companyId: input.companyId,
-      customerId: context.customerId,
-      siteId: context.siteId,
-      meteringPointId: context.meteringPointId,
-      title: 'UTILTS kunde inte importeras till mätvärden',
-      description: error.message,
-      priority: 'high',
-      taskType: 'ediel_utilts_meter_value_review',
-      metadata: { ...input.responsePayload, sourceId: input.outboundMatch.entityId ?? canonicalDedupeKey, outbound },
-      actorUserId: input.actorUserId ?? null,
-    })
-  }
 }
 
 async function updateBusinessStatusFromInbound(input: {
@@ -1010,7 +961,7 @@ async function updateBusinessStatusFromInbound(input: {
   }
 
   if (!sourceId) {
-    await importUtiltsMeteringValue({
+    await holdUtiltsWithoutCanonicalMeteringWriter({
       companyId: input.companyId,
       parsed: input.parsed,
       outboundMatch: input.outboundMatch,
@@ -1090,8 +1041,7 @@ async function updateBusinessStatusFromInbound(input: {
     if (error) console.warn('[inbound-mail] Kunde inte markera metering_permission som terminated från Z15V', safeDbError(error))
   }
 
-
-  await importUtiltsMeteringValue({
+  await holdUtiltsWithoutCanonicalMeteringWriter({
     companyId: input.companyId,
     parsed: input.parsed,
     outboundMatch: input.outboundMatch,

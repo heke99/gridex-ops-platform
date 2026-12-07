@@ -10,6 +10,7 @@ import {
   requireCustomerPortalApiContext,
 } from '@/lib/customer-portal/externalApi'
 import { isMissingSchemaError, portalQueryErrorMetadata } from '@/lib/customer-portal/apiData'
+import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import {
   publicPageInput,
   publicPortalMeteringValue,
@@ -110,7 +111,7 @@ async function profiledGET(request: NextRequest) {
 
     let query = supabaseService
       .from('normalized_metering_values')
-      .select('id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at')
+      .select('id,company_id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.identity.customer_id)
       .eq('revision_status', 'current')
@@ -123,12 +124,21 @@ async function profiledGET(request: NextRequest) {
     if (to) query = query.lte('period_end', to.value)
     if (normalizedFacilityId) query = query.eq('facility_id', normalizedFacilityId)
     if (direction) query = query.eq('direction', direction)
+    // Values are stored under the point's owner; the customer sees only its own deliveries.
+    // The windows bound the query first, so the page is spent on the customer's own candidates.
+    const scope = { companyId: context.client.company_id, customerId: context.identity.customer_id }
+    const windows = await readCustomerSupplyWindows(scope)
+    const bounds = supplyWindowBounds(windows)
+    if (bounds) {
+      query = query.gte('period_start', bounds.from)
+      if (bounds.to) query = query.lt('period_start', bounds.to)
+    }
     if (cursor) {
       // The redundant upper bound lets Postgres start the index range at the cursor.
       query = query.lte('period_start', cursor.orderValue).or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
     }
 
-    const { data, error } = await query
+    const { data, error } = bounds ? await query : { data: [], error: null }
     if (error) {
       if (isMissingSchemaError(error)) {
         throw new PlatformSchemaNotReadyError('Canonical metering pagination is unavailable.', portalQueryErrorMetadata(error))
@@ -143,11 +153,13 @@ async function profiledGET(request: NextRequest) {
       resource,
       orderColumn: 'period_start',
     })
+    // The cursor stays on the scanned page, even when every row on it is outside supply.
+    const items = page.items.filter(row => meterValueWithinSupply(scope, row, windows))
     await logCustomerPortalSuccess({
       request,
       client: context.client,
       startedAt: context.startedAt,
-      resultCount: page.items.length,
+      resultCount: items.length,
       metadata: {
         source_table: 'normalized_metering_values',
         fetched_count: data?.length ?? 0,
@@ -161,8 +173,8 @@ async function profiledGET(request: NextRequest) {
     })
 
     return customerPortalJson({
-      data: page.items.map((row) => publicPortalMeteringValue(context.client.company_id, row)),
-      page: page.page,
+      data: items.map((row) => publicPortalMeteringValue(context.client.company_id, row)),
+      page: { ...page.page, returned: items.length },
     })
   } catch (error) {
     // A foreign or re-scoped cursor is a client error, as on the documents and events lists.

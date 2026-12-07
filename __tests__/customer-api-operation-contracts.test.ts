@@ -67,6 +67,7 @@ function query(table: string) {
     },
     lt: (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) < value); return q },
     lte: (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) <= value); return q },
+    gte: (key: string, value: string) => { predicates.push(row => row[key] != null && Date.parse(String(row[key])) >= Date.parse(value)); return q },
     in: (key: string, value: unknown[]) => { predicates.push((row) => value.includes(field(row, key))); return q },
     or: (expression: string) => {
       const clauses = [...expression.matchAll(/(\w+)\.in\.\(([^)]+)\)/g)]
@@ -141,7 +142,7 @@ beforeEach(() => {
     metering_points: [{ ...base, customer_site_id: RESOURCE, status: 'active', metering_point_id: '735999000000001234' }],
     customer_invoices: [{ ...base, invoice_reference: ref('invoice'), status: 'issued', amount_inc_vat: 125, currency: 'SEK', total_kwh: 100 }],
     customer_invoice_lines: [], customer_invoice_documents: [],
-    normalized_metering_values: [{ ...base, quantity_kwh: 0.75, period_start: CREATED, period_end: '2026-10-12T12:15:00Z', resolution: 'PT15M', revision_status: 'current' }],
+    normalized_metering_values: [{ ...base, metering_point_id: RESOURCE, quantity_kwh: 0.75, period_start: CREATED, period_end: '2026-10-12T12:15:00Z', resolution: 'PT15M', revision_status: 'current' }],
     customer_documents: [{ ...base, document_type: 'customer_document', status: 'uploaded', title: 'Synthetic document', storage_path: 'internal-never-public' }],
     customer_authorization_documents: [],
     customer_legal_acceptances: [{ ...base, acceptance_type: 'terms', accepted_at: CREATED }],
@@ -172,6 +173,13 @@ beforeEach(() => {
         error: null }
     }
     expect(args.p_customer_id ?? (args.p_command as Row)?.customer_id).toBe(CUSTOMER)
+    if (name === 'gridex_portal_consumption_authority_v1') {
+      // One active delivery on the customer's point covers the metering fixture.
+      const points = m.tables.metering_points.filter(row => row.company_id === args.p_company_id && (args.p_site_ids as string[]).includes(String(row.customer_site_id)))
+      const periods = points.map(point => ({ id: RESOURCE, company_id: COMPANY, customer_id: CUSTOMER, metering_point_id: point.id, status: 'active',
+        actual_start_date: '2026-10-01', actual_end_date: null, end_date: null, market_start_at: '2026-09-30T22:00:00Z', market_end_at: null, market_state_version: 1 }))
+      return { data: { points, point_count: points.length, periods, period_count: periods.length }, error: null }
+    }
     if (name === 'gridex_resolve_customer_notification_references_v1') {
       const rows = m.tables.customer_notifications.filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id)
       const data = rows.map(row => ({ id: row.id, notification_reference: publicReference('notification', COMPANY, row.id) }))
