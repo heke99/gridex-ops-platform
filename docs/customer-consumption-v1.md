@@ -13,11 +13,20 @@ selection comes from the resolved identity; unknown/repeated query parameters
 are rejected. Supply and meter queries are bounded to that company/customer.
 
 Sites return `delivery_access.version = customer-supply-periods-v1`,
-`complete = true`, and the complete windows for that page. Only confirmed
+`complete`, and the windows for that page. Only confirmed
 `actual_start_date` together with a canonical `market_start_at` can grant access.
 A confirmed period lacking either authoritative start fails closed. Allowed period statuses are `active`,
 `confirmed_by_grid_owner`, `ending` and `ended`; ended periods require
-`actual_end_date`. Actual end dates are inclusive Swedish calendar dates and
+`actual_end_date` or a source-verified end.
+
+Fail closed applies per period. A period that cannot be interpreted, for
+example `active` without `market_start_at` or `ended` without a verified end,
+is excluded on its own: it grants no window, so none of its values are returned,
+and it is logged with its period id only. The customer's other periods still
+grant their windows. `complete` is then `false`, so a client can tell an excluded
+period apart from no supply; with no excluded period it is `true`. A foreign
+period or point, a mismatched verified end, or a failed authority read still
+fails the whole response. Actual end dates are inclusive Swedish calendar dates and
 become the next local midnight in the half-open UTC interval. This preserves
 23/25-hour DST days. Market instants and a planned end may narrow the range;
 planned starts, move-in dates and contract dates never grant access. An authority

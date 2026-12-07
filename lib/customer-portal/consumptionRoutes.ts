@@ -60,7 +60,7 @@ async function sitesHandler(request: NextRequest) {
       return { ...dto, facility_reference: publicPortalSite(scope.companyId, site).facility_reference }
     })
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: sites.items.length })
-    return respond({ data: { sites: publicSites, metering_points: publicPoints, delivery_access: { version: 'customer-supply-periods-v1', complete: true, windows: access.windows } }, page: { sites: sites.page } })
+    return respond({ data: { sites: publicSites, metering_points: publicPoints, delivery_access: { version: 'customer-supply-periods-v1', complete: access.excludedPeriodIds.length === 0, windows: access.windows } }, page: { sites: sites.page } })
   } catch (error) { return consumptionError(request, context.client, context.startedAt, error) }
 }
 function instant(value: string | null): string {

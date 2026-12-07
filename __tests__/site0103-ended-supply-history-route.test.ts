@@ -70,6 +70,19 @@ describe('SITE01.03 old ended site keeps its history next to the new active site
     expect(state.calls[2]).toEqual({ table: 'gridex_portal_verified_supply_ends_v1', filters: [['rpc', { p_company_id: 'company-a', p_customer_id: 'customer-a', p_period_ids: [ended.id] }]] })
   })
 
+  // ediel-defect: D-1-PORTAL-BUNDLE: an excluded period is visible as incomplete access, not as no supply.
+  it('marks delivery access incomplete when one period cannot be interpreted and keeps the other window', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    state.result = [ok([newSite, oldSite]), authority([oldPoint, newPoint], [ended, active]), ok([])]
+    const response = await customerConsumptionSites(req('sites'))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.data.delivery_access).toMatchObject({ version: 'customer-supply-periods-v1', complete: false })
+    expect(body.data.delivery_access.windows).toEqual([expect.objectContaining({ from: '2026-11-13T23:00:00.000Z', to: null })])
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { periodId: ended.id, reason: 'Unverified supply end' })
+    expect(JSON.stringify(body)).not.toContain(ended.id)
+  })
+
   it('returns 200 with the old address history inside supply and drops readings after the source end', async () => {
     state.result = [ok([oldSite]), authority([oldPoint], [ended]), ok([verified]), ok([afterEnd, inside])]
     const response = await customerConsumptionMeteringValues(req(oldHistory))

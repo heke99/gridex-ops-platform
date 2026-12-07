@@ -102,10 +102,17 @@ function periodWindow(scope: ConsumptionScope, period: ConsumptionRow, point: Co
  * its own: it gives no window, so none of its values are shown, and the customer's
  * other periods still do. */
 export function consumptionWindows(scope: ConsumptionScope, sites: ConsumptionRow[], points: ConsumptionRow[], periods: ConsumptionRow[], projection: ConsumptionRow[] = []): ConsumptionWindow[] {
+  return consumptionWindowsWithExclusions(scope, sites, points, periods, projection).windows
+}
+
+/** consumptionWindows together with the ids of the periods it excluded, so a response can say
+ * that its windows are not complete. */
+export function consumptionWindowsWithExclusions(scope: ConsumptionScope, sites: ConsumptionRow[], points: ConsumptionRow[], periods: ConsumptionRow[], projection: ConsumptionRow[] = []): { windows: ConsumptionWindow[]; excludedPeriodIds: string[] } {
   const effectiveEnds = verifiedEnds(periods, projection)
   const siteMap = new Map(sites.map(site => [site.id, site]))
   const pointMap = new Map(points.map(point => [point.id, point]))
   const result: ConsumptionWindow[] = []
+  const excludedPeriodIds: string[] = []
   for (const period of periods) {
     if (period.company_id !== scope.companyId || period.customer_id !== scope.customerId) throw new Error('Foreign supply period')
     if (!['active', 'confirmed_by_grid_owner', 'ending', 'ended'].includes(String(period.status))) continue
@@ -121,11 +128,12 @@ export function consumptionWindows(scope: ConsumptionScope, sites: ConsumptionRo
         periodId: typeof period.id === 'string' ? period.id : null,
         reason: error instanceof Error ? error.message : 'invalid_supply_period',
       })
+      excludedPeriodIds.push(String(period.id))
       continue
     }
     if (window) result.push(window)
   }
-  return result
+  return { windows: result, excludedPeriodIds }
 }
 
 /** Coarse query bounds that cover every window, so a row limit is spent on candidates:
@@ -179,7 +187,7 @@ function authorityRows(data: unknown, count: unknown): ConsumptionRow[] {
 
 /** Confirmed supply windows for at most 100 of the customer's sites (one RPC snapshot). */
 export async function readConsumptionAuthority(scope: ConsumptionScope, sites: ConsumptionRow[], signal?: AbortSignal) {
-  if (!sites.length) return { points: [], windows: [] }
+  if (!sites.length) return { points: [], windows: [], excludedPeriodIds: [] }
   const siteIds = new Set<string>()
   for (const site of sites) {
     if (site.company_id !== scope.companyId || site.customer_id !== scope.customerId
@@ -233,7 +241,7 @@ export async function readConsumptionAuthority(scope: ConsumptionScope, sites: C
     if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Verified supply end is unavailable.')
     projection = result.data
   }
-  return { points, windows: consumptionWindows(scope, sites, points, periods, projection) }
+  return { points, ...consumptionWindowsWithExclusions(scope, sites, points, periods, projection) }
 }
 
 // The supply authority RPC reads at most 100 sites per snapshot.
