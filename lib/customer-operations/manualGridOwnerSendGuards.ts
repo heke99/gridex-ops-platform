@@ -10,6 +10,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 type JsonRecord = Record<string, unknown>
 
@@ -254,7 +255,8 @@ export async function readManualSupplierSendContext(input: {
     .eq('company_id', input.companyId).eq('customer_id', customerId).eq('authorization_document_id', documentId)
     .in('id', currentScopeIds).eq('status', 'active').eq('covers_current_supplier_contract', true).is('revoked_at', null)
   if (finalScopeResult.error) throw finalScopeResult.error
-  const today = (input.now ?? new Date()).toISOString().slice(0, 10)
+  // Grant dates are Stockholm civil dates (JOBS-04); the UTC date lagged after midnight.
+  const today = currentStockholmCalendarDate(input.now ?? new Date())
   const currentGrant = ((finalScopeResult.data ?? []) as JsonRecord[]).some((scope) => ['valid_from', 'valid_to'].every((key) => {
     if (scope[key] == null) return true
     if (typeof scope[key] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(scope[key])) return false

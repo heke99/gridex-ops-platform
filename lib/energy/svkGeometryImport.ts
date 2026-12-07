@@ -188,7 +188,34 @@ export async function updateSvkImportRun(runId: string | null, patch: Record<str
   if (error) console.warn('[svk-geometry-import] could not update import run', error.message)
 }
 
-export async function retrySvkGridOwnerReconciliation(runIdInput: string): Promise<SvkReconciliationRetryResult> {
+// JOBS-03: the automatic grid-owner reconciliation retry is bounded. The first
+// failure (inside the import) is attempt 1; each retry waits an exponential
+// backoff and the last allowed failure moves the run to needs_review, where only
+// an explicit platform-admin retry continues.
+export const SVK_RECONCILIATION_MAX_ATTEMPTS = 8
+const SVK_RECONCILIATION_BACKOFF_BASE_MINUTES = 10
+const SVK_RECONCILIATION_BACKOFF_MAX_MINUTES = 360
+
+function reconciliationAttempts(metadata: Record<string, unknown>): number {
+  const attempts = Number(metadata.reconciliation_attempts)
+  return Number.isInteger(attempts) && attempts >= 1 ? attempts : 1
+}
+
+function reconciliationRetryDue(metadata: Record<string, unknown>, now: Date): boolean {
+  const lastAttempt = Date.parse(String(metadata.reconciliation_last_attempt_at ?? ''))
+  if (!Number.isFinite(lastAttempt)) return true
+  const attempts = reconciliationAttempts(metadata)
+  const backoffMinutes = Math.min(
+    SVK_RECONCILIATION_BACKOFF_BASE_MINUTES * 2 ** (attempts - 1),
+    SVK_RECONCILIATION_BACKOFF_MAX_MINUTES,
+  )
+  return now.getTime() >= lastAttempt + backoffMinutes * 60_000
+}
+
+export async function retrySvkGridOwnerReconciliation(
+  runIdInput: string,
+  options: { automatic?: boolean } = {},
+): Promise<SvkReconciliationRetryResult> {
   const runId = clean(runIdInput)
   if (!runId) return { ok: false, runId: runIdInput, error: 'invalid_run_id' }
 
@@ -205,23 +232,39 @@ export async function retrySvkGridOwnerReconciliation(runIdInput: string): Promi
   const metadata = data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata)
     ? data.metadata as Record<string, unknown>
     : {}
-  if (metadata.reconciliation_status !== 'failed_retryable') {
+  const retryableStatuses = options.automatic ? ['failed_retryable'] : ['failed_retryable', 'needs_review']
+  if (!retryableStatuses.includes(String(metadata.reconciliation_status))) {
     return { ok: false, runId, error: 'reconciliation_not_retryable' }
   }
+  const now = new Date()
+  if (options.automatic && !reconciliationRetryDue(metadata, now)) {
+    return { ok: false, runId, error: 'reconciliation_retry_not_due' }
+  }
 
-  const attemptedAt = new Date().toISOString()
+  const attempts = reconciliationAttempts(metadata) + 1
+  const attemptedAt = now.toISOString()
   const { error: reconciliationError } = await supabaseService.rpc('gridex_reconcile_grid_owner_mappings_v1', {
     p_apply: true,
   })
   if (reconciliationError) {
     const failure = serializeSvkImportError(reconciliationError)
+    const terminal = attempts >= SVK_RECONCILIATION_MAX_ATTEMPTS
+    console.error('[svk-geometry-import] grid-owner reconciliation retry failed', {
+      event: 'svk_reconciliation_retry_failed',
+      runId,
+      attempts,
+      terminal,
+      automatic: options.automatic === true,
+      code: failure.code,
+    })
     await updateSvkImportRun(runId, {
       status: 'failed',
       completed_at: attemptedAt,
       error_log: [failure],
       metadata: {
         ...metadata,
-        reconciliation_status: 'failed_retryable',
+        reconciliation_status: terminal ? 'needs_review' : 'failed_retryable',
+        reconciliation_attempts: attempts,
         reconciliation_last_attempt_at: attemptedAt,
       },
     })
@@ -235,6 +278,7 @@ export async function retrySvkGridOwnerReconciliation(runIdInput: string): Promi
     metadata: {
       ...metadata,
       reconciliation_status: 'completed',
+      reconciliation_attempts: attempts,
       reconciliation_completed_at: attemptedAt,
     },
   })
@@ -354,6 +398,7 @@ export async function runSvkGeometryImport(input: {
             has_more: false,
             geodata_version: geodata.versionKey,
             reconciliation_status: 'failed_retryable',
+            reconciliation_attempts: 1,
             reconciliation_last_attempt_at: failedAt,
           },
         })
