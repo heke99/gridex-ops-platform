@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { isCanonicalUtiltsDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
@@ -346,10 +347,9 @@ export async function freezeUnderlayBillingConfiguration(input: {
   // Lost the conditional UPDATE: another preparation committed a snapshot first (BILLNEG01.01). The identical
   // configuration is the same immutable freeze, so this run continues on it; any other stored configuration
   // is the existing "changed after snapshot" refusal. Nothing is overwritten either way.
-  const stored = await supabaseService
+  const stored = await tenantDb(input.companyId)
     .from('billing_underlays')
     .select('id,billing_configuration_snapshot_sha256')
-    .eq('company_id', input.companyId)
     .eq('id', input.underlayId)
   if (stored.error) throw stored.error
   const rows = (stored.data ?? []) as Array<{ billing_configuration_snapshot_sha256?: unknown }>
