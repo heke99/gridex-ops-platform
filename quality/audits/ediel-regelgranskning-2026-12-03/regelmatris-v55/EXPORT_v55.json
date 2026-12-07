@@ -1,5 +1,5 @@
 {
- "versions_id": "regelmatris-v55-omg20-a20d411708b5",
+ "versions_id": "regelmatris-v55-omg20-b5d9a8626c20",
  "version": "regelmatris v55, omgång 20",
  "skapad": "2026-12-07",
  "last": false,
@@ -33,35 +33,35 @@
  },
  "filer": {
   "regler_v55.jsonl.gz": {
-   "sha256": "a20d411708b5e4c6c79c5c5fa2d57be236f98cf1b3693de271cbc6b8099adff5",
-   "byte": 11036687,
-   "rader": 49912
+   "sha256": "b5d9a8626c20995752216998e0b3aef1a100641c33eaa53ff0bec30993b4a5a2",
+   "byte": 11094577,
+   "rader": 50040
   },
   "regler_v55_utanfor.jsonl.gz": {
-   "sha256": "7164415bedff95adceb7afc2ce6a8cc5be2df59d0fe0c7e428d11bafb9cd1745",
-   "byte": 910686,
-   "rader": 3881
+   "sha256": "b1cf080c9e31b363d77ce5e54f410c5c561edb746edc97a71f02890e8280126c",
+   "byte": 904823,
+   "rader": 3854
   },
   "regler_v55_meta.json": {
-   "sha256": "197b5da1948c5dd0c643f10dc5f66756c53e1041890b23b9eb4c9d818f1155a6",
-   "byte": 2479
+   "sha256": "3efea6fe024cfe41a25e959e4edf9b4f353454ce6aef391a9fa8c9ed4162d693",
+   "byte": 2912
   },
   "ANDRINGAR_v55.tsv": {
-   "sha256": "84140a739d4a625d967b277a34f67c87226617d6027557cbb87f841908c137b7",
-   "byte": 12176879,
-   "rader": 28159
+   "sha256": "6dddbabb57f4f35af0953c92686002100408342378c86cc55909ad141017a30c",
+   "byte": 22979333,
+   "rader": 31829
   },
   "KONTROLL_v55.md": {
-   "sha256": "39040abc6cb3c5b42949d7ea89705c57e3ec31ac388cc1a6363373ff3817a2f7",
-   "byte": 13356
+   "sha256": "fe1da1ca3e87e0a5ecfc20d07990e07d7c0a335581306252877903a313699e8d",
+   "byte": 7148
   },
   "README.md": {
-   "sha256": "a313d4fc13ed8907b75f20e78b3e72d532ff191b476284df14fdb8e67de59028",
-   "byte": 24535
+   "sha256": "42c5e6f4dbcdff90f1d2673c16c71c96942abeb230aee23f32d59c62cff85829",
+   "byte": 28109
   },
   "bygg_v55.py": {
-   "sha256": "3790be4deb7e4bb330a3c076ad7f4c8f18f46c1de89dded492d29146ded80162",
-   "byte": 117007
+   "sha256": "ccd1a59cdbe8f6ddf1d8ae721bad33659b4716edfdad3e51e77d6c3535f89529",
+   "byte": 142682
   }
  },
  "kontroller": {
@@ -81,6 +81,8 @@
   "s19_fore_2027_04_01": 0,
   "hanvisning_till_flyttad_rad": 0,
   "n07_en_period_per_rad": 0,
+  "a904_260_enhetlig": 0,
+  "flytt_skydd": 0,
   "tackning_fran_2027_04_01": 0
  },
  "kontroller_ok": true,
