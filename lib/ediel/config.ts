@@ -205,12 +205,13 @@ export function evaluateProductionTransportSecurity(params: {
 
   // TR-09: a receipt may leave without S/MIME, but never without required TLS.
   if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
-    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: runtime.tls_required })) {
+    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: runtime.tls_required,
+      transportSecurityMode: runtime.transport_security_mode, encryptionMode: runtime.encryption_mode })) {
       issues.push({
         key: 'production_ack_tls_required',
         severity: 'error',
-        label: 'Kvittens utan S/MIME kräver TLS',
-        resolution: 'Sätt tls_required=true på routeprofilen. Kvittenser (CONTRL, APERAK, UTILTS-ERR) skickas okrypterade men alltid över TLS.',
+        label: 'Kvittens utan S/MIME kräver en okrypterad TLS-route',
+        resolution: 'Kvittenser (CONTRL, APERAK, UTILTS-ERR) skickas okrypterade men alltid över TLS: routeprofilen ska ha tls_required=true och ett avtalat okrypterat transportläge.',
       })
     }
   } else if (encryptionMode !== 'smime' && !overrideActive) {

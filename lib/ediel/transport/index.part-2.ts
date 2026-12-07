@@ -368,10 +368,12 @@ export async function sendEdielMessageViaSmtp(
     throw new Error('ops04_controlled_transport_binding_changed')
   }
   // TR-09 (owner decision 2026-12-07): a production receipt (CONTRL, APERAK,
-  // UTILTS-ERR) is sent without S/MIME, but only over a route that requires TLS.
+  // UTILTS-ERR) is sent without S/MIME, but only over an agreed unencrypted
+  // route profile that requires TLS; S/MIME and unverified profiles still apply.
   const ackPlaintext=message.environment==='production'&&!plaintextException&&effectiveEncryptionMode!=='smime'
     &&isEdielAckPlaintextTlsFamily(message.message_family)
-  if(ackPlaintext&&!edielAckPlaintextOverTlsAllowed({messageFamily:message.message_family,tlsRequired:routeProfile?.tls_required}))
+  if(ackPlaintext&&!edielAckPlaintextOverTlsAllowed({messageFamily:message.message_family,tlsRequired:routeProfile?.tls_required,
+    transportSecurityMode:routeProfile?.transport_security_mode,encryptionMode:routeProfile?.encryption_mode}))
     throw new Error('ediel_ack_plaintext_verified_tls_route_required')
   // Legacy route-level "allow unencrypted production" is never an incident
   // source. Only an exact private current capability can reserve plaintext.

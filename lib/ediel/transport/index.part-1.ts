@@ -639,11 +639,12 @@ export async function assertRouteTransportSecurity(params: {
     throw new Error('Sändning stoppad: routen är explicit okrypterad men meddelandet försöker skickas som S/MIME.')
   }
 
-  // TR-09: a receipt is sent without S/MIME, but only over a route that requires TLS.
+  // TR-09: a receipt is sent without S/MIME, but only over an agreed unencrypted route that requires TLS.
   if (
     message.environment === 'production' &&
     effectiveEncryptionMode !== 'smime' &&
-    !edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: routeProfile?.tls_required })
+    !edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: routeProfile?.tls_required,
+      transportSecurityMode: routeProfile?.transport_security_mode, encryptionMode: routeProfile?.encryption_mode })
   ) {
     throw new Error(family === 'PRODAT'
       ? 'Sändning stoppad: real grid owner PRODAT i produktion kräver required_encrypted/S/MIME.'

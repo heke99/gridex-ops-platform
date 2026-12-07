@@ -96,8 +96,7 @@ async function getRouteProfileForMessage(message: EdielMessageRow, run: EdielTes
 }
 
 function isAckMessageFamily(value: unknown): boolean {
-  const family = String(value ?? '').trim().toUpperCase()
-  return family === 'CONTRL' || family === 'APERAK' || family === 'UTILTS_ERR'
+  return isEdielAckPlaintextTlsFamily(value == null ? null : String(value))
 }
 
 function objectValue(input: unknown, key: string): unknown {
@@ -250,10 +249,12 @@ export async function validateEdielSendContext(params: {
     finalEncryptionMode !== 'smime' &&
     isEdielAckPlaintextTlsFamily(params.message.message_family)
   ) {
-    // TR-09: receipts are sent without S/MIME, but only over a route that requires TLS.
-    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: params.message.message_family, tlsRequired: routeProfile?.tls_required })) {
+    // TR-09: receipts are sent without S/MIME, but only over an agreed
+    // unencrypted route profile that requires TLS.
+    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: params.message.message_family, tlsRequired: routeProfile?.tls_required,
+      transportSecurityMode: routeProfile?.transport_security_mode, encryptionMode: routeProfile?.encryption_mode })) {
       addIssue(blockingIssues, 'production_ack_plaintext_requires_tls',
-        'Sending blocked: a production receipt without S/MIME requires a route profile with tls_required=true.')
+        'Sending blocked: a production receipt without S/MIME requires an unencrypted route profile with tls_required=true.')
     }
   } else if (
     params.message.environment === 'production' &&

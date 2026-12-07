@@ -48,6 +48,7 @@ vi.mock('@/lib/email/sendEdielEmail', () => ({ sendEdielEmail: io.provider }))
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
 import { validateEdielSendContext, assertEdielSendContextConsistency } from '@/lib/ediel/sendContextConsistency'
 import { applyMessageFamilyEncryptionPolicy } from '@/lib/ediel/transport/index.part-1'
+import { edielAckPlaintextOverTlsAllowed } from '@/lib/ediel/partyRegistry'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
@@ -270,12 +271,21 @@ describe('production family policy through real public consumers', () => {
     expect(io.effects).toEqual([])
   })
 
-  it.each(receipts)('preflight admits a production %s plaintext MIME override on an optional S/MIME TLS route', async family => {
+  it.each(receipts)('preflight keeps the agreed optional S/MIME profile for a production %s plaintext MIME override', async family => {
     const message = configure(family, 'smime')
     io.route!.transport_security_mode = 'encrypted'
     const result = await validateEdielSendContext({ message, smtpMimeModeOverride: 'ediel-singlepart-base64' })
-    expect(result.blockingIssues).toEqual([])
-    expect(result.resolvedEncryptionMode).toBe('none')
+    expect(result.ok).toBe(false)
+    expect(result.blockingIssues.map(issue => issue.code)).toEqual(['production_ack_plaintext_requires_tls'])
+    expect(io.effects).toEqual([])
+  })
+
+  it.each(receipts)('preflight refuses production %s plaintext on a TLS route that still needs verification', async family => {
+    const message = configure(family, 'none')
+    io.route!.transport_security_mode = 'needs_verification'
+    const result = await validateEdielSendContext({ message })
+    expect(result.ok).toBe(false)
+    expect(result.blockingIssues.map(issue => issue.code)).toEqual(['transport_security_needs_verification', 'production_ack_plaintext_requires_tls'])
     expect(io.effects).toEqual([])
   })
 
@@ -283,7 +293,7 @@ describe('production family policy through real public consumers', () => {
     const message = configure(family, 'smime')
     const result = await validateEdielSendContext({ message, smtpMimeModeOverride: 'ediel-singlepart-base64' })
     expect(result.ok).toBe(false)
-    expect(result.blockingIssues.map(issue => issue.code)).toEqual(['required_encrypted_route_mismatch'])
+    expect(result.blockingIssues.map(issue => issue.code)).toEqual(['required_encrypted_route_mismatch', 'production_ack_plaintext_requires_tls'])
     expect(io.effects).toEqual([])
   })
 
@@ -319,6 +329,33 @@ describe('production family policy through real public consumers', () => {
     expect(message).toEqual(before)
   })
 
+  it.each(receipts)('the actual production %s sender keeps an agreed optional S/MIME profile for a plaintext override', async family => {
+    const message = configure(family, 'smime')
+    io.route!.transport_security_mode = 'encrypted'
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: uid(3), smtpMimeMode: 'ediel-singlepart-base64' })).rejects.toThrow(tlsRefusal)
+    expect(io.effects).toEqual([])
+  })
+
+  it('the TS receipt predicate resolves route profiles exactly like the SQL stage', () => {
+    // Same tuples as __tests__/ediel-tr09-current-stage-production.test.ts.
+    const refused = [['required_encrypted', 'none'], ['required-encrypted', 'none'], ['encrypted', 'none'], ['smime', 'none'],
+      ['needs_verification', 'none'], ['unknown', 'none'], [null, 'smime'], [null, 'encrypted'], [null, null], [null, 'pgp'], ['  ', 'smime']]
+    const admitted = [['unencrypted', 'smime'], [' UNENCRYPTED ', null], ['none', null], ['plain', null], [null, 'none'],
+      [null, 'unencrypted'], ['', 'plain']]
+    for (const family of [...receipts, 'contrl', ' Aperak ', 'utilts_err']) {
+      for (const [mode, encryption] of refused) {
+        expect(edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: true, transportSecurityMode: mode, encryptionMode: encryption })).toBe(false)
+      }
+      for (const [mode, encryption] of admitted) {
+        expect(edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: true, transportSecurityMode: mode, encryptionMode: encryption })).toBe(true)
+        expect(edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: false, transportSecurityMode: mode, encryptionMode: encryption })).toBe(false)
+      }
+    }
+    for (const family of ['PRODAT', 'UTILTS', 'MSCONS']) {
+      expect(edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: true, transportSecurityMode: 'unencrypted', encryptionMode: 'none' })).toBe(false)
+    }
+  })
+
   it.each(receipts)('the actual production %s sender without a route profile cannot claim TLS', async family => {
     configure(family, 'none')
     io.route = null
@@ -336,7 +373,7 @@ describe('production family policy through real public consumers', () => {
 
     it.each(receipts)(`the actual production %s sender still honours a required S/MIME route for ${mode}`, async family => {
       const message = configure(family, 'smime'), before = structuredClone(message)
-      await expect(sendEdielMessageViaSmtp(message, { actorUserId: uid(3), smtpMimeMode: mode })).rejects.toThrow('routen kräver S/MIME-kryptering')
+      await expect(sendEdielMessageViaSmtp(message, { actorUserId: uid(3), smtpMimeMode: mode })).rejects.toThrow(tlsRefusal)
       expect(io.effects).toEqual([])
       expect(message).toEqual(before)
     })

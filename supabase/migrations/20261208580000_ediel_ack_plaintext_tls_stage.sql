@@ -5,8 +5,13 @@
 -- 20261006205324 verbatim (supabase/schema.sql) and changes only the
 -- production plaintext condition. A receipt passes without S/MIME only when
 -- its stored message route has at least one profile for the same company and
--- every such profile requires TLS. PRODAT, UTILTS and every other family keep
--- the refusal. No data, grant, ownership or signature change.
+-- every such profile requires TLS and resolves to unencrypted exactly as
+-- resolveRouteTransportSecurityMode: a non-empty transport_security_mode wins,
+-- otherwise encryption_mode; only unencrypted/none/plain admit. Profiles that
+-- require or offer S/MIME, or need verification, keep their agreed profile.
+-- PRODAT, UTILTS and every other family keep the refusal. The family match is
+-- case-insensitive like the TS policy. No data, grant, ownership or signature
+-- change.
 BEGIN;
 CREATE OR REPLACE FUNCTION gridex_transport_exception.stage_v1(i jsonb, r jsonb) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -20,9 +25,10 @@ BEGIN
   IF b IS NULL OR b='null'::jsonb THEN
    IF m.direction='outbound' AND m.environment='production'
     AND i#>>'{binding,mimeMode}' IS DISTINCT FROM 'ediel-smime-enveloped'
-    AND NOT (m.message_family IN ('CONTRL','APERAK','UTILTS_ERR')
+    AND NOT (upper(btrim(m.message_family)) IN ('CONTRL','APERAK','UTILTS_ERR')
      AND EXISTS(SELECT FROM public.ediel_route_profiles p WHERE p.company_id=c AND p.communication_route_id=m.communication_route_id)
-     AND NOT EXISTS(SELECT FROM public.ediel_route_profiles p WHERE p.company_id=c AND p.communication_route_id=m.communication_route_id AND p.tls_required IS NOT TRUE))
+     AND NOT EXISTS(SELECT FROM public.ediel_route_profiles p WHERE p.company_id=c AND p.communication_route_id=m.communication_route_id
+      AND (p.tls_required IS NOT TRUE OR lower(coalesce(nullif(btrim(p.transport_security_mode),''),btrim(p.encryption_mode),'')) NOT IN ('unencrypted','none','plain'))))
     THEN RAISE EXCEPTION 'transport_exception_actual_approved_plaintext_source_required';END IF;
    RETURN;
   END IF;

@@ -20,7 +20,7 @@ const receipts = ['CONTRL', 'APERAK', 'UTILTS_ERR'] as const
 const families = [...business, ...receipts] as const
 const journalTables = ['approvals', 'revocations', 'operations', 'events', 'alarms'] as const
 const route = uid(5)
-type Profile = { companyId?: string; routeId?: string; tls: boolean }
+type Profile = { companyId?: string; routeId?: string; tls: boolean; mode?: string | null; encryption?: string | null }
 type Message = { family?: string; standard?: string; environment?: string; direction?: string; routeId?: string | null }
 type Stage = { mimeMode?: string | null; explicitNullException?: boolean; action?: string;
   response?: Record<string, unknown>; companyId?: string; messageId?: string }
@@ -44,7 +44,8 @@ beforeAll(async () => {
       direction text NOT NULL, message_standard text NOT NULL, message_family text NOT NULL,
       environment text NOT NULL, raw_payload text NOT NULL, communication_route_id uuid);
     CREATE TABLE public.ediel_route_profiles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid,
-      communication_route_id uuid, tls_required boolean DEFAULT true NOT NULL);
+      communication_route_id uuid, tls_required boolean DEFAULT true NOT NULL,
+      transport_security_mode text, encryption_mode text DEFAULT 'none'::text);
     INSERT INTO auth.users VALUES ('${uid(3)}'); INSERT INTO public.companies VALUES ('${uid(2)}');`)
   // Actual rowtypes/relations and actual PL/pgSQL, with no read_v1 stub and no
   // incident, approval, opaque capability or accepted exception fabricated.
@@ -66,8 +67,9 @@ async function snapshot() {
 
 async function exercise(message: Message = {}, stage: Stage = {}, profiles: Profile[] = [{ tls: true }]) {
   for (const profile of profiles) {
-    await db.query('INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,tls_required) VALUES ($1,$2,$3)',
-      [profile.companyId ?? uid(2), profile.routeId ?? route, profile.tls])
+    await db.query(`INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,tls_required,transport_security_mode,encryption_mode)
+      VALUES ($1,$2,$3,$4,$5)`, [profile.companyId ?? uid(2), profile.routeId ?? route, profile.tls,
+      profile.mode === undefined ? 'unencrypted' : profile.mode, profile.encryption === undefined ? 'none' : profile.encryption])
   }
   await db.query(`INSERT INTO public.ediel_messages(id,company_id,direction,message_standard,message_family,environment,raw_payload,communication_route_id)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -145,8 +147,35 @@ describe('actual stage_v1: production receipts are plaintext only over TLS (TR-0
     expect(await exercise({ family }, {}, [{ routeId: uid(6), tls: true }])).toMatchObject({ message: refusal })
   })
 
-  it('the family match is exact: a lower-case receipt family is not a receipt', async () => {
-    expect(await exercise({ family: 'contrl' }, {})).toMatchObject({ message: refusal })
+  it.each(['contrl', ' Aperak ', 'utilts_err'])('matches the receipt family case-insensitively like TS (%j)', async family => {
+    expect(await exercise({ family }, {})).toBeNull()
+  })
+
+  // Mirrors resolveRouteTransportSecurityMode: a non-empty mode wins, otherwise encryption_mode.
+  const refusedProfiles: Array<{ mode: string | null; encryption: string | null }> = [
+    { mode: 'required_encrypted', encryption: 'none' }, { mode: 'required-encrypted', encryption: 'none' },
+    { mode: 'encrypted', encryption: 'none' }, { mode: 'smime', encryption: 'none' },
+    { mode: 'needs_verification', encryption: 'none' }, { mode: 'unknown', encryption: 'none' },
+    { mode: null, encryption: 'smime' }, { mode: null, encryption: 'encrypted' }, { mode: null, encryption: null },
+    { mode: null, encryption: 'pgp' }, { mode: '  ', encryption: 'smime' },
+  ]
+  it.each(receipts.flatMap(family => refusedProfiles.map(profile => ({ family, ...profile }))))(
+    'refuses $family plaintext on a TLS profile with mode $mode / encryption $encryption', async ({ family, mode, encryption }) => {
+      expect(await exercise({ family }, {}, [{ tls: true, mode, encryption }])).toMatchObject({ message: refusal })
+    })
+
+  const admittedProfiles: Array<{ mode: string | null; encryption: string | null }> = [
+    { mode: 'unencrypted', encryption: 'smime' }, { mode: ' UNENCRYPTED ', encryption: null }, { mode: 'none', encryption: null },
+    { mode: 'plain', encryption: null }, { mode: null, encryption: 'none' }, { mode: null, encryption: 'unencrypted' },
+    { mode: '', encryption: 'plain' },
+  ]
+  it.each(receipts.flatMap(family => admittedProfiles.map(profile => ({ family, ...profile }))))(
+    'admits $family plaintext on a TLS profile with mode $mode / encryption $encryption', async ({ family, mode, encryption }) => {
+      expect(await exercise({ family }, {}, [{ tls: true, mode, encryption }])).toBeNull()
+    })
+
+  it.each(receipts)('refuses %s plaintext when a second TLS profile of the route requires S/MIME', async family => {
+    expect(await exercise({ family }, {}, [{ tls: true }, { tls: true, mode: 'required_encrypted' }])).toMatchObject({ message: refusal })
   })
 })
 
