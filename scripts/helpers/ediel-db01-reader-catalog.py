@@ -78,6 +78,11 @@ READER_SCOPE_BY_SCHEMA = {
     # (20261207800000, 20261207810000); same reader scope.
     'b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture b0d3c342 (PR #1319 head ac9501d75, run 47722151874) = b069a277 plus invoice credit
+    # totals (20261208000000), public offer VAT fraction (20261208100000), select guard on 14 tables
+    # (20261208200000) and retention purge batch limit (20261208300000); same reader scope.
+    'b0d3c342a2f886cd56424875e4b581c1d6dc2deb5925f2361aec167f3b91d537':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
