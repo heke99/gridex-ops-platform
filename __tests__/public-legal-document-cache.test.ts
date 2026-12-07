@@ -64,6 +64,7 @@ vi.mock("@/lib/supabase/service", () => ({
 
 import {
   loadCachedPublicLegalDocument,
+  lookupPublicLegalDocumentView,
   PUBLIC_LEGAL_DOCUMENT_CACHE_TAG,
   PUBLIC_LEGAL_DOCUMENT_REVALIDATE_SECONDS,
 } from "@/lib/legal/publicLegalDocumentCache";
@@ -183,14 +184,17 @@ describe("loadCachedPublicLegalDocument", () => {
     expect(io.store.size).toBe(0);
   });
 
-  it("does not cache a clean not-found result, so a later publication shows at once", async () => {
+  it("caches a clean not-found result so a withdrawn document overwrites the stale entry", async () => {
     io.handlers.legal_text_versions = () => ({ data: null, error: null });
     await expect(loadCachedPublicLegalDocument("bolag", "privacy", V1)).resolves.toBeNull();
     const queries = io.queries.length;
     await expect(loadCachedPublicLegalDocument("bolag", "privacy", V1)).resolves.toBeNull();
-    expect(io.queries.length).toBeGreaterThan(queries);
-    io.handlers.legal_text_versions = handler;
-    await expect(loadCachedPublicLegalDocument("bolag", "privacy", V1)).resolves.not.toBeNull();
+    expect(io.queries).toHaveLength(queries);
+  });
+
+  it("returns null from the cached lookup (not a throw) when a document is withdrawn", async () => {
+    io.handlers.legal_text_versions = () => ({ data: null, error: null });
+    await expect(lookupPublicLegalDocumentView("bolag", "privacy", V1)).resolves.toBeNull();
   });
 
   it.each([
