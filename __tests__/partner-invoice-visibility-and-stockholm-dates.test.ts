@@ -22,7 +22,12 @@ vi.mock('@/lib/integrations/apiAuth', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    rpc(name: string, args: Row) {
+    async rpc(name: string, args: Row) {
+      if (name === 'gridex_portal_consumption_authority_v1') {
+        // Measurements are shown inside the site customer's confirmed delivery.
+        const { activeSupplyAuthority } = await import('./helpers/supplyAuthorityFixture')
+        return { data: activeSupplyAuthority({ companyId: m.companyId, customerId: 'customer_internal', siteId: 'site_internal', pointIds: ['point_internal'] }), error: null }
+      }
       if (name === 'gridex_read_partner_site_invoice_page_v1') {
         return Promise.resolve({
           data: simulatePartnerSiteInvoicePage(args, m.tables.customer_contracts, m.tables.customer_invoices),
@@ -77,7 +82,7 @@ function invoice(ref: string, status: string, issuedAt: string): Row {
 }
 function value(start: string, minutes = 60): Row {
   const s = new Date(start)
-  return { id: id(), company_id: m.companyId, customer_site_id: 'site_internal', period_start: s.toISOString(), period_end: new Date(s.getTime() + minutes * 60_000).toISOString(), resolution: '1h', revision_status: 'current', quantity_kwh: 1, unit: 'kWh', direction: 'consumption', quality_status: null }
+  return { id: id(), company_id: m.companyId, customer_id: 'customer_internal', customer_site_id: 'site_internal', metering_point_id: 'point_internal', period_start: s.toISOString(), period_end: new Date(s.getTime() + minutes * 60_000).toISOString(), resolution: '1h', revision_status: 'current', quantity_kwh: 1, unit: 'kWh', direction: 'consumption', quality_status: null }
 }
 
 beforeEach(() => {

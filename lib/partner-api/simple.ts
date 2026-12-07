@@ -27,9 +27,11 @@ import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
 import {
   MAX_PARTNER_MEASUREMENT_PAGE_SIZE,
   partnerMeasurementAfterFilter,
+  partnerMeasurementsWithinSupply,
   partnerSeriesReference,
   readCompletePartnerMeasurements,
   readPartnerMeasurementPage,
+  readPartnerSupplyWindows,
   type PartnerMeasurementKey,
 } from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
@@ -1161,7 +1163,7 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
     const readPage = (after: PartnerMeasurementKey | null, size: number) => {
       let query = supabaseService
         .from('normalized_metering_values')
-        .select('id,period_start,quantity_kwh,direction,metering_point_id')
+        .select('id,company_id,customer_id,period_start,period_end,quantity_kwh,direction,metering_point_id')
         .eq('company_id', context.client.company_id)
         .eq('customer_site_id', site.id)
         // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
@@ -1178,10 +1180,14 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
         .order('id', { ascending: true })
         .limit(size)
     }
-    const page = paged
-      ? await readPartnerMeasurementPage(readPage, cursor ? { period_start: cursor.orderValue, id: cursor.id } : null, pageSize)
-      : null
-    const rows = page ? page.rows : await readCompletePartnerMeasurements(readPage)
+    const owner = { companyId: context.client.company_id, customerId: String(customer.id) }
+    const [page, completeRows, windows] = await Promise.all([
+      paged ? readPartnerMeasurementPage(readPage, cursor ? { period_start: cursor.orderValue, id: cursor.id } : null, pageSize) : null,
+      paged ? null : readCompletePartnerMeasurements(readPage),
+      readPartnerSupplyWindows(owner),
+    ])
+    // Only the customer's own deliveries; a paged walk keeps the scanned page's continuation.
+    const rows = partnerMeasurementsWithinSupply(owner, page ? page.rows : completeRows ?? [], windows)
     const measurements = rows.map((row) => ({
       timestamp: row.period_start,
       // quantity_kwh is the canonical kWh amount normalized at ingest (source Wh/MWh already converted);

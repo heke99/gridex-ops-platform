@@ -12,6 +12,13 @@ vi.mock('@/lib/integrations/apiAuth', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    async rpc(name: string) {
+      if (name !== 'gridex_portal_consumption_authority_v1') throw new Error(`Unexpected RPC ${name}`)
+      // Measurements are shown inside the site customer's confirmed deliveries on its points.
+      const { activeSupplyAuthority } = await import('./helpers/supplyAuthorityFixture')
+      return { data: activeSupplyAuthority({ companyId: 'company_synthetic', customerId: 'customer_internal', siteId: 'site_internal',
+        pointIds: ['point_internal', 'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002'] }), error: null }
+    },
     from(table: string) {
       const filters: Array<(row: Row) => boolean> = []
       let limit = Infinity
@@ -34,7 +41,7 @@ vi.mock('@/lib/supabase/service', () => ({
           return { error: null, data: filters.every((f) => f(row)) ? row : null }
         },
         // Filters run before the limit, as in the database.
-        then: (resolve: (v: unknown) => unknown) => resolve({ error: null, data: m.rows.filter((row) => filters.every((f) => f(row))).slice(offset, offset + limit) }),
+        then: (resolve: (v: unknown) => unknown) => resolve({ error: null, data: (table === 'customer_sites' ? [site] : m.rows).filter((row) => filters.every((f) => f(row))).slice(offset, offset + limit) }),
       }
       return b
     },
@@ -57,7 +64,8 @@ async function measurements() {
 let readingSequence = 0
 function reading(hour: number, status: string, quantityKwh: number, unit = 'kWh', direction = 'consumption', extra: Row = {}): Row {
   const start = new Date(Date.UTC(2026, 0, 1, hour)).toISOString()
-  return { id: `e0000000-0000-4000-8000-${String(++readingSequence).padStart(12, '0')}`, company_id: 'company_synthetic', customer_site_id: 'site_internal', period_start: start, resolution: '1h', revision_status: status, quantity_kwh: quantityKwh, unit, direction, ...extra }
+  const end = new Date(Date.UTC(2026, 0, 1, hour + 1)).toISOString()
+  return { id: `e0000000-0000-4000-8000-${String(++readingSequence).padStart(12, '0')}`, company_id: 'company_synthetic', customer_id: 'customer_internal', customer_site_id: 'site_internal', metering_point_id: 'point_internal', period_start: start, period_end: end, resolution: '1h', revision_status: status, quantity_kwh: quantityKwh, unit, direction, ...extra }
 }
 
 describe('F13 Partner measurements return only the current revision', () => {
