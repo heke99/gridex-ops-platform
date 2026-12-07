@@ -2,13 +2,14 @@
 // next.config.ts headers() must put a full CSP (with frame-ancestors 'none'),
 // X-Frame-Options: DENY, nosniff, Referrer-Policy, Permissions-Policy and
 // cross-origin isolation headers on every non-API response, keep the stronger
-// headers of specific route handlers, and leave /api routes with their own
-// headers. Uses Next's own custom-route validation (loadCustomRoutes) and the
-// same path matcher the router uses, applying rules in order (last one wins).
+// headers of specific route handlers, and give /api (including /api 404s,
+// ZAP 10021/10038/10063/90004) an API-shaped set without breaking CORS. Uses
+// Next's own custom-route validation (loadCustomRoutes) and the same path
+// matcher the router uses, applying rules in order (last one wins).
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import nextConfig from '@/next.config'
-import { securityHeaderRules } from '@/lib/security/securityHeaders'
+import { PERMISSIONS_POLICY, securityHeaderRules } from '@/lib/security/securityHeaders'
 
 const require = createRequire(import.meta.url)
 const { default: loadCustomRoutes } = require('next/dist/lib/load-custom-routes') as {
@@ -93,12 +94,59 @@ describe('security headers', () => {
     expect(dev.get('frame-ancestors')).toEqual(["'none'"])
   })
 
-  it.each([
-    '/api', '/api/v1/website/public-contracts', '/api/admin/customer-documents/x',
-    '/api/v1/openapi/website-integration-v1.json', '/api/admin/mail-review/1/attachments/2',
-  ])('%s keeps the headers of its own route handler', async (pathname) => {
+  const API_PATHS = [
+    '/api', '/api/', '/api/v1/website/public-contracts', '/api/admin/customer-documents/x',
+    '/api/partner/v1/openapi.json', '/api/v1/openapi/website-integration-v1.json',
+    '/api/v1/openapi/release-manifest.json',
+    // Unmatched /api paths (ZAP 10038/10063 on the API 404 response).
+    '/api/does-not-exist', '/api/v1/no/such/route.json',
+  ]
+
+  it.each(API_PATHS)('%s gets the API security header set', async (pathname) => {
     const headers = await effectiveHeaders(pathname)
-    expect(headers).toEqual({})
+    expect(headers['x-content-type-options']).toBe('nosniff')
+    expect(headers['x-frame-options']).toBe('DENY')
+    expect(headers['referrer-policy']).toBe('no-referrer')
+    expect(headers['permissions-policy']).toBe(PERMISSIONS_POLICY)
+    // OpenAPI documents are fetched cross-origin by tenant websites (CORS *).
+    expect(headers['cross-origin-resource-policy']).toBe('cross-origin')
+    const csp = cspDirectives(headers['content-security-policy'])
+    expect([...csp.keys()]).toEqual(['default-src', 'frame-ancestors'])
+    expect(csp.get('default-src')).toEqual(["'none'"])
+    expect(csp.get('frame-ancestors')).toEqual(["'none'"])
+    // Page-only isolation headers would break cross-origin API consumers.
+    expect(headers['cross-origin-embedder-policy']).toBeUndefined()
+    expect(headers['cross-origin-opener-policy']).toBeUndefined()
+  })
+
+  it('applies the API set to /api 404s in the production and development config', async () => {
+    const devConfig = { ...nextConfig, headers: async () => securityHeaderRules({ development: true }) }
+    for (const config of [nextConfig, devConfig]) {
+      const headers = await effectiveHeaders('/api/unknown/endpoint', config)
+      expect(headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'")
+      expect(headers['permissions-policy']).toBe(PERMISSIONS_POLICY)
+    }
+  })
+
+  it.each([
+    '/api/admin/mail-review/1/attachments/2',
+    '/api/internal/contracts/c-1/price-addenda/d-1/review',
+    '/api/v1/staff/cases/CASE-1/attachments/ATT-1/file',
+    '/api/v1/customer/support/cases/CASE-1/attachments/ATT-1',
+  ])('%s keeps the sandboxed CSP of its download handler', async (pathname) => {
+    const headers = await effectiveHeaders(pathname)
+    const csp = cspDirectives(headers['content-security-policy'])
+    expect(csp.get('default-src')).toEqual(["'none'"])
+    expect(csp.has('sandbox')).toBe(true)
+    expect(csp.get('frame-ancestors')).toEqual(["'none'"])
+    expect(headers['x-content-type-options']).toBe('nosniff')
+    expect(headers['x-frame-options']).toBe('DENY')
+  })
+
+  it('does not sandbox ordinary API responses next to the download routes', async () => {
+    for (const pathname of ['/api/v1/staff/cases/CASE-1/attachments', '/api/v1/customer/support/cases/CASE-1']) {
+      expect(cspDirectives((await effectiveHeaders(pathname))['content-security-policy']).has('sandbox')).toBe(false)
+    }
   })
 
   it('keeps the sandboxed download policy of the admin attachment route and adds frame-ancestors', async () => {
