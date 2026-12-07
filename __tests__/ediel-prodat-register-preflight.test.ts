@@ -14,7 +14,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { line, qty, characteristic, raw, input, alphabets } from './fixtures/prodat-register'
 
 const context: ProdatEngineProductionContext = {
- code:'Z04',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',
+ code:'Z04',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',
  meterPointId:'A:local',meterPointIdAgency:'89',customerId:'USER',customerName:'Synthetic',customerIdAgency:'89',gridAreaId:'TES',
  startDate:'202610010000',observationLength:'15',observationLengthFormat:'806',reasonForTransaction:'Z22',
  registers:[{annualConsumption:'10'},{annualConsumption:'20'}],

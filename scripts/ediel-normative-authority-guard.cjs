@@ -122,8 +122,117 @@ const FORBIDDEN_NORMATIVE_DB_READS = [
   },
 ]
 
+// Test-centre modules under lib/ediel/testing are fixtures, not production rule
+// authority. Runtime code (lib, app, components) may import them only through
+// these reviewed entry points, each limited to the listed modules. A new
+// production import of a testing module fails; adding an entry is an
+// architecture decision that must be reviewed.
+const TESTING_ROOT = 'lib/ediel/testing'
+const TESTING_IMPORT_ENTRYPOINTS = new Map(Object.entries({
+  'app/admin/ediel/actions.part-1.ts': ['tgtAutoMatcher', 'tgtTestData', 'tgtTestDataFileImport', 'tgtTestDataStore'],
+  'app/admin/ediel/actions.part-2.ts': ['agtEngine', 'agtRunMetadata', 'agtRuntime', 'negativeFixtureAuthority', 'positiveFixtureAuthority', 'tgtAutopilot', 'tgtCanonicalDraftRoute', 'tgtCustomerLifeEventSource', 'tgtDateEventContext', 'tgtDateEventSource', 'tgtEdifact', 'tgtEdifact.part-4', 'tgtRegisterFacts', 'tgtRegistry', 'tgtReportingPermissionContext', 'tgtReportingPermissionDraft', 'tgtTestData', 'tgtTestDataStore'],
+  'app/admin/ediel/actions.part-3.ts': ['ackDecisionEngine', 'aperakErrorRuleRegistry', 'prodatPermissionEngine'],
+  'app/admin/ediel/actions.part-4.ts': ['selftest'],
+  'app/admin/ediel/agt/[testCaseCode]/page.tsx': ['agtRegistry', 'agtRuntime', 'environmentGate'],
+  'app/admin/ediel/agt/actions.ts': ['agtEngine', 'agtRegistry', 'agtRuntime'],
+  'app/admin/ediel/agt/page.tsx': ['agtRegistry', 'agtRuntime', 'environmentGate'],
+  'app/admin/ediel/certificates/actions.ts': ['retestInvalidation'],
+  'app/admin/ediel/page.tsx': ['agtRuntime'],
+  'app/admin/ediel/reporting-permission-action.ts': ['tgtReportingPermissionContext', 'tgtReportingPermissionForm'],
+  'app/admin/ediel/routes/actions.ts': ['retestInvalidation'],
+  'app/admin/ediel/system-tests/EdielReportingPermissionForm.tsx': ['tgtRegistry', 'tgtReportingPermissionAssertions', 'tgtReportingPermissionContext', 'tgtReportingPermissionNotes'],
+  'app/admin/ediel/system-tests/actions.part-2.ts': ['aperakErrorRuleRegistry', 'prodatPermissionEngine', 'tgtAutoMatcher', 'tgtRegistry'],
+  'app/admin/ediel/system-tests/actions.part-3.ts': ['tgtAutopilot', 'tgtRegistry'],
+  'app/admin/ediel/system-tests/actions.part-4.ts': ['tgtAutopilot', 'tgtReportingPermissionContext'],
+  'app/admin/ediel/system-tests/cases/[id]/page.tsx': ['tgtRegistry'],
+  'app/admin/ediel/system-tests/page.tsx': ['tgtRegistry'],
+  'app/admin/ediel/test-center/actions.ts': ['testCenterRawEdifactImport', 'testCenterRuntimeChain', 'testCenterSafety', 'testCenterScenarios', 'testRunTransportMetadata'],
+  'app/admin/ediel/test-center/invoice-test/actions.ts': ['invoiceTestCenterArchive', 'invoiceTestCenterCreation', 'invoiceTestCenterQuarantine', 'invoiceTestCenterWorkspace', 'testCenterRawEdifactImport', 'testCenterRuntimeChain', 'testCenterScenarios'],
+  'app/admin/ediel/test-center/invoice-test/page.tsx': ['invoiceTestCenterWorkspace', 'invoiceTestEdifactMaterialization'],
+  'app/admin/ediel/test-center/metering-to-invoice/page.tsx': ['testCenterRuntimeReadModel'],
+  'app/admin/ediel/test-center/metering-to-invoice/trace/[edielMessageId]/page.tsx': ['testCenterTraceReadModel'],
+  'components/admin/ediel/EdielAgtWorkbenchPanel.tsx': ['agtRegistry'],
+  'components/admin/ediel/EdielProductionProdatPanel.tsx': ['tgtRegistry'],
+  'components/admin/ediel/EdielTgtWorkbenchPanel.tsx': ['tgtEdifact', 'tgtRegistry', 'tgtTestData', 'tgtTestDataStore'],
+  'lib/billing/invoiceTestCenterDispatch.ts': ['invoiceTestCenterWorkspace'],
+  'lib/ediel/actorTestingEngine.ts': ['agtEngine', 'agtRegistry'],
+  'lib/ediel/core/kernel.ts': ['negativeFixtureAuthority', 'positiveFixtureAuthority'],
+  'lib/ediel/operations/engineStatus.ts': ['testCaseRegistry'],
+  'lib/ediel/orchestrator.ts': ['negativeFixtureAuthority', 'tgtReportingPermissionContext'],
+  'lib/ediel/portalTestCustomer.ts': ['tgtTestData'],
+  'lib/ediel/production/dateEventContext.ts': ['tgtDateEventContext'],
+  'lib/ediel/recovery/reportingContext.ts': ['tgtReportingPermissionContext'],
+  'lib/ediel/rulebook/sendGuards.ts': ['negativeFixtureAuthority'],
+  'lib/ediel/rulebook/utiltsAckPolicy.ts': ['utiltsAckOverrides'],
+  'lib/ediel/transport/index.part-2.ts': ['negativeFixtureAuthority', 'tgtReportingPermissionContext'],
+}))
+
+// Certified test-centre ACK fixtures change acknowledgement plans. They are
+// reachable only through their environment/test-run gate, whatever the
+// entry-point list above says; the runtime test-centre policy has no
+// production importer at all.
+const TESTING_GATED_MODULES = new Map([
+  ['utiltsAckOverrides', 'lib/ediel/rulebook/utiltsAckPolicy.ts'],
+  ['testCenterRuntimePolicy', null],
+])
+
 function normalize(file) {
   return file.replaceAll('\\', '/')
+}
+
+function testingImportRuntimeFiles(root) {
+  const files = []
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      const relative = normalize(path.relative(root, full))
+      if (entry.isDirectory()) {
+        if (['node_modules', '.next', '__tests__'].includes(entry.name) || relative === TESTING_ROOT) continue
+        walk(full)
+        continue
+      }
+      if (!/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) continue
+      if (/\.(?:test|spec)\./.test(entry.name)) continue
+      files.push(relative)
+    }
+  }
+  for (const relative of ['lib', 'app', 'components']) {
+    if (fs.existsSync(path.join(root, relative))) walk(path.join(root, relative))
+  }
+  return files
+}
+
+function testingModuleOf(importer, specifier) {
+  const resolved = specifier.startsWith('.')
+    ? `@/${path.posix.normalize(path.posix.join(path.posix.dirname(importer), specifier))}`
+    : specifier
+  if (resolved === `@/${TESTING_ROOT}`) return 'index'
+  const prefix = `@/${TESTING_ROOT}/`
+  return resolved.startsWith(prefix) ? resolved.slice(prefix.length).replace(/\.(?:ts|tsx|js)$/, '') : null
+}
+
+function scanTestingImports(root) {
+  const violations = []
+  for (const relative of testingImportRuntimeFiles(root)) {
+    const source = fs.readFileSync(path.join(root, relative), 'utf8')
+    for (const specifier of importedModules(source)) {
+      const testingModule = testingModuleOf(relative, specifier)
+      if (!testingModule) continue
+      if (TESTING_GATED_MODULES.has(testingModule)) {
+        const gate = TESTING_GATED_MODULES.get(testingModule)
+        if (relative !== gate) {
+          violations.push(gate
+            ? `${relative}: imports test-centre fixture ${TESTING_ROOT}/${testingModule}; use its environment gate ${gate}`
+            : `${relative}: production runtime must not import ${TESTING_ROOT}/${testingModule}`)
+        }
+        continue
+      }
+      if (!(TESTING_IMPORT_ENTRYPOINTS.get(relative) ?? []).includes(testingModule)) {
+        violations.push(`${relative}: production runtime imports ${TESTING_ROOT}/${testingModule} outside the reviewed test-centre entry points`)
+      }
+    }
+  }
+  return violations
 }
 
 function runtimeFiles(root) {
@@ -310,6 +419,8 @@ function scanNormativeAuthority(root = process.cwd()) {
       violations.push(`${relative}: owns guide/version/effective-date literal outside validity authority/projection allowlist`)
     }
   }
+
+  violations.push(...scanTestingImports(root))
 
   return [...new Set(violations)].sort()
 }

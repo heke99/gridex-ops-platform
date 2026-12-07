@@ -157,7 +157,7 @@ test('canonical retains genuine AI-list detection',async()=>{
  const a=await api,result=a.parseCanonicalEdielPayload({rawPayload:'AI;Ver20140401;DATA'})
  assert.equal(result.messageStandard,'ai_list')
 })
-const context=(id)=>({code:'Z01',bgmReference:id,transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',meterPointId:'OBJECT',customerName:'Example',startDate:'2026-09-17',reasonForTransaction:'Z22'})
+const context=(id)=>({code:'Z01',bgmReference:id,transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'OBJECT',customerName:'Example',startDate:'2026-09-17',reasonForTransaction:'Z22'})
 for(const id of ['000aBc','DOC:1','DOC+1',"DOC'1",'DOC?','D'.repeat(35)])test(`profile renderer preserves exact BGM reference ${JSON.stringify(id)}`,async()=>{
  const a=await api,result=a.buildProfiledProdatSegments({context:context(id),generatedAt:new Date('2026-09-17T12:00:00Z'),mode:'test'})
  assert.equal(result.segments[0],`BGM+Z01+${encode(id)}+9+AB`)

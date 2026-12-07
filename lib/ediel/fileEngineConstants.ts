@@ -1,8 +1,6 @@
 // Pure TGT defaults; registry lookups must not import database/file-engine execution.
-export const GRIDEX_TGT_EDIEL_ID = "92825";
-// Backwards-compatible alias used by the TGT/file-engine views only.
-// Actor/AGT identity must come from ediel_actor_settings and route profiles.
-export const GRIDEX_EDIEL_ID = GRIDEX_TGT_EDIEL_ID;
+// No sending actor is a constant here: a company's TGT/AGT sender is read from
+// its canonical Ediel identity (lib/ediel/tenant/tenantEdielIdentity.ts).
 export const EDIEL_TGT_TESTSYSTEM_EDIEL_ID = "91100";
 export const EDIEL_TGT_TESTSYSTEM_EMAIL = "91100@ediel.se";
 export const EDIEL_TGT_PRODAT_SENDER_SUB_ADDRESS = "PRODAT";

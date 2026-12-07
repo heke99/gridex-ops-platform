@@ -6,8 +6,8 @@ import {
   EDIEL_TGT_PRODAT_SENDER_SUB_ADDRESS,
   EDIEL_TGT_TESTSYSTEM_EDIEL_ID,
   EDIEL_TGT_TESTSYSTEM_EMAIL,
-  GRIDEX_TGT_EDIEL_ID,
 } from '@/lib/ediel/fileEngine'
+import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 import type { EdielTestRoleCode, EdielTestSuite } from '@/lib/ediel/types'
 
@@ -600,11 +600,14 @@ async function ensureTgtRouteProfile(
   const applicationReference = roleCode === 'esco'
     ? EDIEL_TGT_PRODAT_ESCO_APPLICATION_REFERENCE
     : EDIEL_TGT_PRODAT_APPLICATION_REFERENCE
+  // The UNB sender is the selected company's own test transport identity from
+  // its canonical Ediel identity, never a platform-wide literal.
+  const senderEdielId = (await resolveCanonicalTenantEdielIdentity({ companyId, environment: 'test' })).transportEdielId
   const payload = {
     company_id: companyId,
     communication_route_id: communicationRouteId,
     is_enabled: true,
-    sender_ediel_id: GRIDEX_TGT_EDIEL_ID,
+    sender_ediel_id: senderEdielId,
     sender_name: 'GridCore',
     sender_sub_address: EDIEL_TGT_PRODAT_SENDER_SUB_ADDRESS,
     receiver_ediel_id: EDIEL_TGT_TESTSYSTEM_EDIEL_ID,
@@ -624,7 +627,7 @@ async function ensureTgtRouteProfile(
     mailbox: 'INBOX',
     encryption_mode: 'none',
     payload_format: 'edifact',
-    notes: `TGT SMTP-profil enligt PRODAT 26.A: 92825:ZZ:PRODAT till 91100:ZZ:PRODAT, SMTP 91100@ediel.se och Application Reference ${applicationReference}.`,
+    notes: `TGT SMTP-profil enligt PRODAT 26.A: ${senderEdielId}:ZZ:PRODAT till ${EDIEL_TGT_TESTSYSTEM_EDIEL_ID}:ZZ:PRODAT, SMTP ${EDIEL_TGT_TESTSYSTEM_EMAIL} och Application Reference ${applicationReference}.`,
     updated_by: actorUserId,
     updated_at: new Date().toISOString(),
   }

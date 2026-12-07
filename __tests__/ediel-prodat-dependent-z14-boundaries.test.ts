@@ -49,7 +49,7 @@ for (const alphabet of alphabets) for (const environment of ['test','production'
     expect(validateRulebookMessage({rawPayload:message.raw_payload!,family:'PRODAT',code:'Z14',direction:'inbound',mode:'parse',environment}).issues.filter(target)).toEqual([])
   })
 })
-const context:ProdatEngineProductionContext={dependentConditionFacts:{reportingPermission:reportingZ14Selection()},code:'Z14',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',
+const context:ProdatEngineProductionContext={dependentConditionFacts:{reportingPermission:reportingZ14Selection()},code:'Z14',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',
   meterPointId:'A',gridAreaId:'ABC',customerId:'ID',customerIdAgency:'89',customerName:'User',customerCountry:'SE',siteAddress:'Site',siteCountry:'SE',reasonForTransaction:'S17',
   reportStartDate:'202610010000',permissionTimestamp:'202609191200',observationLength:'15',observationLengthFormat:'806',
   meteringMethod:'Z04',reportingFrequency:'D',energyProductId:'8716867000030',installationDirection:'E17',permissionId:'PERMISSION'}

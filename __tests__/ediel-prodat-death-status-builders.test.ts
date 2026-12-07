@@ -6,7 +6,7 @@ import {validateEdielTgtDraft} from '@/lib/ediel/testing/tgtEdifact'
 import {deathRaw,deathBody} from './fixtures/prodat-death-status'
 import type {EdielTgtExpectedStep} from '@/lib/ediel/testing/tgtRegistry'
 it('profile renderer holds Z09E without independent death facts',()=>{
- const result=buildProfiledProdatSegments({context:{code:'Z09',senderEdielId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'LI-A',customerName:'Synthetic',customerId:'CUSTOMER-A',meterPointId:'A',meterPointIdAgency:'89'},mode:'test',variant:'E',generatedAt:new Date('2026-09-19T12:00:00Z')})
+ const result=buildProfiledProdatSegments({context:{code:'Z09',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'LI-A',customerName:'Synthetic',customerId:'CUSTOMER-A',meterPointId:'A',meterPointIdAgency:'89'},mode:'test',variant:'E',generatedAt:new Date('2026-09-19T12:00:00Z')})
  expect(result.segments).not.toContain('CAV+Z41')
  expect(result.issues.some(i=>i.code==='PRODAT_DEATH_STATUS_UNDETERMINED')).toBe(true)
  expect(result.diagnostics.dependentConditionStatuses?.find(i=>i.fieldNumber==='310')).toMatchObject({status:'undetermined',decisionPhase:'rendered_wire_death_status'})

@@ -189,7 +189,7 @@ describe('field 258 uses independent physical register inventory', () => {
 
 describe('field 258 inventory reaches builders and protected send guards', () => {
   const profileContext: ProdatEngineProductionContext = {
-    code: 'Z04', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: '12345', receiverEdielId: '54321',
+    code: 'Z04', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: '12345', legalSenderId: '12345', receiverEdielId: '54321',
     meterPointId: 'B', meterPointIdAgency: '89', customerId: 'USER', customerName: 'Synthetic', customerIdAgency: '89', gridAreaId: 'TES',
     startDate: '202610010000', observationLength: '15', observationLengthFormat: '806', reasonForTransaction: 'Z22',
     registers: [{ annualConsumption: '10' }, { annualConsumption: '20' }],

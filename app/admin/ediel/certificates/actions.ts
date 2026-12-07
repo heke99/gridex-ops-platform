@@ -13,6 +13,8 @@ import {
 import { evaluateCertificateStatus } from "@/lib/ediel/security/certificateStatus";
 import { validateP12FromEnvReferences } from "@/lib/ediel/security/envP12CertificateValidator";
 import { invalidateEdielAgtReadiness } from "@/lib/ediel/testing/retestInvalidation";
+import { resolveCanonicalTenantEdielIdentity } from "@/lib/ediel/tenant/tenantEdielIdentity";
+import { getOperationalCompanyScope } from "@/lib/tenant/scope";
 import { formatErrorMessage } from "@/lib/errors";
 
 function stringValue(formData: FormData, key: string): string | null {
@@ -20,6 +22,31 @@ function stringValue(formData: FormData, key: string): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * The ombud is read from the platform actor in the selected company's
+ * canonical transport-agent relation, never from a hard-coded Ediel id. With no
+ * resolvable relation the certificate metadata asserts no representation.
+ */
+async function resolveCertificateOmbudEdielId(input: {
+  explicitOmbudEdielId: string | null;
+  userId: string;
+  environment: "test" | "production";
+}): Promise<string | null> {
+  if (input.explicitOmbudEdielId) return input.explicitOmbudEdielId;
+  const { companyId } = await getOperationalCompanyScope(input.userId);
+  if (!companyId) return null;
+  try {
+    const identity = await resolveCanonicalTenantEdielIdentity({
+      companyId,
+      environment: input.environment,
+    });
+    return identity.representedByTransportAgent ? identity.transportEdielId : null;
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
 }
 
 function normalizeEnvironment(value: string | null): "test" | "production" {
@@ -717,7 +744,11 @@ async function importEdielP12Certificate(
 
     const ownerEdielId = stringValue(formData, "ownerEdielId");
     const ownerSubaddress = stringValue(formData, "ownerSubaddress");
-    const ombudEdielId = stringValue(formData, "ombudEdielId") ?? "21660";
+    const ombudEdielId = await resolveCertificateOmbudEdielId({
+      explicitOmbudEdielId: stringValue(formData, "ombudEdielId"),
+      userId: context.userId,
+      environment,
+    });
     const messageType =
       stringValue(formData, "messageType")?.toUpperCase() ?? "PRODAT";
 

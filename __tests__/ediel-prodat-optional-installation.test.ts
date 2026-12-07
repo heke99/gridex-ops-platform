@@ -131,7 +131,7 @@ describe('P26.A optional installation parent and six child cells', () => {
 describe('optional installation builders', () => {
   const profileBase: ProdatEngineProductionContext = {
     code: 'Z03', bgmReference: 'DOCUMENT', transactionReference: 'CASE',
-    senderEdielId: '12345', receiverEdielId: '54321', meterPointId: 'OBJECT-A', meterPointIdAgency: '89',
+    senderEdielId: '12345', legalSenderId: '12345', receiverEdielId: '54321', meterPointId: 'OBJECT-A', meterPointIdAgency: '89',
     customerId: 'USER', customerName: 'Synthetic User', customerIdAgency: '89', customerCountry: 'SE',
     siteAddress: 'Site A', siteCountry: 'SE', reasonForTransaction: 'Z22', startDate: '2026-10-01',
   }

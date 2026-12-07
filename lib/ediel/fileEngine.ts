@@ -20,8 +20,6 @@ import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 import { formatErrorMessage } from "@/lib/errors";
 
 export {
-  GRIDEX_TGT_EDIEL_ID,
-  GRIDEX_EDIEL_ID,
   EDIEL_TGT_TESTSYSTEM_EDIEL_ID,
   EDIEL_TGT_TESTSYSTEM_EMAIL,
   EDIEL_TGT_PRODAT_SENDER_SUB_ADDRESS,

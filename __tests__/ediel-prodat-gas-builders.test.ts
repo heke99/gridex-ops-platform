@@ -20,7 +20,7 @@ for(const [testCaseCode,code,reason] of [['1.2.5','Z04','Z70'],['2.1.1','Z06','E
  expect(gasApplicabilitySendIssue({message_family:'PRODAT',message_code:code,raw_payload:result.rawPayload,direction:'outbound'})).toBeNull()
 })
 it('profile final decisions use resolved EL despite forged root GAS facts',()=>{
- const result=buildProfiledProdatSegments({context:{code:'Z04',senderEdielId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'LI',customerName:'Synthetic',meterPointId:'A',meterPointIdAgency:'89',dependentConditionFacts:{market:'gas'}},variant:'D',mode:'test'})
+ const result=buildProfiledProdatSegments({context:{code:'Z04',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'LI',customerName:'Synthetic',meterPointId:'A',meterPointIdAgency:'89',dependentConditionFacts:{market:'gas'}},variant:'D',mode:'test'})
  expect(result.issues.filter(i=>i.code.startsWith('PRODAT_GAS_'))).toEqual([])
  expect(result.diagnostics.dependentConditionStatuses?.filter(i=>['320','240'].includes(i.fieldNumber as string))).toEqual([
   expect.objectContaining({fieldNumber:'320',status:'not_required',requirement:'forbidden',decisionPhase:'rendered_wire_gas'}),

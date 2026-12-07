@@ -35,7 +35,7 @@ for(const alphabet of alphabets)for(const [code,reason,subtype] of [['Z04','Z22'
  }
 })
 for(const [code,reason,subtype] of [['Z04','Z22','L'],['Z06','E64','F'],['Z10','E58','M']] as const)it(`actual existing renderer keeps missing R, optional omission and EL boundary ${code}`,()=>{
- const context={code,senderEdielId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'EVENT-A',customerName:'Synthetic',meterPointId:'A',meterPointIdAgency:'89' as const}
+ const context={code,senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'EVENT-A',customerName:'Synthetic',meterPointId:'A',meterPointIdAgency:'89' as const}
  const selected=policy(code,subtype,identity(code,reason))
  // Synthetic fragment policy only: production guide resolution and producer stay inactive.
  const result=buildProfiledProdatSegments({context,policy:{...selected,applicationReference:'27-DDQ-PRODAT'},mode:'test'})

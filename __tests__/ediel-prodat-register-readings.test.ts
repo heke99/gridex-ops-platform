@@ -88,7 +88,7 @@ describe('only exact own-first wire reasons and fields can establish reading con
   })
 })
 
-const context:ProdatEngineProductionContext={code:'Z04',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',meterPointId:'A',meterPointIdAgency:'89',customerId:'USR',customerName:'Synthetic',customerIdAgency:'89',gridAreaId:'TES',startDate:'202610010000',observationLength:'15',observationLengthFormat:'806',reasonForTransaction:'Z22'}
+const context:ProdatEngineProductionContext={code:'Z04',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'A',meterPointIdAgency:'89',customerId:'USR',customerName:'Synthetic',customerIdAgency:'89',gridAreaId:'TES',startDate:'202610010000',observationLength:'15',observationLengthFormat:'806',reasonForTransaction:'Z22'}
 const generic:BuildProdatMessageInput={companyId:'tenant',role:'supplier',businessCode:'Z04',transactionSubtype:'L',sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89',gridArea:'TES'},customer:{id:'USR',name:'Synthetic',idAgency:'89'},dates:{contractStartDate:'202610010000',observationLength:'15',observationLengthFormat:'806'},references:{LI:'CASE'},codedAttributes:{Z13:'Z22'},environment:'test'}
 function row(body:Parts[],f:ProdatDependentConditionFacts):EdielMessageRow {
   const payload=completeRegisterWire([...body,ud()]),wire=input(payload)

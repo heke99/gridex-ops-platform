@@ -1,6 +1,6 @@
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 // Extracted from actions.ts; keep public imports on the facade module.
-import { applyUtiltsTestAckPlanOverride } from '@/lib/ediel/testing/utiltsAckOverrides'
+import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { revalidatePath } from "next/cache"
 
 import { requireAdminActionAccess, type GuardResult } from "@/lib/admin/guards"
@@ -349,7 +349,7 @@ export async function createNegativeUtiltsResponseAction(formData: FormData) {
       ? runUtiltsRuntimeForMessage(sourceMessage)
       : null;
   const ackPlan = runtime
-    ? applyUtiltsTestAckPlanOverride({ runtime, testCaseCode })
+    ? await resolveCertifiedUtiltsAckPlan({ runtime, message: sourceMessage, testCaseCode })
     : null;
   const resolvedMessageText =
     messageText ??

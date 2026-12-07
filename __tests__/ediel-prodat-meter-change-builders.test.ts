@@ -16,7 +16,7 @@ it('generic pure builder validates supplied output against its own new facts',()
  expect(()=>buildProdatMessage(request)).toThrow('angivet värde avviker från oberoende nyvärde')
 })
 it('profile renderer renders known required own characteristics and replacement refs from pure facts',()=>{
- const result=buildZ10Segments({context:{code:'Z10',senderEdielId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'EVENT-A',customerName:'Synthetic',meterPointId:'A',meterPointIdAgency:'89',validityStartDate:'202610010000',meteringMethod:'Z04',dependentConditionFacts:{meterChange:selection()}},mode:'test',variant:'M',generatedAt:new Date('2026-09-19T12:00:00Z')})
+ const result=buildZ10Segments({context:{code:'Z10',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'EVENT-A',customerName:'Synthetic',meterPointId:'A',meterPointIdAgency:'89',validityStartDate:'202610010000',meteringMethod:'Z04',dependentConditionFacts:{meterChange:selection()}},mode:'test',variant:'M',generatedAt:new Date('2026-09-19T12:00:00Z')})
  expect(result.segments).toEqual(expect.arrayContaining(['CCI++Z15','CAV+Z32','CCI++Z14','CAV+:::L639Q','RFF+MG:NEW-A','RFF+Z02:OLD-A']))
  expect(result.issues.filter(i=>i.code.startsWith('PRODAT_METER_CHANGE_'))).toEqual([])
 })
