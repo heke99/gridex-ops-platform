@@ -116,7 +116,11 @@ describe('20261208520000 ediel_lookup_wire_reference_owner_v1', () => {
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
     pg.db = db
-    await db.exec(MIGRATION)
+    // Once the migration is in the adopted schema capture, the canonical database already holds it.
+    const captured = (await db.query<{ present: boolean }>("select to_regprocedure('public.ediel_lookup_wire_reference_owner_v1(text, text, text, text, text)') is not null present")).rows[0].present
+    if (!captured) await db.exec(MIGRATION)
+    // A schema-only capture carries no ledger row; 20261208530000 ends with this inspection.
+    else await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
     // Seed only the two sent originals; their reservations come from reserve().
     await db.exec('set session_replication_role = replica')
     for (const sent of [X, Y]) {

@@ -86,7 +86,9 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
 
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
-    await db.exec(MIGRATION)
+    // Once the migration is in the adopted schema capture, the canonical database already holds it.
+    const captured = (await db.query<{ present: boolean }>("select to_regprocedure('public.gridex_ediel_smime_payload_reattribution_v1(boolean, integer)') is not null present")).rows[0].present
+    if (!captured) await db.exec(MIGRATION)
     await db.exec('set session_replication_role = replica')
     for (const company of [A, B, C]) await seed(db, 'public.companies', { id: company })
     const users: Array<[string, 'platform' | 'plain' | 'company' | 'global_company']> = [
