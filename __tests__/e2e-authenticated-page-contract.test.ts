@@ -61,6 +61,13 @@ async function renderedDashboard(platformAdmin: boolean): Promise<Snapshot> {
   return { ...snapshot('/dashboard'), heading: headings[0], secondaryHeadings: contents('h2'), textNodes: contents('p'), body: html }
 }
 
+// Playwright Request surface used by the requestfailed classifier.
+type FailedRequest = { url: () => string; headers: () => Record<string, string>; failure: () => { errorText: string } | null; method: () => string; resourceType: () => string }
+const RSC_PREFETCH_HEADERS = { rsc: '1', 'next-router-prefetch': '1', 'next-router-state-tree': 'synthetic' }
+function failedRequest({ url = `${baseUrl}/admin/customers?_rsc=abc12`, headers = RSC_PREFETCH_HEADERS as Record<string, string>, errorText = 'net::ERR_ABORTED', resourceType = 'fetch' }): FailedRequest {
+  return { url: () => url, headers: () => headers, failure: () => ({ errorText }), method: () => 'GET', resourceType: () => resourceType }
+}
+
 // Finite DOM/navigation boundary, not a browser or app simulation. Locators
 // assert actual fixture facts; no assertion is replaced with an unconditional pass.
 class FixturePage {
@@ -68,6 +75,7 @@ class FixturePage {
   visits: string[] = []
   listeners = new Map<string, (value: unknown) => void>()
   signals: string[] = []
+  failedRequests: FailedRequest[] = []
   overrides = new Map<string, Partial<Snapshot>>()
   async goto(route: string) {
     const requested = new URL(route, baseUrl)
@@ -76,7 +84,8 @@ class FixturePage {
     const target = denied ? '/admin/company-settings' : requested.pathname + requested.hash
     this.current = { ...snapshot(target), ...this.overrides.get(requested.pathname) }
     if (requested.pathname === '/admin/operations') {
-      for (const signal of this.signals) this.listeners.get(signal)?.(signal === 'console' ? { type: () => 'error' } : new Error('synthetic browser failure'))
+      for (const signal of this.signals) this.listeners.get(signal)?.(signal === 'console' ? { type: () => 'error' } : signal === 'requestfailed' ? failedRequest({ errorText: 'net::ERR_FAILED' }) : new Error('synthetic browser failure'))
+      for (const request of this.failedRequests) this.listeners.get('requestfailed')?.(request)
     }
     return this.current.status === null ? null : { status: () => this.current.status }
   }
@@ -152,8 +161,9 @@ function playwrightExpect(value: unknown, message?: string) {
 }
 
 function loadSpec(relative: string) {
-  const callbacks: Array<(args: { page: FixturePage }, info: { attach: () => Promise<void> }) => Promise<void>> = []
+  const callbacks: Array<(args: { page: FixturePage }, info: { attach: (name: string, options: { body: Buffer }) => Promise<void> }) => Promise<void>> = []
   const artifacts: unknown[] = []
+  const attachments = new Map<string, unknown>()
   const test = Object.assign((_name: string, callback: typeof callbacks[number]) => callbacks.push(callback), {
     skip(condition: boolean) { if (condition) throw new Error('Unexpected fixture skip') },
   })
@@ -174,6 +184,7 @@ function loadSpec(relative: string) {
       }
       if (name.startsWith('node:')) return require(name)
       if (name.endsWith('/authenticated-page-contract.mjs')) return load(path.resolve(path.dirname(file), name)).exports
+      if (name.endsWith('/browser-failure-signals.mjs')) return load(path.resolve(path.dirname(file), name)).exports
       throw new Error(`unexpected spec dependency: ${name}`)
     }
     const compiled = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
@@ -184,7 +195,10 @@ function loadSpec(relative: string) {
   return {
     artifacts,
     applicationPage: context.expectApplicationPage as (page: FixturePage, route: string) => Promise<void>,
-    run: (page: FixturePage) => callbacks[0]({ page }, { attach: async () => {} }),
+    attachments,
+    run: (page: FixturePage) => callbacks[0]({ page }, {
+      attach: async (name: string, { body }: { body: Buffer }) => { attachments.set(name, JSON.parse(body.toString('utf8'))) },
+    }),
   }
 }
 
@@ -251,6 +265,47 @@ describe('actual authenticated spec navigation boundary', () => {
     const page = new FixturePage()
     page.signals = [signal]
     await expect(spec.run(page)).rejects.toThrow()
+  })
+
+  it('ignores only RSC router prefetches aborted by the next navigation and records them as evidence', async () => {
+    const spec = loadSpec('e2e/browser/authenticated.spec.mjs')
+    const page = new FixturePage()
+    page.failedRequests = [
+      failedRequest({}),
+      failedRequest({ url: `${baseUrl}/admin/customers`, headers: { rsc: '1', 'next-router-prefetch': '1' } }),
+      failedRequest({ url: `${baseUrl}/dashboard?_rsc=x1`, headers: { 'next-router-prefetch': '1' } }),
+    ]
+    await expect(spec.run(page)).resolves.toBeUndefined()
+    expect(spec.attachments.get('ignored-aborted-rsc-prefetches.json')).toEqual([
+      { method: 'GET', path: '/admin/customers', rsc_param: true, error_text: 'net::ERR_ABORTED', resource_type: 'fetch' },
+      { method: 'GET', path: '/admin/customers', rsc_param: false, error_text: 'net::ERR_ABORTED', resource_type: 'fetch' },
+      { method: 'GET', path: '/dashboard', rsc_param: true, error_text: 'net::ERR_ABORTED', resource_type: 'fetch' },
+    ])
+  })
+
+  it.each([
+    ['an RSC prefetch failing with another error', { errorText: 'net::ERR_CONNECTION_RESET' }],
+    ['an RSC prefetch that failed with ERR_FAILED', { errorText: 'net::ERR_FAILED' }],
+    ['an aborted RSC navigation that is not a prefetch', { headers: { rsc: '1' } }],
+    ['an aborted prefetch without RSC header or _rsc param', { url: `${baseUrl}/admin/customers`, headers: { 'next-router-prefetch': '1' } }],
+    ['an aborted document request', { url: `${baseUrl}/admin/customers`, headers: {}, resourceType: 'document' }],
+    ['an aborted RSC prefetch to another origin', { url: 'https://other.example.invalid/admin?_rsc=1' }],
+    ['an aborted static asset', { url: `${baseUrl}/_next/static/chunks/app.js`, headers: {}, resourceType: 'script' }],
+  ] as const)('still rejects %s', async (_name, override) => {
+    const spec = loadSpec('e2e/browser/authenticated.spec.mjs')
+    const page = new FixturePage()
+    page.failedRequests = [failedRequest({}), failedRequest(override)]
+    await expect(spec.run(page)).rejects.toThrow(/Browser errors or failed requests/)
+  })
+
+  it('still rejects page errors and console errors next to an ignored prefetch', async () => {
+    for (const signal of ['pageerror', 'console']) {
+      const spec = loadSpec('e2e/browser/authenticated.spec.mjs')
+      const page = new FixturePage()
+      page.signals = [signal]
+      page.failedRequests = [failedRequest({})]
+      await expect(spec.run(page)).rejects.toThrow(/Browser errors or failed requests/)
+    }
   })
 })
 
