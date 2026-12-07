@@ -29,3 +29,6 @@ Det här är en fullständig granskning av alla Ediel-regler och av hur systemet
 | LUCKA | Raden är en av de 7 öppna luckorna, och koden följer luckans tillfälliga val |
 | UTANFÖR-ANM | Raden gäller nätets, BRP:s, gasens eller eSetts roll, eller ligger utanför Gridex roll |
 | EJ PRÖVAD | Raden går inte att avgöra utan motpart eller drift |
+
+## Provfiler som text
+Alla provfiler (`.ts`, `.js`, `.cjs`, `.mjs`) under `underlag/` och övriga kataloger i denna revision är sparade med tillägget `.txt` så att repots lint, typkontroll och testkörning inte plockar upp dem som kod. Innehållet är oförändrat; ta bort `.txt` för att köra ett prov lokalt.
