@@ -107,7 +107,7 @@ describe('nonce content security policy', () => {
     const [style] = inlineStyles(await page.text())
     expect(style.attributes).toBe(` nonce="${nonce}"`)
     expect(directive(proxied, 'style-src')).toContain(`'nonce-${nonce}'`)
-    for (const headers of [{}, { 'x-nonce': `"><script>alert(1)</script>` }]) {
+    for (const headers of [{}, { 'x-nonce': `"><script>alert(1)</script>` }] as Record<string, string>[]) {
       const [unnonced] = inlineStyles(await (await logoutPage(new Request(`${ORIGIN}/logout`, { headers }))).text())
       expect(unnonced.attributes).toBe('')
     }
