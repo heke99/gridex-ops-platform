@@ -38,8 +38,6 @@ export const metadata: Metadata = {
     'Production integration guide for the Gridex Website API, Customer Portal API, Partner API and signed webhooks.',
 }
 
-export const revalidate = 3600
-
 const documentationVersion = API_DOCUMENTATION_VERSION
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {

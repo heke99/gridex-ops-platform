@@ -60,8 +60,8 @@ const nextConfig: NextConfig = {
     webpackMemoryOptimizations: true,
   },
   // CSP, clickjacking, MIME-sniffing, referrer, permissions and cross-origin
-  // isolation headers for every non-API response. /api routes keep their own
-  // headers; see lib/security/securityHeaders.ts.
+  // isolation headers for every page response, and an API-shaped set for /api
+  // (including /api 404s); see lib/security/securityHeaders.ts.
   async headers() {
     return securityHeaderRules({ development: process.env.NODE_ENV === 'development' })
   },

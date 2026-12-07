@@ -6,9 +6,8 @@ export const metadata: Metadata = {
   description: 'Gridex utvecklardokumentation och API-guider.',
 }
 
-// Public, static documentation with no tenant/customer/private data.
-// Safe to serve from the CDN with ISR (Group A).
-export const revalidate = 3600
+// Public documentation with no tenant/customer/private data. Rendered per
+// request like every page, because the nonce CSP (proxy.ts) needs a fresh nonce.
 
 export default function DevelopersPage() {
   return (
