@@ -191,6 +191,7 @@ import { ApplicationSchema, applicationPayloadHash } from '@/lib/website/custome
 import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
 import { buildPublicContractFeedEtag } from '@/lib/website/publicContractApi'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
+import { publicContractOfferCache } from '@/lib/website/publicContractOfferCache'
 import { GET as contextGET } from '@/app/api/v1/integration/context/route'
 import { GET as publicContractsGET } from '@/app/api/v1/website/public-contracts/route'
 import { GET as diagnosticsGET } from '@/app/api/v1/website/public-contracts/diagnostics/route'
@@ -290,6 +291,9 @@ function commercialSnapshot() {
   return { schema_version: model.schema_version, snapshot_schema: model.schema_version, energy_direction: 'consumption', vat_rate: .25, commercial_components: model.components, price_options: model.price_options, invoice_delivery_methods: model.invoice_delivery_methods, base_components: [{ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: 1.25, price_area: 'SE3', label: 'Synthetic fixed' }], price_components: [{ component_code: 'invoice_fee', component_type: 'invoice_fee', name: 'Invoice fee', amount: 0, calculation_type: 'per_invoice', unit: 'sek_invoice', status: 'active', website_card_visible: false }] }
 }
 beforeEach(() => {
+  // Synthetic rows change between cases while the mocked DB fingerprint does
+  // not (in the database, catalogue triggers bump it); start each case cold.
+  publicContractOfferCache.clear()
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(NOW)); vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', id(99)); vi.stubEnv('CUSTOMER_OPERATION_CRON_SECRET', 'synthetic-test-only');
   io.serial = 500; io.queries = []; io.rpcs = []; io.scopes = []; io.failingRead = null; io.failingReadCode = '08006'; io.settlementCap = Infinity
   io.client = { id: CLIENT, company_id: COMPANY, name: 'Synthetic Website', status: 'active', key_prefix: 'unit', secret_hash: 'synthetic-unit', scopes: [...TENANT_WEBSITE_RECOMMENDED_SCOPES, 'website_contracts.diagnostics', 'api_contracts.diagnostics'], allowed_ips: [], allowed_origins: ['https://synthetic.example.invalid'], rate_limit_per_minute: 100, expires_at: null, metadata: { api_contract_profiles: { website: '2026-10-09.1' } } }

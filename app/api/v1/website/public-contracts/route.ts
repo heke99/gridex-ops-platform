@@ -29,6 +29,7 @@ import { mapContractPublicationToPublicDto } from '@/lib/external-contracts/publ
 import { supabaseService } from '@/lib/supabase/service'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
+import { publicContractOfferCache } from '@/lib/website/publicContractOfferCache'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -144,6 +145,7 @@ async function getPublicContracts(request: NextRequest) {
     // website checkout path without changing freshness or validation rules.
     // Each branch's own duration is logged (load_revision/load_tenant/load_offers) so the critical
     // path inside 'load' can be measured before anything is optimized.
+    let offersCache: 'hit' | 'miss' | 'shared' | 'bypass' = 'bypass'
     const branch = <T,>(name: string, work: Promise<T>) => {
       const branchStart = Date.now()
       return work.then((value) => { timings[`load_${name}`] = Date.now() - branchStart; return value })
@@ -158,7 +160,21 @@ async function getPublicContracts(request: NextRequest) {
         currentTenantReference = reference
         return reference
       })),
-      branch('offers', loadPublicContracts({ client: auth.client, customerType: query.customerType })),
+      // The validated offers are memoized per instance on the fingerprint ETag
+      // (the same key the 304 branch above trusts). Recomputing them ran the
+      // planning-heavy canonical views on every full read and saturated the
+      // database under concurrent traffic; auth, fingerprint, tenant identity
+      // and revision reads above and beside this still run per request.
+      // Operator diagnostics always read fresh.
+      branch('offers', query.diagnostics
+        ? loadPublicContracts({ client: auth.client, customerType: query.customerType })
+        : publicContractOfferCache.load(
+          { companyId: auth.context.companyId, customerType: query.customerType, feedEtag: fingerprintEtag },
+          () => loadPublicContracts({ client: auth.client, customerType: query.customerType }),
+        ).then((result) => {
+          offersCache = result.cache
+          return result.offers
+        })),
     ])
     lap('load')
     const organizationReference = publicOrganizationReference(tenantReference)
@@ -362,6 +378,7 @@ async function getPublicContracts(request: NextRequest) {
         publication_revision: revision.revision,
         representation_etag: responseEtag,
         timings_ms: timings,
+        offers_cache: offersCache,
       },
     })
     await scheduleUsageEvent({
