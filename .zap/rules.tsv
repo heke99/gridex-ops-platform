@@ -1,0 +1,15 @@
+# OWASP ZAP baseline rule overrides for .github/workflows/browser-quality-e2e.yml (zap-staging-baseline).
+# Format: <rule id><TAB><IGNORE|INFO|WARN|FAIL><TAB>(<rule name>) # <one-line justification>
+# Rules not listed here keep the default WARN and fail the gate. Only informational or verified
+# false-positive rules are listed; security headers are fixed in lib/security/securityHeaders.ts.
+10015	INFO	(Re-examine Cache-control Directives) # Only public unauthenticated pages are crawled; dynamic/authenticated responses are no-store.
+10031	INFO	(User Controllable HTML Element Attribute) # /login?next= is reduced by getSafeNextPath to a relative path and React escapes the attribute.
+10049	INFO	(Storable and Cacheable Content) # Content-hashed immutable /_next/static assets and public pages are meant to be cacheable.
+10050	INFO	(Retrieved from Cache) # CDN cache hits on public pages and hashed static assets; no user-specific content.
+10094	IGNORE	(Base64 Disclosure) # Matches Next build/deployment ids and RSC payload encoding; secrets are covered by the offline secret scan.
+10096	IGNORE	(Timestamp Disclosure - Unix) # Example timestamps in the public API documentation page.
+10098	INFO	(Cross-Domain Misconfiguration) # Vercel CDN sends ACAO * on public hashed assets and 404s; * forbids credentials, API CORS is per-client allowlisted.
+10109	IGNORE	(Modern Web Application) # Informational detection that the site is a JavaScript application.
+10111	IGNORE	(Authentication Request Identified) # Informational detection of the login form.
+10202	INFO	(Absence of Anti-CSRF Tokens) # Login/forgot-password are Server Actions; Next rejects cross-origin POSTs (Origin vs Host check).
+90005	IGNORE	(Sec-Fetch-Dest Header is Missing) # Describes ZAP's own requests lacking Sec-Fetch-* request headers, not a server response weakness.

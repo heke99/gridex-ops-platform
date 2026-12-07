@@ -1,8 +1,10 @@
 import type { NextConfig } from "next";
-import { frameProtectionHeaderRules } from "./lib/security/frameProtectionHeaders";
+import { securityHeaderRules } from "./lib/security/securityHeaders";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  // Do not advertise the framework in an X-Powered-By response header.
+  poweredByHeader: false,
   serverExternalPackages: ['pdf-lib', 'xlsx'],
   // The resource-bounded document worker is loaded by its filesystem path.
   // Include its runtime dependencies in the two mail-ingestion functions.
@@ -57,10 +59,11 @@ const nextConfig: NextConfig = {
     webpackBuildWorker: true,
     webpackMemoryOptimizations: true,
   },
-  // Clickjacking/MIME-sniffing protection for OPS, portal and login/auth pages.
-  // /api routes keep their own headers; see lib/security/frameProtectionHeaders.ts.
+  // CSP, clickjacking, MIME-sniffing, referrer, permissions and cross-origin
+  // isolation headers for every non-API response. /api routes keep their own
+  // headers; see lib/security/securityHeaders.ts.
   async headers() {
-    return frameProtectionHeaderRules()
+    return securityHeaderRules({ development: process.env.NODE_ENV === 'development' })
   },
   async redirects() {
     return [
