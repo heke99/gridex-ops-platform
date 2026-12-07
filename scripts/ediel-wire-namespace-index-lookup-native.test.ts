@@ -416,7 +416,7 @@ describe('ACK reference lookups use reference-leading indexes (A-KVITTENSUPPSLAG
    'original_message_id','original_transaction_id','message_reference','bgm_reference'] as const
   const sparse=(column:string)=>column.startsWith('original')||column==='correlation_reference'
   // Same shape as lib/inbound-mail/inboundTenantResolver.ts:94-108 (PostgREST .in() -> = ANY).
-  const messageLookup=(column:string,refs:string)=>`SELECT id,company_id FROM public.ediel_messages WHERE direction='outbound'
+  const messageLookup=(column:string,refs:string,direction="'outbound'")=>`SELECT id,company_id FROM public.ediel_messages WHERE direction=${direction}
  AND NOT (message_family = ANY('{CONTRL,APERAK,UTILTS_ERR}'::text[])) AND ${column} = ANY(${refs}) AND environment='test'
  ORDER BY message_sent_at DESC NULLS LAST,created_at DESC LIMIT 10`
   // Row 2050 is outbound UTILTS in test (n%4=2, n%3=1, n%7=6); row 2051 is CONTRL (n%7=0).
@@ -449,10 +449,11 @@ INSERT INTO public.outbound_requests(company_id,request_type,external_reference,
  FROM generate_series(1,${n}) n;
 SET LOCAL session_replication_role=origin;
 ANALYZE public.ediel_messages;ANALYZE public.ediel_business_references;ANALYZE public.outbound_requests;
-${columns.map(column=>`PREPARE g_${column}(text[]) AS ${messageLookup(column,'$1')};`).join('\n')}
+${columns.map(column=>`PREPARE g_${column}(text[],text) AS ${messageLookup(column,'$1','$2')};`).join('\n')}
+${columns.map(column=>Array.from({length:6},()=>`EXECUTE g_${column}(${probe(column)},'outbound');`).join('\n')).join('\n')}
 CREATE TEMP TABLE plan_custom AS SELECT jsonb_build_object(${Object.entries(queries).map(([key,q])=>`${lit(key)},pg_temp.plan(${lit(q.sql)})`).join(',')}) p;
-SET LOCAL plan_cache_mode=force_generic_plan;
-CREATE TEMP TABLE plan_generic AS SELECT jsonb_build_object(${columns.map(column=>`${lit(column)},pg_temp.plan(${lit(`EXECUTE g_${column}(${probe(column)})`)})`).join(',')}) p;
+SET LOCAL plan_cache_mode=auto;
+CREATE TEMP TABLE plan_generic AS SELECT jsonb_build_object(${columns.map(column=>`${lit(column)},pg_temp.plan(${lit(`EXECUTE g_${column}(${probe(column)},'outbound')`)})`).join(',')}) p;
 SELECT jsonb_build_object('custom',(SELECT p FROM pg_temp.plan_custom),'generic',(SELECT p FROM pg_temp.plan_generic),
  'rows',jsonb_build_object('businessReference',(SELECT count(*) FROM public.ediel_business_references WHERE reference_type='BGM' AND reference_value=${lit(`${run}-BR2001`)}),
   'outboundRequest',(SELECT count(*) FROM public.outbound_requests WHERE company_id=${lit(first)}::uuid AND (external_reference=${lit(`${run}-OX2000`)} OR dispatch_batch_key=${lit(`${run}-OX2000`)}))
@@ -467,7 +468,9 @@ ROLLBACK;`)
    const used=indexes(result.custom[key].Plan)
    for(const index of q.index)expect(used,`${key}: ${JSON.stringify(result.custom[key])}`).toContain(index)
   }
-  // PostgREST binds the reference list; the IS NOT NULL partial index still applies to the generic plan.
+  // PostgREST binds every filter value, direction included. After more than five
+  // executions the default plan cache keeps the custom plan, which can prove the
+  // partial predicate (direction='outbound'), because the generic plan cannot use it.
   for(const column of columns)expect(indexes(result.generic[column].Plan),column).toContain(`ediel_messages_${column}_lookup_idx`)
   expect(result.rows).toEqual({businessReference:1,outboundRequest:1,...Object.fromEntries(columns.map(column=>[column,1]))})
   expect(result.leak).toBe(0)
