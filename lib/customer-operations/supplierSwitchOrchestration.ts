@@ -15,7 +15,7 @@ import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEve
 import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
-import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, switchStillGoesAhead, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
+import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, readOwnCustomerFacts, switchStillGoesAhead, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
@@ -136,10 +136,7 @@ export async function notifyCustomerOfCurrentSupplierFacts(input: { companyId: s
   if (!site || site.company_id !== companyId || site.customer_id !== customerId) return false
   const request = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
   if (!request || request.company_id !== companyId || request.customer_id !== customerId || !switchStillGoesAhead(request)) return false
-  const customer = await tenantSelect(companyId, 'customers', 'id,company_id,status').eq('company_id', companyId).eq('id', customerId).maybeSingle()
-  if (customer.error) throw customer.error
-  const customerRow = customer.data as { id?: string; company_id?: string; status?: string | null } | null
-  if (gridexOwnReviewBlockers(site, customerRow?.company_id === companyId ? customerRow : null).length > 0) return false
+  if (gridexOwnReviewBlockers(site, await readOwnCustomerFacts(companyId, customerId)).length > 0) return false
   const message = currentSupplierCustomerMessage(site)
   if (!message) return false
   await enqueueCustomerLifecycleNotification({

@@ -1104,7 +1104,7 @@
     "20261208550000_supplier_switch_power_of_attorney_send_gate.sql": "89c115404523f7850ca7cb5cbdf20c442413653c83b199aa2cb09d7d591ed5fa",
     "20261208560000_swedish_identity_normalisation_and_web_poa_provisioning.sql": "7a5e52b5edb5033593631a14f86f1f8c25c7562710dd4569eeb57a72d91ed6f9",
     "20261208570000_ediel_smime_payload_reattribution.sql": "6207da37d510acb2ce5694dbd65aa692bfa4f8d61c5ffe5ccf17abfa74861f6f",
-    "20261208590000_eu2026_855_current_supplier_checks_do_not_hold_switch.sql": "b62c35d6e2b79d1e3e51f0b1a79c76140d20d8897128cf5cf5c3a02885c1eeee",
+    "20261208590000_eu2026_855_current_supplier_checks_do_not_hold_switch.sql": "b3c6fbd39d548c4e338959dda324de44775b98468f0741ddda52ecee170ba2c1",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
     "batch 4+5+6.sql": "006dffa68ba360e9d3d731a10bb5e6bd5fa24475e2c7f0e12e709f9d5f73663d",

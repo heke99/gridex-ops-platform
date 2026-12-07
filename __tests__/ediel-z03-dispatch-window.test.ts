@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
           op === 'eq' ? row[key] === value : op === 'neq' ? row[key] !== value :
             op === 'in' ? Array.isArray(value) && value.includes(row[key]) : true))
       } else if (table === 'customer_contracts') rows = [{ id: 'contract' }]
+      else if (table === 'customers') rows = [{ id: 'customer', company_id: 'company', status: 'active' }]
       else if (table === 'customer_contract_lifecycle_readiness_v') rows = [{
         customer_contract_id: 'contract', company_id: 'company', customer_id: 'customer',
         customer_site_id: 'site', accepted_document_count: 5, switch_ready: true, blockers: [],

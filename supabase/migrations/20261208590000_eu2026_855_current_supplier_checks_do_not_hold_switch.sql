@@ -22,6 +22,7 @@
 --      is_active column), joined on company_id, independent of the supplier
 --      status and any stored reason; and manual_review whose
 --      metadata->>'current_supplier_review_reason' is missing_automation_user.
+--      A missing customer row of the same company also refuses.
 --      The reason supplier_customer_context_invalid only records the direct
 --      facts and is re-read from them, so it clears when they do (same lists as
 --      lib/customer-operations/manualSupplierReadiness.ts);
@@ -74,6 +75,7 @@ begin
       or exists(select 1 from public.customer_sites candidate where candidate.id=m.site_id and candidate.company_id=m.company_id
         and candidate.customer_id=m.customer_id and (
           candidate.protected_identity is true or candidate.is_active is false
+          or not exists(select 1 from public.customers c where c.id=candidate.customer_id and c.company_id=candidate.company_id)
           or exists(select 1 from public.customers c where c.id=candidate.customer_id and c.company_id=candidate.company_id
             and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
           or (lower(coalesce(candidate.current_supplier_response_status,''))='manual_review'
@@ -110,11 +112,13 @@ begin
     or m.switch_request_id is distinct from ss.id or m.customer_id is distinct from s.customer_id or m.site_id is distinct from s.id
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
   -- Only Gridex's own check of the customer holds the Z03: protected identity
-  -- and an inactive site or customer, read directly whatever the supplier
-  -- status says, and a manual_review whose recorded reason is Gridex's own.
+  -- and an inactive site or an inactive or missing customer, read directly
+  -- whatever the supplier status says, and a manual_review whose recorded
+  -- reason is Gridex's own.
   -- Waiting for or reviewing the current supplier, its terms and its dates
   -- do not (EU 2026/855 III.1 steg 1.2–1.4).
   if s.protected_identity is true or s.is_active is false
+    or not exists(select 1 from public.customers c where c.id=s.customer_id and c.company_id=s.company_id)
     or exists(select 1 from public.customers c where c.id=s.customer_id and c.company_id=s.company_id
       and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
     or (lower(coalesce(s.current_supplier_response_status,''))='manual_review'

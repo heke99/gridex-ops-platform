@@ -83,8 +83,12 @@ type SiteFacts = Pick<CustomerSiteRow, 'current_supplier_response_status' | 'cur
   is_active?: boolean | null
 }
 
-/** The customer facts Gridex checks itself. public.customers has no protected_identity or is_active; status carries it. */
-export type CustomerFacts = { status?: string | null } | null
+/**
+ * The customer facts Gridex checks itself. public.customers has no
+ * protected_identity or is_active; status carries it. null means the customer
+ * row is missing or unreadable, which holds; undefined means not checked here.
+ */
+export type CustomerFacts = { status?: string | null } | null | undefined
 
 /** Customer statuses that are Gridex's own stop, kept identical to migration 20261208590000. */
 // A moved customer is not a stop: the customer may have a new site with the
@@ -118,9 +122,9 @@ export function isGridexOwnReview(site: SiteFacts): boolean {
  * directly, whatever the supplier status or a stored reason says, so a legacy
  * manual_review without a reason can never release them.
  */
-export function gridexOwnReviewBlockers(site: SiteFacts, customer: CustomerFacts = null): Array<{ code: string; message: string }> {
+export function gridexOwnReviewBlockers(site: SiteFacts, customer?: CustomerFacts): Array<{ code: string; message: string }> {
   const customerStatus = customer?.status?.trim().toLowerCase() || null
-  const direct = site.protected_identity === true || site.is_active === false
+  const direct = site.protected_identity === true || site.is_active === false || customer === null
     || (customerStatus !== null && GRIDEX_INACTIVE_CUSTOMER_STATUSES.has(customerStatus))
   const reason = currentSupplierReviewReason(site)
   const status = site.current_supplier_response_status?.trim().toLowerCase() || null
@@ -161,6 +165,19 @@ export function currentSupplierInformationNotices(site: SiteFacts): CurrentSuppl
   return notices
 }
 
+/** The tenant's own customer row for Gridex's check, or null when missing or unreadable. */
+export async function readOwnCustomerFacts(companyId: string, customerId: string): Promise<{ status?: string | null } | null> {
+  try {
+    const read = await supabaseService.from('customers').select('id,company_id,status')
+      .eq('company_id', companyId).eq('id', customerId).maybeSingle()
+    if (read.error) return null
+    const row = read.data as { id?: string; company_id?: string; status?: string | null } | null
+    return row && row.id === customerId && row.company_id === companyId ? row : null
+  } catch {
+    return null
+  }
+}
+
 /** Hard commercial dispatch guards, independent of optional site-quality warnings. */
 export async function evaluateManualSupplierReadiness(input: ManualSupplierReadinessInput): Promise<ManualSupplierReadinessResult> {
   const requestType = String(input.requestType ?? 'switch').trim().toLowerCase()
@@ -195,12 +212,9 @@ export async function evaluateManualSupplierReadiness(input: ManualSupplierReadi
     block('supplier_commercial_source_unverified', 'Anläggningen tillhör inte angivet bolag och kund. Bytet är blockerat.')
     return result
   }
-  // Gridex's own customer check, read directly and tenant-filtered.
-  const customerRead = await supabaseService.from('customers').select('id,company_id,status')
-    .eq('company_id', input.companyId).eq('id', input.customerId).maybeSingle()
-  if (customerRead.error) throw customerRead.error
-  const customer = customerRead.data as { id?: string; company_id?: string; status?: string | null } | null
-  const ownCustomer = customer && customer.id === input.customerId && customer.company_id === input.companyId ? customer : null
+  // Gridex's own customer check, read directly and tenant-filtered. A missing
+  // or unreadable customer row holds (null), like an inactive one.
+  const ownCustomer = await readOwnCustomerFacts(input.companyId, input.customerId)
   for (const blocker of gridexOwnReviewBlockers(input.site, ownCustomer)) block(blocker.code, blocker.message)
   result.information = currentSupplierInformationNotices(input.site)
   if (!manualTermsPresent) return result
@@ -230,18 +244,37 @@ export async function evaluateManualSupplierReadiness(input: ManualSupplierReadi
 
 type SwitchFacts = { request_type?: string | null; status?: string | null; prodat_variant?: string | null; prodat_reason?: string | null }
 
-const ENDED_OR_CANCELLING_SWITCH_STATUSES = new Set(['cancellation_requested', 'cancellation_sent', 'cancelled', 'canceled',
-  'completed', 'rejected', 'failed', 'aborted', 'closed'])
+/**
+ * supplier_switch_requests statuses (supplier_switch_requests_status_check in
+ * 20260522_batch4e, the same eleven values as SupplierSwitchRequestStatus).
+ * Allow-list: only these mean the switch is going ahead, so only these get the
+ * step 1.5 notice. Every other status, and any future one, withholds it.
+ */
+export const NOTICE_OPEN_SWITCH_STATUSES: ReadonlySet<string> = new Set(['draft', 'queued', 'submitted', 'accepted'])
 
 /**
- * The step 1.5 notice says the switch goes ahead. It only fits an open normal
- * switch (Z03 L): not a move-in (LK), a cancellation (C, Z24) or a switch that
- * is being cancelled or has ended. Also rechecked by the notification worker.
+ * Withheld for good: the switch has ended (rejected, completed, failed,
+ * cancelled_before_start). Every other non-open status, including
+ * cancellation_requested, cancellation_sent and manual_followup_required (held
+ * for review, may be released), withholds the notice only for now: the worker
+ * rechecks later, so a rejected cancellation still gets it.
  */
-export function switchStillGoesAhead(request: SwitchFacts | null): boolean {
-  if (!request || request.request_type !== 'switch') return false
-  if (ENDED_OR_CANCELLING_SWITCH_STATUSES.has(String(request.status ?? '').toLowerCase())) return false
+export const NOTICE_TERMINAL_SWITCH_STATUSES: ReadonlySet<string> = new Set(['rejected', 'completed', 'failed', 'cancelled_before_start'])
+
+export type SwitchNoticeDecision = 'send' | 'defer' | 'withhold'
+
+/** Whether the step 1.5 notice ("the switch goes ahead") fits this switch now. */
+export function switchNoticeDecision(request: SwitchFacts | null): SwitchNoticeDecision {
+  if (!request || request.request_type !== 'switch') return 'withhold'
   const variant = String(request.prodat_variant ?? '').toUpperCase()
   const reason = String(request.prodat_reason ?? '').toUpperCase()
-  return variant !== 'C' && variant !== 'LK' && reason !== 'Z23' && reason !== 'Z24'
+  if (variant === 'C' || variant === 'LK' || reason === 'Z23' || reason === 'Z24') return 'withhold'
+  const status = String(request.status ?? '').toLowerCase()
+  if (NOTICE_OPEN_SWITCH_STATUSES.has(status)) return 'send'
+  return NOTICE_TERMINAL_SWITCH_STATUSES.has(status) ? 'withhold' : 'defer'
+}
+
+/** The step 1.5 notice only fits an open normal switch (Z03 L). */
+export function switchStillGoesAhead(request: SwitchFacts | null): boolean {
+  return switchNoticeDecision(request) === 'send'
 }

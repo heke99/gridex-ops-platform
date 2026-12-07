@@ -67,6 +67,7 @@ function seed(managed = false, date = '2027-03-01') {
     metadata: { contract_id: CT, supplier_switch_blockers: managed ? [{ code: 'current_supplier_response_pending' }] : [] }, validation_snapshot: {} }],
     customer_contract_lifecycle_readiness_v: [{ customer_contract_id: CT, company_id: CO, customer_id: CU, customer_site_id: SI,
       accepted_document_count: 5, blockers: [], switch_ready: true }],
+    customers: [{ id: CU, company_id: CO, status: 'active' }],
   })
 }
 function reconcile() {

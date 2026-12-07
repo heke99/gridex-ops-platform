@@ -1,9 +1,11 @@
 import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
-import { switchStillGoesAhead } from '@/lib/customer-operations/manualSupplierReadiness'
+import { gridexOwnReviewBlockers, readOwnCustomerFacts, switchNoticeDecision } from '@/lib/customer-operations/manualSupplierReadiness'
 
-/** The step 1.5 notice was intentionally not sent: the switch is no longer going ahead. */
+/** The step 1.5 notice is withheld for good: the switch has ended or is not a normal switch. */
 export const SWITCH_NO_LONGER_ACTIVE = 'switch_no_longer_active'
+/** The step 1.5 notice is withheld for now: the switch is being cancelled or held; recheck later. */
+export const SWITCH_NOTICE_DEFERRED = 'switch_notice_deferred'
 
 type JsonRecord = Record<string, unknown>
 
@@ -160,8 +162,17 @@ export async function notifyCustomerForLifecycleEvent(input: {
       .select('id,company_id,customer_id,request_type,status,prodat_variant,prodat_reason')
       .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', switchId).maybeSingle() : { data: null, error: null }
     if (current.error) throw current.error
-    if (!switchStillGoesAhead(current.data as Record<string, string | null> | null)) {
-      return { queued: false, eventKey, skippedReason: SWITCH_NO_LONGER_ACTIVE }
+    const decision = switchNoticeDecision(current.data as Record<string, string | null> | null)
+    if (decision === 'withhold') return { queued: false, eventKey, skippedReason: SWITCH_NO_LONGER_ACTIVE }
+    if (decision === 'defer') return { queued: false, eventKey, skippedReason: SWITCH_NOTICE_DEFERRED }
+    // Gridex's own check, again at send time: protected identity, inactive or
+    // missing site or customer. A hold may be released, so recheck later.
+    const site = input.siteId ? await supabaseService.from('customer_sites').select('id,company_id,customer_id,protected_identity,is_active')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle() : { data: null, error: null }
+    const siteRow = site.error ? null : site.data as { protected_identity?: boolean | null; is_active?: boolean | null } | null
+    if (!siteRow || gridexOwnReviewBlockers({ current_supplier_response_status: null, current_supplier_termination_fee: null, ...siteRow },
+      await readOwnCustomerFacts(input.companyId, input.customerId)).length > 0) {
+      return { queued: false, eventKey, skippedReason: SWITCH_NOTICE_DEFERRED }
     }
   }
 

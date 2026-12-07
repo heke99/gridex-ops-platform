@@ -68,6 +68,7 @@ function seed(sitePatch: Row = {}, requestPatch: Row = {}) {
     metadata: { contract_id: CT, supplier_switch_blockers: [] }, validation_snapshot: {}, ...requestPatch }],
     customer_contract_lifecycle_readiness_v: [{ customer_contract_id: CT, company_id: CO, customer_id: CU, customer_site_id: SI,
       accepted_document_count: 5, blockers: [], switch_ready: true }],
+    customers: [{ id: CU, company_id: CO, status: 'active' }],
   })
 }
 
@@ -319,7 +320,8 @@ describe('step 1.5 notice gate', () => {
     })
 
     it.each([
-      { status: 'cancellation_requested' }, { status: 'cancellation_sent' }, { status: 'cancelled' }, { status: 'completed' },
+      { status: 'cancellation_requested' }, { status: 'cancellation_sent' }, { status: 'cancelled_before_start' },
+      { status: 'completed' }, { status: 'rejected' }, { status: 'failed' }, { status: 'manual_followup_required' },
       { prodat_variant: 'C', prodat_reason: 'Z24' }, { request_type: 'move_in', prodat_variant: 'LK', prodat_reason: 'Z23' },
     ])('sends nothing for %j', async requestPatch => {
       seed({ current_supplier_response_status: 'binding_period' }, requestPatch)
@@ -335,6 +337,12 @@ describe('step 1.5 notice gate', () => {
       io.db.tables.customers = [{ id: CU, company_id: CO, status }]
       expect(await notify()).toBe(false)
       expect(customerNotices()).toHaveLength(0)
+    })
+
+    it('sends nothing when the customer row is missing', async () => {
+      seed({ current_supplier_response_status: 'binding_period' })
+      io.db.tables.customers = []
+      expect(await notify()).toBe(false)
     })
 
     it('sends nothing for another company', async () => {

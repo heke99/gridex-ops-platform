@@ -18,8 +18,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: io.rpc,
   // Every fixture has a completed/cancelled GOIR: the legacy open-only update
   // correctly matches no rows. New completed holds execute the actual SQL RPC.
-  from: () => { const q = { update: () => q, select: () => q, eq: () => q, in: () => q,
-    maybeSingle: async () => ({ data: null, error: null }) }; return q },
+  // Gridex's own check reads the tenant's customer row; it is active here.
+  from: (table: string) => { const q = { update: () => q, select: () => q, eq: () => q, in: () => q,
+    maybeSingle: async () => ({ data: table === 'customers'
+      ? { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', company_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'active' } : null, error: null }) }; return q },
 } }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: io.event }))
 vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ notifyCustomerOfCurrentSupplierFacts: io.notifyFacts }))

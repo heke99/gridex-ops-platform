@@ -318,7 +318,8 @@ const BASE_INPUT = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  customerRow.current = null
+  // Gridex's own check reads the tenant's customer row; a missing row holds.
+  customerRow.current = { id: 'customer-1', company_id: 'company-1', status: 'active' }
   contractRow.current = { id: 'contract-1' }
   primeHappyPath()
 })
@@ -548,7 +549,7 @@ describe('checkSupplierSwitchReadiness warns about an identity with a wrong chec
     [{ personal_number: '811218-9875' }],
     [{ org_number: '556036-0794', personal_number: '811218-9876' }],
   ])('warns but stays ready for %j', async (customer) => {
-    customerRow.current = customer
+    customerRow.current = { id: 'customer-1', company_id: 'company-1', ...customer }
     const result = await checkSupplierSwitchReadiness(BASE_INPUT)
     expect(result.ready).toBe(true)
     expect(result.blockers).toEqual([])
@@ -564,11 +565,18 @@ describe('checkSupplierSwitchReadiness warns about an identity with a wrong chec
     [{ personal_number: '811218-9876' }],
     [{ org_number: '556036-0793', personal_number: '811218-9875' }],
     [{ personal_number: null, org_number: null }],
-    [null],
   ])('does not warn for %j', async (customer) => {
-    customerRow.current = customer
+    customerRow.current = { id: 'customer-1', company_id: 'company-1', ...customer }
     const result = await checkSupplierSwitchReadiness(BASE_INPUT)
     expect(result.ready).toBe(true)
     expect(identityWarnings(result)).toEqual([])
+  })
+
+  it('does not warn, but holds as Gridex own check, for a missing customer row', async () => {
+    customerRow.current = null
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(identityWarnings(result)).toEqual([])
+    expect(result.ready).toBe(false)
+    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
   })
 })

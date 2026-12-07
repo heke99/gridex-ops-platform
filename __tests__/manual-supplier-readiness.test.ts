@@ -135,9 +135,14 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
   })
 
-  it('ignores a customer row from another tenant', async () => {
-    io.customer = { id: 'customer-1', company_id: 'other-tenant', status: 'inactive' }
-    expect((await dispatch()).ready).toBe(true)
+  it.each([
+    ['a customer row from another tenant', { id: 'customer-1', company_id: 'other-tenant', status: 'active' }],
+    ['a missing customer row', null],
+  ])('holds for %s (no own customer row)', async (_label, customer) => {
+    io.customer = customer
+    const result = await dispatch()
+    expect(result.ready).toBe(false)
+    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
   })
 
   it('does not hold a date earlier than the current supplier floor', async () => {

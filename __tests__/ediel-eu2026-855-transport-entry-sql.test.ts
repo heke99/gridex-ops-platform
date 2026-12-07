@@ -228,9 +228,14 @@ describe('after 20261208590000: nothing from the current supplier holds or delay
     expect(await entered()).toBeInstanceOf(Date)
   })
 
-  it('a customer row of another company does not count', async () => {
+  it('a missing customer row of the same company refuses entry, even with a row in another company', async () => {
     await db.query(`update public.customers set company_id=$1`, [OTHER_CO])
-    await db.query(`insert into public.customers(id,company_id,status) values ('88888888-8888-4888-8888-888888888888',$1,'inactive')`, [CO])
+    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
+    expect(await entered()).toBeNull()
+  })
+
+  it('an inactive customer row of another company does not count', async () => {
+    await db.query(`insert into public.customers(id,company_id,status) values ('88888888-8888-4888-8888-888888888888',$1,'inactive')`, [OTHER_CO])
     await enter()
     expect(await entered()).toBeInstanceOf(Date)
   })

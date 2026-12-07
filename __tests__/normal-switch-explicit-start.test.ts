@@ -56,6 +56,7 @@ const manualTerms = () => record(record(row('customer_sites').metadata).manual_s
 const continuation = () => record(record(record(row('manual_inbound_messages').extracted_payload).manual_automation).continuation)
 function seed(requested: string | null = '2027-03-10'){
  io.db=createFakeDb({
+ customers:[{id:CU,company_id:CO,status:'active'}],
  customer_sites:[{id:SI,company_id:CO,customer_id:CU,facility_id:'735999000000000001',grid_owner_id:GO,grid_area_code:'SYN',price_area_code:'SE3',move_in_date:null,current_supplier_id:SU,current_supplier_name:'Synthetic Supplier',current_supplier_unknown:false,current_supplier_response_status:'waiting_response',current_supplier_termination_fee:null,street:'Synthetic 1',postal_code:'11122',city:'Stockholm',address_hash:'synthetic-address-hash',metadata:{}}],
  metering_points:[{id:MP,company_id:CO,customer_id:CU,site_id:SI,meter_point_id:'735999000000000001',grid_owner_id:GO,grid_area_code:'SYN',price_area_code:'SE3',status:'active'}],
  supplier_switch_requests:[{id:SW,company_id:CO,customer_id:CU,site_id:SI,customer_site_id:SI,metering_point_id:MP,requested_start_date:requested,status:'queued',request_type:'switch',prodat_variant:'L',prodat_reason:'Z22',lifecycle_blocked:false,lifecycle_block_source:null,lifecycle_block_id:null,paused_at:null,paused_by:null,pause_reason:null,submitted_at:null,completed_at:null,outbound_z03_message_id:null,updated_at:'2027-02-01T12:00:00Z',metadata:{contract_id:CT,power_of_attorney_id:PO,supplier_switch_blockers:[]},validation_snapshot:{}}],
