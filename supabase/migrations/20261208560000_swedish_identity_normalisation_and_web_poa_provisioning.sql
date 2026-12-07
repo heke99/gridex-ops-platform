@@ -303,12 +303,16 @@ declare
   v_override boolean;
   v_verification jsonb;
 begin
-  select * into v_poa from public.powers_of_attorney where id = p_power_of_attorney_id for update;
+  -- Access is checked in the same query that locks the row, and a missing
+  -- fullmakt and one in a company the caller may not write give the same
+  -- error, so the RPC never reveals whether an id exists elsewhere.
+  select * into v_poa from public.powers_of_attorney
+   where id = p_power_of_attorney_id
+     and v_actor is not null
+     and public.gridex_can_write_company(company_id) is true
+   for update;
   if not found then
-    raise exception using errcode = 'P0002', message = 'power_of_attorney_not_found';
-  end if;
-  if v_actor is null or public.gridex_can_write_company(v_poa.company_id) is not true then
-    raise exception using errcode = '42501', message = 'power_of_attorney_verification_forbidden';
+    raise exception using errcode = '42501', message = 'power_of_attorney_not_found_or_forbidden';
   end if;
   if v_poa.status is distinct from 'pending_verification' then
     raise exception using errcode = '23514', message = 'power_of_attorney_not_pending_verification';

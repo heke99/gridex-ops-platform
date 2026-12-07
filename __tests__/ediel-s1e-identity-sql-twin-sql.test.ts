@@ -479,13 +479,22 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
         expect(result.again).toBe('power_of_attorney_not_pending_verification')
       })
 
-      it('refuses the RPC for a user without write access to the company', async () => {
+      it('gives the same refusal for a missing fullmakt and one the user may not write, so no id is revealed', async () => {
         const poaId = uuid()
+        const outcome = (query: Promise<unknown>) => query.then(() => 'signed', (error: Error & { code?: string }) => `${error.code}:${error.message}`)
         const refused = await withGraph({ id: poaId, status: 'pending_verification', metadata: claim(['signature_not_verified']) }, async () => {
           await actAs(await operationsUser('viewer'))
-          return db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [poaId]).then(() => 'signed', (error: Error) => error.message)
+          await db.exec('savepoint foreign_or_forbidden')
+          const forbidden = await outcome(db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [poaId]))
+          await db.exec('rollback to savepoint foreign_or_forbidden')
+          await actAs(await operationsUser())
+          const missing = await outcome(db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [uuid()]))
+          return { forbidden, missing }
         })
-        expect(refused).toBe('power_of_attorney_verification_forbidden')
+        expect(refused).toEqual({
+          forbidden: '42501:power_of_attorney_not_found_or_forbidden',
+          missing: '42501:power_of_attorney_not_found_or_forbidden',
+        })
       })
 
     })

@@ -181,8 +181,8 @@ describe('verifying a website fullmakt on the customer card', () => {
   })
 
   it('never continues when the verification RPC refuses', async () => {
-    state.rpcError = new Error('power_of_attorney_verification_forbidden')
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow('power_of_attorney_verification_forbidden')
+    state.rpcError = new Error('power_of_attorney_not_found_or_forbidden')
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow('power_of_attorney_not_found_or_forbidden')
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(callsTo('customer_operation_jobs', 'update')).toEqual([])
   })
