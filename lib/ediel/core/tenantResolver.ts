@@ -7,7 +7,13 @@ import {
 } from '@/lib/ediel/db'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
-import { readInboundAckSourceCorrelation, qualifyInboundAckSourceCandidates } from '@/lib/ediel/ack/sourceCorrelation'
+import {
+  readInboundAckSourceCorrelation,
+  qualifyInboundAckSourceCandidates,
+  type AckCorrelationMessage,
+  type AckSourceQualification,
+  type InboundAckSourceCorrelation,
+} from '@/lib/ediel/ack/sourceCorrelation'
 import { requireEdielInboundLegalContext } from '@/lib/ediel/tenant/sourceLegalContext'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import {
@@ -32,7 +38,7 @@ export type EdielTenantResolutionResult =
       issueId: string | null
     }
 
-type TenantEvidence = {
+export type TenantEvidence = {
   companyId: string
   source: string
   score: number
@@ -104,14 +110,113 @@ function snapshotFromMessage(message: EdielMessageRow): CanonicalPartySnapshot {
   }
 }
 
-async function evidenceFromOriginalReferences(
-  message: EdielMessageRow,
-): Promise<TenantEvidence[]> {
-  const ackMessage = { ...message, company_id: message.company_id ?? null,
+/** The physical ACK as either resolver holds it: a stored inbound row (core)
+ * or the parsed mail before any row exists (lib/inbound-mail). */
+export type AckTenantMessage = {
+  id: string
+  company_id?: string | null
+  environment?: string | null
+  direction: string
+  raw_payload?: string | null
+  message_family?: string | null
+}
+
+export type WireReferenceOwnerKey = {
+  senderNamespace: string
+  applicationNamespace: string
+  referenceKind: 'UNB' | 'BGM' | 'IDE'
+  wireReference: string
+}
+
+export type AckOriginalReferenceResolution = {
+  status: 'tenant_resolved' | 'tenant_not_found' | 'tenant_ambiguous'
+  companyId: string | null
+  evidence: TenantEvidence[]
+  /** Physical qualification outcome; 'unverified' = a unique original whose
+   * current legal/transport identity did not confirm it. */
+  qualification: AckSourceQualification<AckCorrelationMessage>['status'] | 'unverified'
+}
+
+function ackCorrelationMessage(message: AckTenantMessage): AckCorrelationMessage {
+  return { ...message, company_id: message.company_id ?? null,
     environment: message.environment ?? null, raw_payload: message.raw_payload ?? null }
+}
+
+/** gridex_ediel_wire_namespace.keys() reserves UNB under the original's
+ * technical UNB sender and BGM/IDE under its legal sender (NAD+FR for PRODAT,
+ * NAD+MS for UTILTS, else the UNB sender) and UNB application reference. An
+ * ACK names those as UCI sender, resp. its mirrored legal receiver NAD+DO/MR. */
+function wireReferenceOwnerKeys(rawPayload: string, correlation: InboundAckSourceCorrelation): WireReferenceOwnerKey[] {
+  const wire = tokenizeEdifact(rawPayload)
+  const first = (tag: string) => wire.segments.find(segment => segment.tag === tag)
+  const unb = first('UNB')
+  const application = segmentComposite(unb, 7, wire.una)[0] ?? ''
+  const legalQualifier = correlation.classification.family === 'UTILTS_ERR'
+    || correlation.classification.profile === 'UTILTS_25_A' ? 'MR' : 'DO'
+  const legalReceivers = [...new Set(wire.segments
+    .filter(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, wire.una)[0] === legalQualifier)
+    .map(segment => segmentComposite(segment, 2, wire.una)[0]).filter(Boolean))]
+  // Without the party the original reserved under its UNB sender; two parties name no namespace.
+  const legalNamespace = legalReceivers.length === 1 ? legalReceivers[0]
+    : legalReceivers.length === 0 ? segmentComposite(unb, 3, wire.una)[0] ?? null : null
+  const originalSender = segmentComposite(first('UCI'), 2, wire.una)[0] ?? null
+  return correlation.lookupReferences.flatMap((reference): WireReferenceOwnerKey[] => {
+    if (reference.type === 'UNB_REF') return originalSender
+      ? [{ senderNamespace: originalSender, applicationNamespace: '', referenceKind: 'UNB', wireReference: reference.value }] : []
+    const referenceKind = reference.type === 'BGM_REF' ? 'BGM' : reference.type === 'IDE' ? 'IDE' : null
+    return referenceKind && legalNamespace
+      ? [{ senderNamespace: legalNamespace, applicationNamespace: application, referenceKind, wireReference: reference.value }] : []
+  })
+}
+
+/** Reservation keys under which the original this ACK acknowledges reserved
+ * its references. Empty for a message that is not a readable inbound ACK. */
+export function ackOriginalWireReferenceKeys(message: AckTenantMessage): WireReferenceOwnerKey[] {
+  const ackMessage = ackCorrelationMessage(message)
+  try { return wireReferenceOwnerKeys(ackMessage.raw_payload ?? '', readInboundAckSourceCorrelation(ackMessage)) } catch { return [] }
+}
+
+function ownerLookupNotDeployed(error: { code?: string | null }): boolean {
+  return error.code === 'PGRST202' || error.code === '42883'
+}
+
+/** The wire namespace reservation is unique per environment, sender,
+ * application, kind and reference across all companies, and covers retained
+ * legacy sends. Its owner is therefore a deterministic source candidate. The
+ * qualification below stays the only authority. */
+async function sourceIdsFromWireReferenceReservations(environment: string, keys: WireReferenceOwnerKey[]): Promise<string[]> {
+  const sourceIds: string[] = []
+  for (const key of keys) {
+    const { data, error } = await supabaseService.rpc('ediel_lookup_wire_reference_owner_v1', {
+      p_environment: environment,
+      p_sender_namespace: key.senderNamespace,
+      p_application_namespace: key.applicationNamespace,
+      p_reference_kind: key.referenceKind,
+      p_wire_reference: key.wireReference,
+    })
+    if (error) {
+      // Until the read RPC is deployed the business-reference index alone
+      // supplies candidates, exactly as before. Any other failure holds.
+      if (ownerLookupNotDeployed(error)) return []
+      throw error
+    }
+    for (const row of (Array.isArray(data) ? data : []) as Array<{ source_message_id?: string | null }>) {
+      if (row.source_message_id) sourceIds.push(row.source_message_id)
+    }
+  }
+  return sourceIds
+}
+
+async function evidenceFromOriginalReferences(
+  message: AckTenantMessage,
+): Promise<Pick<AckOriginalReferenceResolution, 'evidence' | 'qualification'>> {
+  const ackMessage = ackCorrelationMessage(message)
+  const none = (qualification: AckOriginalReferenceResolution['qualification']) => ({ evidence: [], qualification })
   let correlation: ReturnType<typeof readInboundAckSourceCorrelation>
-  try { correlation = readInboundAckSourceCorrelation(ackMessage) } catch { return [] }
-  const sourceIds = new Set<string>()
+  try { correlation = readInboundAckSourceCorrelation(ackMessage) } catch { return none('invalid') }
+  if (ackMessage.environment !== 'production' && ackMessage.environment !== 'test') return none('invalid')
+  const sourceIds = new Set<string>(await sourceIdsFromWireReferenceReservations(ackMessage.environment,
+    wireReferenceOwnerKeys(ackMessage.raw_payload ?? '', correlation)))
   // Search globally before company filtering: a supplied company must not
   // conceal a collision in a shared legal sender/application namespace.
   for (const reference of correlation.lookupReferences) {
@@ -123,26 +228,26 @@ async function evidenceFromOriginalReferences(
       .limit(8193)
       .abortSignal(AbortSignal.timeout(2000))
     if (error) throw error
-    if (count == null || count > 8192 || count !== (data ?? []).length) return []
+    if (count == null || count > 8192 || count !== (data ?? []).length) return none('unresolved')
     for (const row of (data ?? []) as Array<{ source_message_id?: string | null }>) {
       if (row.source_message_id) sourceIds.add(row.source_message_id)
     }
   }
-  if (!sourceIds.size || sourceIds.size > 8192) return []
+  if (!sourceIds.size || sourceIds.size > 8192) return none('unresolved')
   const { data, error, count } = await supabaseService.from('ediel_messages')
     .select('*', { count: 'exact' }).in('id', [...sourceIds]).limit(8193)
     .abortSignal(AbortSignal.timeout(2000))
   if (error) throw error
-  if (count == null || count !== sourceIds.size || count !== (data ?? []).length) return []
+  if (count == null || count !== sourceIds.size || count !== (data ?? []).length) return none('unresolved')
   const candidates = ((data ?? []) as EdielMessageRow[]).map(source => ({ ...source,
     company_id: source.company_id ?? null, environment: source.environment ?? null,
     raw_payload: source.raw_payload ?? null }))
   const qualified = qualifyInboundAckSourceCandidates({ ackMessage,
-    candidates, expectedCompanyId: message.company_id })
-  if (qualified.status !== 'unique' || !qualified.sourceMessage.company_id) return []
+    candidates, expectedCompanyId: ackMessage.company_id })
+  if (qualified.status !== 'unique') return none(qualified.status)
+  if (!qualified.sourceMessage.company_id) return none('unverified')
   const source = qualified.sourceMessage
   const companyId = source.company_id as string
-  if (message.environment !== 'production' && message.environment !== 'test') return []
   try {
     const identity = await requireEdielInboundLegalContext(companyId, source.id)
     const wire = tokenizeEdifact(source.raw_payload ?? '')
@@ -153,13 +258,21 @@ async function evidenceFromOriginalReferences(
       .map(segment => segmentComposite(segment, 2, wire.una)[0]).filter(Boolean))] : []
     const sourceSnapshot = snapshotFromMessage(source)
     if (identity.transportEdielId !== sourceSnapshot.sender
-      || (senderQualifier && (legalSenders.length !== 1 || legalSenders[0] !== identity.legalEdielId))) return []
-    return [{ companyId, source: 'ediel_business_references', score: 300,
+      || (senderQualifier && (legalSenders.length !== 1 || legalSenders[0] !== identity.legalEdielId))) return none('unverified')
+    return { qualification: 'unique', evidence: [{ companyId, source: 'ediel_business_references', score: 300,
       details: { sourceMessageId: source.id, qualifiedPhysicalScope: qualified.correlation.scope,
         acknowledgedReferences: qualified.correlation.acknowledgedReferences,
         legalActorId: identity.legalActorId, legalEdielId: identity.legalEdielId,
-        transportEdielId: identity.transportEdielId } }]
-  } catch { return [] }
+        transportEdielId: identity.transportEdielId } }] }
+  } catch { return none('unverified') }
+}
+
+/** TEN-06 for CONTRL, APERAK and UTILTS-ERR: only the qualified sent original
+ * names the company. The UNB receiver (an ombud transport id) never does. Both
+ * the mail path and resolveInboundTenantForMessage delegate here. */
+export async function resolveAckTenantFromOriginalReferences(message: AckTenantMessage): Promise<AckOriginalReferenceResolution> {
+  const reference = await evidenceFromOriginalReferences(message)
+  return { ...chooseCompany(reference.evidence), ...reference }
 }
 
 function chooseCompany(evidence: TenantEvidence[]): {
@@ -177,9 +290,9 @@ function chooseCompany(evidence: TenantEvidence[]): {
 }
 
 
-function isReferenceRoutableAckFamily(snapshot: CanonicalPartySnapshot): boolean {
-  const family = String(snapshot.messageFamily ?? '').trim().toUpperCase()
-  const code = String(snapshot.messageCode ?? '').trim().toUpperCase()
+export function isReferenceRoutableAckFamily(messageFamily: string | null | undefined, messageCode: string | null | undefined): boolean {
+  const family = String(messageFamily ?? '').trim().toUpperCase()
+  const code = String(messageCode ?? '').trim().toUpperCase()
   return family === 'CONTRL' || family === 'APERAK' || family === 'UTILTS_ERR' || code === 'ERR'
 }
 
@@ -192,19 +305,24 @@ function evidenceFromSharedResolution(resolution: InboundTenantResolution): Tena
   }))
 }
 
-function tenantResolutionFromReferenceChoice(params: {
-  snapshot: CanonicalPartySnapshot
-  message: EdielMessageRow
+export function tenantResolutionFromReferenceChoice(params: {
+  rawPayload: string | null | undefined
+  receiver: string | null
+  receiverSubAddress: string | null
   companyId: string
   evidence: TenantEvidence[]
 }): InboundTenantResolution {
+  // The legal party of an ACK is the qualified original's legal sender, not
+  // the UNB receiver (which is an ombud transport id for represented tenants).
+  const originalLegalSender = params.evidence.find(item => item.companyId === params.companyId
+    && item.source === 'ediel_business_references' && typeof item.details.legalEdielId === 'string')?.details.legalEdielId as string | undefined
   return {
     status: 'resolved',
     companyId: params.companyId,
-    transportEdielId: params.snapshot.receiver,
-    marketActorEdielId: inboundLegalReceiverEdielId(params.message.raw_payload, params.snapshot.receiver),
-    receiverEdielId: params.snapshot.receiver,
-    receiverSubaddress: params.snapshot.receiverSubAddress,
+    transportEdielId: params.receiver,
+    marketActorEdielId: originalLegalSender ?? inboundLegalReceiverEdielId(params.rawPayload, params.receiver),
+    receiverEdielId: params.receiver,
+    receiverSubaddress: params.receiverSubAddress,
     source: 'ediel_business_references',
     confidence: params.evidence[0]?.score ?? 160,
     evidence: params.evidence.map((item) => ({
@@ -343,7 +461,7 @@ export async function resolveInboundTenantForMessage(params: {
     messageCode: snapshot.messageCode,
   })
 
-  const referenceFallbackAllowed = isReferenceRoutableAckFamily(snapshot)
+  const referenceFallbackAllowed = isReferenceRoutableAckFamily(snapshot.messageFamily, snapshot.messageCode)
   if (!referenceFallbackAllowed && sharedResolution.status === 'resolved' && sharedResolution.companyId) {
     const message = await patchMessageTenant({
       message: params.message,
@@ -373,18 +491,20 @@ export async function resolveInboundTenantForMessage(params: {
     }
   }
 
-  const referenceEvidence = referenceFallbackAllowed ? await evidenceFromOriginalReferences(params.message) : []
+  const reference = referenceFallbackAllowed ? await resolveAckTenantFromOriginalReferences(params.message) : null
+  const referenceEvidence = reference?.evidence ?? []
   const evidence = compactEvidence([
     ...evidenceFromSharedResolution(sharedResolution),
     ...referenceEvidence,
   ])
   // Routing hints are diagnostics, never an ACK original-context authority.
-  const choice = chooseCompany(referenceEvidence)
+  const choice = reference ?? chooseCompany([])
 
   if (choice.status === 'tenant_resolved' && choice.companyId) {
     const referenceResolution = tenantResolutionFromReferenceChoice({
-      message: params.message,
-      snapshot,
+      rawPayload: params.message.raw_payload,
+      receiver: snapshot.receiver,
+      receiverSubAddress: snapshot.receiverSubAddress,
       companyId: choice.companyId,
       evidence,
     })

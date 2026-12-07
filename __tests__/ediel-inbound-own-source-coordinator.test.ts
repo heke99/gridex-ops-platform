@@ -129,6 +129,8 @@ function sourceRpc(name:string,args:Record<string,unknown>){
  }else if(name==='gridex_record_source_object_decisions_v1')data={version:1,companyId:args.p_company_id,environment:args.p_environment,sourceMessageId:args.p_source_message_id,
   sourcePayloadHash:args.p_source_payload_hash,canonicalAssessmentId:args.p_canonical_assessment_id,factsHash:hash('p_facts_text'),assessmentId:id(78)}
  else if(name==='gridex_witness_source_objects_v1')data={version:1,companyId:args.p_company_id,environment:args.p_environment,assessmentId:args.p_assessment_id,factsHash:args.p_facts_hash,witnessId:id(79),availableAt:new Date().toISOString()}
+ // Declared wire-namespace owner port: no reservation, so business references decide.
+ else if(name==='ediel_lookup_wire_reference_owner_v1')data=[]
  else throw Error('UNEXPECTED_NATIVE_PORT:'+name)
  const promise=Promise.resolve({data,error});return Object.assign(promise,{abortSignal:()=>promise})
 }

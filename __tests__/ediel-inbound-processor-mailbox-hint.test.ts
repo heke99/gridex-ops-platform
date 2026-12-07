@@ -1,0 +1,57 @@
+// ediel-defect: G2-D-TENANT-ACK-OMBUD
+// A stored mail's company_id may come from the S/MIME certificate that
+// decrypted it (legacy storage) or from an earlier attribution. Neither is a
+// mailbox tenant hint: a platform-shared mailbox passes no company to the
+// tenant resolver, a company-owned mailbox passes only its own company.
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const io = vi.hoisted(() => ({ mailCompany: null as string | null, mailbox: null as Record<string, unknown> | null }))
+const mocks = vi.hoisted(() => ({ tenant: vi.fn() }))
+const raw = "UNA:+.? 'UNB+UNOC:3+99903:ZZ+21660:ZZ+261201:1000+NOI0001++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN'UCI+GXI0001+21660:ZZ+99903:ZZ+1'UNT+3+1'UNZ+1+NOI0001'"
+
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  from: (table: string) => {
+    const result = () => table === 'inbound_email_messages'
+      ? { data: { id: 'mail1', company_id: io.mailCompany, environment: 'test', mailbox_id: io.mailbox?.id ?? null, raw_email: null,
+        body_text: 'Ediel', raw_edifact_payload: raw, has_attachments: false, ediel_mailboxes: io.mailbox }, error: null }
+      : table === 'inbound_email_attachments' ? { data: [], error: null } : { data: null, error: null }
+    const query: Record<string, unknown> = {}
+    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'is', 'update']) query[method] = () => query
+    query.maybeSingle = async () => result()
+    query.single = async () => result()
+    query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
+    return query
+  },
+  rpc: async () => ({ data: null, error: null }),
+} }))
+vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
+  updateInboundEmailProcessingStatus: vi.fn(), createParseResult: vi.fn(async () => 'parse1'),
+  createInboundEdielMessage: vi.fn(), createUnresolvedInboundEdielMessage: vi.fn(), applySafeInboundStatusUpdate: vi.fn(),
+}))
+vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: vi.fn() }))
+vi.mock('@/lib/inbound-mail/inboundTenantResolver', () => ({ resolveTenantForInboundEdiel: mocks.tenant }))
+
+import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
+
+const CERT_COMPANY = '00000000-0000-4000-8000-0000000000b1'
+const MAILBOX_COMPANY = '00000000-0000-4000-8000-0000000000c1'
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.tenant.mockResolvedValue({ status: 'unassigned', companyId: null, reasons: ['fixture stops after tenant'], candidates: [], evidence: [], shared: null })
+})
+
+it('a platform-shared mailbox passes no company even when the stored mail carries the decrypting certificate\'s company', async () => {
+  io.mailCompany = CERT_COMPANY
+  io.mailbox = { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } }
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
+  expect(mocks.tenant).toHaveBeenCalledOnce()
+  expect(mocks.tenant.mock.calls[0][0]).toMatchObject({ mailboxCompanyId: null, existingCompanyId: null, environment: 'test' })
+})
+
+it('a company-owned mailbox passes only its own company as a non-overriding hint', async () => {
+  io.mailCompany = CERT_COMPANY
+  io.mailbox = { id: 'mb-company', company_id: MAILBOX_COMPANY, environment: 'test', metadata: {} }
+  await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
+  expect(mocks.tenant.mock.calls[0][0]).toMatchObject({ mailboxCompanyId: MAILBOX_COMPANY })
+})

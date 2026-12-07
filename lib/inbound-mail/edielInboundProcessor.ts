@@ -423,7 +423,10 @@ export async function processInboundEmailMessage(input: {
 
   const tenant = await resolveTenantForInboundEdiel({
     existingCompanyId: trustedExistingCompanyId,
-    mailboxCompanyId: typeof row.company_id === 'string' ? row.company_id : mailbox?.company_id ?? null,
+    // Only a company-owned mailbox is a (non-overriding) hint. The stored
+    // row's company may come from the decrypting S/MIME certificate; a
+    // platform-shared mailbox has no company, so EDIFACT alone decides.
+    mailboxCompanyId: mailbox?.company_id ?? null,
     mailboxId,
     mailbox: mailboxAddress,
     environment,
