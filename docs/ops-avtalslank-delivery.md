@@ -1,0 +1,50 @@
+# OPS owns mail, Avtalslänk owns signing
+
+This is a disabled integration component. It does not replace the customer-card
+action, enable sending, or mutate the contract or fullmakt registers.
+
+## Protocol
+
+1. The existing tenant and customer/contract guards must admit the case. Reserve
+   a durable OPS command, exclusive writer and stable local document/version
+   IDs first. Freeze the same legal and pricing snapshots as OPS online signing;
+   include the OPS verifikatsnummer and permitted scopes in the fullmakt's
+   original before hashing. An optional fullmakt must not be required for a
+   customer who selects the contract-only path.
+2. Use a scoped tenant-specific key, create one Avtalslänk envelope with the same
+   persistent idempotency key on retry, add the selected recipient and upload up
+   to two PDFs. Wait for scanner readiness and capture the reviewed price quote
+   and generation. Persist the provider organization/envelope/recipient plus the
+   original PDF SHA-256 values by role and the local company/customer/contract
+   revision before opening signing. No shared cross-tenant API key.
+3. `createAvtalslankOpsClient().openDelivery()` requests the one-recipient,
+   caller-delivered case with a stable command UUID. Persist its snapshot
+   hash. The existing OPS outbox must own the invitation: reserve one send
+   effect with a unique command key, never log the URL, never resend blindly on
+   an uncertain provider response, and do not send if the link is absent or
+   elapsed. Avtalslänk may send no invitation, reminder or completion mail for
+   this mode. Keep expired/cancelled/declined distinct from a signed agreement.
+4. Authenticate the raw webhook using `readAvtalslankEvent`. Durably de-duplicate
+   its ID, and match the stored tenant mapping, envelope and generation. Only a
+   matching completion may enqueue artifact reconciliation; also poll due
+   pending cases to recover missed webhooks. Never advance based on a webhook
+   alone. `getCompletedArtifacts()` reads the provider's final manifest and
+   verifies both the frozen original and downloaded final bytes for each role,
+   plus the evidence package independently.
+5. The next OPS change must implement a canonical guarded provider-finalize
+   command, not reuse the staff-declared signature date import or write
+   `signed_at` directly. After required signer assurance/IP and snapshot checks,
+   store both files byte-for-byte in the private canonical customer archives,
+   read back and verify the hashes, and publish both archive references plus the
+   private ZIP to the correct customer through one idempotent finalization.
+   Preserve retention/hold policy and prohibit sending a fullmakt onwards
+   until canonical validation. No supplier switch or delivery activation is
+   authorized by retrieving these artifacts.
+
+Before customer use: verified signer method and trusted original IP provenance,
+real worker/staging proof, one invite via actual OPS test outbox, duplicate/late
+webhooks, retention/rollback tests, customer-card and portal downloads with
+tenant isolation. The provider's existing email approval remains
+self-declared; the adapter never promotes forwarded headers or acquisition
+of a PDF to identity evidence. No packages, API entitlement or production
+configuration are provisioned by this change.
