@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { canonicalLegalModuleLabel } from "@/lib/legal/canonicalModules";
-import {
-  loadPublishedLegalVersion,
-  urlSegmentToLegalType,
-} from "@/lib/legal/publicLegalDocuments";
+import { loadCachedPublicLegalDocument } from "@/lib/legal/publicLegalDocumentCache";
+import { urlSegmentToLegalType } from "@/lib/legal/publicLegalDocuments";
 
 export const runtime = "nodejs";
 // Rendered per request (no ISR): the nonce CSP (proxy.ts) needs a fresh nonce.
+// The database lookup is data-cached for 5 minutes instead; see
+// lib/legal/publicLegalDocumentCache.ts for the key and staleness bound.
 
 type PageParams = { slug: string; type: string; versionId: string };
 
@@ -39,25 +39,13 @@ function formatDate(value: string | null): string | null {
   });
 }
 
-function poaScopes(metadata: Record<string, unknown> | null): string[] {
-  const raw = metadata?.scopes;
-  if (!Array.isArray(raw)) return [];
-  return Array.from(
-    new Set(
-      raw
-        .map((value) => String(value).trim().toLowerCase())
-        .filter(Boolean),
-    ),
-  );
-}
-
 export async function generateMetadata({
   params,
 }: {
   params: Promise<PageParams>;
 }): Promise<Metadata> {
   const { slug, type, versionId } = await params;
-  const result = await loadPublishedLegalVersion(slug, type, versionId);
+  const result = await loadCachedPublicLegalDocument(slug, type, versionId);
   if (!result) return { title: "Juridiskt dokument" };
   const brand =
     result.company.brand_name ?? result.company.name ?? "Elhandelsbolag";
@@ -76,7 +64,7 @@ export default async function PublicLegalDocumentPage({
 
   if (!urlSegmentToLegalType(type)) notFound();
 
-  const result = await loadPublishedLegalVersion(slug, type, versionId);
+  const result = await loadCachedPublicLegalDocument(slug, type, versionId);
   if (!result) notFound();
 
   const { company, version } = result;
@@ -88,7 +76,7 @@ export default async function PublicLegalDocumentPage({
   const publishedAt = formatDate(version.published_at);
   const effectiveFrom = formatDate(version.effective_from);
   const isPoa = version.type === "power_of_attorney";
-  const scopes = isPoa ? poaScopes(version.metadata) : [];
+  const scopes = isPoa ? version.poa_scopes : [];
 
   const addressLines = [
     company.address_line_1,
