@@ -112,9 +112,12 @@ describe('PR326 review: legacy builder separates legal and transport identities'
     expect(raw).toContain('NAD+FR+LEGAL-S:160:SVK+++++++SE')
     expect(raw).toContain('NAD+DO+TECH-R:160:SVK+++++++SE')
   })
-  for (const bad of [{ legalSenderId: '' }, { legalReceiverId: 'A'.repeat(36) }, { legalSenderCountry: 'SWE' }, { legalReceiverCountry: '' }]) {
+  it('rejects an explicit empty legal sender', () => {
+    expect(() => buildProdatMessage({ ...base, legalSenderId: '' })).toThrow('prodat_legal_sender_required:Z03')
+  })
+  for (const bad of [{ legalReceiverId: 'A'.repeat(36) }, { legalSenderCountry: 'SWE' }, { legalReceiverCountry: '' }]) {
     it(`rejects explicit invalid legal metadata ${JSON.stringify(bad)}`, () => {
-      expect(() => buildProdatMessage({ legalSenderId: 'LEGAL-S', ...base, ...bad })).toThrow(/prodat_(legal_party|party_field)_invalid|prodat_legal_sender_required/)
+      expect(() => buildProdatMessage({ legalSenderId: 'LEGAL-S', ...base, ...bad })).toThrow(/prodat_(legal_party|party_field)_invalid/)
     })
   }
 })

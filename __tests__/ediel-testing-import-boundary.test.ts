@@ -37,7 +37,8 @@ describe('test-centre import boundary', () => {
   it('rejects a new production import of a testing module in every import form', () => {
     const file = 'lib/ediel/flows/newFlow.ts'
     expect(scanFixture({ [file]: `import { a } from '@/lib/ediel/testing/agtRegistry'\nexport { b } from '@/lib/ediel/testing/tgtRegistry'\nconst c = await import('@/lib/ediel/testing/selftest')\nconst d = require('../testing/tgtTestData')` }))
-      .toEqual([unreviewed(file, 'agtRegistry'), unreviewed(file, 'selftest'), unreviewed(file, 'tgtRegistry'), unreviewed(file, 'tgtTestData')].sort())
+      .toEqual([unreviewed(file, 'agtRegistry'), unreviewed(file, 'selftest'), unreviewed(file, 'tgtRegistry'), unreviewed(file, 'tgtTestData'),
+        `${file}: production runtime must not re-export lib/ediel/testing/tgtRegistry`].sort())
   })
 
   it('limits a reviewed entry point to its listed modules', () => {
@@ -95,5 +96,67 @@ describe('test-centre import boundary', () => {
       `${policy}: test-centre module may not import or re-export lib/ediel/testing/testCenterRuntimePolicy`,
       `${reexport}: test-centre module may not import or re-export lib/ediel/testing/utiltsAckOverrides`,
     ])
+  })
+
+  it.each([
+    ['a module string held in a variable for require', `const p = '@/lib/ediel/testing/utiltsAckOverrides'; const m = require(p)`],
+    ['require with string concatenation', `const m = require('@/lib/ediel/' + 'testing/utiltsAckOverrides')`],
+    ['import() with string concatenation', `const m = await import('@/lib/ediel/testing/' + 'utiltsAckOverrides')`],
+    ['createRequire', `import { createRequire } from 'module'; const r = createRequire(import.meta.url); r('../testing/utiltsAckOverrides')`],
+    ['import = require', `import m = require('@/lib/ediel/testing/utiltsAckOverrides')`],
+    ['a module mock', `vi.mock('@/lib/ediel/testing/utiltsAckOverrides')`],
+    ['an .mts suffix', `import { x } from '@/lib/ediel/testing/utiltsAckOverrides.mts'`],
+    ['a root-relative path', `import { x } from 'lib/ediel/testing/utiltsAckOverrides'`],
+  ])('catches the gated fixture behind %s', (_label, source) => {
+    const file = 'lib/ediel/flows/newFlow.ts'
+    expect(scanFixture({ [file]: source })).toEqual([gateOnly(file)])
+  })
+
+  it('stops a template dynamic import whose module part is a variable', () => {
+    const file = 'lib/ediel/flows/newFlow.ts'
+    expect(scanFixture({ [file]: 'const n = "x"; const m = await import(`@/lib/ediel/testing/${n}`)' })).toEqual([unreviewed(file, '${n}')])
+  })
+
+  it.each(['types/reexport.ts', 'config/reexport.ts', 'proxy.ts', 'next.config.ts', 'lib/ediel/__tests__/reexport.ts', 'lib/ediel/reexport.test.ts'])(
+    'scans every app source root and test file under it: %s', (file) => {
+      expect(scanFixture({ [file]: `import { x } from '@/lib/ediel/testing/utiltsAckOverrides'` })).toEqual([gateOnly(file)])
+    })
+
+  it.each([
+    ['export *', `export * from '@/lib/ediel/testing/utiltsAckOverrides'`],
+    ['export {…} from', `export { applyUtiltsTestAckPlanOverride } from '@/lib/ediel/testing/utiltsAckOverrides'`],
+  ])('forbids the gate itself to re-export the fixture with %s', (_label, source) => {
+    const gate = 'lib/ediel/rulebook/utiltsAckPolicy.ts'
+    expect(scanFixture({ [gate]: source })).toEqual([`${gate}: production runtime must not re-export lib/ediel/testing/utiltsAckOverrides`])
+  })
+
+  it('forbids a reviewed entry point to re-export its testing module', () => {
+    const file = 'lib/ediel/core/kernel.ts'
+    expect(scanFixture({ [file]: `export * from '@/lib/ediel/testing/negativeFixtureAuthority'` }))
+      .toEqual([`${file}: production runtime must not re-export lib/ediel/testing/negativeFixtureAuthority`])
+  })
+})
+
+describe('legacy AGT adapter lock', () => {
+  const agt = 'lib/ediel/testing/agtEngine.ts'
+  const snapshotCall = `const rendered = renderProdat26A({ context, portalSnapshot: { reasonForTransaction: 'Z22' } })`
+
+  it('lets only the DB01-locked AGT adapter render a legacy portal-snapshot message', () => {
+    expect(scanFixture({
+      [agt]: snapshotCall,
+      'lib/ediel/prodat/engine.ts': `export function renderProdat26A(input: { context: Context; portalSnapshot?: Snapshot }) { return input }`,
+      'lib/customer-cases/engine.ts': `const rendered = renderProdat26A({ context })`,
+    })).toEqual([])
+  })
+
+  it.each(['lib/ediel/intent/renderers/newRenderer.ts', 'app/admin/ediel/preview.ts', 'lib/ediel/testing/tgtEdifact.ts'])(
+    'rejects a portal-snapshot legacy render in %s', (file) => {
+      expect(scanFixture({ [file]: snapshotCall })).toEqual([`${file}: only ${agt} may call renderProdat26A with a portal snapshot`])
+    })
+
+  it('rejects aliasing the legacy adapter outside the AGT adapter', () => {
+    const file = 'lib/ediel/flows/newFlow.ts'
+    expect(scanFixture({ [file]: `import { renderProdat26A as render } from '@/lib/ediel/prodatEngine'` }))
+      .toEqual([`${file}: renderProdat26A may not be aliased outside ${agt}`])
   })
 })

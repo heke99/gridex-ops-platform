@@ -187,6 +187,15 @@ function normalize(file) {
   return file.replaceAll('\\', '/')
 }
 
+// Every source root compiled into the app (tsconfig.app.json) plus config/.
+// Test files and __tests__ folders inside these roots are scanned too.
+const TESTING_SCAN_ROOTS = ['app', 'components', 'lib', 'types', 'config']
+const TESTING_SCAN_ROOT_FILES = ['next.config.ts', 'proxy.ts', 'next-env.d.ts']
+
+// The legacy renderProdat26A adapter keeps the AGT actor as NAD+FR for a
+// portal-snapshot test render. Only the DB01-locked AGT adapter may do that.
+const LEGACY_AGT_ADAPTER = 'lib/ediel/testing/agtEngine.ts'
+
 function sourceFiles(root, relativeRoots, skip) {
   const files = []
   const walk = (dir) => {
@@ -194,13 +203,11 @@ function sourceFiles(root, relativeRoots, skip) {
       const full = path.join(dir, entry.name)
       const relative = normalize(path.relative(root, full))
       if (entry.isDirectory()) {
-        if (['node_modules', '.next', '__tests__'].includes(entry.name) || skip(relative)) continue
+        if (['node_modules', '.next'].includes(entry.name) || skip(relative)) continue
         walk(full)
         continue
       }
-      if (!/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) continue
-      if (/\.(?:test|spec)\./.test(entry.name)) continue
-      files.push(relative)
+      if (/\.(?:[cm]?[jt]sx?)$/.test(entry.name)) files.push(relative)
     }
   }
   for (const relative of relativeRoots) {
@@ -209,33 +216,70 @@ function sourceFiles(root, relativeRoots, skip) {
   return files
 }
 
-// Every static, re-export, dynamic (also template), require and side-effect form.
+function appSourceFiles(root) {
+  const files = sourceFiles(root, TESTING_SCAN_ROOTS, (relative) => relative === TESTING_ROOT)
+  for (const file of TESTING_SCAN_ROOT_FILES) if (fs.existsSync(path.join(root, file))) files.push(file)
+  return files
+}
+
+// Every string that can name a module: static, re-export, side-effect,
+// dynamic, require, createRequire, mocks and string variables. Adjacent
+// literals joined with + are concatenated; a template keeps its ${} text.
 function testingImportSpecifiers(source) {
   const specifiers = []
-  for (const pattern of [
-    /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(['"`])([^'"`]+)\1/g,
-    /\bimport\s*(['"`])([^'"`]+)\1/g,
-  ]) {
-    for (const match of source.matchAll(pattern)) specifiers.push(match[2])
+  const literal = /(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g
+  const pieces = []
+  for (const match of source.matchAll(literal)) pieces.push({ start: match.index, end: match.index + match[0].length, value: match[2] })
+  for (let index = 0; index < pieces.length; index++) {
+    let value = pieces[index].value
+    while (index + 1 < pieces.length && /^\s*\+\s*$/.test(source.slice(pieces[index].end, pieces[index + 1].start))) {
+      value += pieces[index + 1].value
+      index++
+    }
+    specifiers.push(value)
   }
   return specifiers
+}
+
+function reexportSpecifiers(source) {
+  return [...source.matchAll(/\bexport\s*(?:type\s*)?(?:\*(?:\s*as\s+\w+)?|\{[^}]*\})\s*from\s*(['"`])([^'"`]+)\1/g)].map((match) => match[2])
 }
 
 function testingModuleOf(importer, specifier) {
   let resolved
   if (specifier.startsWith('.')) resolved = path.posix.normalize(path.posix.join(path.posix.dirname(importer), specifier))
   else if (specifier.startsWith('@/')) resolved = path.posix.normalize(specifier.slice(2))
+  else if (specifier.startsWith('lib/')) resolved = path.posix.normalize(specifier)
   else return null
-  resolved = resolved.replace(/\.(?:ts|tsx|js|jsx|mjs|cjs)$/, '').replace(/\/index$/, '')
+  resolved = resolved.replace(/\.(?:[cm]?[jt]sx?)$/, '').replace(/\/index$/, '')
   if (resolved === TESTING_ROOT) return 'index'
   return resolved.startsWith(`${TESTING_ROOT}/`) ? resolved.slice(TESTING_ROOT.length + 1) : null
 }
 
+// Argument text of each call to name(...), with balanced parentheses.
+function callArguments(source, name) {
+  const calls = []
+  for (const match of source.matchAll(new RegExp(`(?<!function\\s+)\\b${name}\\s*\\(`, 'g'))) {
+    let depth = 1, index = match.index + match[0].length
+    const start = index
+    while (index < source.length && depth > 0) {
+      if (source[index] === '(') depth++
+      else if (source[index] === ')') depth--
+      index++
+    }
+    calls.push(source.slice(start, index - 1))
+  }
+  return calls
+}
+
 function scanTestingImports(root) {
   const violations = []
-  const runtime = sourceFiles(root, ['lib', 'app', 'components'], (relative) => relative === TESTING_ROOT)
-  for (const relative of runtime) {
+  for (const relative of appSourceFiles(root)) {
     const source = fs.readFileSync(path.join(root, relative), 'utf8')
+    for (const specifier of reexportSpecifiers(source)) {
+      const testingModule = testingModuleOf(relative, specifier)
+      if (testingModule) violations.push(`${relative}: production runtime must not re-export ${TESTING_ROOT}/${testingModule}`)
+    }
     for (const specifier of testingImportSpecifiers(source)) {
       const testingModule = testingModuleOf(relative, specifier)
       if (!testingModule) continue
@@ -263,6 +307,18 @@ function scanTestingImports(root) {
       if (!TESTING_INTERNAL_GATED_IMPORTERS.get(testingModule).includes(importer)) {
         violations.push(`${relative}: test-centre module may not import or re-export ${TESTING_ROOT}/${testingModule}`)
       }
+    }
+  }
+  // Only the DB01-locked AGT adapter may render a legacy portal-snapshot
+  // message whose NAD+FR is its own AGT actor.
+  for (const relative of [...appSourceFiles(root), ...sourceFiles(root, [TESTING_ROOT], () => false)]) {
+    if (relative === LEGACY_AGT_ADAPTER) continue
+    const source = fs.readFileSync(path.join(root, relative), 'utf8')
+    if (/\brenderProdat26A\s+as\b/.test(source)) {
+      violations.push(`${relative}: renderProdat26A may not be aliased outside ${LEGACY_AGT_ADAPTER}`)
+    }
+    if (callArguments(source, 'renderProdat26A').some((argument) => /\bportalSnapshot\b/.test(argument))) {
+      violations.push(`${relative}: only ${LEGACY_AGT_ADAPTER} may call renderProdat26A with a portal snapshot`)
     }
   }
   return violations
