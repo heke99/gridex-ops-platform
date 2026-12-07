@@ -24,12 +24,15 @@ const changes: Record<string, string> = {
   renameAway: `ALTER FUNCTION gridex_ediel_wire_namespace.keys(text) RENAME TO keys_old;`,
   renameInto: `ALTER FUNCTION gridex_ediel_wire_namespace.keys_v2(text) RENAME TO keys;`,
   setSchemaInto: `ALTER FUNCTION public.wire_tokens_v1(text) SET SCHEMA gridex_utilts_binding;`,
+  executeCaller: `DO $d$BEGIN EXECUTE 'SELECT 1'; END $d$;\nCREATE FUNCTION public.f(p text) RETURNS jsonb LANGUAGE sql AS $$ SELECT gridex_utilts_binding.wire_tokens_v1(p) $$;`,
   bodyReplacement: `DO $x$DECLARE f record; BEGIN SELECT p.prosrc, pg_get_functiondef(p.oid) d INTO f FROM pg_proc p
  WHERE p.oid = to_regprocedure('gridex_ediel_ack_guide.utilts_reference_constraints_v1()');
  EXECUTE replace(f.d, f.prosrc, f.prosrc); END $x$;`,
   executeFormat: `DO $d$BEGIN EXECUTE format('CREATE OR REPLACE FUNCTION %I.%I(p text) RETURNS jsonb LANGUAGE sql AS $b$ SELECT NULL::jsonb $b$','gridex_ediel_wire_namespace','keys'); END $d$;`,
   executeConcatenated: `DO $d$BEGIN EXECUTE 'CREATE OR REPLACE FUNCTION gridex_ediel_'||'wire_namespace.'||'ke'||'ys(p text) RETURNS jsonb LANGUAGE sql AS $b$ SELECT NULL::jsonb $b$'; END $d$;`,
   editionsMutation: `UPDATE gridex_ediel_ack_guide.editions SET projection = projection;`,
+  editionsUpsert: `INSERT INTO gridex_ediel_ack_guide.editions(source_version,input_manifest,projection) VALUES('a','{}','{}') ON CONFLICT (source_version) DO UPDATE SET projection = EXCLUDED.projection;`,
+  editionsColumn: `ALTER TABLE gridex_ediel_ack_guide.editions ALTER COLUMN projection TYPE jsonb USING '{}'::jsonb;`,
 }
 
 describe('wire-namespace ledger rebuild guard', () => {
@@ -52,6 +55,16 @@ describe('wire-namespace ledger rebuild guard', () => {
     expect(check(`CREATE OR REPLACE FUNCTION public.keys_report(p text) RETURNS text LANGUAGE sql AS $$ SELECT p $$;`)).toEqual([])
     expect(check(KEYS, '20261208530000_ediel_wire_namespace_legacy_ledger.sql')).toEqual([])
     expect(check(KEYS, '20261002233500_earlier.sql')).toEqual([])
+  })
+
+  it('does not count a schema name alone, non-dynamic EXECUTE, other functions moved into a schema, or edition guards', () => {
+    expect(check(`DO $d$BEGIN EXECUTE format('ALTER TABLE %I.x ENABLE ROW LEVEL SECURITY','gridex_ediel_ack_guide'); END $d$;`)).toEqual([])
+    expect(check(`DO $d$BEGIN v_mode := 'jsonb_object_keys'; EXECUTE 'SELECT 1'; END $d$;`)).toEqual([])
+    expect(check(`GRANT EXECUTE ON FUNCTION gridex_ediel_wire_namespace.keys(text) TO service_role;\nREVOKE EXECUTE ON FUNCTION gridex_utilts_binding.wire_tokens_v1(text) FROM PUBLIC;`)).toEqual([])
+    expect(check(`CREATE TRIGGER t BEFORE INSERT ON public.x FOR EACH ROW EXECUTE FUNCTION public.f();\nSELECT gridex_utilts_binding.wire_tokens_v1('x');`)).toEqual([])
+    expect(check(`SELECT has_function_privilege('anon','gridex_ediel_wire_namespace.keys(text)','EXECUTE');`)).toEqual([])
+    expect(check(`ALTER FUNCTION public.persist_v1(uuid) SET SCHEMA gridex_utilts_binding;`)).toEqual([])
+    expect(check(`ALTER TABLE gridex_ediel_ack_guide.editions ENABLE ROW LEVEL SECURITY;\nINSERT INTO gridex_ediel_ack_guide.editions(source_version,input_manifest,projection) VALUES('b','{}','{}');`)).toEqual([])
   })
 
   it('passes the repository migrations', () => {
