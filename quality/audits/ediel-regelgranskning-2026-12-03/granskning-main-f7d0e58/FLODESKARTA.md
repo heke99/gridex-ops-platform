@@ -6,6 +6,113 @@ Fel-ID hänvisar till `FELREGISTER.md`. "Nytt" betyder att felet hittades i gran
 
 Sökvägar som börjar med `granskning2/` och `granskning1/` pekar på prov i lokala arbetskataloger. Proven finns kopierade i `underlag/prov/`.
 
+## Slutligt status efter felkontrollen (läs först)
+
+Flödeskartan skrevs av områdesgranskarna före felkontrollen. Därför använder kartan ibland granskarnas egna arbets-ID, och några fel som kartan pekar ut avfärdades senare. Det slutliga utfallet står i `FELREGISTER.md` och i `JAMFORELSE_v54_mot_main.jsonl.gz`.
+
+**Avfärdade i felkontrollen** (kartan markerar dem som fel, men de är inte fel):
+- **FS-10 [OK, avfärdat]:** Z13 kräver redan avtal med nätföretaget. Kontrollen görs i SQL-lagret.
+- **C2N-Z03Z25-14M [avfärdat, nätets kontroll]:** gränsen på 14 månader kontrolleras av nätet.
+- **D-AVGIFT-DGI [avfärdat]:** avgiften är nätets rätt, inte Gridex plikt.
+- **E2-Z04A-BILATERAL [avfärdat]:** Z26 kräver bilateral överenskommelse, så det är rätt att hålla meddelandet.
+- **F-508-TIMAVTAL [avfärdat]:** avtalskravet gäller avsändaren, och mottagarens kontroll är frivillig.
+- **G2-D13-REVISIONSORDNING [avfärdat, OK]:** en äldre revision som kommer sent sparas som icke aktuell historik sedan migrering 20261003150200.
+
+**Rättad klassning och rättade datum:**
+- B-F327-KLOCKA [FEL MOT BESLUT E19] är **FEL MOT BESLUT** (E19), inte FEL.
+- 24 h för Z04L gäller **från 2026-12-31** (ägarbeslut F-016 och EU 2026/855). Där kartan skriver 2027-01-01 är det branschens besked.
+
+**Översättning av granskarnas arbets-ID till registrets fel-ID.** Regel-ID ur matrisen, till exempel EIFS-D-…, U-F-… och U-K-…, är inte fel-ID och står inte i tabellen.
+
+| Arbets-ID i kartan | Fel-ID i FELREGISTER | Anmärkning |
+|---|---|---|
+| A-3 | 27A-GLOBAL | samma fel |
+| A-4 | F-509 | samma fel |
+| A-5 | F-511, G2-ELEMENT-MOTT | samma fel |
+| A-BILAGA5-PROV | G2-A-BILAGA5-PROV | samma fel |
+| A-KATALOG-IDENTITET | G2-A-KATALOG-IDENTITET | samma fel |
+| A-OMSANDNING-UNB | G2-A-OMSANDNING-UNB | samma fel |
+| B-F327-KLOCKA [FEL MOT BESLUT E19] | G2-F327-KLOCKA | samma fel |
+| B-STRUKTUR-MAX | G2-STRUKTUR-MAX | samma fel |
+| B-TLS-KLARTEXT | G2-TLS-KLARTEXT | samma fel |
+| B-Z06-210 | G2-Z06-210 | samma fel |
+| B-Z10M-214 | G2-Z10M-214, C2-Z10M | samma fel |
+| C1A-DUBBEL-LI | G2-DUBBEL-LI | samma fel |
+| C1A-KUNDBESKED-ANNULLERING | G2-KUNDBESKED-ANNULLERING | samma fel |
+| C1A-SE2-SAND | G2-SE2-SAND | samma fel |
+| C1A-SKYDDAD-ID | G2-SKYDDAD-ID | samma fel |
+| C1A-SLUTFAKTURA | G2-SLUTFAKTURA | samma fel |
+| C1A-TVIST | G2-TVIST | samma fel |
+| C1A-Z05-BRP | G2-Z05-BRP | samma fel |
+| C1b-N1 | G2-Z03C-SPARR | samma fel |
+| C1b-N10 | G2-DTM51-DUBBEL | samma fel |
+| C1b-N11 | G2-BINDNINGSTID-SPARR | samma fel |
+| C1b-N12 | G2-FELKOD-41-42 | samma fel |
+| C1b-N13 | – (falskt positiv: grått fält får kontrolleras) | samma fel |
+| C1b-N14 | V2-KORRELATION | samma fel |
+| C1b-N16 | C2-SANDFRIST (bevakning Z08H → Z05) | samma fel |
+| C1b-N2 | G2-Z04LK-DATUM | samma fel |
+| C1b-N3 | G2-SG14-KARDINALITET | samma fel |
+| C1b-N4 | G2-233-209 | samma fel |
+| C1b-N5 | V2-313 | samma fel |
+| C1b-N6 | V2-311-312 (närliggande: UNB/0026 ger intern granskning) | samma fel |
+| C1b-N7 | V2-KORRELATION | samma fel |
+| C1b-N8 | E-A903-KODER | samma fel |
+| C1b-N9 | V2-KODLISTA-MOTT | samma fel |
+| C2N-210-FRAMTID | G2-Z06-210 | samma fel |
+| C2N-314-TOM | – | inget fel efter felkontroll |
+| C2N-319-DUBBEL | G2-Z04D-319 | samma fel |
+| C2N-319-OKAND | G2-Z04D-319 | samma fel |
+| C2N-ANVISAD-INFO | G2-ANVISAD-INFO | samma fel |
+| C2N-BRP-BORTFALL | G2-BRP-BORTFALL | samma fel |
+| C2N-REG2-242 | G2-REG2-242 | samma fel |
+| C2N-RFF-DUBBEL | G2-SANDKONTROLL | samma fel |
+| C2N-SAND-XKOMP | G2-SANDKONTROLL | samma fel |
+| C2N-UPPSAGNING-2027 | G2-UPPSAGNING-2027 | samma fel |
+| C2N-Z03Z25-14M [avfärdat, nätets kontroll] | – | inget fel efter felkontroll |
+| C2N-Z06E-ICKEDOD | G2-Z06E-ICKEDOD | samma fel |
+| C2N-Z09D-SLUT-Z03 | G2-Z09D-SLUT-Z03 | samma fel |
+| D-327-PERIOD-109 | G2-D-327-PERIOD-109 | samma fel |
+| D-ACK-ERC-KATALOG | G2-D-ACK-ERC-KATALOG | samma fel |
+| D-AVGIFT-DGI [avfärdat] | – | inget fel efter felkontroll |
+| D-KUNDINFO-MINASIDOR | G2-D-KUNDINFO-MINASIDOR | samma fel |
+| D-OMBUD-AVTAL | G2-D-OMBUD-AVTAL | samma fel |
+| D-TENANT-ACK-OMBUD | G2-D-TENANT-ACK-OMBUD | samma fel |
+| D-Z13-NATAVTALSSTART | G2-D-Z13-NATAVTALSSTART | samma fel |
+| D-Z15-DYGNSSKIFTE | G2-D-Z15-DYGNSSKIFTE | samma fel |
+| D-Z15C-693 | G2-D-Z15C-693 | samma fel |
+| D-Z18-UTLOSARE | G2-D-Z18-UTLOSARE | samma fel |
+| E2-PRODAT-BILAGA4 | G2-PRODAT-BILAGA4 | samma fel |
+| E2-UNH-KATALOG | G2-UTILTS-UNH-KATALOG | samma fel |
+| E2-UTILTS-BILAGA1 | G2-UTILTS-BILAGA1, G2-UTILTS-508-UPPLOSNING | samma fel |
+| E2-UTILTS-FRAMTID | G2-UTILTS-FRAMTID | samma fel |
+| E2-Z04A-BILATERAL [avfärdat] | – | inget fel efter felkontroll |
+| E2-Z04L-KORRELATION | V2-KORRELATION, V2-260 | samma fel |
+| E2-Z05H-FALTFEL | G2-Z05H-FALTFEL | samma fel |
+| F-010 | G2-DUBBEL-LI | samma fel |
+| F-011 | G-SISTAHAND | samma fel |
+| F-025 | C2-SANDFRIST | samma fel |
+| F-041 | G-SISTAHAND | samma fel |
+| F-206-OFFSET | G2-206-OFFSET | samma fel |
+| F-508-TIMAVTAL [avfärdat] | – | inget fel efter felkontroll |
+| F-DGI-HOLD | G2-DGI-HOLD | samma fel |
+| F-E73-260A | F-E73-BYGG, G2-E73-260A | samma fel |
+| F-E73-TIDPUNKT | G2-E73-TIDPUNKT | samma fel |
+| F-ELEMENT-MOTT | G2-ELEMENT-MOTT, F-E73-BYGG | samma fel |
+| F-PAST | – | inget fel efter felkontroll |
+| F-S05-532 | G2-S05-532 | samma fel |
+| F-S05-VALUTA | G2-S05-VALUTA | samma fel |
+| G2-D13-REVISIONSORDNING [avfärdat, OK] | – | falskt positiv i felkontrollen (inget fel) |
+| G2-E13-KARANTAN | G2-UTILTS-E10-E50 | samma fel |
+| G2-E14-E50 | G2-UTILTS-E10-E50 | samma fel |
+| U-E66 | G2-E66-BYGG-SKALAR | samma fel |
+| U-E66-BYGG-SKALAR | G2-E66-BYGG-SKALAR | samma fel |
+| U-E66-DELNING | se FELREGISTER, samma flöde | ingen direkt motsvarighet |
+| U-E66-TIMAVTAL | – | inget fel efter felkontroll |
+| U-F | F-VILLKOR, F-ERR-MOTTAG | samma fel |
+| U-TIMVARDE-AVTAL | – | inget fel efter felkontroll |
+| U-UPPLOSNING-DELBARHET | G2-UTILTS-508-UPPLOSNING | samma fel |
+
 ## Innehåll
 
 - [Kuvert, transport och CONTRL](#a)
@@ -530,7 +637,7 @@ Roller: Gridex är DDQ (elhandlare) och DGI (energitjänsteföretag) med Ediel-i
   - FEL C2-Z09B: månadsspärren saknar H §4.2.2:s undantag (KRAV-E841611 och KRAV-0404DD0 spärras).
   - FEL C2-SANDFRIST: Z08H- och Z09F/G-frister är bara katalogdata.
   - SAKNAS EIFS-D-10-02-012: ingen spärr mot Z09D vid tvist.
-  - SAKNAS FS-10: Z13 spärras inte när avtal med nätföretaget saknas.
+  - SAKNAS FS-10 [OK, avfärdat]: Z13 spärras inte när avtal med nätföretaget saknas.
   - FEL V2-Z13-21D: 21-dagarsregeln för Z13 saknas.
   - SAKNAS VS-1202: samtycke till dynamiskt pris före avtal.
 
@@ -553,7 +660,7 @@ Roller: Gridex är DDQ (elhandlare) och DGI (energitjänsteföretag) med Ediel-i
   - `lib/ediel/rulebook/canonicalPolicyFieldValidator.ts:153`
 - **STATUS:**
   - OK: de tryckta exemplen för Z03L, Z08H, Z09B/D/F/G, Z13 och Z18 godtas av den utgående policyn (`ex4`).
-  - FEL **B-F327-KLOCKA (nytt)**: 327 skrivs som samma ögonblick i normaltid. Exempel: 2026-06-18 00:00 sommartid blir 202606172300, men provet kräver 202606180000. 2027-04-01 00:00 blir 202703312300, alltså fel dag. Gäller V31-TIDPROV-02/04/05/08/09.
+  - FEL **B-F327-KLOCKA [FEL MOT BESLUT E19] (nytt)**: 327 skrivs som samma ögonblick i normaltid. Exempel: 2026-06-18 00:00 sommartid blir 202606172300, men provet kräver 202606180000. 2027-04-01 00:00 blir 202703312300, alltså fel dag. Gäller V31-TIDPROV-02/04/05/08/09.
   - TROLIG V2-SEND-KODLISTA: 217/222/506 tas som fri text.
   - FEL V2-Z18-E37.
   - SAKNAS 27A-GLOBAL: E2SE7A.
@@ -650,7 +757,7 @@ UTANFÖR omfattar:
 1. **B-Z10M-214.** Saknad eller nollställd konstant (214) godtas i mottagen Z10M och Z04. Villkoret utvärderas bara vid bygge (decisionPhase pre_wire_readings_aggregate i `prodatDependentConditionEngine.ts:204,321`). TGT 2.4.2 ger därför positiv APERAK i stället för negativ.
 2. **B-Z06-210.** Villkoret för fält 210 i Z06E/F/G ("ändringen gäller före leveransstart") prövas aldrig vid mottagning. Saknat eller ogiltigt 210 (även 202613990000) ger positiv APERAK, fast Gridex känner sin egen leveransstart.
 3. **B-STRUKTUR-MAX.** P:s maxantal för FTX (huvud och SG8), SG4 och SG6 kontrolleras inte vid mottagning.
-4. **B-F327-KLOCKA.** Z18 fält 327 skrivs som normaltidsögonblick (…2300, ibland föregående dag) i stället för datum med klockdelen 0000.
+4. **B-F327-KLOCKA [FEL MOT BESLUT E19].** Z18 fält 327 skrivs som normaltidsögonblick (…2300, ibland föregående dag) i stället för datum med klockdelen 0000.
 5. **B-TLS-KLARTEXT.** Saknat mottagarcertifikat stoppar PRODAT tills ett undantag godkänts. Ingen automatisk klartext över TLS med larm.
 6. **Testmotorn.** Kvittensrådet styrs av textmarkören "1.5.1" (`ackDecisionEngine.ts:86`).
 7. **Kundsidan som elhandlare saknas helt:**
@@ -1092,7 +1199,7 @@ Flödet: N skickar Z04/Z26 (Z04A) till Gridex som anvisad leverantör. Gridex sk
 5. **Bilateral Z25 (Z03/Z04/Z05)**
    - HUR: Z25 kräver verifierad bilateral kapabilitet per motpart (V32-TYP-*, V32-BESLUT-11/12).
    - VAR: `lib/ediel/core/prodatBilateralSourceCapability.ts`
-   - STATUS: OK. SAKNAS: 14-månadersgränsen för Z03/Z25 prövas inte (C2N-Z03Z25-14M).
+   - STATUS: OK. SAKNAS: 14-månadersgränsen för Z03/Z25 prövas inte (C2N-Z03Z25-14M [avfärdat, nätets kontroll]).
 6. **Från 2027-07-01: sistahandsleverantör**
    - HUR: Z04A ska bara användas vid övertagande. F260 ska kontrolleras mot leverantörens roll. Beslut F-011 och F-041 gäller. Anvisade avtal konverteras.
    - VAR: `git grep sistahand/last_resort` ger inga träffar. `lib/ediel/rulebook/deadlinePolicy.ts:93-96`
@@ -1189,7 +1296,7 @@ Roller: Gridex är DGI (energitjänsteföretag) och DDQ (elhandlare) med Ediel-i
 | Påtal vid utebliven kvittens | Inom 3 vardagar. | EIFS-D-01-04-003 | `lib/ediel/sla/createAckTimers.ts:25-38` (bara 30 minuter) | SAKNAS, G-BEVAKNING-PATAL |
 | Kundinformation | Efter positiv APERAK. | KRAV-8248C6D: informera kunden om att godkänna på nätets Mina sidor. | `lib/ediel/permissions/permissionStateMachine.ts:38-39` (bara tillståndsbyte) | **SAKNAS**, D-KUNDINFO-MINASIDOR (nytt) |
 | Bevakning av svar | 21 dagar för Z14 (TM-ESCO21) och en intern påminnelse efter 24 timmar. Ägaren har beslutat att 24 timmar är avsiktligt. | H §11.3 | `lib/ediel/businessExpectations.ts:31-46`; `lib/inbound-mail/inboundOverdueMonitor.ts:43,108-126` | OK |
-| Avgift till nätet | Vid varje Z13-åtgärd. | KRAV-CBDE568 | Ingen kodväg | SAKNAS, D-AVGIFT-DGI (nytt, lågt) |
+| Avgift till nätet | Vid varje Z13-åtgärd. | KRAV-CBDE568 | Ingen kodväg | SAKNAS, D-AVGIFT-DGI [avfärdat] (nytt, lågt) |
 
 ### 1B. Svar: nätet skickar Z14V, Z14VH eller Z14N till Gridex
 
@@ -1295,7 +1402,7 @@ FEL per säkerhet: HÄRLEDD 11 och KÄLLA 1.
 6. D-327-PERIOD-109: 327 som period avvisas utan APERAK, i stället för 40/109.
 7. D-Z15-DYGNSSKIFTE: rapporteringen stoppas vid 327-tidpunkten, inte vid nästa dygnsskifte.
 8. D-Z15C-693: DTM+693 i Z15C jämförs inte med originalet.
-9. D-KUNDINFO-MINASIDOR och D-AVGIFT-DGI saknas (lågt).
+9. D-KUNDINFO-MINASIDOR och D-AVGIFT-DGI [avfärdat] saknas (lågt).
 
 **Tidigare kluster som bekräftas för raderna:** V2-KORRELATION och E-A903-KODER (bekräftade med prov), V2-311-312, G-BEVAKNING-PATAL och G-PROVREGISTER (AGT E5/E6 förväntar positiv APERAK).
 
@@ -1346,7 +1453,7 @@ Nätet (eller BRP för S05) skickar PRODAT eller UTILTS till Gridex. Gridex svar
 | 1. Mottagning och dubbletter | Frist 30 min räknas från Gridex mottagning (`message_received_at`). | Dedupe på mailbox-id och avsändare + UNB/0020. Återanvänt UNB/0020 ska ge negativt CONTRL (T s. 24, beslut D12/E11). Koden ger PRODAT-APERAK 40/103 "Dubblett av meddelandet" med alla RFF+Z07/LI under ett ERC; UTILTS-dubbletter hålls utan kvittens. Återanvänt UTILTS 203/505 (nytt UNB) ger 42/203 eller 42/505 (U-K-122-1-08, U-K-123-1-09). Återanvänt PRODAT BGM/1004 med nytt UNB betraktas som nytt original. | `lib/ediel/core/dedupe.ts:60-100`; `lib/ediel/orchestrator/autoAckOrchestrator.ts:36-52`; `lib/ediel/inbound/duplicateResponses.ts:26-80`; `lib/ediel/utiltsEngine.ts:487-505` | FEL (A-UNB-DUBBLETT, E-DUBBLETT-SG4). OK för UTILTS 203/505. |
 | 2. Syntax och CONTRL | Direkt. | Syntax ger CONTRL 1 eller 4. Okänd UNH-katalog (0051/0052/0054) ger grammatik `unavailable`; meddelandet hålls utan CONTRL och utan APERAK (U-K-121-1-05..07). | `lib/ediel/core/syntaxValidator.ts:72-126`; `lib/ediel/flows/inboundProcessing.ts:1001-1060` | OK för vanlig syntax. FEL: E2-UNH-KATALOG (ny). |
 | 3. Mottagare och tenant | Direkt. | Fel juridisk mottagare (NAD+DO, 208) eller fel subadress ska ge negativ APERAK (P s. 90; WD-17, V31-AK-A-SUB). Koden ger positiv APERAK för fel NAD+DO och stoppar utan APERAK vid olöst routing. | `lib/ediel/tenant/resolveInboundTenant.ts:91-136,196-215`; `lib/ediel/flows/inboundProcessing.ts:1103-1117` | FEL (E-FEL-MOTTAGARE-208) |
-| 4. Version och policy | PRODAT 26.A till 2027-03-31, 27.A (E2SE7A) från 2027-04-01 med två veckors överlapp (T §1.4). UTILTS 25.A-5 från 2026-10-01 med 25-A-3 t.o.m. 2026-10-14. | Profil väljs ur UNH/0057 och datum. Okänd UTILTS-version eller BPI kastar undantag i stället för 42/312 eller 42/311. Z04A (Z26) kräver bilateral förmåga och hålls annars för manuell granskning utan APERAK, fast P §2.6 bara kräver avtal för "övrig" användning. Z25 (H) kräver bilateral förmåga; Z04H har egen gren för fysiska fältfel, Z05H saknar den. | `lib/ediel/rulebook/guideRegistry.ts:128-155,278-317`; `lib/ediel/utiltsEngine.ts:1096-1100`; `lib/ediel/rulebook/utiltsApplicationReference.ts:152`; `lib/ediel/rulebook/prodatSubtypeRegistry.ts:55-57`; `lib/ediel/core/runtimeDecision.ts:560-580,935-1060`; `lib/ediel/flows/inboundProcessing.ts:536-544` | FEL: 27A-GLOBAL (E2SE7A saknas), F-311, F-312, E2-Z04A-BILATERAL (ny), E2-Z05H-FALTFEL (ny). OK: UTILTS övergångsfönster, Z04H. |
+| 4. Version och policy | PRODAT 26.A till 2027-03-31, 27.A (E2SE7A) från 2027-04-01 med två veckors överlapp (T §1.4). UTILTS 25.A-5 från 2026-10-01 med 25-A-3 t.o.m. 2026-10-14. | Profil väljs ur UNH/0057 och datum. Okänd UTILTS-version eller BPI kastar undantag i stället för 42/312 eller 42/311. Z04A (Z26) kräver bilateral förmåga och hålls annars för manuell granskning utan APERAK, fast P §2.6 bara kräver avtal för "övrig" användning. Z25 (H) kräver bilateral förmåga; Z04H har egen gren för fysiska fältfel, Z05H saknar den. | `lib/ediel/rulebook/guideRegistry.ts:128-155,278-317`; `lib/ediel/utiltsEngine.ts:1096-1100`; `lib/ediel/rulebook/utiltsApplicationReference.ts:152`; `lib/ediel/rulebook/prodatSubtypeRegistry.ts:55-57`; `lib/ediel/core/runtimeDecision.ts:560-580,935-1060`; `lib/ediel/flows/inboundProcessing.ts:536-544` | FEL: 27A-GLOBAL (E2SE7A saknas), F-311, F-312, E2-Z04A-BILATERAL [avfärdat] (ny), E2-Z05H-FALTFEL (ny). OK: UTILTS övergångsfönster, Z04H. |
 | 5a. Validering PRODAT | Direkt. | Fältmatris R/D/O/– (P §2.2), datumformat, kodlistor och korrelation enligt Bilaga 4. Fungerar: saknat R-fält (41), datumformat (42/210, 302, 326, 327), 306, 323, 324, 506, 213 < 0, tomma 226/228/231/232/234, saknad NAD+IT. Saknas: 205 i framtiden; kodlistor 217, 220, 222, 242, 254, 259, 310, 513 (Z14); 214/218 > 0; 233 = 209; 227 kontrollsiffra; 262 och 207 mot Ediel-registret (A903 110); 260 och 319 i mottagarens system; 209/226/260 mot egen Z03/Z01/Z13/Z18. Utelämnad 313 avvisar hela meddelandet (41/313). Fält som inte används (–) avvisas inte, utom extra C829 i Z15. | `lib/ediel/prodat/prodat26AFieldMatrix.ts:39-115`; `lib/ediel/rulebook/fieldMatrix.ts:617-760`; `lib/ediel/prodat/prodatHeaderDateRejection.ts:31-36`; `lib/ediel/prodat/prodatPriorPermissionFlow.ts:63-101`; `lib/ediel/flows/inboundProcessing.ts:733-788` | FEL: E-F205-FRAMTID, V2-KODLISTA-MOTT, C2-217-254-KOD, V2-Z14-MOTT, V2-227, V2-260, V2-KORRELATION, E-A903-KODER, E-F313-UTELAMNAD, V2-Z15-C829, E2-PRODAT-BILAGA4 (ny), E2-Z04L-KORRELATION (ny) |
 | 5b. Validering UTILTS | Direkt. | Rubrik (headerGuide), fältmatris (bara närvaro och X), nätområde (3 tecken, SVK, 260), 209/533 GS1 och 9/89, IDE+24, decimaler, enhet. Funktionsfel (E-koder) ger UTILTS-ERR i stället för APERAK (U §5). Saknas: värde- och kodkontroller i Bilaga 1 för transaktionens NAD, LIN/3055, PIA 7143/1131/3055, STS+7 1131/3055 och 223-lista, CCI/CAV 3055 och koder, SEQ ej blankt, RFF MG/SE/AES och GS1 för SE, QTY/6063, SG11 DTM och STS+8, SG12, MOA/PRI/CUX, 508 mot 2379 (utom S02), framtidskontroll för 245/512/532/530. Mottagen UTILTS-ERR prövas inte alls. | `lib/ediel/utilts/headerGuide.ts:11-229`; `lib/ediel/utilts/fieldMatrixProjection.ts:48-58,129-141`; `lib/ediel/utiltsEngine.ts:527-700`; `lib/ediel/utilts/quantityPrecision.ts:25-64`; `lib/ediel/utiltsEngine.part-1.ts:1140-1150,1473-1485` | OK för det som finns. FEL: E2-UTILTS-BILAGA1 (ny), E2-UTILTS-FRAMTID (ny), F-223, F-254-513, F-506, F-511, F-VILLKOR, F-ERR-MOTTAG, F-264, F-OANVANT-X |
 | 6. Felkodsval | Direkt. | PRODAT: ERC 41 = saknas, 42 = fel innehåll, A904 = fältnummer, A905 = "<fältnamn> saknas" eller "Felaktigt <fältnamn> <värde>", max 70 tecken, ett ERC per fel (P §3.3 s. 92–96). ERC 40 + A903 används bara för 103 (dubblett) och 109; 100, 102, 104–108 och 110 genereras inte (AP-PRODAT-A903, V31-AK-A903-*). A905 för 227 skrivs "Kund-id" (TGT: "kund-id"). Reservgren ger ERC 40 med A903 "40". UTILTS: ERC 41/42 med A904 och "MANDATORY FIELD MISSING" eller "INCORRECT DATA <värde>". | `lib/ediel/prodat/prodatDiagnosticProjection.ts:12-71`; `lib/ediel/prodat/prodatAperakText.ts:5-80`; `lib/ediel/prodat/prodatFieldDiagnostic.ts:24,120`; `lib/ediel/aperakEngine.ts:156-195`; `lib/ediel/utiltsEngine.part-1.ts:1487-1500` | OK för 41/42. FEL: E-A903-KODER, E-A905-KUNDID. |
@@ -1365,7 +1472,7 @@ Nätet (eller BRP för S05) skickar PRODAT eller UTILTS till Gridex. Gridex svar
 
 **Viktigaste nya fel (E2-):**
 1. **E2-UTILTS-BILAGA1 och E2-UTILTS-FRAMTID:** mottagen UTILTS prövas i stort sett bara för närvaro. Felaktiga koder och kvalificerare (NAD-roll, fyrsiffrigt Ediel-id, 1131/3055, 223-lista, 7143, SEQ tom, RFF MG/SE/AES, QTY/6063, SG11/SG12, MOA/PRI/CUX, 508 mot 2379) och framtida 245/512/532/530 ger positiv APERAK. Det rör 60 rader, kopplat till F-klustren.
-2. **E2-Z04A-BILATERAL:** varje mottaget Z04A behandlas som bilateralt och hålls för manuell granskning utan APERAK (`prodatSubtypeRegistry.ts:56-57`). P §2.6 kräver avtal bara för "övrig" användning, så ett giltigt anvisningsärende missar 30-minutersfristen.
+2. **E2-Z04A-BILATERAL [avfärdat]:** varje mottaget Z04A behandlas som bilateralt och hålls för manuell granskning utan APERAK (`prodatSubtypeRegistry.ts:56-57`). P §2.6 kräver avtal bara för "övrig" användning, så ett giltigt anvisningsärende missar 30-minutersfristen.
 3. **E2-Z04L-KORRELATION:** Z04L/Z02/Z04C som inte stämmer mot egen Z03/Z01/Z04A får positiv APERAK och läggs i adminkö (`inboundProcessing.ts:733-788`). Bilaga 4 kräver negativ APERAK (samma 209, 226, 260).
 4. **E2-UNH-KATALOG:** avvikande UNH 0051/0052/0054 hålls helt utan kvittens (`inboundProcessing.ts:1001-1007`).
 5. **E2-PRODAT-BILAGA4:** 214/218 > 0, 233 = 209, 262 mot Ediel-registret, 310 = Z41 och 319 i mottagarens system prövas inte.
@@ -1420,7 +1527,7 @@ Vem till vem: Gridex (DDQ/DGI, NAD+MS 21660) skickar till nätägaren (MDR, NAD+
 | Val av guide | Efter referensdag. | SYS-02 och UTILTS-VERSION-INBOUND: 25-A-5 från 2026-10-01 och föregående guide i två veckor. | `lib/ediel/rulebook/guideRegistry.ts:82-125,235-317` | OK. Prov r1 mot r1b: LOC+172-byrån prövas efter 2026-10-14. |
 | Huvud | Efter syntaxkontrollen. | 311, 312, 202, 313, 205, 206, 207/208 och 509 (FK-U-F-053-1-04/E66 m.fl.) | `lib/ediel/utilts/headerGuide.ts:23-215`; `lib/ediel/rulebook/utiltsApplicationReference.ts:152-159`; `utiltsEngine.ts:1096-1100` | FEL (F-311, F-312, F-202): undantag ges i stället för APERAK. FEL (F-313, F-509, F-311-BPI). FEL, ny: F-206-OFFSET (`+0200` godtas). 205, 207/208 och 204 är OK. |
 | Paketering | Efter huvudet. | KRAV-25404EB och SF-06: blandad upplösning ger 42/508 och blandad orsak 42/223. Högst 999 SG5. | `lib/ediel/utilts/packagingGuide.ts`; `utiltsEngine.ts:1117-1140` | OK. FEL (F-SG5-999): mer än 999 SG5 godtas. |
-| Transaktionsfält | Per IDE. | 209, 260a, 506, 245, 508, 512, 223, 513, 264 och SG11 (FK-U-F-054…058/E66) | `utiltsEngine.ts:656-716`; `lib/ediel/utilts/fieldMatrixProjection.ts:48-58,129-163`; `lib/ediel/utilts/quantityUnitScope.ts:41-81` | 209, 245, 508, 512 och 520 (NULL/46) är OK. FEL: F-223, F-254-513, F-506, F-264, F-OANVANT-X och F-VILLKOR (530a). FEL, ny: F-ELEMENT-MOTT (R-element som 3055 i LIN/STS/CCI/CAV, SEQ/C286, 354 med 805, SG11 DTM 204, okänd STS+8-kod och 3 SG8-RFF godtas). FEL, ny: F-508-TIMAVTAL (`60:806` godtas utan avtal). |
+| Transaktionsfält | Per IDE. | 209, 260a, 506, 245, 508, 512, 223, 513, 264 och SG11 (FK-U-F-054…058/E66) | `utiltsEngine.ts:656-716`; `lib/ediel/utilts/fieldMatrixProjection.ts:48-58,129-163`; `lib/ediel/utilts/quantityUnitScope.ts:41-81` | 209, 245, 508, 512 och 520 (NULL/46) är OK. FEL: F-223, F-254-513, F-506, F-264, F-OANVANT-X och F-VILLKOR (530a). FEL, ny: F-ELEMENT-MOTT (R-element som 3055 i LIN/STS/CCI/CAV, SEQ/C286, 354 med 805, SG11 DTM 204, okänd STS+8-kod och 3 SG8-RFF godtas). FEL, ny: F-508-TIMAVTAL [avfärdat] (`60:806` godtas utan avtal). |
 | Objekt | Per IDE. Objektfel prövas före period och antal. | R-UTILTS-X-094/095 (AGT): okänd anläggning ger negativ UTILTS. | `lib/ediel/utiltsEngine.part-1.ts:344-411` | OK för DDQ (E10). FEL, ny: F-DGI-HOLD. DGI-E66 utan uppdrag hålls internt utan ERR (`supabase/migrations/20261001041152_ediel_periodic_dgi_reason_source_review.sql:106-170`; `lib/ediel/utilts/periodicReasonGuide.ts:9-37`). |
 | DGI-behörighet | Per IDE. | U4-E66-DGI-T och UTILTS-DGI-GRANT: uppdrag för punkt, produkt och period. Orsak E23 (V48-B10). | `periodicReasonGuide.ts:9-37` | OK: 42/223 vid fel orsak. Utan uppdrag hålls meddelandet. |
 | Funktion | Per IDE. | Bilaga 2: E87 (antal), E50 (period/registrering), E51 (decimaler) och E73 (enhet). | `utiltsEngine.part-1.ts:1268-1310`; `lib/ediel/utilts/quantityPrecision.ts:62-71` | OK för E87, E50 och E51. FEL (F-264): fel enhet ger ERR E73 i stället för 42/264. |
@@ -1434,7 +1541,7 @@ Vem till vem: Gridex (DDQ/DGI, NAD+MS 21660) skickar till nätägaren (MDR, NAD+
 | Kontroll | Regel | VAR | STATUS |
 |---|---|---|---|
 | 354-format | V15-U-E66-UPPLÖSNINGSFORMAT: bara 801/802/804/806 är tillåtna. | `utiltsEngine.part-1.ts:513-537`; `lib/ediel/utilts/resolution.ts:21-155` | FEL, ny: F-ELEMENT-MOTT (805 godtas) |
-| Timupplösning | V15-U-E66-TIMAVTAL: `60:806` kräver avtal efter 2023-11-01. | `resolution.ts` | FEL, ny: F-508-TIMAVTAL |
+| Timupplösning | V15-U-E66-TIMAVTAL: `60:806` kräver avtal efter 2023-11-01. | `resolution.ts` | FEL, ny: F-508-TIMAVTAL [avfärdat] |
 | Antal och sommartid | V15-U-E66-DELNING och beslut Svk29: E87 och E50. | `utiltsEngine.part-1.ts:758-778,1300-1305` | OK |
 | S02 1:802 | FK-U-F-051-1-19/S02 | `utiltsEngine.part-1.ts:1140-1157` | OK (42/508) |
 | Blandning och antal SG5 | Beslut E42 och U §3.9 s. 77 | `packagingGuide.ts`; `receivedUtiltsTransactionValidation.ts:17,26` | OK för blandning. FEL för SG5 (F-SG5-999). |
@@ -1520,7 +1627,7 @@ UTANFÖR gäller nätets och BRP:s bygg- och rapporteringsregler (E66/S02/S03-by
 3. **F-DGI-HOLD**: DGI-E66 för en anläggning utan uppdrag hålls internt utan UTILTS-ERR. AGT UE1/UE2 förväntar sig negativ UTILTS.
 4. **F-ELEMENT-MOTT**: R-element utan fältnummer kontrolleras inte vid mottagning, till exempel 3055 i LIN, STS, CCI och CAV, SEQ/C286, 354-format 805, SG11-DTM 204, okänd STS+8-kod, tre SG8-RFF och ofullständig SG5-NAD.
 5. **F-S05-VALUTA och F-S05-532**: MOA utan valuta och PRI utan CUX godtas. S05 med 532 före periodens slut godtas.
-6. **F-206-OFFSET och F-508-TIMAVTAL**: `DTM+735 +0200` godtas, och `60:806` godtas utan avtal.
+6. **F-206-OFFSET och F-508-TIMAVTAL [avfärdat]**: `DTM+735 +0200` godtas, och `60:806` godtas utan avtal.
 7. **SAKNAS**: S05 med processtyp i BPI (kastar undantag utan kvittens). Elhandlarens dagliga och månatliga kontroller enligt H 7.4.3/7.5.4. Z15-hanteraren saknar anropare och F325-kontroll.
 8. **Gridex-avvikelser**: en kvittens per IDE (U-07-B71058C), samma id i BGM och IDE i E73, inget utfall eller larm när E73 besvaras utan data, ingen avtalskontroll för S02 och inga delperioder vid partiellt E73-svar.
 
@@ -1684,7 +1791,7 @@ Filen har 247 rader, en per id i ordning med indata.
 
 Inget av dessa finns i KLUSTER.tsv.
 - **G2-E6-A905-KAPNING (FEL MOT BESLUT E6).** När felcitatet gör texten längre än 70 tecken kortas den inte. Den blir `unready/capacity` och objektet går till intern granskning utan APERAK (`lib/ediel/prodat/prodatAperakText.ts:76`, `lib/ediel/prodat/prodatDiagnosticProjection.ts:42-45`). Provet bekräftar detta.
-- **G2-D13-REVISIONSORDNING (FEL MOT BESLUT D13, E37, VF-07).** En ny UTILTS-serie ersätter den gamla i ankomstordning (`version_no+1`) utan jämförelse av 532/512. En försenad äldre revision blir därmed aktuell (`supabase/migrations/20260813124500_ediel_utilts_transactional_persistence_v1.sql:274-289`).
+- **G2-D13-REVISIONSORDNING [avfärdat, OK] (FEL MOT BESLUT D13, E37, VF-07).** En ny UTILTS-serie ersätter den gamla i ankomstordning (`version_no+1`) utan jämförelse av 532/512. En försenad äldre revision blir därmed aktuell (`supabase/migrations/20260813124500_ediel_utilts_transactional_persistence_v1.sql:274-289`).
 - **G2-UNA-SAKNAS (FEL Svk33-SVAR3 och VF-13, AVVIKELSE E43).** En UNOC:3-fil utan UNA ger positivt CONTRL. Provet: envelope ok=true.
 - **G2-E13-KARANTAN och G2-E14-E50 (FEL MOT BESLUT).** En okänd mätpunkt ger direkt E10, utan karantän när behörighetskopplingen saknas. E50 för en känd punkt utanför leveransperioden saknas.
 - **G2-E22-302 (FEL MOT BESLUT E22).** Mottagen Z14 med 302 före den begärda starten prövas inte. Kontrollen av 321 finns.

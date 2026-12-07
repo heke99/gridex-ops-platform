@@ -1,19 +1,33 @@
 # Felregister: Gridex OPS (main f7d0e58) jämfört med byggmatris v54
 
-**Läge:** granskning 2, 2026-12-07. Ingen kod har ändrats. Varje fel är en sakfråga som tre oberoende verifierare har prövat mot källan och mot koden, med egna prov där det gick. Varje fel anger:
+**Läge:** granskning 2, 2026-12-07, slutgranskad. Ingen kod har ändrats. Varje fel är en sakfråga som tre oberoende verifierare har prövat mot källan och mot koden, med egna prov där det gick. En oberoende slutgranskare gjorde sedan stickprov. Felandelen var 1,3 % bland OK-raderna och 1,7 % bland FEL-raderna, och de rättelser slutgranskaren föreslog är gjorda.
+
+Varje fel anger:
 - **När** felet inträffar: utlösare eller datum.
 - **Var** det finns: fil:rad på main.
 - **Hur det ska fungera**, med regel och källa.
 - **Hur det fungerar i dag.**
 - **Konsekvens.**
 
-Hur hela flödena hänger ihop står i `FLODESKARTA.md`. Varje regelrad med utfall finns i `JAMFORELSE_v54_mot_main.jsonl.gz`, där fältet `kluster` motsvarar fel-ID här. Hela registret finns som `felregister.tsv`.
+Hur hela flödena hänger ihop står i `FLODESKARTA.md`. Varje regelrad finns i `JAMFORELSE_v54_mot_main.jsonl.gz`, där fältet `kluster` motsvarar fel-ID här. Hela registret finns som `felregister.tsv`.
 
 ## Sammanfattning
 
-**Regelrader (41 634):** OK 21 526  FEL 2 839  FEL MOT BESLUT 33  AVVIKELSE MOT GRIDEX-KRAV 97  SAKNAS I KODEN 15 493  LUCKA 7  UTANFÖR 1 605  EJ PRÖVAD 34.
+**Regelrader (41 634):**
 
-Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
+| Utfall | Antal |
+|---|---:|
+| OK | 21 527 |
+| FEL | 2 839 |
+| FEL MOT BESLUT | 51 |
+| AVVIKELSE MOT GRIDEX-KRAV | 98 |
+| SAKNAS I KODEN | 14 895 |
+| MEDVETET EJ INFÖRT | 579 |
+| LUCKA | 7 |
+| UTANFÖR | 1 605 |
+| EJ PRÖVAD | 33 |
+
+Av raderna som saknas i koden gäller 12 976 PRODAT 27.A, som saknas helt.
 
 **Fel (sakfrågor):** 175, varav 124 bekräftade och 51 troliga.
 
@@ -28,17 +42,17 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 - **MEDEL:** Gridex godtar felaktiga data, eller intern bevakning saknas.
 - **LÅG:** text, kosmetik eller död kod.
 
-**Medvetet ej infört (ägarbeslut):** 2 sakfrågor, E74 och S07. De räknas inte som fel, se sist.
+**Medvetet ej infört:** 2 sakfrågor (E74 och S07, 579 rader). Det är ägarens beslut och räknas inte som fel.
 
-**Kundsidan:** "Kund- och lagkrav utanför Ediel" är elhandlarens skyldigheter enligt lag, till exempel energimix, avisering och ånger. De ligger utanför Ediel-matrisen men gäller Gridex.
+**Kund- och lagkrav utanför Ediel:** elhandlarens skyldigheter mot kunden enligt lag, till exempel energimix, avisering och ånger. De står i ett eget flöde.
 
 ## Tidskritiskt
 
 | Datum | Fel-ID | Vad |
 |---|---|---|
-| 2026-12-31 | C1-Z04-BEVAKNING, G-Z04L-24H | Bevakningen av Z04L ska räkna 24 h från nätets mottagning för Z03L/LK (ägarbeslut). I dag räknas 24 h från APERAK för alla Z03, utan datumstyrning. |
-| 2026-12-31 | G2-BINDNINGSTID-SPARR (se Leverantörsbyte) | Kontroller hos nuvarande leverantör får inte försena bytet (EU 2026/855). I dag spärrar bindningstid och brytavgift Z03. |
-| 2027-01-01 | V2-ED-DDQ | Energidelning som elhandlare: anmälan, register och bekräftelse. Ska hanteras manuellt från 1 januari enligt ägarbeslut, med avdrag i januari. |
+| 2026-12-31 | C1-Z04-BEVAKNING, G-Z04L-24H | Bevakningen av Z04L ska räkna 24 h från nätets mottagning, och bara för Z03L (inte Z03LK eller Z03C), enligt ägarbeslut F-016. I dag räknas 24 h från APERAK för alla Z03, utan datumstyrning. |
+| 2026-12-31 | G2-BINDNINGSTID-SPARR | Kontroller hos nuvarande leverantör får inte försena bytet (EU 2026/855, steg 1.2–1.4). I dag spärrar bindningstid och brytavgift Z03. |
+| 2027-01-01 | V2-ED-DDQ | Energidelning som elhandlare: den manuella rutinen (anmälan, granskning, register och bekräftelse) saknar stöd i OPS. Avdraget byggs i januari enligt ägarbeslut. |
 | 2027-01-01 | G2-UPPSAGNING-2027 | Anmälan till nätet samma dag när Gridex säger upp avtalet (elmarknadslagen 12 kap. 12 §). |
 | 2027-01-01 | G2-BRP-BORTFALL, G2-ANVISAD-INFO | Återställning av förlorat balansansvar inom tio vardagar. Information till kunden som anvisad leverantör. |
 | 2027-04-01 | 27A-GLOBAL | PRODAT/APERAK 27.A med E2SE7A, tvåveckorsövergång och S19. Detta saknas helt, även i databasfunktionerna. |
@@ -50,7 +64,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 
 | Fel-ID | Allv. | Verdikt | Steg | När | Var | Hur det ska fungera | Hur det fungerar i dag | Konsekvens | Rader |
 |---|---|---|---|---|---|---|---|---|---:|
-| 27A-GLOBAL | HÖG | BEKRÄFTAD | validering | Från 2027-04-01 (E2SE7A), och två veckor före när föregående version ska godtas | lib/ediel/rulebook/guideRegistry.ts:128-155; lib/ediel/rulebook/versionSelector.ts:45,61; lib/ediel/prodat/buildProdat.ts:194 | PRODAT/APERAK 27.A anges med E2SE7A i UNH från 2027-04-01; föregående version godtas i två veckor (P 27.A r1 s. 8, 99; T 24.A r7 §1.4) | Ingen 27.A-guide finns, 26.A saknar slutdatum, tvåveckorsfönstret saknas och E2SE6A är hårdkodad i byggare och kvittenser | Gridex kan inte sända eller ta emot PRODAT 27.A från 2027-04-01. Motparterna får fel version eller ingen kvittens. | 12997 |
+| 27A-GLOBAL | HÖG | BEKRÄFTAD | validering | Från 2027-04-01 (E2SE7A); E2SE6A godtas t.o.m. 2027-04-14 (T 24.A r7 §1.4) | lib/ediel/rulebook/guideRegistry.ts:128-155; lib/ediel/rulebook/versionSelector.ts:45,61; lib/ediel/prodat/buildProdat.ts:194 | PRODAT/APERAK 27.A anges med E2SE7A i UNH från 2027-04-01; föregående version godtas i två veckor (P 27.A r1 s. 8, 99; T 24.A r7 §1.4) | Ingen 27.A-guide finns, 26.A saknar slutdatum, tvåveckorsfönstret saknas och E2SE6A är hårdkodad i byggare och kvittenser | Gridex kan inte sända eller ta emot PRODAT 27.A från 2027-04-01. Motparterna får fel version eller ingen kvittens. | 12997 |
 | F-312 | HÖG | BEKRÄFTAD | validering | Varje mottagen UTILTS utom S02 med otillåten version (312) | lib/ediel/utiltsEngine.ts:1096-1100; lib/ediel/utiltsEngine.part-1.ts:1076-1085 | 312 ska vara aktuell eller föregående version, t.ex. E5SE5A; fel ger 42/312 (U 25.A-5 Bil. 1 s. 121) | Undantaget ediel_guide_resolution_missing kastas utan APERAK. Den äldre kontrollen anger A904 201 | Avsändaren får ingen kvittens eller fel felkod. | 33 |
 | V2-311-312 | MEDEL | BEKRÄFTAD | beslut | Varje mottagen PRODAT med felaktig 311 eller 312 | lib/ediel/rulebook/versionSelector.ts:61; lib/ediel/prodat/prodatGasApplicability.ts:100; lib/ediel/prodat/prodatRegisterReadings.ts:64 | Fel 311 ger 42/311 och fel 312 ger 42/312; utgången version ger BGM 27 (P 26.A r4 Bil. 4 s. 122; Svk13/K-02) | Meddelandet går till manuell granskning utan APERAK | Avsändaren får ingen avvisning och väntar förgäves på svar. | 57 |
 | G-UTGANGEN-VERSION | MEDEL | BEKRÄFTAD | beslut | Varje mottagen PRODAT med utgången version, t.ex. E2SE5A | lib/ediel/rulebook/guideRegistry.ts:128-141; lib/ediel/rulebook/versionSelector.ts:122-132 | Utgången version utanför fönstret ger BGM 27 med ERC 42 och A904 312 (Svk13, härledd) | Meddelandet går till manuell granskning utan APERAK | Avsändaren får ingen avvisning och vet inte att versionen är fel. | 3 |
@@ -127,7 +141,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 | G2-DTM51-DUBBEL | HÖG | BEKRÄFTAD | kvittens | Varje mottagen Z04 med dubbel DTM+51 (212) | lib/ediel/rulebook/fieldMatrix.ts:648-656 | Meddelandet kvitteras alltid, positivt (grått fält) eller med 42/212 (P 26.A r4 Bil. 4 s. 121; L-Svk9) | Intern granskning utan APERAK (PRODAT_APERAK_TEXT_UNREADY) | Nätet får ingen kvittens på Z04, och leveransstarten blir oklar. | 3 |
 | G2-BINDNINGSTID-SPARR | HÖG | BEKRÄFTAD | beslut | Varje Z03 som ska sändas; EU-kravet gäller från 2026-12-31 | lib/customer-operations/supplierSwitchOrchestration.ts:71-80,94-113; supabase/migrations/20261018183448_manual_mail_automatic_application.sql:1122 | Kontroll 1.2-1.4 får inte hindra eller försena bytet, och nuvarande leverantör har inget veto (EU 2026/855 art. 3; bilaga tabell III.1) | Bindningstid, brytavgift och blockering från nuvarande leverantör (current_supplier_*) håller Z03 för manuell granskning | Kundens byte försenas i strid med EU-kravet från 2026-12-31. | 2 |
 | G2-FELKOD-41-42 | HÖG | BEKRÄFTAD | kvittens | Varje mottagen Z02/Z05 utan 209 | lib/ediel/prodat/prodat26AFieldMatrix.ts:52 | Saknat obligatoriskt fält ger 41/209 (P 26.A r4 §3.6; FK-PF-Z02L-209) | Ger 42/209 | Avsändaren får fel felkod, men meddelandet avvisas ändå. | 2 |
-| G2-Z04LK-DATUM | HÖG | BEKRÄFTAD | beslut | Mottagen Z04LK med styrkt avvikande inflyttningsdatum, eller ny Z04LK efter Z04C | supabase/migrations/20261020230048_ediel_supply_source_runtime_prerequisites.sql:869-878 | Nätet kan bekräfta Z03LK med ett styrkt inflyttningsdatum, och leveransen startar från Z04LK:s datum (Elmarknadshandboken 26B §4.1.5 s. 78-80) | Kräver samma startdatum som i eget Z03LK. Annars hålls Z04LK (normal_z04_exact_sent_original_required) | Leveransen aktiveras inte, och kunden saknar registrerad leverantör i Gridex. | 2 |
+| G2-Z04LK-DATUM | HÖG | BEKRÄFTAD | beslut | Mottagen Z04LK med styrkt avvikande inflyttningsdatum, eller ny Z04LK efter Z04C | supabase/migrations/20261020230048_ediel_supply_source_runtime_prerequisites.sql:589,596; supabase/migrations/20261020230048_ediel_supply_source_runtime_prerequisites.sql:869-878 | Nätet kan bekräfta Z03LK med ett styrkt inflyttningsdatum, och leveransen startar från Z04LK:s datum (Elmarknadshandboken 26B §4.1.5 s. 78-80) | Kräver samma startdatum som i eget Z03LK. Annars hålls Z04LK (normal_z04_exact_sent_original_required) | Leveransen aktiveras inte, och kunden saknar registrerad leverantör i Gridex. | 2 |
 | G2-233-209 | MEDEL | BEKRÄFTAD | validering | Varje mottagen Z02/Z04/Z05 där 233 skiljer sig från 209 | lib/ediel/prodat/prodat26AFieldMatrix.ts:103 | 233 har alltid samma värde som 209, annars 42/233 (P 26.A r4 Bil. 4 s. 126) | Positiv APERAK | Motsägelsefull anläggningsidentitet godtas. | 7 |
 | C1-SE2 | MEDEL | BEKRÄFTAD | validering | Varje mottagen Z02 med kund-id 227 (NAD+UD) | lib/ediel/prodat/prodatPartyFields.ts:112; lib/ediel/rulebook/prodatEndUserPolicy.ts:13-14 | SE2 har 12 tecken med kontrollsiffra, SE1 10 tecken och 1 = CCYYMMDD; fel ger 42/227 (P 26.A r4 Bil. 4 s. 125) | Formatet prövas inte, och ett felaktigt personnummer får positiv APERAK. Samma grundorsak som V2-227 | Fel kundidentitet från nätet godtas i bytes- och flyttflödet. | 4 |
 | G2-DUBBEL-LI | MEDEL | BEKRÄFTAD | validering | Varje mottagen Z04 med två RFF+LI i samma LIN | lib/ediel/rulebook/fieldMatrix.ts:585-700 | Upprepad RFF+LI ger 42/226 (L-Svk9, ägarsvar 2026-12-06) | Positiv APERAK, följd av intern hållning | Nätet tror att Z04 godtagits medan Gridex håller ärendet. | 1 |
@@ -186,7 +200,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 | Fel-ID | Allv. | Verdikt | Steg | När | Var | Hur det ska fungera | Hur det fungerar i dag | Konsekvens | Rader |
 |---|---|---|---|---|---|---|---|---|---:|
 | G2-ANVISAD-INFO | HÖG | BEKRÄFTAD | bevakning | Utan dröjsmål efter mottagen Z04A, därefter kvartalsvis | lib/ediel/flows/inboundBusinessStateMachineLegacy.ts:244-256,384-390; lib/customer-notifications/notificationOrchestrator.ts:57-62 | Anvisad leverantör informerar om villkor, startdag och att avtalet är anvisat, och kvartalsvis om utbud (SFS 2026:1282 23 §; EMH 26B s. 74-75) | assigned_supply_started skapar ingen kundnotis. Välkomstbrev skickas bara vid supplier_switch_completed (inkl. G2-Z04A-INFO) | Anvisade kunder får inte den lagstadgade informationen om sitt avtal. | 4 |
-| G-SISTAHAND | MEDEL | BEKRÄFTAD | beslut | Från 2027-07-01 | lib/ediel/rulebook/deadlinePolicy.ts:95-107 | Sistahandsroll med Z04A/Z26, 42/260, omställning och kundinformation (SFS 2026:1281/1282; P 27.A r1 s. 15; Svk5) | Sistahandsleverantör med tillhörande koder och frister saknas (inkl. C2-SISTAHAND) | Gridex kan inte agera eller svara rätt som sistahandsleverantör från 2027-07-01. | 43 |
+| G-SISTAHAND | MEDEL | BEKRÄFTAD | beslut | Från 2027-07-01 | lib/ediel/rulebook/deadlinePolicy.ts:95-107 | Sistahandsroll med Z04A/Z26, 42/260, omställning och kundinformation (SFS 2026:1281/1282; P 27.A r1 s. 15; Svk5) | Sistahandsleverantör med tillhörande koder och frister saknas (inkl. C2-SISTAHAND) | Gridex kan inte agera eller svara rätt som sistahandsleverantör från 2027-07-01. | 42 |
 
 ### Tillstånd Z13-Z18 (17 fel: HÖG 4, MEDEL 9, LÅG 4)
 
@@ -214,7 +228,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 
 | Fel-ID | Allv. | Verdikt | Steg | När | Var | Hur det ska fungera | Hur det fungerar i dag | Konsekvens | Rader |
 |---|---|---|---|---|---|---|---|---|---:|
-| V2-ED-DDQ | HÖG | BEKRÄFTAD | lagring | Från 2027-01-01, varje anmälan om delad el och varje faktura | lib/ediel/core/futureCapabilityPolicy.ts:16-21 | Leverantören tar emot anmälan, för register och gör avdrag för delad el per kvart (SFS 2026:1281 14 kap. 6 §; förordningen 13 kap.; beslut 2026-12-05) | Bara hållning i Ediel. Register och avdrag saknas i fakturering. Samma sakfråga som G-ENERGIDELNING-ANMALAN (inkl. G-ENERGIDELNING-ANMALAN) | Gridex uppfyller inte lagkravet från 2027-01-01 och fakturerar delad el fel. | 75 |
+| V2-ED-DDQ | HÖG | BEKRÄFTAD | lagring | Från 2027-01-01, varje anmälan om delad el och varje faktura | lib/ediel/core/futureCapabilityPolicy.ts:16-21 | Ägarbeslut 2026-12-06/07: från 2027-01-01 tas anmälan emot, granskas, registreras och bekräftas manuellt i OPS; avdrag per kvart (elmarknadslagen 14 kap. 6 §) byggs i januari och görs retroaktivt. | Energidelning är spärrad (futureCapabilityPolicy.ts). OPS har inget register, ingen ärendetyp och inget avdragsunderlag, så inte ens den manuella rutinen har stöd i systemet. | Gridex uppfyller inte lagkravet från 2027-01-01 och fakturerar delad el fel. | 76 |
 | V2-ED-DGI | MEDEL | BEKRÄFTAD | mottagning | S17 januari-mars 2027, S19 från 2027-04-01 | lib/ediel/core/futureCapabilityPolicy.ts:16-22 | Energidelning hanteras i PRODAT Z13-Z18 med S17 och, från 27.A, S19 (P 26.A r4 §2.3 s. 35; P 27.A §2.3 s. 36) | Energidelning är spärrad. Kommersiell start är ännu inte beslutad (beslut 2026-12-05) | Gridex kan inte agera som energitjänsteföretag (DGI) i energidelning. | 952 |
 | G-S19-ENERGIDELNING-PRODAT | MEDEL | BEKRÄFTAD | mottagning | Från 2027-04-01 (PRODAT 27.A) | lib/ediel/core/futureCapabilityPolicy.ts:9-22; lib/ediel/rulebook/guideRegistry.ts:15-23 | Transaktionstypen S19 (start eller slut av energidelning) används i Z13, Z14, Z15 och Z18 (P 27.A r1 §1.7 s. 8) | S19 och Z13S-Z18S saknas. Energidelning spärras medvetet | Gridex kan inte hantera energidelning i PRODAT 27.A; sådana meddelanden hålls. | 316 |
 
@@ -245,7 +259,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 | G2-S05-532 | MEDEL | BEKRÄFTAD | validering | Varje mottagen S05 där periodslutet ligger efter 532 | lib/ediel/utiltsEngine.part-1.ts:1037-1300 | Sluttiden får inte vara senare än registrerings- eller uppdateringstiden utom i skede planering/drift; fel ger ERR E50 (U 25.A-5 Bil. 2 s. 130) | Positiv APERAK och ingen UTILTS-ERR E50 | Avräkningsdata för framtida perioder godtas som utfall. | 1 |
 | F-516-AGG | MEDEL | TROLIG | kvittens | Mottagen aggregerad serie där 516 saknas eller aggregatet är negativt | lib/ediel/utiltsEngine.part-1.ts:1205-1246; lib/ediel/utilts/profiles.ts:169 | Negativt aggregat ger UTILTS-ERR E98, och saknad 516 ska anges med rätt fält i A904 (U 25.A-5 Bil. 2 E98/E90; rättelsepost K-07) | Saknad 516 får A904 511a/QTY/6060. Negativt aggregat ger APERAK 41/511a | Motparten får fel felkod och fel kvittenstyp. Om K-07 håller är felet allvarligare. | 40 |
 | G2-S02-BILATERAL-DRIFTVAL | MEDEL | TROLIG | beslut | Varje mottagen S02/E66 som kräver bilateral överenskommelse | lib/ediel/utilts/inboundBusinessOutcome.ts:48; lib/ediel/utiltsEngine.part-1.ts:1117-1195 | Utan registrerad överenskommelse: karantän och larm. Maxeffekt prövas mot överenskommelsen (beslut E31, E35; Svk31) | Överenskommelser registreras inte, och karantän saknas | Bilaterala serier godtas utan grund, t.ex. dygnsavräknad S02 eller negativt 515. | 3 |
-| G2-S02-AVTAL | LÅG | BEKRÄFTAD | validering | Varje mottagen S02 | lib/ediel/rulebook/utiltsMarketSemantics.ts:41 | Rutt utan eget avtal avvisas (Gridex-krav V36-S02-KOMB). Källan säger bara att den troligen avvisas (EMH 26B s. 135) | bilateralRequired är false, så S02 utan avtal ger positiv APERAK | Prognoser utan avtal godtas och lagras. | 17 |
+| G2-S02-AVTAL | LÅG | BEKRÄFTAD | validering | Varje mottagen S02 | lib/ediel/rulebook/utiltsMarketSemantics.ts:41 | Rutt utan eget avtal avvisas (Gridex-krav V36-S02-KOMB). Källan säger bara att den troligen avvisas (EMH 26B s. 135) | bilateralRequired är false, så S02 utan avtal ger positiv APERAK | Prognoser utan avtal godtas och lagras. | 16 |
 | G-E16-E31T-BPI | LÅG | BEKRÄFTAD | validering | Varje mottagen E31 med BPI 23-DDQ-E31-T (även DDK/DDX) | lib/ediel/rulebook/utiltsApplicationReference.ts:20-27 | E31-T och okänd processtyp i BPI avvisas med 42/311; ingen E31-TIM går till DDQ sedan 2017-08-01 (beslut E16) | 23-DDQ-E31-T godtas som giltig BPI | Föråldrade E31-serier godtas och kan påverka avräkningsunderlaget. | 4 |
 
 ### UTILTS mottagning och UTILTS-ERR (26 fel: HÖG 6, MEDEL 19, LÅG 1)
@@ -283,7 +297,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 
 | Fel-ID | Allv. | Verdikt | Steg | När | Var | Hur det ska fungera | Hur det fungerar i dag | Konsekvens | Rader |
 |---|---|---|---|---|---|---|---|---|---:|
-| C2-SANDFRIST | MEDEL | BEKRÄFTAD | sändning | Varje egen Z08H, Z09D eller Z09F/G | lib/ediel/rulebook/deadlinePolicy.ts:121,124,339 | Z08H senast det datum den avser, och Z09F/G utan retroaktiv tidpunkt (Elmarknadshandboken 26B s. 46, 104-105) | Fristerna finns bara som katalogdata. Ingen spärr vid sändning | Gridex kan sända för sent eller retroaktivt och få avvisning från nätet. | 26 |
+| C2-SANDFRIST | MEDEL | BEKRÄFTAD | sändning | Varje egen Z08H, Z09D eller Z09F/G | lib/ediel/rulebook/deadlinePolicy.ts:121,124,339 | Z08H senast det datum den avser, och Z09F/G utan retroaktiv tidpunkt (Elmarknadshandboken 26B s. 46, 104-105) | Fristerna finns bara som katalogdata. Ingen spärr vid sändning | Gridex kan sända för sent eller retroaktivt och få avvisning från nätet. | 25 |
 | G-BEVAKNING-PATAL | MEDEL | BEKRÄFTAD | bevakning | Tre vardagar efter utebliven kvittens | lib/ediel/sla/createAckTimers.ts:25-37 | Saknas kvittens ska motparten uppmärksammas inom tre vardagar (EIFS 2025:1 1 kap. 4 §; EDI-avtal §7.5) | Bara 30-minutersfristen finns. Påtal bevakas inte | Utebliven kvittens påtalas inte i tid, och Gridex kan inte visa att påtalsplikten fullgjorts. | 19 |
 | C1-Z04-BEVAKNING | MEDEL | BEKRÄFTAD | bevakning | Efter positiv APERAK på egen Z03 | lib/inbound-mail/inboundOverdueMonitor.ts:42,82-89 | Frist per variant enligt katalogen, inte för Z03LK, med flytt vid helg; Z04L inom 24 h från nätets mottagning (F-016; EIFS 2025:1 11 kap. 6 §) | Exakt 24 h från acknowledged_at för alla Z03 (L/LK/C) utan datumstyrning. Katalogen anger 3 dagar | Larm om utebliven Z04 kommer för tidigt eller i onödan, t.ex. för Z03LK. | 18 |
 | A-KVITTENSKLOCKOR | MEDEL | BEKRÄFTAD | bevakning | Varje mottagen överföring: CONTRL inom 3 min, senast 30 min efter avsändarens sändning | lib/ediel/sla/createAckTimers.ts:24-39 | CONTRL sänds normalt inom 3 min från ankomst till EDI-konverteraren och senast 30 min från avsändarens sändtid (T 24.A r7 s. 12) | En enda klocka: message_received_at + 30 min. Varken 3-minutersmålet eller avsändarens sändtid mäts | Sena kvittenser upptäcks inte i tid, och Gridex kan bryta fristen mot avsändaren utan larm. | 10 |
@@ -295,7 +309,7 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 
 | Fel-ID | Allv. | Verdikt | Steg | När | Var | Hur det ska fungera | Hur det fungerar i dag | Konsekvens | Rader |
 |---|---|---|---|---|---|---|---|---|---:|
-| G2-D-TENANT-ACK-OMBUD | HÖG | BEKRÄFTAD | mottagning | Varje CONTRL/APERAK som kommer via IMAP till ombudet 21660 | lib/inbound-mail/inboundTenantResolver.ts:145-148; lib/ediel/tenant/resolveInboundTenant.ts:120-125,470-503; lib/inbound-mail/edielInboundProcessor.ts:448-481 | Kvittensen binds till sitt original och dess bolag, och CONTRL sänds även på APERAK (T §5.4.4; TEN-06; T 24.A s. 589, 622) | Routas på UNB-mottagaren 21660. Känd referens till annat bolag blir ambiguous, och okänd referens sparas under Gridex tenant | Kvittenser för bolag som Gridex företräder hamnar under fel tenant eller i manuell kö, och inget CONTRL sänds på APERAK. | 0 |
+| G2-D-TENANT-ACK-OMBUD | HÖG | BEKRÄFTAD | mottagning | Varje CONTRL/APERAK som kommer via IMAP till ombudet 21660 | lib/inbound-mail/inboundTenantResolver.ts:145-148; lib/ediel/tenant/resolveInboundTenant.ts:120-125,470-503; lib/inbound-mail/edielInboundProcessor.ts:448-481 | Kvittensen binds till sitt original och dess bolag, och CONTRL sänds även på APERAK (T §5.4.4; TEN-06; T 24.A r7 §2.1 s. 12 och §5.4.4 s. 30) | Routas på UNB-mottagaren 21660. Känd referens till annat bolag blir ambiguous, och okänd referens sparas under Gridex tenant | Kvittenser för bolag som Gridex företräder hamnar under fel tenant eller i manuell kö, och inget CONTRL sänds på APERAK. | 2 |
 | G2-D-OMBUD-AVTAL | MEDEL | BEKRÄFTAD | lagring | Från 2027-01-01 (EDI-avtal 2026) och vid byte av ombud | lib/ediel/tenant/tenantEdielIdentity.ts:86-101,161-193; lib/ediel/testing/retestInvalidation.ts:14-18 | Ombud bara för aktör med EDI-avtal, mandat per roll och omfattning, och ny AGT vid byte av ombud (EDI-avtal 2026 §2.2; AGT s. 9; beslut D7) | Relationen har bara is_enabled och giltighetstid. ombud_status_change anropas aldrig | Gridex kan agera ombud utan styrkt mandat, och byte av ombud kräver inte ny AGT. | 3 |
 | G2-FELADRESS | LÅG | TROLIG | mottagning | Varje mottagen post som är adresserad till fel bolag | lib/inbound-mail/edielInboundProcessor.ts:212; lib/inbound-mail/edielImapScan.ts:71 | Avsändaren meddelas omedelbart, och posten raderas men behålls i loggen (EDI-avtal 2026 p. 4.3) | Posten läggs i karantän, och avsändaren meddelas manuellt | Avsändaren får inte veta i tid att posten gått fel. | 2 |
 
@@ -330,8 +344,8 @@ Av de rader som saknas i koden gäller 12 983 PRODAT 27.A  som saknas helt.
 
 | Fel-ID | Vad | Beslut |
 |---|---|---|
-| F-E74 | Ingen byggare för E74. Meddelandet är medvetet inte infört | Manuellt beslut om sändning tills flödet är verifierat med motparten (ägarbeslut 2026-12-07). |
-| F-S07 | Ingen byggare för S07. Meddelandet är medvetet inte infört | Manuellt beslut om sändning tills flödet är verifierat med motparten (ägarbeslut 2026-12-07). |
+| F-E74 | Ingen byggare för E74. Meddelandet är medvetet inte infört | Manuellt beslut om sändning tills flödet är verifierat med motparten (ägarbeslut 2026-12-07). Ordinarie kvittenser gäller. |
+| F-S07 | Ingen byggare för S07. Meddelandet är medvetet inte infört | Manuellt beslut om sändning tills flödet är verifierat med motparten (ägarbeslut 2026-12-07). Ordinarie kvittenser gäller. |
 
 ## Sammanslagna dubbletter
 
@@ -354,6 +368,6 @@ Följande sakfrågor beskrev samma fel som en annan sakfråga och har slagits ih
 - V2-311-312 med G-UTGANGEN-VERSION
 - C2-Z09B med G2-BRP-BORTFALL
 
-## Ny fråga till ägaren
+## Upplysning: kryptering av kvittenser
 
-**Kryptering av kvittenser för UTILTS.** Ditt beslut om TR-09 gällde CONTRL och APERAK för PRODAT. I dag kräver koden S/MIME för kvittenser i alla meddelandefamiljer, även UTILTS (CONTRL, APERAK och UTILTS-ERR). Ska kvittenser för UTILTS också skickas utan S/MIME men med TLS, enligt T 24.A r7 §3.1? Enligt din stående regel gäller källan.
+Enligt T 24.A r7 §3.1 s. 20 krypteras bara själva PRODAT-meddelandet: "Däremot inte tillhörande kvittenser". Kvittenser för UTILTS (CONTRL, APERAK och UTILTS-ERR) krypteras alltså inte heller. Koden kräver i dag S/MIME för kvittenser i alla meddelandefamiljer (A-SMIME-KVITTENS). Enligt din stående regel gäller källan, så rättningen omfattar alla kvittenser och skickar dem över TLS.
