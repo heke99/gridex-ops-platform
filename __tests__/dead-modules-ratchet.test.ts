@@ -148,7 +148,24 @@ describe('command line', () => {
     } finally {
       rmSync(f.dir, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
+
+  it('ignores untracked files when git lists the tree', () => {
+    const f = fixture(files, listed, 1)
+    try {
+      const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: f.dir, encoding: 'utf8' })
+      expect(git('init', '-q').status).toBe(0)
+      expect(git('add', '-A').status).toBe(0)
+      expect(git('commit', '-q', '-m', 'fixture').status).toBe(0)
+      writeFileSync(join(f.dir, 'lib', 'untracked.ts'), 'export const local = 1')
+      expect(check.findModulesWithoutImporters(f.dir)).toEqual(['lib/listed.ts'])
+      const result = f.run()
+      expect(result.stderr).toBe('')
+      expect(result.status).toBe(0)
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   it('fails on a new lib module without importers', () => {
     const f = fixture({ ...files, 'lib/orphan.ts': 'export const orphan = 1' }, listed, 1)
@@ -159,7 +176,7 @@ describe('command line', () => {
     } finally {
       rmSync(f.dir, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 
   it('--prune only removes entries that gained an importer or are gone, lowers the JSON and the ceiling, and never adds one', () => {
     const f = fixture({ ...files, 'lib/orphan.ts': 'export const orphan = 1', 'app/other.ts': "import '@/lib/listed'" },
@@ -181,7 +198,7 @@ describe('command line', () => {
     } finally {
       rmSync(f.dir, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 })
 
 describe('repository', () => {

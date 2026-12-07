@@ -7,7 +7,9 @@
  * require.resolve(), new URL(..., import.meta.url) or a vi.mock()/vi.doMock()
  * of the module. Specifiers are resolved like the bundler does: relative paths
  * and the @/ alias, with or without extension, .js written for .ts, and index
- * files. A module read only as text (readFileSync) has no importer.
+ * files. A module read only as text (readFileSync) has no importer. Files come
+ * from git ls-files, so untracked local files do not count; without git the
+ * directories are walked instead.
  *
  * Modules without importers today are listed in scripts/dead-modules-baseline.json
  * with a known reason. The list may only shrink: maxEntries in the JSON must
@@ -21,6 +23,7 @@
  */
 const fs = require('fs')
 const path = require('path')
+const { spawnSync } = require('child_process')
 const ts = require('typescript')
 
 const MAX_ENTRIES_CEILING = 14
@@ -31,12 +34,27 @@ const SKIP_DIRS = new Set(['node_modules', 'coverage', 'out', 'build', 'e2e-arti
 const RESOLVE_SUFFIXES = ['', '.ts', '.tsx', '.js', '.jsx', '.cjs', '.mjs', '.mts', '.cts', '.json',
   '/index.ts', '/index.tsx', '/index.js', '/index.jsx', '/index.cjs', '/index.mjs']
 
-/** Repository-relative POSIX paths of every code file, without dot-directories. */
-function listCodeFiles(root, dir = '', files = []) {
+/**
+ * Repository-relative POSIX paths of every tracked code file that exists, so
+ * untracked local files do not change the result. Without git (or outside a
+ * work tree) it falls back to walking the directories.
+ */
+function listCodeFiles(root) {
+  const tracked = spawnSync('git', ['ls-files', '-z', '--cached'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
+  if (tracked.status === 0 && !tracked.error) {
+    return tracked.stdout.split('\0')
+      .filter((file) => CODE.test(file) && !file.split('/').some((part) => part.startsWith('.') || SKIP_DIRS.has(part))
+        && fs.existsSync(path.join(root, file)))
+  }
+  return walkCodeFiles(root)
+}
+
+/** Fallback: repository-relative POSIX paths of every code file, without dot-directories. */
+function walkCodeFiles(root, dir = '', files = []) {
   for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     const relative = dir ? `${dir}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
-      if (!entry.name.startsWith('.') && !SKIP_DIRS.has(entry.name)) listCodeFiles(root, relative, files)
+      if (!entry.name.startsWith('.') && !SKIP_DIRS.has(entry.name)) walkCodeFiles(root, relative, files)
     } else if (entry.isFile() && CODE.test(entry.name)) {
       files.push(relative)
     }
