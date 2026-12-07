@@ -7,7 +7,7 @@ import { publicReference } from "@/lib/integrations/publicReferences";
 import { legalAcceptanceTypeForModule, type LegacyLegalAcceptanceType, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { powerOfAttorneyCoverageFromScopes } from "@/lib/operations/powerOfAttorneyWorkflow";
 import { buildCustomerLegalDocuments, isCustomerLegalDocumentKind, type CustomerLegalDocument, type CustomerLegalModuleVersion } from "@/lib/legal/customerDocumentPackage";
-import { LegalAcceptanceSchema, structuredPoaIsExternallySendable } from "./customerApplicationSchemas";
+import { LegalAcceptanceSchema, assessWebsitePoaVerification, structuredPoaIsExternallySendable, websitePoaVerificationMetadata } from "./customerApplicationSchemas";
 import type { NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, isObject, isUuid, missingSchema, schemaErrorDetail } from "./customerApplicationShared";
 import type { RequestAuditMetadata } from "./customerApplicationShared";
@@ -835,6 +835,17 @@ async function loadLegalTextVersionById(
   return (legacy.data as WebsiteLegalAcceptanceVersion | null) ?? null;
 }
 
+async function loadPoaCustomerIdentity(companyId: string, customerId: string) {
+  const { data, error } = await supabaseService
+    .from("customers")
+    .select("customer_type,personal_number,org_number")
+    .eq("company_id", companyId)
+    .eq("id", customerId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as { customer_type?: string | null; personal_number?: string | null; org_number?: string | null } | null;
+}
+
 export async function ensureWebsitePowerOfAttorney(input: {
   companyId: string;
   customerId: string;
@@ -959,7 +970,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
     .eq("company_id", input.companyId)
     .eq("customer_id", input.customerId)
     .eq("scope", "supplier_switch")
-    .in("status", ["active", "accepted", "signed"]);
+    .in("status", ["active", "accepted", "signed", "pending_verification"]);
 
   existingQuery = input.contractId
     ? existingQuery.eq("contract_id", input.contractId)
@@ -1067,6 +1078,16 @@ export async function ensureWebsitePowerOfAttorney(input: {
   // record, because that would make a weak consent look externally sendable.
   const signerName = poa?.signerName ?? null;
   const signerIdentityNumber = poa?.signerIdentityNumber ?? null;
+  // The website API carries no server-verified signature record, so a complete
+  // structured claim is stored as pending_verification, never as signed.
+  const verification = externallySendableAtCapture
+    ? assessWebsitePoaVerification({
+        signerIdentityNumber,
+        customer: await loadPoaCustomerIdentity(input.companyId, input.customerId),
+        signatureVerified: false,
+      })
+    : null;
+  const status = verification?.status ?? "draft";
 
   const snapshot = {
     legal_text: {
@@ -1116,8 +1137,8 @@ export async function ensureWebsitePowerOfAttorney(input: {
     customer_site_id: input.customerSiteId,
     metering_point_id: input.meteringPointId,
     scope: "supplier_switch",
-    status: externallySendableAtCapture ? "signed" : "draft",
-    signed_at: externallySendableAtCapture ? now : null,
+    status,
+    signed_at: status === "signed" ? now : null,
     accepted_at: acceptedAt,
     valid_from: acceptedAt.slice(0, 10),
     legal_text_version_id: legal.id,
@@ -1153,6 +1174,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
         : "legacy_weak_consent",
       externally_sendable: externallySendableAtCapture,
       requires_completion: !externallySendableAtCapture,
+      ...(verification ? { poa_verification: websitePoaVerificationMetadata(verification, now) } : {}),
     },
     updated_at: now,
   };
@@ -1184,7 +1206,8 @@ export async function ensureWebsitePowerOfAttorney(input: {
 
   const powerOfAttorneyId = data?.id ? String(data.id) : null;
   if (powerOfAttorneyId) {
-    if (externallySendableAtCapture) {
+    // Relational scopes are usable authority; a claim awaiting verification gets none.
+    if (status === "signed") {
       const scopeResult = await supabaseService
         .from("power_of_attorney_scopes")
         .insert({

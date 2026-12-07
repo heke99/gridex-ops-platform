@@ -115,6 +115,45 @@ export function canonicalSwedishOrganizationNumber(
   return canonicalSwedishPersonalNumber(raw, today)
 }
 
+export type SwedishIdentityKind = 'personal_number' | 'coordination_number' | 'organization_number'
+
+export type NormalizedSwedishIdentity = {
+  kind: SwedishIdentityKind
+  /** 12 digits (YYYYMMDDNNNC) for a person, 10 digits for an organisation. */
+  value: string
+}
+
+function personIdentity(canonical: string): NormalizedSwedishIdentity {
+  // A samordningsnummer adds 60 to the birth day (DD in YYYYMMDD).
+  return { kind: Number(canonical.slice(6, 8)) > 60 ? 'coordination_number' : 'personal_number', value: canonical }
+}
+
+/**
+ * The one normalisation of a Swedish legal identity, built on the validators
+ * above (civil date, Luhn check digit, organisationsnummer third digit >= 2).
+ *
+ * - `person`: personnummer or samordningsnummer, 10 or 12 digits with or
+ *   without separator, becomes 12 digits with century and check digit.
+ * - `organization`: organisationsnummer (optionally with the 16 prefix)
+ *   becomes 10 digits. A sole trader whose organisation number is the owner's
+ *   personnummer is returned as that person (12 digits).
+ *
+ * Returns null for a missing or invalid value; callers must fail closed.
+ */
+export function normalizeSwedishIdentityNumber(
+  value: string | null | undefined,
+  expected: 'person' | 'organization',
+  today: Date = new Date(),
+): NormalizedSwedishIdentity | null {
+  if (expected === 'person') {
+    const canonical = canonicalSwedishPersonalNumber(value, today)
+    return canonical ? personIdentity(canonical) : null
+  }
+  const canonical = canonicalSwedishOrganizationNumber(value, today)
+  if (!canonical) return null
+  return canonical.length === 10 ? { kind: 'organization_number', value: canonical } : personIdentity(canonical)
+}
+
 export function isValidSwedishPostalCode(value: string | null | undefined): boolean {
   if (!value) return true
   return /^\d{3}\s?\d{2}$/.test(value.trim())

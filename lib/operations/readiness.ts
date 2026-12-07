@@ -36,20 +36,32 @@ function selectCandidateMeteringPoint(
   return meteringPoints[0] ?? null
 }
 
+/** The scope column defaults to supplier_switch; a non-empty signed scope
+ * snapshot is the customer's exact grant and must itself include it. */
+function coversSupplierSwitch(poa: PowerOfAttorneyRow): boolean {
+  if (poa.scope !== 'supplier_switch') return false
+  const signed = Array.isArray(poa.signed_scope_snapshot) ? poa.signed_scope_snapshot : []
+  return signed.length === 0 || signed.some((scope) => String(scope).trim().toLowerCase() === 'supplier_switch')
+}
+
 function getRelevantPowerOfAttorney(
   site: CustomerSiteRow,
+  meteringPointId: string | null,
   powersOfAttorney: PowerOfAttorneyRow[]
 ): PowerOfAttorneyRow | null {
   // Site is an operational identity boundary. A POA for Site A (or a legacy
   // site-less POA) must never silently authorize Site B. If a future product
   // supports a true multi-site mandate it needs an explicit, typed scope model;
-  // null site is not such evidence.
+  // null site is not such evidence. A POA bound to one metering point likewise
+  // never authorizes another point at the same site.
   const exactSite = powersOfAttorney
-    .filter((poa) => poa.scope === 'supplier_switch')
+    .filter(coversSupplierSwitch)
     .filter((poa) => {
       const rowSite = poa.site_id ?? poaExtraString(poa, 'customer_site_id')
+      const rowPoint = poaExtraString(poa, 'metering_point_id')
       return rowSite === site.id && poa.customer_id === site.customer_id
         && (!site.company_id || poa.company_id === site.company_id)
+        && (!rowPoint || rowPoint === meteringPointId)
     })
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
 
@@ -60,6 +72,8 @@ export function evaluateSiteSwitchReadiness(params: {
   site: CustomerSiteRow
   meteringPoints: MeteringPointRow[]
   powersOfAttorney: PowerOfAttorneyRow[]
+  /** The metering point the Z03 is for; defaults to the site's candidate point. */
+  meteringPointId?: string | null
   now?: Date
 }): SwitchReadinessResult {
   const { site, meteringPoints, powersOfAttorney } = params
@@ -69,7 +83,7 @@ export function evaluateSiteSwitchReadiness(params: {
   const candidateMeteringPoint = selectCandidateMeteringPoint(meteringPoints.filter(point => point.site_id === site.id
     && (!site.company_id || point.company_id === site.company_id)
     && (!point.customer_id || point.customer_id === site.customer_id)))
-  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, powersOfAttorney)
+  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, params.meteringPointId ?? candidateMeteringPoint?.id ?? null, powersOfAttorney)
 
   if (!latestPowerOfAttorney) {
     issues.push({
@@ -84,8 +98,9 @@ export function evaluateSiteSwitchReadiness(params: {
     issues.push({
       code: 'power_of_attorney_not_signed',
       title: 'Fullmakt inte giltig',
-      description:
-        'Det finns en fullmakt registrerad för anläggningen, men den är inte signerad eller inte längre giltig.',
+      description: String(latestPowerOfAttorney.status) === 'pending_verification'
+        ? 'Fullmakten väntar på verifiering av signatur och undertecknare. Den låser inte upp leverantörsbyte förrän den är verifierad.'
+        : 'Det finns en fullmakt registrerad för anläggningen, men den är inte signerad eller inte längre giltig.',
       priority: 'critical',
       taskType: 'power_of_attorney_not_signed',
     })

@@ -1,6 +1,7 @@
 import {copyProdatEndUserAddressObjects,type ProdatEndUserAddressObject} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import type { CustomerLifeEventExportProjection } from '@/lib/ediel/production/customerLifeEventExport'
 import type { SourceQualifiedCustomerMasterdataProjection } from '@/lib/ediel/production/customerMasterdataSource'
+import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 export type SwedishProdatEndUserQualifier = 'SE1' | 'SE2'
 
 export type SwedishProdatCustomerIdentity = {
@@ -22,6 +23,16 @@ function field(customer: CustomerIdentitySource, key: string): string | null {
   return value || null
 }
 
+/** SE1 is a 10-digit organisationsnummer and SE2 a 12-digit personnummer with
+ * century (P 26.A r4 §2.6, Bil. 4 s. 126). A sole trader's organisation number
+ * is the owner's personnummer, sent as 10 digits under SE1. An invalid stored
+ * value stops the build instead of reaching the grid owner as 42/227. */
+function legalIdentityValue(value: string, qualifier: SwedishProdatEndUserQualifier): string {
+  const normalized = normalizeSwedishIdentityNumber(value, qualifier === 'SE1' ? 'organization' : 'person')
+  if (!normalized) throw new Error('prodat_customer_identity_invalid')
+  return qualifier === 'SE1' ? normalized.value.slice(-10) : normalized.value
+}
+
 /**
  * Resolve the Swedish legal end-user identity used by PRODAT.
  *
@@ -36,12 +47,13 @@ export function resolveSwedishProdatCustomerIdentity(
   const organisationNumber = field(customer, 'org_number')
   const personalNumber = field(customer, 'personal_number')
 
-  const id = organisationNumber ?? personalNumber
   const qualifier: SwedishProdatEndUserQualifier | null = organisationNumber
     ? 'SE1'
     : personalNumber
       ? 'SE2'
       : null
+  const stored = organisationNumber ?? personalNumber
+  const id = stored && qualifier ? legalIdentityValue(stored, qualifier) : null
 
   const firstName = field(customer, 'first_name')
   const lastName = field(customer, 'last_name')

@@ -218,10 +218,12 @@ export async function checkSupplierSwitchReadiness(
     companyId: input.companyId,
   })
 
+  // The POA must cover the exact point of the selected switch, at evaluation time.
   const siteReadiness = evaluateSiteSwitchReadiness({
     site,
     meteringPoints,
     powersOfAttorney,
+    meteringPointId: selectedSwitch?.metering_point_id ?? null,
     now: input.now,
   })
 
