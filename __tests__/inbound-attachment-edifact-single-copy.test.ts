@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         : { data: null, error: null }
     const query: Record<string, unknown> = {}
     let nullOnly = false
-    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or']) query[method] = () => query
+    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'insert']) query[method] = () => query
     query.is = (column: string, value: unknown) => { if (column === 'company_id' && value === null) nullOnly = true; return query }
     query.update = (patch: { company_id?: string }) => {
       query.then = (resolve: (value: unknown) => unknown) => {

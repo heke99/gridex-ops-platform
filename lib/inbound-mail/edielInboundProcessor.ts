@@ -124,6 +124,34 @@ async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: str
   }
 }
 
+/** match_payload is overwritten by later status updates, so the cleared
+ * attribution is kept in audit_logs. company_id stays null: the row names two
+ * companies and is readable by platform admins only. Written before the clear,
+ * so a failed write leaves the mail unchanged and the job runs again. */
+async function auditClearedTenantAttribution(input: {
+  inboundEmailMessageId: string
+  storedCompanyId: string
+  verifiedCompanyId: string
+  actorUserId: string | null
+}) {
+  const { error } = await supabaseService.from('audit_logs').insert({
+    company_id: null,
+    actor_user_id: input.actorUserId,
+    entity_type: 'inbound_email_message',
+    entity_id: input.inboundEmailMessageId,
+    action: 'inbound_email_tenant_attribution_cleared',
+    old_values: { company_id: input.storedCompanyId },
+    new_values: { company_id: null, processing_status: 'manual_review', match_status: 'tenant_attribution_conflict' },
+    metadata: {
+      ...(input.actorUserId ? {} : { system_actor: 'inbound_mail_processor' }),
+      reason: 'tenant_attribution_conflict',
+      storedCompanyId: input.storedCompanyId,
+      verifiedCompanyId: input.verifiedCompanyId,
+    },
+  })
+  if (error) throw new Error('inbound_email_tenant_attribution_audit_failed', { cause: error })
+}
+
 async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, raw: string) {
   // All ASCII bytes survive the mailbox text projection unchanged. For any
   // other encoding, keep the original transport review until byte proof exists.
@@ -442,10 +470,13 @@ export async function processInboundEmailMessage(input: {
   }
 
   // Mail stored under another company (legacy S/MIME certificate attribution)
-  // than the verified tenant is held before any parse row is written, and its
-  // company is cleared so the other company cannot read this tenant's mail.
+  // than the verified tenant is held before any parse row is written, and the
+  // mail row's company is cleared. Legacy inbound_smime payload rows written
+  // with the certificate's company are not touched here (follow-up S1-G).
   const storedCompanyId = text(row.company_id)
   if (tenant.status === 'resolved' && tenant.companyId && storedCompanyId && storedCompanyId !== tenant.companyId) {
+    await auditClearedTenantAttribution({ inboundEmailMessageId: input.inboundEmailMessageId, storedCompanyId,
+      verifiedCompanyId: tenant.companyId, actorUserId: text(input.actorUserId) })
     await updateInboundEmailProcessingStatus({
       inboundEmailMessageId: input.inboundEmailMessageId,
       companyId: null,
@@ -453,13 +484,6 @@ export async function processInboundEmailMessage(input: {
       matchStatus: 'tenant_attribution_conflict',
       errorMessage: 'Mailet var sparat under ett annat bolag än det verifierade EDIFACT-bolaget. Bolaget är nollställt; granska manuellt.',
       matchPayload: { classification: 'tenant_attribution_conflict', storedCompanyId, resolvedCompanyId: tenant.companyId, authorizesBusinessEffect: false },
-    })
-    await createInboundMailTask({
-      companyId: null,
-      title: 'Inkommande Ediel-mail var sparat under fel bolag',
-      description: 'Mailet var förattribuerat till ett annat bolag än det EDIFACT-verifierade. Bolaget är nollställt och mailet hålls för granskning.',
-      metadata: { inboundEmailMessageId: input.inboundEmailMessageId },
-      actorUserId: input.actorUserId ?? null,
     })
     return { status: 'manual_review', companyId: null, parseResultId: null }
   }
