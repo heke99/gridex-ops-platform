@@ -125,12 +125,12 @@ describe('UD builder and read-consumer effects', () => {
     own.legalGridOwner={id:'12345',qualifier:'160',agency:'SVK'};own.legalSupplier={id:'54321',qualifier:'160',agency:'SVK'};return selection}
 
   const base: BuildProdatMessageInput = {companyId:'synthetic-company',role:'supplier',businessCode:'Z06',transactionSubtype:'E',
-    sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A'},environment:'test',
+    sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A'},environment:'test',
     customer:{identity:'00-CUSTOMER',idAgency:'89',name:'User',country:'SE'},codedAttributes:{Z13:'E34'},
     dates:{validityStartDate:'2026-10-01'},references:{LI:'CASE'},dependentConditionFacts:{deathStatus:nonDeath('CASE'),dateEventObjects:[changeDateFact('A','9')],dateEventSource:{kind:'caller_selection',reference:'independent-change'},market:'electricity',endUserAddressObjects:[selectedAddressFact('A','synthetic-company','9','00-CUSTOMER')],invoiceeObjects:[selectedInvoiceeFact('A','synthetic-company','9','00-CUSTOMER',[],'','001 23','Town')],meterReadingsSentInUtilts:false,
       registerObjects:[{meteringPointId:'A',identityAgency:'9',expectedRegisterCount:1,meterReadingsSentInUtilts:false}]}}
   for (const code of ['Z06','Z09'] as const) for (const subtype of ['E','F','G']) it(`${code}/${subtype}: profiled renderer follows actual emitted reason and retains source text`, () => {
-    const context: ProdatEngineProductionContext = {code,bgmReference:'DOCUMENT',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',meterPointId:'A',
+    const context: ProdatEngineProductionContext = {code,bgmReference:'DOCUMENT',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'A',
       customerId:'000-CUSTOMER',customerIdAgency:'89',customerName:'User',customerNameLines:['User','Second'],customerPostalCode:'001 23',customerCity:'Town',customerCountry:'SE',
       siteAddress:'Site',reasonForTransaction:subtype==='E'?'E34':subtype==='F'?'E64':'E32'}
     const built = buildProfiledProdatSegments({context,generatedAt:new Date('2026-09-19T12:00:00Z')})

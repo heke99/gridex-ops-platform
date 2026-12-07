@@ -6,7 +6,7 @@ import {validateEdielTgtDraft} from '@/lib/ediel/testing/tgtEdifact'
 import {deathRaw,deathBody} from './fixtures/prodat-death-status'
 import type {EdielTgtExpectedStep} from '@/lib/ediel/testing/tgtRegistry'
 it('profile renderer holds Z09E without independent death facts',()=>{
- const result=buildProfiledProdatSegments({context:{code:'Z09',senderEdielId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'LI-A',customerName:'Synthetic',customerId:'CUSTOMER-A',meterPointId:'A',meterPointIdAgency:'89'},mode:'test',variant:'E',generatedAt:new Date('2026-09-19T12:00:00Z')})
+ const result=buildProfiledProdatSegments({context:{code:'Z09',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',bgmReference:'DOC',transactionReference:'LI-A',customerName:'Synthetic',customerId:'CUSTOMER-A',meterPointId:'A',meterPointIdAgency:'89'},mode:'test',variant:'E',generatedAt:new Date('2026-09-19T12:00:00Z')})
  expect(result.segments).not.toContain('CAV+Z41')
  expect(result.issues.some(i=>i.code==='PRODAT_DEATH_STATUS_UNDETERMINED')).toBe(true)
  expect(result.diagnostics.dependentConditionStatuses?.find(i=>i.fieldNumber==='310')).toMatchObject({status:'undetermined',decisionPhase:'rendered_wire_death_status'})
@@ -21,7 +21,7 @@ import {deathSelection} from './fixtures/prodat-death-status'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 it('generic pure builder projects own source Z09E status and retains explicit invalid caller status',()=>{
  const selection=deathSelection('death','Z09');selection.objects[0].legalSupplier={id:'12345',qualifier:'160',agency:'SVK'};selection.objects[0].legalGridOwner={id:'54321',qualifier:'160',agency:'SVK'}
- const request:BuildProdatMessageInput={companyId:'tenant',role:'supplier',businessCode:'Z09',transactionSubtype:'E',sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89'},customer:{id:'CUSTOMER-A',idAgency:'89',name:'Synthetic',address:'Street',city:'Town',postalCode:'12345',country:'SE'},dates:{validityStartDate:'202610010000'},references:{LI:'LI-A'},codedAttributes:{Z13:'E34'},environment:'test',dependentConditionFacts:{deathStatus:selection,endUserAddressObjects:[selectedAddressFact('A','tenant','89','CUSTOMER-A',['Street'])],invoiceeObjects:[selectedInvoiceeFact('A','tenant','89','CUSTOMER-A',['Street'],'','12345','Town','SE')]}}
+ const request:BuildProdatMessageInput={companyId:'tenant',role:'supplier',businessCode:'Z09',transactionSubtype:'E',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89'},customer:{id:'CUSTOMER-A',idAgency:'89',name:'Synthetic',address:'Street',city:'Town',postalCode:'12345',country:'SE'},dates:{validityStartDate:'202610010000'},references:{LI:'LI-A'},codedAttributes:{Z13:'E34'},environment:'test',dependentConditionFacts:{deathStatus:selection,endUserAddressObjects:[selectedAddressFact('A','tenant','89','CUSTOMER-A',['Street'])],invoiceeObjects:[selectedInvoiceeFact('A','tenant','89','CUSTOMER-A',['Street'],'','12345','Town','SE')]}}
  expect(buildProdatMessage(request).rawEdifact).toContain("CCI++Z17'CAV+Z41'")
  expect(()=>buildProdatMessage({...request,codedAttributes:{Z13:'E34',Z17:'BAD'}})).toThrow('endast Z41 är giltigt')
 })

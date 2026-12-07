@@ -240,7 +240,8 @@ export default async function EdielCertificatesPage({
               Nya elbolag/tenants kan använda Div3rsa/Gridex som ombud och
               transportkanal, men deras eget Ediel-ID ska fortfarande sparas som
               certifikatets/aktörens owner_ediel_id. Ombuds-/transport-ID anges
-              separat, normalt 21660. Tenant avgörs senare av Ediel-ID,
+              separat eller hämtas ur certifikatägarens ombudsrelation när
+              fältet lämnas tomt. Tenant avgörs senare av Ediel-ID,
               subadress, certifikat/CMS och EDIFACT — aldrig enbart av mailboxen.
             </p>
           </div>
@@ -312,8 +313,7 @@ export default async function EdielCertificatesPage({
             />
             <input
               name="ombudEdielId"
-              defaultValue="21660"
-              placeholder="Ombud/transport Ediel-ID, t.ex. 21660"
+              placeholder="Ombud/transport Ediel-ID (tomt = ägarens ombudsrelation)"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
             <select

@@ -9,7 +9,7 @@ import { prodatReferenceByQualifier } from '@/lib/ediel/prodat/prodatReferenceFi
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import type { AckFamily, AckOutcome, EdielAperakApplicationError } from '@/lib/ediel/ack'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { applyCertifiedUtiltsAckPolicy } from '@/lib/ediel/rulebook/utiltsAckPolicy'
+import { applyCertifiedUtiltsAckPolicy, type VerifiedUtiltsTestRun } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { findCertificationCase } from '@/lib/ediel/rulebook/testCaseRuleRegistry'
 import {
   compareEngineDecisionWithExpected,
@@ -64,6 +64,8 @@ export type UtiltsResponseDecisionInput = {
   message: EdielMessageRow
   testKind?: EdielDecisionContextKind | null
   testCaseCode?: string | null
+  /** Required before a certified test-centre ACK fixture may apply. */
+  verifiedTestRun?: VerifiedUtiltsTestRun | null
   expectedFamily?: AckFamily | null
   expectedOutcome?: AckOutcome | null
 }
@@ -400,7 +402,7 @@ export function decideUtiltsResponse(input: UtiltsResponseDecisionInput): EdielE
 
   if (registryRequiresUtiltsErr && input.message.message_family === 'UTILTS'
     && runtime.validation.syntaxOk && !runtime.ackPlan.utiltsHeaderRejection) {
-    const ackPlan = applyCertifiedUtiltsAckPolicy({ runtime, testCaseCode: testCase })
+    const ackPlan = applyCertifiedUtiltsAckPolicy({ runtime, message: input.message, testCaseCode: testCase, verifiedTestRun: input.verifiedTestRun ?? null })
     const comparison = compareEngineDecisionWithExpected({
       actualFamily: 'UTILTS_ERR',
       actualOutcome: 'negative',

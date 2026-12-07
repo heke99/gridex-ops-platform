@@ -74,7 +74,7 @@ describe('ENV-01 rejects unsupported source characters without replacing or remo
     const before = structuredClone(portalSnapshot)
     expect(() => buildProfiledProdatSegments({ context: { code: 'Z01', customerId: 'ORIGINAL', customerName: 'Åsa',
       meterPointId: '735123456789012345', bgmReference: 'DOC1', transactionReference: 'TX1',
-      senderEdielId: '12345', receiverEdielId: '54321' }, portalSnapshot, mode: 'test', variant: 'L' }))
+      senderEdielId: '12345', legalSenderId: '12345', receiverEdielId: '54321' }, portalSnapshot, mode: 'test', variant: 'L' }))
       .toThrow('edifact_character_not_unoc')
     expect(portalSnapshot).toEqual(before)
   })

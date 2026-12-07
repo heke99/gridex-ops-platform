@@ -4,7 +4,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { buildEdifactEnvelope } from '@/lib/ediel/messages'
 import { deriveEdielAckDefaults } from '@/lib/ediel/core/ackPolicy'
 import { renderProdat26A } from '@/lib/ediel/prodat/engine'
-import type { ProdatEngineProductionContext } from '@/lib/ediel/prodat/types'
+import type { ProdatLegacyAdapterContext } from '@/lib/ediel/prodat/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
 import {
   createLifecycleDecisionFromCase,
@@ -190,7 +190,7 @@ function buildCancellationProdatPayload(params: {
     sourcePayload.facilityId
   ) ?? 'UNKNOWN'
 
-  const context: ProdatEngineProductionContext = {
+  const context: ProdatLegacyAdapterContext = {
     code: 'Z03',
     bgmReference: cancellationReference,
     transactionReference,

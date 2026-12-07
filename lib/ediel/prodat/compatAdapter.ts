@@ -37,6 +37,7 @@ import { buildCanonicalOutboundReferences } from '@/lib/ediel/core/referenceRegi
 import { resolveCanonicalOutboundVersion } from '@/lib/ediel/core/versionRegistry'
 import { renderProdat, renderProdat26A } from '@/lib/ediel/prodatEngine'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
+import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { getCustomerExportContext, requireContextCompanyId, type CustomerExportContext } from '@/lib/cis/db-shared'
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
 import { isProdatCodeSendable } from '@/lib/ediel/prodat/prodatMessageSupportRegistry'
@@ -455,8 +456,27 @@ function validationErrorMessage(result: ProdatSwitchValidationResult): string {
   ].join('\n')
 }
 
+/** NAD+FR names the tenant's legal market actor. Behind an Ediel ombud the UNB
+ * sender is the transport agent, so the legal id comes from the signed source
+ * or the tenant's canonical identity and is never derived from the envelope. */
+async function resolveSwitchLegalSenderId(input: {
+  companyId: string
+  environment: EdielEnvironment
+  senderEdielId: string
+  requestedMethodSource: ContractRequestedMethodBasis | null
+}): Promise<string> {
+  const sourced = input.requestedMethodSource?.legalSenderId?.trim()
+  if (sourced) return sourced
+  const identity = await resolveCanonicalTenantEdielIdentity({ companyId: input.companyId, environment: input.environment })
+  if (identity.transportEdielId !== input.senderEdielId.trim()) {
+    throw new Error(`prodat_switch_transport_sender_identity_mismatch:${input.senderEdielId}:${identity.transportEdielId}`)
+  }
+  return identity.legalEdielId
+}
+
 function renderProdatSegments(params: {
   sourceContext: CustomerExportContext
+  legalSenderId: string
   requestedMethodSource: ContractRequestedMethodBasis | null
   brpSource: BrpFieldBasis | null
   sourceStartDate: string | null
@@ -519,7 +539,7 @@ function renderProdatSegments(params: {
       transactionReference: params.transactionReference || params.bgmReference,
       senderEdielId: params.senderEdielId,
       receiverEdielId: params.receiverEdielId,
-      legalSenderId: params.requestedMethodSource?.legalSenderId,
+      legalSenderId: params.legalSenderId,
       legalReceiverId: params.requestedMethodSource?.legalReceiverId,
       customerName,
       customerId: portalPartyText(portalData, 'customerId'),
@@ -682,8 +702,9 @@ function buildProdatSwitchOutboundDraft(
 
     const switchSubtype=input.switchRequest as SupplierSwitchRequestRow&{prodat_variant?:string|null;prodat_reason?:string|null}
     const bilateralPreparation=code==='Z03'&&(switchSubtype.prodat_variant==='H'||switchSubtype.prodat_reason==='Z25')?await qualifyBilateralProdatSwitchPreparation({companyId:sourceCompanyId,switchId:input.switchRequest.id,actorUserId:input.actorUserId,environment}):null
+    const legalSenderId = await resolveSwitchLegalSenderId({ companyId: sourceCompanyId, environment, senderEdielId: input.senderEdielId, requestedMethodSource })
     const prodatRendered = renderProdatSegments({
-      bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,requestedMethodSource,brpSource,sourceStartDate,selectedVersion:messageVersion,applicationReference,
+      bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,legalSenderId,requestedMethodSource,brpSource,sourceStartDate,selectedVersion:messageVersion,applicationReference,
       code,
       bgmReference: externalReference,
       transactionReference,

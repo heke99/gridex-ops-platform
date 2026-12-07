@@ -5,7 +5,7 @@ import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPo
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import {readCanonicalPeriodicReasonAuthority,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
-import { applyCertifiedUtiltsAckPolicy } from '@/lib/ediel/rulebook/utiltsAckPolicy'
+import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { resolveUtiltsInboundBusinessOutcome } from '@/lib/ediel/utilts/inboundBusinessOutcome'
 import {
   buildUtiltsTransactionPersistencePayload,
@@ -124,8 +124,9 @@ async function processExplicitNonBillingOutcome(params: {
   })
   const runtime = structuralQualification.runtime
   await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
+  // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
   const ackPlan = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch
-    ? runtime.ackPlan : applyCertifiedUtiltsAckPolicy({ runtime, testCaseCode: runtimeTestCaseCode })
+    ? runtime.ackPlan : await resolveCertifiedUtiltsAckPlan({ runtime, message: params.message, testCaseCode: runtimeTestCaseCode })
   const persisted = await persistNonBillingTransactions({
     actorUserId:params.actorUserId,
     message: params.message,

@@ -34,7 +34,7 @@ function field223(wire:string,code='Z04'){
 
 describe('ENV06 physical function and transaction reason',()=>{
  it.each(['L','Z03L','Z22'])('renders internal %s as BGM Z03 and CAV Z22',variant=>{
-  const result=buildProfiledProdatSegments({context:{code:'Z03',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',meterPointId:point,customerId:'001',customerIdAgency:'89',customerName:'Synthetic',startDate:'2026-10-01',reasonForTransaction:'Z22'},variant,generatedAt:new Date('2026-09-17T12:00:00Z')})
+  const result=buildProfiledProdatSegments({context:{code:'Z03',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:point,customerId:'001',customerIdAgency:'89',customerName:'Synthetic',startDate:'2026-10-01',reasonForTransaction:'Z22'},variant,generatedAt:new Date('2026-09-17T12:00:00Z')})
   expect(result.segments[0]).toBe('BGM+Z03+DOC+9+AB')
   expect(result.segments).toEqual(expect.arrayContaining(['CCI++Z13','CAV+Z22']))
   expect(result.segments.some(s=>s.startsWith('BGM+Z03L'))).toBe(false)

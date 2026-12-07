@@ -183,6 +183,8 @@ describe('synthetic customer journey stops immediately before external SMTP', ()
         bgmReference: 'SYNTH-Z03-900001',
         transactionReference: 'SWITCH-900001',
         senderEdielId: '21660',
+        // The supplier behind the ombud is the legal NAD+FR sender.
+        legalSenderId: '12345',
         receiverEdielId: '99999',
         customerName: 'Anna Andersson',
         customerId: '199001011234',
@@ -212,6 +214,8 @@ describe('synthetic customer journey stops immediately before external SMTP', ()
     })
     expect(z03.issues.filter((issue) => issue.severity === 'error')).toEqual([])
     expect(z03.segments.some((segment) => segment.startsWith('BGM+Z03+'))).toBe(true)
+    expect(z03.segments).toContain('NAD+FR+12345:160:SVK+++++++SE')
+    expect(z03.segments.some((segment) => segment.startsWith('NAD+FR+21660'))).toBe(false)
     expect(z03.segments.some((segment) => segment.includes('735999999999999999'))).toBe(true)
     expect(z03.segments.some((segment) => segment.startsWith('RFF+ANJ:POA-SYNTH-900001'))).toBe(true)
     expect(z03.segments.some((segment) => segment.startsWith('NAD+UD+199001011234:SE2:260++Anna Andersson'))).toBe(true)

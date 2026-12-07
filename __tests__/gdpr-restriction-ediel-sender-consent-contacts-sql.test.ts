@@ -375,7 +375,7 @@ describe('Beslut 5: CTA/COM i det färdiga meddelandet', () => {
   })
 
   it('det färdiga meddelandet från PRODAT-renderaren valideras och passerar', async () => {
-    const context: ProdatEngineProductionContext = { code: 'Z13', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: ESCO, receiverEdielId: GRID,
+    const context: ProdatEngineProductionContext = { code: 'Z13', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: ESCO, legalSenderId: ESCO, receiverEdielId: GRID,
         customerName: 'Eva Ek', customerId: '001', customerIdAgency: '89', meterPointId: '735999999999999999', reasonForTransaction: 'S17' }
     const rendered = buildProfiledProdatSegments({ context,
       generatedAt: new Date('2026-12-03T12:00:00Z'),
