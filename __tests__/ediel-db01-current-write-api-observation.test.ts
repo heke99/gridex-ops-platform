@@ -504,7 +504,9 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       '20261123195200', '20261123195300', '20261123200100', '20261123201900', '20261123203100',
       '20261123204302', '20261123204304', '20261123204310', '20261123210700', '20261123210800',
       '20261123212600', '20261123212700', '20261123212800', '20261123215300', '20261123215400',
-      '20261123222200', '20261124012100', '20261124021000', '20261124023900', '20261124055200', 'guard-donors', 'provider-status',
+      '20261123222200', '20261124012100', '20261124021000', '20261124023900', '20261124055200',
+      // S1-E (PR #1331) send gate and normalised identity, before the guard donors.
+      '20261208550000', '20261208560000', 'guard-donors', 'provider-status',
     ])
     expect(result.runs).toBe(1)
     expect(result.receipt.current_contrl_source_install?.status).toBe('PASS')

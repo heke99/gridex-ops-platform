@@ -1521,7 +1521,13 @@ jobs:
             'scope': 'exact 2 source projection functions and owner/ACL blocks',
             'installed_sql_sha256': 'b735d64402f093d6b973e9ba0619e63c0b48844c8f2921817415b0ccf83d5671'},
            {'path': 'supabase/migrations/20261124055200_accelerate_ediel_wire_ingest.sql',
-            'sha256': 'd7bbfa968657ddd0b7aca402a9661428afc5ab9e99e58c5755c1848a0975af95'}]
+            'sha256': 'd7bbfa968657ddd0b7aca402a9661428afc5ab9e99e58c5755c1848a0975af95'},
+           # S1-E (PR #1331, step-1 schema batch PR #1336): the Z03 power-of-attorney send gate and the normalised
+           # Swedish identity change four writer and three reader definitions and add the identity functions.
+           {'path': 'supabase/migrations/20261208550000_supplier_switch_power_of_attorney_send_gate.sql',
+            'sha256': '89c115404523f7850ca7cb5cbdf20c442413653c83b199aa2cb09d7d591ed5fa'},
+           {'path': 'supabase/migrations/20261208560000_swedish_identity_normalisation_and_web_poa_provisioning.sql',
+            'sha256': '7a5e52b5edb5033593631a14f86f1f8c25c7562710dd4569eeb57a72d91ed6f9'}]
 
           def apply_qualified_dependencies(specs):
               for spec in specs:
