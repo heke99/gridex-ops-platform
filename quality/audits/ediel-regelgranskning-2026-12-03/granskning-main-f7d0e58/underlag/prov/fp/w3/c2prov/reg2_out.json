@@ -1,0 +1,67 @@
+[
+ {
+  "name": "reg2 242=L917 (gruppens prov)",
+  "a": "rejected",
+  "plan": [
+   [
+    "CONTRL",
+    "positive",
+    []
+   ],
+   [
+    "APERAK",
+    "negative",
+    [
+     [
+      "42",
+      "242"
+     ]
+    ]
+   ]
+  ],
+  "iss": [
+   "PRODAT_DEPENDENT_PRODUCT_SCOPE_INVALID"
+  ]
+ },
+ {
+  "name": "reg2 242=L641Q (samma som reg1)",
+  "a": "rejected",
+  "plan": [
+   [
+    "CONTRL",
+    "positive",
+    []
+   ],
+   [
+    "APERAK",
+    "negative",
+    [
+     [
+      "42",
+      "242"
+     ]
+    ]
+   ]
+  ],
+  "iss": [
+   "PRODAT_DEPENDENT_PRODUCT_SCOPE_INVALID"
+  ]
+ },
+ {
+  "name": "reg2 utan 242 (kontroll)",
+  "a": "accepted",
+  "plan": [
+   [
+    "CONTRL",
+    "positive",
+    []
+   ],
+   [
+    "APERAK",
+    "positive",
+    []
+   ]
+  ],
+  "iss": []
+ }
+]

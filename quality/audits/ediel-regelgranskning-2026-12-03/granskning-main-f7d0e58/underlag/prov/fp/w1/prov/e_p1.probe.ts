@@ -1,0 +1,107 @@
+import {it,vi} from 'vitest'
+import {appendFileSync,writeFileSync} from 'node:fs'
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: vi.fn(), rpc: vi.fn() } }))
+vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: vi.fn(), createEdielMessageEvent: vi.fn(), linkEdielMessage: vi.fn() }))
+import { structuralOwnerSource } from '@/__tests__/helpers/structuralOwnerFixtures'
+import { msg } from '@/__tests__/fixtures/prodat-prior-flow'
+import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
+import { buildAperakDraft } from '@/lib/ediel/ack'
+const OUT=process.env.OUTF!
+const sum=(d:any)=>{const ap=d.responsePlan.find((p:any)=>p.family==='APERAK');const ct=d.responsePlan.find((p:any)=>p.family==='CONTRL');return `syn=${d.syntaxDecision} app=${d.applicationDecision} C=${ct?.outcome??'-'} A=${ap?ap.outcome:'-'} ${JSON.stringify((ap?.applicationErrors??[]).map((e:any)=>e.ercCode+'/'+e.fieldCode+'/'+(e.text??'')))} iss=${JSON.stringify(d.issues.filter((i:any)=>i.severity==='error').map((i:any)=>i.code).slice(0,3))}`}
+const recount=(raw:string)=>{const s=raw.split("'");const h=s.findIndex(x=>x.trim().startsWith('UNH+'));const t=s.findIndex(x=>x.trim().startsWith('UNT+'));s[t]=s[t].replace(/UNT\+\d+/,'UNT+'+(t-h+1));return s.join("'")}
+const run=(n:string,m:any,wire=false)=>{let o;try{const d=resolveCanonicalRuntimeDecision(m);o=sum(d);if(wire){const p=d.responsePlan.find((p:any)=>p.family==='APERAK');if(p){const w=buildAperakDraft({sourceMessage:m,outcome:p.outcome==='negative'?'negative':'positive',applicationErrors:p.applicationErrors}).rawPayload!;o+='\n   WIRE '+w.split("'").filter((s:string)=>/^(BGM|ERC|FTX|RFF|DTM)/.test(s)).join(' | ')}}}catch(e:any){o='THROW '+e.message};appendFileSync(OUT,n+' => '+o+'\n')}
+const rep=(m:any,a:string|RegExp,b:string)=>{const r=m.raw_payload.replace(a,b);if(r===m.raw_payload)appendFileSync(OUT,'!!NOCHANGE '+a+'\n');return {...m,raw_payload:recount(r)}}
+it('p1',()=>{
+ writeFileSync(OUT,'')
+ const z4=structuralOwnerSource('Z04'),z6=structuralOwnerSource('Z06','E64'),z6e=structuralOwnerSource('Z06','E34'),z10=structuralOwnerSource('Z10'),z14=msg('Z14','S17'),z15=msg('Z15','S17')
+ const Z4=(n:string,m:any)=>run('Z04L '+n,m), Z6=(n:string,m:any)=>run('Z06F '+n,m), Z10=(n:string,m:any)=>run('Z10 '+n,m), Z14=(n:string,m:any)=>run('Z14V '+n,m), Z15=(n:string,m:any)=>run('Z15V '+n,m)
+ run('Z04L base',z4,true)
+ // header
+ Z4('301 FTX header',rep(z4,"DTM+ZZZ:1:805'","DTM+ZZZ:1:805'FTX+AAI+++Godtycklig fritext'"))
+ Z4('207 FR 4 digits',rep(z4,'NAD+FR+12345:160','NAD+FR+1234:160'))
+ Z4('207 FR unknown 99999',rep(z4,'NAD+FR+12345:160','NAD+FR+99999:160'))
+ Z4('207 FR alpha',rep(z4,'NAD+FR+12345:160','NAD+FR+ABCDE:160'))
+ Z4('315 RFF XA',rep(z4,"NAD+DO+54321:160:SVK+++++++SE'","NAD+DO+54321:160:SVK+++++++SE'RFF+XA:5560000000'"))
+ // 209
+ Z4('209 bad GS1',rep(z4,'LIN+1++735123456789012345:::9','LIN+1++735123456789012346:::9'))
+ Z4('209 agency 89 GS1',rep(z4,'LIN+1++735123456789012345:::9','LIN+1++735123456789012345:::89'))
+ Z4('209 agency 260',rep(z4,'LIN+1++735123456789012345:::9','LIN+1++735123456789012345:::260'))
+ // 210
+ Z4('210 invalid date',rep(z4,'DTM+92:202610010000:203','DTM+92:202613010000:203'))
+ Z4('210 far future 2030',rep(z4,'DTM+92:202610010000:203','DTM+92:203001010000:203'))
+ // 213/214/217/218/306/307/220/222/259/254/242/506/310
+ Z4('213 negative',rep(z4,'QTY+31:1000:KWH','QTY+31:-5:KWH'))
+ Z4('213 zero',rep(z4,'QTY+31:1000:KWH','QTY+31:0:KWH'))
+ Z4('213 alpha',rep(z4,'QTY+31:1000:KWH','QTY+31:A1:KWH'))
+ Z4('214 zero',rep(z4,"CCI++Z02'CAV+:::1'","CCI++Z02'CAV+:::0'"))
+ Z4('214 neg',rep(z4,"CCI++Z02'CAV+:::1'","CCI++Z02'CAV+:::-1'"))
+ Z4('217 Z99',rep(z4,"CCI++Z04'CAV+Z04'","CCI++Z04'CAV+Z99'"))
+ Z4('218 zero',rep(z4,"CCI++Z05'CAV+:::6'","CCI++Z05'CAV+:::0'"))
+ Z4('218 alpha',rep(z4,"CCI++Z05'CAV+:::6'","CCI++Z05'CAV+:::X'"))
+ Z4('306 Z99',rep(z4,"CCI++Z07'CAV+Z12'","CCI++Z07'CAV+Z99'"))
+ Z4('307 any',rep(z4,"CCI++Z07'CAV+Z12'","CCI++Z07'CAV+Z12'CCI++Z08'CAV+TARIFF9'"))
+ Z4('220 P',rep(z4,"CCI++Z07'CAV+Z12'","CCI++Z07'CAV+Z12'CCI++Z09'CAV+P'"))
+ Z4('220 X',rep(z4,"CCI++Z07'CAV+Z12'","CCI++Z07'CAV+Z12'CCI++Z09'CAV+X'"))
+ Z4('222 Z',rep(z4,"CCI++Z12'CAV+:::D'","CCI++Z12'CAV+:::Z'"))
+ Z4('259 999',rep(z4,"CCI++Z16'CAV+:::101'","CCI++Z16'CAV+:::999'"))
+ Z4('254 Z99',rep(z4,"CCI++Z15'CAV+Z32'","CCI++Z15'CAV+Z99'"))
+ Z4('242 L999Q',rep(z4,'CAV+:::L639Q:8716867000030','CAV+:::L999Q:8716867000030'))
+ Z4('506 other',rep(z4,'CAV+:::L639Q:8716867000030','CAV+:::L639Q:8716867000047'))
+ Z4('319 RFF Z07',rep(z4,"RFF+MG:METER-1'","RFF+MG:METER-1'RFF+Z07:735999999999999999'"))
+ Z4('240 RFF Z06',rep(z4,"RFF+MG:METER-1'","RFF+MG:METER-1'RFF+Z06:ANY'"))
+ Z4('320 RFF Z08 (gas)',rep(z4,"RFF+MG:METER-1'","RFF+MG:METER-1'RFF+Z08:ANY'"))
+ Z4('260 4ch',rep(z4,'RFF+Z05:NET-1','RFF+Z05:NETX'))
+ Z4('226 blank',rep(z4,'RFF+LI:CASE-1','RFF+LI:'))
+ Z4('227 89 fine',z4)
+ Z4('227 SE1 bad check',rep(z4,'NAD+UD+CUSTOMER-1::89','NAD+UD+5560000001:SE1:260'))
+ Z4('227 SE1 good',rep(z4,'NAD+UD+CUSTOMER-1::89','NAD+UD+5560000001:SE1:260'.replace('5560000001','5566778899')))
+ Z4('227 SE2 bad',rep(z4,'NAD+UD+CUSTOMER-1::89','NAD+UD+199001011235:SE2:260'))
+ Z4('227 birth bad',rep(z4,'NAD+UD+CUSTOMER-1::89','NAD+UD+19901399:1:260'))
+ Z4('228 blank',rep(z4,'++Synthetic+Street+City++12345+SE','+++Street+City++12345+SE'))
+ Z4('231 blank',rep(z4,'++Synthetic+Street+City++12345+SE','++Synthetic+Street+City+++SE'))
+ Z4('232 blank',rep(z4,'++Synthetic+Street+City++12345+SE','++Synthetic+Street+++12345+SE'))
+ Z4('229/230 any',rep(z4,'++Synthetic+Street+City++12345+SE','++Synthetic+Street:Lgh 1001:c/o X+City++12345+SE'))
+ Z4('316 other',rep(z4,'++Synthetic+Street+City++12345+SE','++Synthetic+Street+City++12345+NO'))
+ Z4('233 differs 209',rep(z4,'NAD+IT+735123456789012345::9','NAD+IT+735123456789012352::9'))
+ Z4('234 blank',rep(z4,'NAD+IT+735123456789012345::9+++Street+Town','NAD+IT+735123456789012345::9++++Town'))
+ Z4('235/236/237 other',rep(z4,'+++Street+Town++12345+SE','+++Street+X++99999+DK'))
+ Z4('IT missing',rep(z4,"NAD+IT+735123456789012345::9+++Street+Town++12345+SE'",''))
+ Z4('262 4 digits',rep(z4,'NAD+Z02+11111:160','NAD+Z02+1111:160'))
+ Z4('262 unknown 99999',rep(z4,'NAD+Z02+11111:160','NAD+Z02+99999:160'))
+ Z4('303 FTX line',rep(z4,"RFF+MG:METER-1'","FTX+AAI+++Fritext anl'RFF+MG:METER-1'"))
+ Z4('212 DTM51',rep(z4,"DTM+354:15:806'","DTM+354:15:806'DTM+51:202610010000:203'"))
+ Z4('249 DTM329',rep(z4,"DTM+354:15:806'","DTM+354:15:806'DTM+329:19900101:102'"))
+ Z4('IV group',rep(z4,"NAD+Z02+11111:160:SVK'","NAD+IV+5566778899:SE1:260++Faktura AB+Box 1+Ort++11122+SE'NAD+Z02+11111:160:SVK'"))
+ Z4('258 subline',rep(z4,'LIN+1++735123456789012345:::9','LIN+1++735123456789012345:::9+:2'))
+ // Z06F
+ run('Z06F base',z6)
+ Z6('IT missing',rep(z6,"NAD+IT+735123456789012345::9+++Street+Town++12345+SE'",''))
+ Z6('310 Z41',rep(z6,"CCI++Z07'CAV+Z12'","CCI++Z07'CAV+Z12'CCI++Z17'CAV+Z41'"))
+ Z6('310 Z99',rep(z6,"CCI++Z07'CAV+Z12'","CCI++Z07'CAV+Z12'CCI++Z17'CAV+Z99'"))
+ Z6('308 RFF VC',rep(z6,"RFF+MG:METER-1'","RFF+MG:METER-1'RFF+VC:AVTAL1'"))
+ Z6('260 4ch',rep(z6,'RFF+Z05:NET-1','RFF+Z05:NETX'))
+ // Z10
+ run('Z10 base',z10)
+ Z10('225 any',rep(z10,'RFF+Z02:METER-1','RFF+Z02:OLDMETER-77'))
+ Z10('215 old const',rep(z10,"CCI++Z05'CAV+:::6'","CCI++Z05'CAV+:::6'CCI++Z03'CAV+:::7'"))
+ Z10('219 old digits',rep(z10,"CCI++Z05'CAV+:::6'","CCI++Z05'CAV+:::6'CCI++Z06'CAV+:::5'"))
+ Z10('260 4ch',rep(z10,'RFF+Z05:NET','RFF+Z05:NETX'))
+ // Z14V
+ run('Z14V base',z14)
+ Z14('326 invalid',rep(z14,'DTM+693:202609171200:203','DTM+693:202602300000:203'))
+ Z14('323 B99',rep(z14,'CAV+B72','CAV+B99'))
+ Z14('513 E99',rep(z14,'CAV+E19','CAV+E99'))
+ Z14('506 other',rep(z14,'CAV+::::8716867000030','CAV+::::8716867000047'))
+ Z14('226 blank',rep(z14,'RFF+LI:CASE-ALPHA','RFF+LI:'))
+ Z14('325 blank',rep(z14,'RFF+Z09:PERMISSION','RFF+Z09:'))
+ // Z15V
+ run('Z15V base',z15)
+ Z15('327 invalid',rep(z15,'DTM+164:202610010000:203','DTM+164:202613010000:203'))
+ Z15('326 invalid',rep(z15,'DTM+693:202609171200:203','DTM+693:202602300000:203'))
+ Z15('324 B99',rep(z15,'CAV+B79','CAV+B99'))
+ Z15('324 E37',rep(z15,'CAV+B79','CAV+E37'))
+ Z15('325 unknown',rep(z15,'RFF+Z09:PERMISSION','RFF+Z09:UNKNOWN-PERM-999'))
+ Z15('226 blank',rep(z15,'RFF+LI:CASE-ALPHA','RFF+LI:'))
+ Z15('227 blank',rep(z15,'NAD+UD+001::89','NAD+UD+::89'))
+ Z15('260 4ch',rep(z15,'RFF+Z05:NET','RFF+Z05:NETX'))
+})

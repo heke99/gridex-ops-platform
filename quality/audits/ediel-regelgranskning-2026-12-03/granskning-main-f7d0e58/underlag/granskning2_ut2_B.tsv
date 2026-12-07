@@ -1,0 +1,625 @@
+id	sakerhet	utfall	kodstalle	test	motivering
+FK-PF-Z06E-210	KÄLLA	FEL	lib/ediel/prodat/prodatDependentConditionEngine.ts:197,302	granskning2/B/prov/b.probe.ts (Z06E 210 del/bad/fmt)	Villkoret "ändringen gäller före leveransstart" prövas aldrig vid mottagning (explicitCellFact/datumhändelse ger undetermined). Saknat 210 och felaktigt värde (202613990000, format 102) gav positiv APERAK. Gridex känner sin egen leveransstart, så villkoret kan avgöras. Nytt kluster B-Z06-210.
+FK-PF-Z06F-210	KÄLLA	FEL	lib/ediel/prodat/prodatDependentConditionEngine.ts:197,302	granskning2/B/prov/b.probe.ts (Z06F 210 del/bad/fmt)	Villkoret "ändringen gäller före leveransstart" prövas aldrig vid mottagning (explicitCellFact/datumhändelse ger undetermined). Saknat 210 och felaktigt värde (202613990000, format 102) gav positiv APERAK. Gridex känner sin egen leveransstart, så villkoret kan avgöras. Nytt kluster B-Z06-210.
+FK-PF-Z06G-210	KÄLLA	FEL	lib/ediel/prodat/prodatDependentConditionEngine.ts:197,302	granskning2/B/prov/b.probe.ts (Z06G 210 del/bad/fmt)	Villkoret "ändringen gäller före leveransstart" prövas aldrig vid mottagning (explicitCellFact/datumhändelse ger undetermined). Saknat 210 och felaktigt värde (202613990000, format 102) gav positiv APERAK. Gridex känner sin egen leveransstart, så villkoret kan avgöras. Nytt kluster B-Z06-210.
+MSG-P-DELNING-26	KÄLLA	SAKNAS I KODEN	lib/ediel/core/futureCapabilityPolicy.ts:16-22; lib/ediel/rulebook/guideRegistry.ts:15-23	__tests__/ediel-future-capability-held.test.ts	Energidelning som DGI (S17 jan–mar 2027) hålls; inget flöde. Ägarbeslutet om manuell hantering gäller elhandlarrollen. Kluster V2-ED-DGI.
+BYGG-AP-P-01	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-348,388	JMF/ut_B2_rapport.md	APERAK D96A med BGM 27/34, RFF+ACW och parter; 314-följd prövas.
+BYGG-AP-P-02	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:388-422		ERC per anläggning/fel med 209/226; ett original per svar.
+BD-11	HÄRLEDD	FEL	lib/ediel/mailReadiness.ts:107-119; lib/ediel/transport/index.part-2.ts:502-503; lib/ediel/transport/cmsRecipientSet.ts		Kryptering till samtliga giltiga mottagarcertifikat finns (cmsRecipientSet). Men svar (CONTRL/APERAK) skickas från global EDIEL_SMTP_FROM, inte från adressen originalet kom till. Regeln: "Kvittenser ... skickas från den SMTP-adress originalet skickades till". Kluster A-SMTP-FROM.
+BD-13	HÄRLEDD	FEL	lib/ediel/aiListFormat.ts:26-50; lib/ediel/aiListFormat.ts:26-31		AI/BI läses med 10 huvudfält och 21+1 detaljfält (rad 44: 22 kolumner, sista tom). Men ett huvud med tillåten avslutande avgränsare avvisas (ai_list_header_invalid). Kluster E-AI-HUVUD-SEMIKOLON.
+SF-01	HÄRLEDD	OK	lib/ediel/rulebook/fieldMatrix.ts:729-733; lib/ediel/flows/prodatMixedObjects.ts	JMF/ut_B2_rapport.md (prov sekvensfel 41/42 med A904)	Huvud och LIN/314-följd prövas före objektverkan; objekt avgörs var för sig (BGM 34) och sekvensfel ger ERC 41/42 med A904 i B2-provet.
+SF-02	KÄLLA	OK	lib/ediel/aperakEngine.ts:318-348; lib/ediel/aperakEngine.ts:341-348	JMF/ut_B2_rapport.md (FP-04: 41/203)	APERAK byggs med A255=RFF+ACW ur originalet och parter (A207/A208) ur originalets NAD med landskod. Saknat 203 ger positiv CONTRL och APERAK 41/203 (kluster V2-BGM1004, falskt positivt).
+SF-02-LUCKA	GRIDEX	OK	lib/ediel/aperakEngine.ts:341-345		Ingen påhittad A255: kodens APERAK kastar aperak_original_legal_party_projection_conflict vid avvikande parter och tar ACW bara ur originalet. Ombud i UNB och huvudman i NAD hålls isär.
+SF-05	HÄRLEDD	FEL	lib/ediel/core/dedupe.ts:90-100; lib/ediel/inbound/duplicateResponses.ts:58-70		Källan: 103 = dubblett av BGM/1004 (fält 203). Koden dubblettkontrollerar på UNB/0020 och ger 40/103 för återanvänt UNB. Ett nytt UNB med återanvänt BGM/1004 räknas uttryckligen som nytt original (dedupe.ts:95-97) och får ingen 103. Kluster A-UNB-DUBBLETT och E-A903-KODER.
+SF-05-LUCKA	GRIDEX	OK	lib/ediel/sla/ackTimerCompletion.ts:55-60		Dubblettsvaret 103 avslutar inget ursprungsutfall (duplicateProtocolResponse), så 103 ensam avgör inte affärsutfallet.
+SF-10	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:35-70; lib/ediel/security/expisoftCertificateDirectory.ts:504-507		CRL-kontroll före kryptering finns, men ingen automatisk CRL-hämtning från CDP; CRL krävs i förtroendekontrollen. Kluster A-CRL-HAMTNING. Livslängden 2 år styrs av CA, inget att bygga.
+SF-18	KÄLLA	OK	lib/ediel/core/futureCapabilityPolicy.ts:16-22	__tests__/ediel-future-capability-held.test.ts	Ägarens beslut: energidelning som elhandlare hanteras manuellt från 2027-01-01. Koden håller automatisk energidelning (EDIEL_ENERGY_SHARING_HELD), så anmälningarna går till manuell hantering.
+SF-18-LUCKA	GRIDEX	OK	lib/ediel/core/futureCapabilityPolicy.ts:16-22		Gridex-kravet på systemdokumentation av anmälan ersätts av ägarens beslut om manuell hantering. Ingen automatisk väg finns som kan blanda kundens anmälan med ESCO-tillstånd.
+KRAV-ABD02E5-LUCKA	HÄRLEDD	SAKNAS I KODEN	lib/ediel/rulebook/guideRegistry.ts:128-140; lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71	git grep E2SE7A och S19 i lib/: 0 träffar	Ändringstest av energidelning förutsätter 27.A/S19 (DGI). Saknas. Kluster 27A-GLOBAL och G-S19-ENERGIDELNING-PRODAT.
+KRAV-ABD02E5-SVAR	HÄRLEDD	SAKNAS I KODEN	lib/ediel/rulebook/deadlinePolicy.ts:95-107	git grep -i sistahand i lib/: 0 träffar	Sistahandsrollen från 2027-07-01 saknas. Kluster G-SISTAHAND.
+P-01	HÄRLEDD	OK	supabase/migrations/20260611123000_actor_registry_message_semantics_tenant_automation.sql:386; lib/ediel/prodat/builders/profileRenderer.ts:319; lib/ediel/rulebook/deadlinePolicy.ts:77-78		Z01 kräver fullmakt (poa_missing spärrar), RFF+ANJ sätts, Z02-svar bevakas med 30 min (z02_sla).
+P-02	KÄLLA	OK	lib/ediel/prodat/z01WireReferences.ts; lib/ediel/prodat/receivedZ02EndUserAddressContext.ts		Mottagen Z02 binds till egen Z01 via fält 226 och objekt; positivt svar uppdaterar bara kontrollärendet, inte leveransen.
+P-03	HÄRLEDD	OK	lib/ediel/rulebook/deadlinePolicy.ts:351-361; lib/customer-cases/engine.ts:264		Z03L byggs från eget avtal och eget Ediel-ID; sändtid prövas (14 dagar till 14 månader). Ångerfrist för distansavtal beräknas. Kontrollerna sker före sändning.
+P-04	HÄRLEDD	OK	lib/ediel/rulebook/deadlinePolicy.ts:84-87		Z03LK: tidigast 14 månader före start och senast på inflyttningsdagen (canonicalSupplierSwitchSendPolicy LK).
+P-05	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:101		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Gridex egen bevakning av Z04 prövas på P-05-LUCKA.
+P-05-LUCKA	BESLUT	OK	lib/inbound-mail/inboundOverdueMonitor.ts:42-43,83-89		Ägarens beslut: Z04L 24 h från 2026-12-31. Bevakningen ger ärende 24 h efter positiv kvittens på Z03. Före 2026-12-31 larmar den tidigare än EIFS tre dagar, vilket bara är en tidig intern påminnelse. Kluster C1-Z04-BEVAKNING (ingen datumstyrning).
+P-05-SVAR	HÄRLEDD	UTANFÖR	lib/ediel/calendar/marketCalendar.ts:13-41		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (helgflytt av nätets frist). Gridex saknar svensk helgdagskalender, se kluster C1-HELGDAG.
+P-06	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:113-118		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+P-07	HÄRLEDD	OK	lib/ediel/intent/renderers/switchCancellation.ts:38; lib/ediel/production/switchCancellationSource.ts:73	__tests__/ediel-at-z03c-z05c-supplier-profile.test.ts	Z03C byggs med originalets LI och ANJ och binds till exakt original. Mottagen Z04C hanteras som återtag (codeLabels.ts:105).
+P-08	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:104-107		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagning av Z04A finns och hålls för manuell granskning (bilateral/anvisning).
+P-08-GRIDEX	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/core/runtimeDecision.ts:826	JMF/b1/inbound_probe.json (Z04A: manual_review)	Mottagen Z04A går till manuell granskning. Inget eget fält för kännedomstid skilt från starttid finns (git grep knowledge_date/kännedom: 0 träffar).
+P-09	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (nätets prövning av mottagningsplikt). Mottagen Z04D prövas i R-PRODAT-X-020/-028.	
+P-11	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (nätets val mellan Z06F och Z06G). Mottagning av båda är provad (B1-prov).	
+P-12	HÄRLEDD	FEL	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228; lib/ediel/flows/prodatBrpChange.ts:12-30; lib/ediel/rulebook/deadlinePolicy.ts:123		Z09B byggs med anläggning, område, ny BRP och start. Men SQL-spärren kräver en månads varsel utan H §4.2.2:s undantag för sen Z04/Z04D och tillkommande leveranser. Kluster C2-Z09B.
+P-13	HÄRLEDD	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12; lib/ediel/intent/renderers/meteringMethodChange.ts	scripts/ediel-at-z09fg-supplier-composition-native.test.ts	Z09F (217=Z04) och Z09G (217=Z03) byggs från kundavtalets önskade mätmetod.
+P-14	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:129		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+P-15	HÄRLEDD	FEL	lib/ediel/rulebook/deadlinePolicy.ts:121		Z08H byggs i hävningsflödet (supplyRescission). Fristen "senast den dag hävning ska ske" finns bara som katalogdata och spärrar inte sändningen (evaluateCanonicalEdielActionDeadline saknar Z08H). Kluster C2-SANDFRIST.
+P-16	GRIDEX	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/rulebook/businessSemantics.ts	JMF/b1/inbound_probe.json (Z04-Z25, Z05-Z25: manual_review)	Bilaterala varianter aktiveras inte automatiskt; de hålls för manuell granskning utan verifierad överenskommelse.
+P-17	HÄRLEDD	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71	JMF/b1/inbound_probe.json (Z14V/VH/N, Z15V/VH/C base positiva)	S17/S18, Z96 (Z14N) och Z24 (Z15C) finns per huvudtyp i undertypsregistret.
+P-21	GRIDEX	OK	lib/ediel/prodat/buildProdat.ts:194; lib/ediel/prodat/prodatDocumentFields.ts:76		UNH PRODAT:D:97A:UN:E2SE6A, BGM 1001/1004, 9/5 och AB i 313 vid sändning.
+P-29-LUCKA	GRIDEX	OK	lib/ediel/rulebook/versionSelector.ts:61; lib/ediel/prodat/prodatRegisterReadings.ts:64		Version väljs aldrig från indata (fast E2SE6A). Saknad 311/312 ger 41, felaktig ger manual_review: olika utfall, men felaktig borde ge 42 (kluster V2-311-312, prövas på KRAV-63EA4E6).
+P-34	KÄLLA	OK	lib/ediel/orchestrator/autoAckOrchestrator.ts; lib/ediel/core/runtimeDecision.ts		Positiv APERAK skapas automatiskt i svarsplanen. Ingen "väntekö"-APERAK finns (git grep väntekö/waiting_queue: 0 träffar).
+P-34-SVAR	HÄRLEDD	OK	lib/inbound-mail/canonicalInboundAckStatusUpdater.ts:45-55; lib/inbound-mail/inboundOverdueMonitor.ts:56-62	__tests__/ediel-sc-036-late-ack-after-z04.test.ts	Z04 före positiv APERAK flyttar begäran till confirmed; den sena APERAK:en fyller bara kvittenskolumnerna och rullar inte tillbaka (test SC-036). Kvittensbevakningen läser bara status sent/prepared/queued.
+P-35	HÄRLEDD	FEL	lib/ediel/core/runtimeDecision.ts; lib/ediel/aperakEngine.ts:342-351; lib/ediel/tenant/resolveInboundTenant.ts:109-136		Fel mottagare i NAD+DO ger ingen negativ APERAK. Kluster E-FEL-MOTTAGARE-208.
+P-35-SVAR	HÄRLEDD	FEL	lib/ediel/tenant/resolveInboundTenant.ts:109-136		Samma brist: ingen negativ APERAK vid fel mottagare. Kluster E-FEL-MOTTAGARE-208.
+KRAV-42E062A	KÄLLA	OK	lib/ediel/prodat/builders/z03.ts; lib/ediel/prodat/builders/profileRenderer.ts	__tests__/ediel-at-z03l-z03lk-supplier-profile.test.ts	Z03L byggs med DTM+92, CCI++Z13/CAV+Z22 och RFF+LI. Mottagen Z04L korreleras på LI.
+KRAV-A7A16CD	HÄRLEDD	OK	lib/ediel/intent/renderers/switchCancellation.ts:38	__tests__/ediel-at-z03c-z05c-supplier-profile.test.ts	Z03C byggs med CAV+Z24 och originalets RFF+LI. Ny Z03 får ny LI.
+P-40	HÄRLEDD	OK	lib/ediel/aiListFormat.ts:26-50; lib/ediel/aiListFormat.ts:48		AI-huvudets sökperiod [Från,Till) och detaljdatum prövas mot perioden (ai_list_detail_period).
+P-41	HÄRLEDD	FEL	lib/ediel/core/messageBuilder/payloadPreflight.ts:758-759; lib/ediel/aiListFormat.ts:26-50		Ver20140401 kontrolleras (varning). Obligatoriska, tomma och rollberoende kolumner prövas, men giltig avslutning i huvudet avvisas. Kluster E-AI-HUVUD-SEMIKOLON.
+P-42	GRIDEX	OK	lib/ediel/aiBiReconciliation.ts; lib/ediel/aiBiInboundReconciliation.ts		AI-avstämning ger utfall per punkt (sammanfaller, saknas, avviker) och uppdaterar inte automatiskt.
+PRODAT-206B538	HÄRLEDD	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71; lib/ediel/codeLabels.ts:100-106		Z01/Z03 L (Z22) och LK (Z23) väljs efter ärendetyp (move_in/switch, customerSiteProcessContext.ts:441).
+PRODAT-206B538-GRIDEX	GRIDEX	OK	lib/ediel/prodat/z01LegalParties.ts; lib/ediel/intent/renderers/facilityLookupZ01.ts		Z01 binds till kund, anläggning, område och sändande elhandlare innan filen byggs.
+PRODAT-B44D8EC	HÄRLEDD	OK	lib/ediel/prodat/z01WireReferences.ts; lib/ediel/prodat/receivedZ02EndUserAddressContext.ts:40	JMF/b1/inbound_probe.json (Z02L/LK)	Mottagen Z02 korreleras till egen Z01 på LI och anläggning.
+PRODAT-657DADF	HÄRLEDD	OK	lib/ediel/prodat/builders/z03.ts; lib/ediel/rulebook/deadlinePolicy.ts:80-83	__tests__/ediel-at-z03l-z03lk-supplier-profile.test.ts	Z03L byggs med DTM+92, Z13/Z22, mätmetod i CCI++Z04, LI, område, elanvändare och BRP. Tvistspärr (EIFS 10:2) finns inte i koden (git grep tvist/dispute i lib/ediel: 0 träffar), men den gäller produktionsavtal (EIFS-D-10-02-012).
+PRODAT-C4F0CBF	HÄRLEDD	OK	lib/ediel/rulebook/deadlinePolicy.ts:84-87; lib/ediel/prodat/builders/z03.ts	__tests__/ediel-at-z03l-z03lk-supplier-profile.test.ts	Z03LK med Z23 och inflyttningsdatum; senast inflyttningsdagen.
+PRODAT-99BD988	HÄRLEDD	OK	lib/ediel/intent/renderers/switchCancellation.ts:38; lib/ediel/production/switchCancellationSource.ts	__tests__/ediel-at-z03c-z05c-supplier-profile.test.ts	Z03C matchar egen tidigare Z03 och samma LI.
+PRODAT-28EABE0	KÄLLA	FEL	lib/ediel/prodat/prodatPriorPermissionFlow.ts:63-101; lib/ediel/core/runtimeDecision.ts:826		KÄLLA. Mottagen Z04L/LK korreleras till egen Z03 på LI, men en konstaterad avvikelse mot originalet ger intern granskning i stället för negativ APERAK 42 (kluster V2-KORRELATION, TROLIG).
+PRODAT-F7C4506	BESLUT	FEL MOT BESLUT	lib/ediel/rulebook/deadlinePolicy.ts:95-107	git grep -i sistahand i lib/: 0 träffar	Beslut: Z04A för sistahandsleverantör ska ge 42/260 när fält 260 inte uppfyller villkoret. Rollen och kontrollen saknas. Kluster G-SISTAHAND.
+PRODAT-F7C4506-SVAR	HÄRLEDD	SAKNAS I KODEN	lib/ediel/rulebook/deadlinePolicy.ts:95-107	git grep -i sistahand i lib/: 0 träffar	Från 2027-07-01. Kluster G-SISTAHAND.
+PRODAT-15346F0-LUCKA	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/prodat/prodatDependentConditionEngine.ts:235	JMF/b1/inbound_probe.json (Z04D 319 del: 41/319)	319 krävs i Z04D, men ingen kontroll att produktionsmätning och nätets LI finns i egna data (inget uppslag i runtime-kedjan).
+PRODAT-15346F0-SVAR	HÄRLEDD	FEL	lib/ediel/prodat/prodatDependentConditionEngine.ts:235; lib/ediel/prodat/prodat26AFieldMatrix.ts:115	JMF/b1/inbound_probe.json	HÄRLEDD. Saknat 319 ger 41/319. Men att 319 finns hos mottagaren och att 262 är ett giltigt Ediel-id prövas inte; okänd anläggning ger inte 40/105 i huvudvägen (kluster E-A903-KODER).
+PRODAT-87169D8	HÄRLEDD	OK	lib/ediel/codeLabels.ts:105; lib/ediel/inboundCases.ts:999	JMF/b1/inbound_probe.json (Z04C positiv)	Mottagen Z04C hanteras som återtag och ägs av leveranspartitionen med originalets LI.
+PRODAT-A57A43F	HÄRLEDD	OK	lib/ediel/prodat/prodatDeathStatus.ts:75; lib/ediel/prodat/receivedZ05RejectedIdentityRuntime.ts	JMF/b1/inbound_probe.json (Z05L/LK)	Mottagen Z05L/LK med DTM+93, kund/anläggning och Z41-villkor tas emot och prövas.
+PRODAT-5BD9515	HÄRLEDD	OK	lib/ediel/inboundCases.ts:999	JMF/b1/inbound_probe.json (Z05C positiv)	Z05C hanteras som återtag av tidigare Z05 med samma LI.
+PRODAT-73E8AB2	HÄRLEDD	OK	lib/ediel/rulebook/businessSemantics.ts:193-198; lib/ediel/prodat/prodatDeathStatus.ts:75		Z09E är bara dödsfall och kräver kundstatus Z41 (requiresCustomerStatus). Mottagen Z06E uppdaterar kunddata.
+PRODAT-21F16F4	HÄRLEDD	OK	lib/ediel/prodat/prodatSubtypeRequirement.ts:18-49; lib/ediel/prodat/prodat26AFieldMatrix.ts	JMF/b1/inbound_probe.json; granskning2/B/prov/b.probe.ts	Z06F/G läses med DTM+157, 508, 217, 306, 222, 254 och 242 enligt undertyp; NAD+UD förekommer inte i F/G.
+PRODAT-281E334	KÄLLA	OK	lib/ediel/rulebook/businessSemantics.ts:193-198; lib/ediel/rulebook/deadlinePolicy.ts:121	JMF/b1/inbound_probe.json (Z04-Z25/Z05-Z25: manual_review)	Z08H byggs bara i hävningsflödet med DTM+93. Bilateral Z25-användning hålls för manuell granskning.
+PRODAT-758B9B0	HÄRLEDD	OK	lib/ediel/intent/renderers/brpChange.ts; lib/ediel/flows/prodatBrpChange.ts:12-30		Z09B byggs med DTM+157, ny BRP (NAD+Z02), anläggning, område och LI, utan NAD+UD. Fristen prövas på P-12.
+PRODAT-2BD35BC	KÄLLA	OK	lib/ediel/intent/renderers/productionContract.ts; lib/ediel/flows/prodatProductionContract.ts:10-18		Z09D byggs från eget produktionsavtal med exakt ett av DTM+92/93, utan DTM+157 och NAD+UD.
+PRODAT-64A2FD4	HÄRLEDD	OK	lib/ediel/intent/renderers/meteringMethodChange.ts; lib/ediel/prodat/builders/z09.ts:72	scripts/ediel-at-z09fg-supplier-composition-native.test.ts	Z09F med 217=Z04 och Z09G med 217=Z03, utan NAD+UD.
+PRODAT-CD2BC15	HÄRLEDD	FEL	lib/ediel/prodat/prodatDependentConditionEngine.ts:204,206	granskning2/B/prov/b.probe.ts (Z10 no 214, Z10 214=0, Z10 same meter)	HÄRLEDD. Mottagen Z10M: konstant 214 saknas eller =0 gav positiv APERAK, och samma gamla och nya mätarnummer gav positiv APERAK. Villkoren per förekomst utvärderas inte vid mottagning. Nytt kluster B-Z10M-214 och kluster E-Z10-224-225.
+PRODAT-0694EAA	HÄRLEDD	OK	lib/ediel/prodat/builders/z13.ts; lib/ediel/intent/renderers/servicePermission.ts	__tests__/ediel-at-z13-esco-required-fields.test.ts	Z13V/VH byggs med egen LI, S17/S18, LIN+1 utan anläggnings-id.
+PRODAT-3909AED	HÄRLEDD	FEL	lib/ediel/permissions/permissionEngine.ts:16-17,42-43; lib/ediel/rulebook/canonicalPolicyFieldValidator.ts:303-304		Z14N med A13/A76 hanteras. Men mottagen Z14V/VH prövas inte mot kodlistor och 233=209 (kluster V2-Z14-MOTT), och LI-fel mot eget original ger intern granskning (V2-KORRELATION).
+PRODAT-1C1F690	HÄRLEDD	FEL	lib/ediel/permissions/z15HandleTermination.ts; lib/ediel/prodat/prodatPriorPermissionFlow.ts:63-101	granskning2/B/prov/b.probe.ts (Z15 223)	Z15 knyts till tillståndet, men fel undertyp/LI mot eget original ger intern granskning i stället för 42. Kluster V2-KORRELATION.
+PRODAT-9AA1D55	HÄRLEDD	OK	lib/ediel/permissions/z18RequestTermination.ts; lib/ediel/prodat/builders/z18.ts	__tests__/ediel-at-z15v-esco-profile.test.ts	Z18V byggs för eget löpande tillstånd med tillstånds-id (RFF+Z09) och ny LI.
+KRAV-39D3445	GRIDEX	OK	lib/ediel/stateMachines; lib/ediel/operations/processNextAction.ts:62-76		Tillstånden mottaget, godkänt, avvisat och kvittens saknas finns i processNextAction och ack-status.
+KRAV-9257B42	GRIDEX	OK	lib/ediel/operations/processNextAction.ts:62-111		Per förekomst: väntar, godkänd, avvisad (business_response_rejected/received/pending).
+KRAV-B74D9DB	GRIDEX	OK	supabase/migrations/20260822012000_supplier_switch_effective_date_guard.sql:83; supabase/migrations/20260930161624_ediel_supply_market_source_lifecycle.sql:192		Ärendetillstånd för bytet (submitted, accepted, completed, cancelled_before_start m.fl.) finns.
+KRAV-C4B695C	GRIDEX	OK	lib/ediel/flows/supplyMarketTransition.ts		Leveransperioder har planerad, aktiv och avslutad period med tidsgränser.
+KRAV-EE44403	HÄRLEDD	FEL	lib/ediel/sla/createAckTimers.ts:24-39; lib/ediel/specRegistry.ts:49		HÄRLEDD. Bara en klocka (mottagen + 30 min); ingen mätning av 3 min från konverteraren eller av avsändarens sändtid. Kluster A-KVITTENSKLOCKOR.
+KRAV-63A8F44	KÄLLA	OK	lib/ediel/sla/createAckTimers.ts:24-39	__tests__/ediel-sc-039-partial-ack-timer-completion.test.ts	APERAK-timer 30 minuter efter mottaget PRODAT.
+KRAV-E9DCF1A	KÄLLA	FEL	lib/ediel/sla/createAckTimers.ts:25-37; lib/inbound-mail/inboundOverdueMonitor.ts:42-43,83-89		Påtal inom tre vardagar vid utebliven kvittens saknas; bevakningen skapar bara internt ärende efter 30 min. Kluster G-BEVAKNING-PATAL.
+KRAV-C897460	KÄLLA	OK	lib/ediel/rulebook/deadlinePolicy.ts:77-78; lib/customer-operations/blockers.ts:231		Z02 eller negativ APERAK bevakas med 30 minuter.
+KRAV-9BDF039	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:101-118		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Gridex Z04-bevakning: se P-05-LUCKA.
+KRAV-8E8ADC9	HÄRLEDD	OK	lib/ediel/rulebook/deadlinePolicy.ts:88-91		Gridex del: Z03C senast fyra dagar före övertagande respektive inflyttningsdagen (canonicalSupplierSwitchSendPolicy C). Nätets bekräftelse (11:8) är utanför.
+KRAV-297A964	KÄLLA	FEL	supabase/migrations/20260930184042_ediel_service_administration_commands_v1.sql:338-348; lib/ediel/rulebook/deadlinePolicy.ts:140-142		21-dagarsfönstret för Z13 kontrolleras inte (ingen spärr mot ny Z13 och ingen koppling 326 mot Z13). Kluster V2-Z13-21D och G-Z13-TREVECKOR.
+KRAV-63EA4E6	HÄRLEDD	FEL	lib/ediel/rulebook/versionSelector.ts:61; lib/ediel/prodat/prodatGasApplicability.ts:100; lib/ediel/prodat/prodatRegisterReadings.ts:64		Felaktig 311 i syntaxgiltigt PRODAT ger manual_review utan APERAK, inte negativ APERAK 42/311. Kluster V2-311-312.
+KRAV-7E88640	KÄLLA	OK	lib/ediel/contrlEngine.ts:59; lib/ediel/core/edifactEnvelopeCodec.ts:144	__tests__/ediel-ack-01-contrl.test.ts	CONTRL och APERAK på PRODAT sätter UNB/0026 från originalet.
+KRAV-7E88640-LUCKA	BESLUT	FEL MOT BESLUT	lib/ediel/ack/prodatCommonHeaderRejectionAuthority.ts:38-41; lib/ediel/prodat/prodatRegisterReadings.ts:64	__tests__/ediel-assigned-prodat-header-rejection.test.ts	Saknad 311 ger 41/311 med 23-DDQ-PRODAT i svarets UNB, men bara för elhandlarrollen (expectedApplicationReference=23-DDQ-PRODAT); felaktig 311 ger manual_review utan APERAK. Beslutet kräver rätt kod i APERAK-UNB vid både fel och saknad. Kluster V2-311-312.
+KRAV-7E88640-SVAR	HÄRLEDD	OK	lib/ediel/contrlEngine.ts:59; lib/ediel/core/edifactEnvelopeCodec.ts:144	__tests__/ediel-ack-01-contrl.test.ts	0026 i CONTRL/APERAK kopieras från det mottagna meddelandet.
+KRAV-9447CF1	HÄRLEDD	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts; lib/ediel/prodat/prodatDependentConditionEngine.ts:235	JMF/b1/inbound_probe.json (Z04D 319 del: 41/319)	Z04D/Z09D gäller all produktion; 319 krävs i Z04D och saknat ger 41/319.
+KRAV-46452A8	HÄRLEDD	OK	lib/ediel/rulebook/businessSemantics.ts:193-198; lib/ediel/prodat/prodatDeathStatus.ts:75; lib/ediel/production/lifeEventSource.ts:11		Z06E med dödsfall tas emot; övrig automatisk uppdatering kräver bilateralCapabilityVerified.
+KRAV-43CC6AC	KÄLLA	FEL	lib/ediel/prodat/prodatDateValidation.ts; lib/ediel/prodat/prodatDependentConditionEngine.ts:204	granskning2/B/prov/b.probe.ts	Z10M: giltighetstid 00.00 normaltid prövas inte (216 kl 06:00 godtas, kluster C2-Z10M) och konstant/mätarnummer prövas inte (B-Z10M-214, E-Z10-224-225).
+VP-01	HÄRLEDD	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts	JMF/ut_B1_rapport.md (6 160 fältrader, huvudtyp stämmer)	Fältnummer och kolumnstatus följer 26.A-matrisen (214, 217, 218, 259 m.fl.).
+VP-03	HÄRLEDD	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts:92; lib/ediel/prodat/builders/profileRenderer.ts:319		RFF+ANJ (261) R i Z01, Z03 och Z13 och byggs från avtals-/fullmaktsreferensen.
+VP-09	HÄRLEDD	FEL	lib/ediel/prodat/prodatPriorPermissionFlow.ts:63-101		Korrelationskedjan Z01→Z02 och Z03→Z04 finns, men fel LI/objekt mot eget original ger intern granskning i stället för negativ APERAK. Kluster V2-KORRELATION.
+VP-10	HÄRLEDD	OK	app/admin/website-applications/page.tsx:79-81		Skyddad identitet går till manuell process; ingen automatisk sändning av skyddade uppgifter.
+FP-01	HÄRLEDD	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts:92		261 (avtal/fullmakt) i Z01, Z03, Z13 enligt matrisen.
+FP-03	HÄRLEDD	OK	lib/ediel/ack/sourceCorrelation.ts; lib/ediel/ack/inboundAckOutcome.ts		Mottagen positiv APERAK på Z13 godtas utan A209 (Z13-undantaget) och binds med A255/A226.
+FP-04-LUCKA	HÄRLEDD	OK	lib/ediel/rulebook/fieldMatrix.ts:733	__tests__/ediel-prodat-incoming-unused-fields.test.ts:113	Saknat BGM/1004 ger positiv CONTRL och APERAK 41/203. Källorna är oeniga; kluster V2-BGM1004 är falskt positivt.
+FP-05	HÄRLEDD	OK	lib/ediel/ack/sourceCorrelation.ts		A209/A226 används för objekt och ärende; kvittens binds till kandidater i originalet.
+FP-06	HÄRLEDD	FEL	lib/ediel/core/dedupe.ts:90-100; lib/ediel/orchestrator/autoAckOrchestrator.ts:36-52		Samma UNB/0020 ger APERAK 40/103 i stället för negativt CONTRL; nytt UNB med återanvänt BGM ger ingen 103. Kluster A-UNB-DUBBLETT.
+FP-08	HÄRLEDD	FEL	lib/ediel/rulebook/canonicalPolicyFieldValidator.ts:303-304		Riktning (513) i mottagen Z14 prövas inte mot begärt omfång eller kodlista. Kluster V2-Z14-MOTT.
+RP-01	HÄRLEDD	FEL	lib/ediel/inbound/duplicateResponses.ts:58-70		103 ges för UNB-dubblett, inte för återsänt PRODAT med nytt UNB. Kluster A-UNB-DUBBLETT.
+RP-03-LUCKA	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/rulebook/guideRegistry.ts:128-140	git grep E2SE7A i lib/: 0 träffar	Gridex-provet om E2SE6A/E2SE7A kan inte köras; E2SE7A saknas. Kluster 27A-GLOBAL.
+RP-05	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:341-345; lib/actor-registry/normalizeActor.ts:51		UNB-parter och NAD-parter hålls isär; APERAK tar juridiska parter ur originalets NAD.
+RP-06	HÄRLEDD	OK	lib/ediel/intent/renderers/switchCancellation.ts:38	__tests__/ediel-at-z03c-z05c-supplier-profile.test.ts	Kancellering med ordinarie funktion, Z24 och ursprunglig LI.
+RP-07	HÄRLEDD	FEL	lib/ediel/prodat/prodat26AFieldMatrix.ts:76	JMF/ut_B1_rapport.md (259 ZZZZ godtogs)	259 prövas inte mot kodlista vid mottagning. Kluster V2-KODLISTA-MOTT.
+RP-09	GRIDEX	OK	lib/ediel/aperakEngine.ts:318-330		DTM tolkas och skrivs i fast UTC+1 (standardTimeMinute); UNB i lokal tid. Ingen jämförelse som blandar klockorna.
+GP7-01	HÄRLEDD	OK	lib/ediel/prodat/prodatDateFields.ts:53-59	JMF/ut_B2_rapport.md (fel format 42)	Datumfält kräver 203/CCYYMMDDHHmm med giltigt kalenderdatum.
+GP7-02	HÄRLEDD	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts:63		327 R i Z15 och Z18 med DTM+164; ingen omtolkning.
+GP7-03	HÄRLEDD	FEL	lib/ediel/rulebook/prodatZ14Policy.ts:15-31; lib/ediel/rulebook/canonicalPolicyFieldValidator.ts:303-304		233=209 och NAD+IT i positiv Z14 kontrolleras bara utgående. Kluster V2-Z14-MOTT.
+GP7-04	HÄRLEDD	OK	lib/ediel/core/edifactEnvelopeCodec.ts:135-157	__tests__/ediel-ack-01-contrl.test.ts	UNZ byggs med UNA:s segmentavslutare.
+GP7-05	HÄRLEDD	FEL	lib/ediel/ack/prodatCommonHeaderRejectionAuthority.ts:38-41		HÄRLEDD. Rätt 311 i APERAK-UNB sätts bara för saknad 311 i elhandlarrollen (23-DDQ-PRODAT); fel 311 ger manual_review. Kluster V2-311-312.
+GP7-06-SVAR	HÄRLEDD	OK	lib/ediel/prodat/prodatIncomingReportingPurpose.ts:32		323 prövas mot B71–B76; ingen egen kod för "tillstånd saknas".
+GA7-01	HÄRLEDD	OK	lib/ediel/aiListOrigination.ts:43; lib/ediel/aiListFormat.ts:26-50		Detaljrader med giltighet inom huvudets [Från,Till) och exkluderande TillDatum.
+GA7-02	KÄLLA	OK	app/admin/website-applications/page.tsx:79-81; lib/ediel/aiBiPersonalDataStorage.ts		Skyddad identitet handläggs manuellt; AI-personuppgifter lagras separat.
+GA7-02-LUCKA	GRIDEX	OK	lib/ediel/aiBiPersonalDataStorage.ts		Skyddad väg före sändning finns (manuell process för skyddad identitet).
+GA7-02-SVAR	HÄRLEDD	OK	lib/ediel/aiListPartyBasis.ts		Nätets registrerade kundidentitet används i AI.
+GA7-03	HÄRLEDD	OK	lib/ediel/aiListFormat.ts:41,47		Huvudfält 2 = nät, 4 = elhandlare; fält 12–17 kontrolleras (kluster E-AI-NATFALT falskt positivt).
+GA7-04	HÄRLEDD	FEL	lib/ediel/aiListFormat.ts:26-31,44		21 detaljfält och sista avgränsare kontrolleras, men tillåten avslutning i huvudet avvisas. Kluster E-AI-HUVUD-SEMIKOLON.
+GA7-05	GRIDEX	OK	lib/ediel/aiListFormat.ts:49-50		BI-detaljens använda fält kontrolleras; oanvända fält ger fel (kluster E-BI-D06 falskt positivt).
+GA7-06	HÄRLEDD	OK	supabase/migrations/20260713100000_ediel_completion_and_platform_contract.sql:546; lib/ediel/aiBiPersonalDataStorage.ts		AI-underlag har delete_after/gallring.
+PR-01	KÄLLA	OK	supabase/migrations/20260611123000_actor_registry_message_semantics_tenant_automation.sql:386; lib/ediel/prodat/builders/profileRenderer.ts:319		Z01 kräver fullmakt (poa_missing), sätter RFF+ANJ och ett eget kontrollärende.
+PR-02	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+PR-03	HÄRLEDD	OK	lib/ediel/rulebook/deadlinePolicy.ts:80-87,351-361		Z03L/LK: högst 14 månader före start och Z03LK senast inflyttningsdagen.
+PR-03-LUCKA	GRIDEX	OK	lib/customer-cases/engine.ts:264; supabase/migrations/20260822012000_supplier_switch_effective_date_guard.sql:2		Avtalsaccept, anmälan, nätets bekräftelse (Z04) och leveransdag hålls isär.
+PR-03-SVAR	HÄRLEDD	OK	lib/ediel/prodat/z01LegalParties.ts; lib/actor-registry/normalizeActor.ts:51		Elleverantören är juridisk part i NAD; ombud (edi_operator) registreras inte som anmälande leverantör.
+PR-04	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+PR-04-GRIDEX	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/core/runtimeDecision.ts:826	JMF/b1/inbound_probe.json (Z04A: manual_review)	Z04A går till manuell granskning; ingen separat modell för kundinformation och delgivningsbevis.
+PR-05	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (mottagningsplikt prövas av nätet).	
+PR-06	HÄRLEDD	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/rulebook/deadlinePolicy.ts:124		Z09D byggs från produktionsavtalet med 262 och exakt ett datum.
+PR-07	HÄRLEDD	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12	scripts/ediel-at-z09fg-supplier-composition-native.test.ts	Z09F med Z04 och Z09G med Z03.
+PR-08	HÄRLEDD	OK	lib/ediel/codeLabels.ts:39; lib/ediel/rulebook/businessSemantics.ts:193-198		Z09E/Z06E med 223=E34.
+PR-09	HÄRLEDD	OK	lib/ediel/flows/prodatSupplyRescission.ts:11-14; lib/ediel/production/supplyRescissionOperation.ts		Z08H kräver godkänd hävningskälla innan sändning.
+PR-10	HÄRLEDD	FEL	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		Z09B-spärren saknar undantag för rättelse vid ny Z04D med fel BRP. Kluster C2-Z09B.
+PR-11	GRIDEX	OK	lib/ediel/operations/processNextAction.ts		Undantag ger egen operatörsåtgärd skild från kvittens.
+PR-11-EDIEL	KÄLLA	OK	lib/ediel/prodat/prodatDateFields.ts:53-59	JMF/b1/inbound_probe.json (Z05L/LK positiva)	Retroaktiv Z05 avvisas inte; datumkontrollen prövar bara format och kalender.
+PR-12	HÄRLEDD	OK	lib/ediel/aiListOrigination.ts		AI-begäran kräver ingen kundfullmakt; ändamål och punkt prövas.
+ST-01	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (nätets områdesstruktur).	
+ST-02	GRIDEX	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+ST-03	GRIDEX	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+ST-04	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+ST-05	HÄRLEDD	EJ PRÖVAD			Portföljövertag mellan elhandlare kräver Svk-avtal om överföring av Ediel-id och motpartens AI-lista; inget kodbeteende att pröva utan sådant underlag.
+ST-06	HÄRLEDD	OK	lib/ediel/aiListPartyBasis.ts		AI använder nätets registrerade identitet; skyddad identitet handläggs manuellt.
+ST-07	KÄLLA	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+ST-08	HÄRLEDD	UTANFÖR		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.	
+ST-09	HÄRLEDD	OK	lib/ediel/prodat/prodatDeathStatus.ts:75; lib/ediel/flows/prodatLifeEvent.ts:3		Z41 bara vid dödsfall; konkurs blir aldrig dödsfall.
+ST-13	KÄLLA	OK	lib/ediel/flows/prodatSupplyRescission.ts:11-14; lib/ediel/production/supplyRescissionOperation.ts		Z08H kräver godkänd hävningsgrund i källan före sändning.
+ST-14	KÄLLA	SAKNAS I KODEN	lib/customer-notifications	git grep -i "expiry_notice|renewal_notice|förfall" i lib/customer-notifications: 0 relevanta träffar	Information 90–60 dagar före tidsbestämt avtals slut (ellagen 9:15) hittas inte i koden.
+ST-10	HÄRLEDD	UTANFÖR			eSett/BRP-registrering ligger utanför (BRP och eSett).
+ST-11	HÄRLEDD	FEL	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		Månadsvarsel och första dagen finns, men utan H §4.2.2:s undantag. Kluster C2-Z09B.
+KRAV-D02010C	HÄRLEDD	OK	lib/ediel/core/futureCapabilityPolicy.ts:16-22	__tests__/ediel-future-capability-held.test.ts	Ägarens beslut 2026-12-06/07: energidelning som elhandlare hanteras manuellt från 2027-01-01. Koden håller automatisk energidelning (EDIEL_ENERGY_SHARING_HELD).
+KRAV-36F91FC	HÄRLEDD	OK	lib/ediel/core/futureCapabilityPolicy.ts:16-22		Ägarens beslut 2026-12-06/07: energidelning som elhandlare hanteras manuellt från 2027-01-01. Koden håller automatisk energidelning (EDIEL_ENERGY_SHARING_HELD). Avdraget per kvart görs av nätet.
+KRAV-EC68995	HÄRLEDD	OK	lib/ediel/prodat/prodatDeathStatus.ts:75; lib/ediel/flows/prodatLifeEvent.ts:3; lib/ediel/core/ackPolicy.ts:219		Z41 bara vid dödsfall; konkurs och identitetsbyte klassas separat och blir aldrig dödsfall.
+KRAV-EC68995-SVAR	HÄRLEDD	OK	lib/ediel/flows/supplyEndFollowup.ts; lib/ediel/production/lifeEventSource.ts:11		Mottagen Z05LK avslutar leveransen; Z06E/Z09E utöver dödsfall kräver bilateralCapabilityVerified per motpart.
+VS-0101	GRIDEX	OK	lib/customer-operations/customerSiteProcessContext.ts:441; lib/ediel/flows/supplyMarketTransition.ts		Elhandelsavtal och leveransperiod har egna giltigheter skilda från nätets anslutning.
+VS-0102	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-0103	GRIDEX	UTANFÖR			Processruta för roll V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-0104	GRIDEX	OK	lib/ediel/flows/supplyMarketTransition.ts; lib/ediel/flows/prodatBrpChange.ts:12-30		Leveransperiod, BRP-bindning och kunddata versioneras var för sig.
+VS-0105	GRIDEX	UTANFÖR			Processruta för roll V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-0106	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-0107	GRIDEX	OK	lib/ediel/utilts/parseUtilts.ts		Mottagna mätvärdesserier lagras per mottagare, produkt och period (elhandlarens del).
+VS-0109	GRIDEX	OK	lib/billing/underlayEngine.ts		Kundfakturan bygger på eget elavtal; nätfakturan hanteras inte i elhandlarens underlag.
+VS-1101	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-1102	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-1103	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-1104	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-1201	GRIDEX	OK	supabase/migrations/20260611123000_actor_registry_message_semantics_tenant_automation.sql:386		Z01 är ett eget kontrollärende och kräver fullmakt (poa_missing).
+VS-1202	HÄRLEDD	SAKNAS I KODEN	lib/contracts/adminContractSchema.ts:67; lib/customer-portal/status.ts:256	git grep -i "dynamisk|dynamic.*consent" i lib och app: inga träffar om samtycke	Avtal med timpris/kvartspris (variable_hourly/variable_quarterly) finns, men särskilt samtycke före avtal (ellagen 9 kap. 23 b §) saknas; portalen kräver bara villkor, integritet och ångerinformation.
+VS-1203	GRIDEX	OK	lib/customer-operations/customerSiteProcessContext.ts:441; lib/customer-operations/automation.part-3.ts:114-115		Ärendetyp (inflytt eller byte) avgörs från kund och anläggning.
+VS-1301	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-1302	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-1303	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagning av Z05LK prövas i R-PRODAT-X-043.
+VS-1303-GRIDEX	GRIDEX	OK	lib/ediel/prodat/prodatRegisterGroups.ts; lib/ediel/inboundCases.ts:999	JMF/b1/inbound_probe.json (Z05LK)	Mottagen Z05LK hanteras per LIN-objekt med nätets LI.
+VS-1401	HÄRLEDD	OK	lib/ediel/flows/supplyEndFollowup.ts		Mottagen Z05 (utflytt) är underlag för avslut även utan egen uppsägning.
+VS-1402	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/flows/supplyEndFollowup.ts	git grep -i "expiry|förfallodag" i lib/ediel/flows/supplyEndFollowup.ts: 0 träffar	Ingen prövning när nätets slutdatum ligger efter avtalets förfallodag.
+VS-1403	GRIDEX	OK	app/admin/customers/[id]/actions.part-3.ts:943-955		Brytavgift hos befintlig leverantör registreras (termination_fee).
+VS-1404	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/production/supplyRescissionOperation.ts	git grep -i "kundskydd|consumer_protection" i lib: 0 träffar	Hävningsmandatet registrerar inte kundskydd/vald åtgärd eller koppling till bekräftad frånkopplingsdag.
+VS-1405	GRIDEX	OK	lib/ediel/flows/prodatSupplyRescission.ts:11-14		Z08H gäller egen leverans; bara den faktiskt sända H-originalet kan godkänna senare Z05L med samma LI och slutdatum.
+VS-1406	GRIDEX	OK	lib/ediel/inboundCases.ts:999		Mottagen Z05C återtar nätets avslut och ägs av leveranspartitionen.
+VS-2101	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2103	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2104	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2105	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2106	GRIDEX	OK	lib/ediel/rulebook/deadlinePolicy.ts:84-87		Kundens val vid inflytt följer Z03LK; anvisning är nätets.
+VS-2107	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2201	GRIDEX	UTANFÖR			Processruta för roll M/V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2202	GRIDEX	UTANFÖR			Processruta för roll M/V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2301	GRIDEX	UTANFÖR			Processruta för roll M/V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2302	HÄRLEDD	UTANFÖR			Processruta för roll M/V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2401	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-2402	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-3205	HÄRLEDD	UTANFÖR			Intradagshandel är BRP/handel, utanför avgränsningen.
+VS-4101	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4102	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	app/admin/ediel/regulated-supply/workspace.tsx:19	git grep -i "kvartal.*erbjud|quarterly_offer" i lib och app: 0 träffar	Z04A hanteras i granskad arbetsyta, men kvartalsvis information till anvisade kunder om erbjudna avtal saknas.
+VS-4103	HÄRLEDD	OK	lib/ediel/inboundCases.ts:999; lib/ediel/codeLabels.ts:105		Mottagen Z04C/Z05L hanteras som återtag respektive avslut.
+VS-4104	HÄRLEDD	OK	lib/customer-operations/customerSiteProcessContext.ts:441		Nytt prisavtal för samma kund och punkt skapar inget nytt byte.
+VS-4105	GRIDEX	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71		Inflytt (Z23) och byte (Z22) väljs per kund och punkt.
+VS-4106	GRIDEX	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71; lib/ediel/prodat/builders/z03.ts		Leverantörsbyte använder egen Z03L-variant och ärendereferens.
+VS-4107	GRIDEX	OK	lib/ediel/intent/renderers/switchCancellation.ts:38		Återtag binds till exakt anmälan och variant.
+VS-4108	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4109	GRIDEX	OK	supabase/migrations/20260822012000_supplier_switch_effective_date_guard.sql:2,83		Leverans uppdateras först efter verifierad Z04 (accepted) och nått startdatum (completed).
+VS-4110	GRIDEX	OK	lib/ediel/flows/supplyEndFollowup.ts		Mottagen Z05-variant styr leveransslut; slutfakturaunderlag är separat.
+VS-4111	GRIDEX	OK	lib/ediel/inboundCases.ts:999		Z05C återställer bara rätt ärende.
+VS-4112	GRIDEX	OK	app/admin/ediel/regulated-supply/workspace.tsx:19		Mottagen Z04D (mottagningsplikt) går till granskad hantering av reglerad leverans.
+VS-4113	GRIDEX	OK	lib/ediel/flows/prodatProductionContract.ts:10-18		Z09D för start eller slut av produktionsavtal.
+VS-4114	HÄRLEDD	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12		Z09F/Z09G byggs från avtalet; nätets svar är fristående.
+VS-4201	GRIDEX	OK	lib/ediel/production/brpChangeSource.ts		BRP-byte prövar punkt, nät och område innan Z09B.
+VS-4202	GRIDEX	OK	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:215-228		BRP-bindningen är datumstyrd per punkt och område. eSett-delen ligger utanför.
+VS-4203	GRIDEX	OK	lib/ediel/flows/prodatBrpChange.ts:12-30		Z09B skapas med giltighetsdag och rätt BRP per leverans.
+VS-4204	GRIDEX	OK	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:215-228		Avvisat eller hållet byte får ingen verkan (status held).
+VS-4301	HÄRLEDD	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4302	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4303	GRIDEX	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12		Rapporteringsbehov signaleras med Z09F/G.
+VS-4304	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4305	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (nätets val av Z06F/G/Z10M).
+VS-4306	HÄRLEDD	OK	lib/ediel/aiBiReconciliation.ts; lib/ediel/aiBiInboundReconciliation.ts		BI-lista stäms av och uppdaterar inte automatiskt; ingen Ediel-kvittens.
+VS-4306-SVAR	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4307	GRIDEX	OK	lib/ediel/aiBiReconciliation.ts		AI-avstämning skapar avvikelser och uppdaterar inte automatiskt.
+VS-4401	GRIDEX	OK	lib/ediel/rulebook/businessSemantics.ts:193-198		Elhandlaren skickar bara Z09E vid dödsfall; övriga ändringar kräver bilateral förmåga.
+VS-4402	HÄRLEDD	OK	lib/ediel/prodat/prodatDeathStatus.ts:75; lib/ediel/rulebook/businessSemantics.ts:193-198		Z09E med Z41 vid dödsfall; konkurs aldrig som dödsfall.
+VS-4403	HÄRLEDD	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4404	GRIDEX	OK	lib/ediel/flows/inboundCustomerLifeEvent.ts; lib/ediel/flows/sourceCustomerLifeEventCommit.ts		Mottagen Z06E med dödsfall knyts till kundstatus via livshändelseflödet.
+VS-4404-EDIEL	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagningen prövas på VS-4404.
+VS-4405	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-4406	GRIDEX	OK	lib/ediel/flows/inboundCustomerLifeEvent.ts; lib/ediel/flows/supplyEndFollowup.ts		Z06E uppdaterar kund och Z05LK avslutar leveransen.
+VS-5102	GRIDEX	UTANFÖR			Processruta för roll M/V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-5103	GRIDEX	UTANFÖR			Processruta för roll M/V (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-6101	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-6102	GRIDEX	OK	lib/ediel/utilts/validateUtilts.ts		Mottagna mätvärden valideras för format och status.
+VS-6103	GRIDEX	OK	lib/billing/meterValueBillingMatcher.ts:69,142		Revisioner av mätvärden bevaras (revision_status current/ersatt).
+VS-6104	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-6201	HÄRLEDD	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-6202	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-6203	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-7101	GRIDEX	OK	lib/billing/underlayIntervals.ts		Underlag per leveransdel och period.
+VS-7102	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-7104	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-7106	HÄRLEDD	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-7107	HÄRLEDD	UTANFÖR			Aggregering och mottagarval för aggregat är nätets (M/V); elhandlarens mottagning prövas i område F.
+VS-7110	GRIDEX	OK	lib/ediel/utilts/parseUtilts.ts		Elhandlarens mottagning av enskild inmatning/uttag per serie (område F).
+VS-7201	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (preliminära andelstal).
+VS-7202	GRIDEX	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-7203	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (rapportering av andelstal).
+VS-7204	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-7205	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (E66-sändning). Mottagning prövas i område F.
+VS-9101	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-9102	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-9103	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-9104	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-9106	GRIDEX	UTANFÖR			Processruta för roll M (nät/SvK/BRP), inte elhandlaren. Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+VS-9201	GRIDEX	OK	lib/billing/invoiceApprovalSnapshot.ts:36; lib/billing/underlayEngine.ts		Fakturabeslut binder punkt, kund, avtal, period och pris (frusen ögonblicksbild).
+VS-9202	GRIDEX	OK	lib/billing/billingGate.ts:248,503; lib/billing/consumptionEstimate.ts:18		Uppmätt förbrukning används; preliminära värden godkänns inte för slutfaktura; estimat har dokumenterad grund.
+VS-9203	GRIDEX	OK	lib/billing/underlayEngine.ts:568-574		Kvartsvärden bevaras även när priset är per månad.
+VS-9204	GRIDEX	OK	lib/billing/qualifyMixedE66Billing.ts		Månadsunderlag och övergång månad/kvart hanteras.
+VS-9205	GRIDEX	OK	lib/billing/invoiceApprovalSnapshot.ts:36		Avtal, pris och beräkning fryses i godkännandet.
+KRAV-E389334	KÄLLA	OK	lib/ediel/aiBiReconciliation.ts; lib/ediel/aiListOrigination.ts		Avvikelse i antal punkter utreds med begärd AI-lista.
+KRAV-E389334-LUCKA	GRIDEX	OK	lib/ediel/aiBiReconciliation.ts		Avstämning per punkt, giltighet och område.
+KRAV-D68921E	HÄRLEDD	OK	lib/billing/meterValueBillingMatcher.ts; lib/billing/billingGate.ts:503		Elhandlaren kontrollerar täckning och kvalitet före fakturering.
+KRAV-1705209	HÄRLEDD	SAKNAS I KODEN	lib/billing/consumptionEstimate.ts	git grep -i -E "8 ?months|åtta månader|15 ?%|reduction" i lib/billing: 0 träffar	Gräns 8 månader för preliminär fakturering och 15 % reducering saknas.
+KRAV-FFA3AA0	KÄLLA	SAKNAS I KODEN	lib/legal/canonicalModules.ts:24,57	git grep -i "terms_change|price_change_notification" i lib/customer-notifications: 0 träffar	Bara en villkorsmodul (terms_change_notice). Ingen särskild underrättelse med två månaders framförhållning och uppsägningsrätt.
+KRAV-0BB795F	KÄLLA	SAKNAS I KODEN		git grep -i -E "residual|ursprungsmärk|energy_mix" i lib och app: inga relevanta träffar	Uppgifter om ursprung och miljöpåverkan (EIFS 2025:4) saknas.
+FS-01	HÄRLEDD	FEL	lib/ediel/rulebook/fieldMatrix.ts; lib/ediel/prodat/prodatFieldRules.ts	granskning2/B/prov/b.probe.ts (Z10 same meter: positiv APERAK)	TGT 2.4.1: Z10M med samma gamla och nya mätarnummer ska ge negativ APERAK 42. Provet gav positiv APERAK. Kluster E-Z10-224-225.
+FS-02	HÄRLEDD	OK	lib/ediel/core/runtimeDecision.ts	JMF/b1/inbound_probe.json (Z10M, Z06F positiva)	Z10M och Z06F med installationsstatus tas emot som separata beslut.
+FS-03	HÄRLEDD	FEL	lib/ediel/rulebook/deadlinePolicy.ts:126-127		Z09F/G-datum (idag eller senare) och rättelse med Z09G samma dag finns bara som katalogdata; ingen sändspärr. Kluster C2-SANDFRIST.
+FS-04	HÄRLEDD	OK	lib/ediel/companyActorConfiguration.ts		Avsändarens Ediel-id hämtas från aktuell aktörskonfiguration vid sändning.
+FS-06	HÄRLEDD	OK	lib/ediel/aiListFormat.ts:48		Tomma detaljdatum prövas inte mot perioden (implicita gränser).
+FS-07	HÄRLEDD	OK	lib/ediel/aiListFormat.ts:26-50		Semikolonformat utan escape; extra avgränsare ger fel antal kolumner och avvisas.
+FS-08	KÄLLA	SAKNAS I KODEN	app/admin/customers/[id]/withdrawal-decision-form.tsx:111; lib/customer-portal/apiData.ts:132	git grep -i "withdraw|ånger" i app/portal: ingen ångerfunktion för kunden	Ångerrätt hanteras av personal och ångerfrist visas, men ingen ångerfunktion i kundens avtalsgränssnitt (2 kap. 10 a §).
+FS-09	KÄLLA	SAKNAS I KODEN	lib/customer-cases/engine.ts:264	git grep -i -E "early_start|tidig start" i lib och app: 0 träffar	Betalning för levererad el vid begärd tidig start (2 kap. 15 §) hanteras inte.
+FS-10	KÄLLA	SAKNAS I KODEN	lib/ediel/permissions/z13RequestAccess.ts	git grep -i "agreement|avtal" i lib/ediel/permissions/z13RequestAccess.ts: 0 träffar	Z13 spärras inte när avtal med berört nätföretag saknas.
+FS-10-SVAR	HÄRLEDD	OK	lib/ediel/ack/inboundAckOutcome.ts:67-128		Mottagen negativ APERAK 40/110 klassas som negativ.
+FS-11	HÄRLEDD	OK	lib/ediel/prodat/prodatDateFields.ts:53-59	JMF/b1/inbound_probe.json (Z05LK)	Retroaktiv Z05LK avvisas inte; Z05C hanteras.
+KRAV-1B772AA	PROV	FEL	lib/ediel/prodat/prodatFieldRules.ts	granskning2/B/prov/b.probe.ts (Z10 same meter)	Prov FS-01: samma mätarnummer godtas. Kluster E-Z10-224-225.
+KRAV-68E32BD	PROV	OK	lib/ediel/companyActorConfiguration.ts		Prov FS-04: samma Ediel-id före och efter överföring.
+KRAV-78D4365	PROV	OK	lib/ediel/aiListFormat.ts:26-50		Prov FS-06–07: AI med extra avgränsare avvisas (ai_list_detail_cardinality_invalid).
+KRAV-63223C3	PROV	SAKNAS I KODEN	lib/customer-cases/engine.ts:264	git grep -i "early_start" i lib: 0 träffar	Prov FS-08–09: tidig leverans med/utan begäran hanteras inte.
+KRAV-7FA748F	PROV	SAKNAS I KODEN	lib/ediel/permissions/z13RequestAccess.ts		Prov FS-10: avtalskontroll per nätföretag saknas (se FS-10).
+RS-01	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+RS-02	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+RS-03	KÄLLA	OK	supabase/migrations/20260822012000_supplier_switch_effective_date_guard.sql:83	__tests__/ediel-sc-036-late-ack-after-z04.test.ts	Positiv APERAK ger bara application_accepted; bytet godkänns först av Z04.
+RS-03-LUCKA	GRIDEX	OK	lib/ediel/operations/processNextAction.ts:62-111; lib/inbound-mail/inboundOverdueMonitor.ts:42-43,83-89		Behandlings- och bevakningsläge finns med separata tider (sänt, kvitterat, Z04).
+RS-03-SVAR	HÄRLEDD	OK	lib/inbound-mail/inboundOverdueMonitor.ts:56-80		Utebliven kvittens bevakas automatiskt efter 30 min.
+RS-05	HÄRLEDD	OK	lib/ediel/core/ackPolicy.ts:219		Identitetsbyte hanteras som egen klass (identity_change), inte som dödsfall.
+RS-06	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:108-111		Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (Z06F 40 dagar).
+RS-06-LUCKA	GRIDEX	OK	lib/billing/qualifyMixedE66Billing.ts		Fakturering per periodsdel med blandade profiler.
+RS-06-SVAR	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+RS-07	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-330		Gridex tar emot Z04L eller Z05L med egen kvittens; brytpunkt i normaltid.
+RS-08	KÄLLA	OK	lib/ediel/flows/prodatBrpChange.ts:12-30; lib/ediel/aiListOrigination.ts		Z09B per leveransrelation och AI-lista kan begäras.
+RS-08-SVAR	HÄRLEDD	OK	lib/ediel/flows/prodatBrpChange.ts		Z09B kvitteras med APERAK; ingen UTILTS-koppling.
+RS-09	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+RS-09-GRIDEX	GRIDEX	OK	lib/billing/underlayIntervals.ts		Fakturaperiod och BRP-intervall hålls isär.
+RS-10	HÄRLEDD	OK	lib/ediel/prodat/prodatMeterChangeFacts.ts:3		L652Q och L653Q finns i produktlistan.
+RS-11	HÄRLEDD	OK	lib/ediel/aiBiInboundReconciliation.ts		BI stäms av; ärendets ursprungliga parter och LI behålls.
+KRAV-162090D	HÄRLEDD	OK	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		RS-B01: normal Z09B med en månads varsel godkänns.
+KRAV-A312B7B	KÄLLA	OK	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		RS-B02: Z09B senast 31 juli med giltighet 15 september ligger inom månadsvarslet.
+KRAV-E841611	HÄRLEDD	FEL	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		RS-B03: Z09B med giltighet 1 september efter sen Z04 spärras (one_calendar_month_notice_boundary). Kluster C2-Z09B.
+KRAV-0404DD0	HÄRLEDD	FEL	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		RS-B04: Z09B med giltighet 15 september snarast efter Z04 i augusti spärras. Kluster C2-Z09B.
+KRAV-923EC9F	KÄLLA	OK	lib/ediel/intent/renderers/switchCancellation.ts:38		RS-B05: Z03C med rätt referens följt av ny Z03.
+KRAV-B55F2D4	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (±15 dagar).
+KRAV-9A56A0A	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. (14-månadersfönster vid nyanslutning).
+KRAV-0E451B1	HÄRLEDD	FEL	supabase/migrations/20260930200545_ediel_brp_change_source_origination.sql:226-228		RS-T05: ny leverans 15 september får ingen Z09B inom månadsgränsen. Kluster C2-Z09B.
+KRAV-4C29BF8	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-330		RS-T06: brytpunkt 00.00 normaltid = 23.00 UTC (standardTimeMinute).
+GS7-01	HÄRLEDD	OK	lib/customer-portal/format.ts:101; app/portal/page.tsx:275		Preliminära värden märks och visas inte som slutgiltiga.
+GS7-02	KÄLLA	OK	lib/pricing/basePriceCalculator.ts:31-50,165-184		Prisdelar per avtalsmodell (Spotpris/Medelspotpris, påslag, avgift, moms).
+GS7-03	KÄLLA	SAKNAS I KODEN	lib/pricing/basePriceCalculator.ts	git grep -i "kostnad per kvart|cost_per_interval|hourly_cost" i lib och app: 0 träffar	Kostnad per timme/kvart för timprisavtal presenteras inte.
+GS7-03-SVAR	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-330		Tider tolkas i normaltid.
+GS7-04	KÄLLA	SAKNAS I KODEN	lib/billing/consumptionEstimate.ts:18	git grep -i "föregående år|previous_year" i fakturavisning: 0 träffar	Jämförelse med samma period föregående år på fakturan saknas.
+GS7-04-LUCKA	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV		git grep: ingen jämförelse	Presentation vid saknad historik saknas.
+GS7-04-SVAR	HÄRLEDD	SAKNAS I KODEN	lib/billing/consumptionEstimate.ts:18	git grep -i "föregående år|previous_year" i fakturavisning: 0 träffar	Historik från eget avtals start saknas eftersom jämförelsen saknas.
+GS7-05	HÄRLEDD	OK	lib/billing/billingGate.ts:503; lib/billing/consumptionEstimate.ts:13-18		Fakturering på uppmätt förbrukning eller dokumenterat estimat.
+GS7-05-LUCKA	GRIDEX	OK	lib/billing/consumptionEstimate.ts:180		Estimatets grund lagras.
+GS7-05-SVAR	HÄRLEDD	OK	lib/billing/consumptionEstimate.ts:18,180		Preliminärt underlag från samma period föregående år.
+GS7-06	GRIDEX	OK	lib/billing/invoiceCorrectionPreparation.ts		Korrigering refererar originalfakturan.
+GS7-07	HÄRLEDD	EJ PRÖVAD			Förvaringsland för räkenskapsinformation avgörs av driftmiljöns region (Supabase/Vercel), som inte finns i repot; kräver produktionskonfiguration.
+GS7-07-GRIDEX	GRIDEX	OK	supabase/migrations/20260611170000_launch_readiness_completion_db_warnings_retention_bulk.sql:419		Bevarandeklasser per tabell finns.
+GS7-08	KÄLLA	OK	lib/ediel/core/futureCapabilityPolicy.ts:16-22		Ägarens beslut 2026-12-06/07: energidelning som elhandlare hanteras manuellt från 2027-01-01. Koden håller automatisk energidelning (EDIEL_ENERGY_SHARING_HELD).
+GS7-09	KÄLLA	SAKNAS I KODEN		git grep -i -E "residual|ursprungsgaranti|energy_mix" i lib och app: bara avtalsvillkor	Energimix på fakturan saknas.
+GS7-09-LUCKA	HÄRLEDD	SAKNAS I KODEN		git grep -i "residualmix": 0 träffar	Ursprungsmärkning och publicering saknas.
+GS7-10	HÄRLEDD	SAKNAS I KODEN	lib/gdpr	git grep -i "incident|breach" i lib/gdpr: 0 träffar	Hantering av personuppgiftsincidenter saknas i GDPR-modulen.
+KRAV-ACBA385	PROV	EJ PRÖVAD			Provet saknar enligt raden hela fakturaperiodens prisserie, så medelvärdet kan inte räknas om mot koden.
+KRAV-6CE8B76	PROV	OK	lib/billing/invoiceCorrectionPreparation.ts		Ändringsfaktura pekar på original; annat bolags faktura påverkas inte (bolagsscope).
+ES-03	HÄRLEDD	OK	lib/ediel/intent/renderers/servicePermission.ts; lib/ediel/prodat/builders/z13.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4) (Z13 syntax OK)	Z13 byggs med parter, kund, rapportstart, riktning, energiprodukt, frekvens och syfte.
+ES-30	HÄRLEDD	OK	lib/ediel/utilts/parseUtilts.ts		UTILTS-referensen hanteras i område F; mottagen E66 avvisas inte för saknad PRODAT-referens.
+ES-32	HÄRLEDD	FEL	lib/ediel/ack/prodatCommonHeaderRejectionAuthority.ts:17,38-41		HÄRLEDD. Rätt kod i APERAK-UNB vid fel/saknad 311 finns bara för 23-DDQ-PRODAT; DGI (23-DGI-PRODAT) och felaktig 311 ger ingen sådan APERAK. Kluster V2-311-312.
+ES-32-LUCKA	GRIDEX	EJ PRÖVAD			Kräver portalens faktiska godkännande och motpartens felgren (driftbevis från TGT/AGT).
+ES-32-SVAR	HÄRLEDD	OK	lib/ediel/testing/tgtTestData.part-3.ts:357		TILLST74 finns förregistrerat i testdata.
+KRAV-A02A95B	HÄRLEDD	FEL	lib/ediel/prodat/prodatPriorPermissionFlow.ts:63-101		TGT 8.2.1 godtar 40 eller 42 för avvisad Z14V; koden ger intern granskning vid korrelationsfel. Kluster V2-KORRELATION.
+KRAV-81F1EE2	HÄRLEDD	OK	lib/ediel/intent/applicationReferencePolicy.ts	JMF/b1/probe/outbound.probe.ts	23-DGI-PRODAT för Z13/Z18 och mottagna Z14/Z15.
+KRAV-81F1EE2-LUCKA	GRIDEX	EJ PRÖVAD			Kräver faktisk portalacceptans i TGT 8/9 och AGT.
+KRAV-84F4F91	GRIDEX	OK	lib/ediel/companyActorConfiguration.ts; lib/actor-registry/normalizeActor.ts:51		Gridex är själv berättigad part (DGI 21660); tekniskt ombud skiljs från juridisk part.
+VE-03	HÄRLEDD	OK	lib/ediel/utilts/parseUtilts.ts		Mottagen historikserie lagras med punkt, tider, produkt, enhet, riktning, kvalitet och mängd (område F).
+VE-03-GRIDEX	GRIDEX	OK	lib/ediel/permissions/z14HandleResponse.ts; lib/ediel/permissions/permissionStateMachine.ts		Begäran, svar och tillstånd hålls som separata objekt; tillstånds-id och skapandetid sparas.
+FE-02	HÄRLEDD	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts:63; lib/ediel/prodat/render/validate.ts:125		327 R i Z15/Z18 med DTM+164/203.
+T-02	HÄRLEDD	OK	lib/ediel/prodat/buildProdat.ts:194; lib/ediel/core/edifactEnvelopeCodec.ts:139		Sändning med UNOC:3 och rätt UNH-profiler. Tolerant mottagning av UNOA prövas i kluster V2-UNOC.
+T-13	KÄLLA	FEL	lib/ediel/utilts.ts:550-583; lib/ediel/core/edifactEnvelopeCodec.ts:139-141		Subadress för PRODAT finns, men utgående UTILTS skriver registrerad subadress (ska inte användas för UTILTS). Kluster A-UTILTS-SUBADRESS.
+T-14	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:341-345; lib/actor-registry/normalizeActor.ts:51		Ombud i UNB och juridisk part i NAD hålls isär.
+T-21	KÄLLA	FEL	lib/ediel/transport/index.part-2.ts:473-491,516-519		Kvittenser tvingas till S/MIME i produktion. Ägarens beslut TR-09 (2026-12-06/07): CONTRL/APERAK för PRODAT utan S/MIME, med TLS. Kluster A-SMIME-KVITTENS.
+T-21-LUCKA	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:35-70; lib/ediel/transport/exception/previousCrl.ts:17		HÄRLEDD. Föregående CRL används bara via ett godkänt undantag, inte automatiskt med larm, och ingen automatisk CRL-hämtning finns. Kluster A-CRL-HAMTNING.
+T-21-SVAR	HÄRLEDD	FEL	lib/ediel/transport/index.part-2.ts:490		HÄRLEDD. Saknat mottagarcertifikat ger stopp (transport_exception_actual_approved_plaintext_source_required) tills undantag godkänts; ingen automatisk klartext över TLS med larm vid tillfälligt fel. Nytt kluster B-TLS-KLARTEXT.
+T-24	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:35-70		Ingen automatisk CRL-hämtning och ingen automatisk föregående CRL med larm. Kluster A-CRL-HAMTNING.
+T-25	GRIDEX	OK	lib/ediel/security/certificateStatus.ts:23,197		Certifikat med kort kvar markeras expiring.
+T-29	HÄRLEDD	FEL	lib/ediel/prodat/prodatHeaderDateRejection.ts:31-36; lib/ediel/prodat/prodat26AFieldMatrix.ts:44		APERAK-pliktig PRODAT utan 313 avvisas med 41/313 i stället för normalt utfall. Kluster V2-313 och E-F313-UTELAMNAD.
+T-30	HÄRLEDD	FEL	lib/ediel/prodat/prodatFieldDiagnostic.ts:24,120		BGM 34/27 och ERC 100/41/42 byggs. ERC 40 ges bara med A903 109 (och 103); övriga FTX-koder genereras inte. Kluster E-A903-KODER.
+T-39	HÄRLEDD	OK	app/admin/ediel/actions.part-1.ts:100; app/admin/ediel/settings/actions.ts:181		AGT mot 91100 i produktionsmiljö stöds.
+T-39-SVAR	HÄRLEDD	EJ PRÖVAD			Godkännande inom 90 dagar från publicering på Edielportalen är en avtalsfrist mot Svk; kräver portalens publiceringsdatum.
+TK-05	HÄRLEDD	FEL	lib/ediel/prodat/prodatFieldDiagnostic.ts:24,120		ERC 40 med FTX 102 vid oläsbart huvud genereras inte. Kluster E-A903-KODER.
+TK-05-LUCKA	HÄRLEDD	FEL	lib/ediel/tenant/resolveInboundTenant.ts:109-136		Fel mottagare ger ingen negativ APERAK. Kluster E-FEL-MOTTAGARE-208.
+TK-05-SVAR	HÄRLEDD	FEL	lib/ediel/tenant/resolveInboundTenant.ts:109-136		Samma brist. Kluster E-FEL-MOTTAGARE-208.
+TK-06	KÄLLA	OK	lib/ediel/flows/prodatMixedObjects.ts; lib/ediel/aperakEngine.ts:388	JMF/ut_B2_rapport.md	BGM 34 med objektutfall; godkända syskon behålls; fel per ERC-grupp.
+KRAV-1ECEBB0	GRIDEX	OK	lib/ediel/ack/sourceCorrelation.ts:109,135-153		A255→BGM/1004, LI→226 och Z07→209 binds i korrelationen.
+KRAV-E4B9DEC	GRIDEX	OK	lib/ediel/transport/smtpOutcome.ts	__tests__/ediel-sc-036-late-ack-after-z04.test.ts	Oklart SMTP-utfall ger ingen automatisk omsändning; sen positiv APERAK efter Z04 godtas.
+WD-07	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:35-70; lib/ediel/security/expisoftCertificateDirectory.ts:504-507		Signerad CRL kontrolleras, men ingen automatisk hämtning/förnyelse. Kluster A-CRL-HAMTNING.
+WD-08	HÄRLEDD	OK	lib/ediel/transport/smime.ts:298		EnvelopedData med des-EDE3-CBC och RSA.
+VW-10	HÄRLEDD	OK	lib/email/sendEdielEmail.ts:61,76,134		TLS 1.2 eller senare, rejectUnauthorized.
+VW-12	KÄLLA	FEL	lib/ediel/security/certificateTrust.ts:36-38; lib/ediel/transport/exception/source.ts:71		Föregående CRL kräver godkänt undantag; inte automatisk användning med larm. Kluster A-CRL-HAMTNING.
+VW-12-SVAR	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:36-38		Samma brist. Kluster A-CRL-HAMTNING.
+RW-01	KÄLLA	OK	lib/ediel/transport/index.part-1.ts:590-602		Klartext i test mot portalen kräver uttryckligt val (S/MIME tvingas bara i produktion).
+RW-01-SVAR	HÄRLEDD	OK	lib/email/sendEdielEmail.ts:61		TLS 1.2 med tvingad kryptering; S/MIME för PRODAT.
+RW-04	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:36-38		Föregående CRL med larm används inte automatiskt. Kluster A-CRL-HAMTNING.
+RW-04-SVAR	HÄRLEDD	FEL	lib/ediel/security/certificateTrust.ts:36-38		Samma brist. Kluster A-CRL-HAMTNING.
+GW7-01	GRIDEX	OK	lib/ediel/mailReadiness.ts:107-119		En registrerad extern adress per familj.
+GW7-02	GRIDEX	OK	app/admin/companies/[id]/ediel-actions.ts:99-101		Avsändarsubadress per familj (sender_subaddress_prodat/utilts).
+GW7-06	HÄRLEDD	OK	lib/ediel/transport/smime.ts:298		application/pkcs7-mime med 3DES; inre EDIFACT.
+SYS-13	HÄRLEDD	OK	lib/ediel/core/dedupe.ts:80-100		Dubblett binds till samma original inom bolag och miljö (scoped).
+SYS-41	GRIDEX	OK	app/admin/ediel/actions.part-1.ts:100		AGT mot 91100 isoleras som test.
+KRAV-E81A441	GRIDEX	OK	lib/ediel/prodat/buildProdat.ts		PRODAT byggs för elhandlaren.
+CT-04	HÄRLEDD	OK	lib/ediel/testing/tgtEdifact.part-2.ts		TGT-fel genereras av egen testmotor.
+CT-04-GRIDEX	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/testing/tgtRegistry.part-3.ts:178,1006,1057,1107	JMF/G/probe/tgt.out.json	Testkunderna körs, men registrets facit har fel riktning i 1.2.5 och 2.1.1–2.1.3. Kluster G-PROVREGISTER.
+CT-05	HÄRLEDD	OK	__tests__/ediel-at-z03c-z05c-supplier-profile.test.ts		Lokala prov finns för funktioner utanför portalprovet (Z03C m.fl.).
+CT-06	KÄLLA	FEL	lib/ediel/utilts.ts:550-583		91100 och PRODAT-subadress stöds, men UTILTS skriver registrerad subadress. Kluster A-UTILTS-SUBADRESS.
+GC7-06	PROV	OK	lib/ediel/core/runtimeDecision.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4); JMF/b1/inbound_probe.json (Z04D 319: 41/319)	Mottagen Z04D godtas och saknad 319 ger 41/319; Z09D byggs. Registrets riktning för 1.2.5 är fel (G-PROVREGISTER).
+BP-13	PROV	FEL	lib/ediel/aiListFormat.ts:26-50		AI med tillåten avslutning i huvudet avvisas. Kluster E-AI-HUVUD-SEMIKOLON.
+MC-04	KÄLLA	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts; lib/ediel/flows/prodatProductionContract.ts		Z04D/Z09D gäller all produktion.
+MC-05	HÄRLEDD	OK	lib/ediel/rulebook/prodatApplicationReference.ts:20-21		311 följer avsändarens roll (DDQ/DGI); gas 27-DDQ-PRODAT.
+MC-08	GRIDEX	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts		Matrisen följer 26.A PDF.
+MC-09	KÄLLA	FEL	lib/ediel/prodat/prodatHeaderDateRejection.ts:31-36		313 sänds (AB), men utelämnad 313 vid mottagning ger 41/313 trots VP-07. Kluster V2-313.
+KRAV-1605773	HÄRLEDD	FEL	lib/ediel/prodat/prodatFreeText.ts:52-63; lib/ediel/core/unsmGrammar.ts	granskning2/B/prov/b.probe.ts (hdrFTX2, SG4x3)	HÄRLEDD. Huvud-FTX två gånger och tre SG4 gav positiv CONTRL och APERAK; P:s maxantal (FTX 0–1, SG4 2) kontrolleras inte vid mottagning. Byggaren följer ordningen. Nytt kluster B-STRUKTUR-MAX.
+KRAV-1605773-GRIDEX	GRIDEX	OK	lib/ediel/prodat/prodatRegisterGroups.ts		Fysiskt LIN-nummer sparas (lineNumber).
+KRAV-02EC4DA	HÄRLEDD	FEL	lib/ediel/core/unsmGrammar.ts	granskning2/B/prov/b.probe.ts (SG4x3, SG6x2)	HÄRLEDD. Tre SG4 och två SG6 under samma NAD godtogs. Nytt kluster B-STRUKTUR-MAX.
+KRAV-1D112E2	HÄRLEDD	FEL	lib/ediel/prodat/prodatFreeText.ts:52-63	granskning2/B/prov/b.probe.ts (linFTX2)	HÄRLEDD. Två FTX i SG8 godtogs (max 1). Nytt kluster B-STRUKTUR-MAX.
+KRAV-537E1FA	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-348; lib/ediel/aperakEngine.ts:422	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4) (APERAK+/- klassas rätt)	APERAK byggs med DTM+137/178, RFF+ACW och två NAD.
+KRAV-F51F560	HÄRLEDD	FEL	lib/ediel/inbound/duplicateResponses.ts:58-70		Dubblettsvaret lägger alla RFF+Z07/LI under ett ERC (SG4 > 2). Kluster E-DUBBLETT-SG4.
+PA-204	KÄLLA	OK	lib/ediel/aperakEngine.ts:388; lib/ediel/inbound/duplicateResponses.ts:67		BGM 34 vid objektutfall och 27 vid helavvisning.
+PA-901	KÄLLA	OK	lib/ediel/aperakEngine.ts:318-338		DTM+178 = faktisk ankomst, format 203, fast UTC+1.
+PA-255	KÄLLA	OK	lib/ediel/aperakEngine.ts:348		RFF+ACW = originalets BGM/1004.
+E-11-04	HÄRLEDD	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/prodat/prodat26AFieldMatrix.ts:92		Z09D med elleverantör, BRP och exakt ett datum; 261 i Z01/Z03/Z13.
+TD-05	HÄRLEDD	FEL	lib/ediel/sla/createAckTimers.ts:25-37		Ingen väg för kontakt på annat sätt inom påtalsfristen. Kluster G-BEVAKNING-PATAL.
+TF-26	HÄRLEDD	SAKNAS I KODEN		git grep -i "balansansvar.*upphör|brp_terminat" i lib: 0 träffar	Fristen 10 vardagar (högst 15 dagar) när BRP upphör hanteras inte.
+TF-28	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+R-PRODAT-X-002	HÄRLEDD	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12		Kvartsmätning på kundbegäran signaleras med Z09F.
+RT-05	HÄRLEDD	UTANFÖR			Nätet väljer produktkod (L654Q); elhandlaren tar bara emot 242.
+GT7-07	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-330; lib/ediel/prodat/buildProdat.ts		DTM i normaltid, DTM+ZZZ:1:805.
+GT7-07-SVAR	HÄRLEDD	OK	lib/ediel/aperakEngine.ts:318-330		UNB i lokal tid, DTM i UTC+1.
+REV3-FLOW-09	KÄLLA	FEL	lib/ediel/ack/prodatCommonHeaderRejectionAuthority.ts:17,38-41		23-DGI-PRODAT och UTC+01 stämmer, men rätt kod i APERAK vid fel 311 ges inte för DGI eller felaktigt värde. Kluster V2-311-312.
+REV3-FLOW-09-LUCKA	GRIDEX	EJ PRÖVAD			Portalens godkännande och motpartens felgren är driftfrågor som kräver motpart.
+REV3-FLOW-09-SVAR	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4) (Z15 positiv)	Z15V med 327 = dagens datum och 326 = första i föregående månad tas emot.
+R-PRODAT-X-003	HÄRLEDD	OK	lib/ediel/testing/ackDecisionEngine.ts:566	granskning2/B/prov/rek.probe.ts	APERAK med och utan 0031 och negativ APERAK ger send_positive_contrl (CONTRL_ON_APERAK); ingen APERAK på APERAK.
+REK-051	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/testing/ackDecisionEngine.ts:693	granskning2/B/prov/rek.probe.ts	Väntat manual_review; provet gav wait_for_counterparty (SYNTAX_ERROR_ALREADY_CONTRL_ACKED). Ingen dubbelsändning, men inte avstämning.
+REK-052	GRIDEX	OK	lib/ediel/testing/ackDecisionEngine.ts:566	granskning2/B/prov/rek.probe.ts	Nytt korrigerat original ger send_positive_contrl.
+R-PRODAT-X-004	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/testing/ackDecisionEngine.ts:86	granskning2/B/prov/rek.probe.ts	Textmarkören 1.5.1 i extern referens ändrar rådet till manual_review/APERAK i stället för positiv CONTRL. Utan markör: send_positive_contrl. Kravet säger att fri textmarkör inte får styra.
+ACK-P-03	HÄRLEDD	OK	lib/ediel/ack/sourceCorrelation.ts:135,140	scripts/helpers/ediel-h-invalid306-native-assertions.ts:422	Saknad A255 ger ack_correlation_original_document_required.
+ACK-P-09	HÄRLEDD	OK	lib/ediel/ack/sourceCorrelation.ts:109,153	__tests__/ediel-canonical-source-gateway.test.ts:280	Oförenliga ERC-grupper för samma objekt ger ack_prodat_original_object_scope_mismatch.
+ACK-P-16	GRIDEX	OK	lib/ediel/ack/inboundAckOutcome.ts:128	granskning2/B/prov/rek.probe.ts; __tests__/ediel-canonical-ack.test.ts:138	BGM 27 med ERC 100 klassas invalid (prodat_aperak_whole_message_result_conflict).
+ACK-P-18	HÄRLEDD	OK	lib/ediel/ack/sourceCorrelation.ts:51	scripts/helpers/ediel-h-invalid306-native-assertions.ts:418	Saknad BPI ger ack_correlation_wire_context_invalid.
+ACK-P-19	GRIDEX	OK	lib/ediel/ack/inboundAckOutcome.ts:87		Motstridig profil ger aperak_profile_unresolved_or_ambiguous.
+ACK-P-21	GRIDEX	OK	lib/ediel/ack/sourceCorrelation.ts:204-215		Kandidater räknas unikt; en dubblettpost ger en kandidat.
+ACK-P-26	HÄRLEDD	OK	lib/ediel/ack/sourceCorrelation.ts:215	scripts/ediel-at-z09fg-supplier-composition-native.test.ts:401	Kandidat utan fysiskt BGM/1004 ger unresolved (ack_source_unresolved).
+ACK-P-27	GRIDEX	OK	lib/ediel/ack/sourceCorrelation.ts:172,215		Omkastade UNB-parter kvalificerar inte kandidaten (unresolved).
+ACK-S-01	GRIDEX	OK	lib/ediel/sla/ackTimerCompletion.ts:14-30,93	__tests__/ediel-sc-039-partial-ack-timer-completion.test.ts	En av två objekt kvitterad ger ingen completion.
+ACK-S-02	GRIDEX	OK	lib/ediel/sla/ackTimerCompletion.ts:93	__tests__/ediel-sc-039-partial-ack-timer-completion.test.ts	Båda objekt kvitterade ger resolved.
+AI-FÄLT	HÄRLEDD	OK	lib/ediel/aiListFormat.ts:44-50		Detaljfältens närvaro och tomma fält kontrolleras utan att originalvärden skrivs om.
+V15-K-ACK-P-A209	GRIDEX	OK	lib/ediel/ack/sourceCorrelation.ts:109		A209/A226 binds till samma fysiska LIN; Z13-undantaget för A209 finns.
+V15-K-ACK-P-MAIL	GRIDEX	OK	lib/inbound-mail/canonicalInboundAckStatusUpdater.ts:45-55; lib/ediel/ack/sourceCorrelation.ts:153	__tests__/ediel-sc-036-late-ack-after-z04.test.ts	P34 påverkar status först efter fysisk bindning.
+R-PRODAT-217-001	HÄRLEDD	FEL	lib/ediel/sla/createAckTimers.ts:25-37		Z09F byggs och kvittens bevakas 30 min, men påtal inom tre vardagar saknas. Kluster G-BEVAKNING-PATAL.
+R-PRODAT-217-002	HÄRLEDD	FEL	lib/ediel/sla/createAckTimers.ts:25-37		Som ovan för Z09G. Kluster G-BEVAKNING-PATAL.
+V27-TID-01	HÄRLEDD	FEL	lib/ediel/sla/createAckTimers.ts:25-37; lib/ediel/rulebook/businessSemantics.ts:193-198		Z09E vid dödsfall finns, men påtal inom tre vardagar vid utebliven kvittens saknas. Kluster G-BEVAKNING-PATAL.
+V27-TID-02	HÄRLEDD	OK	lib/ediel/sla/createAckTimers.ts:24-39	__tests__/ediel-sc-039-partial-ack-timer-completion.test.ts	Mottagen Z06E kvitteras inom 30 min (Gridex del).
+V28-UPPGIFT-30	GRIDEX	OK	lib/ediel/ack/receivedErrApplicationResponseAuthority.ts:22		Prospektiv fångst skapar ingen slutkvittens (kodläsning).
+V29-S19-K08-LUCKA	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/rulebook/guideRegistry.ts:128-140	git grep E2SE7A i lib/: 0 träffar	Versionsbunden 27.A-APERAK saknas. Kluster 27A-GLOBAL.
+V29-S19-K10-SVAR	HÄRLEDD	OK	lib/ediel/prodat/prodatGasApplicability.ts:61; lib/ediel/rulebook/prodatApplicationReference.ts:20-21		Gas utesluter Z09D/F/G och Z13–Z18; 27-DDQ-PRODAT för gas.
+V29-S19-R02	GRIDEX	OK	lib/ediel/core/futureCapabilityPolicy.ts:16-22	__tests__/ediel-future-capability-held.test.ts	Lokal kapabilitetshållning ger EDIEL_ENERGY_SHARING_HELD, inte ett påstått nationellt 27.A-fel.
+P-S-046-05	KÄLLA	FEL	lib/ediel/prodat/prodatFreeText.ts:52-63	granskning2/B/prov/b.probe.ts (hdrFTX2)	Två FTX i huvudet gav positiv CONTRL och APERAK; max 1. Nytt kluster B-STRUKTUR-MAX.
+P-S-047-06	KÄLLA	OK	lib/ediel/core/canonicalEdifactAst.ts; lib/ediel/prodat/prodatRegisterGroups.ts		Gruppvägar (SG4/SG6, SG8/SG12–17, APERAK SG3/SG4) bevaras vid tolkning.
+P-S-048-05	KÄLLA	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts:49	granskning2/B/prov/b.probe.ts (SG6x1)	315 (RFF+XA) i SG6 under NAD; medskickat i Z04 ger inte negativ APERAK.
+P-S-055-05	KÄLLA	FEL	lib/ediel/prodat/prodatFreeText.ts:52-63	granskning2/B/prov/b.probe.ts (linFTX2)	Två FTX i SG8 godtogs; max 1. Nytt kluster B-STRUKTUR-MAX.
+P-S-040-SG4	KÄLLA	FEL	lib/ediel/core/unsmGrammar.ts	granskning2/B/prov/b.probe.ts (SG4x3)	Tre SG4 godtogs; max 2. Nytt kluster B-STRUKTUR-MAX.
+P-S-040-SG6	KÄLLA	FEL	lib/ediel/core/unsmGrammar.ts	granskning2/B/prov/b.probe.ts (SG6x2)	Två SG6 under samma NAD godtogs; max 1. Nytt kluster B-STRUKTUR-MAX.
+EIFS-D-01-04-001	KÄLLA	OK	lib/ediel/transport/index.ts; lib/ediel/prodat/buildProdat.ts		Anmälningar och underrättelser sker med Ediel (PRODAT/UTILTS).
+EIFS-D-03-05-005	KÄLLA	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12		Kvartsmätning efter avtal signaleras med Z09F.
+EIFS-D-07-01-003	KÄLLA	OK	lib/ediel/flows/prodatMeteringMethodChange.ts:12		Avtal som kräver kvartsmätning ger Z09F; nätet ändrar avräkningsmetod.
+EIFS-D-07-12-002	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+EIFS-D-10-01-013	KÄLLA	OK	lib/customer-operations/switchReadiness.ts:101,243-306		Z03 skapas när signerat avtal med exakta juridikaccepter finns; ingen väntan på ångerfristen.
+EIFS-D-10-02-001	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/rulebook/deadlinePolicy.ts:124		Z09D före påbörjat mottagande.
+EIFS-D-10-02-002	KÄLLA	OK	lib/ediel/intent/renderers/productionContract.ts		Elleverantörens Ediel-id i NAD+FR.
+EIFS-D-10-02-010	KÄLLA	OK	lib/ediel/intent/renderers/productionContract.ts; lib/ediel/prodat/render/dateSegments.ts		Startdatum i DTM+92 (exakt ett av 92/93).
+EIFS-D-10-02-011	KÄLLA	OK	app/admin/ediel/regulated-supply/workspace.tsx:19		Mottagningsplikt hanteras som eget flöde (Z04D) skilt från Z09D.
+EIFS-D-10-02-012	KÄLLA	SAKNAS I KODEN	lib/ediel/flows/prodatProductionContract.ts	git grep -i -E "tvist|dispute" i lib/ediel: 0 träffar	Spärr mot Z09D vid pågående tvist om avtalets giltighet saknas.
+EIFS-D-10-03-001	KÄLLA	OK	lib/ediel/intent/renderers/switchCancellation.ts:38; lib/customer-cases/db.ts:417		Ånger ger annulleringsutkast och Z03C.
+EIFS-D-10-03-002	KÄLLA	OK	lib/ediel/rulebook/deadlinePolicy.ts:88-91		Z03C senast fyra dagar före start respektive inflyttningsdagen (strängare än EIFS).
+EIFS-D-10-06-001	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-002	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-003	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-004	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-005	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-006	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-007	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-008	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-10-06-009	KÄLLA	OK	lib/ediel/flows/prodatProductionContract.ts:10-18; lib/ediel/intent/renderers/productionContract.ts		Z09D för ingånget/avslutat inmatningsavtal med elleverantör, BRP, nät, anläggning, område och datum.
+EIFS-D-11-10-001	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+EIFS-D-11-12-001	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-002	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-003	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-004	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-005	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-006	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-007	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-008	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-009	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-010	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-011	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-012	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-11-12-013	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen. Mottagen Z04A går till granskad hantering (reglerad leverans).
+EIFS-D-12-08-002	KÄLLA	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+R-PRODAT-209-001	HÄRLEDD	UTANFÖR			Nätets skyldighet (roll N), Gridex är DDQ/DGI; utanför avgränsningen.
+R-PRODAT-209-001-GRIDEX	GRIDEX	OK	lib/ediel/prodat/prodatRegisterGroups.ts		Mottagen Z05LK hanteras per punkt med nätets LI.
+E34-SUPPORTED-CUSTOMER-FIELDS	HÄRLEDD	FEL	lib/ediel/rulebook/canonicalPolicyFieldValidator.ts:304		Elanvändarens fält (NAD+UD, 227/228/231/232/316) i mottagen Z06E kontrolleras inte. Kluster V2-Z06E-UD.
+E34-BANKRUPTCY-NO-CODE-SVAR	HÄRLEDD	OK	lib/ediel/flows/prodatLifeEvent.ts:3; lib/ediel/prodat/prodatDeathStatus.ts:75		Konkurs blir aldrig dödsfall; Z41 används inte för konkurs.
+V43-M-F-PRODAT-F242	HÄRLEDD	FEL	lib/ediel/rulebook/prodatProductScope.ts:59-60		242 prövas mot produktkombination bara i Z06/Z10, inte i mottagen Z04. Kluster V2-KODLISTA-MOTT.
+V43-M-L654Q-STRICT	HÄRLEDD	FEL	lib/ediel/prodat/prodatMeterChangeFacts.ts:3		L654Q saknar startdatum 2026-10-01 i produktlistan. Kluster C2-L654Q.
+V46-SV-F242-F243	HÄRLEDD	UTANFÖR			Nätet bygger Z04L med 242.
+V46-PRODAT-F01	KÄLLA	OK	lib/ediel/prodat/z01WireReferences.ts; lib/ediel/ack/sourceCorrelation.ts		Samma LI bevaras från Z03 till Z04.
+V46-PRODAT-F02	KÄLLA	OK	lib/ediel/core/referenceGenerator.ts		Egen LI per flöde (Z01, Z03, Z05).
+V46-PRODAT-F03	HÄRLEDD	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71		Undertyp läses ur eget 223.
+V46-PRODAT-F04	KÄLLA	OK	lib/ediel/testing/tgtTestData.part-3.ts		Testdatum ur egen provkolumn.
+V46-PRODAT-F05	KÄLLA	OK	lib/ediel/testing/tgtTestData.part-3.ts		Z05L-provdatum per prov.
+V46-PRODAT-F06	KÄLLA	OK	lib/ediel/aperakEngine.ts:388	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Positiv APERAK med BGM 34, ERC 100, OK.
+V46-PRODAT-F07	HÄRLEDD	OK	lib/ediel/core/edifactValidation.ts:89		Fel segmentantal ger negativ CONTRL; rättad fil ger positiv APERAK.
+V46-PRODAT-F08	KÄLLA	OK	lib/ediel/prodat/prodat26AFieldMatrix.ts:115		262 tas emot; ingen källregel kräver avvisning vid annan BRP i Z04.
+V46-SV-NEJ-OCH-FELKOD	KÄLLA	OK	lib/ediel/core/referenceGenerator.ts		Gridex del: rättad anmälan får nytt BGM-id. Nätets avvisning och 103/104 är nätets.
+V46-PRODAT-R01	HÄRLEDD	OK	lib/ediel/sla/createAckTimers.ts:24-39		APERAK/CONTRL bevakas inom 30 minuter.
+V46-PRODAT-R02	HÄRLEDD	OK	lib/ediel/testing/ackDecisionEngine.ts:566	granskning2/B/prov/rek.probe.ts	CONTRL på APERAK; ingen APERAK på APERAK.
+V46-PRODAT-R03	HÄRLEDD	OK	lib/ediel/sla/ackTimerCompletion.ts:93		Blandad APERAK (100 och 42/210) binds per objekt.
+V46-PRODAT-R04	HÄRLEDD	FEL	lib/ediel/prodat/prodatDependentConditionEngine.ts:204	JMF/b1/inbound_probe.json; granskning2/B/prov/b.probe.ts	Z04 utan 213/226 ger 41, men saknad konstant (214) ger inget fel vid mottagning. Nytt kluster B-Z10M-214.
+V46-PRODAT-R05	KÄLLA	OK	lib/ediel/ack/inboundAckOutcome.ts:67-128		Gridex tar emot nätets negativa APERAK (41/226, 42/223, 42/262) och klassar den negativ.
+V46-PRODAT-R06	HÄRLEDD	OK	lib/ediel/testing/ackDecisionEngine.ts:566	granskning2/B/prov/rek.probe.ts	Rättad omsändning efter negativ CONTRL ger ny positiv CONTRL.
+V46-PRODAT-R07	HÄRLEDD	UTANFÖR			N1–N3 är nätägarens prov.
+V46-PRODAT-R08	KÄLLA	FEL	lib/ediel/prodat/receivedZ05RejectedIdentityRuntime.ts:16-19		L2/L3: okänd anläggning i mottagen Z04/Z05 ger ingen automatisk negativ APERAK. Kluster E-A903-KODER.
+V46-PRODAT-R09	HÄRLEDD	OK	lib/ediel/testing/tgtRegistry.part-3.ts		Datering av frivilliga prov; inget kodkrav utöver registret.
+V13-O03	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/prodat/builders/profileRenderer.ts:139-140,245-246		217 tas som fri token i Z03 och Z09F/G utan kodlistekontroll vid sändning. Kluster V2-SEND-KODLISTA.
+V13-O04	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/rulebook/versionSelector.ts:61	git grep E2SE7A i lib/: 0 träffar	Guide väljs inte per tillämpningsdag; 27.A saknas. Kluster 27A-GLOBAL.
+V16-O01	HÄRLEDD	FEL	lib/ediel/rulebook/prodatProductScope.ts:59-60	granskning2/B/prov/b.probe.ts (Z06F ex)	L917 med Z32 avvisas med A904=242 i stället för 254. Kluster V2-Z06-A904.
+V16-O02	HÄRLEDD	FEL	lib/ediel/prodat/prodat26AFieldMatrix.ts:68,77	granskning2/B/prov/b.probe.ts (Z04D ex)	217/242/254 prövas bara i Z06/Z10, inte i Z04. Kluster V2-KODLISTA-MOTT.
+V16-O05	HÄRLEDD	UTANFÖR			Gaskombinationer.
+V16-O06	GRIDEX	OK	__tests__/ediel-prodat-incoming-unused-fields.test.ts	JMF/b1 (3 696 + 2 900 prov)	Fysiska prov per fält och bygglägen finns.
+V16-O07	GRIDEX	OK	__tests__/ediel-at-z13-esco-request-guards.test.ts		Prov för CAV-antal och svensk gräns finns.
+V16-O08	GRIDEX	OK	lib/ediel/prodat/prodatDependentConditionEngine.ts:194-238		Byggvillkor per fält är källhänvisade.
+V16-O09	GRIDEX	AVVIKELSE MOT GRIDEX-KRAV	lib/ediel/rulebook/guideRegistry.ts:128-140	git grep E2SE7A i lib/: 0 träffar	Daterad 27.A saknas. Kluster 27A-GLOBAL.
+V16-O10	GRIDEX	EJ PRÖVAD			Helhetsintyget kräver kvalificerat driftunderlag för 16 driftfall (produktion).
+V31-TYP-03	KÄLLA	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71:54,69-70	granskning2/B/prov/b.probe.ts (Z15V 223=S18)	223=S18 i Z15 klassas som den undertyp koden anger (motsvarar en annan undertyp än Z15V); egen BGM och eget 223 läses i samma objekt.
+V31-TYP-04	KÄLLA	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71:54,69-70	granskning2/B/prov/b.probe.ts (Z15V 223=Z24)	223=Z24 i Z15 klassas som den undertyp koden anger (motsvarar en annan undertyp än Z15V); egen BGM och eget 223 läses i samma objekt.
+V31-TYP-07	KÄLLA	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71:54,69-70	granskning2/B/prov/b.probe.ts (Z15VH 223=S17)	223=S17 i Z15 klassas som den undertyp koden anger (motsvarar en annan undertyp än Z15VH); egen BGM och eget 223 läses i samma objekt.
+V31-TYP-09	KÄLLA	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71:54,69-70	granskning2/B/prov/b.probe.ts (Z15VH 223=Z24)	223=Z24 i Z15 klassas som den undertyp koden anger (motsvarar en annan undertyp än Z15VH); egen BGM och eget 223 läses i samma objekt.
+V31-TYP-12	KÄLLA	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71:54,69-70	granskning2/B/prov/b.probe.ts (Z15C 223=S17)	223=S17 i Z15 klassas som den undertyp koden anger (motsvarar en annan undertyp än Z15C); egen BGM och eget 223 läses i samma objekt.
+V31-TYP-13	KÄLLA	OK	lib/ediel/rulebook/prodatSubtypeRegistry.ts:51-71:54,69-70	granskning2/B/prov/b.probe.ts (Z15C 223=S18)	223=S18 i Z15 klassas som den undertyp koden anger (motsvarar en annan undertyp än Z15C); egen BGM och eget 223 läses i samma objekt.
+Ö-03	HÄRLEDD	SAKNAS I KODEN	lib/ediel/rulebook/deadlinePolicy.ts:95-107	git grep -i sistahand i lib/: 0 träffar	Övergången 2027-07-01 för anvisade kunder och sistahandsleverantör saknas. Kluster G-SISTAHAND.
+Ö-03-SVAR	HÄRLEDD	SAKNAS I KODEN	lib/ediel/rulebook/deadlinePolicy.ts:95-107	git grep -i sistahand i lib/: 0 träffar	Kluster G-SISTAHAND.
+R-PRODAT-X-017	KÄLLA	SAKNAS I KODEN	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 1.1.1 (Z01LK, frivilligt) saknas i TGT-registret. Kluster G-PROVREGISTER.
+R-PRODAT-X-018	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 1.2.1: registrets steg stämmer. Z03L byggs och mottagen Z04L ger positiv APERAK.
+R-PRODAT-X-019	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 1.2.2: registrets steg stämmer (Z03LK, Z04).
+GT-1.2.3	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	Utgått fall; finns inte i registret.
+GT-1.2.4	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	Utgått fall; finns inte i registret.
+R-PRODAT-X-020	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 1.2.5 börjar med mottagen Z04D, men registret låter Gridex sända Z03 och sedan Z04 (tgtRegistry.part-3.ts:178). Lokalt ger mottagen Z04D positiv APERAK. Kluster G-PROVREGISTER.
+R-PRODAT-X-021	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4) (APERAK-)	TGT 1.3.1: steg stämmer; mottagen negativ APERAK klassas negativ.
+R-PRODAT-X-022	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 1.3.2: steg stämmer.
+R-PRODAT-X-023	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 1.3.3: steg stämmer.
+R-PRODAT-X-024	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 1.3.4: steg stämmer; blandad APERAK (100 och 42/210) binds per objekt (ackTimerCompletion).
+R-PRODAT-X-025	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 1.3.4b: steg stämmer.
+GT-1.4.1	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	Utgått fall; finns inte i registret.
+R-PRODAT-X-026	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 1.4.2: steg stämmer. Mottagen Z04 utan 226/213 ger 41/226 och 41/213, så anläggningarna avvisas. Saknad konstant 214 ensam ger däremot positiv APERAK (se R-PRODAT-X-038).
+R-PRODAT-X-027	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 1.4.2b: steg stämmer (negativ APERAK via 41/213, 41/226).
+R-PRODAT-X-028	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 1.4.3: steg stämmer; Z04D utan 319 ger 41/319.
+R-PRODAT-X-029	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 1.5.1: steg stämmer (negativ CONTRL, sedan rättad Z04 med positiv APERAK).
+R-PRODAT-X-030	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 2.1.1: källan börjar med mottagen Z06F, men registret har utgående Gridex Z06 (tgtRegistry.part-3.ts:1006). Lokalt ger mottagen Z06F positiv APERAK. Kluster G-PROVREGISTER.
+R-PRODAT-X-031	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 2.1.2: samma riktningsfel i registret (tgtRegistry.part-3.ts:1057). Kluster G-PROVREGISTER.
+R-PRODAT-X-032	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 2.1.3: samma riktningsfel i registret (tgtRegistry.part-3.ts:1107). Lokalt ger Z06G positiv APERAK. Kluster G-PROVREGISTER.
+R-PRODAT-X-033	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 2.2.1: steg stämmer i registret, men okänt anläggnings-id i mottagen Z06F ger ingen automatisk 40/105 eller 42/209 i huvudvägen (bara Z05-H har sådan kontroll). Kluster E-A903-KODER.
+R-PRODAT-X-034	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/b.probe.ts (Z06F no 218)	TGT 2.2.2: Z06F utan 218 ger 41/218.
+R-PRODAT-X-035	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 2.3.1: Z10M ger positiv APERAK.
+R-PRODAT-X-036	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 2.3.2: Z10M ger positiv APERAK.
+R-PRODAT-X-037	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/b.probe.ts (Z10 same meter)	TGT 2.4.1: registrets steg stämmer, men Z10M med samma mätarnummer gav positiv APERAK. Kluster E-Z10-224-225.
+R-PRODAT-X-038	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/b.probe.ts (Z10 no 214, Z10 214=0)	TGT 2.4.2: registrets steg stämmer, men Z10M utan konstant (214) och med 214=0 gav positiv APERAK. Nytt kluster B-Z10M-214.
+R-PRODAT-X-039	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); scripts/ediel-at-z09fg-supplier-composition-native.test.ts	TGT 2.5.1: Z09F byggs (217=Z04).
+R-PRODAT-X-040	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); scripts/ediel-at-z09fg-supplier-composition-native.test.ts	TGT 2.5.2: Z09G byggs (217=Z03).
+R-PRODAT-X-041	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 2.5.3: Z09D byggs.
+R-PRODAT-X-042	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 3.1.1: Z05L ger positiv APERAK.
+R-PRODAT-X-043	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/b.probe.ts	TGT 3.1.2: Z05LK ger positiv APERAK.
+R-PRODAT-X-044	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 3.2.1: Z05LK med anläggnings-id som saknas hos mottagaren ger ingen 40/105 eller 42/209 (kontrollen finns bara för Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Kluster E-A903-KODER.
+GT-3.2.2	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	Utgått fall; finns inte i registret.
+R-PRODAT-X-076	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 8.1.1: steg stämmer; Z13V byggs och Z14V ger positiv APERAK.
+R-PRODAT-X-077	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 8.1.2: steg stämmer; Z14N ger positiv APERAK.
+R-PRODAT-X-078	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); JMF/b1/inbound_probe.json	TGT 8.1.3: steg stämmer (Z13VH/Z14VH).
+R-PRODAT-X-079	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 8.2.1: registrets steg stämmer, men avvisning av Z14V mot eget original (LI/tillstånd) ger intern granskning, inte negativ APERAK 40/42. Kluster V2-KORRELATION.
+R-PRODAT-X-080	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 9.1.1: Z15V ger positiv APERAK.
+R-PRODAT-X-081	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse); granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	TGT 9.1.2: Z18V byggs och Z15V tas emot.
+R-PRODAT-X-082	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	TGT 9.2.1: avvisning av Z15V mot eget tillstånd ger intern granskning. Kluster V2-KORRELATION.
+R-PRODAT-X-094	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT L1: registret har Z03 ut, CONTRL och APERAK in.
+R-PRODAT-X-095	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT L2: registret stämmer, men källan väntar negativ APERAK för okänd anläggning i produktion; okänd anläggning ger ingen automatisk negativ APERAK. Kluster E-A903-KODER.
+R-PRODAT-X-096	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT L3: som L2 för Z05. Kluster E-A903-KODER.
+R-PRODAT-X-097	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT L4: registret stämmer (Z06 in, CONTRL/APERAK ut).
+R-PRODAT-X-098	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT L5: registret stämmer (Z10).
+R-PRODAT-X-099	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT L7: registret stämmer (Z09 ut).
+R-PRODAT-X-100	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT E3: registret väntar negativ APERAK från portalen på Z13V.
+R-PRODAT-X-101	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT E4: som E3 för Z13VH.
+R-PRODAT-X-102	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT E5: registret väntar positiv APERAK på Z14V, källan negativ (uppgifter som inte finns i produktionen). Kluster G-PROVREGISTER.
+R-PRODAT-X-103	KÄLLA	FEL	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT E6: samma avvikelse för Z14N. Kluster G-PROVREGISTER.
+R-PRODAT-X-104	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT E7: registret väntar negativ APERAK på Z15V.
+R-PRODAT-X-105	KÄLLA	OK	lib/ediel/testing/tgtRegistry.part-3.ts; lib/ediel/testing/agtRegistry.ts	JMF/G/probe/tgt.out.json (registerdump, maskinell stegjämförelse)	AGT E8: registret har Z18 ut, CONTRL och negativ APERAK in.
+R-PRODAT-240-001	PROV	UTANFÖR			Fält 240/320 gäller naturgas.
+PD-08	PROV	FEL	lib/ediel/prodat/prodatPriorPermissionFlow.ts:63-101		Avvikande 226/objekt mot eget Z03 ger intern granskning, inte negativ APERAK. Kluster V2-KORRELATION.
+R-PRODAT-X-470	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z03L: syntax OK, UNT 18, UNB/UNZ-referens stämmer.
+R-PRODAT-X-471	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z04L: mottagning positiv; NAD med skarv tolkas.
+R-PRODAT-X-472	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z04D: mottagning positiv. Innehållet (217=Z02, L641) prövas inte mot kodlista (kluster V2-KODLISTA-MOTT, se V16-EX-3338-130-Z04D).
+R-PRODAT-178-001	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Positiv APERAK klassas positiv (100).
+R-PRODAT-178-002	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Negativ APERAK klassas negativ (41).
+R-PRODAT-X-473	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z06F: struktur godtas (positiv CONTRL); innehållet avvisas med 42/242 (se V16-EX-3338-133-Z06F).
+R-PRODAT-X-474	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z06G: mottagning positiv.
+R-PRODAT-X-475	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z08H: syntax OK.
+R-PRODAT-X-476	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z09B: syntax och utgående policy OK.
+R-PRODAT-X-477	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z09D: syntax OK.
+R-PRODAT-X-478	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z09F: tryckt UNZ-referens skiljer sig från UNB; koden upptäcker det (unz_unb_reference_mismatch). Gridex bygger UNZ från UNB.
+R-PRODAT-X-479	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z09G: syntax OK.
+R-PRODAT-X-480	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z10: mottagning positiv.
+R-PRODAT-X-481	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z13: syntax OK (UNZ-terminator tillagd enligt GP7-04).
+R-PRODAT-X-482	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z14: med LIN+2 borttagen och UNT räknat (tryckt nn) positiv.
+R-PRODAT-X-483	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z14N: mottagning positiv.
+R-PRODAT-X-484	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z15: mottagning positiv.
+R-PRODAT-X-485	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z15C: mottagning positiv.
+R-PRODAT-X-486	KÄLLA	OK	lib/ediel/core/runtimeDecision.ts; lib/ediel/core/edifactValidation.ts:89	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exempeltexten hämtad ur P 26.A r4 s. 128–142 och körd i koden. Z18: syntax och utgående policy OK.
+V12-O05	PROV	OK	lib/ediel/ack/sourceCorrelation.ts:109		A209 binds till eget fysiskt original; mismatch hålls.
+V16-EX-3338-128-Z03L	HÄRLEDD	OK	lib/ediel/prodat/builders/z03.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3338-130-Z04D	HÄRLEDD	FEL	lib/ediel/prodat/prodat26AFieldMatrix.ts:68,77	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4); granskning2/B/prov/b.probe.ts (Z04D ex 217=Z02 242=L641)	Exemplets 217=Z02 och 242=L641 finns inte i aktuell eltabell, men mottagen Z04D med dessa värden gav positiv APERAK. Kluster V2-KODLISTA-MOTT.
+V16-EX-3338-132-Z05L	HÄRLEDD	UTANFÖR			Gasexempel (27-DDQ-PRODAT, E2SE6B, 2016).
+V16-EX-3338-133-Z06F	HÄRLEDD	FEL	lib/ediel/rulebook/prodatProductScope.ts:59-60	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4); granskning2/B/prov/b.probe.ts (Z06F ex)	Exemplets 217=Z02 och L917 med Z32 avvisas, men med A904=242 i stället för 217/254. Kluster V2-Z06-A904.
+V16-EX-3338-134-Z06G	HÄRLEDD	OK	lib/ediel/rulebook/prodatProductScope.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	217=Z01, L917, Z31 godtas.
+V16-EX-3338-135-Z08H	HÄRLEDD	OK	lib/ediel/prodat/builders	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3338-135-Z09B	HÄRLEDD	OK	lib/ediel/prodat/builders	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3338-136-Z09D	HÄRLEDD	OK	lib/ediel/prodat/builders	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3338-137-Z09F	HÄRLEDD	OK	lib/ediel/prodat/builders/z09.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	217=Z04; tryckt UNZ-referens är fel i källan och upptäcks; Gridex bygger UNZ från UNB.
+V16-EX-3338-137-Z09G	HÄRLEDD	OK	lib/ediel/prodat/builders	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3338-138-Z10	HÄRLEDD	OK	lib/ediel/prodat/prodatMeterChangeFacts.ts:3	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	E58, Z04, L639Q, Z32 och 15:806 godtas.
+V16-EX-3338-139-Z13	HÄRLEDD	OK	lib/ediel/prodat/builders	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3338-139-Z14	HÄRLEDD	OK	lib/ediel/core/runtimeDecision.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet tas emot med positiv APERAK.
+V16-EX-3338-140-Z14N	HÄRLEDD	OK	lib/ediel/core/runtimeDecision.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet tas emot med positiv APERAK.
+V16-EX-3338-140-Z15	HÄRLEDD	OK	lib/ediel/core/runtimeDecision.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet tas emot med positiv APERAK.
+V16-EX-3338-141-Z15C	HÄRLEDD	OK	lib/ediel/core/runtimeDecision.ts	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet tas emot med positiv APERAK.
+V16-EX-3338-142-Z18	HÄRLEDD	OK	lib/ediel/prodat/builders	granskning2/B/prov/ex4.probe.ts (tryckta exempel P 26.A r4)	Exemplet godtas syntaktiskt och av utgående policy.
+V16-EX-3378-132-Z05L	HÄRLEDD	UTANFÖR			Gasexempel i 27.A (E2SE6B).
+V17-T-Z10-1	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z10-2	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z10-3	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z10-4	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z10-5	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z10-6	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z10-7	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-1	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-2	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-3	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-4	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-5	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-6	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-7	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-8	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-9	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-10	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-11	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V17-T-Z04-12	HÄRLEDD	UTANFÖR	lib/ediel/rulebook/deadlinePolicy.ts:94-98,129		Sändfrist för nätets Z10M/Z04D (nätets skyldighet). Gridex bevakar inte nätets frister; katalograderna är riktning inbound.
+V31-TIDPROV-02	PROV	FEL	lib/ediel/prodat/prodatDateFields.ts:117-124; lib/ediel/intent/renderers/servicePermission.ts:71; supabase/migrations/20260930182758_ediel_current_service_origin_and_registry_conflict_guards.sql:64	granskning2/B/prov/t327.probe.ts	Z18 tar 327 från permission_termination_at (tidsstämpel). renderProdatDateField skriver samma ögonblick i normaltid (202606172300), men provet kräver klockdelen 0000 (202606180000) enligt E19. Prövar P-DE-054-26. Nytt kluster B-F327-KLOCKA.
+V31-TIDPROV-04	PROV	FEL	lib/ediel/prodat/prodatDateFields.ts:117-124; lib/ediel/intent/renderers/servicePermission.ts:71; supabase/migrations/20260930182758_ediel_current_service_origin_and_registry_conflict_guards.sql:64	granskning2/B/prov/t327.probe.ts	Z18 tar 327 från permission_termination_at (tidsstämpel). renderProdatDateField skriver samma ögonblick i normaltid (202603292300), men provet kräver klockdelen 0000 (202603300000) enligt E19. Prövar P-DE-054-26. Nytt kluster B-F327-KLOCKA.
+V31-TIDPROV-05	PROV	FEL	lib/ediel/prodat/prodatDateFields.ts:117-124; lib/ediel/intent/renderers/servicePermission.ts:71; supabase/migrations/20260930182758_ediel_current_service_origin_and_registry_conflict_guards.sql:64	granskning2/B/prov/t327.probe.ts	Z18 tar 327 från permission_termination_at (tidsstämpel). renderProdatDateField skriver samma ögonblick i normaltid (202610242300), men provet kräver klockdelen 0000 (202610250000) enligt E19. Prövar P-DE-054-26. Nytt kluster B-F327-KLOCKA.
+V31-TIDPROV-08	PROV	FEL	lib/ediel/prodat/prodatDateFields.ts:117-124; lib/ediel/intent/renderers/servicePermission.ts:71; supabase/migrations/20260930182758_ediel_current_service_origin_and_registry_conflict_guards.sql:64	granskning2/B/prov/t327.probe.ts	Z18 tar 327 från permission_termination_at (tidsstämpel). renderProdatDateField skriver samma ögonblick i normaltid (202703312300), men provet kräver klockdelen 0000 (202704010000) enligt E19. Prövar P-DE-054-26. Nytt kluster B-F327-KLOCKA.
+V31-TIDPROV-09	PROV	FEL	lib/ediel/prodat/prodatDateFields.ts:117-124; lib/ediel/intent/renderers/servicePermission.ts:71; supabase/migrations/20260930182758_ediel_current_service_origin_and_registry_conflict_guards.sql:64	granskning2/B/prov/t327.probe.ts	Z18 tar 327 från permission_termination_at (tidsstämpel). renderProdatDateField skriver samma ögonblick i normaltid (202707142300), men provet kräver klockdelen 0000 (202707150000) enligt E19. Prövar P-DE-054-26. Nytt kluster B-F327-KLOCKA.
+V46-PRODAT-G01	PROV	OK	lib/ediel/sla/ackTimerCompletion.ts:93		Mottagen blandad APERAK binds per objekt.
+V46-PRODAT-G05	PROV	OK	lib/ediel/core/runtimeDecision.ts	JMF/b1/inbound_probe.json	Fristående Z05L tas emot med positiv APERAK.
+V46-PRODAT-G06	KÄLLA	FEL	lib/ediel/prodat/receivedZ05RejectedIdentityRuntime.ts:16-19		Z05LK med anläggnings-id som saknas hos mottagaren ger inte 40/105 eller 42/209. Kluster E-A903-KODER.

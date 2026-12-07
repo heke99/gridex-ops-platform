@@ -1,0 +1,44 @@
+Z04L-base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-LIN-seq2-full FULL [{"family":"CONTRL","outcome":"positive","reason":"Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority."},{"family":"APERAK","outcome":"negative","erc":"42","ftx":"Felaktigt Sekvensnummer 2","reason":"PRODAT innehåller ett blockerande canonical policy-/fältfel.","applicationErrors":[{"ercCode":"42","fieldCode":"314","text":"Felaktigt Sekvensnummer 2","prodatAperakText":{"kind":"ready","text":"Felaktigt Sekvensnummer 2","fallback":"not_needed"},"prodatOccurrence":{"ownReferences":{"objectId":{"kind":"present","value":"735123456789012345"},"lineItemReference":{"kind":"present","value":"CASE-1"},"customerId":{"kind":"present","value":"CUSTOMER-1"}},"scope":"register","messageReference":"M","lineIndex":0,"lineNumber":"2","registerPosition":1,"objectId":"735123456789012345","identityAgency":"9","lineItemReference":"CASE-1"},"referenceQualifier":"Z07","referenceNumber":"735123456789012345","lineItemReference":"CASE-1","prodatFieldDiagnostic":{"kind":"field","fieldNumber":"314","errorKind":"invalid","sourceRule":"PRODAT26A:P47/114–116","segmentPath":"LIN","group":"SG8","component":{"locator":"LIN","linElement":1,"linComponent":0},"occurrence":{"ownReferences":{"objectId":{"kind":"present","value":"735123456789012345"},"lineItemReference":{"kind":"present","value":"CASE-1"},"customerId":{"kind":"present","value":"CUSTOMER-1"}},"scope":"register","messageReference":"M","lineIndex":0,"lineNumber":"2","registerPosition":1,"objectId":"735123456789012345","identityA
+Z04L-base-full FULL [{"family":"CONTRL","outcome":"positive","reason":"Inbound EDIFACT är syntaxmässigt accepterat enligt canonical ACK authority."},{"family":"APERAK","outcome":"positive","erc":"100","ftx":"OK","reason":"PRODAT är accepterad enligt canonical policy och positiv APERAK krävs."}]
+Z04L-2xCCI223 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","223"]]]],"iss":[["PRODAT_TRANSACTION_REASON_INVALID","223"],["PRODAT_DEPENDENT_CONDITION_UNDETERMINED","223"]]}
+Z04L-2xCCI223diff {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","223"]]]],"iss":[["PRODAT_TRANSACTION_REASON_INVALID","223"],["PRODAT_DEPENDENT_CONDITION_UNDETERMINED","223"]]}
+Z04L-2xDTM92 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","210"]]]],"iss":[["FIELD_MATRIX_FIELD_FORMAT_INVALID","210"]]}
+Z04L-2xLIdiff {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-2xLIsame {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-no226 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","226"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","226"]]}
+Z04L-no260 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","260"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","260"]]}
+Z04L-no262 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","262"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","262"]]}
+Z04L-no217 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","217"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","217"]]}
+Z04L-217Z99 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-212extra {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-212bad {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","212"]]]],"iss":[["FIELD_MATRIX_FIELD_FORMAT_INVALID","212"]]}
+RAWZ04 UNA:+.? 'UNB+UNOC:3+12345:14+54321:14+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+BASE+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+92:202610010000:203'DTM+354:15:806'QTY+31:1000:KWH'CCI++Z13'CAV+Z22'CCI++Z04'CAV+Z04'CCI++Z07'CAV+Z12'CCI++Z12'CAV+:::D'CCI++Z15'CAV+Z32'CCI++Z14'CAV+:::L639Q:8716867000030'CCI++Z16'CAV+:::101'CCI++Z02'CAV+:::1'CCI++Z05'CAV+:::6'RFF+MG:METER-1'RFF+Z05:NET-1'RFF+LI:CASE-1'NAD+UD+CUSTOMER-1::89++Synthetic+Street+City++12345+SE'NAD+IT+735123456789012345::9+++Street+Town++12345+SE'NAD+Z02+11111:160:SVK'UNT+35+M'UNZ+1+I'
+Z04L-223missing {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","223"]]]],"iss":[["CANONICAL_POLICY_RESOLUTION_FAILED",null],["PRODAT_TRANSACTION_REASON_INVALID","223"]]}
+Z04L-223=Z99 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","223"]]]],"iss":[["CANONICAL_POLICY_RESOLUTION_FAILED",null],["PRODAT_TRANSACTION_REASON_INVALID","223"]]}
+Z04L-223=Z23 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-2xLI {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-NA {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-211extra {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-260-4ch {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z04L-226-36ch {"s":"rejected","a":"not_applicable","plan":[["CONTRL","negative",null,[]]],"iss":[["UNSM_ELEMENT_LENGTH_INVALID",null]]}
+Z04L-508missing {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","508"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","508"]]}
+Z04L-508=0 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","508"]]]],"iss":[["FIELD_MATRIX_FIELD_FORMAT_INVALID","508"]]}
+Z04L-210missing {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","210"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","210"]]}
+Z04L-LIN-seq2 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["42","314"]]]],"iss":[["PRODAT_REGISTER_STRUCTURE_INVALID","314"],["PRODAT_INVOICEE_SCOPE_INVALID","314"]]}
+Z04L-2xCAV {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z02L-base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z02LK-base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z02L-extras {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z02L-NA {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z02L-313missing {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","313"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","313"]]}
+Z02L-noLI {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","226"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","226"]]}
+Z02L-no260 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","260"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","260"]]}
+Z02L-no217 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","217"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","217"]]}
+Z02L-SE2-badcheck {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z05L-base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z05LK-base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z05L-210extra {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}
+Z05L-no211 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","211"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","211"]]}
+Z05L-no262 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",null,[]],["APERAK","negative",null,[["41","262"]]]],"iss":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","262"]]}
+Z05C-base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",null,[]],["APERAK","positive",null,[]]],"iss":[]}

@@ -1,0 +1,2 @@
+Z04C base {"s":"accepted","a":"accepted","sub":"C","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z04C utan210 {"s":"accepted","a":"rejected","sub":"C","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","210"]]]]}

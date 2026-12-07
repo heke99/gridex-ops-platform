@@ -1,0 +1,13 @@
+S05 kvantitet => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 endast pris (PRI+CUX, ingen QTY) => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 endast belopp (MOA, ingen MEA/QTY) => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 två valutor => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 532 före periodens slut => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 utan roll-NAD => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 STS7 E88 => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 LOC175 medskickad (533) => {"g":"25-A-5","cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_FIELD_533_FORBIDDEN:42/533/"]}
+E66 utan QTY => {"g":"25-A-5","cls":"syntax_rejected","a":null,"err":[],"iss":["s:UNSM_MESSAGE_STRUCTURE_INVALID://"]}
+E66 597 i framtiden => {"g":"25-A-5","cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_E66_REGISTRATION_DATE_INVALID:42/512/"]}
+E66 QTY med C186 enhet => {"g":"25-A-5","cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_QUANTITY_UNIT_NOT_USED:42/QTY/C186/6411/"]}
+S02 med AGR => {"g":"25-A-5","cls":"syntax_rejected","a":null,"err":[],"iss":["s:UNSM_MESSAGE_STRUCTURE_INVALID://"]}
+S02 QTY+136 => {"g":"25-A-5","cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_S02_PLANNED_QUANTITY_MISSING:41/515/"]}

@@ -1,0 +1,9 @@
+Z06E64 base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E64 noAB {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","313"]]]]}
+Z06E64 LINtom {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","314"]]]]}
+Z06E34 base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E34 noAB {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","313"]]]]}
+Z06E34 LINtom {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","314"]]]]}
+Z10 base {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z10 noAB {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","313"]]]]}
+Z10 LINtom {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","314"]]]]}

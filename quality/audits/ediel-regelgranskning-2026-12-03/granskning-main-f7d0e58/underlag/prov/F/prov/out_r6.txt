@@ -1,0 +1,3 @@
+E66 SCH ställningar 10000->11000 energi 500 (diff 1000) => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SCH ställningar energi 1000 (stämmer) => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 timvärde 60:806 utan avtal => {"g":"25-A-5","cls":"accepted","a":"positive","err":[],"iss":[]}

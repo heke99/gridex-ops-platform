@@ -1,0 +1,93 @@
+{
+ "Z14": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z14N": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z15": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z15C": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z13": {
+  "syntaxOk": {
+   "qualification": "qualified",
+   "syntaxOk": true,
+   "issues": [],
+   "sources": [
+    {
+     "messageIndex": 1,
+     "key": "PRODAT:D:97A:UN",
+     "archiveSha256": "4a8fbe74935a140b0982f9b555571831e7b9d90311acdbf195ae481e2fe705a8",
+     "members": [
+      {
+       "archiveMember": "EDIFACT/D97ADISK/EDMD.ZIP!EDIFACT/DIRECTOR/TRMD/PRODAT_D.97A",
+       "sha256": "f6d6258573235c642889c2d7404774d1fc642db4cb70c46ef7bb93a1c95f6cf9"
+      },
+      {
+       "archiveMember": "EDIFACT/D97ADISK/EDSD.ZIP!EDIFACT/DIRECTOR/TRSD/EDSD.97A",
+       "sha256": "f8e67ec915604e16768b153cd6b837ab47e0fb31265e4cfc154db246bf6d7c11"
+      },
+      {
+       "archiveMember": "EDIFACT/D97ADISK/EDCD.ZIP!EDIFACT/DIRECTOR/TRCD/EDCD.97A",
+       "sha256": "545aba5d4df750784d023633685835385b2fdbb49853769b2c79bbd1b7ccf2c1"
+      }
+     ]
+    }
+   ]
+  },
+  "syntaxErr": "[]",
+  "blocking": [
+   "PRODAT_REPORTING_UNDETERMINED|",
+   "PRODAT_REPORTING_UNDETERMINED|"
+  ]
+ },
+ "Z18": {
+  "syntaxOk": {
+   "qualification": "qualified",
+   "syntaxOk": true,
+   "issues": [],
+   "sources": [
+    {
+     "messageIndex": 1,
+     "key": "PRODAT:D:97A:UN",
+     "archiveSha256": "4a8fbe74935a140b0982f9b555571831e7b9d90311acdbf195ae481e2fe705a8",
+     "members": [
+      {
+       "archiveMember": "EDIFACT/D97ADISK/EDMD.ZIP!EDIFACT/DIRECTOR/TRMD/PRODAT_D.97A",
+       "sha256": "f6d6258573235c642889c2d7404774d1fc642db4cb70c46ef7bb93a1c95f6cf9"
+      },
+      {
+       "archiveMember": "EDIFACT/D97ADISK/EDSD.ZIP!EDIFACT/DIRECTOR/TRSD/EDSD.97A",
+       "sha256": "f8e67ec915604e16768b153cd6b837ab47e0fb31265e4cfc154db246bf6d7c11"
+      },
+      {
+       "archiveMember": "EDIFACT/D97ADISK/EDCD.ZIP!EDIFACT/DIRECTOR/TRCD/EDCD.97A",
+       "sha256": "545aba5d4df750784d023633685835385b2fdbb49853769b2c79bbd1b7ccf2c1"
+      }
+     ]
+    }
+   ]
+  },
+  "syntaxErr": "[]",
+  "blocking": []
+ }
+}

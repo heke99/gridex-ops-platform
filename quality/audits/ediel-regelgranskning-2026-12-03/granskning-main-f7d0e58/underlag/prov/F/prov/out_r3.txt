@@ -1,0 +1,15 @@
+S03 SG5 NAD DDK utan C082 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S03 LOC239 utan C517 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PROFILE_GRID_AREA_MISSING:41/260a/","a:UTILTS_GRID_AREA_COMPONENT_MISSING:41/260a/"]}
+S03 DTM368 2379=204 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S03 STS7 utan C556 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_FIELD_223_MISSING:41/223/"]}
+S03 LIN utan C212 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_FIELD_506_MISSING:41/506/"]}
+S03 NAD MS utan C082 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_NAD_AGENCY_MISSING:41/207/"]}
+S05 PRI utan C509 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 CUX utan C504 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S05 PRI utan CUX => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 ställning SG12 base => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG12 CCI utan 3055 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG12 CAV utan 3055 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG12 CCI 1131 SVK => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG12 CAV E99 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG11 utan DTM för ställning => {"cls":"accepted","a":"positive","err":[],"iss":[]}

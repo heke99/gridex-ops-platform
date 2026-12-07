@@ -1,0 +1,225 @@
+id	kluster	nytt_utfall	skal
+CERT-DIR-DN	G2-A-KATALOG-IDENTITET		Bekräftad i kod: LDAP-filtret (uid|cn=*id*|o|serialNumber) rad 442, ingen DN/O-jämförelse, raden sparas som owner_ediel_id med needs_verification=false; sändning skyddas av ägarregistrets fingeravtryck (certificateTrust.ts:49-51).
+CERT-DIR-O	G2-A-KATALOG-IDENTITET		Bekräftad i kod: LDAP-filtret (uid|cn=*id*|o|serialNumber) rad 442, ingen DN/O-jämförelse, raden sparas som owner_ediel_id med needs_verification=false; sändning skyddas av ägarregistrets fingeravtryck (certificateTrust.ts:49-51).
+CERT-DIR-CN	G2-A-KATALOG-IDENTITET		Bekräftad i kod: LDAP-filtret (uid|cn=*id*|o|serialNumber) rad 442, ingen DN/O-jämförelse, raden sparas som owner_ediel_id med needs_verification=false; sändning skyddas av ägarregistrets fingeravtryck (certificateTrust.ts:49-51).
+CERT-CP-NAMNFÄLT	G2-A-KATALOG-IDENTITET		Bekräftad i kod: LDAP-filtret (uid|cn=*id*|o|serialNumber) rad 442, ingen DN/O-jämförelse, raden sparas som owner_ediel_id med needs_verification=false; sändning skyddas av ägarregistrets fingeravtryck (certificateTrust.ts:49-51).
+KRAV-3086540	G2-A-OMSANDNING-UNB		Trolig: rättad nyttolast behåller operatörens UNB/0020 (prodatRecovery.ts:110,145), SQL jämför bara hela råtexten; inget unikt index för utgående UNB/0020 hittat.
+SYS-23	A-SMTP-FROM		Bekräftad i kod: transport/index.part-2.ts:502-503 använder alltid EDIEL_SMTP_FROM trots att ack.ts:300-304 sparar originalets mottagaradress.
+V15-UK-DELINTERVALL	G2-UTILTS-508-UPPLOSNING		Prov omkört: delint_20min, res_15_802, res_PT15M_806, 508 806 v30 och 508 2379 999 ger positiv APERAK.
+V15-UK-UPPLÖSNINGSFORMAT	G2-UTILTS-508-UPPLOSNING		Prov omkört: delint_20min, res_15_802, res_PT15M_806, 508 806 v30 och 508 2379 999 ger positiv APERAK.
+V15-UK-TIMAVTAL	G2-UTILTS-TIMVARDE-AVTAL	OK	Falskt positiv: U s. 48 begränsar avsändaren; mottagarens avvisning är valfri (U s. 132 "troligen avvisas"); inget Gridex-beslut kräver kontroll.
+V15-UK-BYGGTID	G2-E66-BYGG-SKALAR		Trolig: E66-utkastet (utiltsDataRequest.part-2.ts:304-313) bygger ett värde, standard 0, för hela perioden; E66 från DDQ till nät ligger dessutom utanför ordinarie roll.
+TS2026-KOL-C	F-311		S05 sänds från BRP till leverantör (U s. 1174) med processtyp som suffix (U s. 2519); koden godtar bara 23-DDQ-S05-S och kastar annars (utiltsApplicationReference.ts:38); prov u1: okänd BPI kastar.
+V31-WIRE-K01	G2-A-BILAGA5-PROV		Bekräftad med sökbevis: ingen provsvit med Bilaga 5:s tryckta trådar.
+OM-06-LUCKA	G2-D-OMBUD-AVTAL		Bekräftad: ombud_status_change finns bara som typ (retestInvalidation.ts:18); inga avtals-, roll- eller omfattningsfält i ombudsrelationen (git grep 0 träffar).
+OM-06-SVAR	G2-D-OMBUD-AVTAL		Bekräftad: ombud_status_change finns bara som typ (retestInvalidation.ts:18); inga avtals-, roll- eller omfattningsfält i ombudsrelationen (git grep 0 träffar).
+KRAV-575BDDA	G2-D-Z13-NATAVTALSSTART		Bekräftad i SQL: evaluate_request_period_v1 håller när network_start är NULL; ingen senare omdefinition. Regeln är härledd, därför TROLIG.
+KRAV-8248C6D	G2-D-KUNDINFO-MINASIDOR		Trolig: ingen kodväg för information om signering hos nätföretaget; kan skötas i kundkommunikation utanför Ediel.
+KRAV-78337AA	G2-D-Z18-UTLOSARE		Bekräftad: market_termination_required returneras men konsumeras inte; Z18 är avsiktligt manuellt men ingen uppgift eller bevakning skapas.
+KRAV-CBDE568	G2-D-AVGIFT-DGI	UTANFÖR	Falskt positiv: avgiften är nätföretagets rätt (Ellag 6 kap. 7 a §); ingen källa ålägger Gridex att modellera den i Ediel-koden.
+TF-25	G2-D-Z18-UTLOSARE		Bekräftad: market_termination_required returneras men konsumeras inte; Z18 är avsiktligt manuellt men ingen uppgift eller bevakning skapas.
+R-Z15-X-001	G2-D-Z15-DYGNSSKIFTE		Trolig: 327-tidpunkten används direkt som slut (SQL 186-196); härledd regel, liten effekt.
+FT-17-LUCKA	G2-D-Z15C-693		Trolig: 693 jämförs inte med originalet; Gridex tolkning F-014, liten effekt.
+V30-DGI-10	G2-D-ACK-ERC-KATALOG		Bekräftad: applyCanonicalInboundAckStatusUpdate (canonicalInboundAckStatusUpdater.ts:566-630) använder bara classifyAckForPersistence; ERC 43 ger outcome=negative (prov D/flow) och uppdaterar originalet till application_rejected utan guidekontroll.
+EIFS-D-01-04-003	G-BEVAKNING-PATAL		Bekräftad: createAckTimers.ts:25-38 har bara 30-minutersfristen; git grep tre vardagar 0 träffar.
+Z1314-K-AREA-NOTFOUND	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+Z1314-K-LI-WRONG	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+Z1518-K-F327-PERIOD	G2-D-327-PERIOD-109		Bekräftad med prov D/flow: Z15V med DTM+164 format 719 ger app=rejected och svarsplan bara CONTRL; ingen APERAK 40/109.
+Z1518-K-F209-OBJECT	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+Z1518-K-PARTY-OBJECT	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+Z1518-K-DGI-ROUTE	V2-311-312		Befintligt kluster; prov D/ack: fel 311 i Z15V ger manual_review utan APERAK.
+V29-AGT-E5	G-PROVREGISTER		Bekräftad: AGT 5.0.2 s. 18-19 kräver negativ APERAK i E5/E6; tgtRegistry.part-2.ts:29-48 förväntar positiv APERAK.
+V29-AGT-E6	G-PROVREGISTER		Bekräftad: AGT 5.0.2 s. 18-19 kräver negativ APERAK i E5/E6; tgtRegistry.part-2.ts:29-48 förväntar positiv APERAK.
+AI14-REGEL-UTSÖKNING	G2-AI-TACKNING		Trolig: varje AI-fil stäms av för sig; ingen täckningskontroll över månadsfiler (sökbevis).
+BP-03	G-Z04L-24H		Befintligt kluster; bevakningen är 24 h från APERAK utan datumstyrning.
+P-K-122-1-11	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+P-K-122-1-15	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+P-K-123-1-16	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+P-K-123-1-18	C2-217-254-KOD		Befintligt kluster; prov p1: 217 Z99, 254 Z99, 242 L999Q ger positiv APERAK i Z04L.
+P-K-123-1-19	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+P-K-124-1-04	V2-KODLISTA-MOTT		Befintligt kluster; prov p1: 220 X, 222 Z, 259 999 ger positiv APERAK.
+P-K-124-1-05	V2-KODLISTA-MOTT		Befintligt kluster; prov p1: 220 X, 222 Z, 259 999 ger positiv APERAK.
+P-K-124-1-07	V2-KODLISTA-MOTT		Befintligt kluster; prov p1: 220 X, 222 Z, 259 999 ger positiv APERAK.
+P-K-124-1-08	C2-217-254-KOD		Befintligt kluster; prov p1: 217 Z99, 254 Z99, 242 L999Q ger positiv APERAK i Z04L.
+P-K-124-1-09	C2-217-254-KOD		Befintligt kluster; prov p1: 217 Z99, 254 Z99, 242 L999Q ger positiv APERAK i Z04L.
+P-K-124-1-11	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+P-K-124-1-12	V2-Z14-MOTT		Befintligt kluster; prov p1: Z14V 513 E99 ger positiv APERAK.
+P-K-125-1-08	V2-260		Befintligt kluster; prov p1: 260 med fyra tecken ger positiv APERAK i Z04L, Z06F, Z10 och Z15V. Z04A-delen av V32-AF-260 är bilateral (se G2-Z04A-BILATERAL).
+P-K-125-1-11	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+P-K-125-1-13	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+P-K-125-1-14	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+P-K-126-1-02	V2-227		Befintligt kluster; prov p1: fel kontrollsiffra SE1/SE2 och födelsedatum 19901399 ger positiv APERAK.
+P-K-126-1-11	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+P-K-127-1-03	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+U-K-121-1-03	F-311		S05 sänds från BRP till leverantör (U s. 1174) med processtyp som suffix (U s. 2519); koden godtar bara 23-DDQ-S05-S och kastar annars (utiltsApplicationReference.ts:38); prov u1: okänd BPI kastar.
+U-K-121-1-05	G2-UTILTS-UNH-KATALOG		Bekräftad: prov u3 ger grammatik unavailable; inboundProcessing.ts:1001-1007 returnerar före all kvittens, varken CONTRL eller APERAK.
+U-K-121-1-06	G2-UTILTS-UNH-KATALOG		Bekräftad: prov u3 ger grammatik unavailable; inboundProcessing.ts:1001-1007 returnerar före all kvittens, varken CONTRL eller APERAK.
+U-K-121-1-07	G2-UTILTS-UNH-KATALOG		Bekräftad: prov u3 ger grammatik unavailable; inboundProcessing.ts:1001-1007 returnerar före all kvittens, varken CONTRL eller APERAK.
+U-K-121-1-08	F-312		Befintligt kluster; prov u1: E5SE4A och E5SE9Z kastar ediel_guide_resolution_missing.
+U-K-123-1-19	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-124-1-03	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-124-1-04	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-124-1-05	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-124-1-06	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-124-1-09	F-506		Befintligt kluster; prov u1: LIN 3055 89 och annan produktkod ger positiv APERAK.
+U-K-124-1-13	F-511		Befintligt kluster; prov u1 omkört.
+U-K-124-1-14	F-511		Befintligt kluster; prov u1 omkört.
+U-K-125-1-03	F-511		Befintligt kluster; prov u1 omkört.
+U-K-125-1-06	G2-UTILTS-FRAMTID		Prov u1/u2 omkörda: framtida 324/512/532/530 ger positiv APERAK.
+U-K-125-1-10	G2-UTILTS-508-UPPLOSNING		Prov omkört: delint_20min, res_15_802, res_PT15M_806, 508 806 v30 och 508 2379 999 ger positiv APERAK.
+U-K-125-1-11	G2-UTILTS-508-UPPLOSNING		Prov omkört: delint_20min, res_15_802, res_PT15M_806, 508 806 v30 och 508 2379 999 ger positiv APERAK.
+U-K-125-1-14	G2-UTILTS-FRAMTID		Prov u1/u2 omkörda: framtida 324/512/532/530 ger positiv APERAK.
+U-K-125-1-18	G2-UTILTS-FRAMTID		Prov u1/u2 omkörda: framtida 324/512/532/530 ger positiv APERAK.
+U-K-125-1-19	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-126-1-03	F-223		Befintligt kluster; prov u1: 223 Z99 ger positiv APERAK.
+U-K-126-1-04	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-126-1-05	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-126-1-07	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-08	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-09	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-11	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-12	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-17	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-18	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-20	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-21	F-ERR-MOTTAG		Befintligt kluster; prov u1 omkört: alla ERR-varianter ger positiv APERAK.
+U-K-126-1-26	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-126-1-27	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-126-1-28	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-04	F-254-513		Befintligt kluster; prov u1: 513 E99 ger positiv APERAK.
+U-K-127-1-05	F-254-513		Befintligt kluster; prov u1: 513 E99 ger positiv APERAK.
+U-K-127-1-06	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-127-1-08	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-10	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-11	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-13	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-14	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-16	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-18	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-20	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-22	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-23	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-127-1-25	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-128-1-05	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-128-1-06	G2-UTILTS-FRAMTID		Prov u1/u2 omkörda: framtida 324/512/532/530 ger positiv APERAK.
+U-K-128-1-07	G2-UTILTS-BILAGA1		Prov u1/u2 omkörda med identiskt resultat (positiv APERAK). fieldMatrixProjection.ts prövar bara R/X-närvaro (complete:false); Appendix 1 s. 122: "Check valid codes for each segments/data elements".
+U-K-128-1-09	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-10	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-12	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-13	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-15	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-16	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-18	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-19	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-22	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-24	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-25	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-26	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+U-K-128-1-28	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+V32-AF-Z04A	G2-Z04A-BILATERAL	OK	Falskt positiv: P 26.A s. 2833 "Z26 (Z04A) får endast användas efter bilateral överenskommelse"; utan registrerad överenskommelse hålls Z04A korrekt (prodatSubtypeRegistry.ts:57). Sistahand från 2027-07-01 ligger i G-SISTAHAND.
+V32-AF-226	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+V32-AF-260	V2-260		Befintligt kluster; prov p1: 260 med fyra tecken ger positiv APERAK i Z04L, Z06F, Z10 och Z15V. Z04A-delen av V32-AF-260 är bilateral (se G2-Z04A-BILATERAL).
+V32-AF-262	G2-PRODAT-BILAGA4		Prov p1 omkört: 214 neg/0, 218 0/alfa, 310 Z99, 262 99999, 233 skild från 209 ger positiv APERAK.
+V32-AF-222	V2-KODLISTA-MOTT		Befintligt kluster; prov p1: 220 X, 222 Z, 259 999 ger positiv APERAK.
+V32-AF-242	C2-217-254-KOD		Befintligt kluster; prov p1: 217 Z99, 254 Z99, 242 L999Q ger positiv APERAK i Z04L.
+V32-AK-Z05-Z25-BILAT-NO	G2-Z05H-FALTFEL		Trolig: Z05H är bilateral (Z25); fältfel ger manuell granskning, medan Z04H har egen gren (runtimeDecision.ts:569). Inkonsekvent men felar slutet.
+V32-AK-Z04A-F302-ALLOWED	G2-Z04A-BILATERAL	OK	Falskt positiv: P 26.A s. 2833 "Z26 (Z04A) får endast användas efter bilateral överenskommelse"; utan registrerad överenskommelse hålls Z04A korrekt (prodatSubtypeRegistry.ts:57). Sistahand från 2027-07-01 ligger i G-SISTAHAND.
+V32-AK-Z04A-ROLE-A	G2-Z04A-BILATERAL	OK	Falskt positiv: P 26.A s. 2833 "Z26 (Z04A) får endast användas efter bilateral överenskommelse"; utan registrerad överenskommelse hålls Z04A korrekt (prodatSubtypeRegistry.ts:57). Sistahand från 2027-07-01 ligger i G-SISTAHAND.
+V32-AK-Z04A-ROLE-SL	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+V32-AK-Z04A-ROLE-DENIED	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+V32-S-01	G2-Z04A-BILATERAL	OK	Falskt positiv: P 26.A s. 2833 "Z26 (Z04A) får endast användas efter bilateral överenskommelse"; utan registrerad överenskommelse hålls Z04A korrekt (prodatSubtypeRegistry.ts:57). Sistahand från 2027-07-01 ligger i G-SISTAHAND.
+V32-S-01-SVAR	G2-Z04A-BILATERAL	OK	Falskt positiv: P 26.A s. 2833 "Z26 (Z04A) får endast användas efter bilateral överenskommelse"; utan registrerad överenskommelse hålls Z04A korrekt (prodatSubtypeRegistry.ts:57). Sistahand från 2027-07-01 ligger i G-SISTAHAND.
+V32-S-02	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+V32-S-Z05	G2-Z05H-FALTFEL		Trolig: Z05H är bilateral (Z25); fältfel ger manuell granskning, medan Z04H har egen gren (runtimeDecision.ts:569). Inkonsekvent men felar slutet.
+V31-AF-F207	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+V31-AF-F260	V2-260		Befintligt kluster; prov p1: 260 med fyra tecken ger positiv APERAK i Z04L, Z06F, Z10 och Z15V. Z04A-delen av V32-AF-260 är bilateral (se G2-Z04A-BILATERAL).
+V31-AF-F226	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+V31-AF-F325	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+V31-AK-Z15V-226-LINK	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+V31-AK-Z15VH-226-LINK	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+V31-AK-Z15C-226-LINK	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+V31-AK-A-SUB	E-FEL-MOTTAGARE-208		Befintligt kluster.
+V31-AK-A-Z18-E37	V2-Z18-E37		Befintligt kluster.
+V46-B05	G-BEVAKNING-PATAL		Bekräftad: createAckTimers.ts:25-38 har bara 30-minutersfristen; git grep tre vardagar 0 träffar.
+R-ALLM-X-003	A-UNB-DUBBLETT		Befintligt kluster.
+R-ALLM-X-005	E-AI-HUVUD-SEMIKOLON		Befintligt kluster; prov G/g2: utfyllt huvud ger ai_list_header_invalid.
+AIBI15-F03	E-AI-HUVUD-SEMIKOLON		Befintligt kluster; prov G/g2: utfyllt huvud ger ai_list_header_invalid.
+AIBI15-BI06	E-AI-HUVUD-SEMIKOLON		Befintligt kluster; prov G/g2: utfyllt huvud ger ai_list_header_invalid.
+V29-S19-R03	G-S19-ENERGIDELNING-PRODAT		Befintligt kluster.
+V29-S19-R06	G-S19-ENERGIDELNING-PRODAT		Befintligt kluster.
+PV-008	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+E34-ESTATE-CONTINUES	G2-DODSBO-KONKURS		Trolig: git grep dödsbo/konkurs 0 träffar utöver Ediel-dödsfallsunderlag; kundtjänstprocess som kan skötas manuellt.
+E34-ESTATE-CONTACT-AND-MANDATE	G2-DODSBO-KONKURS		Trolig: git grep dödsbo/konkurs 0 träffar utöver Ediel-dödsfallsunderlag; kundtjänstprocess som kan skötas manuellt.
+E34-CUSTOMER-BANKRUPTCY	G2-DODSBO-KONKURS		Trolig: git grep dödsbo/konkurs 0 träffar utöver Ediel-dödsfallsunderlag; kundtjänstprocess som kan skötas manuellt.
+V43-REQ-R11	G2-MATVARDE-UPPFOLJNING	OK	Falskt positiv: uppföljning av saknade mätvärden görs i ett annat lager (app/admin/analytics/deviations "Saknade mätvärden", billing missing_meter_values).
+1a3	G2-MIKROPRODUKTION-VAL		Trolig: inget bolagsval för produktion; mottagningsplikten täcks av Z04D-flödet.
+1a5	F-E73-BYGG		Befintligt kluster.
+D1	E-FEL-MOTTAGARE-208		Befintligt kluster.
+D6	A-TESTFLAGGA-KORR		Befintligt kluster.
+D7	G2-D-OMBUD-AVTAL		Bekräftad: ombud_status_change finns bara som typ (retestInvalidation.ts:18); inga avtals-, roll- eller omfattningsfält i ombudsrelationen (git grep 0 träffar).
+D12	A-UNB-DUBBLETT		Befintligt kluster.
+D13	G2-D13-REVISIONSORDNING	OK	Falskt positiv: raden citerar migreringen 20260813; 20261003150200 inför v_late_older så att en sent ankommen äldre 532/512 sparas som icke aktuell historik, och lika tid med annat innehåll avvisas av konsumenten (20261202230000). E37 avser BRP-flödet som bara byggs framåt.
+E1	G2-E1-SG14-ORDNING		Bekräftad: profileRenderer.ts:241-266 skriver CCI++Z13 före Z04 och Z12 utan sortering.
+E2	G-UTGANGEN-VERSION		Befintligt kluster.
+E6	G2-E6-A905-KAPNING		Bekräftad med eget prov: composeProdatAperakText ger unready/capacity så fort etikett plus citat överstiger 70 tecken (prodatAperakText.ts:76); prodatDiagnosticProjection.ts:43-45 lägger då objektet i internal_review utan APERAK.
+E13	G2-UTILTS-E10-E50		Trolig: E10 sätts direkt vid omatchad punkt (utiltsEngine.part-1.ts:377-391); E50 bara för tidsordning (utiltsEngine.ts:355,880); ingen karantän.
+E14	G2-UTILTS-E10-E50		Trolig: E10 sätts direkt vid omatchad punkt (utiltsEngine.part-1.ts:377-391); E50 bara för tidsordning (utiltsEngine.ts:355,880); ingen karantän.
+E15	F-ERR-531		Befintligt kluster.
+E17	F-502		Befintligt kluster.
+E22	G2-E22-302		Bekräftad i kod: receivedZ14ReportingContext.ts:147-153 prövar bara 321 mot begärt slut; 302 jämförs inte med begärd start.
+E26	V2-KORRELATION		Befintligt kluster; prov D/flow och E/p1/p4: fel LI eller okänt id ger internal_review, och Z04L/Z04C utan eget original får positiv APERAK med adminkö.
+E27	C2-217-254-KOD		Befintligt kluster; prov p1: 217 Z99, 254 Z99, 242 L999Q ger positiv APERAK i Z04L.
+E28	E-A905-KUNDID		Befintligt kluster.
+E29	V2-Z14-MOTT		Befintligt kluster; prov p1: Z14V 513 E99 ger positiv APERAK.
+E30	V2-Z18-E37		Befintligt kluster.
+E31	G2-S02-BILATERAL-DRIFTVAL		Trolig: inga register för bilaterala överenskommelser (S02 dygnsavräknad, negativt 515, maxeffekt); git grep maxeffekt 0 träffar.
+E34	F-PRODKATALOG		Befintligt kluster.
+E35	G2-S02-BILATERAL-DRIFTVAL		Trolig: inga register för bilaterala överenskommelser (S02 dygnsavräknad, negativt 515, maxeffekt); git grep maxeffekt 0 träffar.
+E36	E-FEL-MOTTAGARE-208		Befintligt kluster.
+E37	G2-D13-REVISIONSORDNING	OK	Falskt positiv: raden citerar migreringen 20260813; 20261003150200 inför v_late_older så att en sent ankommen äldre 532/512 sparas som icke aktuell historik, och lika tid med annat innehåll avvisas av konsumenten (20261202230000). E37 avser BRP-flödet som bara byggs framåt.
+E38	E-UTILTS-A509-ROLL		Befintligt kluster.
+E42	F-SG5-999		Befintligt kluster.
+E43	G2-UNA-SAKNAS		Bekräftad med eget prov: giltig E66 utan UNA ger validateEdifactSyntax ok=true (positivt CONTRL).
+E51	F-PRODKATALOG		Befintligt kluster.
+E53	A-CRL-HAMTNING		Befintligt kluster; E53 berör också A-SMIME-KVITTENS (TR-09).
+E54	A-TESTFLAGGA-KORR		Befintligt kluster.
+Svk1	E-FEL-MOTTAGARE-208		Befintligt kluster.
+Svk6	V2-Z18-E37		Befintligt kluster.
+Svk7	E-A905-KUNDID		Befintligt kluster.
+Svk8	C2-217-254-KOD		Befintligt kluster; prov p1: 217 Z99, 254 Z99, 242 L999Q ger positiv APERAK i Z04L.
+Svk14	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+Svk15	27A-GLOBAL		Befintligt kluster.
+Svk17	V2-Z14-MOTT		Befintligt kluster; prov p1: Z14V 513 E99 ger positiv APERAK.
+Svk24	F-311-BPI		Befintligt kluster.
+Svk26	F-SG5-999		Befintligt kluster.
+Svk27	F-PRODKATALOG		Befintligt kluster.
+Svk28	F-VILLKOR		Befintligt kluster; prov u1/u2 visar positiv APERAK för villkorade fält.
+Svk30	F-311-BPI		Befintligt kluster.
+Svk30-LUCKA	F-311-BPI		Befintligt kluster.
+Svk31	G2-S02-BILATERAL-DRIFTVAL		Trolig: inga register för bilaterala överenskommelser (S02 dygnsavräknad, negativt 515, maxeffekt); git grep maxeffekt 0 träffar.
+Svk33-SVAR3	G2-UNA-SAKNAS		Bekräftad med eget prov: giltig E66 utan UNA ger validateEdifactSyntax ok=true (positivt CONTRL).
+Svk33-SVAR2	V2-UNOC		Befintligt kluster; prov G/g2: UNOB:2 och UNOA:3 ger envelope ok.
+Svk34	A-CRL-HAMTNING		Befintligt kluster; E53 berör också A-SMIME-KVITTENS (TR-09).
+Svk37	G2-UPPSAGNING-ANMALAN		Bekräftad med sökbevis: termination_notice_date finns i kundavtal men ingen registrering av anmälan till nätföretaget, ingen bevakning samma dag och ingen kvittorutin. Lagkrav från 2027-01-01 (N15 gäller bara datumfältet).
+Ei2	C1-HELGDAG		Befintligt kluster.
+Ei4	G2-RATTELSE-14D	UTANFÖR	Falskt positiv: matrisfel N17, rättelsefristen är nätföretagets skyldighet.
+Ei5	G2-UPPSAGNING-ANMALAN		Bekräftad med sökbevis: termination_notice_date finns i kundavtal men ingen registrering av anmälan till nätföretaget, ingen bevakning samma dag och ingen kvittorutin. Lagkrav från 2027-01-01 (N15 gäller bara datumfältet).
+J1	G2-RADERING-TILLSTAND		Trolig: ingen radering per tillstånd eller raderingstidsstämpel (sökbevis); regeln är öppet driftval.
+VF-02	V2-Z14-MOTT		Befintligt kluster; prov p1: Z14V 513 E99 ger positiv APERAK.
+VF-07	G2-D13-REVISIONSORDNING	OK	Falskt positiv: raden citerar migreringen 20260813; 20261003150200 inför v_late_older så att en sent ankommen äldre 532/512 sparas som icke aktuell historik, och lika tid med annat innehåll avvisas av konsumenten (20261202230000). E37 avser BRP-flödet som bara byggs framåt.
+VF-10	A-UNB-DUBBLETT		Befintligt kluster.
+VF-12	F-502		Befintligt kluster.
+VF-13	G2-UNA-SAKNAS		Bekräftad med eget prov: giltig E66 utan UNA ger validateEdifactSyntax ok=true (positivt CONTRL).
+EDI-D-043	E-FEL-MOTTAGARE-208		Befintligt kluster.
+EDI-D-075	G-BEVAKNING-PATAL		Bekräftad: createAckTimers.ts:25-38 har bara 30-minutersfristen; git grep tre vardagar 0 träffar.
+N27-14	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+N27-15	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+N27-16	G-SISTAHAND		Befintligt kluster (från 2027-07-01); N27-15 (information efter juni 2027) hör till samma avveckling av anvisade avtal.
+U-DUBB-01	G2-UTILTS-DOKID-UNIK		Trolig: headerGuide.ts:143-153 prövar bara att 203 finns; ingen unikhetskontroll av 203/505 över tid hittad.
+V09	A-CONTRL-UNH		Befintligt kluster.
+V15-GRIDEX	A-CRL-HAMTNING		Befintligt kluster; E53 berör också A-SMIME-KVITTENS (TR-09).
+V16	E-AI-HUVUD-SEMIKOLON		Befintligt kluster; prov G/g2: utfyllt huvud ger ai_list_header_invalid.
+R-PRODAT-X-009-SVAR	E-A903-KODER		Befintligt kluster; prov p1: NAD+FR 99999 och 4 siffror ger positiv APERAK; prov D/flow: okänt objekt ger internal_review.
+R-Z09F-X-001-LUCKA	C2-SANDFRIST		Befintligt kluster.
+R-Z09F-X-001-SVAR	C2-SANDFRIST		Befintligt kluster.
+V45-B08	F-SG5-999		Befintligt kluster.

@@ -1,0 +1,8 @@
+ RUN  v4.1.9 <WT>
+
+
+ Test Files  11 passed (11)
+      Tests  306 passed (306)
+   Start at  08:06:04
+   Duration  41.19s (transform 5.16s, setup 67ms, import 8.83s, tests 42.14s, environment 1ms)
+

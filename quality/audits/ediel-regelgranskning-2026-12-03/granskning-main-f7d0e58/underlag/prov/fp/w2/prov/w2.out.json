@@ -1,0 +1,112 @@
+{
+ "withdrawal start=2027-01-10T00:00:00+01:00 now=2027-01-05T12:00:00+01:00": {
+  "scenario": "after_prodat_before_start",
+  "switchCanBeStopped": true,
+  "cancellationRequired": true
+ },
+ "withdrawal start=2027-01-10T00:00:00+01:00 now=2027-01-07T12:00:00+01:00": {
+  "scenario": "cannot_stop_switch",
+  "switchCanBeStopped": false,
+  "cancellationRequired": false
+ },
+ "withdrawal start=2027-01-10T00:00:00+01:00 now=2027-01-09T12:00:00+01:00": {
+  "scenario": "cannot_stop_switch",
+  "switchCanBeStopped": false,
+  "cancellationRequired": false
+ },
+ "SE2 650102-2773": "NAD+UD+650102-2773:SE2:260++A B+Gatan 1+Stad++12345+SE",
+ "SE2 6501022773": "NAD+UD+6501022773:SE2:260++A B+Gatan 1+Stad++12345+SE",
+ "SE2 19650102-2773": "NAD+UD+19650102-2773:SE2:260++A B+Gatan 1+Stad++12345+SE",
+ "SE2 196501022773": "NAD+UD+196501022773:SE2:260++A B+Gatan 1+Stad++12345+SE",
+ "327 2026-06-18T00:00:00+02:00": "DTM+164:202606172300:203",
+ "327 2027-04-01T00:00:00+02:00": "DTM+164:202703312300:203",
+ "327 2026-12-18T00:00:00+01:00": "DTM+164:202612180000:203",
+ "Z10 raw": "UNA:+.? 'UNB+UNOC:3+12345:14+54321:14+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z10+BASE+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+157:202610150000:203'DTM+354:15:806'CCI++Z13'CAV+E58'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'CCI++Z16'CAV+:::101'CCI++Z02'CAV+:::1'CCI++Z05'CAV+:::6'RFF+MG:NEW'RFF+Z02:METER-1'RFF+Z05:NET'RFF+LI:EVENT'NAD+Z02+54321:160:SVK+++++++SE'UNT+27+M'UNZ+1+I'",
+ "Z10 base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z10 no 214": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z10 214=0": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z10 214=-5": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z10 214=ABC": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z10 no 218": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z06F raw": "UNA:+.? 'UNB+UNOC:3+12345:14+54321:14+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z06+BASE+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+92:202610010000:203'DTM+157:202610150000:203'DTM+354:15:806'QTY+31:1000:KWH'CCI++Z13'CAV+E64'CCI++Z04'CAV+Z04'CCI++Z07'CAV+Z12'CCI++Z12'CAV+:::D'CCI++Z15'CAV+Z32'CCI++Z14'CAV+:::L639Q:8716867000030'CCI++Z16'CAV+:::101'CCI++Z02'CAV+:::1'CCI++Z05'CAV+:::6'RFF+MG:METER-1'RFF+Z05:NET-1'RFF+LI:CASE-1'NAD+IT+735123456789012345::9+++Street+Town++12345+SE'NAD+Z02+11111:160:SVK'UNT+35+M'UNZ+1+I'",
+ "Z06F base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z06F 210 bad": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z06F 210 del": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z06F 216 bad": "skip",
+ "Z04L base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "hdrFTX2": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "SG4x3": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z04 raw": "UNA:+.? 'UNB+UNOC:3+S+R+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+D+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+92:202610010000:203'DTM+354:15:806'QTY+31:1000:KWH'CCI++Z13'CAV+Z22'CCI++Z04'CAV+Z04'CCI++Z07'CAV+Z11'CCI++Z12'CAV+:::M'CCI++Z15'CAV+Z32'CCI++Z14'CAV+:::L639Q'RFF+MG:METER'RFF+Z05:NET'RFF+LI:CASE'NAD+UD+001::89++Synthetic+Street+City++12345+SE'NAD+IT+735123456789012345::9+++Street+City++12345+SE'NAD+Z02+54321:160:SVK+++++++SE'UNT+29+M'UNZ+1+I'"
+}

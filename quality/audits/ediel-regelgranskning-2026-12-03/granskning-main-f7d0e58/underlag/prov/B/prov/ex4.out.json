@@ -1,0 +1,134 @@
+{
+ "Z04L": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z04D": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z06F": {
+  "syn": "accepted",
+  "app": "rejected",
+  "contrl": "positive",
+  "aperak": "negative",
+  "errs": [
+   "42/242"
+  ]
+ },
+ "Z06G": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z10": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z14": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z14N": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z15": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z15C": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": []
+ },
+ "Z03L": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": [
+   "PRODAT_DEPENDENT_CONDITION_UNDETERMINED|",
+   "PRODAT_DEPENDENT_CONDITION_UNDETERMINED|"
+  ]
+ },
+ "Z08H": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": [
+   "PRODAT_DEPENDENT_CONDITION_UNDETERMINED|",
+   "PRODAT_DEPENDENT_CONDITION_UNDETERMINED|"
+  ]
+ },
+ "Z09B": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": []
+ },
+ "Z09D": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": [
+   "PRODAT_DATE_EVENT_UNDETERMINED|",
+   "PRODAT_DATE_EVENT_UNDETERMINED|",
+   "PRODAT_DATE_EVENT_UNDETERMINED|"
+  ]
+ },
+ "Z09F": {
+  "syntaxOk": false,
+  "issues": "[{\"severity\":\"error\",\"code\":\"unz_unb_reference_mismatch\",\"message\":\"UNZ referens matchar inte UNB referensen.\"}]",
+  "blocking": []
+ },
+ "Z09G": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": []
+ },
+ "Z13": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": [
+   "PRODAT_REPORTING_UNDETERMINED|",
+   "PRODAT_REPORTING_UNDETERMINED|"
+  ]
+ },
+ "Z18": {
+  "syntaxOk": true,
+  "issues": "[]",
+  "blocking": []
+ },
+ "APERAK+": {
+  "family": "APERAK",
+  "profile": "PRODAT_16_B",
+  "outcome": "positive",
+  "code": "100",
+  "reason": null
+ },
+ "APERAK-": {
+  "family": "APERAK",
+  "profile": "PRODAT_16_B",
+  "outcome": "negative",
+  "code": "41",
+  "reason": null
+ }
+}

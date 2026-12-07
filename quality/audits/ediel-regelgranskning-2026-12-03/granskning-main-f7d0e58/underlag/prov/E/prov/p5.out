@@ -1,0 +1,11 @@
+Z05L base => syn=accepted app=accepted C=positive A=positive [] iss=[]
+   WIRE BGM+++34 | DTM+137:202612070906:203 | DTM+178:202609221100:203 | RFF+ACW:BASE | ERC+100::260 | FTX+AAO+++OK | RFF+Z07:735123456789012345 | RFF+LI:CASE-1
+Z05H base => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+Z05H 226 blank => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+Z05L 226 blank => syn=accepted app=rejected C=positive A=negative ["41/226/Ärendereferens saknas, kundid=CUSTOMER-1"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04H 226 blank => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED","FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04H 260 blank => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED","FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04A no 210 => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED","FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04A 226 blank => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+E66 end<start => {"cls":"application_rejected","a":"negative","err":[],"iss":["UTILTS_E66_DELIVERY_PERIOD_INVALID:42/245/"]}
+E66 end=start => {"cls":"application_rejected","a":"negative","err":[],"iss":["UTILTS_E66_DELIVERY_PERIOD_INVALID:42/245/"]}

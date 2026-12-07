@@ -1,0 +1,30 @@
+{
+ "first": "UNA:+.? '\nUNB+UNOC:3+91100:ZZ+21660:ZZ+260831:1811+260831181",
+ "noUnaFirst": "UNB+UNOC:3+91100:ZZ+21660:ZZ+260831:1811+260831181101++23-DD",
+ "syntax_with_una": {
+  "ok": true,
+  "issues": []
+ },
+ "syntax_without_una": {
+  "ok": true,
+  "issues": []
+ },
+ "env_with_una": true,
+ "env_without_una": true,
+ "a905_69": {
+  "kind": "unready",
+  "reason": "capacity"
+ },
+ "a905_70": {
+  "kind": "unready",
+  "reason": "capacity"
+ },
+ "a905_71": {
+  "kind": "unready",
+  "reason": "capacity"
+ },
+ "a905_80": {
+  "kind": "unready",
+  "reason": "capacity"
+ }
+}

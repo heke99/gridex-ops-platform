@@ -1,0 +1,14 @@
+#### Z15V 327 period 719: app=rejected plan=["CONTRL:positive"] errs=[] issues=["FIELD_MATRIX_FIELD_FORMAT_INVALID"]
+#### prior Z14V LI match: kind=correlated reason=undefined objs=["correlated_request:"]
+#### prior Z14V LI wrong: kind=internal_review reason=unmatched objs=["internal_review:unmatched"]
+#### prior Z15V with own Z18: kind=correlated reason=undefined objs=["correlated_request:"]
+#### prior Z15V no own Z18 (unknown object/party): kind=internal_review reason=state_authority_unavailable objs=["internal_review:state_authority_unavailable"]
+#### prior Z14V only foreign-tenant Z13: kind=internal_review reason=unmatched
+#### classify APERAK BGM 34 ERC 100: outcome=positive reason=null profile=PRODAT_16_B
+#### classify APERAK BGM 34 ERC 43: outcome=negative reason=null profile=PRODAT_16_B
+#### classify APERAK BGM 27 ERC 100: outcome=invalid reason=prodat_aperak_whole_message_result_conflict profile=PRODAT_16_B
+#### classify APERAK BGM 27 ERC 42: outcome=negative reason=null profile=PRODAT_16_B
+#### classify APERAK BGM 34 ERC 100,41: outcome=negative reason=null profile=PRODAT_16_B
+#### inbound APERAK positive: app=accepted plan=["CONTRL:positive"] errs=[] issues=[]
+#### inbound APERAK ERC43: app=rejected plan=["CONTRL:positive"] errs=[] issues=["ACK_APERAK_ACCEPTANCE_CODE_INVALID","ACK_APERAK_FIELD_REFERENCE_INVALID"]
+#### inbound APERAK BGM27+ERC100: app=rejected plan=["CONTRL:positive"] errs=[] issues=["ACK_PRODAT_WHOLE_REJECTION_ACCEPTANCE_CONFLICT"]

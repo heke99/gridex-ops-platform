@@ -1,0 +1,3522 @@
+[
+{
+"id": "V21-Z08-LK-MED-EGET-314-FEL",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-314",
+"inp": {
+"objects": [
+{},
+{
+"lineNo": "3"
+}
+],
+"variant": "LK"
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Fysisk LIN-sekvens 1,3 bryter 314. P26 anger A204 27 i APERAK BGM/1225 för det avvisade hela meddelandet. Det här rena LK-provet saknar bilateral grund och undersöker vilken kontroll som nås.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-VAG-312-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "P-F-003/Z08",
+"inp": {
+"header": {
+"association": null
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Fysiskt nationellt fält 312 är R. Lagrad E2SE6A får inte ersätta frånvaro.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-223-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"values": {
+"reason": null
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"223",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Egen 223 är R.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-223-TOM",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"values": {
+"reasonParts": [
+"CCI++Z13",
+"CAV+"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "CCI finns men värdet är tomt. Teknisk tom CAV kontrolleras före nationellt värde.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-223-FEL-FALL",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"values": {
+"reason": "z25"
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Fysisk nationell kod listas Z25. Observera om normalisering innan validering accepterar små bokstäver.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-223-TVA-CCI-H-H",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"values": {
+"reasonParts": [
+"CCI++Z13",
+"CAV+Z25",
+"CCI++Z13",
+"CAV+Z25"
+]
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"42",
+"223",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Dubbla lika 223 i två CCI är fortfarande flera förekomster.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-223-CAV-X-KOMPONENT",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"values": {
+"reason": "Z25:XXX:260:PROV"
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "CAV 1131, 3055 och 7110 har X för 223. Avsändaren har endast eget 7111.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-223-EFTER-RFF",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"values": {
+"lateCharacteristics": [
+"CCI++Z13",
+"CAV+Z25"
+],
+"reason": null
+}
+},
+"exp": {
+"a204": null,
+"fel": [],
+"krav": "SG14 får inte ligga efter SG16 i samma LIN. Nationell fältprojection behöver egen riktig plats.",
+"mottagning": "not_applicable",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"end": null
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"211",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Egen 211 R för Z08H.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-TOM",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"end": ":203"
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Tomt 211 uppfyller inte den obligatoriska fysiska uppgiften. Exakt APP-facit förutsätter läsbart tekniskt segment.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-EXTRA-KOMPONENT",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"end": "::203"
+}
+},
+"exp": {
+"a204": null,
+"fel": [],
+"krav": "En extra komponent utanför D.97A:s C507 förkastas tekniskt före nationell 211.",
+"mottagning": "not_applicable",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-KALENDERFEL",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"end": "202602310000:203"
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"42",
+"211",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Icke-existerande kalenderdag får inte normaliseras.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-DUBBEL-LIKA",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"dates": [
+"DTM+93:202612040000:203",
+"DTM+93:202612040000:203"
+]
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"42",
+"211",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "En entydig DTM förekomst per eget 211.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-DUBBEL-SKILDA",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"dates": [
+"DTM+93:202612040000:203",
+"DTM+93:202612080000:203"
+]
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"42",
+"211",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Två olika 211 kan inte representera ett eget slut.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-211-RETRO-MOT-205",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-205",
+"inp": {
+"values": {
+"end": "202612030000:203"
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Föregående kalenderdag före 205. Inkommande APP-form och kvalificerad sänd-/periodtid är separata. Källan tillåter ingen retroaktiv hävning.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-DATUM-BARA-216",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"values": {
+"dates": [
+"DTM+157:202612040000:203"
+]
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"211",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "En annan DTM ersätter aldrig eget 211.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-226-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-226",
+"inp": {
+"values": {
+"li": null
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"226",
+null
+]
+],
+"krav": "Eget LI krävs för Z08. Det binds i ett eventuellt senare Z05L.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-226-DUBBEL-SKILDA",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-226",
+"inp": {
+"values": {
+"extraReferences": [
+"RFF+LI:PROV-SECOND-LI"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Två olika LI uppfyller inte entydig egen 226 och kan inte bära ett exakt APERAK-utpekande.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-226-EFTER-NAD",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-226",
+"inp": {
+"values": {
+"lateLi": true
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"226",
+null
+]
+],
+"krav": "NAD:s RFF i SG17 uppfyller inte egen SG16-referens.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-226-35",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-226",
+"inp": {
+"values": {
+"li": "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678"
+}
+},
+"exp": {
+"a204": "34",
+"erc": "100",
+"fel": [],
+"krav": "Nationell 226 tillåter 35 tecken.",
+"mottagning": "accepted",
+"ravalidering": true
+}
+},
+{
+"id": "V21-Z08-REF-260-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-260",
+"inp": {
+"values": {
+"area": null
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"260",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Eget 260 är R och källvärdet måste finnas hos mottagaren efter fysisk validering.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-260-EFTER-NAD",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-260",
+"inp": {
+"values": {
+"lateArea": true
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"260",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "SG17-RFF kan inte fylla kravet på eget nätområde under SG16.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-260-DUBBEL",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-260",
+"inp": {
+"values": {
+"extraReferences": [
+"RFF+Z05:ZZZ"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Flera olika nätområden gör eget 260 tvetydigt.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-260-LANGD-5",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-260",
+"inp": {
+"values": {
+"area": "ABC12"
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Nationellt fält 260 har exakt tre tecken. Teknisk RFF har längre ram.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-REF-224-AVC-FEL-308",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-308",
+"inp": {
+"values": {
+"extraReferences": [
+"RFF+AVC:PROV-CONTRACT"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Nationellt 308 använder RFF+VC. AVC i bred teknisk syntax fyller ingen svensk 308.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-LIN-BLANDAD-H-C",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"objects": [
+{},
+{
+"reason": "Z24"
+}
+]
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"42",
+"223",
+"PROV-Z08-CASE-2"
+]
+],
+"krav": "Otillåten 223 i andra objektet får ej döljas bakom giltig H i första.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-LIN-314-HOPP",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "Z08-R-F314",
+"inp": {
+"objects": [
+{},
+{
+"lineNo": "3"
+}
+]
+},
+"exp": {
+"a204": "27",
+"fel": [
+[
+"42",
+"314",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-LIN-314-DUBBEL",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "Z08-R-F314",
+"inp": {
+"objects": [
+{},
+{
+"lineNo": "1"
+}
+]
+},
+"exp": {
+"a204": "27",
+"fel": [
+[
+"42",
+"314",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-LIN-314-FORSTA-TVA",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "Z08-R-F314",
+"inp": {
+"objects": [
+{
+"lineNo": "2"
+},
+{
+"lineNo": "3"
+}
+]
+},
+"exp": {
+"a204": "27",
+"fel": [
+[
+"42",
+"314",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-LIN-314-TOM",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "Z08-R-F314",
+"inp": {
+"objects": [
+{},
+{
+"lineNo": null
+}
+]
+},
+"exp": {
+"a204": "27",
+"fel": [
+[
+"42",
+"314",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": null
+}
+},
+{
+"id": "V21-Z08-LIN-211-BARA-LIN2",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"objects": [
+{
+"end": null
+},
+{}
+]
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"211",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Eget 211 kan aldrig lånas av nästa självständiga objekt.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-LIN-211-BARA-LIN1",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"objects": [
+{},
+{
+"end": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"211",
+"PROV-Z08-CASE-2"
+]
+],
+"krav": "Eget 211 kan aldrig lånas av tidigare självständigt objekt.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-LIN-260-BARA-LIN1",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-260",
+"inp": {
+"objects": [
+{},
+{
+"area": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"260",
+"PROV-Z08-CASE-2"
+]
+],
+"krav": "Eget 260 får inte lånas från en tidigare fristående LIN.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-LIN-223-BARA-LIN1",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-223",
+"inp": {
+"objects": [
+{},
+{
+"reason": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"223",
+"PROV-Z08-CASE-2"
+]
+],
+"krav": "Egen fysiska 223 är R i andra objektet.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-LIN-C829-211-BARA-SENARE",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"objects": [
+{
+"end": null,
+"register": "1:1"
+},
+{
+"point": "735999999999999999",
+"register": "1:2"
+}
+]
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Otillåten C829 kan inte kvalificera den senare radens 211 som första objektets värde.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-LIN-C829-211-ENKEL-LIN2",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {
+"objects": [
+{
+"end": null
+},
+{
+"point": "735999999999999999",
+"register": "1:2"
+}
+]
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Ett ensamt fortsättningsnummer får ej flytta ett senare 211 bakåt.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-PART-262-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z08H-262",
+"inp": {
+"selected": null,
+"values": {
+"balance": null
+}
+},
+"exp": {
+"a204": "34",
+"fel": [
+[
+"41",
+"262",
+"PROV-Z08-CASE-1"
+]
+],
+"krav": "Nuvarande balansansvarig NAD+Z02 är R i Z08.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-PART-229-OTILLGANGLIG-MEN-SKICKAD",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-229",
+"inp": {
+"selected": {
+"address": "unavailable"
+},
+"values": {}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "229:s källval får inte ersättas med lös fysisk adress när källan valts otillgänglig.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-PART-IV-252-SAKNAS",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-252",
+"inp": {
+"selected": {
+"invoicee": "different"
+},
+"values": {
+"iv": "NAD+IV+PROVINVOICE1::89++PROVFAKTURA++PROVORT++29037+SE"
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Under vald, skild fakturaadress är egen 252 villkorat obligatorisk.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-EXTRA-217-EXTRA",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-217",
+"inp": {
+"values": {
+"otherCharacteristics": [
+"CCI++Z04",
+"CAV+Z04"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "217 har streck för Z08 även om koden är giltig för en annan svensk funktion.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-EXTRA-508-EXTRA",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-508",
+"inp": {
+"values": {
+"dates": [
+"DTM+93:202612040000:203",
+"DTM+354:15:806"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "508 har streck. Nationellt giltig längd för en annan funktion ändrar ej Z08.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-EXTRA-249-VALFRI",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-249",
+"inp": {
+"values": {
+"dates": [
+"DTM+93:202612040000:203",
+"DTM+329:19800101:102"
+]
+}
+},
+"exp": {
+"a204": "34",
+"erc": "100",
+"fel": [],
+"krav": "249 är O i Z08:s svenska tabell. Det syntetiska födelsedatumet fungerar endast som formuppgift.",
+"mottagning": "accepted",
+"ravalidering": true
+}
+},
+{
+"id": "V21-Z08-EXTRA-240-GAS-SERIE",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-240",
+"inp": {
+"values": {
+"extraReferences": [
+"RFF+Z06:PROV-SERIAL"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "240 hör till vissa naturgasfunktioner och har streck i Z08.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-EXTRA-261-AVTAL",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-261",
+"inp": {
+"values": {
+"extraReferences": [
+"RFF+ANJ:PROV-EGEN-FULLMAKT"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "261 har streck i Z08 i motsats till det valfria avtalsnumret 308.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-EXTRA-213-ENERGI",
+"flik": "Z08 lokala fältprov",
+"variant": null,
+"prov": "FK-P27-PF-Z08H-213",
+"inp": {
+"values": {
+"quantity": [
+"QTY+31:100:KWH"
+]
+}
+},
+"exp": {
+"a204": null,
+"fel": null,
+"krav": "Årsenergi 213 har streck i Z08.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V21-Z08-BYGG-H-211-SAKNAS",
+"flik": "Z08 lokala byggprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V21-Z08-BYGG-H-211-ALIAS",
+"flik": "Z08 lokala byggprov",
+"variant": null,
+"prov": "FK-PF-Z08H-211",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V24-Z09D-START-VARKEN",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "PF-Z09D-210",
+"inp": {
+"objects": [
+{
+"dates": []
+}
+],
+"phase": "start"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt_erc": "41",
+"fel": null,
+"felalternativ": [
+"210",
+"211"
+],
+"krav": "När varken 210 eller 211 finns för eget objekt kräver TGT 5.4.1 negativ APERAK A204 34, ERC 41 och A904 210 och/eller 211.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-START-Q-FEL",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Svk10",
+"inp": {
+"objects": [
+{
+"dates": [
+"DTM+91:202612060000:203"
+]
+}
+],
+"phase": "start"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"fel": null,
+"krav": "Kvalificerare 91 fyller varken 210 eller 211. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).",
+"mottagning": "rejected",
+"ravalidering": false,
+"falt_erc": "41",
+"felalternativ": [
+"210",
+"211"
+]
+}
+},
+{
+"id": "V24-Z09D-START-Q-WHITESPACE",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Svk10",
+"inp": {
+"objects": [
+{
+"dates": [
+"DTM+92 :202612060000:203"
+]
+}
+],
+"phase": "start"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"fel": null,
+"krav": "Ledande/avslutande blank ska inte reparera fysisk kvalificerare. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).",
+"mottagning": "rejected",
+"ravalidering": false,
+"falt_erc": "41",
+"felalternativ": [
+"210",
+"211"
+]
+}
+},
+{
+"id": "V24-Z09D-SLUT-VARKEN",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "PF-Z09D-210",
+"inp": {
+"objects": [
+{
+"dates": []
+}
+],
+"phase": "slut"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt_erc": "41",
+"fel": null,
+"felalternativ": [
+"210",
+"211"
+],
+"krav": "När varken 210 eller 211 finns för eget objekt kräver TGT 5.4.1 negativ APERAK A204 34, ERC 41 och A904 210 och/eller 211.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-SLUT-Q-FEL",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Svk10",
+"inp": {
+"objects": [
+{
+"dates": [
+"DTM+91:202612100000:203"
+]
+}
+],
+"phase": "slut"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"fel": null,
+"krav": "Kvalificerare 91 fyller varken 210 eller 211. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).",
+"mottagning": "rejected",
+"ravalidering": false,
+"falt_erc": "41",
+"felalternativ": [
+"210",
+"211"
+]
+}
+},
+{
+"id": "V24-Z09D-SLUT-Q-WHITESPACE",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Svk10",
+"inp": {
+"objects": [
+{
+"dates": [
+"DTM+93 :202612100000:203"
+]
+}
+],
+"phase": "slut"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"fel": null,
+"krav": "Ledande/avslutande blank ska inte reparera fysisk kvalificerare. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1).",
+"mottagning": "rejected",
+"ravalidering": false,
+"falt_erc": "41",
+"felalternativ": [
+"210",
+"211"
+]
+}
+},
+{
+"id": "V24-Z09D-HUVUD-DO-SAKNAS",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Z09D-F-208",
+"inp": {
+"header": {
+"do": null
+},
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Juridisk mottagare F208 ska finnas separat från UNB.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-HUVUD-DO-AGENCY-FEL",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Z09D-F-208",
+"inp": {
+"header": {
+"do": "NAD+DO+11111:160:ZZZ+++++++SE"
+},
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F208 ska bära rätt identitetslista 160 och SVK.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-223-LOWER",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z09D-223",
+"inp": {
+"objects": [
+{
+"reason": "z70"
+}
+],
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Guidevärdet är fysiskt Z70. Kvalificering får särskilja normalization från norm.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-223-BGM-KOD",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z09D-223",
+"inp": {
+"objects": [
+{
+"reason": "Z09D"
+}
+],
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Z09D betyder BGM Z09 och fysisk F223 Z70. Ordsträngen Z09D i CAV fyller ej guidevärdet.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-223-WRONG-CCI",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z09D-223",
+"inp": {
+"objects": [
+{
+"reasonParts": [
+"CCI++Z04",
+"CAV+Z70"
+]
+}
+],
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F223 finns under CCI Z13. En annan CCI får inte kasta om rollen för CAV.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-223-NO-CCI",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z09D-223",
+"inp": {
+"objects": [
+{
+"reasonParts": [
+"CAV+Z70"
+]
+}
+],
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Ett ensamt CAV kan inte bilda F223.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-223-DUBBEL",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z09D-223",
+"inp": {
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+Z70",
+"CCI++Z13",
+"CAV+Z70"
+]
+}
+],
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Dubbel förekomst av egen F223 ska synliggöras; den första får inte styra två avsnitt.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-223-EXTRA",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "FK-PF-Z09D-223",
+"inp": {
+"objects": [
+{
+"reason": "Z70:AAA:89:PROV"
+}
+],
+"source": {}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Använd CAV-kodkomponent för Z70; CAV:s andra värdekomponenter är X för F223.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-LIN-BRUTEN-HOPP",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Z09D-R-314",
+"inp": {
+"objects": [
+{},
+{
+"number": 3
+}
+],
+"source": {
+"objects": [
+{
+"phase": "start"
+},
+{
+"phase": "start"
+}
+]
+}
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09D-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-LIN-BRUTEN-SAMMA",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Z09D-R-314",
+"inp": {
+"objects": [
+{},
+{
+"number": 1
+}
+],
+"source": {
+"objects": [
+{
+"phase": "start"
+},
+{
+"phase": "start"
+}
+]
+}
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09D-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-LIN-BRUTEN-OMVAND",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Z09D-R-314",
+"inp": {
+"objects": [
+{
+"number": 2
+},
+{
+"number": 1
+}
+],
+"source": {
+"objects": [
+{
+"phase": "start"
+},
+{
+"phase": "start"
+}
+]
+}
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09D-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V24-Z09D-LIN-BRUTEN-SAKNAS",
+"flik": "Z09D lokala fältprov",
+"variant": null,
+"prov": "Z09D-R-314",
+"inp": {
+"objects": [
+{},
+{
+"number": null
+}
+],
+"source": {
+"objects": [
+{
+"phase": "start"
+},
+{
+"phase": "start"
+}
+]
+}
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09D-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-223-FEL-CCI",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "FK-PF-Z09F-223",
+"inp": {
+"message": "Z09F",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z01",
+"CAV+E64"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "41",
+"fel": null,
+"krav": "CCI Z13 krävs för F223. En annan kvalificerare kan inte fylla fältet.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-223-DUBBEL-CAV",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "FK-PF-Z09F-223",
+"inp": {
+"message": "Z09F",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+E64",
+"CAV+E32"
+]
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Eget CCI-dokument innehåller två motstridiga CAV. Förekomst och kvittens projiceras separat.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-223-KONFLIKT-CAV",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "FK-PF-Z09F-223",
+"inp": {
+"message": "Z09F",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+E64",
+"CCI++Z13",
+"CAV+E32"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Två egna anledningsgrupper ger motstridiga underformer.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-223-KONFLIKT-OMVANT",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "FK-PF-Z09F-223",
+"inp": {
+"message": "Z09F",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+E32",
+"CCI++Z13",
+"CAV+E64"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Omvänd konflikt får ej avgöras av första/sista gruppen.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-223-DUBBEL-LIKA",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "FK-PF-Z09F-223",
+"inp": {
+"message": "Z09F",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+E64",
+"CCI++Z13",
+"CAV+E64"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Eget transaktionstypfält ska vara entydigt.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-223-X",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "FK-PF-Z09F-223",
+"inp": {
+"message": "Z09F",
+"objects": [
+{
+"reason": "E64:AAA:89:PROV"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F223 CAV-komponenter som är X ska utelämnas vid sändning. Mottagaren följer Bilaga 4 vid obrukad data.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09F-LIN-BRUTEN",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09F",
+"prov": "Z09F-G-R-F314",
+"inp": {
+"message": "Z09F",
+"objects": [
+{},
+{
+"number": 3
+}
+]
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09FG-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09G-223-FEL-CCI",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09G",
+"prov": "FK-PF-Z09G-223",
+"inp": {
+"message": "Z09G",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z01",
+"CAV+E32"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "41",
+"fel": null,
+"krav": "CCI Z13 krävs för F223. En annan kvalificerare kan inte fylla fältet.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09G-223-DUBBEL-LIKA",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09G",
+"prov": "FK-PF-Z09G-223",
+"inp": {
+"message": "Z09G",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+E32",
+"CCI++Z13",
+"CAV+E32"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Eget transaktionstypfält ska vara entydigt.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V25-Z09G-223-X",
+"flik": "Z09FG lokala fältprov",
+"variant": "Z09G",
+"prov": "FK-PF-Z09G-223",
+"inp": {
+"message": "Z09G",
+"objects": [
+{
+"reason": "E32:AAA:89:PROV"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F223 CAV-komponenter som är X ska utelämnas vid sändning. Mottagaren följer Bilaga 4 vid obrukad data.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-PROFIL-BGM-SAKNAS-ID",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-203",
+"inp": {
+"header": {
+"doc": null
+},
+"message": "Z09B"
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F203 är meddelandeidentitet skild från LI.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-PROFIL-BGM-6",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-204",
+"inp": {
+"header": {
+"function": "6"
+},
+"message": "Z09B"
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Generell F204 beskriver 9 och 5. Kod 6 är en negativ kontrast.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-PROFIL-BGM-ACK-TOM",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-R-ACK",
+"inp": {
+"header": {
+"ack": null
+},
+"message": "Z09B"
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"fel": null,
+"krav": "Egen sändning ska ha 313=AB (R). Utelämnad eller tom 313 är inget fel. Ingen avvisning; APERAK sänds ändå (T 24.A rev 7 §2.2 s. 18; VP-07).",
+"mottagning": "accepted",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-PROFIL-UNK-ACK",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-F-313",
+"inp": {
+"header": {
+"ack": "ZZ"
+},
+"message": "Z09B"
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Fel F313 utanför kodlista.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-PROFIL-FR-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-F-207",
+"inp": {
+"header": {
+"fr": null
+},
+"message": "Z09B"
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F207 kan inte hämtas från teknisk UNB-sändare.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-PROFIL-XA-EXTRA",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-315",
+"inp": {
+"header": {
+"org": "PROV-ORGANISATION"
+},
+"message": "Z09B"
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F315/RFF XA används endast i Z03.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reason": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "41",
+"fel": null,
+"krav": "F223 är R för eget dokument.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-BLANK",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reason": ""
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Tom eller blank CAV 7111 uppfyller inte teknisk obligatorisk komponent.",
+"mottagning": null,
+"ravalidering": false,
+"syntax": false,
+"tekniskt_besked": "negative"
+}
+},
+{
+"id": "V26-Z09B-223-OKAND",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reason": "ZZ9"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Okänd transaktionstyp avgör ingen B-variant.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-LOWER",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reason": "z27"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Fysisk kod Z27 skrivs med versaler.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-FEL-CCI",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z01",
+"CAV+Z27"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "41",
+"fel": null,
+"krav": "Rätt CAV-kod i annan CCI än Z13 uppfyller inte 223.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-ENSAM-CAV",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reasonParts": [
+"CAV+Z27"
+]
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "CAV behöver egen kvalificerad CCI.",
+"mottagning": null,
+"ravalidering": false,
+"syntax": false,
+"tekniskt_besked": "negative"
+}
+},
+{
+"id": "V26-Z09B-223-DUBBEL-CAV",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+Z27",
+"CAV+E64"
+]
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Egen transaktionsgrupp måste vara entydig.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-DUBBEL-LIKA",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+Z27",
+"CCI++Z13",
+"CAV+Z27"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Dubbla egna grupper är inte en enda egen 223.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-DUBBEL-OLIKA",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+Z27",
+"CCI++Z13",
+"CAV+E64"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Oklar undertyp får inte väljas från första CCI.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-DUBBEL-OMVANT",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reasonParts": [
+"CCI++Z13",
+"CAV+E64",
+"CCI++Z13",
+"CAV+Z27"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "42",
+"fel": null,
+"krav": "Motprovar omvänt förstaval för egen fysisk anledning.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-223-X",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"reason": "Z27:PRO:89:PROV"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F223:s oanvända CAV-komponenter ska utelämnas i sändning. Bilaga 4 styr separat mottagningsutfall.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "41",
+"fel": null,
+"krav": "F262 är R och får inte härledas från någon annan part.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-BLANK",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": "NAD+Z02+:160:SVK"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Tomt eget BRP-id fyller inte F262. Tekniskt utfall och nationell modell har olika nivåer.",
+"mottagning": null,
+"ravalidering": false,
+"syntax": false,
+"tekniskt_besked": "negative"
+}
+},
+{
+"id": "V26-Z09B-FALT-262-FEL-AGENCY",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": "NAD+Z02+14444:160:ZZZ"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "42",
+"fel": null,
+"krav": "Egen kodlisteansvarig måste vara SVK.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-UTAN-160",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": "NAD+Z02+14444::SVK"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "42",
+"fel": null,
+"krav": "Egen kvalificerare är obligatorisk.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-UTAN-SVK",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": "NAD+Z02+14444:160"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "42",
+"fel": null,
+"krav": "Det kvalificerade svenska identitetsfältet anger SVK.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-MED-POST",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": "NAD+Z02+14444:160:SVK++PROVANSVARIG+PROVVAG 1+PROVSTAD++29037+SE"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F262 anger kvalificerat Ediel-id. Obrukade NAD-adressfält ska utelämnas där §2.6 har X.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-UNANOTHER",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": null,
+"parties": [
+"NAD+UD+PROV-KUND::89++PROVKUND"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "41",
+"fel": null,
+"krav": "Oanvänt UD och eget F262 får inte fylla varandra.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-262-ERSATTS-RFF",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": null,
+"extraReferences": [
+"RFF+Z02:14444"
+]
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "41",
+"fel": null,
+"krav": "RFF+Z02 är inte F262. Kvalificeraren avser annat fält i annan process.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-209-GS1",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-209",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"agency": "9",
+"point": "735999999999999999"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": "100",
+"fel": [],
+"krav": "F209 GS1-lista 9 är positiv fysisk form, syntetiskt id med giltig längd/kontrollsiffra.",
+"mottagning": "accepted",
+"ravalidering": true
+}
+},
+{
+"id": "V26-Z09B-FALT-209-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-209",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"point": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "209",
+"falt_erc": "41",
+"fel": null,
+"krav": "F209 är R för eget dokument.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-209-AGENCY-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-209",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"agency": ""
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "209",
+"falt_erc": "42",
+"fel": null,
+"krav": "F209 behöver korrekt vald kodlista.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-209-AGENCY-FEL",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-209",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"agency": "93"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "209",
+"falt_erc": "42",
+"fel": null,
+"krav": "Fel kodlisteansvarig anger ej korrekt GS1/nättilldelning.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-226-BLANK",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-226",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"li": ""
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "226",
+"falt_erc": "41",
+"fel": null,
+"krav": "Blank LI fyller inte R226.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-226-ESCAPE",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-226",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"li": "PROV?+LI?:X??Y?'Z"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": "100",
+"fel": [],
+"krav": "Exakt korrekt release bevarar egna tecken i F226 och kvittens.",
+"mottagning": "accepted",
+"ravalidering": true
+}
+},
+{
+"id": "V26-Z09B-FALT-260-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-260",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"area": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "260",
+"falt_erc": "41",
+"fel": null,
+"krav": "Eget nätområde är R och får ej hämtas från annan rad.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-260-BLANK",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-260",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"area": ""
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "260",
+"falt_erc": "41",
+"fel": null,
+"krav": "Blank nätområdeskod anger inget aktivt eget område.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-261-ERSATTER-LI",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-226",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"extraReferences": [
+"RFF+ANJ:PROV-AVTALSKALLA"
+],
+"li": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "226",
+"falt_erc": "41",
+"fel": null,
+"krav": "ANJ får aldrig fylla obligatoriskt LI.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-IT",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-209",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"parties": [
+"NAD+IT+735999999999999999::9+++PROVVAG 1+PROVORT++29037+SE"
+]
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Installationsadress har streck. F209 identifierar objektet.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-217",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-217",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"method": "Z04"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "B ska inte sända 217. Metoduppgift och eget balansansvar är två skilda attribut.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-FALT-FTX",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-303",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"quantity": [
+"FTX+AAO+++PROVOBJEKT"
+]
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Diagrammets frivilliga objektsfritext och streck i tabellens F303 redovisas med separat källräckvidd.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V26-Z09B-LIN-FORSTA-262-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"balance": null
+},
+{}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "41",
+"fel": null,
+"krav": "Senare BRP får inte fylla den första radens R262.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-SENARE-262-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"balance": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "41",
+"fel": null,
+"krav": "Första radens BRP får inte fylla senare R262.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-SENARE-262-FEL",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-262",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"balance": "NAD+Z02+14444:160:ZZZ"
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "262",
+"falt_erc": "42",
+"fel": null,
+"krav": "Egen 262 på andra rad med fel 3055.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-SENARE-226-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-226",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"li": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "226",
+"falt_erc": "41",
+"fel": null,
+"krav": "Egen R226 får inte lånas från annan rad.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-SENARE-260-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-260",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"area": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "260",
+"falt_erc": "41",
+"fel": null,
+"krav": "Eget nätområde måste finnas i senare dokumentdel.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-SENARE-223-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-PF-Z09B-223",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"reason": null
+}
+]
+},
+"exp": {
+"a204": "34",
+"erc": null,
+"falt": "223",
+"falt_erc": "41",
+"fel": null,
+"krav": "Både första och senare dokument har egen F223.",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-B-F-217-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-217",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"message": "Z09F",
+"method": null
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Egen senare F har eget 217-villkor oavsett första Z27.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-C829",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "FK-P27-PF-Z09B-258",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"register": "1:1"
+}
+]
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F258 har streck i Z09.",
+"mottagning": null,
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-BRUTEN-HOPP",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-R-314",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"number": 3
+}
+]
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09B-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-BRUTEN-SAMMA",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-R-314",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"number": 1
+}
+]
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09B-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-BRUTEN-OMVANT",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-R-314",
+"inp": {
+"message": "Z09B",
+"objects": [
+{
+"number": 2
+},
+{
+"number": 1
+}
+]
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09B-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-LIN-BRUTEN-SAKNAS",
+"flik": "Z09B lokala fältprov",
+"variant": "Z09B",
+"prov": "Z09B-R-314",
+"inp": {
+"message": "Z09B",
+"objects": [
+{},
+{
+"number": null
+}
+]
+},
+"exp": {
+"a204": "27",
+"erc": null,
+"fel": [
+[
+"42",
+"314",
+"PROV-Z09B-LI-1"
+]
+],
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10).",
+"mottagning": "rejected",
+"ravalidering": false
+}
+},
+{
+"id": "V26-Z09B-BYGG-ORD-262-EXTRA-LANGD",
+"flik": "Z09B lokala byggprov",
+"variant": null,
+"prov": "FK-PF-Z09B-262",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V26-Z09B-BYGG-GEN-262-EXTRA-LANGD",
+"flik": "Z09B lokala byggprov",
+"variant": null,
+"prov": "FK-PF-Z09B-262",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V26-Z09B-BYGG-GEN-216-210-ERSATTER",
+"flik": "Z09B lokala byggprov",
+"variant": null,
+"prov": "FK-P27-PF-Z09B-210",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V26-Z09B-BYGG-GEN-216-211-ERSATTER",
+"flik": "Z09B lokala byggprov",
+"variant": null,
+"prov": "FK-P27-PF-Z09B-211",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V26-Z09B-BYGG-GEN-223-ANNAN-KONTEXT",
+"flik": "Z09B lokala byggprov",
+"variant": null,
+"prov": "FK-PF-Z09B-223",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V26-Z09B-BYGG-GEN-217-OBRUKAD",
+"flik": "Z09B lokala byggprov",
+"variant": null,
+"prov": "FK-P27-PF-Z09B-217",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V27-Z06E-010",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "P27-PF-Z06E-310",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"status": [
+"CCI++Z17",
+"CAV+"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "310",
+"falt_erc": "41",
+"fel": null,
+"krav": "Känt dödsfall, explicit tomt värde i egen CAV har inget Z41.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-011",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "P27-PF-Z06E-310",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"status": [
+"CCI++Z17",
+"CAV+Z42"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "310",
+"falt_erc": "42",
+"fel": null,
+"krav": "Vid kvalificerat dödsfall är Z41 enda giltiga 310-kod.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-012",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "P27-PF-Z06E-310",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"status": [
+"CCI++Z17",
+"CAV+z41"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "310",
+"falt_erc": "42",
+"fel": null,
+"krav": "Kodlistan föreskriver exakt Z41.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-036",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-P27-PF-Z06E-216",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"dates": []
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "216",
+"falt_erc": "41",
+"fel": null,
+"krav": "Egen 216 är obligatorisk i Z06E och Z09E.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-038",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "P27-PF-Z06E-216",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"dates": [
+"DTM+157:20261201:102"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "216",
+"falt_erc": "42",
+"fel": null,
+"krav": "157 kräver 203 CCYYMMDDHHmm.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-039",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-P27-PF-Z06E-216",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"dates": [
+"DTM+157:202602300100:203"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "216",
+"falt_erc": "42",
+"fel": null,
+"krav": "Ogiltigt kalenderdatum kan inte användas.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-044",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-P27-PF-Z06E-226",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"li": null
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "226",
+"falt_erc": "41",
+"fel": null,
+"krav": "Ärendereferens 226 är egen, tom eller saknad medför att bedömningen saknar exakt LI.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-064",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-PF-Z06E-262",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"balance": null
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F262 BRP är R i båda E-typer och ska inte lånas.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-078",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-P27-PF-Z06E-216",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"area": null,
+"customer": null,
+"dates": [],
+"li": null
+},
+{}
+],
+"source": {
+"assess": [
+"death",
+"death"
+],
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Senare objekts F216/226/260 och UD fyller inte första objektets fält.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-101",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-P27-PF-Z06E-222",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"reporting": []
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F222 är R för Z06 även i E. Fysiskt utelämnande ska ge egen obligatorisk diagnos.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-103",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-PF-Z06E-222",
+"inp": {
+"message": "Z06E",
+"objects": [
+{
+"reporting": [
+"CCI++Z12",
+"CAV+M"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "F222 rapporteringsfrekvens M hör till CAV-komponent 4, inte till 7111.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z09E-010",
+"flik": "E lokala fältprov",
+"variant": "Z09E",
+"prov": "P27-PF-Z09E-310",
+"inp": {
+"message": "Z09E",
+"objects": [
+{
+"status": [
+"CCI++Z17",
+"CAV+"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "310",
+"falt_erc": "41",
+"fel": null,
+"krav": "Känt dödsfall, explicit tomt värde i egen CAV har inget Z41.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z09E-011",
+"flik": "E lokala fältprov",
+"variant": "Z09E",
+"prov": "P27-PF-Z09E-310",
+"inp": {
+"message": "Z09E",
+"objects": [
+{
+"status": [
+"CCI++Z17",
+"CAV+Z42"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "310",
+"falt_erc": "42",
+"fel": null,
+"krav": "Vid kvalificerat dödsfall är Z41 enda giltiga 310-kod.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z09E-012",
+"flik": "E lokala fältprov",
+"variant": "Z09E",
+"prov": "P27-PF-Z09E-310",
+"inp": {
+"message": "Z09E",
+"objects": [
+{
+"status": [
+"CCI++Z17",
+"CAV+z41"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"falt": "310",
+"falt_erc": "42",
+"fel": null,
+"krav": "Kodlistan föreskriver exakt Z41.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-GAS-08",
+"flik": "E lokala fältprov",
+"variant": "Z06E",
+"prov": "FK-P27-PF-Z06E-240",
+"inp": {
+"header": {
+"application": "23-DDQ-PRODAT",
+"association": "E2SE6A"
+},
+"market": "gas",
+"message": "Z06E",
+"objects": [
+{
+"extraReferences": [
+"RFF+Z06:PROVSERIE"
+]
+}
+],
+"source": {
+"kind": "death"
+}
+},
+"exp": {
+"a204": null,
+"erc": null,
+"fel": null,
+"krav": "Rätt elprofil. Gasfält F240 får inte skickas och ignoreras på mottagarsidan.",
+"mottagning": null,
+"ravalidering": null
+}
+},
+{
+"id": "V27-Z06E-BYGG-GEN-010",
+"flik": "E lokala byggprov",
+"variant": null,
+"prov": "FK-P27-PF-Z06E-250",
+"inp": {},
+"exp": {}
+},
+{
+"id": "V27-Z06E-BYGG-GEN-021",
+"flik": "E lokala byggprov",
+"variant": null,
+"prov": "FK-PF-Z06E-210",
+"inp": {},
+"exp": {}
+}
+]

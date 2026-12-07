@@ -1,0 +1,10 @@
+[
+ {
+  "layer": "application",
+  "severity": "error",
+  "code": "CANONICAL_POLICY_RESOLUTION_FAILED",
+  "title": "Canonical Ediel-policy kunde inte avgöras",
+  "description": "prodat_bilateral_capability_required:Z04:A",
+  "source": "resolveCanonicalEdielPolicy"
+ }
+]

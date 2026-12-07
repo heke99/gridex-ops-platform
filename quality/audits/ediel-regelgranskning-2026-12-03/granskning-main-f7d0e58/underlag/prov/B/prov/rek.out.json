@@ -1,0 +1,72 @@
+{
+ "APERAK med 0031": {
+  "kind": "send_positive_contrl",
+  "family": "CONTRL",
+  "outcome": "positive",
+  "canAutoSend": true,
+  "rule": "CONTRL_ON_APERAK"
+ },
+ "APERAK utan 0031": {
+  "kind": "send_positive_contrl",
+  "family": "CONTRL",
+  "outcome": "positive",
+  "canAutoSend": true,
+  "rule": "CONTRL_ON_APERAK"
+ },
+ "APERAK negativ": {
+  "kind": "send_positive_contrl",
+  "family": "CONTRL",
+  "outcome": "positive",
+  "canAutoSend": true,
+  "rule": "CONTRL_ON_APERAK"
+ },
+ "PRODAT fel UNZ + tidigare positiv CONTRL": {
+  "kind": "wait_for_counterparty",
+  "family": null,
+  "outcome": null,
+  "canAutoSend": false,
+  "rule": "SYNTAX_ERROR_ALREADY_CONTRL_ACKED"
+ },
+ "PRODAT ny korrigerad": {
+  "kind": "send_positive_contrl",
+  "family": "CONTRL",
+  "outcome": "positive",
+  "canAutoSend": true,
+  "rule": "PRODAT_SYNTAX_OK_POSITIVE_CONTRL"
+ },
+ "Z04 markerad 1.5.1 test": {
+  "kind": "manual_review",
+  "family": "APERAK",
+  "outcome": null,
+  "canAutoSend": true,
+  "rule": "PRODAT_APERAK_BACKEND_RULE_RESOLUTION"
+ },
+ "Z04 markerad 1.5.1 prod": {
+  "kind": "manual_review",
+  "family": "APERAK",
+  "outcome": null,
+  "canAutoSend": true,
+  "rule": "PRODAT_APERAK_BACKEND_RULE_RESOLUTION"
+ },
+ "Z04 utan markör": {
+  "kind": "send_positive_contrl",
+  "family": "CONTRL",
+  "outcome": "positive",
+  "canAutoSend": true,
+  "rule": "PRODAT_SYNTAX_OK_POSITIVE_CONTRL"
+ },
+ "Z04 bara notes 1.5.1": {
+  "kind": "send_positive_contrl",
+  "family": "CONTRL",
+  "outcome": "positive",
+  "canAutoSend": true,
+  "rule": "PRODAT_SYNTAX_OK_POSITIVE_CONTRL"
+ },
+ "ACK-P-16": {
+  "family": "APERAK",
+  "profile": "PRODAT_16_B",
+  "outcome": "invalid",
+  "code": "100",
+  "reason": "prodat_aperak_whole_message_result_conflict"
+ }
+}
