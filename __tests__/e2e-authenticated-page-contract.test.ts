@@ -98,14 +98,18 @@ class FixturePage {
       url: () => `${baseUrl}/login`,
       status: () => 200,
       finished: async () => null,
-      request: () => ({ method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }),
+      request: () => ({ url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }),
     }
     expect(predicate(response), 'login action predicate').toBe(true)
     return response
   }
-  waitForEvent(name: string) {
-    // The synthetic login action never fails; this wait only loses the race.
+  waitForEvent(name: string, options: { predicate: (request: unknown) => boolean }) {
+    // The synthetic login action never fails; this wait only loses the race,
+    // but its predicate must still recognise the login action request.
     expect(name).toBe('requestfailed')
+    const actionRequest = { url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }
+    expect(options.predicate(actionRequest), 'login action failure predicate').toBe(true)
+    expect(options.predicate({ ...actionRequest, headers: () => ({}) }), 'non-action POST is not the login action').toBe(false)
     return new Promise<never>(() => {})
   }
   locator(selector: string) { return new FixtureLocator(this, selector) }

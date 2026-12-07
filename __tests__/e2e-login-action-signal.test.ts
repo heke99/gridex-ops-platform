@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { isLoginActionResponse } from '../e2e/helpers/browser-failure-signals.mjs'
+import { isLoginActionRequest, isLoginActionResponse } from '../e2e/helpers/browser-failure-signals.mjs'
 
 const origin = 'https://staging.example.test'
 
 function response({ url = `${origin}/login`, method = 'POST', headers = { 'next-action': 'abc' } as Record<string, string> } = {}) {
-  return { url: () => url, request: () => ({ method: () => method, headers: () => headers }) }
+  return { url: () => url, request: () => ({ url: () => url, method: () => method, headers: () => headers }) }
 }
 
 describe('isLoginActionResponse', () => {
@@ -21,5 +21,14 @@ describe('isLoginActionResponse', () => {
     ['an unparsable url', response({ url: 'not a url' })],
   ])('rejects %s', (_label, candidate) => {
     expect(isLoginActionResponse(candidate, origin)).toBe(false)
+  })
+})
+
+describe('isLoginActionRequest', () => {
+  it('applies the same rule to the request itself', () => {
+    const request = { url: () => `${origin}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'abc' }) }
+    expect(isLoginActionRequest(request, origin)).toBe(true)
+    expect(isLoginActionRequest({ ...request, method: () => 'GET' }, origin)).toBe(false)
+    expect(isLoginActionRequest({ ...request, url: () => 'https://evil.example.test/login' }, origin)).toBe(false)
   })
 })
