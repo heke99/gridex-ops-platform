@@ -8,6 +8,17 @@ import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATION = readFileSync('supabase/migrations/20261208100000_public_contract_offer_vat_fraction.sql', 'utf8')
+// supabase/schema.sql is the GEN capture *after* this migration, so the pre-migration shape is restored
+// from the actual predecessor: the upsert function exactly as 20260716010000 defined it, and no CHECK.
+const PREDECESSOR = (() => {
+  const source = readFileSync('supabase/migrations/20260716010000_contract_billing_end_to_end_completion.sql', 'utf8')
+  const start = source.search(/create or replace function public\.gridex_upsert_public_contract_offer\(/i)
+  if (start < 0) throw new Error('predecessor upsert definition missing')
+  const end = source.indexOf('$$;', source.indexOf('$$', start) + 2)
+  if (end < 0) throw new Error('predecessor upsert definition unterminated')
+  const statement = source.slice(start, end + 3)
+  return statement
+})()
 const FN = 'public.gridex_upsert_public_contract_offer(uuid,uuid,text,jsonb,jsonb,uuid)'
 
 const COMPANY = 'aa130000-0000-4000-8000-000000000001'
@@ -82,6 +93,8 @@ describe('20261208100000 public contract offer VAT fraction', () => {
 
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
+    await db.exec(`alter table public.public_contract_offers drop constraint public_contract_offers_vat_rate_fraction_check`)
+    await db.exec(PREDECESSOR)
     // Pricing and canonical sync are separate commands outside this fix; stub them so the upsert's own
     // vat_rate handling is exercised in isolation (same signatures as the canonical export).
     await db.exec(`

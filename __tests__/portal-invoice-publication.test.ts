@@ -193,7 +193,7 @@ describe('existing published invoice policy shared by web and API reads', () => 
         invoice(10, 'issued'), invoice(11, 'sent'), invoice(12, 'paid'),
         invoice(13, 'overdue'), invoice(14, 'cancelled'), invoice(15, 'credited'),
       ]
-      const rows = await Promise.all([10, 11, 12, 13, 14, 15].map(read))
+      const rows = await Promise.all([10, 11, 12, 13, 14, 15].map(id => read(id)))
       expect(rows.map(row => row?.status)).toEqual(['issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited'])
       for (const row of rows) expect(row).toMatchObject({ amount_inc_vat: 1000, total_kwh: 120, currency: 'SEK' })
     })
