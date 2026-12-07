@@ -1,8 +1,8 @@
 // Gemensam fristberäkning för regler i registret. Ren: ingen klocka och ingen I/O.
 
+import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc } from '@/lib/time/stockholm'
 import { addBusinessDays, shiftToBusinessDay } from './calendar/sfs1930_173'
-import { addDays, stockholmDatum, stockholmDygnSlut, toInstant } from './calendar/stockholm'
-import type { Helgflytt, Utfall } from './defineRule'
+import { toInstant, type Helgflytt, type Utfall } from './defineRule'
 
 export type FristEnhet = 'minuter' | 'timmar' | 'kalenderdagar' | 'arbetsdagar'
 
@@ -21,15 +21,20 @@ export function beraknaFrist(ankare: Date | string, langd: number, enhet: FristE
   const start = toInstant(ankare)
   if (enhet === 'minuter') return new Date(start.getTime() + langd * 60_000)
   if (enhet === 'timmar') return new Date(start.getTime() + langd * 3_600_000)
-  const datum = stockholmDatum(start)
-  if (enhet === 'arbetsdagar') return stockholmDygnSlut(addBusinessDays(datum, langd))
-  const sista = addDays(datum, langd)
-  return stockholmDygnSlut(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista)
+  const datum = stockholmDateForInstant(start)
+  if (enhet === 'arbetsdagar') return stockholmDayEndUtc(addBusinessDays(datum, langd))
+  const sista = addCalendarDays(datum, langd)
+  return stockholmDayEndUtc(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista)
+}
+
+function satt(value: Date | string | null | undefined): value is Date | string {
+  return value !== null && value !== undefined
 }
 
 /**
  * Utfall för en frist: pass om åtgärden gjordes i tid, fail om den gjordes för
- * sent eller saknas efter fristen, annars pending.
+ * sent eller saknas efter fristen, annars pending. En tom sträng är ett fel,
+ * inte "saknas".
  */
 export function fristUtfall(
   fristTill: Date,
@@ -37,9 +42,9 @@ export function fristUtfall(
   kontrolleradAt: Date | string | null | undefined,
 ): Utfall<FristDetalj> {
   const detalj = { fristTill: fristTill.toISOString() }
-  if (utfordAt) {
+  if (satt(utfordAt)) {
     return { status: toInstant(utfordAt) <= fristTill ? 'pass' : 'fail', detalj }
   }
-  if (kontrolleradAt && toInstant(kontrolleradAt) > fristTill) return { status: 'fail', detalj }
+  if (satt(kontrolleradAt) && toInstant(kontrolleradAt) > fristTill) return { status: 'fail', detalj }
   return { status: 'pending', detalj }
 }

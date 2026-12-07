@@ -7,7 +7,7 @@ import {
   nextBusinessDay,
   shiftToBusinessDay,
 } from '@/lib/ediel/rules/calendar/sfs1930_173'
-import { stockholmDatum, stockholmDygnSlut, stockholmMidnatt } from '@/lib/ediel/rules/calendar/stockholm'
+import { stockholmDateForInstant, stockholmDayEndUtc } from '@/lib/time/stockholm'
 
 // Påskdagen räknas oberoende av tabellen (Meeus/Jones/Butcher), så testet
 // kontrollerar den incheckade datan i stället för att upprepa den.
@@ -100,23 +100,23 @@ describe('SFS 1930:173 helgdagar 2026–2030', () => {
     expect(() => isBusinessDay('2025-12-31')).toThrow('ediel_calendar_out_of_range:2025-12-31')
     expect(() => isBusinessDay('2031-01-02')).toThrow('ediel_calendar_out_of_range:2031-01-02')
     expect(() => shiftToBusinessDay('2030-12-31')).toThrow('ediel_calendar_out_of_range:2031-01-01')
-    expect(() => isBusinessDay('2026-02-30')).toThrow('ediel_rule_invalid_date')
+    expect(() => isBusinessDay('2026-02-30')).toThrow('ediel_rule_invalid_date:2026-02-30')
     expect(() => addBusinessDays('2026-12-29', -1)).toThrow('ediel_calendar_invalid_days')
   })
 })
 
 describe('Stockholmstid', () => {
   it('väljer datum i Stockholm, inte UTC', () => {
-    expect(stockholmDatum('2026-12-30T22:59:59.999Z')).toBe('2026-12-30')
-    expect(stockholmDatum('2026-12-30T23:00:00.000Z')).toBe('2026-12-31')
-    expect(stockholmDatum('2027-06-30T22:00:00.000Z')).toBe('2027-07-01') // sommartid
+    expect(stockholmDateForInstant('2026-12-30T22:59:59.999Z')).toBe('2026-12-30')
+    expect(stockholmDateForInstant('2026-12-30T23:00:00.000Z')).toBe('2026-12-31')
+    expect(stockholmDateForInstant('2027-06-30T22:00:00.000Z')).toBe('2027-07-01') // sommartid
   })
 
   it('räknar dygnsgränser över sommartid och vintertid', () => {
-    expect(stockholmMidnatt('2027-01-04').toISOString()).toBe('2027-01-03T23:00:00.000Z')
-    expect(stockholmMidnatt('2027-07-01').toISOString()).toBe('2027-06-30T22:00:00.000Z')
-    expect(stockholmDygnSlut('2027-01-04').toISOString()).toBe('2027-01-04T22:59:59.999Z')
-    expect(stockholmDygnSlut('2027-03-27').toISOString()).toBe('2027-03-27T22:59:59.999Z') // före omställning
-    expect(stockholmDygnSlut('2027-03-28').toISOString()).toBe('2027-03-28T21:59:59.999Z') // omställningsdygnet
+    expect(stockholmDayEndUtc('2027-06-30').toISOString()).toBe('2027-06-30T21:59:59.999Z')
+    expect(stockholmDayEndUtc('2027-10-31').toISOString()).toBe('2027-10-31T22:59:59.999Z') // omställning till vintertid
+    expect(stockholmDayEndUtc('2027-01-04').toISOString()).toBe('2027-01-04T22:59:59.999Z')
+    expect(stockholmDayEndUtc('2027-03-27').toISOString()).toBe('2027-03-27T22:59:59.999Z') // före omställning
+    expect(stockholmDayEndUtc('2027-03-28').toISOString()).toBe('2027-03-28T21:59:59.999Z') // omställningsdygnet
   })
 })

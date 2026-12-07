@@ -1,6 +1,6 @@
 // Exempelregel för registret. Inte inkopplad i produktionskod (läge: logg).
 import { defineRule, type Period } from '../defineRule'
-import { beraknaFrist, fristUtfall, type FristDetalj } from '../frist'
+import { beraknaFrist, fristUtfall, type FristDetalj } from '../fristberakning'
 
 export type AckFristParams = { langd: number; enhet: 'minuter' }
 
@@ -22,8 +22,9 @@ const perioder: readonly Period<AckFristParams>[] = [
       avsnitt: 'EIFS 2025:1 s. 2; T 24.A r7 s. 11; Elmarknadshandboken s. 197; T 24.A r7 s. 12; Elmarknadshandboken s. 190',
       citat:
         'Mottagaren av Ediel-meddelanden ska kvittera mottagna meddelanden inom 30 minuter efter att rapporter och underrättelser har kommit mottagaren tillhanda.',
+      matrisId: 'EIFS-D-01-04-002',
     },
-    matrisId: ['EIFS-D-01-04-002', 'V36-AK-ACK-FRIST'],
+    matrisId: ['EIFS-D-01-04-002'],
     lage: 'logg',
   },
 ]
@@ -32,7 +33,7 @@ export default defineRule<'ACK-FRIST-30MIN', AckFristParams, AckFristFakta, Fris
   id: 'ACK-FRIST-30MIN',
   namn: 'Kvittensfrist 30 minuter',
   beskrivning:
-    'Mottagaren av ett Ediel-meddelande ska kvittera det (CONTRL, APERAK eller UTILTS-ERR) inom 30 minuter från att meddelandet kom mottagaren tillhanda.',
+    'Mottagaren av Ediel-meddelanden ska kvittera mottagna meddelanden inom 30 minuter efter att de har kommit mottagaren tillhanda. Fristen räknas från den tidpunkten.',
   gor: 'Räknar fram kvittensfristen från tidpunkten då meddelandet kom tillhanda och avgör om kvittensen skickades i tid, saknas efter fristen eller fortfarande kan skickas.',
   kategori: 'kvittens',
   steg: 'kvittens',

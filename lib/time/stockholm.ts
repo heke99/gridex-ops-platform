@@ -1,8 +1,11 @@
 const STOCKHOLM_TIME_ZONE = 'Europe/Stockholm'
 const DAY_MS = 24 * 60 * 60 * 1000
 
-function formatter() {
-  return new Intl.DateTimeFormat('sv-SE', {
+let cachedFormatter: Intl.DateTimeFormat | null = null
+
+function formatter(): Intl.DateTimeFormat {
+  // Intl.DateTimeFormat är dyr att skapa; samma instans återanvänds.
+  return (cachedFormatter ??= new Intl.DateTimeFormat('sv-SE', {
     timeZone: STOCKHOLM_TIME_ZONE,
     year: 'numeric',
     month: '2-digit',
@@ -11,7 +14,7 @@ function formatter() {
     minute: '2-digit',
     second: '2-digit',
     hourCycle: 'h23',
-  })
+  }))
 }
 
 function partsFor(date: Date): Record<string, number> {
@@ -109,6 +112,16 @@ export function stockholmDateForInstant(value: string | Date): string {
   return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
 }
 
+
+/**
+ * Sista millisekunden av ett kalenderdygn i Stockholm (inklusiv gräns för en
+ * dagsfrist). Midnatt är aldrig tvetydig i Stockholm, eftersom omställningen
+ * sker kl. 02–03.
+ */
+export function stockholmDayEndUtc(isoDate: string): Date {
+  const [year, month, day] = addCalendarDays(strictIsoDate(isoDate), 1).split('-').map(Number)
+  return new Date(stockholmLocalToUtc({ year, month, day }).getTime() - 1)
+}
 
 export function stockholmDateTimeInputValue(instant: Date): string {
   const parts = partsFor(instant)

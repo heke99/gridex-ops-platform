@@ -7,7 +7,8 @@
 // data för 2026–2030 och granskas som diff; datum utanför tabellen ger fel
 // (fail closed) i stället för en gissning.
 
-import { addDays, assertIsoDatum, weekday, type IsoDatum } from './stockholm'
+import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
+import type { IsoDatum } from '../defineRule'
 
 export type DagTyp = 'allmän helgdag' | 'midsommarafton' | 'julafton' | 'nyårsafton'
 
@@ -100,8 +101,22 @@ const DAGAR: ReadonlyArray<readonly [IsoDatum, string]> = [
 const AFTNAR = new Set<string>(['midsommarafton', 'julafton', 'nyårsafton'])
 const NAMN = new Map<string, string>(DAGAR)
 
+function addDays(datum: IsoDatum, days: number): IsoDatum {
+  return addCalendarDays(datum, days) as IsoDatum
+}
+
+/** 0 = söndag, 6 = lördag. */
+function weekday(datum: IsoDatum): number {
+  return new Date(`${datum}T00:00:00Z`).getUTCDay()
+}
+
 function assertInomKalender(datum: string): IsoDatum {
-  const valid = assertIsoDatum(datum)
+  let valid: IsoDatum
+  try {
+    valid = strictIsoDate(datum) as IsoDatum
+  } catch {
+    throw new Error(`ediel_rule_invalid_date:${datum}`)
+  }
   const year = Number(valid.slice(0, 4))
   if (year < KALENDER_FORSTA_AR || year > KALENDER_SISTA_AR) {
     throw new Error(`ediel_calendar_out_of_range:${datum}`)

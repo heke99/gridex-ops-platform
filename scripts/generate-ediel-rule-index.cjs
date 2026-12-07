@@ -12,49 +12,84 @@ const ts = require('typescript')
 
 const RULES_DIR = 'lib/ediel/rules'
 const INDEX_FILE = `${RULES_DIR}/index.generated.ts`
-const NOT_RULE_DIRS = new Set(['calendar', 'generated'])
+// Den enda tillåtna filen utanför rules/. Den har inga egna importer.
+const ALLOWED_EXTERNAL = ['lib/time/stockholm.ts']
+// Infrastrukturfiler i rules/. Alla andra .ts-filer måste vara <kategori>/<ID>.ts.
+const INFRA_FILES = new Set([
+  'calendar/sfs1930_173.ts',
+  'defineRule.ts',
+  'fristberakning.ts',
+  'index.generated.ts',
+  'registry.ts',
+])
+const RESERVED_DIRS = new Set(['calendar', 'generated'])
+const RULE_FILE = /^([a-z]+)\/([A-Z0-9][A-Z0-9-]*)\.ts$/
 const REGISTRY_MODULES = new Set(['registry.ts', 'index.generated.ts'])
+const REGEL_MARKE = Symbol.for('gridex.ediel.defineRule')
 
 function normalize(file) {
   return file.replaceAll('\\', '/')
 }
 
-/** Regelfiler: en nivå ned under rules/, utom kalender och genererat. Sorterade. */
-function discoverRuleFiles(root) {
+const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex')
+
+/** Alla .ts-filer under rules/, relativa till rules/, sorterade. */
+function listRuleTree(root) {
   const base = path.join(root, RULES_DIR)
   const files = []
-  for (const dir of fs.readdirSync(base, { withFileTypes: true })) {
-    if (!dir.isDirectory() || NOT_RULE_DIRS.has(dir.name)) continue
-    for (const entry of fs.readdirSync(path.join(base, dir.name), { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.ts') && !/\.(?:test|spec)\.ts$/.test(entry.name)) {
-        files.push(normalize(path.join(RULES_DIR, dir.name, entry.name)))
-      }
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.name.endsWith('.ts')) files.push(normalize(path.relative(base, full)))
     }
   }
+  walk(base)
   return files.sort()
 }
 
+/** Delar trädet i regelfiler och otillåtna filer. Infrastrukturfiler hoppas över. */
+function discoverRuleFiles(root) {
+  const ruleFiles = []
+  const violations = []
+  for (const relative of listRuleTree(root)) {
+    if (INFRA_FILES.has(relative)) continue
+    const match = RULE_FILE.exec(relative)
+    if (!match || RESERVED_DIRS.has(match[1])) {
+      violations.push(`${RULES_DIR}/${relative}: varken infrastrukturfil eller regelfil på <kategori>/<ID>.ts`)
+    } else {
+      ruleFiles.push(`${RULES_DIR}/${relative}`)
+    }
+  }
+  return { ruleFiles, violations }
+}
+
 /**
- * TS-laddare som bara får läsa filer under lib/ediel/rules. Med
- * allowRegistry=false vägrar den registry.ts och index.generated.ts, vilket
- * stoppar cirkulära importer från regelfiler.
+ * TS-laddare som bara får läsa filer under lib/ediel/rules och den importfria
+ * lib/time/stockholm.ts. Med allowRegistry=false vägrar den registry.ts och
+ * index.generated.ts, vilket stoppar cirkulära importer från regelfiler.
+ * `sources` samlar texten för varje laddad fil (för utgåvans hash).
  */
 function createLoader(root, { allowRegistry = false } = {}) {
   const rulesRoot = path.join(root, RULES_DIR) + path.sep
+  const external = new Set(ALLOWED_EXTERNAL.map((file) => path.join(root, file)))
   const cache = new Map()
+  const sources = new Map()
   function load(file) {
     const absolute = path.extname(file) === '.ts' ? file : `${file}.ts`
-    if (!absolute.startsWith(rulesRoot)) {
-      throw new Error(`ediel_rule_import_outside_rules:${normalize(path.relative(root, absolute))}`)
+    const relative = normalize(path.relative(root, absolute))
+    if (!absolute.startsWith(rulesRoot) && !external.has(absolute)) {
+      throw new Error(`ediel_rule_import_outside_rules:${relative}`)
     }
-    const relativeToRules = normalize(path.relative(rulesRoot, absolute))
-    if (!allowRegistry && REGISTRY_MODULES.has(relativeToRules)) {
-      throw new Error(`ediel_rule_imports_registry:${relativeToRules}`)
+    if (!allowRegistry && REGISTRY_MODULES.has(normalize(path.relative(rulesRoot, absolute)))) {
+      throw new Error(`ediel_rule_imports_registry:${relative}`)
     }
     if (cache.has(absolute)) return cache.get(absolute).exports
     const module = { exports: {} }
     cache.set(absolute, module)
-    const output = ts.transpileModule(fs.readFileSync(absolute, 'utf8'), {
+    const text = fs.readFileSync(absolute, 'utf8')
+    sources.set(relative, sha256(text.replace(/\r\n/g, '\n')))
+    const output = ts.transpileModule(text, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     }).outputText
     const localRequire = (name) => {
@@ -65,13 +100,37 @@ function createLoader(root, { allowRegistry = false } = {}) {
     new Function('require', 'module', 'exports', output)(localRequire, module, module.exports)
     return module.exports
   }
+  load.sources = sources
   return load
 }
 
-/** Laddar alla regler. Returnerar [{ file, rule }] i filordning. */
+/**
+ * Laddar alla regler. Ett fel i en fil blir en violation, inte en krasch.
+ * Returnerar { entries: [{ file, rule }], sources, violations }.
+ */
 function loadRules(root) {
+  const { ruleFiles, violations } = discoverRuleFiles(root)
   const load = createLoader(root)
-  return discoverRuleFiles(root).map((file) => ({ file, rule: load(path.join(root, file)).default }))
+  const entries = []
+  for (const file of ruleFiles) {
+    let rule
+    try {
+      rule = load(path.join(root, file)).default
+    } catch (error) {
+      violations.push(`${file}: kunde inte laddas: ${error.message}`)
+      continue
+    }
+    if (!rule || rule[REGEL_MARKE] !== true) {
+      violations.push(`${file}: default-export saknas eller är inte skapad med defineRule`)
+      continue
+    }
+    const [kategori, name] = file.slice(RULES_DIR.length + 1).replace(/\.ts$/, '').split('/')
+    if (name !== rule.id) violations.push(`${file}: filnamnet ska vara lika med id ${rule.id}`)
+    if (kategori !== rule.kategori) violations.push(`${file}: katalogen ska vara lika med kategori ${rule.kategori}`)
+    entries.push({ file, rule })
+  }
+  const sources = [...load.sources.entries()].sort(([a], [b]) => (a < b ? -1 : 1))
+  return { entries, sources, violations }
 }
 
 function canonical(value) {
@@ -88,17 +147,21 @@ function canonical(value) {
   return value
 }
 
-/** sha256 över alla regler och perioder i id-ordning (kanonisk JSON utan funktioner). */
-function editionHashOf(rules) {
+/**
+ * sha256 över alla regler och perioder i id-ordning (kanonisk JSON) och över
+ * källtexten till varje fil som reglerna laddar: regelfilerna (evaluate),
+ * fristberäkningen, helgdagstabellen, defineRule och lib/time/stockholm.ts.
+ */
+function editionHashOf(rules, sources) {
   const sorted = [...rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-  return crypto.createHash('sha256').update(JSON.stringify(canonical(sorted))).digest('hex')
+  return sha256(JSON.stringify({ kallkod: sources, regler: canonical(sorted) }))
 }
 
 function identifier(id) {
   return `regel_${String(id).replace(/[^A-Za-z0-9]/g, '_')}`
 }
 
-function renderIndex(entries) {
+function renderIndex(entries, sources) {
   const lines = [
     '// GENERERAD FIL. Ändra inte för hand.',
     '// Skapas av: node scripts/generate-ediel-rule-index.cjs',
@@ -112,24 +175,32 @@ function renderIndex(entries) {
   lines.push('', 'export const ALL_RULES = [')
   for (const { rule } of entries) lines.push(`  ${identifier(rule.id)},`)
   lines.push('] as const', '')
-  lines.push('/** sha256 över alla regler och perioder (kanonisk JSON, utan funktioner). */')
-  lines.push(`export const EDIEL_RULE_EDITION_HASH = '${editionHashOf(entries.map((entry) => entry.rule))}'`, '')
+  lines.push('/** sha256 över regler, perioder och källtexten som reglerna laddar. */')
+  lines.push(`export const EDIEL_RULE_EDITION_HASH = '${editionHashOf(entries.map((entry) => entry.rule), sources)}'`, '')
   return lines.join('\n')
 }
 
 module.exports = {
+  ALLOWED_EXTERNAL,
   INDEX_FILE,
   RULES_DIR,
   createLoader,
   discoverRuleFiles,
   editionHashOf,
+  listRuleTree,
   loadRules,
   renderIndex,
 }
 
 if (require.main === module) {
   const root = path.resolve(__dirname, '..')
-  const expected = renderIndex(loadRules(root))
+  const { entries, sources, violations } = loadRules(root)
+  if (violations.length) {
+    console.error(`Regelträdet har ${violations.length} fel; indexet skrivs inte.`)
+    for (const violation of violations) console.error(`- ${violation}`)
+    process.exit(1)
+  }
+  const expected = renderIndex(entries, sources)
   const target = path.join(root, INDEX_FILE)
   if (process.argv.includes('--check')) {
     const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : ''
