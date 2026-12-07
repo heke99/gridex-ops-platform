@@ -7,20 +7,18 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   reads: [] as string[], rpc: vi.fn(),
-  rows: { Z03: [] as object[], Z13: [] as object[], ack: [] as object[] },
-  readError: null as null | 'ack' | 'Z03' | 'Z13',
+  rows: { ack: [] as object[] },
+  readError: false,
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     rpc: io.rpc,
     from: (table: string) => {
-      let kind: 'ack' | 'Z03' | 'Z13' = 'ack'
       const chain: Record<string, unknown> = {}
-      for (const method of ['select', 'in', 'is', 'not', 'lt', 'gte', 'order']) chain[method] = () => chain
-      chain.eq = (column: string, value: 'Z03' | 'Z13') => { if (column === 'message_code') kind = value; return chain }
+      for (const method of ['select', 'in', 'is', 'not', 'lt', 'eq']) chain[method] = () => chain
       chain.limit = async () => {
-        io.reads.push(`${table}:${kind}`)
-        return io.readError === kind ? { data: null, error: { message: 'synthetic read failure' } } : { data: io.rows[kind], error: null }
+        io.reads.push(table)
+        return io.readError ? { data: null, error: { message: 'synthetic read failure' } } : { data: io.rows.ack, error: null }
       }
       return chain
     },
@@ -30,29 +28,45 @@ vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
 import { createInboundOverdueTasks } from '@/lib/inbound-mail/inboundOverdueMonitor'
 
-const row = (n: number) => ({ id: `5c3e0008-0000-4000-8000-${String(n).padStart(12, '0')}`, company_id: '5c3e0008-0000-4000-8000-000000000001',
-  request_type: 'supplier_switch', sent_at: '2027-01-01T09:00:00Z', source_type: null, source_id: null })
+const id = (n: number) => `5c3e0008-0000-4000-8000-${String(n).padStart(12, '0')}`
+const company = '5c3e0008-0000-4000-8000-000000000001'
+const ack = (n: number) => ({ id: id(n), company_id: company })
+const z03 = (n: number) => ({ id: id(n), company_id: company, request_type: 'supplier_switch', sent_at: '2027-01-01T09:00:00Z' })
 const checkedAt = '2027-01-03T09:00:00Z'
-const answer = (name: string) => name === 'gridex_record_z04l_overdue_task_v1' ? 'created' : name === 'gridex_ediel_z14_reminders_v1' ? 0 : true
+let candidates: object[][] = []
+const answer = (name: string) => name === 'gridex_z04l_watch_candidates_v1' ? (candidates.shift() ?? [])
+  : name === 'gridex_record_z04l_overdue_task_v1' ? 'created' : name === 'gridex_ediel_z14_reminders_v1' ? 0 : true
 beforeEach(() => {
-  io.reads.length = 0; io.rpc.mockReset(); io.readError = null
-  io.rows = { ack: [row(1), row(2)], Z03: [row(3)], Z13: [] }
+  io.reads.length = 0; io.rpc.mockReset(); io.readError = false
+  io.rows = { ack: [ack(1), ack(2)] }
+  candidates = [[z03(3)]]
 })
 
-it('uses one atomic command per candidate, two bounded reads and one reminder command', async () => {
+it('uses one atomic command per candidate, one bounded read, one candidate page and one reminder command', async () => {
   io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
   const result = await createInboundOverdueTasks({ checkedAt })
-  expect(io.reads).toEqual(['outbound_requests:ack', 'outbound_requests:Z03'])
+  expect(io.reads).toEqual(['outbound_requests'])
   expect(io.rpc.mock.calls.map(call => call[0])).toEqual([
     'gridex_record_inbound_overdue_task_v1', 'gridex_record_inbound_overdue_task_v1',
-    'gridex_record_z04l_overdue_task_v1', 'gridex_ediel_z14_reminders_v1',
+    'gridex_z04l_watch_candidates_v1', 'gridex_record_z04l_overdue_task_v1', 'gridex_ediel_z14_reminders_v1',
   ])
   expect(result).toMatchObject({ ackOverdue: 2, z04Overdue: 1, z14Overdue: 0, unavailable: [], failedWrites: 0 })
 })
 
-it('reports a read failure as unavailable instead of zero work', async () => {
+it('pages the Z04L candidates with the key (sent_at, id) until a short page', async () => {
   io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
-  io.readError = 'Z03'
+  candidates = [[z03(3), z03(4)], [z03(5)]]
+  expect(await createInboundOverdueTasks({ checkedAt, limit: 2 })).toMatchObject({ z04Overdue: 3 })
+  const pages = io.rpc.mock.calls.filter(call => call[0] === 'gridex_z04l_watch_candidates_v1').map(call => call[1])
+  expect(pages).toEqual([
+    expect.objectContaining({ p_after_sent_at: null, p_after_id: null, p_limit: 2, p_request_types: ['supplier_switch'] }),
+    expect.objectContaining({ p_after_sent_at: '2027-01-01T09:00:00Z', p_after_id: id(4), p_limit: 2 }),
+  ])
+})
+
+it('reports a candidate read failure as unavailable instead of zero work', async () => {
+  io.rpc.mockImplementation(async (name: string) => name === 'gridex_z04l_watch_candidates_v1'
+    ? { data: null, error: { message: 'synthetic read failure' } } : { data: answer(name), error: null })
   const result = await createInboundOverdueTasks({ checkedAt })
   expect(result.unavailable).toEqual(['z04_overdue'])
   expect(result.ackOverdue).toBe(2)
@@ -67,6 +81,7 @@ it('reports a failed reminder command as unavailable', async () => {
 it('counts failed atomic writes separately from already existing tasks', async () => {
   io.rpc.mockResolvedValueOnce({ data: null, error: { message: 'synthetic write failure' } })
     .mockResolvedValueOnce({ data: false, error: null })
+    .mockResolvedValueOnce({ data: [z03(3)], error: null })
     .mockResolvedValueOnce({ data: 'created', error: null })
     .mockResolvedValueOnce({ data: 0, error: null })
   const result = await createInboundOverdueTasks({ checkedAt })

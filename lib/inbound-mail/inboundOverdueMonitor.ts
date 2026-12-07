@@ -1,23 +1,21 @@
 import { messageForRequestType } from '@/lib/ediel/messageSemantics'
-import { evaluateRule, getRule, param } from '@/lib/ediel/rules/registry'
+import { evaluateRule, getRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
-import { tenantDb } from '@/lib/supabase/tenantDb'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 
 /** Z14-påminnelsen är intern: den skapar en uppgift men rör aldrig utskicket. */
 export const Z14_REMINDER_AFTER_MINUTES = 24 * 60
 
 // Request types that can carry a Z03. Which Z03 variants start the Z04L
-// deadline is the registry's decision (Z04L-FRIST, utlosandeVarianter).
+// deadline is the registry's decision (Z04L-FRIST, utlosandeVarianter), read
+// per row at its delivery time by evaluateRule.
 const Z03_REQUEST_TYPES = ['supplier_switch', 'customer_and_supplier_change', 'move_in', 'supplier_switch_cancellation'] as const
-// A Z03L whose switch request is being or has been cancelled (Z03C) is not watched.
-const WITHDRAWN_SWITCH_STATUSES: readonly string[] = ['cancellation_requested', 'cancellation_sent', 'cancelled', 'cancelled_before_start']
-const ACCEPTED_STATUSES = ['syntax_accepted', 'application_accepted', 'acknowledged']
 
 type OverdueMonitor = 'ack_overdue' | 'z04_overdue' | 'z14_overdue'
 // The registry-driven watch functions are newer than the generated database
 // types; their arguments are validated by the functions themselves.
-type WatchRpc = 'gridex_record_z04l_overdue_task_v1' | 'gridex_ediel_z14_reminders_v1' | 'gridex_ediel_close_z14_reminder_v1'
+type WatchRpc = 'gridex_z04l_watch_candidates_v1' | 'gridex_record_z04l_overdue_task_v1' | 'gridex_record_z04l_anchor_missing_task_v1'
+  | 'gridex_ediel_z14_reminders_v1' | 'gridex_ediel_close_z14_reminder_v1'
 function watchRpc(name: WatchRpc, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> {
   const call = supabaseService.rpc.bind(supabaseService) as unknown as (name: WatchRpc, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
   return call(name, args)
@@ -30,12 +28,14 @@ function z03Variant(requestType: unknown): string | null {
   return message?.messageCode === 'Z03' && message.subtype ? `Z03${message.subtype}` : null
 }
 
+const z04lPeriods = () => getRule('Z04L-FRIST').perioder
+
 /**
  * Start of the rule's first period. A Z03L delivered earlier has no valid
  * period (the registry fails closed), so it is not read and not watched.
  */
 function z04lWatchStart(): string {
-  const first = getRule('Z04L-FRIST').perioder.map((period) => period.giltigFran).filter((value) => value !== null).sort()[0]
+  const first = z04lPeriods().map((period) => period.giltigFran).filter((value) => value !== null).sort()[0]
   const [year, month, day] = String(first).split('-').map(Number)
   return stockholmLocalToUtc({ year, month, day }).toISOString()
 }
@@ -48,51 +48,39 @@ const UNIT_MS: Readonly<Record<string, number>> = { minuter: 60_000, timmar: 3_6
  * whole days are a safe lower bound.
  */
 function z04lShortestDeadlineMs(): number {
-  return Math.min(...getRule('Z04L-FRIST').perioder.map((period) => Number(period.params.langd) * (UNIT_MS[String(period.params.enhet)] ?? 0)))
+  return Math.min(...z04lPeriods().map((period) => Number(period.params.langd) * (UNIT_MS[String(period.params.enhet)] ?? 0)))
 }
 
-/** Request types whose Z03 variant starts the Z04L deadline at `at`, per the registry. */
-function z04lRequestTypes(at: string): string[] {
-  const variants = param('Z04L-FRIST', 'utlosandeVarianter', at) as readonly string[]
-  return Z03_REQUEST_TYPES.filter((type) => variants.includes(z03Variant(type) ?? ''))
+/**
+ * Request types whose Z03 variant starts the deadline in any period. This only
+ * narrows the read; each row is then evaluated at its own delivery time.
+ */
+function z04lRequestTypes(): string[] {
+  const variants = new Set(z04lPeriods().flatMap((period) => period.params.utlosandeVarianter as readonly string[]))
+  return Z03_REQUEST_TYPES.filter((type) => variants.has(z03Variant(type) ?? ''))
 }
 
-async function withdrawnSwitchIds(rows: Row[]): Promise<Set<string>> {
-  const byCompany = new Map<string, string[]>()
-  for (const row of rows) {
-    const companyId = text(row.company_id), sourceId = text(row.source_id)
-    if (!companyId || !sourceId || row.source_type !== 'supplier_switch_request') continue
-    byCompany.set(companyId, [...(byCompany.get(companyId) ?? []), sourceId])
-  }
-  const withdrawn = new Set<string>()
-  for (const [companyId, ids] of byCompany) {
-    const query = tenantDb(companyId).from('supplier_switch_requests').select('id, status') as {
-      in: (column: string, values: string[]) => PromiseLike<{ data: Row[] | null; error: unknown }>
-    }
-    const { data, error } = await query.in('id', ids)
-    if (error) throw new Error('z04l_switch_state_unavailable', { cause: error })
-    for (const switchRow of data ?? []) {
-      if (WITHDRAWN_SWITCH_STATUSES.includes(String(switchRow.status))) withdrawn.add(`${companyId}:${String(switchRow.id)}`)
-    }
-  }
-  return withdrawn
-}
-
-type Z04lOutcome = 'created' | 'existing' | 'skipped' | 'failed'
+type Z04lOutcome = 'created' | 'existing' | 'skipped' | 'failed' | 'write_failed'
 
 /**
  * Z04L-bevakningen: fristen räknas av regelregistret (Z04L-FRIST) från
- * leveranstiden för Z03L. Bara Z03L bevakas; avvisad och återtagen Z03L inte.
+ * leveranstiden för Z03L, med perioden och läget vid leveranstiden. Bara Z03L
+ * bevakas; avvisade och återtagna Z03L har databasfrågan redan filtrerat bort.
+ * En rad utan leveranstid räknas som misslyckad och får en manuell uppgift.
  */
-async function recordZ04lOverdue(row: Row, withdrawn: Set<string>, checkedAt: string): Promise<Z04lOutcome> {
+async function recordZ04lOverdue(row: Row, checkedAt: string): Promise<Z04lOutcome> {
   const companyId = text(row.company_id), requestId = text(row.id), sentAt = text(row.sent_at)
-  if (!companyId || !requestId || !sentAt) return 'skipped'
-  const sourceId = text(row.source_id)
+  if (!companyId || !requestId) return 'failed'
+  if (!sentAt) {
+    const { error } = await watchRpc('gridex_record_z04l_anchor_missing_task_v1', { p_company_id: companyId, p_request_id: requestId, p_checked_at: checkedAt })
+    if (error) console.warn('[inbound-overdue] Kunde inte spara Z04L-uppgift för saknad leveranstid', error)
+    return error ? 'write_failed' : 'failed'
+  }
   let result: ReturnType<typeof evaluateRule>
   try {
     result = evaluateRule('Z04L-FRIST', {
       utlosandeVariant: z03Variant(row.request_type),
-      z03lStatus: sourceId && withdrawn.has(`${companyId}:${sourceId}`) ? 'aterkallad' : 'aktiv',
+      z03lStatus: 'aktiv',
       z04lMottagenAt: null,
       kontrolleradAt: checkedAt,
     }, sentAt)
@@ -101,17 +89,48 @@ async function recordZ04lOverdue(row: Row, withdrawn: Set<string>, checkedAt: st
     return 'failed'
   }
   if (result.utfall.status !== 'fail') return 'skipped'
-  const dueAt = String(result.utfall.detalj?.fristTill)
   const { data, error } = await watchRpc('gridex_record_z04l_overdue_task_v1', {
-    p_company_id: companyId, p_request_id: requestId, p_checked_at: checkedAt, p_due_at: dueAt,
+    p_company_id: companyId, p_request_id: requestId, p_checked_at: checkedAt, p_due_at: String(result.utfall.detalj?.fristTill),
     p_rule_id: result.ruleId, p_edition_hash: result.editionHash,
     p_period_from: result.period.giltigFran, p_period_mode: result.period.lage,
   })
   if (error) {
     console.warn('[inbound-overdue] Kunde inte spara Z04L-bevakning', error)
-    return 'failed'
+    return 'write_failed'
   }
   return data === 'created' || data === 'existing' ? data : 'skipped'
+}
+
+/**
+ * Walks every Z04L candidate page by page with the key (sent_at, id). There is
+ * no cap: the read only returns rows that are not withdrawn and have no Z04L
+ * task yet, so the window holds only Z03L that may still need an alarm.
+ */
+async function watchZ04l(checkedAt: string, pageSize: number) {
+  const counts = { created: 0, failed: 0, writeFailed: 0, scanned: 0, available: true }
+  let cursor: { sentAt: string | null; id: string } | null = null
+  for (;;) {
+    const { data, error } = await watchRpc('gridex_z04l_watch_candidates_v1', {
+      p_request_types: z04lRequestTypes(), p_min_sent_at: z04lWatchStart(),
+      p_max_sent_at: new Date(Date.parse(checkedAt) - z04lShortestDeadlineMs()).toISOString(),
+      p_after_sent_at: cursor?.sentAt ?? null, p_after_id: cursor?.id ?? null, p_limit: pageSize,
+    })
+    if (error || !Array.isArray(data)) {
+      console.warn('[inbound-overdue] Kunde inte läsa Z04L-bevakning', error)
+      counts.available = false
+      return counts
+    }
+    for (const row of data as Row[]) {
+      counts.scanned += 1
+      const outcome = await recordZ04lOverdue(row, checkedAt)
+      if (outcome === 'created') counts.created += 1
+      else if (outcome === 'failed') counts.failed += 1
+      else if (outcome === 'write_failed') counts.writeFailed += 1
+    }
+    const last = (data as Row[]).at(-1)
+    if (data.length < pageSize || !last || !text(last.id)) return counts
+    cursor = { sentAt: text(last.sent_at), id: String(last.id) }
+  }
 }
 
 /** Z14 har kommit: stäng den interna påminnelsen för utskicket inom bolaget. */
@@ -125,11 +144,14 @@ export async function closeZ14ReminderOnArrival(input: { companyId: string; requ
 
 export async function createInboundOverdueTasks(input: {
   ackDeadlineMinutes?: number
+  /** Sidstorlek. Z04L-bevakningen bläddrar igenom alla sidor. */
   limit?: number
   /** Kontrolltidpunkt (ISO). Standard: nu. */
   checkedAt?: string
 } = {}): Promise<{
   ackOverdue: number; z04Overdue: number; z14Overdue: number
+  /** Z03L the Z04L watch could not evaluate (no delivery time or no rule period). Each gets a manual task or a warning. */
+  z04Failed: number
   /** Monitors whose candidate read failed: their zero count means unknown, not "no work". */
   unavailable: OverdueMonitor[]
   failedWrites: number
@@ -171,31 +193,10 @@ export async function createInboundOverdueTasks(input: {
     unavailable.push('ack_overdue')
   }
 
-  const z04Read = await supabaseService
-    .from('outbound_requests')
-    .select('id, company_id, request_type, sent_at, source_type, source_id')
-    .in('status', ACCEPTED_STATUSES)
-    .eq('message_code', 'Z03')
-    .in('request_type', z04lRequestTypes(now))
-    .not('company_id', 'is', null)
-    .gte('sent_at', z04lWatchStart())
-    .lt('sent_at', new Date(Date.parse(now) - z04lShortestDeadlineMs()).toISOString())
-    .order('sent_at', { ascending: true })
-    .limit(limit)
-
-  let withdrawn: Set<string> | null = null
-  if (!z04Read.error) {
-    try { withdrawn = await withdrawnSwitchIds((z04Read.data ?? []) as Row[]) } catch (error) {
-      console.warn('[inbound-overdue] Kunde inte läsa återtagna leverantörsbyten', error)
-    }
-  } else console.warn('[inbound-overdue] Kunde inte läsa Z04L-bevakning', z04Read.error)
-  if (withdrawn) {
-    for (const row of (z04Read.data ?? []) as Row[]) {
-      const outcome = await recordZ04lOverdue(row, withdrawn, now)
-      if (outcome === 'created') z04Overdue += 1
-      else if (outcome === 'failed') failedWrites += 1
-    }
-  } else unavailable.push('z04_overdue')
+  const z04 = await watchZ04l(now, limit)
+  if (z04.available) z04Overdue = z04.created
+  else unavailable.push('z04_overdue')
+  failedWrites += z04.writeFailed
 
   const { data: z14Data, error: z14Error } = await watchRpc('gridex_ediel_z14_reminders_v1', {
     p_checked_at: now, p_after_minutes: Z14_REMINDER_AFTER_MINUTES, p_limit: limit,
@@ -205,5 +206,5 @@ export async function createInboundOverdueTasks(input: {
     unavailable.push('z14_overdue')
   } else z14Overdue = typeof z14Data === 'number' ? z14Data : 0
 
-  return { ackOverdue, z04Overdue, z14Overdue, unavailable, failedWrites }
+  return { ackOverdue, z04Overdue, z14Overdue, z04Failed: z04.failed, unavailable, failedWrites }
 }

@@ -1,4 +1,5 @@
-// Exempelregel för registret. Inte inkopplad i produktionskod (läge: logg).
+// Z04L-bevakningen i lib/inbound-mail/inboundOverdueMonitor.ts kör regeln
+// (läge: aktiv enligt ägarbeslutet i rättningsplanen 2026-12-07, steg 2).
 // Regeln är data; utvärderaren `frist` i utvarderare/frist.ts kör den.
 // Fakta: utlosandeVariant (Z03-varianten som startade ärendet), z03lStatus
 // ('aktiv', 'avvisad' eller 'aterkallad'; bara ett byte som kan godkännas
@@ -78,7 +79,7 @@ export default defineRule({
         },
       ],
       matrisId: ['P-05', 'P-05-SVAR', 'Z04L-Z04LK-CONFIRM-3D', 'EIFS-D-11-06-001'],
-      lage: 'logg',
+      lage: 'aktiv',
     },
     {
       giltigFran: '2026-12-31',
@@ -149,7 +150,7 @@ export default defineRule({
         },
       ],
       matrisId: ['P-05-LUCKA', 'VD01-CAL', 'BD-03-LUCKA'],
-      lage: 'logg',
+      lage: 'aktiv',
     },
   ],
   vidFel: {

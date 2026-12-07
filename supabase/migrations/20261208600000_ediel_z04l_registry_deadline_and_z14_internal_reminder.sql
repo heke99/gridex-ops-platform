@@ -8,7 +8,13 @@
 --    en Z03L (request_type supplier_switch) i positivt kvitterat läge, att den
 --    inte är återtagen, att ankaret är leveranstiden (sent_at), att fristen
 --    ligger efter ankaret och att fristen har passerat vid p_checked_at.
---    Z03LK och Z03C bevakas inte.
+--    Z03LK och Z03C bevakas inte. Regelns läge styr effekten: i 'aktiv' sätts
+--    utskicket till waiting_attention; i 'logg' och 'manuell' skapas bara den
+--    interna uppgiften med läget i metadata.
+--    Kandidaterna läses med gridex_z04l_watch_candidates_v1. Den filtrerar bort
+--    återtagna Z03L och Z03L som redan har en Z04L-uppgift och bläddrar med
+--    nyckeln (sent_at, id), så att inget tak tappar rader. En Z03L utan
+--    leveranstid får en manuell uppgift i stället för att tappas.
 -- 2. Z14-påminnelsen efter 24 timmar är intern. Den skapar en uppgift och rör
 --    aldrig utskicket: ingen status, inget failure_reason och ingen nekad- eller
 --    timeoutmarkering. Högst en påminnelse per utskick (unikt index).
@@ -76,8 +82,86 @@ BEGIN
 END;
 $body$;
 
+-- Z04L-uppgifter från den här bevakningen: högst en per utskick, bolag och typ.
+CREATE UNIQUE INDEX customer_operation_tasks_ediel_z04l_source_uidx
+  ON public.customer_operation_tasks (company_id, task_type, ((metadata->>'sourceId')))
+  WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor';
+
+-- Kandidater för Z04L-bevakningen, en sida i taget med nyckeln (sent_at, id).
+-- Rader utan sent_at kommer först. Återtagna Z03L (leverantörsbytet i samma
+-- bolag är annullerat eller på väg att annulleras) och Z03L som redan har en
+-- Z04L-uppgift ingår inte, så sidorna fylls bara av rader som kan behöva larm.
+CREATE FUNCTION public.gridex_z04l_watch_candidates_v1(
+  p_request_types text[], p_min_sent_at timestamptz, p_max_sent_at timestamptz,
+  p_after_sent_at timestamptz, p_after_id uuid, p_limit integer
+) RETURNS TABLE (id uuid, company_id uuid, request_type text, sent_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO 'pg_catalog'
+AS $body$
+BEGIN
+  IF p_request_types IS NULL OR p_min_sent_at IS NULL OR p_max_sent_at IS NULL
+     OR p_limit IS NULL OR p_limit < 1 OR p_limit > 1000 THEN
+    RAISE EXCEPTION 'z04l_candidates_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  RETURN QUERY
+  SELECT r.id, r.company_id, r.request_type, r.sent_at
+  FROM public.outbound_requests r
+  WHERE r.company_id IS NOT NULL AND r.message_code = 'Z03'
+    AND r.request_type = ANY (p_request_types)
+    AND r.status IN ('syntax_accepted','application_accepted','acknowledged')
+    AND (r.sent_at IS NULL OR (r.sent_at >= p_min_sent_at AND r.sent_at < p_max_sent_at))
+    AND NOT EXISTS (SELECT FROM public.supplier_switch_requests s
+      WHERE r.source_type = 'supplier_switch_request' AND s.company_id = r.company_id AND s.id = r.source_id
+        AND s.status IN ('cancellation_requested','cancellation_sent','cancelled','cancelled_before_start'))
+    AND NOT EXISTS (SELECT FROM public.customer_operation_tasks t
+      WHERE t.company_id = r.company_id AND t.task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing')
+        AND t.metadata->>'sourceId' = r.id::text)
+    AND (p_after_id IS NULL OR (coalesce(r.sent_at,'-infinity'::timestamptz), r.id)
+         > (coalesce(p_after_sent_at,'-infinity'::timestamptz), p_after_id))
+  ORDER BY coalesce(r.sent_at,'-infinity'::timestamptz), r.id
+  LIMIT p_limit;
+END;
+$body$;
+
+-- En Z03L utan leveranstid kan inte bevakas (fail closed): manuell uppgift,
+-- utskicket rörs inte. Svar: 'created', 'existing' eller 'skipped'.
+CREATE FUNCTION public.gridex_record_z04l_anchor_missing_task_v1(
+  p_company_id uuid, p_request_id uuid, p_checked_at timestamptz
+) RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog'
+AS $body$
+DECLARE
+  request public.outbound_requests%ROWTYPE;
+  inserted integer;
+BEGIN
+  IF p_company_id IS NULL OR p_request_id IS NULL OR p_checked_at IS NULL THEN
+    RAISE EXCEPTION 'z04l_anchor_missing_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO request FROM public.outbound_requests r
+    WHERE r.company_id = p_company_id AND r.id = p_request_id FOR UPDATE;
+  IF NOT FOUND OR request.message_code IS DISTINCT FROM 'Z03' OR request.sent_at IS NOT NULL
+     OR request.status NOT IN ('syntax_accepted','application_accepted','acknowledged') THEN
+    RETURN 'skipped';
+  END IF;
+  INSERT INTO public.customer_operation_tasks (
+    company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,metadata
+  ) VALUES (
+    request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_z04l_anchor_missing','open','high',
+    'Z04L kan inte bevakas: leveranstid saknas',
+    format('Utskick %s är kvitterat men saknar leveranstid, så Z04L-fristen kan inte räknas. Kontrollera utskicket och bevaka Z04L manuellt.',request.id),
+    jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,'ruleId','Z04L-FRIST',
+      'reason','anchor_missing','createdBy','ediel_z04l_registry_monitor','outboundRequest',jsonb_build_object(
+        'id',request.id,'company_id',request.company_id,'request_type',request.request_type,
+        'message_code',request.message_code,'status',request.status,'external_reference',request.external_reference))
+  ) ON CONFLICT (company_id, task_type, ((metadata->>'sourceId')))
+    WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
+    DO NOTHING;
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+  RETURN CASE WHEN inserted = 1 THEN 'created' ELSE 'existing' END;
+END;
+$body$;
+
 -- Z04L efter Z03L. Fristen kommer från regelregistret; databasen räknar ingen egen.
--- Svar: 'created' (ny uppgift), 'existing' (öppen uppgift fanns) eller 'skipped'.
+-- Regelns läge styr effekten: bara 'aktiv' sätter utskicket till waiting_attention.
+-- Svar: 'created' (ny uppgift), 'existing' (uppgift fanns) eller 'skipped'.
 CREATE FUNCTION public.gridex_record_z04l_overdue_task_v1(
   p_company_id uuid, p_request_id uuid, p_checked_at timestamptz, p_due_at timestamptz,
   p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text
@@ -85,7 +169,7 @@ CREATE FUNCTION public.gridex_record_z04l_overdue_task_v1(
 AS $body$
 DECLARE
   request public.outbound_requests%ROWTYPE;
-  existing_task boolean;
+  inserted integer;
 BEGIN
   IF p_company_id IS NULL OR p_request_id IS NULL OR p_checked_at IS NULL OR p_due_at IS NULL
      OR p_rule_id IS DISTINCT FROM 'Z04L-FRIST' OR p_edition_hash IS NULL OR p_edition_hash !~ '^[0-9a-f]{64}$'
@@ -114,16 +198,6 @@ BEGIN
     RETURN 'skipped';
   END IF;
 
-  SELECT EXISTS (SELECT FROM public.customer_operation_tasks t
-    WHERE t.company_id = request.company_id AND t.task_type = 'ediel_z04_overdue'
-      AND t.status = 'open' AND t.metadata @> jsonb_build_object('sourceId',request.id)
-  ) INTO existing_task;
-
-  UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = 'Z04L saknas efter fristen'
-    WHERE r.company_id = request.company_id AND r.id = request.id;
-  IF NOT FOUND THEN RAISE EXCEPTION 'z04l_overdue_request_update_rejected'; END IF;
-  IF existing_task THEN RETURN 'existing'; END IF;
-
   INSERT INTO public.customer_operation_tasks (
     company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,due_at,metadata
   ) VALUES (
@@ -132,16 +206,25 @@ BEGIN
     format('Leverantörsbyte %s (Z03L levererad %s) har inte fått Z04L inom fristen %s. Kontakta nätföretaget.',request.id,request.sent_at,p_due_at),
     p_due_at,
     jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,
-      'ruleId',p_rule_id,'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'periodMode',p_period_mode,
+      'ruleId',p_rule_id,'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'lage',p_period_mode,
       'anchor','Z03L_LEVERANSTID','anchorAt',request.sent_at,
       'createdBy','ediel_z04l_registry_monitor','outboundRequest',jsonb_build_object(
         'id',request.id,'company_id',request.company_id,'customer_id',request.customer_id,'site_id',request.site_id,
         'metering_point_id',request.metering_point_id,'grid_owner_id',request.grid_owner_id,'request_type',request.request_type,
         'message_family',request.message_family,'message_code',request.message_code,'sent_at',request.sent_at,
         'status',request.status,'external_reference',request.external_reference))
-  );
-  IF NOT FOUND THEN RAISE EXCEPTION 'z04l_overdue_task_insert_rejected'; END IF;
-  RETURN 'created';
+  ) ON CONFLICT (company_id, task_type, ((metadata->>'sourceId')))
+    WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
+    DO NOTHING;
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+
+  -- Bara en aktiv regel styr utskicket. I 'logg' och 'manuell' är uppgiften hela effekten.
+  IF p_period_mode = 'aktiv' THEN
+    UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = 'Z04L saknas efter fristen'
+      WHERE r.company_id = request.company_id AND r.id = request.id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'z04l_overdue_request_update_rejected'; END IF;
+  END IF;
+  RETURN CASE WHEN inserted = 1 THEN 'created' ELSE 'existing' END;
 END;
 $body$;
 
@@ -220,6 +303,10 @@ BEGIN
 END;
 $body$;
 
+REVOKE ALL ON FUNCTION public.gridex_z04l_watch_candidates_v1(text[],timestamptz,timestamptz,timestamptz,uuid,integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_z04l_watch_candidates_v1(text[],timestamptz,timestamptz,timestamptz,uuid,integer) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_record_z04l_anchor_missing_task_v1(uuid,uuid,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_record_z04l_anchor_missing_task_v1(uuid,uuid,timestamptz) TO service_role;
 REVOKE ALL ON FUNCTION public.gridex_record_z04l_overdue_task_v1(uuid,uuid,timestamptz,timestamptz,text,text,date,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_record_z04l_overdue_task_v1(uuid,uuid,timestamptz,timestamptz,text,text,date,text) TO service_role;
 REVOKE ALL ON FUNCTION public.gridex_ediel_z14_reminders_v1(timestamptz,integer,integer) FROM PUBLIC, anon, authenticated;

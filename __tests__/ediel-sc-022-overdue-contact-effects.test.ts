@@ -41,6 +41,13 @@ function definition(source: string, anchor: string) {
 }
 
 async function rpc(name: string, args: Row) {
+  if (name === 'gridex_z04l_watch_candidates_v1') {
+    await db().exec('SET LOCAL ROLE service_role')
+    try {
+      const result = await db().query<Row>('SELECT * FROM public.gridex_z04l_watch_candidates_v1($1,$2,$3,$4,$5,$6)', [args.p_request_types,args.p_min_sent_at,args.p_max_sent_at,args.p_after_sent_at,args.p_after_id,args.p_limit])
+      return { data: result.rows, error: null }
+    } finally { await db().exec('RESET ROLE') }
+  }
   if (name === 'gridex_ediel_z14_reminders_v1') {
     await db().exec('SET LOCAL ROLE service_role')
     try {
@@ -131,6 +138,7 @@ beforeAll(async () => {
     CREATE SCHEMA gridex_received_sources;CREATE TABLE gridex_received_sources.permission_transitions(source_message_id uuid,company_id uuid,previous_state jsonb,resulting_state jsonb,payload_hash text,qualified_original_message_id uuid,qualified_expected_message_code text,applied_at timestamptz DEFAULT now());
     CREATE TABLE gridex_received_sources.z02_core_applications(source_message_id uuid,company_id uuid,environment text,source_payload_hash text,originating_z01_message_id uuid,object_id text,identity_agency text,applied_at timestamptz DEFAULT now());
     CREATE TABLE outbound_requests(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,site_id uuid,metering_point_id uuid,grid_owner_id uuid,request_type text,message_family text,message_code text,source_type text,source_id uuid,sent_at timestamptz,acknowledged_at timestamptz,status text,external_reference text,updated_at timestamptz DEFAULT now(),failure_reason text);
+    CREATE TABLE supplier_switch_requests(id uuid PRIMARY KEY,company_id uuid,status text);
     CREATE TABLE customer_operation_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL,customer_id uuid NOT NULL,site_id uuid,metering_point_id uuid,task_type text,status text,priority text,title text,description text,metadata jsonb,created_at timestamptz DEFAULT now());
     CREATE TABLE grid_owner_data_requests(id uuid);CREATE TABLE customer_info_requests(id uuid);
     CREATE TABLE metering_access_permissions(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,status text,state_version integer,source_message_id uuid);
@@ -140,7 +148,7 @@ beforeAll(async () => {
     -- Unrelated national Z08 authority remains closed. Its function signature
     -- is planned in the current shared owner even for a Z13 short-circuit.
     CREATE FUNCTION gridex_supply_rescission.sender_v1(uuid,uuid) RETURNS boolean LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'SC022 unrelated Z08 authority must not execute';END$$;`)
-  await db().exec('GRANT SELECT,INSERT,UPDATE ON public.outbound_requests,public.customer_operation_tasks TO service_role')
+  await db().exec('GRANT SELECT,INSERT,UPDATE ON public.outbound_requests,public.customer_operation_tasks,public.supplier_switch_requests TO service_role')
   await db().exec(migration('20261123204700_register_atomic_ediel_overdue_task.sql'))
   await db().exec(migration('20261208600000_ediel_z04l_registry_deadline_and_z14_internal_reminder.sql'))
   const decoder = migration('20260930144205_ediel_permission_source_atomic_transitions.sql')
@@ -212,7 +220,7 @@ describe('SC022 actual source watch -> sweep -> persisted overdue task and opera
     expect(sweep).toMatchObject({ scopes: 2, observed: 1, manualReview: 1, fulfilled: 0, rejected: 0, blocked: [] })
     expect(sweep.nextActions[0]).toMatchObject({ companyId: company, environment: 'test', decision: { sourceMessageId: source.messageId, cause: 'business_watch_overdue', responsibility: 'tenant_operator', waitingFor: ['Z14'], allowedActions: ['read_source'], authorizesProviderEntry: false, automaticResendAllowed: false } })
     expect((await readEdielBusinessExpectations({ ...scope, messageId: source.messageId }))[0]).toMatchObject({ id: registered.id, status: 'manual_review', fulfilled_by_message_id: null, metadata: { remoteReceiptKnown: false, automaticResendAllowed: false } })
-    expect(await createInboundOverdueTasks()).toEqual({ ackOverdue: 0, z04Overdue: 0, z14Overdue: 1, unavailable: [], failedWrites: 0 })
+    expect(await createInboundOverdueTasks()).toEqual({ ackOverdue: 0, z04Overdue: 0, z14Overdue: 1, z04Failed: 0, unavailable: [], failedWrites: 0 })
     const tasks = await listAllOperationTasks(taskClient, { companyId: company, status: 'open' })
     expect(tasks).toHaveLength(1)
     // ediel-defect: C1-Z04-BEVAKNING — the 24-hour Z14 reminder is internal and never marks the request.
@@ -222,7 +230,7 @@ describe('SC022 actual source watch -> sweep -> persisted overdue task and opera
     expect(await listAllOperationTasks(taskClient, { companyId: foreign, status: 'open' })).toEqual([])
     expect((await db().query<Row>('SELECT * FROM ediel_messages WHERE id=$1', [source.messageId])).rows[0]).toMatchObject({ outbound_request_id: source.requestId, company_id: company, customer_id: customer, site_id: site, metering_point_id: point })
     expect((await db().query<Row>('SELECT * FROM outbound_requests WHERE id=$1', [source.requestId])).rows[0]).toMatchObject({ company_id: company, customer_id: customer, site_id: site, metering_point_id: point, status: 'application_accepted', failure_reason: null })
-    expect(await createInboundOverdueTasks()).toEqual({ ackOverdue: 0, z04Overdue: 0, z14Overdue: 0, unavailable: [], failedWrites: 0 })
+    expect(await createInboundOverdueTasks()).toEqual({ ackOverdue: 0, z04Overdue: 0, z14Overdue: 0, z04Failed: 0, unavailable: [], failedWrites: 0 })
     expect(await listAllOperationTasks(taskClient, { companyId: company, status: 'open' })).toEqual(tasks)
     expect(await immutableSnapshot()).toEqual(before)
   })
@@ -236,7 +244,7 @@ describe('SC022 actual source watch -> sweep -> persisted overdue task and opera
     expect(sweep).toMatchObject({ observed: 1, manualReview: 0, fulfilled: 0, rejected: 0, blocked: [] })
     expect(sweep.nextActions[0].decision).toMatchObject({ cause: 'business_response_pending', waitingFor: ['Z14'], responsibility: 'counterparty', automaticResendAllowed: false, authorizesProviderEntry: false })
     expect((await readEdielBusinessExpectations({ ...scope, messageId: source.messageId }))[0]).toEqual(registered)
-    expect(await createInboundOverdueTasks()).toEqual({ ackOverdue: 0, z04Overdue: 0, z14Overdue: 0, unavailable: [], failedWrites: 0 })
+    expect(await createInboundOverdueTasks()).toEqual({ ackOverdue: 0, z04Overdue: 0, z14Overdue: 0, z04Failed: 0, unavailable: [], failedWrites: 0 })
     expect(await listAllOperationTasks(taskClient, { companyId: company })).toEqual([])
     expect((await db().query<Row>('SELECT * FROM outbound_requests')).rows).toEqual(requestBefore)
     expect(await immutableSnapshot()).toEqual(before)

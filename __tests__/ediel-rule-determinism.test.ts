@@ -13,7 +13,7 @@ const TIDSZONER = ['UTC', 'America/New_York', 'Europe/Stockholm', 'Asia/Kolkata'
 const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
-const FACIT = 'a8c3bb811b421e6db3d9cab9bab9ffbd2c71003fc3f5b500f6d2e09019d69496'
+const FACIT = '8a6f9e3ea321201ba7465423b5b43aa3f0350a1566bd1a793834c95ce3600559'
 
 type Korning = {
   hash: string

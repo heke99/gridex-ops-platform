@@ -141,6 +141,7 @@ vi.mock('@/lib/supabase/service', () => {
       if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') return { data: 0, error: null }
       // The internal Z14 reminder is one set-based command; no Z13 requests exist here.
       if (name === 'gridex_ediel_z14_reminders_v1') return { data: 0, error: null }
+      if (name === 'gridex_z04l_watch_candidates_v1') return { data: [], error: null }
       throw Error(`Unexpected RPC ${name}`)
     })
     return Object.assign(promise, { abortSignal: () => promise })

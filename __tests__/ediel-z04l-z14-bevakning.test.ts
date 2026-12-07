@@ -11,8 +11,17 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const port = vi.hoisted(() => ({ db: null as PGlite | null }))
+const port = vi.hoisted(() => ({ db: null as PGlite | null, lage: null as null | 'logg' | 'aktiv' | 'manuell' }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => query(table) } }))
+// The rule file sets both Z04L periods to 'aktiv'. To prove the watch obeys
+// the mode, a test may override only the returned period's mode.
+vi.mock('@/lib/ediel/rules/registry', async (original) => {
+  const real = await original<typeof import('@/lib/ediel/rules/registry')>()
+  return { ...real, evaluateRule: (...args: Parameters<typeof real.evaluateRule>) => {
+    const result = real.evaluateRule(...args)
+    return port.lage ? { ...result, period: { ...result.period, lage: port.lage } } : result
+  } }
+})
 vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
 import { evaluateRule } from '@/lib/ediel/rules/registry'
@@ -28,7 +37,13 @@ async function rpc(name: string, args: Row) {
   if (!/^[a-z0-9_]+$/.test(name) || keys.some((key) => !/^p_[a-z_]+$/.test(key))) throw Error(`Unexpected RPC ${name}`)
   await db().exec('SAVEPOINT port_rpc;SET ROLE service_role')
   try {
-    const result = await db().query<{ result: unknown }>(`SELECT public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')}) result`, keys.map((key) => args[key]))
+    const call = `public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')})`
+    const values = keys.map((key) => args[key])
+    // Set-returning functions come back as JSON rows, as PostgREST returns them.
+    if (name === 'gridex_z04l_watch_candidates_v1') {
+      return { data: JSON.parse(JSON.stringify((await db().query<Row>(`SELECT * FROM ${call}`, values)).rows)) as Row[], error: null }
+    }
+    const result = await db().query<{ result: unknown }>(`SELECT ${call} result`, values)
     return { data: result.rows[0].result, error: null }
   } catch (error) {
     await db().exec('ROLLBACK TO SAVEPOINT port_rpc')
@@ -76,12 +91,12 @@ beforeAll(async () => {
   await db().exec(migration('20261123204700_register_atomic_ediel_overdue_task.sql'))
   await db().exec(migration('20261208600000_ediel_z04l_registry_deadline_and_z14_internal_reminder.sql'))
 }, 30_000)
-beforeEach(async () => { await db().exec('BEGIN') })
+beforeEach(async () => { port.lage = null; await db().exec('BEGIN') })
 afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })
 afterAll(async () => { await port.db?.close(); port.db = null })
 
 let serial = 100
-async function z03(input: { sentAt: string; requestType?: string; status?: string; companyId?: string; switchStatus?: string; acknowledgedAt?: string }) {
+async function z03(input: { sentAt: string | null; requestType?: string; status?: string; companyId?: string; switchStatus?: string; acknowledgedAt?: string }) {
   const id = uid(serial++), switchId = uid(serial++), companyId = input.companyId ?? companyA
   await db().query('INSERT INTO supplier_switch_requests VALUES($1,$2,$3)', [switchId, companyId, input.switchStatus ?? 'submitted'])
   await db().query(`INSERT INTO outbound_requests(id,company_id,customer_id,request_type,message_family,message_code,source_type,source_id,sent_at,acknowledged_at,status)
@@ -132,7 +147,7 @@ describe('Z04L-bevakningen i drift', () => {
     const [task] = await tasks('ediel_z04_overdue')
     expect(task).toMatchObject({ company_id: companyA, status: 'open', title: 'Z04L saknas efter fristen' })
     expect(iso(task.due_at)).toBe(due)
-    expect(task.metadata).toMatchObject({ sourceId: id, ruleId: 'Z04L-FRIST', anchor: 'Z03L_LEVERANSTID', periodMode: 'logg' })
+    expect(task.metadata).toMatchObject({ sourceId: id, ruleId: 'Z04L-FRIST', anchor: 'Z03L_LEVERANSTID', lage: 'aktiv' })
     expect((task.metadata as Row).editionHash).toMatch(/^[0-9a-f]{64}$/)
     expect(iso((task.metadata as Row).anchorAt)).toBe(iso(sentAt))
     // Idempotent: en andra körning skapar ingen ny uppgift.
@@ -184,6 +199,55 @@ describe('Z04L-bevakningen i drift', () => {
     await db().query('UPDATE supplier_switch_requests SET company_id=$1, status=$2 WHERE id=$3', [companyB, 'cancelled', switchId])
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-02T00:00:00Z' })).toMatchObject({ z04Overdue: 1 })
     expect((await tasks('ediel_z04_overdue')).map((task) => task.company_id)).toEqual([companyA])
+  })
+
+  it('läge aktiv: uppgift och utskicket sätts till waiting_attention', async () => {
+    const id = await z03({ sentAt: '2026-12-31T09:00:00Z' })
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 1 })
+    expect(await request(id)).toMatchObject({ status: 'waiting_attention', failure_reason: 'Z04L saknas efter fristen' })
+    expect((await tasks('ediel_z04_overdue'))[0].metadata).toMatchObject({ lage: 'aktiv' })
+  })
+
+  it.each(['logg', 'manuell'] as const)('läge %s: bara den interna uppgiften, utskicket rörs inte', async (lage) => {
+    port.lage = lage
+    const id = await z03({ sentAt: '2026-12-31T09:00:00Z' })
+    const before = await request(id)
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 1, failedWrites: 0 })
+    expect(await request(id)).toEqual(before)
+    expect((await tasks('ediel_z04_overdue'))[0]).toMatchObject({ status: 'open', metadata: { sourceId: id, lage } })
+    // Uppgiften finns, så raden läses inte igen och ingen ny uppgift skapas.
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-02T09:01:00Z' })).toMatchObject({ z04Overdue: 0 })
+    expect(await tasks('ediel_z04_overdue')).toHaveLength(1)
+  })
+
+  it('svälter inte: fler återtagna Z03L än sidstorleken plus en förfallen rad', async () => {
+    for (let i = 0; i < 7; i++) await z03({ sentAt: '2026-12-31T08:00:00Z', switchStatus: 'cancelled' })
+    const id = await z03({ sentAt: '2026-12-31T09:00:00Z' })
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z', limit: 3 })).toMatchObject({ z04Overdue: 1, unavailable: [], failedWrites: 0 })
+    expect((await tasks('ediel_z04_overdue')).map((task) => (task.metadata as Row).sourceId)).toEqual([id])
+  })
+
+  it('årsskiftet: 100 Z03L från 12-30 hindrar inte larmet för Z03L från 12-31 i tid', async () => {
+    for (let i = 0; i < 100; i++) await z03({ sentAt: '2026-12-30T09:00:00Z' })
+    const id = await z03({ sentAt: '2026-12-31T09:00:00Z' })
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 1, unavailable: [], failedWrites: 0 })
+    expect((await tasks('ediel_z04_overdue')).map((task) => (task.metadata as Row).sourceId)).toEqual([id])
+    expect(iso((await tasks('ediel_z04_overdue'))[0].due_at)).toBe('2027-01-01T09:00:00.000Z')
+  })
+
+  it('bläddrar igenom alla sidor när många rader är förfallna', async () => {
+    for (let i = 0; i < 7; i++) await z03({ sentAt: '2026-12-31T09:00:00Z' })
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z', limit: 3 })).toMatchObject({ z04Overdue: 7 })
+  })
+
+  it('en Z03L utan leveranstid räknas som misslyckad och får en manuell uppgift', async () => {
+    const id = await z03({ sentAt: null, acknowledgedAt: '2026-12-31T09:00:00Z' })
+    const before = await request(id)
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 0, z04Failed: 1, failedWrites: 0 })
+    expect(await tasks('ediel_z04l_anchor_missing')).toEqual([expect.objectContaining({ company_id: companyA, status: 'open', metadata: expect.objectContaining({ sourceId: id, reason: 'anchor_missing' }) })])
+    expect(await request(id)).toEqual(before)
+    expect(await createInboundOverdueTasks({ checkedAt: '2027-01-02T09:01:00Z' })).toMatchObject({ z04Failed: 0 })
+    expect(await tasks('ediel_z04l_anchor_missing')).toHaveLength(1)
   })
 
   it('den gamla fristen i databasen är borttagen', async () => {

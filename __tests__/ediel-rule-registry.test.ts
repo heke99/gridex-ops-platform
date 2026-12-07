@@ -544,7 +544,7 @@ describe('explainRule', () => {
     expect(text).toContain('Regel Z04L-FRIST: Frist för Z04L efter Z03L')
     expect(text).toContain('Vad regeln är: Om leverantörsbytet godkänns ')
     expect(text).toContain('Vad den gör: ')
-    expect(text).toContain('När den gäller 2026-12-31: perioden från och med 2026-12-31 tills vidare, läge logg')
+    expect(text).toContain('När den gäller 2026-12-31: perioden från och med 2026-12-31 tills vidare, läge aktiv')
     expect(text).toContain('säkerhet BESLUT.')
     expect(text).toContain('langd = 24; enhet = timmar; ankare = Z03L_LEVERANSTID; ankareSakerhet = HÄRLEDD')
     expect(text).toContain('Helgflytt: ingen (löpande tid).')
