@@ -84,7 +84,7 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
         trace_id: withdrawalConfirmationTraceId,
         company_id: companyId ?? null,
         code: typeof code === 'string' ? code : null,
-        error: error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? error),
+        message: error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? error),
       })
     }
     const result = await processTenantEmailOutbox({ companyId, limit })
