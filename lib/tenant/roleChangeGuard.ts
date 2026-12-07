@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { assertNotSystemAccount } from '@/lib/tenant/systemAccounts'
 
 export const COMPANY_ADMIN_MEMBERSHIP_ROLES = ['owner', 'admin', 'company_admin'] as const
 
@@ -40,6 +41,7 @@ export async function assertCompanyRoleChangeAllowed(input: {
   targetUserId: string
   nextMembershipRole: string
 }): Promise<void> {
+  assertNotSystemAccount(input.targetUserId)
   const { data, error } = await supabaseService
     .from('company_memberships')
     .select('user_id, membership_role')

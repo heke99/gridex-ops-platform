@@ -1,6 +1,7 @@
 import type { EmailOtpType, User } from '@supabase/supabase-js'
 import { getBaseAppUrl, getSafeNextPath } from '@/lib/auth/urls'
 import { supabaseService } from '@/lib/supabase/service'
+import { findAuthUserByNormalizedEmail } from '@/lib/auth/authUserLookup'
 import { sendTenantBrandedPasswordResetEmail } from '@/lib/tenant/passwordResetEmail'
 
 export { getBaseAppUrl, getSafeNextPath }
@@ -57,24 +58,7 @@ export function buildAuthCallbackRedirect(nextPath: string) {
 }
 
 export async function findAuthUserByEmail(emailInput: string): Promise<User | null> {
-  const email = normalizeEmail(emailInput)
-  if (!email) return null
-
-  for (let page = 1; page <= 20; page += 1) {
-    const { data, error } = await supabaseService.auth.admin.listUsers({
-      page,
-      perPage: 1000,
-    })
-
-    if (error) throw error
-
-    const users = data.users ?? []
-    const match = users.find((user) => normalizeEmail(user.email) === email)
-    if (match) return match
-    if (users.length < 1000) return null
-  }
-
-  return null
+  return findAuthUserByNormalizedEmail(emailInput)
 }
 
 export async function recordAuthEmailEvent(input: {

@@ -3,18 +3,24 @@
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { postgrestOr } from './helpers/postgrestOrFilter'
 
 type Row = Record<string, unknown>
 type Receipt = { table: string; mode: string; filters: Array<[string, string, unknown]>; row?: Row }
-const io = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, queries: [] as Receipt[], rpcs: [] as Array<{ name: string; args: Row }>, scopes: [] as unknown[], serial: 500, client: {} as Row, failingRead: null as string | null }))
+const io = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, queries: [] as Receipt[], rpcs: [] as Array<{ name: string; args: Row }>, scopes: [] as unknown[], serial: 500, client: {} as Row, failingRead: null as string | null, failingReadCode: '08006', settlementCap: Infinity }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => {
   class Query {
     filters: Array<[string, string, unknown]> = []; orders: Array<[string, boolean]> = []
-    maximum = Infinity; mode = 'select'; pending: Row[] = []; patch: Row = {}; head = false
+    maximum = Infinity; offset = 0; mode = 'select'; fields = ''; embedFilters: Array<[string, unknown]> = []; embedOrders: Array<[string, boolean]> = []; pending: Row[] = []; patch: Row = {}; head = false
     constructor(readonly table: string) {}
-    select(_fields?: string, options?: { head?: boolean }) { this.head = Boolean(options?.head); return this }
-    eq(key: string, value: unknown) { this.filters.push(['eq', key, value]); return this }
+    select(fields?: string, options?: { head?: boolean }) { this.fields = fields ?? ''; this.head = Boolean(options?.head); return this }
+    eq(key: string, value: unknown) {
+      // An embedded-resource filter (alias.column) scopes the embedded rows only.
+      if (/^\w+\.\w+$/.test(key)) this.embedFilters.push([key.split('.')[1], value])
+      else this.filters.push(['eq', key, value])
+      return this
+    }
     neq(key: string, value: unknown) { this.filters.push(['neq', key, value]); return this }
     is(key: string, value: unknown) { this.filters.push(['is', key, value]); return this }
     in(key: string, value: unknown[]) { this.filters.push(['in', key, value]); return this }
@@ -24,16 +30,24 @@ vi.mock('@/lib/supabase/service', () => {
     lt(key: string, value: unknown) { this.filters.push(['lt', key, value]); return this }
     lte(key: string, value: unknown) { this.filters.push(['lte', key, value]); return this }
     or(value: string) { this.filters.push(['or', '', value]); return this }
-    order(key: string, options: { ascending?: boolean } = {}) { this.orders.push([key, options.ascending ?? true]); return this }
+    order(key: string, options: { ascending?: boolean; referencedTable?: string } = {}) {
+      // A referenced-table order sorts only the embedded rows, as in PostgREST.
+      if (options.referencedTable) this.embedOrders.push([key, options.ascending ?? true])
+      else this.orders.push([key, options.ascending ?? true])
+      return this
+    }
     limit(value: number) { this.maximum = value; return this }
+    range(from: number, to: number) { this.offset = from; this.maximum = to - from + 1; return this }
     insert(value: Row | Row[]) { this.mode = 'insert'; this.pending = (Array.isArray(value) ? value : [value]); return this }
     upsert(value: Row | Row[]) { this.mode = 'upsert'; this.pending = (Array.isArray(value) ? value : [value]); return this }
     update(value: Row) { this.mode = 'update'; this.patch = value; return this }
     delete() { this.mode = 'delete'; return this }
     match(row: Row) {
       return this.filters.every(([op, key, value]) => {
-        const actual = row[key]
+        const [base, path] = key.split('->>')
+        const actual = path === undefined ? row[key] : (row[base] as Row | null)?.[path]
         if (op === 'or') {
+          if (['portfolio_monthly_settlements', 'customer_supply_periods'].includes(this.table)) return postgrestOr(String(value))(row)
           // Actual alternatives used here are nullable global provider rows or tenant rows.
           return String(value).split(',').some(term => { const [field, comparison, ...raw] = term.split('.'); return comparison === 'is' ? row[field] == null : String(row[field]) === raw.join('.') })
         }
@@ -54,10 +68,14 @@ vi.mock('@/lib/supabase/service', () => {
       if (!(this.table in io.rows)) throw new Error(`Undeclared database transport table: ${this.table}`)
       io.queries.push({ table: this.table, mode: this.mode, filters: structuredClone(this.filters), ...(this.mode !== 'select' ? { row: structuredClone(this.pending[0] ?? this.patch) } : {}) })
       if (this.mode === 'select' && io.failingRead === this.table) {
-        return { data: null, error: { code: '08006', message: 'Synthetic database read failure' }, count: 0 }
+        return { data: null, error: { code: io.failingReadCode, message: 'Synthetic database read failure' }, count: 0 }
       }
       let rows = io.rows[this.table].filter(row => this.match(row))
       if (this.mode === 'insert' || this.mode === 'upsert') {
+        // The verified external mirror table has no scalar quote_reference column.
+        if (this.table === 'external_contract_intakes' && this.pending.some(row => Object.hasOwn(row, 'quote_reference'))) {
+          return { data: null, error: { code: 'PGRST204', message: 'Synthetic external-intake schema rejects quote_reference as a column' }, count: 0 }
+        }
         if (this.mode === 'insert' && this.table === 'integration_api_write_idempotency' && this.pending.some(candidate => io.rows[this.table].some(existing => ['company_id','api_client_id','route','idempotency_key'].every(key => candidate[key] === existing[key])))) {
           return { data: null, error: { code: '23505', message: 'Synthetic exact idempotency unique boundary' }, count: 0 }
         }
@@ -65,7 +83,25 @@ vi.mock('@/lib/supabase/service', () => {
         io.rows[this.table].push(...rows)
       } else if (this.mode === 'update') rows.forEach(row => Object.assign(row, structuredClone(this.patch)))
       else if (this.mode === 'delete') io.rows[this.table] = io.rows[this.table].filter(row => !this.match(row))
-      rows = [...rows].sort((a, b) => { for (const [key, ascending] of this.orders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 }).slice(0, this.maximum)
+      const cap = this.table === 'portfolio_monthly_settlements' ? io.settlementCap : Infinity
+      rows = [...rows].sort((a, b) => { for (const [key, ascending] of this.orders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 }).slice(this.offset, this.offset + Math.min(this.maximum, cap))
+      const embed = /(\w+):(\w+)!\w+\(([^)]*)\)/.exec(this.fields)
+      if (embed && this.mode === 'select') {
+        const [, alias, child, columns] = embed
+        rows = rows.map(row => ({ ...row, [alias]: (io.rows[child] ?? [])
+          .filter(item => item.customer_application_id === row.id && this.embedFilters.every(([key, value]) => item[key] === value))
+          .map(item => Object.fromEntries(columns.split(',').map(column => [column, item[column] ?? null]))) }))
+      }
+      // Price options embed their area prices through the composite tenant FK
+      // (company_id, contract_price_option_id) -> contract_price_options(company_id, id).
+      const areaEmbed = /contract_price_option_area_prices!contract_area_prices_company_option_fk\(([^)]*)\)/.exec(this.fields)
+      if (areaEmbed && this.mode === 'select') {
+        const columns = areaEmbed[1].split(',')
+        rows = rows.map(row => ({ ...row, contract_price_option_area_prices: (io.rows.contract_price_option_area_prices ?? [])
+          .filter(item => item.contract_price_option_id === row.id && item.company_id === row.company_id && this.embedFilters.every(([key, value]) => item[key] === value))
+          .sort((a, b) => { for (const [key, ascending] of this.embedOrders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 })
+          .map(item => Object.fromEntries(columns.map(column => [column, item[column] ?? null]))) }))
+      }
       return { data: this.head ? null : single ? rows[0] ?? null : rows, error: null, count: rows.length }
     }
     single() { return this.run(true) }
@@ -81,6 +117,13 @@ vi.mock('@/lib/supabase/service', () => {
       if (name === 'canonical_tenant_operation_decision') return { data: { allowed: true, reason_code: 'synthetic-ready', company_status: 'active', capability_status: 'active', production_status: 'active', state_version: 1 }, error: null }
       if (name === 'gridex_customer_application_runtime_contract_v1') return { data: { ready: true, checks: {} }, error: null }
       if (name === 'canonical_next_application_number') return { data: 'SYNTHETIC-APPLICATION', error: null }
+      if (name === 'gridex_spot_price_intervals_at_v1') {
+        // Half-open [time_start, time_end) cover of p_at, newest start first (API-101 SQL contract).
+        const at = Date.parse(String(args.p_at)), sources = args.p_sources as string[]
+        const rows = (io.rows.spot_price_intervals ?? []).filter(row => sources.includes(String(row.source)) && row.price_area === args.p_price_area
+          && Date.parse(String(row.time_start)) <= at && Date.parse(String(row.time_end)) > at)
+        return { data: rows.sort((a, b) => String(b.time_start).localeCompare(String(a.time_start))).slice(0, 20), error: null }
+      }
       if (name === 'canonical_onboard_customer_graph') {
         // Finite transactional RPC receipt. This records the real command and
         // supplies resources for subsequent real rereads; PostgreSQL itself is
@@ -91,6 +134,23 @@ vi.mock('@/lib/supabase/service', () => {
         io.rows.customer_sites = [{ ...site, id: SITE, company_id: command.company_id, customer_id: CUSTOMER, address_hash: computeCustomerSiteAddressHash({ street: site.street, postalCode: site.postal_code, city: site.city, country: site.country }).hash }]
         io.rows.customer_contracts = [{ ...contract, id: CONTRACT, company_id: command.company_id, customer_id: CUSTOMER, contract_number: 'SYNTHETIC-CONTRACT', status: 'pending_signature', price_plan_id: PLAN, price_plan_version_id: PLAN_VERSION }]
         return { data: { ok: true, code: 'customer_onboarding_committed', operation_id: id(91), correlation_id: command.correlation_id, customer_id: CUSTOMER, customer_number: 'SYNTHETIC-CUSTOMER', created_new_customer: true, site_id: SITE, metering_point_id: null, contract_id: CONTRACT, price_snapshot_id: id(92), power_of_attorney_id: null }, error: null }
+      }
+      if (name === 'gridex_publish_domain_event_v1') {
+        // OPS-1811-29 finite port: event and fan-out job are written together; a key is reused only within its company.
+        const command = asRecord(args.p_event)
+        const key = command.idempotency_key ?? null
+        let event = key ? io.rows.domain_events.find(row => row.idempotency_key === key) : undefined
+        if (event && event.company_id !== command.company_id) return { data: null, error: { code: '23514', message: 'domain_event_scope_mismatch' } }
+        const replayed = Boolean(event)
+        if (!event) {
+          event = { id: `00000000-0000-4000-8000-${String(++io.serial).padStart(12, '0')}`, created_at: '2026-10-12T12:00:00Z', occurred_at: '2026-10-12T12:00:00Z', ...structuredClone(command) }
+          io.rows.domain_events.push(event)
+        }
+        if (!io.rows.event_outbox.some(row => row.domain_event_id === event.id && row.destination_key === 'webhook_fanout_v1')) {
+          io.rows.event_outbox.push({ id: `00000000-0000-4000-8000-${String(++io.serial).padStart(12, '0')}`, company_id: event.company_id, domain_event_id: event.id,
+            destination_type: 'webhook', destination_key: 'webhook_fanout_v1', status: 'queued', attempts: 0, max_attempts: 12, available_at: '2026-10-12T12:00:00Z' })
+        }
+        return { data: { event: structuredClone(event), replayed }, error: null }
       }
       if (name === 'gridex_retry_website_contract_signature') return { data: null, error: null }
       if (name === 'gridex_finalize_website_contract_signature') {
@@ -129,7 +189,9 @@ import { commercialModelSchema } from '@/lib/pricing/commercialModel'
 import { TENANT_WEBSITE_RECOMMENDED_SCOPES } from '@/lib/integrations/websiteIntegrationContract'
 import { ApplicationSchema, applicationPayloadHash } from '@/lib/website/customerApplicationSchemas'
 import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
+import { buildPublicContractFeedEtag } from '@/lib/website/publicContractApi'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
+import { publicContractOfferCache } from '@/lib/website/publicContractOfferCache'
 import { GET as contextGET } from '@/app/api/v1/integration/context/route'
 import { GET as publicContractsGET } from '@/app/api/v1/website/public-contracts/route'
 import { GET as diagnosticsGET } from '@/app/api/v1/website/public-contracts/diagnostics/route'
@@ -229,15 +291,21 @@ function commercialSnapshot() {
   return { schema_version: model.schema_version, snapshot_schema: model.schema_version, energy_direction: 'consumption', vat_rate: .25, commercial_components: model.components, price_options: model.price_options, invoice_delivery_methods: model.invoice_delivery_methods, base_components: [{ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: 1.25, price_area: 'SE3', label: 'Synthetic fixed' }], price_components: [{ component_code: 'invoice_fee', component_type: 'invoice_fee', name: 'Invoice fee', amount: 0, calculation_type: 'per_invoice', unit: 'sek_invoice', status: 'active', website_card_visible: false }] }
 }
 beforeEach(() => {
+  // Synthetic rows change between cases while the mocked DB fingerprint does
+  // not (in the database, catalogue triggers bump it); start each case cold.
+  publicContractOfferCache.clear()
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(NOW)); vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', id(99)); vi.stubEnv('CUSTOMER_OPERATION_CRON_SECRET', 'synthetic-test-only');
-  io.serial = 500; io.queries = []; io.rpcs = []; io.scopes = []; io.failingRead = null
+  io.serial = 500; io.queries = []; io.rpcs = []; io.scopes = []; io.failingRead = null; io.failingReadCode = '08006'; io.settlementCap = Infinity
   io.client = { id: CLIENT, company_id: COMPANY, name: 'Synthetic Website', status: 'active', key_prefix: 'unit', secret_hash: 'synthetic-unit', scopes: [...TENANT_WEBSITE_RECOMMENDED_SCOPES, 'website_contracts.diagnostics', 'api_contracts.diagnostics'], allowed_ips: [], allowed_origins: ['https://synthetic.example.invalid'], rate_limit_per_minute: 100, expires_at: null, metadata: { api_contract_profiles: { website: '2026-10-09.1' } } }
-  const empty = ['company_capabilities','webhook_subscriptions','customer_portal_identities','customer_portal_accounts','customers','customer_sites','metering_points','website_contract_quotes','integration_api_write_idempotency','canonical_energy_flow_events','canonical_energy_remediation_queue','website_customer_applications','customer_application_workflows','customer_operation_jobs','customer_supply_periods','supplier_switch_events','communication_logs','tenant_email_outbox','domain_events','webhook_deliveries','event_outbox','external_contract_intakes','audit_logs','portfolio_monthly_settlements','contract_charge_ledger','price_components','pricing_component_rules','price_plan_versions','portfolio_price_estimates','spot_price_monthly_summaries','market_price_previews','customer_legal_acceptances']
+  const empty = ['company_capabilities','webhook_subscriptions','customer_portal_identities','customer_portal_accounts','customers','customer_sites','metering_points','website_contract_quotes','integration_api_write_idempotency','canonical_energy_flow_events','canonical_energy_remediation_queue','website_customer_applications','customer_application_workflows','customer_operation_jobs','customer_supply_periods','gridex_supplier_switch_business_events_v','communication_logs','tenant_email_outbox','domain_events','webhook_deliveries','event_outbox','external_contract_intakes','audit_logs','portfolio_monthly_settlements','contract_charge_ledger','price_components','pricing_component_rules','price_plan_versions','portfolio_price_estimates','spot_price_monthly_summaries','market_price_previews','customer_legal_acceptances']
   io.rows = Object.fromEntries(empty.map(table => [table, []]))
   io.rows.user_profiles = [{ id: id(99), user_status: 'active' }]
   io.rows.companies = [{ id: COMPANY, status: 'active', name: 'Synthetic electricity', org_number: '5560160680', slug: 'synthetic', external_tenant_reference: 'tenant_synthetic_0123456789abcdef0123456789', customer_portal_url: 'https://synthetic.example.invalid/portal', branding: {}, metadata: { website_portal_identity_mode: 'post_auth_allowed' } }]
   io.rows.tenant_website_readiness_v = [{ company_id: COMPANY, has_public_contracts: true, has_terms: true, has_privacy_policy: true, has_withdrawal: true, has_power_of_attorney_text: true, has_price_terms: true, has_verified_sender: true, has_mail_templates: true }]
-  io.rows.company_email_settings = [{ id: id(60), company_id: COMPANY, verification_status: 'verified' }]
+  io.rows.company_email_settings = [{
+    id: id(60), company_id: COMPANY, verification_status: 'verified', is_active: true,
+    sender_name: 'Synthetic electricity', sender_email: 'sender@example.invalid', sender_mode: 'verified_domain',
+  }]
   io.rows.company_email_templates = DEFAULT_EMAIL_TEMPLATES.map((row, index) => ({ id: id(100 + index), company_id: COMPANY, language: 'sv', is_active: true, ...row }))
   io.rows.email_event_rules = DEFAULT_EMAIL_EVENT_RULES.map(row => ({ company_id: COMPANY, enabled: true, is_active: true, ...row }))
   io.rows.manual_communication_mailboxes = [{ id: id(61), company_id: COMPANY, environment: 'production', is_active: true, is_verified: true }]
@@ -264,6 +332,52 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
 const quoteRequest = () => ({ offer_reference: OFFER_REFERENCE, resolution_id: RESOLUTION, customer_type: 'private', annual_consumption_kwh: 12000, start_date: START, price_option_reference: 'fixed_standard', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1 })
 function addApplication() {
   io.rows.website_customer_applications = [{ id: APPLICATION, company_id: COMPANY, application_number: 'SYNTHETIC-APPLICATION', customer_number: 'SYNTHETIC-CUSTOMER', customer_id: CUSTOMER, customer_site_id: SITE, metering_point_id: METER, contract_id: CONTRACT, status: 'accepted', response_payload: { supplier_switch_request_id: SWITCH, next_step: 'automatic_processing', requested_start_date: START }, updated_at: NOW }]
+}
+
+function configureTestPortfolioOffer() {
+  const offer = io.rows.canonical_visible_public_contracts_v[0]
+  offer.contract_type = 'portfolio'
+  io.rows.contract_price_options[0].contract_type = 'portfolio'
+  asRecord(offer.canonical_pricing_snapshot).portfolio_method = {
+    portfolio_id: id(70), pricing_model: 'portfolio_monthly_settlement', display_rules: { show_historical_final: true },
+  }
+}
+
+function addPublishedPortfolioHistory(index: number) {
+  const first = 1000 + index * 10
+  const portfolioId = id(first), offerId = id(first + 1), versionId = id(first + 2)
+  const publicationId = id(first + 3), productVersionId = id(first + 4), optionId = id(first + 5)
+  const offerReference = 'offer_synthetic_other_' + index
+  const offer = io.rows.canonical_visible_public_contracts_v[0]
+  const snapshot = structuredClone(asRecord(offer.canonical_pricing_snapshot))
+  asRecord(snapshot.portfolio_method).portfolio_id = portfolioId
+  io.rows.canonical_visible_public_contracts_v.push({
+    ...offer, id: offerId, canonical_offer_reference: offerReference, price_plan_version_id: versionId,
+    contract_publication_version_id: publicationId, contract_product_version_id: productVersionId,
+    canonical_pricing_snapshot: snapshot,
+  })
+  io.rows.canonical_public_contract_delivery_readiness_v.push({
+    ...io.rows.canonical_public_contract_delivery_readiness_v[0], public_offer_id: offerId,
+    offer_reference: offerReference, publication_version_id: publicationId, pricing_snapshot: snapshot,
+  })
+  io.rows.contract_publication_readiness_v.push({
+    ...io.rows.contract_publication_readiness_v[0], contract_publication_version_id: publicationId,
+  })
+  io.rows.contract_product_versions.push({ ...io.rows.contract_product_versions[0], id: productVersionId })
+  io.rows.contract_price_options.push({
+    ...io.rows.contract_price_options[0], id: optionId, price_plan_version_id: versionId,
+    contract_publication_version_id: publicationId, contract_product_version_id: productVersionId,
+  })
+  for (let month = 0; month < 12; month += 1) {
+    for (const priceArea of ['SE1', 'SE2', 'SE3', 'SE4']) {
+      io.rows.portfolio_monthly_settlements.push({
+        id: id(3000 + index * 48 + month * 4 + Number(priceArea.slice(2)) - 1),
+        company_id: COMPANY, portfolio_id: portfolioId, price_plan_version_id: versionId,
+        delivery_month: new Date(Date.UTC(2025, 9 + month, 1)).toISOString().slice(0, 10),
+        price_area_code: priceArea, portfolio_price_ore_per_kwh: 95, status: 'locked', is_current: true,
+      })
+    }
+  }
 }
 
 describe('Website operations: mounted routes against published contracts', () => {
@@ -384,13 +498,11 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(() => assertPublicResponsePayload(body)).toThrow('Public response contains a forbidden internal field')
   })
   it('portfolio prices shows only locked/final prices for the requested area', async () => {
-    const offer = io.rows.canonical_visible_public_contracts_v[0], option = io.rows.contract_price_options[0]
-    offer.contract_type = 'portfolio'; option.contract_type = 'portfolio'
-    asRecord(offer.canonical_pricing_snapshot).portfolio_method = { portfolio_id: id(70), pricing_model: 'portfolio_monthly_settlement', display_rules: { show_historical_final: true } }
+    configureTestPortfolioOffer()
     io.rows.portfolio_monthly_settlements = [
-      { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true },
-      { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE4', portfolio_price_ore_per_kwh: 99, status: 'final', is_current: true },
-      { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-10-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 1, status: 'estimated', is_current: true },
+      { id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true },
+      { id: id(5002), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01', price_area_code: 'SE4', portfolio_price_ore_per_kwh: 99, status: 'final', is_current: true },
+      { id: id(5003), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-10-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 1, status: 'calculated', is_current: true },
     ]
     const path = '/api/v1/website/portfolio-prices'
     const body = await bodyContract(await portfolioGET(request(path + '?offer_reference=' + OFFER_REFERENCE + '&price_area=SE3')), path)
@@ -398,27 +510,238 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(asRecord(body.data).method).toBe('portfolio_monthly_settlement')
     expect(asRecord(body.data).historical_final_prices).toEqual([expect.objectContaining({ period_month: '2026-09-01', price_area_code: 'SE3', amount: 82, status: 'locked' })])
   })
+  it('portfolio prices preserves the selected history after more than 1000 newer same-company settlements', async () => {
+    configureTestPortfolioOffer()
+    for (let index = 0; index < 22; index += 1) addPublishedPortfolioHistory(index)
+    expect(io.rows.portfolio_monthly_settlements).toHaveLength(1056)
+    const ownHistory = { company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, is_current: true }
+    io.rows.portfolio_monthly_settlements.push(
+      { ...ownHistory, id: id(5001), delivery_month: '2025-08-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 76, status: 'locked' },
+      { ...ownHistory, id: id(5002), delivery_month: '2025-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'final' },
+      { ...ownHistory, id: id(5003), delivery_month: '2025-09-01', price_area_code: 'SE2', portfolio_price_ore_per_kwh: 79, status: 'locked' },
+    )
+    const path = '/api/v1/website/portfolio-prices'
+    const url = path + '?offer_reference=' + OFFER_REFERENCE
+    const expected = [
+      expect.objectContaining({ period_month: '2025-08-01', price_area_code: 'SE3', amount: 76 }),
+      expect.objectContaining({ period_month: '2025-09-01', price_area_code: 'SE2', amount: 79 }),
+      expect.objectContaining({ period_month: '2025-09-01', price_area_code: 'SE3', amount: 82 }),
+    ]
+    const uncapped = await bodyContract(await portfolioGET(request(url)), path)
+    expect(asRecord(uncapped.data).historical_final_prices).toEqual(expected)
+
+    io.queries = []
+    io.settlementCap = 1000
+    const capped = await bodyContract(await portfolioGET(request(url)), path)
+    expect(asRecord(capped.data).historical_final_prices).toEqual(expected)
+    const queries = io.queries.filter(query => query.table === 'portfolio_monthly_settlements')
+    expect(queries).toHaveLength(2)
+    for (const query of queries) {
+      expect(query.filters).toEqual(expect.arrayContaining([
+        ['eq', 'company_id', COMPANY], ['in', 'portfolio_id', [id(70)]], ['in', 'price_plan_version_id', [PLAN_VERSION]],
+      ]))
+    }
+  })
+  it('portfolio prices returns an empty history for a published portfolio before final settlements', async () => {
+    configureTestPortfolioOffer()
+    const path = '/api/v1/website/portfolio-prices'
+    const body = await bodyContract(await portfolioGET(request(path + '?offer_reference=' + OFFER_REFERENCE)), path)
+    expect(asRecord(body.data).historical_final_prices).toEqual([])
+  })
+  it('portfolio prices keeps the legacy fallback when an older publication reference needs trimming', async () => {
+    configureTestPortfolioOffer()
+    io.rows.canonical_visible_public_contracts_v[0].canonical_offer_reference = ` ${OFFER_REFERENCE} `
+    for (const readiness of io.rows.canonical_public_contract_delivery_readiness_v) readiness.offer_reference = ` ${OFFER_REFERENCE} `
+    io.rows.portfolio_monthly_settlements = [{
+      id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION, delivery_month: '2026-09-01',
+      price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true,
+    }]
+    const path = '/api/v1/website/portfolio-prices'
+    const body = await bodyContract(await portfolioGET(request(path + '?offer_reference=' + OFFER_REFERENCE + '&price_area=SE3')), path)
+    expect(asRecord(body.data)).toMatchObject({
+      offer_reference: OFFER_REFERENCE,
+      historical_final_prices: [expect.objectContaining({ period_month: '2026-09-01', amount: 82 })],
+    })
+  })
+  it.each([
+    { cap: 1000, otherOffers: 22, maxReads: 5 },
+    { cap: 67, otherOffers: 3, maxReads: 6 },
+  ])('full and legacy portfolio views keep each exact pair under a $cap-row cap', async ({ cap, otherOffers, maxReads }) => {
+    configureTestPortfolioOffer()
+    for (let index = 0; index < otherOffers; index += 1) addPublishedPortfolioHistory(index)
+    io.settlementCap = cap
+    const own = {
+      id: id(5001), company_id: COMPANY, portfolio_id: id(70), price_plan_version_id: PLAN_VERSION,
+      delivery_month: '2025-09-01', price_area_code: 'SE3', portfolio_price_ore_per_kwh: 82, status: 'locked', is_current: true,
+    }
+    io.rows.portfolio_monthly_settlements.push(own, { ...own, id: id(5002), price_plan_version_id: id(1002), portfolio_price_ore_per_kwh: 999 })
+    const path = '/api/v1/website/public-contracts'
+    const body = await bodyContract(await publicContractsGET(request(path + '?customer_type=private')), path)
+    const offers = body.data as Row[]
+    const expected = [expect.objectContaining({ period_month: '2025-09-01', price_area_code: 'SE3', amount: 82 })]
+    expect(offers).toHaveLength(otherOffers + 1)
+    const named = offers.find(offer => offer.offer_reference === OFFER_REFERENCE)
+    expect(asRecord(named?.pricing).portfolio_monthly_prices).toEqual(expected)
+    for (const offer of offers.filter(offer => offer !== named)) {
+      expect(asRecord(offer.pricing).portfolio_monthly_prices).toHaveLength(48)
+    }
+    const expectBoundedSettlementReads = () => {
+      const queries = io.queries.filter(query => query.table === 'portfolio_monthly_settlements')
+      expect(queries.length).toBeLessThanOrEqual(maxReads)
+      if (cap === 67) {
+        expect(queries.length).toBeGreaterThanOrEqual(3)
+        expect(queries.some(query => query.filters.some(([op, , value]) =>
+          op === 'or' && String(value).includes('delivery_month.lt.'),
+        ))).toBe(true)
+      }
+    }
+    expectBoundedSettlementReads()
+    io.queries = []
+
+    io.rows.canonical_visible_public_contracts_v[0].canonical_offer_reference = ' ' + OFFER_REFERENCE + ' '
+    for (const readiness of io.rows.canonical_public_contract_delivery_readiness_v) {
+      if (readiness.offer_reference === OFFER_REFERENCE) readiness.offer_reference = ' ' + OFFER_REFERENCE + ' '
+    }
+    const portfolioPath = '/api/v1/website/portfolio-prices'
+    const portfolio = await bodyContract(await portfolioGET(request(portfolioPath + '?offer_reference=' + OFFER_REFERENCE)), portfolioPath)
+    expect(asRecord(portfolio.data).historical_final_prices).toEqual(expected)
+    expectBoundedSettlementReads()
+  })
+  it('refuses to return partial history if the settlement read budget is exhausted', async () => {
+    configureTestPortfolioOffer()
+    for (let index = 0; index < 4; index += 1) addPublishedPortfolioHistory(index)
+    io.settlementCap = 1
+    const response = await publicContractsGET(request('/api/v1/website/public-contracts?customer_type=private'))
+    expect(response.status).toBe(500)
+    const body = await response.json()
+    expect(body).not.toHaveProperty('data')
+    expect(io.queries.filter(query => query.table === 'portfolio_monthly_settlements')).toHaveLength(128)
+  })
+  it('replaces a pre-fix public feed ETag and keeps the fast path for the new representation', async () => {
+    const path = '/api/v1/website/public-contracts'
+    const url = path + '?customer_type=private'
+    const oldTag = buildPublicContractFeedEtag({
+      companyId: COMPANY, customerType: 'private', channel: 'website', dbFingerprint: 'a'.repeat(32),
+      profile: { surface: 'website', revision: '2026-10-09.1' }, representationRevision: '2026-10-09.1',
+    })
+    const withTag = request(url)
+    withTag.headers.set('If-None-Match', oldTag)
+    const changed = await publicContractsGET(withTag)
+    expect(changed.status).toBe(200)
+    const newTag = changed.headers.get('ETag')
+    expect(newTag).toBeTruthy()
+    expect(newTag).not.toBe(oldTag)
+    io.queries = []
+    const unchanged = request(url)
+    unchanged.headers.set('If-None-Match', newTag!)
+    expect((await publicContractsGET(unchanged)).status).toBe(304)
+    expect(io.queries).toEqual([])
+  })
   it('switch status selects its own application switch and emits an opaque reference and ordered events', async () => {
-    addApplication(); io.rows.supplier_switch_events = [
-      { company_id: COMPANY, switch_request_id: SWITCH, event_type: 'requested', event_status: 'accepted', message: 'Synthetic request accepted', created_at: NOW },
-      { company_id: FOREIGN, switch_request_id: SWITCH, event_type: 'foreign', created_at: NOW },
+    addApplication(); io.rows.gridex_supplier_switch_business_events_v = [
+      { company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'requested', event_status: 'accepted', message: 'Synthetic request accepted', created_at: NOW },
+      { company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: false, event_type: 'shadow', created_at: NOW },
+      { company_id: FOREIGN, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'foreign', created_at: NOW },
     ]
     const path = '/api/v1/website/switch-status'
     const body = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
-    assertScope(['website_switch_status.read']); assertCompanyQuery('website_customer_applications'); assertCompanyQuery('supplier_switch_events')
+    assertScope(['website_switch_status.read']); assertCompanyQuery('website_customer_applications'); assertCompanyQuery('gridex_supplier_switch_business_events_v')
     expect(asRecord(asRecord(body.data).switch)).toMatchObject({ status: 'requested', switch_reference: expect.stringMatching(/^switch_/), events: [expect.objectContaining({ event_type: 'requested' })] })
+    expect(asRecord(asRecord(body.data).switch).events).toEqual([{ event_type: 'requested', event_status: 'accepted', message: 'Synthetic request accepted', created_at: NOW }])
+  })
+  it('includes recent switch milestones after the history cap and keeps the selected events chronological', async () => {
+    addApplication()
+    const events = Array.from({ length: 102 }, (_, index) => ({
+      id: id(1000 + index), company_id: COMPANY, switch_request_id: SWITCH,
+      include_all_business_history: true,
+      event_type: index === 101 ? 'execution_completed' : 'requested', event_status: 'accepted',
+      message: `Synthetic event ${index}`,
+      created_at: new Date(Date.parse(NOW) + Math.max(0, index - 2) * 60_000).toISOString(),
+    }))
+    io.rows.gridex_supplier_switch_business_events_v = [
+      ...[...events].reverse(),
+      { ...events[101], id: id(2001), company_id: FOREIGN },
+      { ...events[101], id: id(2002), switch_request_id: id(2003) },
+      { ...events[101], id: id(2004), include_all_business_history: false },
+    ]
+    const path = '/api/v1/website/switch-status'
+    const body = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    const history = asRecord(asRecord(body.data).switch).events as Row[]
+    expect(history.at(-1)?.event_type).toBe('execution_completed')
+    expect(history.map(event => event.message)).toEqual(events.slice(2).map(event => event.message))
+    expect(io.queries.filter(query => query.table === 'gridex_supplier_switch_business_events_v')).toHaveLength(1)
+  })
+  it.each([
+    { status: 'accepted', confirmed: '2026-11-01' },
+    { status: 'cancelled', confirmed: null },
+    { status: 'cancelled', confirmed: '2026-11-01' },
+  ])('uses the linked switch dates for $status with stored confirmation $confirmed', async ({ status, confirmed }) => {
+    addApplication()
+    const application = io.rows.website_customer_applications[0]
+    Object.assign(asRecord(application.response_payload), {
+      requested_start_date: '2026-10-24',
+      confirmed_start_date: '2026-10-25',
+    })
+    Object.assign(io.rows.supplier_switch_requests[0], {
+      status,
+      requested_start_date: '2026-10-31',
+      confirmed_start_date: confirmed,
+    })
+    const path = '/api/v1/website/switch-status'
+    const response = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    expect(response.data).toMatchObject({
+      requested_start_date: '2026-10-31',
+      confirmed_start_date: confirmed,
+      actual_start_date: null,
+      switch: { status, requested_start_date: '2026-10-31' },
+    })
+    assertScope(['website_switch_status.read'])
+    assertCompanyQuery('supplier_switch_requests')
+    expect(io.queries.some(query => query.table === 'customer_supply_periods')).toBe(false)
+  })
+  it('does not restore an application snapshot date when the qualified switch has no requested start', async () => {
+    addApplication()
+    const application = io.rows.website_customer_applications[0]
+    Object.assign(asRecord(application.response_payload), {
+      requested_start_date: '2026-10-24',
+      confirmed_start_date: '2026-10-25',
+    })
+    Object.assign(io.rows.supplier_switch_requests[0], { requested_start_date: null, confirmed_start_date: null })
+    const path = '/api/v1/website/switch-status'
+    const response = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    expect(response.data).toMatchObject({
+      requested_start_date: null, confirmed_start_date: null, actual_start_date: null,
+      switch: { status: 'requested', requested_start_date: null },
+    })
+  })
+  it('keeps the legacy application dates if there is no qualified linked switch', async () => {
+    addApplication()
+    const application = io.rows.website_customer_applications[0]
+    application.contract_id = null
+    application.response_payload = {
+      requested_start_date: '2026-10-24',
+      confirmed_start_date: '2026-10-25',
+      actual_start_date: '2026-10-26',
+    }
+    const path = '/api/v1/website/switch-status'
+    const response = await bodyContract(await switchGET(request(path + '?application_number=SYNTHETIC-APPLICATION')), path)
+    expect(response.data).toMatchObject({
+      requested_start_date: '2026-10-24', confirmed_start_date: '2026-10-25',
+      actual_start_date: '2026-10-26', switch: null,
+    })
+    expect(io.queries.some(query => query.table === 'supplier_switch_requests')).toBe(false)
   })
   it('uses the same switch status without a history read when the receipt opts out', async () => {
     addApplication()
-    io.rows.supplier_switch_events = Array.from({ length: 100 }, () => ({
-      company_id: COMPANY, switch_request_id: SWITCH, event_type: 'requested', event_status: 'accepted',
+    io.rows.gridex_supplier_switch_business_events_v = Array.from({ length: 100 }, () => ({
+      company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'requested', event_status: 'accepted',
       message: 'Synthetic switch history note', created_at: NOW,
     }))
     const path = '/api/v1/website/switch-status'
     const url = path + '?application_number=SYNTHETIC-APPLICATION'
     const full = await bodyContract(await switchGET(request(url)), path)
     expect(asRecord(asRecord(full.data).switch).events).toHaveLength(100)
-    expect(io.queries.filter(query => query.table === 'supplier_switch_events')).toHaveLength(1)
+    expect(io.queries.filter(query => query.table === 'gridex_supplier_switch_business_events_v')).toHaveLength(1)
 
     io.queries = []
     const optedOut = request(url)
@@ -428,7 +751,7 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(response.headers.get('vary')).toContain('Prefer')
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     const summary = await bodyContract(response, path)
-    expect(io.queries.some(query => query.table === 'supplier_switch_events')).toBe(false)
+    expect(io.queries.some(query => query.table === 'gridex_supplier_switch_business_events_v')).toBe(false)
     const { events, ...fullStatus } = asRecord(asRecord(full.data).switch)
     expect(summary.data).toEqual({ ...asRecord(full.data), switch: { ...fullStatus, events: [] } })
     expect(Buffer.byteLength(JSON.stringify(full.data)) - Buffer.byteLength(JSON.stringify(summary.data)))
@@ -459,12 +782,12 @@ describe('Website operations: mounted routes against published contracts', () =>
     if (scenario === 'duplicate-link') io.rows.supplier_switch_requests.push({ ...ownSwitch, id: id(108), status: 'completed' })
     if (scenario === 'bad-direct-id') payload.supplier_switch_request_id = 'not-a-uuid'
     if (scenario === 'foreign-direct-id') ownSwitch.customer_id = id(109)
-    io.rows.supplier_switch_events = [{ company_id: COMPANY, switch_request_id: SWITCH, event_type: 'completed', created_at: NOW }]
+    io.rows.gridex_supplier_switch_business_events_v = [{ company_id: COMPANY, switch_request_id: SWITCH, include_all_business_history: true, event_type: 'completed', created_at: NOW }]
 
     const switchPath = '/api/v1/website/switch-status'
     const switched = await bodyContract(await switchGET(request(switchPath + '?application_number=SYNTHETIC-APPLICATION')), switchPath)
     expect(asRecord(switched.data).switch).toBeNull()
-    expect(io.queries.some(query => query.table === 'supplier_switch_events')).toBe(false)
+    expect(io.queries.some(query => query.table === 'gridex_supplier_switch_business_events_v')).toBe(false)
 
     const applicationPath = '/api/v1/website/customer-applications/{application_number}'
     const status = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), applicationPath)
@@ -479,6 +802,65 @@ describe('Website operations: mounted routes against published contracts', () =>
     const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
     assertScope(['website_switch_status.read']); assertCompanyQuery('customer_contracts'); assertCompanyQuery('tenant_email_outbox')
     expect(asRecord(body.data)).toMatchObject({ contract_status: 'signed', contract_number: 'SYNTHETIC-CONTRACT', automation: { status: 'queued' }, communication: { pending: true, queued: [expect.objectContaining({ status: 'queued' })] } })
+  })
+  it.each([
+    { description: 'another meter', meteringPointIds: [id(109)] },
+    { description: 'the same meter', meteringPointIds: [METER] },
+    { description: 'two unrelated meters', meteringPointIds: [id(109), id(110)] },
+  ])('keeps a pending application separate from other active contracts on $description', async ({ meteringPointIds }) => {
+    addApplication()
+    io.rows.customer_supply_periods = meteringPointIds.map((meteringPointId, index) => ({
+      id: id(111 + index), company_id: COMPANY, customer_id: CUSTOMER, metering_point_id: meteringPointId,
+      contract_id: id(113 + index), customer_contract_id: id(113 + index), start_date: '2026-10-01', status: 'active',
+      created_at: NOW, updated_at: NOW,
+    }))
+    const path = '/api/v1/website/customer-applications/{application_number}'
+    const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
+    expect(asRecord(body.data)).toMatchObject({
+      status: 'accepted', supplier_switch_status: 'requested', supply_status: null, confirmed_start_date: null,
+    })
+    assertCompanyQuery('customer_supply_periods')
+  })
+  it.each([
+    ['mirrored aliases', CONTRACT, CONTRACT],
+    ['only the canonical alias', null, CONTRACT],
+    ['only the legacy alias', CONTRACT, null],
+  ])('finds the exact supply period with %s beyond 50 newer unrelated rows', async (_description, legacy, canonical) => {
+    addApplication()
+    const selected = {
+      id: id(114), company_id: COMPANY, customer_id: CUSTOMER, metering_point_id: METER,
+      contract_id: legacy, customer_contract_id: canonical, start_date: '2026-08-01', status: 'active',
+      created_at: NOW, updated_at: NOW,
+    }
+    const unrelated = Array.from({ length: 51 }, (_, index) => ({
+      ...selected, id: id(2000 + index), contract_id: id(113), customer_contract_id: id(113),
+      start_date: new Date(Date.parse('2026-08-02') + index * 86_400_000).toISOString().slice(0, 10),
+    }))
+    io.rows.customer_supply_periods = [
+      selected, ...unrelated,
+      { ...selected, id: id(121), start_date: '2026-07-01', status: 'ended' },
+      { ...selected, id: id(115), company_id: FOREIGN, start_date: '2026-10-01' },
+      { ...selected, id: id(116), customer_id: id(117), start_date: '2026-10-02' },
+      { ...selected, id: id(118), metering_point_id: id(119), start_date: '2026-10-03' },
+      { ...selected, id: id(120), contract_id: CONTRACT, customer_contract_id: id(113), start_date: '2026-10-04' },
+    ]
+    const path = '/api/v1/website/customer-applications/{application_number}'
+    const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
+    expect(asRecord(body.data)).toMatchObject({ status: 'completed', supply_status: 'active', confirmed_start_date: '2026-08-01' })
+    const reads = io.queries.filter(query => query.table === 'customer_supply_periods')
+    expect(reads).toHaveLength(1)
+    expect(reads[0].filters).toEqual(expect.arrayContaining([
+      ['eq', 'company_id', COMPANY], ['eq', 'customer_id', CUSTOMER], ['eq', 'metering_point_id', METER],
+    ]))
+  })
+  it('keeps authoritative workflow completion when a legacy application has no contract identity', async () => {
+    addApplication()
+    io.rows.website_customer_applications[0].contract_id = null
+    io.rows.customer_application_workflows = [{ company_id: COMPANY, customer_application_id: APPLICATION, state: 'completed', updated_at: NOW }]
+    const path = '/api/v1/website/customer-applications/{application_number}'
+    const body = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path)
+    expect(asRecord(body.data)).toMatchObject({ status: 'completed', supply_status: null, confirmed_start_date: null })
+    expect(io.queries.some(query => query.table === 'customer_supply_periods')).toBe(false)
   })
   it('isolates webhook read failures from receipt status and preserves diagnostics for the standard response', async () => {
     addApplication()
@@ -547,7 +929,16 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(asRecord(command.contract)).toMatchObject({ offer_reference: OFFER_REFERENCE, public_contract_offer_id: OFFER, price_option_reference: 'fixed_standard', area_price_reference: 'fixed_standard_se3', legal_bundle_version_id: BUNDLE })
     expect(asRecord(body.data)).toMatchObject({ application_number: 'SYNTHETIC-APPLICATION', customer_number: 'SYNTHETIC-CUSTOMER', status: 'accepted', next_step: 'automatic_processing', quote_bound: true })
     expect(io.rows.external_contract_intakes).toHaveLength(1)
-    expect(io.rows.external_contract_intakes[0]).toMatchObject({ company_id: COMPANY, source_channel: 'external_website_api', created_customer_id: CUSTOMER, created_site_id: SITE, created_contract_id: CONTRACT, payload: { external_customer_id: 'synthetic-customer' } })
+    const application = io.rows.website_customer_applications[0]
+    expect(application.quote_reference).toBe(quote.quote_reference)
+    expect(io.rows.external_contract_intakes[0]).toMatchObject({
+      company_id: COMPANY,
+      source_channel: 'external_website_api',
+      created_customer_id: CUSTOMER,
+      created_site_id: SITE,
+      created_contract_id: CONTRACT,
+      payload: { external_customer_id: 'synthetic-customer', website_application_id: application.id, quote_reference: quote.quote_reference },
+    })
     expect(io.rpcs.find(call => call.name === 'gridex_commit_customer_application_provisioning')?.args).toMatchObject({ p_company_id: COMPANY, p_customer_id: CUSTOMER, p_contract_id: CONTRACT })
   })
   it('quote idempotency replays the accepted commercial selection and rejects a different count without another quote', async () => {
@@ -603,5 +994,76 @@ describe('Website operations: mounted routes against published contracts', () =>
     const response = await bodyContract(await applicationStatusGET(request('/api/v1/website/customer-applications/SYNTHETIC-APPLICATION'), { params: Promise.resolve({ applicationId: 'SYNTHETIC-APPLICATION' }) }), path, 'GET', 404)
     expect(asRecord(response.error).code).toBe('application_not_found')
     expect(io.queries.some(query => query.table === 'customer_contracts')).toBe(false)
+  })
+})
+
+
+describe('website checkout readiness and the sender actually used to queue required mail', () => {
+  async function freshSenderModules(fallback: string) {
+    vi.stubEnv('PLATFORM_FALLBACK_FROM_EMAIL', fallback)
+    vi.stubEnv('DEFAULT_FROM_EMAIL', '')
+    vi.stubEnv('RESEND_FROM_EMAIL', '')
+    vi.resetModules()
+    const { evaluateCustomerApplicationAutomationReadiness } = await import('@/lib/website/customerApplicationAutomationReadiness')
+    const { loadTenantWebsiteFlowReadiness } = await import('@/lib/integrations/tenantWebsiteReadiness')
+    const { getEffectiveSender } = await import('@/lib/email/companyEmailSettings')
+    return {
+      readiness: () => evaluateCustomerApplicationAutomationReadiness(COMPANY),
+      website: () => loadTenantWebsiteFlowReadiness({
+        companyId: COMPANY, client: io.client as unknown as import('@/lib/integrations/apiAuth').IntegrationApiClient,
+      }),
+      dispatchSender: () => getEffectiveSender(COMPANY, { legalOrCritical: true, requireSendReady: true }),
+    }
+  }
+
+  it.each([
+    ['missing sender name', { sender_name: null }, ''],
+    ['disabled sender', { sender_mode: 'disabled' }, 'fallback@example.invalid'],
+    ['disallowed fallback', { sender_name: null, sender_mode: 'fallback_platform_sender', fallback_allowed: false }, 'fallback@example.invalid'],
+  ])('keeps the verified flag and blocks unqueueable required mail for %s', async (_label, attributes, fallback) => {
+    Object.assign(io.rows.company_email_settings[0], attributes)
+    const { readiness, website, dispatchSender } = await freshSenderModules(fallback)
+    await expect(dispatchSender()).rejects.toBeInstanceOf(Error)
+    expect(await readiness()).toMatchObject({
+      ready: false,
+      checks: {
+        verified_customer_email_sender: true, required_email_sender_queueable: false,
+        required_email_templates_renderable: true,
+      },
+    })
+    expect(await website()).toMatchObject({
+      website_checkout_ready: false,
+      blockers: expect.arrayContaining([expect.objectContaining({ code: 'verified_email_sender_not_queueable' })]),
+    })
+  })
+
+  it('keeps the verified tenant sender and the allowed configured fallback queueable', async () => {
+    const { readiness, dispatchSender } = await freshSenderModules('fallback@example.invalid')
+    await expect(dispatchSender()).resolves.toMatchObject({ mode: 'verified_domain', sendReady: true })
+    expect(await readiness()).toMatchObject({
+      ready: true, checks: { verified_customer_email_sender: true },
+    })
+
+    Object.assign(io.rows.company_email_settings[0], {
+      sender_name: null, sender_mode: 'fallback_platform_sender', fallback_allowed: true,
+    })
+    await expect(dispatchSender()).resolves.toMatchObject({ mode: 'fallback', sendReady: true })
+    expect(await readiness()).toMatchObject({
+      ready: true, checks: { verified_customer_email_sender: true },
+    })
+  })
+
+  it('preserves the non-ready result when the sender schema is missing', async () => {
+    const { readiness } = await freshSenderModules('')
+    io.failingRead = 'company_email_settings'
+    io.failingReadCode = 'PGRST204'
+    expect(await readiness()).toMatchObject({ ready: false, checks: { verified_customer_email_sender: false } })
+  })
+
+  it('propagates an actual sender settings read failure', async () => {
+    const { readiness, dispatchSender } = await freshSenderModules('')
+    io.failingRead = 'company_email_settings'
+    await expect(dispatchSender()).rejects.toMatchObject({ code: '08006' })
+    await expect(readiness()).rejects.toMatchObject({ code: '08006' })
   })
 })

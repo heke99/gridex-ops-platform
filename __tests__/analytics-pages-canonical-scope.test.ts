@@ -28,8 +28,7 @@ vi.mock('@/lib/analytics/db', () => {
     getCustomerGrowthSeries: async (companyId: string) => { record('growth', companyId); return [] },
     getOverviewBreakdowns: async (companyId: string) => { record('breakdowns', companyId); return { biddingZones: [], missingByGridOwner: [] } },
     listAnalyticsFilterOptions: async (companyId: string) => { record('options', companyId); return { biddingZones: [], gridOwners: [], meteringMethods: [], statuses: [] } },
-    getLatestForecastByBiddingZone: async (companyId: string) => { record('forecast-zone', companyId); return [] },
-    getLatestForecastByGridOwner: async (companyId: string) => { record('forecast-owner', companyId); return [] },
+    getForecastView: async (companyId: string) => { record('forecast-view', companyId); return { biddingZones: [], gridOwners: [], runId: null, sourceCreatedAt: null } },
     getDeviationRows: async (companyId: string) => { record('deviations', companyId); return [] },
     getReportRows: async (companyId: string) => { record('report', companyId); return [{ company_id: companyId, customers: companyId === 'guard-A' ? 73 : 11 }] },
   }

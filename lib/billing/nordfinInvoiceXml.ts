@@ -1,4 +1,5 @@
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
+import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
 
 /**
  * Nordfin invoice import (XML). Follows Nordfin's "Testfile_Specification_v1" layout
@@ -9,17 +10,26 @@ import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
  */
 export const NORDFIN_VAT_PERCENT = 25
 
+/** True for code points in the XML 1.0 Char production; lone surrogates, U+FFFE/U+FFFF and C0 controls are not. */
+function isXml10Char(cp: number) {
+  return cp === 0x9 || cp === 0xa || cp === 0xd || (cp >= 0x20 && cp <= 0xd7ff) || (cp >= 0xe000 && cp <= 0xfffd) || (cp >= 0x10000 && cp <= 0x10ffff)
+}
+
+function xml10Text(value: string) {
+  let out = ''
+  // for..of walks code points; an unpaired surrogate comes through as its own (forbidden) unit.
+  for (const ch of value) if (isXml10Char(ch.codePointAt(0) as number)) out += ch
+  return out
+}
+
 function xml(value: unknown) {
   if (value === null || value === undefined) return ''
-  return String(value)
+  return xml10Text(String(value))
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
-    // XML 1.0 forbids most control characters.
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
 }
 
 function el(name: string, value: unknown, indent: string) {
@@ -27,8 +37,21 @@ function el(name: string, value: unknown, indent: string) {
   return text === '' ? `${indent}<${name} />` : `${indent}<${name}>${text}</${name}>`
 }
 
-function amount(value: number) {
+/** Stored decimal → two decimals, exact and half away from zero (OPS-1811C-08). */
+function exactAmount(value: number) {
+  const minor = invoiceMinorUnits(invoiceDecimal(value))
+  const absolute = (minor < BigInt(0) ? -minor : minor).toString().padStart(3, '0')
+  return `${minor < BigInt(0) ? '-' : ''}${absolute.slice(0, -2)}.${absolute.slice(-2)}`
+}
+
+/** Historical binary-float formatter, kept only to replay already exported files byte for byte. */
+function legacyAmount(value: number) {
   return (Math.round(value * 100) / 100).toFixed(2)
+}
+
+export type NordfinRenderOptions = {
+  /** Re-render of an already exported legacy file without a stored artifact. */
+  legacyReplay?: boolean
 }
 
 function kwh(value: number | null | undefined) {
@@ -49,13 +72,15 @@ function period(start: string | null, end: string | null) {
   return start && end ? `${start}-${end}` : null
 }
 
-export function renderNordfinInvoiceXml(rows: InvoiceFileRow[]) {
+export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: NordfinRenderOptions = {}) {
+  const amount = options.legacyReplay ? legacyAmount : exactAmount
   const out: string[] = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<Invoices xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">',
   ]
   for (const row of rows) {
     const e = row.electricity
+    const deliveryMethod = row.delivery_method ?? (row.email ? 'email' : 'paper')
     out.push('  <Inv>')
     out.push('    <Customer>')
     out.push(el('Customername', row.customer_name, '      '))
@@ -64,7 +89,7 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[]) {
     out.push(el('ZipCode', row.postal_code, '      '))
     out.push(el('City', row.city, '      '))
     out.push(el('OrganizationNumber', digits(row.identity_number), '      '))
-    out.push(el('CustomerEmail', row.email, '      '))
+    out.push(el('CustomerEmail', deliveryMethod === 'email' ? row.email : null, '      '))
     out.push(el('CustomerType', row.customer_type === 'business' ? 'FTG' : 'PRV', '      '))
     out.push(el('CoName', row.recipient && row.recipient !== row.customer_name ? row.recipient : null, '      '))
     out.push(el('ClientId', row.nordfin_client_id, '      '))
@@ -76,7 +101,7 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[]) {
     out.push(el('InvoiceVATAmount', amount(row.vat_amount), '      '))
     out.push(el('BillDate', row.invoice_date, '      '))
     out.push(el('DueDate', row.due_date, '      '))
-    out.push(el('Delivery', row.email ? 'EMAIL' : 'PRINT', '      '))
+    out.push(el('Delivery', deliveryMethod === 'email' ? 'EMAIL' : 'PRINT', '      '))
     out.push(el('InvoiceNumber', row.invoice_number, '      '))
     // OCR/payment reference is pending a decision on how it is issued.
     out.push(el('PaymentReference', null, '      '))
@@ -139,6 +164,11 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[]) {
     for (const line of row.lines) {
       const vatRate = line.vat_rate ?? NORDFIN_VAT_PERCENT / 100
       const vatPercent = vatRate <= 1 ? vatRate * 100 : vatRate
+      // The export reproduces the issued invoice's stored gross amount. Only a
+      // replay of an already exported legacy file keeps its historical fallback.
+      if ((line.amount_inc_vat === null || line.amount_inc_vat === undefined) && !options.legacyReplay) {
+        throw new Error('nordfin_line_amount_inc_vat_missing')
+      }
       const total = line.amount_inc_vat ?? line.amount_ex_vat * (1 + vatPercent / 100)
       out.push('      <InvoiceRowsSpecification>')
       out.push(el('Period', period(row.period_start, row.period_end), '        '))

@@ -1,6 +1,7 @@
 import { loadLinkedWebsiteSwitch } from '@/lib/website/switchStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { buildTenantCheckoutResult } from '@/lib/website/publicCheckoutResult'
+import type { Database } from '@/supabase/database.types'
 
 type JsonRecord = Record<string, unknown>
 type QueryResult<T> = { data: T | null; error: { code?: string; message?: string } | null }
@@ -29,20 +30,12 @@ type WorkflowRow = {
   updated_at: string | null
 }
 
-type LineageRow = JsonRecord & {
-  id?: string | null
-  customer_id?: string | null
-  customer_site_id?: string | null
-  site_id?: string | null
-  metering_point_id?: string | null
-  contract_id?: string | null
-  customer_contract_id?: string | null
-  status?: string | null
-  created_at?: string | null
-  updated_at?: string | null
-}
+type SupplyPeriodRow = Pick<Database['public']['Tables']['customer_supply_periods']['Row'],
+  'status' | 'start_date' | 'created_at' | 'updated_at'>
 
 type JobRow = {
+  id: string
+  first_blocker_code: string | null
   status: string | null
   attempts: number | null
   max_attempts: number | null
@@ -166,46 +159,30 @@ function assertQuery<T>(result: QueryResult<T>, component: string): T | null {
   throw result.error
 }
 
-function lineageScore(application: ApplicationRow, row: LineageRow): number {
-  let score = 0
-  if (application.contract_id && [clean(row.contract_id), clean(row.customer_contract_id)].includes(application.contract_id)) score += 100
-  if (application.customer_site_id && [clean(row.customer_site_id), clean(row.site_id)].includes(application.customer_site_id)) score += 50
-  if (application.metering_point_id && clean(row.metering_point_id) === application.metering_point_id) score += 25
-  if (application.customer_id && clean(row.customer_id) === application.customer_id) score += 1
-  return score
-}
+async function loadCorrelatedSupply(application: ApplicationRow) {
+  const { customer_id: customerId, contract_id: contractId, metering_point_id: meterId } = application
+  if (!customerId || !contractId) return null
 
-function selectCorrelatedRow(application: ApplicationRow, rows: LineageRow[], component: string): LineageRow | null {
-  if (rows.length === 0) return null
-  const scored = rows
-    .map((row) => ({ row, score: lineageScore(application, row) }))
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || String(b.row.updated_at ?? b.row.created_at ?? '').localeCompare(String(a.row.updated_at ?? a.row.created_at ?? '')))
-  if (scored.length === 0) return null
-  const top = scored[0]
-  const directLineage = top.score > 1
-  const equallyWeak = !directLineage && scored.filter((entry) => entry.score === top.score).length > 1
-  if (equallyWeak) {
-    throw new WebsiteCustomerApplicationStatusError(
-      'application_status_lineage_ambiguous',
-      409,
-      `${component} kunde inte bindas entydigt till ansökan.`,
-    )
-  }
-  return top.row
-}
-
-async function loadCorrelatedSupply(application: ApplicationRow): Promise<LineageRow | null> {
-  if (!application.customer_id) return null
-  const result = await supabaseService
+  const canonicalMatch = `customer_contract_id.eq.${contractId}`
+  const legacyMatch = `contract_id.eq.${contractId}`
+  // The alias trigger mirrors new rows. A historical row may have one missing alias.
+  const query = supabaseService
     .from('customer_supply_periods')
-    .select('id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,end_date,created_at,updated_at')
+    .select('status,start_date,created_at,updated_at')
     .eq('company_id', application.company_id)
-    .eq('customer_id', application.customer_id)
-    .order('start_date', { ascending: false })
-    .limit(50)
-  const rows = assertQuery(result as QueryResult<LineageRow[]>, 'försörjningsperiod') ?? []
-  return selectCorrelatedRow(application, rows, 'Försörjningsperioden')
+    .eq('customer_id', customerId)
+    .or([
+      `and(${canonicalMatch},or(${legacyMatch},contract_id.is.null))`,
+      `and(customer_contract_id.is.null,${legacyMatch})`,
+    ].join(','))
+  if (meterId) query.eq('metering_point_id', meterId)
+
+  const result = await query.order('start_date', { ascending: false }).order('id', { ascending: false }).limit(50)
+  const rows = assertQuery(result as QueryResult<SupplyPeriodRow[]>, 'försörjningsperiod') ?? []
+  // Keep start date and ID order when the two update timestamps are equal.
+  return rows.sort((a, b) =>
+    (b.updated_at ?? b.created_at ?? '').localeCompare(a.updated_at ?? a.created_at ?? ''),
+  )[0] ?? null
 }
 
 function summarizeCommunication(logs: CommunicationRow[], outbox: EmailOutboxRow[]) {
@@ -254,6 +231,8 @@ function summarizeWebhook(
   fanoutJobs: EventOutboxRow[],
   hasEvents: boolean,
 ) {
+  // API-146: both workers claim scheduled attempts only in these states.
+  const retryStatuses = ['queued', 'failed']
   const deliveryStatuses = deliveries.map((row) => clean(row.status) ?? 'unknown')
   const fanoutStatuses = fanoutJobs.map((row) => clean(row.status) ?? 'unknown')
   const failedDeliveries = deliveries.filter((row) =>
@@ -297,8 +276,8 @@ function summarizeWebhook(
       deliveries.reduce((sum, row) => sum + numberValue(row.attempts), 0) +
       fanoutJobs.reduce((sum, row) => sum + numberValue(row.attempts), 0),
     next_retry_at: earliest(
-      ...deliveries.map((row) => row.next_attempt_at),
-      ...fanoutJobs.filter((row) => ['queued', 'failed'].includes(clean(row.status) ?? '')).map((row) => row.available_at),
+      ...deliveries.filter((row) => retryStatuses.includes(clean(row.status) ?? '')).map((row) => row.next_attempt_at),
+      ...fanoutJobs.filter((row) => retryStatuses.includes(clean(row.status) ?? '')).map((row) => row.available_at),
     ),
     last_error:
       clean(failedDeliveries.at(0)?.failure_reason) ??
@@ -310,33 +289,64 @@ function summarizeWebhook(
   }
 }
 
+// API-145: counters and status must cover every row, not a newest-first sample.
+// Pages stay below the PostgREST max-rows cap and the total read is bounded.
+const ACTIVITY_PAGE_SIZE = 500
+const ACTIVITY_MAX_PAGES = 40
+const EVENT_ID_CHUNK = 100
+
+async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<QueryResult<T[]>>,
+  component: string,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let index = 0; index < ACTIVITY_MAX_PAGES; index += 1) {
+    const from = index * ACTIVITY_PAGE_SIZE
+    const batch = assertQuery(await page(from, from + ACTIVITY_PAGE_SIZE - 1), component) ?? []
+    rows.push(...batch)
+    if (batch.length < ACTIVITY_PAGE_SIZE) return rows
+  }
+  // Fail closed instead of reporting a status computed from a truncated sample.
+  throw new WebsiteCustomerApplicationStatusError(
+    'application_status_activity_too_large',
+    503,
+    `Underlaget för ${component} är för stort för en statusläsning.`,
+  )
+}
+
+function chunks<T>(values: T[], size: number): T[][] {
+  const result: T[][] = []
+  for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size))
+  return result
+}
+
 async function loadWebhookSummary(companyId: string, applicationId: string) {
-  const events = await supabaseService.from('domain_events').select('id')
-    .eq('company_id', companyId).eq('aggregate_type', 'website_customer_application').eq('aggregate_id', applicationId).limit(100)
-  const domainEvents = assertQuery(events as QueryResult<Array<{ id: string }>>, 'domänhändelser') ?? []
-  const eventIds = domainEvents.map((row) => row.id)
-  const [webhookResult, fanoutResult] = eventIds.length > 0
-    ? await Promise.all([
-        supabaseService
-          .from('webhook_deliveries')
-          .select('status,attempts,max_attempts,next_attempt_at,delivered_at,failed_at,failure_reason,updated_at')
-          .eq('company_id', companyId)
-          .in('domain_event_id', eventIds)
-          .order('created_at', { ascending: false })
-          .limit(100),
-        supabaseService
-          .from('event_outbox')
-          .select('status,attempts,max_attempts,available_at,sent_at,failed_at,last_error,payload,updated_at')
-          .eq('company_id', companyId)
-          .in('domain_event_id', eventIds)
-          .eq('destination_type', 'webhook')
-          .eq('destination_key', 'webhook_fanout_v1')
-          .order('created_at', { ascending: false })
-          .limit(100),
-      ])
-    : [{ data: [], error: null }, { data: [], error: null }]
-  const webhookDeliveries = assertQuery(webhookResult as QueryResult<WebhookDeliveryRow[]>, 'webhookleveranser') ?? []
-  const webhookFanoutJobs = assertQuery(fanoutResult as QueryResult<EventOutboxRow[]>, 'webhook fan-out') ?? []
+  const domainEvents = await readAllPages<{ id: string }>((from, to) => supabaseService.from('domain_events').select('id')
+    .eq('company_id', companyId).eq('aggregate_type', 'website_customer_application').eq('aggregate_id', applicationId)
+    .order('id', { ascending: true }).range(from, to) as PromiseLike<QueryResult<Array<{ id: string }>>>, 'domänhändelser')
+  const eventChunks = chunks(domainEvents.map((row) => row.id), EVENT_ID_CHUNK)
+  const [deliveryChunks, fanoutChunks] = await Promise.all([
+    Promise.all(eventChunks.map((eventIds) => readAllPages<WebhookDeliveryRow>((from, to) => supabaseService
+      .from('webhook_deliveries')
+      .select('status,attempts,max_attempts,next_attempt_at,delivered_at,failed_at,failure_reason,updated_at')
+      .eq('company_id', companyId)
+      .in('domain_event_id', eventIds)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to) as PromiseLike<QueryResult<WebhookDeliveryRow[]>>, 'webhookleveranser'))),
+    Promise.all(eventChunks.map((eventIds) => readAllPages<EventOutboxRow>((from, to) => supabaseService
+      .from('event_outbox')
+      .select('status,attempts,max_attempts,available_at,sent_at,failed_at,last_error,payload,updated_at')
+      .eq('company_id', companyId)
+      .in('domain_event_id', eventIds)
+      .eq('destination_type', 'webhook')
+      .eq('destination_key', 'webhook_fanout_v1')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to) as PromiseLike<QueryResult<EventOutboxRow[]>>, 'webhook fan-out'))),
+  ])
+  const webhookDeliveries = deliveryChunks.flat()
+  const webhookFanoutJobs = fanoutChunks.flat()
 
   return summarizeWebhook(webhookDeliveries, webhookFanoutJobs, domainEvents.length > 0)
 }
@@ -346,22 +356,24 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   applicationNumber: string
   includeWebhookDiagnostics?: boolean
 }) {
+  // API-139: the workflow is embedded in the application read (one round trip).
+  // The embedded rows are filtered to the tenant and re-checked below.
   const applicationResult = await supabaseService
     .from('website_customer_applications')
-    .select('id,company_id,application_number,customer_number,customer_id,customer_site_id,metering_point_id,contract_id,status,next_step,response_payload,updated_at')
+    .select('id,company_id,application_number,customer_number,customer_id,customer_site_id,metering_point_id,contract_id,status,next_step,response_payload,updated_at,workflow:customer_application_workflows!customer_application_workflows_customer_application_id_fkey(id,company_id,state,next_action,failure_code,last_job_id,updated_at)')
     .eq('company_id', input.companyId)
     .eq('application_number', input.applicationNumber)
+    .eq('workflow.company_id', input.companyId)
     .maybeSingle()
-  const application = assertQuery(applicationResult as QueryResult<ApplicationRow>, 'kundansökan')
-  if (!application) throw new WebsiteCustomerApplicationStatusError('application_not_found', 404, 'Kundansökan hittades inte.')
-  const workflowResult = await supabaseService
-    .from('customer_application_workflows')
-    .select('id,state,next_action,failure_code,last_job_id,updated_at')
-    .eq('company_id', input.companyId)
-    .eq('customer_application_id', application.id)
-    .maybeSingle()
-  const workflow = assertQuery(workflowResult as QueryResult<WorkflowRow>, 'ansökningsworkflow')
+  const embedded = assertQuery(applicationResult as QueryResult<ApplicationRow & { workflow?: Array<WorkflowRow & { company_id?: string }> | null }>, 'kundansökan')
+  if (!embedded) throw new WebsiteCustomerApplicationStatusError('application_not_found', 404, 'Kundansökan hittades inte.')
+  const { workflow: workflowRows, ...application } = embedded
+  const tenantWorkflows = (workflowRows ?? []).filter((row) => row.company_id === input.companyId)
+  // (company_id, customer_application_id) is unique; more than one row is a corrupt read.
+  if (tenantWorkflows.length > 1) throw new Error('Multiple workflows for one website customer application')
+  const workflow: WorkflowRow | null = tenantWorkflows[0] ?? null
 
+  const jobFields = 'id,status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at,first_blocker_code:result->blockers->0->>code'
   const [switchRow, supplyRow, contractResult, jobResult, communicationResult, webhook] = await Promise.all([
     loadLinkedWebsiteSwitch(application).catch(error => assertQuery({ data: null, error }, 'leverantörsbyte')),
     loadCorrelatedSupply(application),
@@ -369,15 +381,19 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
       ? supabaseService.from('customer_contracts').select('status,contract_number,signed_at,withdrawal_deadline_at,signature_snapshot_sha256,updated_at').eq('company_id', input.companyId).eq('id', application.contract_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     workflow?.id
-      ? supabaseService.from('customer_operation_jobs').select('status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at').eq('company_id', input.companyId).eq('workflow_id', workflow.id).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle()
-      : supabaseService.from('customer_operation_jobs').select('status,attempts,max_attempts,run_after,completed_at,last_error_code,last_error_message,last_error,updated_at').eq('company_id', input.companyId).contains('payload', { application_id: application.id }).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle(),
-    supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).contains('metadata', { application_id: application.id }).order('created_at', { ascending: true }).limit(50),
+      ? supabaseService.from('customer_operation_jobs').select(jobFields).eq('company_id', input.companyId).eq('workflow_id', workflow.id).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle()
+      // API-141: the expression equality matches the partial continuation index; containment stays as a guard.
+      : supabaseService.from('customer_operation_jobs').select(jobFields).eq('company_id', input.companyId).eq('payload->>application_id', application.id).contains('payload', { application_id: application.id }).eq('job_type', 'customer_application_continuation').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    // API-140: the expression equality matches communication_logs_application_metadata_idx.
+    // API-144: read the newest window so the latest outcome is never cut off.
+    supabaseService.from('communication_logs').select('id,event_key,status,error_message,sent_at,delivered_at,bounced_at,failed_at,created_at').eq('company_id', input.companyId).eq('metadata->>application_id', application.id).contains('metadata', { application_id: application.id }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50),
     input.includeWebhookDiagnostics === false ? null : loadWebhookSummary(input.companyId, application.id),
   ])
 
   const contract = assertQuery(contractResult as QueryResult<JsonRecord>, 'kundavtal') ?? {}
   const job = assertQuery(jobResult as QueryResult<JobRow>, 'fortsättningsjobb')
-  const communicationLogs = assertQuery(communicationResult as QueryResult<CommunicationRow[]>, 'kommunikationslogg') ?? []
+  // Present the newest window in chronological order, as before.
+  const communicationLogs = (assertQuery(communicationResult as QueryResult<CommunicationRow[]>, 'kommunikationslogg') ?? []).reverse()
 
   const communicationLogIds = communicationLogs.map((row) => row.id)
   const outboxResult = communicationLogIds.length > 0
@@ -398,6 +414,15 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
   })
   const jobError = clean(job?.last_error_message) ?? clean(job?.last_error) ?? clean(job?.last_error_code)
   const workflowFailure = clean(workflow?.failure_code)
+  const recordedNextStep = clean(workflow?.next_action) ?? clean(application.next_step)
+  const meteringPointMissing = externalStatus === 'needs_customer_information' &&
+    workflowState === 'switch_blocked' &&
+    recordedNextStep === 'blocked' &&
+    application.metering_point_id === null &&
+    job?.id === workflow?.last_job_id &&
+    job?.status === 'needs_review' &&
+    job.first_blocker_code === 'metering_point_missing'
+  const nextStep = meteringPointMissing ? 'provide_facility_information' : recordedNextStep
   const communication = summarizeCommunication(communicationLogs, outbox)
   const checkout = buildTenantCheckoutResult({
     applicationNumber: application.application_number,
@@ -411,7 +436,7 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     communication,
     automationStatus: clean(job?.status),
     missingCustomerAction: externalStatus === 'needs_customer_information',
-    nextStep: clean(workflow?.next_action) ?? clean(application.next_step),
+    nextStep,
   })
 
   return {
@@ -429,8 +454,8 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
     requested_start_date: clean(switchRow?.requested_start_date),
     confirmed_start_date: clean(switchRow?.confirmed_start_date) ?? clean(supplyRow?.start_date),
     missing_customer_action: externalStatus === 'needs_customer_information',
-    next_step: clean(workflow?.next_action) ?? clean(application.next_step),
-    blocking_reason: workflowFailure ?? jobError,
+    next_step: nextStep,
+    blocking_reason: workflowFailure ?? jobError ?? (meteringPointMissing ? 'metering_point_missing' : null),
     automation: {
       status: clean(job?.status) ?? 'not_started',
       attempts: numberValue(job?.attempts),
@@ -449,6 +474,9 @@ export async function loadWebsiteCustomerApplicationStatus(input: {
       clean(switchRow?.updated_at),
       clean(supplyRow?.updated_at),
       application.updated_at,
+      // API-147: recorded email and webhook changes in this sample also move the timestamp.
+      ...communication.triggered.map((entry) => entry.occurred_at),
+      webhook?.updated_at,
     ),
   }
 }

@@ -8,7 +8,7 @@ import type {
   SwitchReadinessResult,
   SupplierSwitchRequestRow,
 } from '@/lib/operations/types'
-import { getSupplierSwitchActivationReadiness } from '@/lib/operations/supplierSwitchActivation'
+import { getSupplierSwitchActivationReadiness, type SupplierSwitchActivationReadiness } from '@/lib/operations/supplierSwitchActivation'
 
 export function isCancelledSupplierSwitchStatus(status: string): boolean {
   return status === 'cancelled_before_start' || status === 'cancelled'
@@ -24,7 +24,40 @@ export type SwitchLifecycleStage =
   | 'ready_to_execute'
   | 'completed'
   | 'cancelled'
+  | 'cancellation_requested'
+  | 'cancellation_sent'
+  | 'manual_followup'
   | 'failed'
+
+// OPS-1711-46: these request states are decided by the request itself. The
+// acknowledgement of the original Z03 is history and must not turn them into a
+// Z04 wait.
+function cancellationOrFollowUpLifecycle(
+  request: Pick<SupplierSwitchRequestRow, 'status' | 'failure_reason'>,
+): { stage: SwitchLifecycleStage; label: string; reason: string } | null {
+  if (request.status === 'cancellation_requested') {
+    return {
+      stage: 'cancellation_requested',
+      label: 'Annullering begärd',
+      reason: 'Annulleringen är registrerad men inte skickad till nätägaren. Nästa steg: skicka annulleringen.',
+    }
+  }
+  if (request.status === 'cancellation_sent') {
+    return {
+      stage: 'cancellation_sent',
+      label: 'Annullering skickad – väntar på nätägaren',
+      reason: 'Annulleringen är skickad. Nästa steg: invänta nätägarens besked om annulleringen.',
+    }
+  }
+  if (request.status === 'manual_followup_required') {
+    return {
+      stage: 'manual_followup',
+      label: 'Manuell uppföljning krävs',
+      reason: `${request.failure_reason ?? 'Ärendet har stoppats av ett affärsbeslut.'} Nästa steg: följ upp ärendet manuellt innan bytet fortsätter eller avslutas.`,
+    }
+  }
+  return null
+}
 
 export function summarizeReadinessIssues(
   readiness: SwitchReadinessResult
@@ -37,9 +70,10 @@ export function summarizeReadinessIssues(
 }
 
 export function getSwitchLifecycle(params: {
-  request: SupplierSwitchRequestRow
+  request: Pick<SupplierSwitchRequestRow, 'status' | 'failure_reason' | 'inbound_z04_message_id' | 'confirmed_start_date' | 'requested_start_date' | 'lifecycle_blocked'>
   readiness?: SwitchReadinessResult | null
   outboundRequest?: OutboundRequestRow | null
+  activation?: SupplierSwitchActivationReadiness | null
 }): {
   stage: SwitchLifecycleStage
   label: string
@@ -50,6 +84,9 @@ export function getSwitchLifecycle(params: {
   if (isCancelledSupplierSwitchStatus(request.status)) {
     return { stage: 'cancelled', label: 'Avbrutet före leveransstart', reason: request.failure_reason ?? 'Ärendet är avbrutet och går inte vidare till leveransstart.' }
   }
+
+  const cancellationOrFollowUp = cancellationOrFollowUpLifecycle(request)
+  if (cancellationOrFollowUp) return cancellationOrFollowUp
 
   if (['failed', 'rejected'].includes(request.status)) {
     return {
@@ -64,7 +101,7 @@ export function getSwitchLifecycle(params: {
   }
 
   if (request.status === 'accepted') {
-    const activation = getSupplierSwitchActivationReadiness(request)
+    const activation = params.activation ?? getSupplierSwitchActivationReadiness(request)
     if (activation.ready) {
       return { stage: 'ready_to_execute', label: 'Redo för leveransstart', reason: activation.reason }
     }
@@ -113,6 +150,7 @@ export function explainWhySwitchIsStuck(params: {
   request: SupplierSwitchRequestRow
   readiness?: SwitchReadinessResult | null
   outboundRequest?: OutboundRequestRow | null
+  activation?: SupplierSwitchActivationReadiness | null
 }): string {
   const { request, readiness, outboundRequest } = params
 
@@ -120,8 +158,11 @@ export function explainWhySwitchIsStuck(params: {
     return request.failure_reason ?? 'Switchärendet har felstatus.'
   }
 
+  const cancellationOrFollowUp = cancellationOrFollowUpLifecycle(request)
+  if (cancellationOrFollowUp) return cancellationOrFollowUp.reason
+
   if (request.status === 'accepted') {
-    return getSupplierSwitchActivationReadiness(request).reason
+    return (params.activation ?? getSupplierSwitchActivationReadiness(request)).reason
   }
 
   if (readiness && !readiness.isReady) {

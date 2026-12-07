@@ -1,13 +1,15 @@
 // simulation: 20261029-3f1a8ab1/claude-track2/002
 //
-// Lifecycle note: public.gridex_customer_contracts_auto_renew_guard() (last
-// defined in supabase/migrations/20261028091248_allow_contract_signature_before_supply_start.sql)
-// is DEAD CODE. No trigger attaches it, and it calls
-// public.gridex_add_months_timestamptz, which is never created. customer_contracts.ends_at
-// is derived in the application (lib/customer-contracts/lifecycle.ts deriveContractEndsAt).
-// Attaching the guard requires a migration that also creates
-// gridex_add_months_timestamptz, plus an owner decision. This test fails if any
-// migration or supabase/schema.sql attaches it.
+// Lifecycle note: finding 002 called public.gridex_customer_contracts_auto_renew_guard()
+// dead code because no migration attached it and public.gridex_add_months_timestamptz
+// was never created. Production and staging do attach it
+// (trg_gridex_customer_contracts_auto_renew_guard, BEFORE INSERT OR UPDATE, FOR EACH ROW)
+// and do carry the helper (observed catalog image:
+// scripts/helpers/ediel-poa-contract-trigger-profile.native.json). The only attachment in
+// the migration chain is therefore the live capture
+// 20261203090000_capture_live_contract_auto_renew_guard.sql, which also creates the helper
+// and is a no-op where both already exist. No other migration may attach the guard, and
+// schema.sql may carry at most that one production trigger.
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -29,16 +31,24 @@ function findAutoRenewGuardAttachments(sql: string): string[] {
   return hits
 }
 
-function deadCodeMessage(file: string, hits: string[]): string {
+const CAPTURE_MIGRATION = '20261203090000_capture_live_contract_auto_renew_guard.sql'
+const LIVE_TRIGGER =
+  /^create\s+trigger\s+trg_gridex_customer_contracts_auto_renew_guard\s+before\s+insert\s+or\s+update\s+on\s+public\.customer_contracts\s+for\s+each\s+row\s+execute\s+function\s+public\.gridex_customer_contracts_auto_renew_guard\(\)$/i
+
+function extraAttachmentMessage(file: string, hits: string[]): string {
   return (
     `${file} attaches public.gridex_customer_contracts_auto_renew_guard() as a trigger. ` +
-    'The function is dead code (simulation finding 20261029-3f1a8ab1/claude-track2/002) and must not be ' +
-    'attached without a migration that also creates public.gridex_add_months_timestamptz and an explicit owner decision.\n' +
+    `Only ${CAPTURE_MIGRATION} may attach it, with the production definition ` +
+    '(simulation finding 20261029-3f1a8ab1/claude-track2/002, live drift capture).\n' +
     hits.join('\n---\n')
   )
 }
 
-describe('gridex_customer_contracts_auto_renew_guard stays detached (finding 002)', () => {
+function normalize(statement: string): string {
+  return statement.replace(/\s+/g, ' ').trim()
+}
+
+describe('gridex_customer_contracts_auto_renew_guard is attached only by the live capture (finding 002)', () => {
   it('detects a synthetic CREATE TRIGGER attaching the guard (negative case)', () => {
     const variants = [
       'CREATE TRIGGER t BEFORE INSERT OR UPDATE ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_customer_contracts_auto_renew_guard();',
@@ -58,17 +68,30 @@ describe('gridex_customer_contracts_auto_renew_guard stays detached (finding 002
     expect(findAutoRenewGuardAttachments(sql)).toEqual([])
   })
 
-  it('no migration attaches the guard as a trigger', () => {
+  it('no migration other than the live capture attaches the guard as a trigger', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()
     expect(files.length).toBeGreaterThan(0)
     for (const file of files) {
+      if (file === CAPTURE_MIGRATION) continue
       const hits = findAutoRenewGuardAttachments(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
-      expect(hits, deadCodeMessage(`supabase/migrations/${file}`, hits)).toEqual([])
+      expect(hits, extraAttachmentMessage(`supabase/migrations/${file}`, hits)).toEqual([])
     }
   })
 
-  it('supabase/schema.sql does not attach the guard as a trigger', () => {
+  it('the live capture attaches the guard once, with the production definition, and creates the helper', () => {
+    const sql = readFileSync(join(MIGRATIONS_DIR, CAPTURE_MIGRATION), 'utf8')
+    // Executed CREATE TRIGGER statements only; the post-check compares string literals.
+    const executed = findAutoRenewGuardAttachments(sql)
+      .map((hit) => normalize(hit.replace(/^\s*--.*$/gm, '')))
+      .filter((hit) => /^(?:if\s+v_trigger_oid\s+is\s+null\s+then\s+)?create\s+trigger/i.test(hit))
+    expect(executed).toHaveLength(1)
+    expect(executed[0].slice(executed[0].search(/create\s+trigger/i))).toMatch(LIVE_TRIGGER)
+    expect(sql).toMatch(/CREATE FUNCTION public\.gridex_add_months_timestamptz\(base_value timestamp with time zone, months_int integer\)/)
+  })
+
+  it('supabase/schema.sql attaches the guard at most once, with the production definition', () => {
     const hits = findAutoRenewGuardAttachments(readFileSync(SCHEMA_FILE, 'utf8'))
-    expect(hits, deadCodeMessage('supabase/schema.sql', hits)).toEqual([])
+    expect(hits.length, extraAttachmentMessage('supabase/schema.sql', hits)).toBeLessThanOrEqual(1)
+    for (const hit of hits) expect(normalize(hit.slice(hit.search(/create\s+trigger/i)))).toMatch(LIVE_TRIGGER)
   })
 })

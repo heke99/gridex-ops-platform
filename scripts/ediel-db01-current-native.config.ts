@@ -34,8 +34,9 @@ const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as {
     canonical_facade_basis: {source_revision: string; path: string; historical_alias: string; current_alias: string; base: GitInput; root: GitInput};
     public_creator_input: Record<string, string>}
   current_database_basis: {kind: string; forwards: Array<GitInput & {path: string}>; schema_path: string}
+  current_dependency_executions?: Array<GitInput & {path: string; status: string; exit_code: number}>
   current_s01_source_install?: {status: string; exit_code: number; donor_path: string; donor_sha256: string; source_schema_sha256: string; predecessor_definition_sha256: string; sql_sha256: string}
-  current_guard_result?: {source_qualified_dependency_extensions?: Array<{name: string; identity: string[]; body_sha256: string}>; status: string; source_sha: string; source_schema_sha256: string; reader_function_names: number; helper_function_names: number; function_definitions: number; delivered_relation_objects: number; mismatches: unknown[]}
+  current_guard_result?: {source_qualified_dependency_extensions?: Array<{name: string; identity: string[]; body_sha256: string}>; status: string; source_sha: string; source_schema_sha256: string; reader_function_names: number; helper_function_names: number; function_definitions: number; delivered_relation_objects: number; selected_logical_objects: number; mismatches: unknown[]; supplemental_donor_mismatches: unknown[]}
   current_api_schema_result?: {status: string; source_sha: string; rpc_paths: string[]}
   phases?: Record<string, {status: string; exit_code: number | null}>
   current_source_basis: string
@@ -274,6 +275,38 @@ const s01DependencyExtensions = [
     "body_sha256": "0c16b7b82ae38b73eed6c81f9249d1ec485bab4401885e2f00f1c632769f55c8"
   }
 ]
+const currentSchemaSha = fileHash(resolve(root, currentDatabase.schema_path))
+const isDeclarationGuardCapture = [
+  '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+  '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+  '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+  'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2',
+].includes(currentSchemaSha)
+// The genuine CI capture adds the reviewed UTILTS missing-BGM reader (20261202030001).
+const isUtiltsMissingBgmCapture = ['549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f', '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add', '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2'].includes(currentSchemaSha)
+const expectedGuardCounts = isUtiltsMissingBgmCapture
+  ? {functions: 386, relations: 22, objects: 875, readers: 236}
+  : isDeclarationGuardCapture
+  ? {functions: 384, relations: 22, objects: 871, readers: 235}
+  : {functions: 383, relations: 18, objects: 864, readers: 235}
+const declarationGuardPath = 'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql'
+const declarationGuardInput: GitInput = {
+  mode: '100644',
+  git_blob_oid: 'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
+  sha256: '8840ebac0380b37528d6757592849cf2293f89dec655284d8b4dd1cc6d3cbe56',
+}
+const declarationGuardRecords = receipt.current_dependency_executions?.filter(row => row.path === declarationGuardPath) ?? []
+if (phase === 'current' && (
+    isDeclarationGuardCapture
+      ? declarationGuardRecords.length !== 1 || declarationGuardRecords[0].status !== 'PASS' ||
+        declarationGuardRecords[0].exit_code !== 0 || !sameInput(declarationGuardRecords[0], declarationGuardInput) ||
+        !sameInput(receipt.root_source.blobs[declarationGuardPath], declarationGuardInput) ||
+        fileHash(resolve(root, declarationGuardPath)) !== declarationGuardInput.sha256
+      : declarationGuardRecords.length !== 0)) {
+  throw new Error('db01_native_exact_declaration_guard_forward_required')
+}
 if (phase === 'current' && (['current_guard_preparation', 'current_read_forwards', 'current_guard_qualification', 'current_api_schema'].some(name =>
     receipt.phases?.[name]?.status !== 'PASS' || receipt.phases[name].exit_code !== 0) ||
     receipt.current_s01_source_install?.status !== 'PASS' || receipt.current_s01_source_install.exit_code !== 0 ||
@@ -281,16 +314,20 @@ if (phase === 'current' && (['current_guard_preparation', 'current_read_forwards
     receipt.current_s01_source_install.donor_sha256 !== 'ae647d1d240a2e3cfa202906766eed3b13f6d5d15a0afd14885fe36b63da4a5d' ||
     receipt.current_s01_source_install.predecessor_definition_sha256 !== '11de04c3af4dd571693cfe8b249d3a30fc163848a78d1e7aee287ab3c093a7b6' ||
     receipt.current_s01_source_install.sql_sha256 !== 'deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b' ||
-    receipt.current_s01_source_install.source_schema_sha256 !== fileHash(resolve(root, currentDatabase.schema_path)) ||
+    receipt.current_s01_source_install.source_schema_sha256 !== currentSchemaSha ||
     receipt.current_guard_result?.status !== 'PASS' || receipt.current_guard_result.source_sha !== head ||
-    receipt.current_guard_result.reader_function_names !== 233 || receipt.current_guard_result.helper_function_names !== 377 ||
-    receipt.current_guard_result.function_definitions !== 377 || receipt.current_guard_result.delivered_relation_objects !== 18 ||
+    receipt.current_guard_result.reader_function_names !== expectedGuardCounts.readers ||
+    receipt.current_guard_result.helper_function_names !== expectedGuardCounts.functions ||
+    receipt.current_guard_result.function_definitions !== expectedGuardCounts.functions ||
+    receipt.current_guard_result.delivered_relation_objects !== expectedGuardCounts.relations ||
+    receipt.current_guard_result.selected_logical_objects !== expectedGuardCounts.objects ||
+    !Array.isArray(receipt.current_guard_result.supplemental_donor_mismatches) || receipt.current_guard_result.supplemental_donor_mismatches.length !== 0 ||
     JSON.stringify(receipt.current_guard_result.source_qualified_dependency_extensions) !== JSON.stringify(s01DependencyExtensions) ||
     !Array.isArray(receipt.current_guard_result.mismatches) || receipt.current_guard_result.mismatches.length !== 0 ||
     receipt.current_api_schema_result?.status !== 'PASS' || receipt.current_api_schema_result.source_sha !== head ||
     JSON.stringify(receipt.current_api_schema_result.rpc_paths) !== JSON.stringify([
       '/rpc/ediel_read_prodat_h_accepted_original_v1', '/rpc/ediel_read_prodat_customer_masterdata_original_v1']) ||
-    receipt.current_guard_result.source_schema_sha256 !== fileHash(resolve(root, currentDatabase.schema_path)))) {
+    receipt.current_guard_result.source_schema_sha256 !== currentSchemaSha)) {
   throw new Error('db01_native_actual_current_guard_qualification_required')
 }
 

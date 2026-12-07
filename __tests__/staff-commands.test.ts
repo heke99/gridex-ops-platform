@@ -1,6 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), invitation: vi.fn(), roleGuard: vi.fn(), audit: vi.fn() }))
+// Auth lookup for app_metadata.system_account is covered in system-account-mutation-guards.test.ts.
+vi.mock('@/lib/auth/systemAccountGuard', async () => {
+  const { isSystemAccountId } = await import('@/lib/auth/systemAccounts')
+  return { isSystemAccountUserId: async (id: string) => isSystemAccountId(id) }
+})
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mocks.rpc, from: mocks.from } }))
 vi.mock('@/lib/auth/companyInvitationFlow', () => ({ provisionCompanyInvitation: mocks.invitation }))
 vi.mock('@/lib/tenant/roleChangeGuard', () => ({ assertCompanyRoleChangeAllowed: mocks.roleGuard }))

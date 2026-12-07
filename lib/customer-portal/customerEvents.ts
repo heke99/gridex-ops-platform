@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
-import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { attemptWebhookFanoutFastPath } from '@/lib/events/domainEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { logUsageEvent } from '@/lib/audit/actionLogger'
-import { isMissingPortalSchemaError, resolvePortalCustomer } from '@/lib/customer-portal/customerResolver'
+import { resolvePortalCustomer } from '@/lib/customer-portal/customerResolver'
 import { ApiInputError, executeIdempotentPortalWrite, requireIdempotencyKey } from '@/lib/api/strictRequest'
 import { publicReference } from '@/lib/integrations/publicReferences'
 
@@ -97,7 +97,22 @@ async function resolveCustomerIdentity(client: IntegrationApiClient, payload: Cu
   }
 }
 
+// API-42: the durable event key has the same customer boundary as the API
+// idempotency ledger. The legacy company-scoped key is only read so that an
+// event written before the change is reused for the same customer on retry.
 function eventIdempotencyKey(input: {
+  companyId: string
+  clientId: string
+  customerId: string
+  operation: string
+  idempotencyKey: string
+}) {
+  return createHash('sha256')
+    .update([input.companyId, input.clientId, input.customerId, input.operation, input.idempotencyKey].join('|'))
+    .digest('hex')
+}
+
+function legacyEventIdempotencyKey(input: {
   companyId: string
   clientId: string
   operation: string
@@ -106,6 +121,16 @@ function eventIdempotencyKey(input: {
   return createHash('sha256')
     .update([input.companyId, input.clientId, input.operation, input.idempotencyKey].join('|'))
     .digest('hex')
+}
+
+type RecordedEventRows = { customer_event_id: string; domain_event_id: string; replayed: boolean }
+
+function recordedEventRows(value: unknown): RecordedEventRows {
+  const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  if (typeof row.customer_event_id !== 'string' || typeof row.domain_event_id !== 'string' || typeof row.replayed !== 'boolean') {
+    throw new Error('Customer event write receipt was invalid.')
+  }
+  return { customer_event_id: row.customer_event_id, domain_event_id: row.domain_event_id, replayed: row.replayed }
 }
 
 export async function recordWebsiteCustomerEvent(input: {
@@ -129,64 +154,55 @@ export async function recordWebsiteCustomerEvent(input: {
       const occurredAt = input.payload.occurred_at
       const aggregateId = input.payload.subject.reference ?? input.payload.event_reference
       const requestKey = requireIdempotencyKey(input.request)
-      const durableIdempotencyKey = eventIdempotencyKey({
+      const keyInput = {
         companyId: input.client.company_id,
         clientId: input.client.id,
         operation: input.operation,
         idempotencyKey: requestKey,
-      })
-
-      const customerEventPayload = {
-        company_id: input.client.company_id,
-        api_client_id: input.client.id,
-        customer_id: customerId,
-        portal_identity_id: identity.portalIdentityId,
-        external_customer_id: identity.externalCustomerId ?? input.payload.customer.external_customer_id ?? null,
-        event_type: input.payload.event_type,
-        source: input.source ?? 'website',
-        idempotency_key: durableIdempotencyKey,
-        payload: input.payload.data,
-        metadata: {
-          ...(input.payload.metadata ?? {}),
-          event_reference: input.payload.event_reference,
-          subject: input.payload.subject,
-          public_operation: input.operation,
-        },
-        occurred_at: occurredAt,
       }
+      const externalCustomerId = identity.externalCustomerId ?? input.payload.customer.external_customer_id ?? null
 
-      const customerEventResult = await supabaseService
-        .from('customer_events')
-        .insert(customerEventPayload)
-        .select('id')
-        .maybeSingle()
-      if (customerEventResult.error && !isMissingPortalSchemaError(customerEventResult.error)) {
-        throw customerEventResult.error
-      }
-      const customerEventId = customerEventResult.error
-        ? null
-        : customerEventResult.data?.id ?? null
-
-      const event = await emitDomainEvent({
-        companyId: input.client.company_id,
-        eventType: input.payload.event_type,
-        aggregateType: 'customer',
-        aggregateId,
-        subjectCustomerId: customerId,
-        source: 'website_customer_events',
-        idempotencyKey: `website-event:${durableIdempotencyKey}`,
-        payload: {
-          external_customer_id: identity.externalCustomerId ?? input.payload.customer.external_customer_id ?? null,
-          customer_id: customerId,
-          customer_event_id: customerEventId,
-          event_reference: input.payload.event_reference,
-          subject: input.payload.subject,
-          occurred_at: occurredAt,
+      // API-43: customer event, domain event and webhook job commit together.
+      // Re-running with the same keys returns the same rows and repairs a
+      // missing job, so a failed attempt is safely retryable with its key.
+      const { data: written, error: writeError } = await supabaseService.rpc('gridex_record_website_customer_event_v1', {
+        p_command: {
+          company_id: input.client.company_id,
           api_client_id: input.client.id,
-          data: input.payload.data,
-          metadata: input.payload.metadata ?? {},
+          customer_id: customerId,
+          portal_identity_id: identity.portalIdentityId,
+          external_customer_id: externalCustomerId,
+          event_type: input.payload.event_type,
+          source: input.source ?? 'website',
+          idempotency_key: eventIdempotencyKey({ ...keyInput, customerId }),
+          legacy_idempotency_key: legacyEventIdempotencyKey(keyInput),
+          payload: input.payload.data,
+          metadata: {
+            ...(input.payload.metadata ?? {}),
+            event_reference: input.payload.event_reference,
+            subject: input.payload.subject,
+            public_operation: input.operation,
+          },
+          occurred_at: occurredAt,
+          aggregate_id: aggregateId,
+          domain_source: 'website_customer_events',
+          domain_payload: {
+            external_customer_id: externalCustomerId,
+            customer_id: customerId,
+            event_reference: input.payload.event_reference,
+            subject: input.payload.subject,
+            occurred_at: occurredAt,
+            api_client_id: input.client.id,
+            data: input.payload.data,
+            metadata: input.payload.metadata ?? {},
+          },
         },
       })
+      if (writeError) throw writeError
+      const rows = recordedEventRows(written)
+      const customerEventId = rows.customer_event_id
+      const event = { id: rows.domain_event_id }
+      await attemptWebhookFanoutFastPath(event.id)
 
       const metadata = {
         event_id: event?.id ?? null,
@@ -194,7 +210,7 @@ export async function recordWebsiteCustomerEvent(input: {
         event_type: input.payload.event_type,
         customer_id: customerId,
       }
-      await logUsageEvent({
+      if (!rows.replayed) await logUsageEvent({
         companyId: input.client.company_id,
         apiClientId: input.client.id,
         customerId,

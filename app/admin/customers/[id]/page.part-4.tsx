@@ -1,8 +1,9 @@
+import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
 // Extracted from page.tsx; keep public imports on the facade module.
 import { platformWorkspaceGroups, tenantWorkspaceGroups } from "./workspaceGroups";
 import CustomerWorkspaceNav from "@/components/admin/customers/CustomerWorkspaceNav";
-import { hasPermissionRequirement } from "@/lib/admin/accessModel";
+import { CUSTOMER_DETAIL_PAGE_READ, CUSTOMER_EMAIL_RESEND, getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { resolveCustomerCardLookup } from "./customer-lookup-outcome"
@@ -12,6 +13,9 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { readResult } from "@/lib/read-models/readResult"
+import { readSwitchActivationPresentation } from "@/lib/operations/switchActivationPresentation"
+import { canPresentAdminLink } from "@/lib/admin/actionPresentation"
+import CustomerDeliveryCaseLinks from "@/components/admin/customers/CustomerDeliveryCaseLinks"
 import CustomerEdielOperationsCard from "@/components/admin/customers/CustomerEdielOperationsCard"
 import { getCustomerSiteById, getMeteringPointById, listCustomerInternalNotesByCustomerId, listCustomerSitesByCustomerId, listGridOwners, listMasterdataAuditLogsForCustomer, listMeteringPointsBySiteIds, listPriceAreas } from "@/lib/masterdata/db"
 import { listContractOffers, listCustomerContractsByCustomerId } from "@/lib/customer-contracts/db"
@@ -25,6 +29,7 @@ import type { CustomerSiteRow } from "@/lib/masterdata/types"
 
 import type { PowerOfAttorneyRow, CustomerAuthorizationDocumentRow, CustomerBlockerRow } from "@/lib/operations/types"
 import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
+import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
@@ -35,8 +40,6 @@ import CustomerIdentityChangePanel from "@/components/admin/customers/CustomerId
 import CustomerBillingProfileHistory from "@/components/admin/customers/CustomerBillingProfileHistory"
 import { listBillingProfileRevisions } from "@/lib/customer-service/billingProfileRevisions"
 import { listCustomerIdentityChanges } from "@/lib/customer-service/identityChange"
-import { buildCustomerCardWorkflow } from "@/lib/customer-operations/customerCardWorkflow"
-import { buildTenantCustomerCardView } from "@/lib/customer-operations/customerCardTenantView"
 import CustomerGridOwnerFileImportCard from "@/components/admin/customers/CustomerGridOwnerFileImportCard"
 import CustomerContractOfferEligibilityCard from "@/components/admin/customers/CustomerContractOfferEligibilityCard"
 import CustomerOperationsReadinessStrip from "@/components/admin/customers/CustomerOperationsReadinessStrip"
@@ -46,9 +49,10 @@ import CustomerFacilityWorkflowCard from "@/components/admin/customers/CustomerF
 import CustomerBusinessActionsCard from "@/components/admin/customers/CustomerBusinessActionsCard"
 import CustomerAuthorizationDocumentsCard from "@/components/admin/customers/CustomerAuthorizationDocumentsCard"
 import CustomerDataRequestsCard from "@/components/admin/customers/CustomerDataRequestsCard"
-import { listBillingUnderlaysByCustomerId, listGridOwnerDataRequestsByCustomerId, listMeteringValuesByCustomerId, listOutboundRequestsByCustomerId, listPartnerExportsByCustomerId } from "@/lib/cis/db"
+import { listBillingUnderlaysByCustomerId, listGridOwnerDataRequestsByCustomerId, listMeteringValuesByCustomerId, listOutboundRequestsByCustomerId } from "@/lib/cis/db"
 import { listCustomerInfoRequestsByCustomerId, listZ01RepairEventsByCustomerId } from "@/lib/onboarding/infoRequests"
 import { resolveEdielDispatchState } from "@/lib/ediel/intent/dispatchState"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { readEdielProcessNextActions, type EdielProcessNextAction } from "@/lib/ediel/operations/processNextAction"
 import { listManualGridOwnerRequestSummaries } from "@/lib/customer-operations/manualRequestSummary"
 import { listCustomerAuthorizationDocumentsByCustomerId, listCustomerBlockersByCustomerId, listPowersOfAttorneyByCustomerId, listSupplierSwitchEventsByRequestIds, listSupplierSwitchRequestsByCustomerId } from "@/lib/operations/db"
@@ -64,11 +68,11 @@ import { listBillingPartnerCustomersForCustomer, listWebsiteApplicationsForCusto
 
 import { customerStatusLabel } from "@/lib/customers/statusLabels"
 import { evaluateCustomerOpsMasterReadiness, listCustomerDocuments, listCustomerLegalAcceptances, listCustomerOpsTimeline } from "@/lib/opsMaster/readiness"
-import { buildAdminDataChain } from "@/lib/customer-portal/status"
+import { readAdminCustomerDataChain } from "@/lib/customer-portal/supplierSwitchStatus"
 import { buildCustomerCardSnapshot, buildCustomerReadinessItems } from "@/lib/customers/customerCardSnapshot"
 import { buildCustomerCardSitePoaReadiness, type SitePoaReadContext } from "@/lib/customers/sitePoaReadiness.server"
 import type { CustomerPageProps, CustomerWorkspaceTab, PowerOfAttorneyScopeRow } from './page.part-1'
-import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, buildCustomerLifecycleSummary, canShowCustomerWorkspaceTab, customerTabHref, customerTypeLabel, formatCustomerName, getBestContactEmail, getBestContactPhone, getCustomer, identityPrimaryLabel, identityPrimaryValue, identitySecondaryLabel, identitySecondaryValue, normalizeCustomerType, normalizeWorkspaceTab, statusTone } from './page.part-1'
+import { CUSTOMER_WORKSPACE_TABS, CustomerLookupProblem, SectionAnchor, canShowCustomerWorkspaceTab, customerTabHref, customerTypeLabel, formatCustomerName, getBestContactEmail, getBestContactPhone, getCustomer, identityPrimaryLabel, identityPrimaryValue, identitySecondaryLabel, identitySecondaryValue, normalizeCustomerType, normalizeWorkspaceTab, statusTone } from './page.part-1'
 import { AuditSection, CustomerBlockersBanner, CustomerWebsiteTraceabilityCard, LifecycleDecisionSection, NotesSection, PowerOfAttorneyScopesSection } from './page.part-2'
 import { CustomerCommunicationSection } from './page.part-3'
 
@@ -76,12 +80,11 @@ export async function CustomerAdminDetailPage({
   params,
   searchParams,
 }: CustomerPageProps) {
-  const access = await requireAdminPageAccess({
-    anyOf: ["customers.read", MASTERDATA_PERMISSIONS.READ],
-  });
+  const access = await requireAdminPageAccess(CUSTOMER_DETAIL_PAGE_READ);
   const isPlatformAdmin = isPlatformAdminContext(access);
+  const canReadBilling = isPlatformAdmin || access.permissions.includes("billing_underlay.read");
   const canReadContracts = isPlatformAdmin || access.permissions.includes("contracts.read");
-  const canResendCustomerEmail = isPlatformAdmin || hasPermissionRequirement(access.permissions, { anyOf: ["customers.read", "customers.write"] });
+  const canResendCustomerEmail = isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_EMAIL_RESEND);
   const canWriteContracts = isPlatformAdmin || access.permissions.includes("contracts.write");
 
   const { id } = await params;
@@ -160,12 +163,11 @@ export async function CustomerAdminDetailPage({
   const [
     gridOwners,
     priceAreas,
-    sites,
+    listedSites,
     notes,
     dataRequests,
     meteringValues,
     billingUnderlays,
-    partnerExports,
     outboundRequests,
     switchRequests,
     contactsResponse,
@@ -208,12 +210,6 @@ export async function CustomerAdminDetailPage({
       ? listBillingUnderlaysByCustomerId(id, {
           companyId: customerCompanyId,
           limit: activeTab === "billing-metering" ? 100 : 20,
-        })
-      : Promise.resolve([]),
-    needsBillingMeteringData
-      ? listPartnerExportsByCustomerId(id, {
-          companyId: customerCompanyId,
-          limit: activeTab === "billing-metering" ? 50 : 10,
         })
       : Promise.resolve([]),
     ["overview", "billing-metering", "switch-operations", "technical-details"].includes(activeTab)
@@ -284,6 +280,10 @@ export async function CustomerAdminDetailPage({
 
   if (contactsResponse.error) throw contactsResponse.error;
   if (addressesResponse.error) throw addressesResponse.error;
+
+  const sites = !isPlatformAdmin && activeTab === "sites"
+    ? await includeRequestedCaseSite(supabase, customerCompanyId, id, resolvedSearchParams.site, listedSites)
+    : listedSites;
 
   const contacts = (contactsResponse.data ?? []) as CustomerContactRow[];
   const addresses = (addressesResponse.data ?? []) as CustomerAddressRow[];
@@ -396,11 +396,10 @@ export async function CustomerAdminDetailPage({
     (point) => point.status === "active",
   ).length;
 
-  const lifecycleSummary = buildCustomerLifecycleSummary({
-    sites,
-    switchRequests,
-    outboundRequests,
-  });
+  const visibleSwitchRequests = isPlatformAdmin && activeTab === "switch-operations"
+    ? switchRequests.filter(request => request.company_id === customerCompanyId && request.customer_id === id)
+    : [];
+  const switchActivation = await readSwitchActivationPresentation(supabase, visibleSwitchRequests, { companyId: customerCompanyId, customerId: id });
 
   const isReadyEdielRouteForGridOwner = (gridOwnerId: string) =>
     edielData.recommendationRoutes.some((route) => {
@@ -548,30 +547,28 @@ export async function CustomerAdminDetailPage({
   const processSourceIds = customerInfoRequests.slice(0, 12).flatMap((request) => request.ediel_message_id ? [request.ediel_message_id] : []);
   if (customerCompanyId && canReadProcess && processSourceIds.length) {
     try {
-      for (const environment of ["test", "production"] as const) {
-        const decisions = await readEdielProcessNextActions({ companyId: customerCompanyId, actorUserId: access.userId, environment, messageIds: processSourceIds,
-          evaluatedAt: new Date().toISOString(), access: { canRead: canReadProcess, canReview: access.permissions.includes("cases.write"), canPrepare: false } });
-        for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision);
-      }
+      // Ask each environment's owners only for the sources stored in that environment
+      // (one tenant-scoped read) instead of every source in both environments.
+      // The projector still requires the exact source in the requested environment.
+      const { data: sourceRows, error: sourceError } = await tenantSelect(customerCompanyId, "ediel_messages", "id,environment")
+        .in("id", processSourceIds);
+      if (sourceError) throw sourceError;
+      const byEnvironment = (["test", "production"] as const).map((environment) => ({
+        environment,
+        messageIds: ((sourceRows ?? []) as Array<{ id?: unknown; environment?: unknown }>)
+          .filter((row) => row.environment === environment && typeof row.id === "string" && processSourceIds.includes(row.id))
+          .map((row) => row.id as string),
+      })).filter((entry) => entry.messageIds.length > 0);
+      const evaluatedAt = new Date().toISOString();
+      const results = await Promise.all(byEnvironment.map(({ environment, messageIds }) => readEdielProcessNextActions({
+        companyId: customerCompanyId, actorUserId: access.userId, environment, messageIds, evaluatedAt,
+        access: { canRead: canReadProcess, canReview: access.permissions.includes("cases.write"), canPrepare: false } })));
+      for (const decisions of results) for (const [sourceId, decision] of decisions) processDecisions.set(sourceId, decision);
     } catch {
       processDecisions.clear();
     }
   }
 
-  const customerWorkflow = buildCustomerCardWorkflow({
-    customerId: id,
-    snapshot: customerCardSnapshot,
-    sites,
-    meteringPoints,
-    infoRequests: customerInfoRequests,
-    contracts: customerContracts as CustomerContractRow[],
-    switchRequests,
-    powersOfAttorney: poaRows,
-    manualRequests: manualRequestSummaries,
-    isPlatformAdmin,
-    dispatchState: customerDispatchState,
-    processDecisions,
-  });
   const switchCompleted = switchRequests.some((request) => request.status === "completed");
   const switchInProgress = switchRequests.some((request) =>
     ["queued", "validated", "ready_to_send", "submitted", "waiting_response", "accepted"].includes(String(request.status ?? "")),
@@ -582,16 +579,6 @@ export async function CustomerAdminDetailPage({
   const billingInProgress = billingUnderlays.some((row) =>
     ["draft", "collecting", "validated", "ready", "price_preview_ready"].includes(String((row as Record<string, unknown>).status ?? "")),
   );
-  const tenantCustomerView = buildTenantCustomerCardView({
-    snapshot: customerCardSnapshot,
-    workflow: customerWorkflow,
-    dispatchState: customerDispatchState,
-    switchCompleted,
-    switchInProgress,
-    deliveryActive: switchCompleted && (customerContracts as CustomerContractRow[]).some((contract) => contract.status === "active"),
-    billingReady,
-    billingInProgress,
-  });
 
   const hasSwitchData = sites.some((site) => {
     const siteMeteringPoints = meteringPoints.filter(
@@ -614,19 +601,21 @@ export async function CustomerAdminDetailPage({
     );
   });
 
-  const portalDataChain = buildAdminDataChain({
-    customer: customer as unknown as Record<string, unknown>,
-    contracts: customerContracts as unknown as Array<Record<string, unknown>>,
-    sites: sites as unknown as Array<Record<string, unknown>>,
-    meteringPoints: meteringPoints as unknown as Array<Record<string, unknown>>,
-    powersOfAttorney: poaRows as unknown as Array<Record<string, unknown>>,
-    legalAcceptances: customerLegalAcceptances as Array<
-      Record<string, unknown>
-    >,
-    applications: websiteApplications as unknown as Array<
-      Record<string, unknown>
-    >,
-  });
+  const portalDataChain = isPlatformAdmin && activeTab === "technical-details"
+    ? await readAdminCustomerDataChain({ companyId: customerCompanyId, customerIds: [id] }, {
+        customer: customer as unknown as Record<string, unknown>,
+        contracts: customerContracts as unknown as Array<Record<string, unknown>>,
+        sites: sites as unknown as Array<Record<string, unknown>>,
+        meteringPoints: meteringPoints as unknown as Array<Record<string, unknown>>,
+        powersOfAttorney: poaRows as unknown as Array<Record<string, unknown>>,
+        legalAcceptances: customerLegalAcceptances as Array<
+          Record<string, unknown>
+        >,
+        applications: websiteApplications as unknown as Array<
+          Record<string, unknown>
+        >,
+      })
+    : null;
 
   const readinessItems = buildCustomerReadinessItems(customerCardSnapshot);
 
@@ -714,9 +703,22 @@ export async function CustomerAdminDetailPage({
     ].includes(String(request.status ?? "").toLowerCase()),
   );
   const showFoldedTechnicalPanels = isPlatformAdmin && activeTab === "ediel-operations";
+  const meterImportOutcomes = activeTab === "billing-metering" && canReadBilling && customerCompanyId
+    ? await readCustomerMeterImportOutcomes({
+        companyId: customerCompanyId,
+        customerId: id,
+        actorUserId: access.userId,
+        requestIds: dataRequests.filter((request) => request.company_id === customerCompanyId && request.customer_id === id &&
+          (request.request_scope === "meter_values" || request.request_scope === "billing_underlay")).map((request) => request.id),
+      })
+    : undefined;
+
   const workspaceGroups = (isPlatformAdmin ? platformWorkspaceGroups : tenantWorkspaceGroups)((tab) => canShowCustomerWorkspaceTab(tab, isPlatformAdmin, canReadContracts));
-  const canRegisterContact = !isPlatformAdmin && hasPermissionRequirement(access.permissions, { anyOf: ["cases.write"] });
+  const canReadSupport = canPresentAdminLink(access, getAdminPageRequirement("support.cases"));
+  const canRegisterContact = !isPlatformAdmin && canReadSupport && hasPermissionRequirement(access.permissions, { anyOf: ["cases.write"] });
   const canEditCustomer = !isPlatformAdmin && hasPermissionRequirement(access.permissions, { anyOf: ["masterdata.write"] });
+  // Same requirement as requestCustomerDataAutomationAction/requestSupplierSwitchAutomationAction (OPS-1811-03).
+  const canStartCustomerOperations = isPlatformAdmin || access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE);
   // F12: masked identity-change history; null while the migration is not applied yet.
   const [identityChanges, billingRevisions] = activeTab === "profile" && customerCompanyId
     ? await Promise.all([
@@ -876,6 +878,24 @@ export async function CustomerAdminDetailPage({
             manualRequests={manualRequestSummaries}
             billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
             isTestData={customer.is_test_data === true}
+            canStartOperations={canStartCustomerOperations}
+          />
+
+          {canReadSupport && !isPlatformAdmin ? (
+            <Link
+              href={`/admin/customer-cases?customer=${encodeURIComponent(id)}`}
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+            >
+              Visa kundens supportärenden
+            </Link>
+          ) : null}
+
+          <CustomerDeliveryCaseLinks
+            canReadSwitches={canPresentAdminLink(access, getAdminPageRequirement("operations.switches"))}
+            companyId={customerCompanyId}
+            customerId={id}
+            sites={sites}
+            requests={switchRequests}
           />
 
         </SectionAnchor>
@@ -1024,9 +1044,10 @@ export async function CustomerAdminDetailPage({
         >
           <CustomerSwitchOperationsCard
             customerId={id}
+            activationByRequestId={switchActivation.byRequestId}
             sites={sites}
             meteringPoints={meteringPoints}
-            switchRequests={switchRequests}
+            switchRequests={visibleSwitchRequests}
             switchEvents={switchEvents}
             outboundRequests={outboundRequests}
             edielMessages={edielData.edielMessages}
@@ -1068,14 +1089,15 @@ export async function CustomerAdminDetailPage({
         >
           <CustomerBillingMeteringCard
             customerId={id}
-            canReadBilling={isPlatformAdmin || access.permissions.includes('billing_underlay.read')}
+            canReadBilling={canReadBilling}
+            billingWorkspaceScope={{ selectedCompanyId: access.companyId, customerCompanyId }}
+            meterImportOutcomes={meterImportOutcomes}
             sites={sites}
             meteringPoints={meteringPoints}
             gridOwners={gridOwners}
             dataRequests={dataRequests}
             meteringValues={meteringValues}
             billingUnderlays={billingUnderlays}
-            partnerExports={partnerExports}
             outboundRequests={outboundRequests}
             isPlatformAdmin={isPlatformAdmin}
           />
@@ -1215,6 +1237,7 @@ export async function CustomerAdminDetailPage({
             companyId={customerCompanyId}
             customerId={id}
             primarySiteId={customerCardSnapshot.primarySite?.id ?? null}
+            focusedSiteId={typeof resolvedSearchParams.site === "string" ? resolvedSearchParams.site : null}
             sites={sites}
             meteringPoints={meteringPoints}
             gridOwners={gridOwners}
@@ -1331,6 +1354,7 @@ export async function CustomerAdminDetailPage({
           <CustomerCommunicationSection
             logs={communicationLogs as CommunicationLog[]}
             canResend={canResendCustomerEmail}
+            resend={resolvedSearchParams.resend}
             isPlatformAdmin={isPlatformAdmin}
           />
         </SectionAnchor>
@@ -1385,6 +1409,7 @@ export async function CustomerAdminDetailPage({
                 manualRequests={manualRequestSummaries}
                 billingUnderlays={billingUnderlays as Array<Record<string, unknown>>}
                 isTestData={customer.is_test_data === true}
+                canStartOperations={canStartCustomerOperations}
                 showTechnicalDiagnostics
               />
               <CustomerWebsiteTraceabilityCard
@@ -1405,10 +1430,9 @@ export async function CustomerAdminDetailPage({
                 gridOwners={gridOwners}
                 snapshot={customerCardSnapshot}
               />
-              <CustomerPortalDataChainCard
-                status={portalDataChain.status}
-                rows={portalDataChain.rows}
-              />
+              {portalDataChain && (
+                <CustomerPortalDataChainCard status={portalDataChain.status} rows={portalDataChain.rows} />
+              )}
               <CustomerOperationsReadinessStrip items={readinessItems} />
               <CustomerEdielOperationsCard
                 customerId={id}

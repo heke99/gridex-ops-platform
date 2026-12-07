@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { requireUuid } from '@/lib/validation/uuid'
+import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
 
 export type CustomerProcessType =
   | 'supplier_switch_existing_site'
@@ -115,18 +116,6 @@ function explicitProcessType(...sources: unknown[]): CustomerProcessType | null 
     if (candidate) return candidate
   }
   return null
-}
-
-function isFuture(value: string | null, now = new Date()): boolean {
-  if (!value) return false
-  const parsed = new Date(value)
-  return !Number.isNaN(parsed.getTime()) && parsed.getTime() > now.getTime()
-}
-
-function isPast(value: string | null, now = new Date()): boolean {
-  if (!value) return false
-  const parsed = new Date(value)
-  return !Number.isNaN(parsed.getTime()) && parsed.getTime() < now.getTime()
 }
 
 function poaAllowsOperation(row: JsonRecord, required: RequiredAuthorizationOperation): boolean {
@@ -306,7 +295,7 @@ export async function resolveAuthorizationForOperation(input: {
 
   const poaQuery = await supabaseService
     .from('powers_of_attorney')
-    .select('id,site_id,customer_site_id,contract_id,customer_contract_id,scope,status,signed_at,valid_from,valid_to,valid_until,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
+    .select('id,site_id,customer_site_id,contract_id,customer_contract_id,scope,status,signed_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .eq('status', 'signed')
@@ -336,8 +325,8 @@ export async function resolveAuthorizationForOperation(input: {
     if (rowSite !== siteId) return false
     const rowContract = clean(row.customer_contract_id) ?? clean(row.contract_id)
     if (contractId && rowContract && rowContract !== contractId) return false
-    if (isFuture(clean(row.valid_from), now)) return false
-    if (isPast(clean(row.valid_until) ?? clean(row.valid_to), now)) return false
+    // One validity rule with read paths and SQL: Stockholm calendar days, earliest end wins.
+    if (!powerOfAttorneyIsWithinValidity(row, now)) return false
     return poaAllowsOperation(row, input.requiredScope)
   })
   const poa = candidates[0] ?? null
@@ -398,7 +387,8 @@ export async function resolveAuthorizationForOperation(input: {
       }
     } else {
       const covered = ((scopes.data ?? []) as JsonRecord[]).some((row) => {
-        if (isFuture(clean(row.valid_from), now) || isPast(clean(row.valid_to), now)) return false
+        // Scope dates are copied from the POA and follow the same boundary.
+        if (!powerOfAttorneyIsWithinValidity({ valid_from: row.valid_from, valid_to: row.valid_to }, now)) return false
         return row[coverageColumn] === true
       })
       if (!covered) {

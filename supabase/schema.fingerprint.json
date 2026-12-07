@@ -11,11 +11,17 @@
     "gridex_brp_declaration_intake",
     "gridex_brp_sources",
     "gridex_business_expectations",
+    "gridex_capway_dispatch",
+    "gridex_case_confirmation",
     "gridex_certificate_trust",
+    "gridex_contract_notice_receipts",
     "gridex_contract_source_intake",
     "gridex_correction_process",
     "gridex_customer_life_events",
     "gridex_customer_masterdata",
+    "gridex_e66_intake",
+    "gridex_e66_metering_stage",
+    "gridex_e66_request_retry",
     "gridex_ediel_ack_guide",
     "gridex_ediel_ack_replay",
     "gridex_ediel_business_incidents",
@@ -26,8 +32,11 @@
     "gridex_ediel_inbound_context",
     "gridex_ediel_inbound_receptions",
     "gridex_ediel_legacy_archive",
+    "gridex_ediel_local_wait",
     "gridex_ediel_ops04",
     "gridex_ediel_outbound_owner",
+    "gridex_ediel_outbox_batches",
+    "gridex_ediel_outbox_claim",
     "gridex_ediel_readiness",
     "gridex_ediel_retention",
     "gridex_ediel_services",
@@ -35,7 +44,12 @@
     "gridex_ediel_technical_ack",
     "gridex_ediel_transport",
     "gridex_ediel_wire_namespace",
+    "gridex_facility_diagnostics",
     "gridex_internal",
+    "gridex_invoice_dispatch_period",
+    "gridex_invoice_file_archive",
+    "gridex_invoice_groups",
+    "gridex_locked_pricing_evidence",
     "gridex_manual_inbound",
     "gridex_metering_method_changes",
     "gridex_method_expectations",
@@ -43,6 +57,12 @@
     "gridex_network_registry_sources",
     "gridex_one_off_offer_binding",
     "gridex_outbound_dispatch",
+    "gridex_partner_address_receipts",
+    "gridex_partner_address_snapshot",
+    "gridex_partner_postal_cache",
+    "gridex_portal_document_references",
+    "gridex_portal_intake",
+    "gridex_price_series_inspection",
     "gridex_private",
     "gridex_prodat_object_batch",
     "gridex_quality",
@@ -54,12 +74,16 @@
     "gridex_requested_changes",
     "gridex_requested_customer_changes",
     "gridex_requested_method_watches",
+    "gridex_retained_smime_retention",
     "gridex_service_administration",
     "gridex_service_permission",
+    "gridex_staff_bulk_metering",
     "gridex_supply_rescission",
+    "gridex_switch_activation_sweep",
     "gridex_switch_cancellations",
     "gridex_transport_exception",
     "gridex_unattributed_intake",
+    "gridex_underlay_generation",
     "gridex_unsigned_contract_revision",
     "gridex_utilts_binding",
     "gridex_utilts_issuer",
@@ -68,12 +92,12 @@
   ],
   "sections": {
     "columns": {
-      "count": 14791,
-      "sha256": "cbaf2876384b68b78be1e878fd83423c0d70c68236254fadf14417b492ebbb8c"
+      "count": 16271,
+      "sha256": "8c77bb880e8007a2fed8265dcc3dd391e687c5d2cb9661b8f47a42b13be83bb0"
     },
     "constraints": {
-      "count": 4793,
-      "sha256": "f81c3a47690647b9a72c2b2f2752944fc2e9822697a05654ee02412034619485"
+      "count": 5551,
+      "sha256": "889746d3aeb3ae976aed371a448dc40298802e0a337942e57376264b2c47d281"
     },
     "enums": {
       "count": 4,
@@ -84,41 +108,41 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 3983,
-      "sha256": "613b916007540b35dc994c1c277cb2f23a7584a4581aefcf019133a201e38867"
+      "count": 4925,
+      "sha256": "342f364c0eabefe602be78291e7fb2070cfc259b4b30ec77e974cfffd90d59fd"
     },
     "functions": {
-      "count": 2329,
-      "sha256": "ef2e089cc7e964a9ee02cc70e96d2b722c8fefe5ef31adf1373442ea6a9e7d50"
+      "count": 2937,
+      "sha256": "21b112e2731a48c0e0a946e9470b45215f5cbf57f4989c8452e618af628b5860"
     },
     "indexes": {
-      "count": 3027,
-      "sha256": "2dd4f6a114a0f90fb46e09e2c1fb382a5dbac1ec7ad4670e258954ec44dada72"
+      "count": 3356,
+      "sha256": "1725e965c6fdbf57e5be327b0cbca1fc36f3c8af3a62b3b9e7c5fbdf951e40cd"
     },
     "policies": {
-      "count": 2565,
-      "sha256": "47c266faed74c4d11602246684461d1848c51e91b9aba5d65a7ce48118a2e7e7"
+      "count": 2675,
+      "sha256": "d1b19355a8fb0ca368a188763f4fee189f6470e0029aca58e56c8ef94b086244"
     },
     "relation_grants": {
-      "count": 16991,
-      "sha256": "884f867fe0f9087ef00698ffe2c316a3f62b43f8a89bf49c9183028c5b942711"
+      "count": 18414,
+      "sha256": "eb49f66f22e35ef76aa72ecc23ebf2eb5982b862af5e108212841bd30b5cda94"
     },
     "relations": {
-      "count": 1011,
-      "sha256": "3a804377c30224d7b7a533d65962b20a10755b912ce33860e58b211b3f56c180"
+      "count": 1167,
+      "sha256": "1e5b39d9660a64e4cfbfaf10e5f612eb2b99b40abcbb61d8fb58337c87284d64"
     },
     "schema_grants": {
-      "count": 180,
-      "sha256": "5c1411e00c719236dcfaa2eb9380bcdb1bba1ede507c02c036769a98b005c7d7"
+      "count": 237,
+      "sha256": "9fec42e3762236510d54dfc8c211cac55e51da6205dc21d921eea1c8c41ead2d"
     },
     "schemas": {
-      "count": 64,
-      "sha256": "37a5fa90a6cb0c038a568b8c8a203b35ca362220ed7f7a4cadaab0ffaf90d551"
+      "count": 88,
+      "sha256": "e088e4cc9c5f4cb64da67b217c57ee4df8ccb2a5d717d5c075ca7212e2064f7a"
     },
     "triggers": {
-      "count": 1694,
-      "sha256": "2e9e809b3ee6bb28e0c323b94f597963c916b637300c603f9621a6d9102b5e81"
+      "count": 1873,
+      "sha256": "f44a86358bb61b239ee273d646fc3c13b52c50dd72cc95379c600f5cf347bd12"
     }
   },
-  "sha256": "ae9e52818d62610473b73ca95ce58993bd4f2e50fbaa6a9598c357f4603fe7ee"
+  "sha256": "a0aaf06a2f72ee462cd02105dead312499231fa97f7b02dc5bfa39e33afa54f8"
 }

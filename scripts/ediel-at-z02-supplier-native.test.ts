@@ -297,7 +297,7 @@ async function stage(f: Fixture, rawPayload: string, environment: 'test' | 'prod
       smtpFrom: edielSmtpConfig().from, senderEmail: 'recipient@example.invalid' })
   const parsed = mailbox.parsed
   const [match, pointMatch] = await Promise.all([
-    matchOutboundRequestForInbound({ companyId: f.companyId, parsed, inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId }),
+    matchOutboundRequestForInbound({ companyId: f.companyId, environment: mailbox.environment, parsed, inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId }),
     matchMeteringPointForInbound({ companyId: f.companyId, parsed, inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId }),
   ])
   const tenant = await resolveInboundTenantFromIdentifiers({ mailboxCompanyId: f.companyId, mailboxId: mailbox.mailboxId,
@@ -313,7 +313,7 @@ async function stage(f: Fixture, rawPayload: string, environment: 'test' | 'prod
     const id = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment,
       inboundEmailMessageId: mailbox.inboundEmailMessageId, parseResultId: mailbox.parseResultId, parsed,
       outboundMatch: match, meteringPointMatch: pointMatch, tenantResolution: tenant })
-    const birthErrors = warn.mock.calls.filter(c => c[0] === '[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message').map(c => record(c[1]))
+    const birthErrors = warn.mock.calls.filter(c => c[0] === '[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message' || c[0] === '[inbound-mail] ediel_message_birth_check_refused').map(c => { const e = record(c[1]); return c[0] === '[inbound-mail] ediel_message_birth_check_refused' ? { ...e, message: e.reason } : e })
     return { id, mailbox, match, pointMatch, tenant, birthErrors }
   } finally { warn.mockRestore() }
 }

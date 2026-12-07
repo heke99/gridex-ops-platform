@@ -1,0 +1,37 @@
+// scenario: TERM01.02, TERM01.03, K05
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+import PortalContractsPage from '@/app/portal/avtal/page'
+
+const base = {
+  id: 'aa850105-0000-4000-8000-000000000100', company_id: 'c', customer_id: 'k', site_id: null,
+  contract_name: 'Fastprisavtal', contract_type: 'fixed', status: 'active',
+  starts_at: '2099-01-15', ends_at: null, notice_months: 1, created_at: '2026-01-01T00:00:00Z',
+}
+const rows = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/customer-portal/db', () => ({
+  getCustomerPortalContext: async () => ({ companyId: 'c', customerIds: ['k'] }),
+  getPortalSelectedSite: async () => null,
+  listPortalSites: async () => [],
+  listPortalContractHistory: async () => ({ contracts: rows.list, continued: false, nextCursor: null }),
+}))
+vi.mock('@/lib/customer-portal/contractNoticeDates', () => ({ listPortalContractNoticeDates: async () => new Map() }))
+vi.mock('@/lib/customer-portal/contractDeliveryEnds', () => ({ listPortalContractDeliveryEnds: async () => new Map() }))
+
+async function render() {
+  return renderToStaticMarkup(await PortalContractsPage({ searchParams: Promise.resolve({}) }))
+}
+
+it('shows the computed binding end next to the binding period', async () => {
+  rows.list = [{ ...base, binding_months: 12 }]
+  const html = await render()
+  expect(html).toContain('12 mån')
+  expect(html).toContain('Bindning till')
+  expect(html).toContain('2100-01-15')
+})
+
+it('shows no binding end for a contract without binding', async () => {
+  rows.list = [{ ...base, binding_months: 0 }]
+  expect(await render()).not.toContain('Bindning till')
+})

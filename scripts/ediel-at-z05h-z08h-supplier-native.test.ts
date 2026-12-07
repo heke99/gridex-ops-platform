@@ -99,7 +99,7 @@ async function ackRoute(f:Ground){
 class ExpectedPhysicalBirthRefusal extends Error{}
 async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.companyId,omittedField?:string){
  const mail=await seedOriginalMailboxNative(sql,literal,{companyId:company,environment:'test',raw,smtpFrom:edielSmtpConfig().from})
- const outboundMatch=await matchOutboundRequestForInbound({companyId:company,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
+ const outboundMatch=await matchOutboundRequestForInbound({companyId:company,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
  const meteringPointMatch=await matchMeteringPointForInbound({companyId:company,parsed:mail.parsed})
  let id:string|null
  const observedOmission=!!omittedField&&['311','314','223'].includes(omittedField)
@@ -124,7 +124,7 @@ async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.company
   if(id===null&&observedOmission&&retainedBefore){
    const expected='canonical_inbound_rule_profile_resolution_failed:PRODAT:Z05:'+retainedBefore.utcDate+':4'
    const [label,error]=warning.mock.calls.length===1?warning.mock.calls[0]:[]
-   if(label==='[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message'&&error&&typeof error==='object'&&'code'in error&&error.code==='23514'&&'message'in error&&error.message===expected){
+   if(label==='[inbound-mail] ediel_message_birth_check_refused'&&error&&typeof error==='object'&&'code'in error&&error.code==='23514'&&'reason'in error&&error.reason===expected){
     expect(retainedInput()).toEqual(retainedBefore)
     expect(retainedBefore.mail.raw_edifact_payload).toBe(raw)
     expect(retainedBefore.parse.inbound_email_message_id).toBe(mail.inboundEmailMessageId)
@@ -341,7 +341,7 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  expect(event).toHaveLength(1);const e=event[0],at=String(e.happened_at),endKey='source-end:'+f.periodId+':'+endDate,eventKey='supply-end:'+f.contractId+':'+endKey
  expect(Date.parse(at)).toBeGreaterThanOrEqual(Date.parse(started));expect(Date.parse(at)).toBeLessThanOrEqual(Date.parse(finished))
  expect(e).toMatchObject({company_id:f.companyId,customer_id:f.customerId,customer_contract_id:f.contractId,event_type:'terminated',actor_user_id:null})
- expect(e.metadata).toEqual({ends_at:endDate,termination_notice_date:at,termination_reason:'supply_end',reason_code:'supply_end',source_message_id:f.startSourceId,idempotency_key:eventKey})
+ expect(e.metadata).toEqual({ends_at:endDate,termination_notice_date:at,termination_reason:'supply_end',reason_code:'supply_end',source_message_id:sourceId,idempotency_key:eventKey})
  const expected={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,termination_notice_date:at.slice(0,10),termination_reason:'supply_end',status_reason_code:'supply_end',metadata:{...(contract.metadata as Row),status_reason_code:'supply_end'},updated_at:at,updated_by:null}
  expect(after.contracts).toEqual(before.contracts.map(c=>c.id===f.contractId?expected:c))
  const domain=newRows(before.domain,after.domain);expect(domain).toHaveLength(1)
@@ -350,7 +350,7 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  const tasks=newRows(before.tasks,after.tasks);expect(tasks).toHaveLength(bindingMonths?2:1)
  const final=tasks.find(x=>x.task_type==='final_invoice_pending')!
  expect(final).toMatchObject({company_id:f.companyId,customer_id:f.customerId,metering_point_id:f.pointId,task_type:'final_invoice_pending',status:'open',priority:'high',resolved_at:null})
- expect(final.metadata).toEqual({supply_end_date:endDate,end_reason:'supply_end',end_key:endKey,supply_period_id:f.periodId})
+ expect(final.metadata).toEqual({supply_end_date:endDate,end_reason:'supply_end',end_key:endKey,supply_period_id:f.periodId,source_end_message_id:sourceId,market_state_version:period.market_state_version,market_end_at:period.market_end_at})
  if(bindingMonths){
   const review=tasks.find(x=>x.task_type==='break_fee_review')!
   expect(review).toMatchObject({company_id:f.companyId,customer_id:f.customerId,metering_point_id:f.pointId,status:'open',priority:'normal',resolved_at:null})
@@ -427,7 +427,7 @@ for(const reason of ['Z25','Z22'] as const)it('SOURCE_ONLY actual public Z05/'+r
  expect(business()).toEqual(before);expect(provider).not.toHaveBeenCalled()
  const originals=protectedOriginals()
  for(const [table,rows]of Object.entries(originals))expect(table==='public.ediel_message_payloads'?rows.filter(row=>row.ediel_message_id!==m.sourceId):rows,table).toEqual(originalsBefore[table])
- const born=custody(m.sourceId),outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,parsed:m.parsed,inboundEmailMessageId:m.inboundEmailMessageId,parseResultId:m.parseResultId}),meteringPointMatch=await matchMeteringPointForInbound({companyId:f.companyId,parsed:m.parsed})
+ const born=custody(m.sourceId),outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,environment:m.environment,parsed:m.parsed,inboundEmailMessageId:m.inboundEmailMessageId,parseResultId:m.parseResultId}),meteringPointMatch=await matchMeteringPointForInbound({companyId:f.companyId,parsed:m.parsed})
  const replay=await createInboundEdielMessage({companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',inboundEmailMessageId:m.inboundEmailMessageId,parseResultId:m.parseResultId,parsed:m.parsed,outboundMatch,meteringPointMatch})
  expect(replay).toBe(m.sourceId);expect(custody(m.sourceId)).toEqual(born)
  expect(sql(`SELECT to_jsonb(x) FROM gridex_ediel_inbound_context.receipts x WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(m.sourceId)}`)).toEqual(proof.context)

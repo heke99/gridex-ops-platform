@@ -1,8 +1,11 @@
+import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
+import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
-import type { DispatchProvider } from '@/lib/billing/providers/registry'
+import { isFileProvider, type DispatchProvider } from '@/lib/billing/providers/registry'
 import { invoiceDeliveryMode, resolveInvoiceDeliveryFor, type InvoiceDeliveryContract, type InvoiceDeliveryCustomer } from '@/lib/billing/effectiveInvoiceDelivery'
 import { createHash, randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import {
   calculateUnderlayPricingWithCore,
@@ -11,6 +14,8 @@ import {
 } from '@/lib/pricing/underlayPricingAdapter'
 import { lockPricingPreview } from '@/lib/pricing/engine'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { FROZEN_PAYMENT_TERMS_SOURCE } from '@/lib/billing/invoiceApprovalSnapshot'
+import { allowedPaymentTermsDays, billingSettingsMissingFields } from '@/lib/billing/billingSettingsModel'
 
 type Row = Record<string, unknown>
 
@@ -48,39 +53,45 @@ function monthParts(value: string) {
   return { billingMonth: value.trim(), year: Number(match[1]), month: Number(match[2]) }
 }
 
-async function loadUnderlays(companyId: string, billingMonth: string) {
+async function loadUnderlays(companyId: string, billingMonth: string, includeSeriesBasis: boolean,
+  scope: { customerId: string | null; underlayId: string | null } = { customerId: null, underlayId: null }) {
   const { year, month } = monthParts(billingMonth)
-  const rows: Row[] = []
-  for (let from = 0; ; from += 1_000) {
-    const result = await supabaseService
-      .from('billing_underlays')
-      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type')
+  const columns = 'id,company_id,customer_id,site_id,customer_site_id,metering_point_id,contract_id,customer_contract_id,underlay_year,underlay_month,status,readiness_status,total_kwh,currency,billing_period_start,billing_period_end,missing_values_count,source_meter_value_count,price_area,pricing_snapshot_id,contract_price_snapshot_id,price_plan_id,price_plan_version_id,billing_block_reason,billing_configuration_snapshot_sha256,portfolio_id,portfolio_monthly_settlement_id,portfolio_settlement_revision,portfolio_settlement_sha256,vat_rate,energy_direction,settlement_type'
+  return readInvoiceReviewPages(afterId => {
+    const source = supabaseService.from('billing_underlays')
+    const select = includeSeriesBasis
+      ? source.select(`${columns},price_timeline_basis_sha256:payload->contract_price_timeline->>basisSha256`)
+      : source.select(columns)
+    let scoped = select
       .eq('company_id', companyId)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
+    // OPS-1811-20: apply the chosen cohort in the database, never after a full-month read.
+    if (scope.customerId) scoped = scoped.eq('customer_id', scope.customerId)
+    if (scope.underlayId) scoped = scoped.eq('id', scope.underlayId)
+    const query = scoped
       .order('id', { ascending: true })
-      .range(from, from + 999)
-    if (result.error) throw result.error
-    const page = (result.data ?? []) as Row[]
-    rows.push(...page)
-    if (page.length < 1_000) break
-  }
-  return rows
+      .limit(1_000)
+    return afterId === null ? query : query.gt('id', afterId)
+  }, 'invoice_review_prepare_underlay_cursor_not_advanced')
 }
 
 async function loadExistingUnderlayIds(companyId: string, underlayIds: string[]) {
   const ids = new Set<string>()
   for (let offset = 0; offset < underlayIds.length; offset += 200) {
     const chunk = underlayIds.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService
-      .from('invoice_export_items')
-      .select('billing_underlay_id')
-      .eq('company_id', companyId)
-      .neq('status', 'cancelled')
-      .in('billing_underlay_id', chunk)
-    if (result.error) throw result.error
-    for (const row of (result.data ?? []) as Row[]) {
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService
+        .from('invoice_export_items')
+        .select('id,billing_underlay_id')
+        .eq('company_id', companyId)
+        .neq('status', 'cancelled')
+        .in('billing_underlay_id', chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_review_prepare_reservation_cursor_not_advanced')
+    for (const row of rows) {
       const id = text(row.billing_underlay_id)
       if (id) ids.add(id)
     }
@@ -92,14 +103,17 @@ async function loadContracts(companyId: string, contractIds: string[]) {
   const map = new Map<string, Row>()
   for (let offset = 0; offset < contractIds.length; offset += 200) {
     const chunk = contractIds.slice(offset, offset + 200)
-    if (chunk.length === 0) continue
-    const result = await supabaseService
-      .from('customer_contracts')
-      .select('id,company_id,customer_id,contract_number,contract_name,contract_type,status,price_area_used,contract_price_snapshot_id,price_plan_id,price_plan_version_id,contract_product_version_id,snapshot_hash,customer_site_id,site_id,metering_point_id,billing_address_same_as_site,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_country,billing_level,consolidated_invoice,vat_rate')
-      .eq('company_id', companyId)
-      .in('id', chunk)
-    if (result.error) throw result.error
-    for (const row of (result.data ?? []) as Row[]) {
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = supabaseService
+        .from('customer_contracts')
+        .select('id,company_id,customer_id,contract_number,contract_name,contract_type,status,price_area_used,contract_price_snapshot_id,price_plan_id,price_plan_version_id,contract_product_version_id,snapshot_hash,customer_site_id,site_id,metering_point_id,billing_address_same_as_site,invoice_recipient,invoice_email,invoice_reference,billing_street,billing_postal_code,billing_city,billing_country,billing_level,consolidated_invoice,vat_rate,updated_at')
+        .eq('company_id', companyId)
+        .in('id', chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_review_prepare_contract_cursor_not_advanced')
+    for (const row of rows) {
       const id = text(row.id)
       if (id) map.set(id, row)
     }
@@ -110,7 +124,7 @@ async function loadContracts(companyId: string, contractIds: string[]) {
 async function loadInvoiceCustomer(companyId: string, customerId: string) {
   const result = await supabaseService
     .from('customers')
-    .select('customer_number,full_name,company_name,invoice_email,billing_street,billing_postal_code,billing_city,billing_country')
+    .select('customer_number,full_name,company_name,email,invoice_email,billing_street,billing_postal_code,billing_city,billing_country')
     .eq('company_id', companyId)
     .eq('id', customerId)
     .maybeSingle()
@@ -276,6 +290,62 @@ function buildCalculationSnapshot(input: {
   }
 }
 
+/** Where a case handler sets the company's payment terms and invoice profile. */
+export const BILLING_SETTINGS_PATH = '/admin/billing/settings'
+
+/** A single invoice cannot be prepared without the company's own frozen payment terms and invoice profile. */
+export class InvoiceBillingSettingsNotFrozenError extends Error {
+  readonly settingsPath = BILLING_SETTINGS_PATH
+  constructor(readonly code: 'invoice_billing_settings_missing' | 'invoice_billing_configuration_not_frozen') {
+    super(code === 'invoice_billing_settings_missing'
+      ? `Bolagets betalvillkor eller fakturaprofil saknas, så fakturan kan inte beredas. Ange dem under Fakturering → Faktureringsinställningar (${BILLING_SETTINGS_PATH}) och bered fakturan igen.`
+      : 'Bolagets betalvillkor kunde inte frysas för underlaget. Kontrollera fakturaberedskapen och bered fakturan igen.')
+    this.name = 'InvoiceBillingSettingsNotFrozenError'
+  }
+}
+
+function isRow(value: unknown): value is Row {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * The payment terms and invoice profile frozen on exactly this tenant's underlay by the canonical readiness
+ * owner (billing_configuration_v1, immutable once written). An unfrozen underlay is frozen once through the
+ * shared month freeze; a frozen one is never re-frozen, so a later settings change cannot reach it.
+ * Missing or unusable settings are refused; there is no default term.
+ */
+type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+async function loadFrozenBillingConfiguration(companyId: string, underlayId: string, freezeMonth: () => Promise<unknown>) {
+  const read = async () => {
+    const result = await (tenantDb(companyId).from('billing_underlays')
+      .select('id,company_id,billing_configuration_snapshot,billing_configuration_snapshot_sha256') as TenantSelect)
+      .eq('id', underlayId).maybeSingle()
+    if (result.error) throw result.error
+    const row = (result.data ?? null) as Row | null
+    return row && row.company_id === companyId && row.id === underlayId ? row : null
+  }
+  let row = await read()
+  if (!text(row?.billing_configuration_snapshot_sha256)) {
+    await freezeMonth()
+    row = await read()
+  }
+  const sha = text(row?.billing_configuration_snapshot_sha256)
+  const configuration = row?.billing_configuration_snapshot
+  const terms = isRow(configuration) && isRow(configuration.payment_terms) ? configuration.payment_terms : null
+  const dueDays = terms?.dueDays
+  if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !isRow(configuration) || configuration.schema !== 'billing_configuration_v1' ||
+      configuration.company_id !== companyId || terms?.defaulted !== false ||
+      !allowedPaymentTermsDays(dueDays) ||
+      !isRow(configuration.invoice_profile)) {
+    const company = await supabaseService.from('companies').select('id,billing_settings').eq('id', companyId).maybeSingle()
+    if (company.error) throw company.error
+    const missing = company.data?.id === companyId ? billingSettingsMissingFields(company.data.billing_settings) : ['payment_terms']
+    throw new InvoiceBillingSettingsNotFrozenError(missing.length
+      ? 'invoice_billing_settings_missing' : 'invoice_billing_configuration_not_frozen')
+  }
+  return { sha, dueDays, invoiceProfile: configuration.invoice_profile as Row }
+}
+
 async function createDraft(input: {
   companyId: string
   billingMonth: string
@@ -284,6 +354,7 @@ async function createDraft(input: {
   actorUserId: string | null
   underlay: Row
   contract: Row
+  freezeMonth: () => Promise<unknown>
 }) {
   const underlayId = text(input.underlay.id)
   const customerId = text(input.underlay.customer_id)
@@ -297,21 +368,40 @@ async function createDraft(input: {
     companyId: input.companyId, customerId, contractId, underlay: input.underlay, contract: input.contract,
   }) : null
   await requireInvoiceSourceCopiesAvailable({ companyId: input.companyId, underlayId })
+  const snapshotId = text(input.underlay.contract_price_snapshot_id) ?? text(input.underlay.pricing_snapshot_id) ?? text(input.contract.contract_price_snapshot_id)
+  const priceSnapshot = await loadPriceSnapshot(input.companyId, snapshotId)
+  if (!priceSnapshot) throw new Error('Exakt kontraktsprissnapshot saknas.')
+  const invoiceCustomer = shared ? shared.customer : await loadInvoiceCustomer(input.companyId, customerId)
+  const customerNumber = text(invoiceCustomer?.customer_number)
+  // Same effective recipient/delivery as billing readiness and export.
+  const delivery = shared?.delivery ?? resolveInvoiceDeliveryFor('document', { contract: input.contract as InvoiceDeliveryContract, customer: invoiceCustomer }, mode)
+  const deliveryMethod = isFileProvider(input.provider) ? text(priceSnapshot.invoice_delivery_method) : null
+  if (deliveryMethod && deliveryMethod !== 'paper' && deliveryMethod !== 'email') {
+    throw new Error('Filexporten stöder inte fakturans valda leveranssätt.')
+  }
+  if (deliveryMethod === 'paper' && !delivery.postalAddress) {
+    throw new Error('Pappersfaktura har valts men en komplett fakturaadress saknas.')
+  }
+  if (deliveryMethod === 'email' && !delivery.email) {
+    throw new Error('Faktura via e-post har valts men en bekräftad faktura-e-post saknas.')
+  }
+  // Owner decision 2026-12-02: the company's own terms and profile are frozen before any pricing side effect.
+  const frozenConfiguration = await loadFrozenBillingConfiguration(input.companyId, underlayId, input.freezeMonth)
   const pricing = await ensureLockedPricing({
     companyId: input.companyId,
     billingUnderlayId: underlayId,
     actorUserId: input.actorUserId,
   })
   if (!pricing.pricingRunId) throw new Error('Låst pricing_run saknas.')
-  const snapshotId = text(input.underlay.contract_price_snapshot_id) ?? text(input.underlay.pricing_snapshot_id) ?? text(input.contract.contract_price_snapshot_id)
-  const priceSnapshot = await loadPriceSnapshot(input.companyId, snapshotId)
-  if (!priceSnapshot) throw new Error('Exakt kontraktsprissnapshot saknas.')
-  const calculationSnapshot = buildCalculationSnapshot({ underlay: input.underlay, contract: input.contract, priceSnapshot, pricing, billingMonth: input.billingMonth })
+  const frozenUnderlay = { ...input.underlay, billing_configuration_snapshot_sha256: frozenConfiguration.sha }
+  // The terms live in the hashed, immutable calculation snapshot; approval, file and dispatch read only them.
+  const calculationSnapshot = {
+    ...buildCalculationSnapshot({ underlay: frozenUnderlay, contract: input.contract, priceSnapshot, pricing, billingMonth: input.billingMonth }),
+    ...(deliveryMethod ? { invoice_delivery_method: deliveryMethod } : {}),
+    payment_terms: { due_days: frozenConfiguration.dueDays, source: FROZEN_PAYMENT_TERMS_SOURCE },
+    invoice_profile: frozenConfiguration.invoiceProfile,
+  }
   const calculationHash = hash(calculationSnapshot)
-  const invoiceCustomer = shared ? shared.customer : await loadInvoiceCustomer(input.companyId, customerId)
-  const customerNumber = text(invoiceCustomer?.customer_number)
-  // Same effective recipient/delivery as billing readiness and export.
-  const delivery = shared?.delivery ?? resolveInvoiceDeliveryFor('document', { contract: input.contract as InvoiceDeliveryContract, customer: invoiceCustomer }, mode)
   const runId = randomUUID()
   const itemId = randomUUID()
   const now = new Date().toISOString()
@@ -420,7 +510,10 @@ async function createDraft(input: {
     metadata: { source: 'invoice_review_v1', approval, calculation_snapshot_sha256: calculationHash, customer_number: customerNumber },
   }
   // Export graph and calculation snapshot are written in one transaction; a failure leaves no reservation.
-  const created = await supabaseService.rpc('gridex_create_invoice_review_draft_v1', {
+  const draftRpc = input.provider === 'capway_aptic'
+    ? 'gridex_create_capway_invoice_review_draft_v1'
+    : 'gridex_create_invoice_review_draft_v1'
+  const created = await supabaseService.rpc(draftRpc, {
     p_company_id: input.companyId,
     p_run: {
       id: runId,
@@ -449,7 +542,14 @@ async function createDraft(input: {
       metadata: canonicalInvoice.metadata,
     },
   })
+  if (created.error?.code === '23514' && created.error.message === 'price_timeline_invoice_review_required') {
+    return 'price-timeline-review' as const
+  }
+  if (created.error?.code === '23514' && created.error.message === 'billing_underlay_contract_case_hold') {
+    throw new Error('Ett aktivt kundärende blockerar fakturering för det valda avtalet.')
+  }
   if (created.error) throw created.error
+  if (created.data?.existing === true) return 'existing' as const
 
   await emitDomainEvent({
     companyId: input.companyId,
@@ -462,7 +562,126 @@ async function createDraft(input: {
     payload: { billing_month: input.billingMonth, billing_underlay_id: underlayId, pricing_run_id: pricing.pricingRunId, approval_status: 'pending_review' },
     idempotencyKey: `invoice-review-created:${canonicalKey}`,
   }).catch(() => null)
-  return { runId, itemId }
+  return 'created' as const
+}
+
+class GroupedDraftError extends Error {
+  constructor(readonly code: InvoiceGroupPreparationCode) {
+    super(invoiceGroupPreparationMessages[code])
+  }
+}
+
+/**
+ * Freezes each billable underlay's billing configuration (payment terms, invoice profile, provider) through the
+ * canonical readiness owner, then reads back the frozen hashes for exactly these tenant underlays. The owner only
+ * writes rows without a snapshot (immutable afterwards), so a retry keeps the first frozen values.
+ */
+async function freezeMonthBillingConfiguration(companyId: string, billingMonth: string) {
+  const { evaluateBillingMonthInvoiceReadiness } = await import('@/lib/billing/invoiceReadiness')
+  await evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
+}
+
+async function freezeBillingConfigurations(companyId: string, underlayIds: string[], freezeMonth: () => Promise<unknown>) {
+  await freezeMonth()
+  const frozen = new Map<string, string>()
+  for (let offset = 0; offset < underlayIds.length; offset += 200) {
+    const chunk = underlayIds.slice(offset, offset + 200)
+    const rows = await readInvoiceReviewPages(afterId => {
+      const query = (tenantDb(companyId).from('billing_underlays')
+        .select('id,billing_configuration_snapshot_sha256') as TenantSelect)
+        .in('id', chunk)
+        .order('id', { ascending: true })
+        .limit(200)
+      return afterId === null ? query : query.gt('id', afterId)
+    }, 'invoice_review_prepare_configuration_cursor_not_advanced')
+    for (const row of rows) {
+      const id = text(row.id)
+      const sha = text(row.billing_configuration_snapshot_sha256)
+      if (id && sha) frozen.set(id, sha)
+    }
+  }
+  return frozen
+}
+
+async function createGroupedDraft(input: {
+  companyId: string
+  customerId: string
+  billingMonth: string
+  provider: DispatchProvider
+  environment: 'test' | 'production'
+  actorUserId: string | null
+  underlays: Row[]
+  contracts: Map<string, Row>
+  freezeConfigurations: () => Promise<Map<string, string>>
+}) {
+  if (!input.actorUserId) throw new Error('Välj en behörig fakturaberedare för samlingsfakturan.')
+  if (input.underlays.length < 2) throw new GroupedDraftError('invoice_group_distinct_sites_required')
+  const profile = await supabaseService.from('customers')
+    .select('billing_profile_revision').eq('company_id', input.companyId).eq('id', input.customerId).single()
+  if (profile.error || !profile.data) throw new Error('Kundens aktuella fakturauppgifter kunde inte bekräftas.')
+
+  const members = []
+  for (const underlay of input.underlays) {
+    const underlayId = text(underlay.id)
+    const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
+    const contract = contractId ? input.contracts.get(contractId) : null
+    const siteId = text(underlay.customer_site_id) ?? text(underlay.site_id)
+    if (!underlayId || !contractId || !contract || !siteId ||
+      underlay.status !== 'validated' || underlay.readiness_status !== 'ready') {
+      throw new GroupedDraftError('invoice_group_source_not_ready')
+    }
+    const site = await supabaseService.from('customer_sites').select('updated_at')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', siteId).single()
+    if (site.error || !site.data) throw new GroupedDraftError('invoice_group_site_mismatch')
+    const { delivery } = await loadSharedDraftDelivery({
+      companyId: input.companyId, customerId: input.customerId, contractId, underlay, contract,
+    })
+    const pricing = await loadLockedUnderlayPricingWithCore({ companyId: input.companyId, billingUnderlayId: underlayId })
+    if (!pricing?.locked || !pricing.pricingRunId) throw new GroupedDraftError('invoice_group_price_not_locked')
+    const priceSnapshot = await loadPriceSnapshot(input.companyId,
+      text(underlay.contract_price_snapshot_id) ?? text(underlay.pricing_snapshot_id) ?? text(contract.contract_price_snapshot_id))
+    if (!priceSnapshot) throw new Error('En vald anläggning saknar bekräftade pris- och leveransvillkor.')
+    const channel = text(priceSnapshot.invoice_delivery_method)
+    members.push({ underlay, contract, priceSnapshot, pricing, source: {
+      underlayId,
+      pricingRunId: pricing.pricingRunId,
+      contractUpdatedAt: text(contract.updated_at),
+      customerBillingProfileRevision: profile.data.billing_profile_revision,
+      siteUpdatedAt: site.data.updated_at,
+      delivery: { recipient: delivery.recipient, reference: delivery.reference,
+        ...(channel === 'email' ? { email: delivery.email } : { postalAddress: delivery.postalAddress }) },
+    } })
+  }
+
+  // Payment terms and invoice profile are frozen once, before preparation; a frozen member is never re-frozen.
+  // A member the owner could not freeze keeps no hash and the native function refuses it
+  // (invoice_group_issuer_terms_missing) in its own order of checks.
+  const frozen = input.underlays.some(underlay => !text(underlay.billing_configuration_snapshot_sha256))
+    ? await input.freezeConfigurations()
+    : null
+  const sources = members.map(({ underlay, contract, priceSnapshot, pricing, source }) => {
+    const configurationSha = text(underlay.billing_configuration_snapshot_sha256) ?? frozen?.get(source.underlayId) ?? null
+    const frozenUnderlay = { ...underlay, billing_configuration_snapshot_sha256: configurationSha }
+    return { ...source, calculation: buildCalculationSnapshot({ underlay: frozenUnderlay, contract, priceSnapshot, pricing, billingMonth: input.billingMonth }) }
+  })
+
+  // A generated ABI follows the native migration. Supabase already supports
+  // additive RPC names in this source's handwritten runtime boundary.
+  const saved = await supabaseService.rpc('gridex_prepare_consolidated_invoice_v1', {
+    p_company_id: input.companyId,
+    p_customer_id: input.customerId,
+    p_billing_month: input.billingMonth,
+    p_provider: input.provider,
+    p_environment: input.environment,
+    p_actor_user_id: input.actorUserId,
+    p_sources: sources,
+  })
+  if (saved.error) throw new GroupedDraftError(readInvoiceGroupPreparationCode(saved.error.message) ?? 'invoice_group_prepare_failed')
+  const receipt = saved.data as { invoice_id?: string; existing?: boolean } | null
+  if (!receipt?.invoice_id || typeof receipt.existing !== 'boolean') {
+    throw new Error('Samlingsfakturans kvitto kunde inte bekräftas. Läs om beredningen.')
+  }
+  return receipt.existing
 }
 
 export async function prepareInvoiceDraftsForReview(input: {
@@ -474,6 +693,8 @@ export async function prepareInvoiceDraftsForReview(input: {
   actorUserId?: string | null
   customerId?: string | null
   billingUnderlayId?: string | null
+  priceTimelineReviewContractIds?: readonly string[]
+  freshPriceableUnderlayIds?: readonly string[]
 }) {
   await requireCompanyOperationalForWrites(input.companyId)
   monthParts(input.billingMonth)
@@ -489,7 +710,9 @@ export async function prepareInvoiceDraftsForReview(input: {
     throw new Error('Fakturaförberedelse fick ett tomt billingUnderlayId-scope.')
   }
 
-  const allUnderlays = await loadUnderlays(input.companyId, input.billingMonth)
+  const includeSeriesBasis = Boolean(input.freshPriceableUnderlayIds?.length && input.priceTimelineReviewContractIds?.length)
+  const allUnderlays = await loadUnderlays(input.companyId, input.billingMonth, includeSeriesBasis,
+    { customerId: customerScope, underlayId: underlayScope })
   const underlays = allUnderlays.filter((row) =>
     (!customerScope || text(row.customer_id) === customerScope) &&
     (!underlayScope || text(row.id) === underlayScope),
@@ -500,19 +723,142 @@ export async function prepareInvoiceDraftsForReview(input: {
 
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const reservedUnderlays = await loadExistingUnderlayIds(input.companyId, underlayIds)
-  const ready = underlays.filter((row) => row.status === 'validated' && row.readiness_status === 'ready' && !reservedUnderlays.has(String(row.id)))
-  const contractIds = Array.from(new Set(ready.map((row) => text(row.customer_contract_id) ?? text(row.contract_id)).filter((value): value is string => Boolean(value))))
+  const timelineReviewContracts = new Set(input.priceTimelineReviewContractIds)
+  const timelineReviewsWithoutUnderlays = new Set(timelineReviewContracts)
+  const invoiceReviewHolds = new Set<string>()
+  for (const row of underlays) {
+    const contractId = text(row.customer_contract_id) ?? text(row.contract_id)
+    if (row.billing_block_reason === 'price_timeline_invoice_review_required' ||
+      (contractId && timelineReviewContracts.has(contractId))) {
+      invoiceReviewHolds.add(String(row.id))
+      if (contractId) timelineReviewsWithoutUnderlays.delete(contractId)
+    }
+  }
+  const contractIds = Array.from(new Set(underlays.map((row) => text(row.customer_contract_id) ?? text(row.contract_id))
+    .filter((value): value is string => Boolean(value))))
   const contracts = await loadContracts(input.companyId, contractIds)
+  const groupedByCustomer = new Map<string, Row[]>()
+  const groupUnderlayIds = new Set<string>()
+  for (const underlay of underlays) {
+    const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
+    const customerId = text(underlay.customer_id)
+    const underlayId = text(underlay.id)
+    if (!contractId || !customerId || !underlayId || contracts.get(contractId)?.consolidated_invoice !== true ||
+      (text(underlay.energy_direction) ?? 'consumption') !== 'consumption' ||
+      (text(underlay.settlement_type) ?? 'invoice') !== 'invoice') continue
+    const grouped = groupedByCustomer.get(customerId) ?? []
+    grouped.push(underlay)
+    groupedByCustomer.set(customerId, grouped)
+    groupUnderlayIds.add(underlayId)
+  }
+
+  for (const group of groupedByCustomer.values()) {
+    // Explicit grouping must keep every selected member together.
+    if (group.some(underlay => invoiceReviewHolds.has(String(underlay.id)))) {
+      for (const underlay of group) invoiceReviewHolds.add(String(underlay.id))
+    }
+  }
+  const ready = underlays.filter(row => row.status === 'validated' && row.readiness_status === 'ready' &&
+    !invoiceReviewHolds.has(String(row.id)) && !reservedUnderlays.has(String(row.id)))
+
   let created = 0
+  let alreadyPrepared = reservedUnderlays.size
   let failed = 0
   const errors: Array<{ billingUnderlayId: string; error: string }> = []
-  const jobs = ready.map((underlay) => async () => {
+  const groupErrorCodes = new Set<InvoiceGroupPreparationCode>()
+  // One freeze per run, shared by every selected group and single invoice of this tenant and month.
+  let monthFreeze: Promise<void> | null = null
+  const freezeMonth = () => (monthFreeze ??= freezeMonthBillingConfiguration(input.companyId, input.billingMonth))
+  let frozenConfigurations: Promise<Map<string, string>> | null = null
+  const freezeConfigurations = () => (frozenConfigurations ??=
+    freezeBillingConfigurations(input.companyId, [...groupUnderlayIds], freezeMonth))
+  for (const [customerId, group] of groupedByCustomer) {
+    // A held member is part of the selected scope. Do not prepare only the other sites.
+    if (group.some(underlay => invoiceReviewHolds.has(String(underlay.id)))) continue
+    try {
+      const existing = await createGroupedDraft({
+        companyId: input.companyId, customerId, billingMonth: input.billingMonth,
+        provider: input.provider ?? 'capway_aptic', environment: input.environment ?? 'test',
+        actorUserId: input.actorUserId ?? null, underlays: group, contracts, freezeConfigurations,
+      })
+      if (existing) alreadyPrepared += group.filter(underlay => !reservedUnderlays.has(String(underlay.id))).length
+      else created += 1
+    } catch (error) {
+      failed += 1
+      groupErrorCodes.add(error instanceof GroupedDraftError ? error.code : 'invoice_group_prepare_failed')
+      errors.push({ billingUnderlayId: String(group[0].id), error: error instanceof Error ? error.message : 'Samlingsfakturan kunde inte beredas.' })
+    }
+  }
+  let preparedSeriesSources = 0
+  if (input.provider === 'file_export' && input.environment === 'test' && input.actorUserId && !underlayScope) {
+    const fresh = new Set(input.freshPriceableUnderlayIds)
+    const separateSeries = new Map<string, { rows: Row[]; held: boolean }>()
+    for (const underlay of underlays) {
+      const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
+      const siteId = text(underlay.customer_site_id) ?? text(underlay.site_id)
+      const pointId = text(underlay.metering_point_id)
+      const customerId = text(underlay.customer_id)
+      if (!contractId || !pointId || !customerId ||
+          underlay.energy_direction !== 'consumption' || underlay.settlement_type !== 'invoice') continue
+      const held = timelineReviewContracts.has(contractId)
+      if (!held && !siteId) continue
+      const key = JSON.stringify(held ? [customerId, contractId, pointId] : [customerId, contractId, siteId, pointId])
+      const series = separateSeries.get(key) ?? { rows: [], held }
+      series.rows.push(underlay)
+      separateSeries.set(key, series)
+    }
+    for (const { rows, held } of separateSeries.values()) {
+      const candidates = rows.filter(row => {
+        const id = text(row.id)
+        return id && row.billing_block_reason === 'price_timeline_invoice_review_required' &&
+          row.status === 'validated' && row.readiness_status === 'ready' &&
+          !groupUnderlayIds.has(id) && !reservedUnderlays.has(id)
+      })
+      if (candidates.length < 2) continue
+      if (held) {
+        // A fresh, complete series can be offered for TEST preparation. The
+        // native owner still checks the current basis, prices and scope.
+        const siteId = text(rows[0].customer_site_id) ?? text(rows[0].site_id)
+        const basis = text(rows[0].price_timeline_basis_sha256)
+        if (!siteId || !basis || !/^[a-f0-9]{64}$/.test(basis) || rows.length !== candidates.length ||
+            !rows.every(row => fresh.has(String(row.id)) && row.price_timeline_basis_sha256 === basis &&
+              (text(row.customer_site_id) ?? text(row.site_id)) === siteId)) continue
+      }
+      const members = candidates.map(row => String(row.id))
+      const result = await supabaseService.rpc('gridex_prepare_test_price_series_by_underlays_v1', {
+        p_company_id: input.companyId, p_actor_user_id: input.actorUserId,
+        p_billing_month: input.billingMonth, p_underlay_ids: members,
+      })
+      const receipt = result.data as { invoiceId?: unknown; existing?: unknown } | null
+      if (result.error || typeof receipt?.invoiceId !== 'string' || typeof receipt.existing !== 'boolean') {
+        errors.push({ billingUnderlayId: members[0], error: 'Testfakturans prisperioder behöver granskas före beredning.' })
+        continue
+      }
+      const { captureTestPriceSeriesBillingConfiguration } = await import('@/lib/billing/invoiceReadiness')
+      const configurationCaptured = await captureTestPriceSeriesBillingConfiguration({
+        companyId: input.companyId, billingMonth: input.billingMonth, underlayIds: members,
+      }).catch(() => null)
+      if (configurationCaptured) {
+        for (const id of members) invoiceReviewHolds.delete(id)
+      } else {
+        errors.push({ billingUnderlayId: members[0], error: configurationCaptured === null
+          ? 'Testfakturans betalvillkor kunde inte sparas just nu.'
+          : 'Testfakturans bekräftade betalvillkor behöver granskas.' })
+      }
+      if (receipt.existing) alreadyPrepared += members.length
+      else {
+        created += 1
+        preparedSeriesSources += members.length
+      }
+    }
+  }
+  const jobs = ready.filter(underlay => !groupUnderlayIds.has(String(underlay.id))).map((underlay) => async () => {
     const underlayId = text(underlay.id) ?? 'unknown'
     try {
       const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
       const contract = contractId ? contracts.get(contractId) : null
       if (!contract) throw new Error('Exakt kundavtal saknas eller ligger utanför tenant.')
-      await createDraft({
+      const outcome = await createDraft({
         companyId: input.companyId,
         billingMonth: input.billingMonth,
         environment: input.environment ?? 'test',
@@ -520,8 +866,11 @@ export async function prepareInvoiceDraftsForReview(input: {
         actorUserId: input.actorUserId ?? null,
         underlay,
         contract,
+        freezeMonth,
       })
-      created += 1
+      if (outcome === 'existing') alreadyPrepared += 1
+      else if (outcome === 'price-timeline-review') invoiceReviewHolds.add(underlayId)
+      else created += 1
     } catch (error) {
       failed += 1
       errors.push({ billingUnderlayId: underlayId, error: error instanceof Error ? error.message : 'Draftfakturan kunde inte skapas.' })
@@ -530,7 +879,8 @@ export async function prepareInvoiceDraftsForReview(input: {
   for (let offset = 0; offset < jobs.length; offset += 10) {
     await Promise.all(jobs.slice(offset, offset + 10).map((run) => run()))
   }
-  const blocked = underlays.filter((row) => row.status !== 'validated' || row.readiness_status !== 'ready').length
+  const blocked = underlays.filter(row => row.status !== 'validated' || row.readiness_status !== 'ready' ||
+    invoiceReviewHolds.has(String(row.id))).length
   return {
     billingMonth: input.billingMonth,
     scope: {
@@ -538,11 +888,13 @@ export async function prepareInvoiceDraftsForReview(input: {
       billingUnderlayId: underlayScope,
     },
     underlays: underlays.length,
-    alreadyPrepared: reservedUnderlays.size,
-    candidates: ready.length,
+    alreadyPrepared,
+    candidates: ready.length + preparedSeriesSources,
     created,
     blocked,
+    ...(timelineReviewsWithoutUnderlays.size ? { timelineReviewsWithoutUnderlays: timelineReviewsWithoutUnderlays.size } : {}),
     failed,
     errors,
+    ...(groupErrorCodes.size ? { groupErrorCodes: [...groupErrorCodes] } : {}),
   }
 }

@@ -22,5 +22,27 @@
   },
   "assignment_authority": "LATEST_EXPLICIT_HANDOFF_AND_VERIFIED_REFS; this dated snapshot grants no claims",
   "next_action": "Continue verified owned packets and bounded help under the standing user mandate. Claim verified free unapproved scope through the reservations protocol; correct, verify, obtain independent reviews and open or update PRs within own custody. Coordinate actively owned scope by bounded handoff. Agent1 retains normal serial delivery; scoped external and producer limits remain applicable.",
-  "paused_310": true
+  "paused_310": true,
+  "release_followup_2026_12_02": {
+    "scope": "OPS integrerade uppföljningar, PR #1283 (draft); releasenoteringar i docs/release/2026-12-02-ops-integrated-followups-release-notes.md",
+    "observed_on": "2026-12-02",
+    "pr": 1283,
+    "pr_state": "open, draft",
+    "pr_head": "930f1bf72fdedc3023e73770049cb25b93c71d2e",
+    "pr_base": "codex/gridex-billing-followups-20261130",
+    "commit_range": "441366e5..930f1bf72fdedc3023e73770049cb25b93c71d2e",
+    "ci_observed": "inga failure i check-runs; in_progress: coverage, z03h-z04h-supplier-native, clean-migration-replay, quality-release-gates; combined commit status pending",
+    "schema_captures_adopted": ["run 46848224002 (artefakt 15588830019, commit 150246de2)", "run 46865738842 (artefakt 15597080919, commit 17f499d6e)"],
+    "db01_requalified": ["4d9140a3e", "46e15586d"],
+    "staging_apply": "pågår (enligt uppdragsgivaren, ej verifierat i denna session)",
+    "production_release": "planerad 2026-12-02 kl. 21:00 Europe/Stockholm efter ägarens godkännande (enligt uppdragsgivaren)",
+    "open_items": [
+      "7 faktureringsrader ej bevisade: TERM01.05, TERM03.05, OPS-1711-73, OPS-1811B-12, OPS-1811B-15, OPS-1811B-16, OPS-1811C-13",
+      "kreditflöde för enkelfakturor ej aktiverat",
+      "NULL-väg-utkast i granskningslistan",
+      "2 s capture-steg-timeouts kvar oförändrade",
+      "produktionsobjekt som bara finns live reproduceras inte av replay"
+    ],
+    "masterplan_counts_changed": false
+  }
 }

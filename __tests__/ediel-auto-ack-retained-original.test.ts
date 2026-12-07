@@ -25,3 +25,12 @@ it('respects outbox:false on a protected original replay',async()=>{
  expect(await runAutoAckOrchestratorForInboundMessage({actorUserId:'actor',sourceMessage:source,decision,outbox:false,autoSend:true})).toMatchObject({status:'retained'})
  expect(io.outbox).not.toHaveBeenCalled();expect(io.kernel).not.toHaveBeenCalled()
 })
+// OPS-1811B-21 variant: a newly created ACK that is only queued or prepared is not journaled as sent.
+it.each([[true,'queued'],[false,'prepared']] as const)('journals a fresh ACK with autoSend=%s as %s, never *_sent',async(autoSend,expected)=>{
+ io.prepare.mockResolvedValue({kind:'draft',draft:{messageFamily:'UTILTS_ERR'}})
+ io.kernel.mockResolvedValue({id:'fresh-ack',status:'draft'})
+ await runAutoAckOrchestratorForInboundMessage({actorUserId:'actor',sourceMessage:source,decision,autoSend})
+ const events=io.event.mock.calls.map(([call])=>call)
+ expect(events.filter(event=>/_sent$/.test(event.eventType))).toEqual([])
+ expect(events).toContainEqual(expect.objectContaining({eventType:expected,payload:expect.objectContaining({ackMessageId:'fresh-ack',ackFamily:'UTILTS_ERR',transportState:'not_sent'})}))
+})

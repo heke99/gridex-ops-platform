@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { getSafeNextPath } from '@/lib/auth/urls'
+import { CUSTOMER_PORTAL_LANDING, DEFAULT_STAFF_LANDING, decidePostLoginPath, userHasStaffAccess } from '@/lib/auth/postLoginDestination'
 import { getSupabasePublicEnv } from '@/lib/env/supabasePublic'
+import { contentSecurityPolicy, createCspNonce, hasRouteContentSecurityPolicy } from '@/lib/security/securityHeaders'
 
 function isProtectedPath(pathname: string) {
   return (
@@ -97,9 +99,20 @@ async function isPlatformAdminSession(supabase: ReturnType<typeof createServerCl
   }
 }
 
-export async function proxy(request: NextRequest) {
+// The auth/session checks below run only for the paths of the original auth
+// matcher ('/admin/:path*', '/dashboard/:path*', '/portal/:path*', '/login'),
+// in the exact form Next compiles them (optional /_next/data/<id> prefix and
+// .json/.rsc/segment-prefetch transport suffixes). Every other page path is
+// matched only for the per-request CSP nonce and never reaches Supabase.
+const AUTH_PROXY_PATH = /^(?:\/_next\/data\/[^/]+)?\/(?:(?:admin|dashboard|portal)(?:\/[^/#?]+)*|login)(?:\.json|\.rsc|\.segments\/.+\.segment\.rsc)?\/?$/
+
+export function isAuthProxyPath(pathname: string) {
+  return AUTH_PROXY_PATH.test(pathname)
+}
+
+async function authProxy(request: NextRequest, requestHeaders: Headers) {
   const response = NextResponse.next({
-    request,
+    request: { headers: requestHeaders },
   })
   const { pathname, search } = request.nextUrl
   const { url, anonKey } = getSupabasePublicEnv()
@@ -174,6 +187,16 @@ export async function proxy(request: NextRequest) {
     }
 
     if (sessionAllowed === false) {
+      const loginUrl = new URL('/login', request.url)
+      loginUrl.searchParams.set('next', `${pathname}${search}`)
+      loginUrl.searchParams.set('reason', 'account_disabled')
+      try {
+        const { data, error } = await supabase.rpc('gridex_current_session_expiry_reason_v1')
+          .abortSignal(AbortSignal.timeout(1500))
+        if (!error && data === 'session_expired') loginUrl.searchParams.set('reason', data)
+      } catch {
+        // A denial is already authoritative. Keep the existing message if the reason is unavailable.
+      }
       try {
         await supabase.auth.signOut()
       } catch (error) {
@@ -182,16 +205,29 @@ export async function proxy(request: NextRequest) {
           ...safeAuthInfrastructureError(error),
         })
       }
-      const loginUrl = new URL('/login', request.url)
-      loginUrl.searchParams.set('next', `${pathname}${search}`)
-      loginUrl.searchParams.set('reason', 'account_disabled')
       return NextResponse.redirect(loginUrl)
     }
   }
 
+  // Persona routing grants no admin access. Keep the existing session and
+  // password checks above, and the staff/platform authorization below.
+  const redirectWithSession = (path: string) => {
+    const redirected = NextResponse.redirect(new URL(path, request.url))
+    response.cookies.getAll().forEach(cookie => redirected.cookies.set(cookie))
+    return redirected
+  }
+
   if (user && pathname === '/login') {
     const next = getSafeNextPath(request.nextUrl.searchParams.get('next'))
-    return NextResponse.redirect(new URL(next, request.url))
+    const destination = next === DEFAULT_STAFF_LANDING
+      ? decidePostLoginPath({ next, hasStaffAccess: await userHasStaffAccess(user.id, supabase) })
+      : next
+    return redirectWithSession(destination)
+  }
+
+  if (user && (pathname.startsWith('/admin') || pathname.startsWith('/dashboard'))
+    && !await userHasStaffAccess(user.id, supabase)) {
+    return redirectWithSession(CUSTOMER_PORTAL_LANDING)
   }
 
   if (user && isPlatformAdminPath(pathname)) {
@@ -207,6 +243,45 @@ export async function proxy(request: NextRequest) {
   return response
 }
 
+// Per-request nonce CSP for every page response (Next's documented nonce
+// pattern): Next reads the nonce from the forwarded request CSP header and puts
+// it on its own bootstrap/inline scripts; server components can read x-nonce.
+// The response CSP is the only CSP of the page; next.config.ts sends none for
+// these paths (lib/security/securityHeaders.ts).
+export async function proxy(request: NextRequest) {
+  const nonce = createCspNonce()
+  const policy = contentSecurityPolicy({ development: process.env.NODE_ENV === 'development', nonce })
+  const requestHeaders = new Headers(request.headers)
+  requestHeaders.set('x-nonce', nonce)
+  requestHeaders.set('Content-Security-Policy', policy)
+
+  const { pathname } = request.nextUrl
+  const response = isAuthProxyPath(pathname)
+    ? await authProxy(request, requestHeaders)
+    : NextResponse.next({ request: { headers: requestHeaders } })
+
+  // A route whose stronger CSP is restated in next.config.ts keeps that one.
+  if (!hasRouteContentSecurityPolicy(pathname)) {
+    response.headers.set('Content-Security-Policy', policy)
+  }
+  return response
+}
+
 export const config = {
-  matcher: ['/admin/:path*', '/dashboard/:path*', '/portal/:path*', '/login'],
+  matcher: [
+    // Original auth matcher, unchanged (also runs for router prefetches).
+    '/admin/:path*',
+    '/dashboard/:path*',
+    '/portal/:path*',
+    '/login',
+    // Every other page for the CSP nonce, except /api (own API policy in
+    // next.config.ts), Next's static/image assets, the favicon and Next's own
+    // RSC router prefetches. Browser document prefetches (`Purpose: prefetch`)
+    // are HTML that may be reused for navigation, so they keep the proxy and
+    // receive the nonce CSP like any other document.
+    {
+      source: '/((?!api(?:/|$)|_next/static|_next/image|favicon\\.ico).*)',
+      missing: [{ type: 'header', key: 'next-router-prefetch' }],
+    },
+  ],
 }

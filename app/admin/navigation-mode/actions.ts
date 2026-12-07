@@ -22,9 +22,9 @@ export async function updateAdminNavigationPreference(formData: FormData) {
 
   let selectedCompanyId: string | null = null
   if (mode === 'company_view') {
-    selectedCompanyId = memberships.some((company) => company.companyId === requestedCompanyId)
-      ? requestedCompanyId
-      : memberships[0]?.companyId ?? null
+    // An explicit choice is forwarded unchanged; the route revalidates it and reports an
+    // unavailable company instead of silently selecting another one (OPS-1811-04).
+    selectedCompanyId = requestedCompanyId ?? memberships[0]?.companyId ?? null
   }
 
   const headerStore = await headers()

@@ -15,7 +15,10 @@ function check(value, message) {
 
 const monthlyRoute = read('app/api/cron/billing/monthly/route.ts')
 const monthlyAutomation = read('lib/billing/monthlyAutomation.ts')
-const invoiceExport = read('lib/integrations/billing/invoiceExportCore.ts')
+const invoiceReviewPrepare = read('lib/billing/invoiceReviewPrepare.ts')
+const approvedDispatch = read('lib/billing/invoiceApprovedDispatch.ts')
+const pricingAdapter = read('lib/pricing/underlayPricingAdapter.ts')
+const lockedPricingLoader = pricingAdapter.slice(pricingAdapter.indexOf('export async function loadLockedUnderlayPricingWithCore('))
 const settlementCron = read('app/api/cron/pricing/spot-settlement/route.ts')
 const lockedPricingMigration = read('supabase/migrations/20260820113132_invoice_export_locked_pricing_guard.sql')
 
@@ -23,7 +26,12 @@ check(!monthlyRoute.includes("?? 'billing_partner'"), 'Billing-cron får inte sk
 check(!monthlyAutomation.includes("?? 'capway_aptic'"), 'Billing-runtime får inte hitta på en provider när tenantkonfiguration saknas.')
 check(!monthlyAutomation.includes('if (underlayResult.needsReview > 0)'), 'Blockerade kunder får inte stoppa export av övriga exportklara kunder.')
 check(
-  invoiceExport.includes(".eq('status', 'locked')") && !invoiceExport.includes(".in('status', ['success', 'locked'])"),
+  lockedPricingLoader.includes('export async function loadLockedUnderlayPricingWithCore(') &&
+    /\.eq\(['"]status['"],\s*['"]locked['"]\)/.test(lockedPricingLoader) &&
+    !/\.in\(['"]status['"],\s*\[/.test(lockedPricingLoader) &&
+    invoiceReviewPrepare.includes('if (!locked?.locked) throw') &&
+    approvedDispatch.includes("if (context.pricingRun.status !== 'locked' || !context.pricingRun.locked_at) throw") &&
+    approvedDispatch.includes('await assertItemStillReady(context)'),
   'Invoice export måste kräva exakt locked pricing run.',
 )
 check(

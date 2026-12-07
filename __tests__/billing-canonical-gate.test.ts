@@ -1,4 +1,5 @@
 // masterplan: SC-019, DB-06, AT-DB-06
+// finding: OPS-1811B-14
 import { describe, expect, it } from 'vitest'
 import { evaluateBillingGate } from '@/lib/billing/billingGate'
 
@@ -48,9 +49,20 @@ describe('canonical billing gate', () => {
   })
 
   it('bills an ended supply period up to its end date, never an open-ended one', () => {
-    const ended = { ...supply, status: 'ended', end_date: '2026-06-30' }
+    const ended = { ...supply, status: 'ended', end_date: '2026-06-30', market_end_at: '2026-06-30T22:00:00Z' }
     expect(evaluateBillingGate({ normalizedValue: value, supplyPeriod: ended, supplyPeriodCandidateCount: 1, contract, contractCandidateCount: 1, sourceMessage }).status).toBe('eligible')
     const openEnded = evaluateBillingGate({ normalizedValue: value, supplyPeriod: { ...ended, end_date: null }, supplyPeriodCandidateCount: 1, contract, contractCandidateCount: 1, sourceMessage })
     expect(openEnded.reasons.map((item) => item.code)).toContain('supply_period_not_active')
   })
+  it.each([
+    ['2026-06-30T23:30:00+02:00', '2026-06-30T23:45:00+02:00', true],
+    ['2026-06-30T23:45:00+02:00', '2026-07-01T00:00:00+02:00', true],
+    ['2026-07-01T00:00:00+02:00', '2026-07-01T00:15:00+02:00', false],
+  ])('treats the last civil delivery day half-open: %s–%s eligible=%s', (start, end, eligible) => {
+    const ended = { ...supply, status: 'ended', end_date: '2026-06-30', market_end_at: '2026-06-30T22:00:00Z' }
+    const endingContract = { ...contract, ends_at: '2026-06-30' }
+    const result = evaluateBillingGate({ normalizedValue: { ...value, period_start: start, period_end: end }, supplyPeriod: ended, supplyPeriodCandidateCount: 1, contract: endingContract, contractCandidateCount: 1, sourceMessage })
+    expect(result.eligible, JSON.stringify(result.reasons)).toBe(eligible)
+  })
 })
+

@@ -14,6 +14,7 @@ import {
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
+import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
 type JsonRecord = Record<string, unknown>
@@ -503,6 +504,35 @@ export async function processManualEmailOutbox(input?: {
         continue
       }
 
+      // GDPR art. 18: an e-mail to the grid owner about a restricted customer is
+      // held right before the provider; lifting the restriction re-queues it
+      // (20261203020080). A failed check throws and the row is retried.
+      if (await isOutboundItemProcessingRestricted({ companyId, channel: 'manual_email_outbox', itemId: id })) {
+        const held = await supabaseService
+          .from('manual_email_outbox')
+          .update({
+            status: 'blocked_tenant_state',
+            last_error: CUSTOMER_PROCESSING_RESTRICTED,
+            last_error_code: CUSTOMER_PROCESSING_RESTRICTED,
+            blocked_reason: CUSTOMER_PROCESSING_RESTRICTED,
+            blocked_at: new Date().toISOString(),
+            locked_at: null,
+            locked_by: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('company_id', companyId)
+          .eq('id', id)
+          .eq('status', 'sending')
+          .eq('locked_by', workerId)
+          .select('id')
+          .maybeSingle()
+        if (held.error) throw held.error
+        if (!held.data) throw new Error('manual_email_claim_lost_before_restriction_hold')
+        result.skipped += 1
+        result.errors.push(`restriction ${id}: ${CUSTOMER_PROCESSING_RESTRICTED}`)
+        continue
+      }
+
       // Re-check the power of attorney right before the provider call: it may
       // have been revoked, replaced or expired since the row was queued.
       const request = requestId ? await readRequestForSend(companyId, requestId) : null
@@ -663,6 +693,15 @@ export async function processManualEmailOutbox(input?: {
       if (sentUpdate.error) throw sentUpdate.error
       if (!sentUpdate.data?.length) throw new Error('Skickad e-post kunde inte slutmarkeras atomiskt.')
       deliveryPersisted = true
+
+      // Resend events that arrived before the message id was stored are kept
+      // unprocessed; apply them now. Never fails the already persisted send.
+      try {
+        const { replayPendingResendEventsForMessage } = await import('@/lib/email/resendWebhookEvents')
+        await replayPendingResendEventsForMessage(providerMessageId)
+      } catch (replayError) {
+        result.errors.push(`pending-provider-events ${id}: ${errorMessage(replayError)}`)
+      }
 
       try {
         await advanceLinkedRequest({

@@ -349,11 +349,16 @@ export async function logCustomerPortalSuccess(input: {
   startedAt: number
   resultCount?: number
   metadata?: Record<string, unknown>
+  /** The HTTP status actually returned; defaults to 200. */
+  statusCode?: number
+  /** The request ID actually returned; defaults to the inbound header. */
+  requestId?: string | null
 }) {
   await logIntegrationApiRequest({
     client: input.client,
     request: input.request,
-    statusCode: 200,
+    statusCode: input.statusCode ?? 200,
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     startedAt: input.startedAt,
     metadata: {
       result_count: input.resultCount ?? null,
@@ -458,6 +463,12 @@ export function handleCustomerPortalRouteError(input: {
       status: 422,
       code: 'MOVE_OUT_DATE_INVALID',
       message: 'Utflyttningsdatumet följer inte affärsreglerna.',
+    },
+    {
+      pattern: /^move_out_already_active$/,
+      status: 409,
+      code: 'move_out_already_active',
+      message: 'Det finns redan en aktiv flyttanmälan för anläggningen. Kontakta kundservice för att ändra den.',
     },
     {
       pattern: /customer_move_out_active_submission_conflict/i,

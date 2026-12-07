@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { isSystemAccount, isSystemAccountId } from '@/lib/auth/systemAccounts'
 
 type PermissionRow = {
   id: string
@@ -56,11 +57,13 @@ function normalizeRoleKey(value: string | null | undefined) {
 }
 
 export async function getAdminUserById(userId: string) {
+  if (isSystemAccountId(userId)) return null
   const { data: authUserData, error: authError } =
     await supabaseService.auth.admin.getUserById(userId)
 
   if (authError) throw authError
   if (!authUserData.user) return null
+  if (isSystemAccount(authUserData.user)) return null
 
   const { data: userRoles, error: rolesError } = await supabaseService
     .from('user_roles')

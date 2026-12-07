@@ -34,7 +34,7 @@ vi.mock('@/lib/billing/providers/registry', () => ({
   loadTenantInvoiceProviderSelection: io.selection,
   selectTenantInvoiceProvider: io.provider, setTenantInvoiceDispatchEnabled: io.dispatch, saveNordfinClientId: io.clientId,
 }))
-vi.mock('@/lib/billing/providerEventProcessor', () => ({ retryReviewableInvoiceProviderEvents: io.retry }))
+vi.mock('@/lib/billing/providerEventProcessor', () => ({ reprocessInvoiceProviderEventsForOperator: io.retry }))
 vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: io.config }))
 vi.mock('@/lib/integrations/billing/capway/client', () => ({ CapwayApticClient: class { ping = io.ping } }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: io.audit }))

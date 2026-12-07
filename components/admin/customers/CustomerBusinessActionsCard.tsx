@@ -57,6 +57,11 @@ type Props = {
   billingUnderlays?: Array<Record<string, unknown>>
   isTestData?: boolean
   showTechnicalDiagnostics?: boolean
+  /**
+   * The same policy the start commands enforce on the server (masterdata.write, or platform admin).
+   * Without it a ready action is shown as status only, never as a command (OPS-1811-03).
+   */
+  canStartOperations?: boolean
 }
 
 function recipientResolutionModeLabel(mode: string | null): string {
@@ -166,6 +171,7 @@ export default function CustomerBusinessActionsCard({
   billingUnderlays = [],
   isTestData = false,
   showTechnicalDiagnostics = false,
+  canStartOperations = false,
 }: Props) {
   const snapshot =
     suppliedSnapshot ??
@@ -199,6 +205,9 @@ export default function CustomerBusinessActionsCard({
     visibility: isPlatformAdmin ? 'superadmin' : 'tenant',
   }).map(action => {
     if (!action.kind) return action
+    if (!canStartOperations) {
+      return { ...action, kind: undefined, description: 'Kräver behörighet att ändra kunddata. Be en handläggare med skrivbehörighet starta åtgärden.' }
+    }
     const fact = action.kind === 'customer_data' ? snapshot.poaReadiness?.facility : snapshot.poaReadiness?.supplierSwitch
     const sameTarget = fact?.customerId === customerId && fact?.companyId === companyId
       && fact?.siteId === snapshot.primarySite?.id && fact?.meteringPointId === (snapshot.primaryMeteringPoint?.id ?? null)

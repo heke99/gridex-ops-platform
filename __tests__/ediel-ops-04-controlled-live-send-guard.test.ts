@@ -54,8 +54,8 @@ const marker=(over:Record<string,unknown>={})=>({schema:'gridex_ops04_controlled
 // Entry-point selection: identifiers and the plan only.
 const sel=(plan:Partial<ControlledLiveSelection['plan']>={},incidentId=INC):ControlledLiveSelection=>({incidentId,plan:{references:[MSG],source:'single_controlled',resend:null,...plan}})
 function queued(over:Partial<EdielMessageRow>={},flow:unknown=null):EdielMessageRow{
- const base=energyHandoffMessage('2026-09-30',C)
- return {...base,raw_payload:base.raw_payload!.replaceAll('\n',''),id:MSG,direction:'outbound',status:'queued',message_received_at:null,
+ const base=energyHandoffMessage('2026-09-30',C,'test','outbound')
+ return {...base,raw_payload:base.raw_payload!.replaceAll('\n',''),id:MSG,status:'queued',message_received_at:null,
   receiver_email:'receiver@example.invalid',mime_type:'application/edifact',communication_route_id:COMM,parsed_payload:flow===null?{}:{ops04ControlledLiveFlow:flow},...over} as EdielMessageRow
 }
 const routeRow=(env:Env='test',over:Record<string,unknown>={})=>({id:ROUTE,company_id:C,communication_route_id:COMM,is_enabled:true,is_active:true,environment:env,counterparty_id:CP,

@@ -89,19 +89,25 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
 
   const responsePayload = (application.response_payload ?? {}) as Record<string, unknown>
   const switchRow = await loadLinkedWebsiteSwitch(application as ApplicationSwitchLink)
+  // The qualified switch owns these two dates, including explicit nulls.
+  const requestedStartDate = text(switchRow ? switchRow.requested_start_date : responsePayload.requested_start_date)
+  const confirmedStartDate = text(switchRow ? switchRow.confirmed_start_date : responsePayload.confirmed_start_date)
 
   let events: Array<Record<string, unknown>> = []
   const switchId = text(switchRow?.id)
   if (switchId && input.includeEvents !== false) {
     const eventResult = await supabaseService
-      .from('supplier_switch_events')
+      .from('gridex_supplier_switch_business_events_v')
       .select('event_type,event_status,message,created_at')
       .eq('company_id', input.companyId)
       .eq('switch_request_id', switchId)
-      .order('created_at', { ascending: true })
+      .eq('include_all_business_history', true)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(100)
     if (eventResult.error) throw eventResult.error
-    events = (eventResult.data ?? []) as Array<Record<string, unknown>>
+    // Select the latest window, then keep the response chronological.
+    events = (eventResult.data ?? []).reverse()
   }
 
   return {
@@ -111,7 +117,7 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
       ? {
           switch_reference: opaqueSwitchReference(input.companyId, switchId),
           status: text(switchRow?.status),
-          requested_start_date: text(switchRow?.requested_start_date),
+          requested_start_date: requestedStartDate,
           submitted_at: text(switchRow?.submitted_at),
           completed_at: text(switchRow?.completed_at),
           failed_at: text(switchRow?.failed_at),
@@ -131,8 +137,8 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
       : null,
     next_step: text(responsePayload.next_step),
     blocking_reasons: Array.isArray(responsePayload.blocking_reasons) ? responsePayload.blocking_reasons : [],
-    requested_start_date: text(responsePayload.requested_start_date),
-    confirmed_start_date: text(responsePayload.confirmed_start_date),
+    requested_start_date: requestedStartDate,
+    confirmed_start_date: confirmedStartDate,
     actual_start_date: text(responsePayload.actual_start_date),
   }
 }

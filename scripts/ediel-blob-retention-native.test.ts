@@ -1,3 +1,4 @@
+// scenario: CUSTODY01.04 (first test: approved separate MIME copy purged over HTTP Storage, 404, durable receipt, original and transport receipt kept)
 import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {afterEach,expect,it,vi} from 'vitest'

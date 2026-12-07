@@ -54,9 +54,10 @@ BEGIN
  command:=command||jsonb_build_object('invitation_id',invitation,'provisioning_job_id',job,'provisioning_lease_token',lease);
  delivery:=public.gridex_prepare_staff_identity_delivery_v1(command);
  actor:=(delivery->>'actor_user_id')::uuid;
+ -- 20261207500000 ger varje nytt bolag gallringens systemkonto (viewer); det räknas inte som leveranseffekt.
  IF actor=tenant_user OR NOT EXISTS(SELECT FROM auth.users WHERE id=actor AND email IS NULL AND phone IS NULL AND encrypted_password IS NULL)
    OR NOT EXISTS(SELECT FROM public.user_profiles WHERE id=actor AND email='invited@example.invalid' AND full_name='Synthetic local staff' AND user_status='active')
-   OR EXISTS(SELECT FROM public.company_memberships WHERE company_id=company)
+   OR EXISTS(SELECT FROM public.company_memberships WHERE company_id=company AND user_id<>'7e5e0000-0000-4000-8000-00000000d0a1'::uuid)
    OR public.gridex_prepare_staff_identity_delivery_v1(command) IS DISTINCT FROM delivery
  THEN RAISE EXCEPTION 'external_delivery_anchor_or_prepare_replay_invalid'; END IF;
  PERFORM pg_temp.expect_external_identity_denied('gridex_prepare_staff_identity_delivery_v1',command||jsonb_build_object('provisioning_lease_token',gen_random_uuid()));

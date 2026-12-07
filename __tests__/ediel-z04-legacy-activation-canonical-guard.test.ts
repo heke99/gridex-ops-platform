@@ -106,6 +106,16 @@ beforeAll(async () => {
     -- Explicit finite graph lock port, not a multi-session/concurrency proof.
     CREATE FUNCTION gridex_bilateral_prodat.lock_supply_v1() RETURNS void LANGUAGE plpgsql AS $$BEGIN RETURN;END$$;`)
   for (const [table, columns] of selectedTables) await db.exec(capturedColumns(table, columns))
+  // The captured sweep holds/retries outcomes since 20261201220100_supplier_switch_activation_sweep_holds.sql;
+  // its actual hold table and hold_v1 writer are loaded from schema.sql (FK not represented, as above).
+  await db.exec('CREATE SCHEMA gridex_switch_activation_sweep;')
+  {
+    const start = schema.indexOf('CREATE TABLE gridex_switch_activation_sweep.holds (')
+    const pkey = /ALTER TABLE ONLY gridex_switch_activation_sweep\.holds\n\s+ADD CONSTRAINT holds_pkey PRIMARY KEY \(request_id\);/.exec(schema)
+    if (start < 0 || !pkey) throw Error('Captured sweep hold table absent')
+    await db.exec(schema.slice(start, schema.indexOf('\n);', start) + 3) + '\n' + pkey[0])
+  }
+  await db.exec(capturedFunction('gridex_switch_activation_sweep.hold_v1'))
   for (const name of ['public.gridex_assert_switch_writer_v1','public.activate_customer_supply_v1','public.gridex_finalize_supplier_switch_activation','public.gridex_finalize_supplier_switch_v1','public.gridex_process_ready_supplier_switch_activations']) {
     await db.exec(legacySources.some(value => value.name === name) ? immutableLegacyFunction(name) : capturedFunction(name))
   }

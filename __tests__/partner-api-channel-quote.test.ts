@@ -16,9 +16,22 @@ vi.mock('@/lib/supabase/service', () => ({
     from(table: string) {
       const q: any = { table, filters: {} as Record<string, unknown> }
       m.queries.push(q)
-      const rows = () => (m.tables[table] ?? []).filter((row) => Object.entries(q.filters).every(([k, v]) => row[k] === v))
-      for (const k of ['select', 'order', 'limit', 'in']) q[k] = () => q
+      const predicates: Array<(row: Record<string, unknown>) => boolean> = []
+      let limit = Infinity
+      const rows = () => (m.tables[table] ?? []).filter((row) =>
+        Object.entries(q.filters).every(([key, value]) => row[key] === value) &&
+        predicates.every((predicate) => predicate(row)),
+      ).slice(0, limit)
+      for (const method of ['select', 'order']) q[method] = () => q
       q.eq = (k: string, v: unknown) => { q.filters[k] = v; return q }
+      q.limit = (n: number) => { limit = n; return q }
+      q.in = (k: string, values: unknown[]) => { predicates.push((row) => values.includes(row[k])); return q }
+      q.not = (k: string, operator: string, value: unknown) => {
+        expect(operator).toBe('is')
+        predicates.push((row) => row[k] !== value)
+        return q
+      }
+      q.neq = (k: string, v: unknown) => { predicates.push((row) => row[k] !== v); return q }
       q.maybeSingle = () => Promise.resolve({ data: rows()[0] ?? null, error: null })
       q.then = (a: any, b: any) => Promise.resolve({ data: rows(), error: null }).then(a, b)
       return q

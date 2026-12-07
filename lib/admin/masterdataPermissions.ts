@@ -6,3 +6,5 @@ export const MASTERDATA_PERMISSIONS = {
 
 export type MasterdataPermission =
   (typeof MASTERDATA_PERMISSIONS)[keyof typeof MASTERDATA_PERMISSIONS]
+/** K23: inside OPS only case handlers register a customer's move-out. */
+export const CUSTOMER_MOVE_OUT_REGISTER_PERMISSION = 'customers.move_out.register' as const

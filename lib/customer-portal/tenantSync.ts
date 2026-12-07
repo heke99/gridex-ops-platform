@@ -1,4 +1,5 @@
-import { emitDomainEvent } from '@/lib/events/domainEvents'
+import { randomUUID } from 'node:crypto'
+import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
@@ -6,9 +7,11 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { LinkedPortalIdentity } from '@/lib/customer-portal/externalApi'
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { publicReference } from '@/lib/integrations/publicReferences'
+import { ApiInputError } from '@/lib/api/strictRequest'
 import {
   buildCustomerLegalDocuments,
   customerLegalAcceptanceCategoryForModule,
+  type CustomerLegalDocument,
   type CustomerLegalModuleVersion,
 } from '@/lib/legal/customerDocumentPackage'
 import { ensureAuthorizationDocumentFromPowerOfAttorney } from '@/lib/legal/authorizationChain'
@@ -122,6 +125,7 @@ type SyncRefs = {
   siteId: string | null
   meteringPointId: string | null
   applicationId: string | null
+  contractApplicationId: string | null
   legalBundleVersionId: string | null
 }
 
@@ -167,6 +171,7 @@ async function getLatestRefs(client: IntegrationApiClient, identity: LinkedPorta
   let siteId: string | null = null
   let meteringPointId: string | null = null
   let applicationId: string | null = null
+  let contractApplicationId: string | null = null
   let legalBundleVersionId: string | null = null
 
   {
@@ -182,7 +187,8 @@ async function getLatestRefs(client: IntegrationApiClient, identity: LinkedPorta
       contractId = contractId ?? clean(contract.data.id)
       siteId = siteId ?? clean(contract.data.customer_site_id) ?? clean(contract.data.site_id)
       meteringPointId = meteringPointId ?? clean(contract.data.metering_point_id)
-      applicationId = applicationId ?? clean(contract.data.website_application_id)
+      contractApplicationId = clean(contract.data.website_application_id)
+      applicationId = contractApplicationId
       legalBundleVersionId = clean(contract.data.legal_bundle_version_id)
     } else if (contract.error && !isMissingPortalSchemaError(contract.error)) {
       throw contract.error
@@ -208,7 +214,31 @@ async function getLatestRefs(client: IntegrationApiClient, identity: LinkedPorta
     }
   }
 
-  return { contractId, siteId, meteringPointId, applicationId, legalBundleVersionId }
+  return { contractId, siteId, meteringPointId, applicationId, contractApplicationId, legalBundleVersionId }
+}
+
+async function resolveLegalAcceptanceApplicationId(
+  client: IntegrationApiClient,
+  identity: LinkedPortalIdentity,
+  refs: Pick<SyncRefs, 'contractId' | 'contractApplicationId'>,
+): Promise<string | null> {
+  if (!refs.contractId) return null
+
+  let query = supabaseService
+    .from('website_customer_applications')
+    .select('id')
+    .eq('company_id', client.company_id)
+    .eq('customer_id', identity.customer_id)
+    .eq('contract_id', refs.contractId)
+  if (refs.contractApplicationId) query = query.eq('id', refs.contractApplicationId)
+
+  const result = await query.limit(2)
+  if (result.error) {
+    if (isMissingPortalSchemaError(result.error)) return null
+    throw result.error
+  }
+  const applications = result.data ?? []
+  return applications.length === 1 ? clean(applications[0].id) : null
 }
 
 type ResolvedLegalModule = {
@@ -269,13 +299,16 @@ function assertAcceptedDocumentEvidence(input: {
   }
 }
 
-async function resolveLegalDocument(input: {
+type LegalDocumentInput = {
   companyId: string
-  refs: SyncRefs
   documentReference: string
   expectedCode?: string
   expectedVersion?: string
   expectedHash?: string
+}
+
+async function resolveLegalDocument(input: LegalDocumentInput & {
+  refs: Pick<SyncRefs, 'legalBundleVersionId'>
 }): Promise<ResolvedLegalDocument> {
   if (!input.refs.legalBundleVersionId) throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
   const result = await supabaseService
@@ -284,7 +317,31 @@ async function resolveLegalDocument(input: {
     .eq('legal_bundle_version_id', input.refs.legalBundleVersionId)
   if (result.error) throw result.error
 
-  const rows = (result.data ?? []) as Array<Record<string, unknown>>
+  return resolveLoadedLegalDocument(
+    { ...input, legalBundleVersionId: input.refs.legalBundleVersionId },
+    result.data ?? [],
+  )
+}
+
+function groupedLegalDocuments(companyId: string, legalBundleVersionId: string, rows: JsonRecord[]) {
+  const modules = rows.map((row) => ({
+    id: String(row.id),
+    module_key: String(row.module_key),
+    version: clean(row.template_version) ?? clean(row.created_at) ?? String(row.id),
+    title: clean(row.title) ?? String(row.module_key),
+    published_at: clean(row.created_at),
+    content_sha256: clean(row.content_sha256),
+    legal_bundle_version_id: clean(row.legal_bundle_version_id),
+    origin: clean(row.origin),
+  })) satisfies CustomerLegalModuleVersion[]
+  return buildCustomerLegalDocuments({ companyId, legalBundleVersionId, modules })
+}
+
+function resolveLoadedLegalDocument(
+  input: LegalDocumentInput & { legalBundleVersionId: string },
+  rows: JsonRecord[],
+  groups?: CustomerLegalDocument[],
+): ResolvedLegalDocument {
   const exactRow = rows.find((row) =>
     publicReference('legal_document', input.companyId, String(row.id)) === input.documentReference)
 
@@ -303,27 +360,14 @@ async function resolveLegalDocument(input: {
       documentVersion: legalModule.version,
       documentHash: legalModule.hash,
       title: legalModule.title,
-      legalBundleVersionId: input.refs.legalBundleVersionId,
+      legalBundleVersionId: input.legalBundleVersionId,
       referenceKind: 'module',
       modules: [legalModule],
     }
   }
 
-  const packageModules = rows.map((row) => ({
-    id: String(row.id),
-    module_key: String(row.module_key),
-    version: clean(row.template_version) ?? clean(row.created_at) ?? String(row.id),
-    title: clean(row.title) ?? String(row.module_key),
-    published_at: clean(row.created_at),
-    content_sha256: clean(row.content_sha256),
-    legal_bundle_version_id: clean(row.legal_bundle_version_id),
-    origin: clean(row.origin),
-  })) satisfies CustomerLegalModuleVersion[]
-  const customerDocument = buildCustomerLegalDocuments({
-    companyId: input.companyId,
-    legalBundleVersionId: input.refs.legalBundleVersionId,
-    modules: packageModules,
-  }).find((candidate) => candidate.document_reference === input.documentReference)
+  const customerDocument = (groups ?? groupedLegalDocuments(input.companyId, input.legalBundleVersionId, rows))
+    .find((candidate) => candidate.document_reference === input.documentReference)
   if (!customerDocument) throw new Error('LEGAL_DOCUMENT_REFERENCE_INVALID')
 
   assertAcceptedDocumentEvidence({
@@ -346,9 +390,163 @@ async function resolveLegalDocument(input: {
     documentVersion: customerDocument.document_version,
     documentHash: customerDocument.document_hash.toLowerCase(),
     title: customerDocument.title,
-    legalBundleVersionId: input.refs.legalBundleVersionId,
+    legalBundleVersionId: input.legalBundleVersionId,
     referenceKind: 'customer_document',
     modules: sourceRows.map(resolvedLegalModule),
+  }
+}
+
+const LEGAL_DISCOVERY_PAGE_SIZE = 100
+const LEGAL_DISCOVERY_MAX_READS = 40
+const LEGAL_DISCOVERY_BATCH_SIZE = 50
+
+async function readLegalDiscoveryRows(
+  budget: { remaining: number },
+  readPage: (after: string | null) => PromiseLike<{ data: JsonRecord[] | null; error: unknown }>,
+): Promise<JsonRecord[]> {
+  const rows: JsonRecord[] = []
+  let after: string | null = null
+  while (budget.remaining > 0) {
+    budget.remaining--
+    const { data, error } = await readPage(after)
+    if (error && !isMissingPortalSchemaError(error)) throw error
+    if (!Array.isArray(data) || data.length > LEGAL_DISCOVERY_PAGE_SIZE || error) throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
+    // A short response may reflect a transport cap. Only an empty page proves exhaustion.
+    if (data.length === 0) return rows
+    for (const row of data) {
+      const id = clean(row.id)
+      if (!id || (after && id <= after)) throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
+      rows.push(row)
+      after = id
+    }
+  }
+  throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
+}
+
+async function readVerifiedLegalBundles(
+  companyId: string,
+  bundleIds: string[],
+  budget: { remaining: number },
+): Promise<Map<string, JsonRecord[]>> {
+  const verified = new Map<string, JsonRecord[]>()
+  // query-loop-budget: bounded-legal-discovery max=40
+  // Contracts, bundles and documents share this budget, including empty pages.
+  // Each batch contains up to 50 bundle IDs and each read returns up to 100 rows.
+  for (let offset = 0; offset < bundleIds.length; offset += LEGAL_DISCOVERY_BATCH_SIZE) {
+    const batch = bundleIds.slice(offset, offset + LEGAL_DISCOVERY_BATCH_SIZE)
+    const bundles = await readLegalDiscoveryRows(budget, (after) => {
+      let query = supabaseService.from('legal_bundle_versions').select('id')
+        .eq('company_id', companyId)
+        .in('id', batch)
+        .in('status', ['published', 'replaced', 'archived'])
+        .not('locked_at', 'is', null)
+      if (after) query = query.gt('id', after)
+      return query.order('id', { ascending: true }).limit(LEGAL_DISCOVERY_PAGE_SIZE)
+    })
+    const verifiedIds = bundles.map((row) => String(row.id))
+    if (verifiedIds.length === 0) continue
+    for (const id of verifiedIds) verified.set(id, [])
+
+    const documents = await readLegalDiscoveryRows(budget, (after) => {
+      let query = supabaseService.from('legal_bundle_version_documents')
+        .select('id,legal_bundle_version_id,module_key,legacy_legal_text_version_id,title,content_sha256,template_version,created_at,origin,unresolved_variables')
+        .in('legal_bundle_version_id', verifiedIds)
+      if (after) query = query.gt('id', after)
+      return query.order('id', { ascending: true }).limit(LEGAL_DISCOVERY_PAGE_SIZE)
+    })
+    for (const document of documents) {
+      const packageRows = verified.get(String(document.legal_bundle_version_id))
+      if (!packageRows) throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
+      packageRows.push(document)
+    }
+  }
+  return verified
+}
+
+function ambiguousLegalContract(): ApiInputError {
+  return new ApiInputError('Dokumenten hör till flera möjliga avtal för kunden.', 'LEGAL_CONTRACT_AMBIGUOUS', 422, 'legal_acceptances')
+}
+
+async function preflightLegalAcceptances(input: {
+  client: IntegrationApiClient
+  identity: LinkedPortalIdentity
+  acceptances: TenantLegalAcceptanceInput[]
+}) {
+  const { client, identity, acceptances } = input
+  const references = acceptances.map((acceptance) => acceptance.document_reference)
+  const seenReferences = new Set<string>()
+  for (const [index, reference] of references.entries()) {
+    if (seenReferences.has(reference)) {
+      throw new ApiInputError(
+        'Dokumentreferensen får bara anges en gång i samma kundsynk.',
+        'LEGAL_ACCEPTANCE_DUPLICATE',
+        422,
+        `legal_acceptances.${index}.document_reference`,
+      )
+    }
+    seenReferences.add(reference)
+  }
+
+  const budget = { remaining: LEGAL_DISCOVERY_MAX_READS }
+  const contracts = await readLegalDiscoveryRows(budget, (after) => {
+    let query = supabaseService.from('customer_contracts').select('id,legal_bundle_version_id,website_application_id')
+      .eq('company_id', client.company_id)
+      .eq('customer_id', identity.customer_id)
+      .not('legal_bundle_version_id', 'is', null)
+    if (after) query = query.gt('id', after)
+    return query.order('id', { ascending: true }).limit(LEGAL_DISCOVERY_PAGE_SIZE)
+  })
+  const contractsByBundle = new Map<string, JsonRecord[]>()
+  for (const contract of contracts) {
+    const bundleId = clean(contract.legal_bundle_version_id)
+    if (!bundleId) throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
+    const group = contractsByBundle.get(bundleId) ?? []
+    group.push(contract)
+    contractsByBundle.set(bundleId, group)
+  }
+  const bundles = await readVerifiedLegalBundles(client.company_id, [...contractsByBundle.keys()], budget)
+  if (bundles.size === 0) throw new Error('LEGAL_BUNDLE_NOT_RESOLVED')
+
+  const needsGroups = references.some((reference) => reference.startsWith('legal_customer_document_'))
+  let match: { bundleId: string; rows: JsonRecord[]; groups: CustomerLegalDocument[] } | null = null
+  for (const [bundleId, documents] of bundles) {
+    const rows = documents.filter((row) => row.unresolved_variables == null ||
+      (Array.isArray(row.unresolved_variables) && row.unresolved_variables.length === 0))
+    const groups = needsGroups && rows.length === documents.length ? groupedLegalDocuments(client.company_id, bundleId, rows) : []
+    const available = new Set([
+      ...rows.map((row) => publicReference('legal_document', client.company_id, String(row.id))),
+      ...groups.map((group) => group.document_reference),
+    ])
+    if (!references.every((reference) => available.has(reference))) continue
+    if (match) throw ambiguousLegalContract()
+    match = { bundleId, rows, groups }
+  }
+  if (!match) throw new Error('LEGAL_DOCUMENT_REFERENCE_INVALID')
+  const { bundleId, rows, groups } = match
+  const resolvedAcceptances = acceptances.map((acceptance) => ({
+    acceptance,
+    legalDocument: resolveLoadedLegalDocument({
+      companyId: client.company_id,
+      legalBundleVersionId: bundleId,
+      documentReference: acceptance.document_reference,
+      expectedCode: acceptance.document_code,
+      expectedVersion: acceptance.document_version,
+      expectedHash: acceptance.document_hash,
+    }, rows, groups),
+  }))
+  if (new Set(resolvedAcceptances.map(({ legalDocument }) => legalDocument.referenceKind)).size > 1) {
+    throw new Error('LEGAL_ACCEPTANCE_FORMAT_MIXED')
+  }
+  const matchingContracts = contractsByBundle.get(bundleId) ?? []
+  if (matchingContracts.length !== 1) throw ambiguousLegalContract()
+  const refs = {
+    contractId: String(matchingContracts[0].id),
+    contractApplicationId: clean(matchingContracts[0].website_application_id),
+    legalBundleVersionId: bundleId,
+  }
+  return {
+    acceptances: resolvedAcceptances,
+    refs: { ...refs, applicationId: await resolveLegalAcceptanceApplicationId(client, identity, refs) },
   }
 }
 
@@ -381,7 +579,7 @@ async function existingLegalAcceptanceDocumentIds(input: {
 async function syncLegalAcceptance(input: {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
-  refs: SyncRefs
+  refs: Pick<SyncRefs, 'contractId' | 'applicationId' | 'legalBundleVersionId'>
   acceptance: TenantLegalAcceptanceInput
   baseMetadata: JsonRecord
   legalDocument?: ResolvedLegalDocument
@@ -413,7 +611,6 @@ async function syncLegalAcceptance(input: {
     contract_id: contractId,
     contract_application_id: input.refs.applicationId,
     acceptance_type: module.acceptanceType,
-    legal_text_version_id: module.legalTextVersionId,
     legal_bundle_version_document_id: module.id,
     legal_module_key: module.moduleKey,
     legal_document_version: module.version,
@@ -457,6 +654,18 @@ async function syncLegalAcceptance(input: {
     if (isMissingPortalSchemaError(result.error)) {
       throw new Error('LEGAL_ACCEPTANCE_SCHEMA_MISMATCH')
     }
+    // API-86: a concurrent sync stored the same exact evidence after our read.
+    // The unique index is the authority; the insert is atomic, so nothing was written.
+    // Only report "existing" when every module is now stored; otherwise fail closed.
+    if (result.error.code === '23505') {
+      const stored = await existingLegalAcceptanceDocumentIds({
+        companyId: input.client.company_id,
+        customerId: input.identity.customer_id,
+        contractId,
+        moduleIds: missingModules.map((module) => module.id),
+      })
+      if (missingModules.every((module) => stored.has(module.id))) return 'existing'
+    }
     throw result.error
   }
   return 'created'
@@ -497,17 +706,61 @@ async function findExistingDocument(input: {
   return null
 }
 
+const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+async function createSyncedDocument(input: {
+  client: IntegrationApiClient
+  identity: LinkedPortalIdentity
+  document: JsonRecord
+}): Promise<{ result: 'created' | 'existing'; documentId: string }> {
+  const documentId = randomUUID()
+  const companyId = input.client.company_id
+  const customerId = input.identity.customer_id
+  const { data, error } = await supabaseService.rpc('gridex_create_customer_sync_document_v1', {
+    p_company_id: companyId,
+    p_customer_id: customerId,
+    p_api_client_id: input.client.id,
+    p_document_id: documentId,
+    p_document: input.document,
+    p_customer_number: input.identity.customer_number,
+    p_external_customer_id: input.identity.external_customer_id,
+  })
+  // This authority is required for new rows. An older schema cannot safely
+  // substitute separate document, event and outbox mutations.
+  if (error) throw error
+  const receipt = asRecord(data)
+  const receiptDocumentId = clean(receipt.documentId)
+  if (receipt.companyId !== companyId || receipt.customerId !== customerId ||
+      !receiptDocumentId || !POSTGRES_UUID.test(receiptDocumentId)) {
+    throw new Error('TENANT_SYNC_DOCUMENT_CREATION_RECEIPT_REQUIRED')
+  }
+  if (receipt.kind === 'existing') return { result: 'existing', documentId: receiptDocumentId }
+
+  const eventId = clean(receipt.eventId)
+  if (receipt.kind !== 'created' || receiptDocumentId !== documentId ||
+      typeof receipt.replayed !== 'boolean' || !eventId || !POSTGRES_UUID.test(eventId) ||
+      typeof receipt.outboxId !== 'string' || !POSTGRES_UUID.test(receipt.outboxId)) {
+    throw new Error('TENANT_SYNC_DOCUMENT_CREATION_RECEIPT_REQUIRED')
+  }
+  await attemptWebhookFanoutFastPath(eventId)
+  return { result: 'created', documentId }
+}
+
+type DocumentWriteResult =
+  | { result: 'created' | 'updated'; documentId: string }
+  | { result: 'skipped' }
+
 async function writeDocument(input: {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
   refs: SyncRefs
   document: TenantDocumentInput
   baseMetadata: JsonRecord
-}): Promise<'created' | 'updated' | 'skipped'> {
+}): Promise<DocumentWriteResult> {
   const documentType = clean(input.document.document_type) ?? 'customer_document'
   const publicUrl = clean(input.document.secure_url)
   const documentReference = clean(input.document.document_reference)
-  const existingId = await findExistingDocument({ companyId: input.client.company_id, customerId: input.identity.customer_id, documentReference, publicUrl })
+  let existingId = await findExistingDocument({ companyId: input.client.company_id, customerId: input.identity.customer_id, documentReference, publicUrl })
   const now = new Date().toISOString()
   const metadata = {
     ...input.baseMetadata,
@@ -515,9 +768,7 @@ async function writeDocument(input: {
     document_reference: documentReference,
   }
 
-  const fullPayload = nonNull({
-    company_id: input.client.company_id,
-    customer_id: input.identity.customer_id,
+  const documentPayload = nonNull({
     contract_id: input.refs.contractId,
     customer_site_id: input.refs.siteId,
     metering_point_id: input.refs.meteringPointId,
@@ -528,13 +779,26 @@ async function writeDocument(input: {
     file_name: clean(input.document.file_name),
     mime_type: clean(input.document.mime_type),
     file_size_bytes: input.document.file_size_bytes,
-    source: 'tenant_api',
-    source_system: 'tenant_api',
     metadata,
     raw_payload: input.document,
+  })
+  if (!existingId) {
+    const created = await createSyncedDocument({
+      client: input.client, identity: input.identity, document: documentPayload,
+    })
+    if (created.result === 'created') return { result: 'created', documentId: created.documentId }
+    existingId = created.documentId
+  }
+
+  const fullPayload = {
+    ...documentPayload,
+    company_id: input.client.company_id,
+    customer_id: input.identity.customer_id,
+    source: 'tenant_api',
+    source_system: 'tenant_api',
     audit: { received_at: now, api_client_id: input.client.id },
     updated_at: now,
-  })
+  }
 
   const fallbackPayload = nonNull({
     company_id: input.client.company_id,
@@ -564,14 +828,24 @@ async function writeDocument(input: {
   })
 
   for (const payload of [fullPayload, fallbackPayload, minimalPayload]) {
-    const result = existingId
-      ? await supabaseService.from('customer_documents').update(payload).eq('id', existingId).eq('company_id', input.client.company_id).select('id').maybeSingle()
-      : await supabaseService.from('customer_documents').insert({ ...payload, created_at: now }).select('id').maybeSingle()
-    if (!result.error) return existingId ? 'updated' : 'created'
-    if (!isMissingPortalSchemaError(result.error)) throw result.error
+    const { data, error } = await supabaseService
+      .from('customer_documents')
+      .update(payload)
+      .eq('id', existingId)
+      .eq('company_id', input.client.company_id)
+      .eq('customer_id', input.identity.customer_id)
+      .select('id,company_id,customer_id')
+      .maybeSingle()
+    if (!error) {
+      if (data?.id !== existingId || data.company_id !== input.client.company_id || data.customer_id !== input.identity.customer_id) {
+        throw new Error('TENANT_SYNC_DOCUMENT_RECEIPT_REQUIRED')
+      }
+      return { result: 'updated', documentId: existingId }
+    }
+    if (!isMissingPortalSchemaError(error)) throw error
   }
 
-  return 'skipped'
+  return { result: 'skipped' }
 }
 
 const TENANT_POWER_OF_ATTORNEY_SCOPES = new Set([
@@ -1197,11 +1471,20 @@ async function syncCustomerProfile(input: {
   return { updated: Boolean(result.data?.id), skipped: false }
 }
 
-async function emitSyncEvent(input: {
+const TENANT_SYNC_EVENT_SOURCE = 'tenant_customer_sync_api'
+
+type SyncEventContext = {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
   type: string
   refs: SyncRefs
+}
+
+function tenantSyncEventKey({ client, identity, type, refs }: SyncEventContext) {
+  return `tenant-sync:${client.id}:${identity.customer_id}:${type}:${refs.applicationId ?? refs.contractId ?? 'customer'}`
+}
+
+async function emitSyncEvent(input: SyncEventContext & {
   payload?: JsonRecord
   events: string[]
 }) {
@@ -1211,8 +1494,8 @@ async function emitSyncEvent(input: {
     aggregateType: 'customer',
     aggregateId: input.identity.customer_id,
     subjectCustomerId: input.identity.customer_id,
-    source: 'tenant_customer_sync_api',
-    idempotencyKey: `tenant-sync:${input.client.id}:${input.identity.customer_id}:${input.type}:${input.refs.applicationId ?? input.refs.contractId ?? 'customer'}`,
+    source: TENANT_SYNC_EVENT_SOURCE,
+    idempotencyKey: tenantSyncEventKey(input),
     payload: {
       customer_id: input.identity.customer_id,
       customer_number: input.identity.customer_number,
@@ -1224,6 +1507,25 @@ async function emitSyncEvent(input: {
     },
   })
   input.events.push(input.type)
+}
+
+async function replayDocumentSyncEvent(input: Omit<SyncEventContext, 'type'> & {
+  documentId: string
+  events: string[]
+}) {
+  const type = 'document.created'
+  const companyId = input.client.company_id
+  const customerId = input.identity.customer_id
+  const idempotencyKey = `tenant-sync:document-created:v1:${companyId}:${customerId}:${input.documentId}`
+  const payloadEvidence = { document_id: input.documentId }
+  // An update can repair the outbox for a proven prior creation. An aggregate
+  // event with no document identity cannot witness this document's creation.
+  const existing = await replayScopedDomainEvent({
+    companyId, eventType: type, aggregateType: 'customer', aggregateId: customerId,
+    subjectCustomerId: customerId, source: TENANT_SYNC_EVENT_SOURCE, idempotencyKey,
+    historicalIdempotencyKey: tenantSyncEventKey({ ...input, type }), payloadEvidence,
+  })
+  if (existing) input.events.push(type)
 }
 
 export async function syncTenantCustomerRecords(input: {
@@ -1249,49 +1551,29 @@ export async function syncTenantCustomerRecords(input: {
     ...(input.payload.metadata ?? {}),
   }
 
+  const acceptances = Array.isArray(input.payload.legal_acceptances) ? input.payload.legal_acceptances : []
+  const legalPreflight = acceptances.length > 0
+    ? await preflightLegalAcceptances({ client: input.client, identity: input.identity, acceptances })
+    : null
+
   summary.profile = await syncCustomerProfile({
     client: input.client,
     identity: input.identity,
     profile: input.payload.profile,
   })
 
-  const acceptances = Array.isArray(input.payload.legal_acceptances) ? input.payload.legal_acceptances : []
-  const seenAcceptanceReferences = new Set<string>()
-  const resolvedAcceptances = await Promise.all(
-    acceptances.map(async (acceptance) => {
-      if (seenAcceptanceReferences.has(acceptance.document_reference)) {
-        throw new Error('LEGAL_ACCEPTANCE_DUPLICATE')
-      }
-      seenAcceptanceReferences.add(acceptance.document_reference)
-      return {
+  if (legalPreflight) {
+    for (const { acceptance, legalDocument } of legalPreflight.acceptances) {
+      const result = await syncLegalAcceptance({
+        client: input.client,
+        identity: input.identity,
+        refs: legalPreflight.refs,
         acceptance,
-        legalDocument: await resolveLegalDocument({
-          companyId: input.client.company_id,
-          refs,
-          documentReference: acceptance.document_reference,
-          expectedCode: acceptance.document_code,
-          expectedVersion: acceptance.document_version,
-          expectedHash: acceptance.document_hash,
-        }),
-      }
-    }),
-  )
-  const acceptanceReferenceKinds = new Set(
-    resolvedAcceptances.map(({ legalDocument }) => legalDocument.referenceKind),
-  )
-  if (acceptanceReferenceKinds.size > 1) {
-    throw new Error('LEGAL_ACCEPTANCE_FORMAT_MIXED')
-  }
-  for (const { acceptance, legalDocument } of resolvedAcceptances) {
-    const result = await syncLegalAcceptance({
-      client: input.client,
-      identity: input.identity,
-      refs,
-      acceptance,
-      baseMetadata,
-      legalDocument,
-    })
-    summary.legal_acceptances[result === 'created' ? 'created' : result === 'existing' ? 'existing' : 'skipped']++
+        baseMetadata,
+        legalDocument,
+      })
+      summary.legal_acceptances[result === 'created' ? 'created' : result === 'existing' ? 'existing' : 'skipped']++
+    }
   }
 
   if (input.payload.power_of_attorney) {
@@ -1305,10 +1587,13 @@ export async function syncTenantCustomerRecords(input: {
 
   const documents = Array.isArray(input.payload.documents) ? input.payload.documents : []
   for (const document of documents) {
-    const result = await writeDocument({ client: input.client, identity: input.identity, refs, document, baseMetadata })
-    summary.documents[result === 'created' ? 'created' : result === 'updated' ? 'updated' : 'skipped']++
-    if (result !== 'skipped') {
-      await emitSyncEvent({ client: input.client, identity: input.identity, type: 'document.created', refs, events: summary.events, payload: { document_type: document.document_type ?? 'customer_document' } })
+    const write = await writeDocument({ client: input.client, identity: input.identity, refs, document, baseMetadata })
+    summary.documents[write.result]++
+    if (write.result === 'created') summary.events.push('document.created')
+    if (write.result === 'updated') {
+      await replayDocumentSyncEvent({
+        client: input.client, identity: input.identity, refs, documentId: write.documentId, events: summary.events,
+      })
     }
   }
 

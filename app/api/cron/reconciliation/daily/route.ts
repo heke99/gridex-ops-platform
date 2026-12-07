@@ -6,13 +6,63 @@ import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { runProductionConsistencyChecks } from '@/lib/ops/reconciliation'
 import { supabaseService } from '@/lib/supabase/service'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
+import type { Json } from '@/supabase/database.types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
+const COMPANY_PAGE_SIZE = 250
+const POSTGRES_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 function clean(value: string | null): string | null {
   const normalized = String(value ?? '').trim()
   return normalized || null
+}
+
+function jsonObject(value: Json | undefined) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
+function canonicalChecksCompleted(result: Json, companyId: string): boolean {
+  const companies = jsonObject(jsonObject(result)?.companies)
+  const checks = jsonObject(companies?.[companyId.toLowerCase()])
+  if (!checks) return false
+
+  // The native function reports completed checks as counts and check failures as SQLSTATE strings.
+  const outcomes = Object.values(checks)
+  return outcomes.length > 0 && outcomes.every((count) => typeof count === 'number')
+}
+
+async function listReconciliationCompanyIds(): Promise<string[]> {
+  const companyIds: string[] = []
+  let after: string | undefined
+
+  for (;;) {
+    let query = supabaseService
+      .from('companies')
+      .select('id')
+      .neq('status', 'deleted_test_only')
+      .order('id')
+      .limit(COMPANY_PAGE_SIZE)
+    if (after !== undefined) query = query.gt('id', after)
+
+    const { data, error } = await query
+    if (error) throw error
+    if (!Array.isArray(data) || data.length > COMPANY_PAGE_SIZE) {
+      throw new Error('Daglig avstämning fick ett ogiltigt bolagsurval.')
+    }
+    // PostgREST may cap a page below the requested limit.
+    if (data.length === 0) return companyIds
+
+    for (const company of data) {
+      const id = company?.id
+      if (typeof id !== 'string' || !POSTGRES_UUID.test(id) || (after !== undefined && id <= after)) {
+        throw new Error('Daglig avstämning fick ett ogiltigt bolagsurval.')
+      }
+      companyIds.push(id)
+      after = id
+    }
+  }
 }
 
 async function run(request: NextRequest) {
@@ -33,19 +83,8 @@ async function run(request: NextRequest) {
       ttlSeconds: 3600,
       metadata: { source: 'daily_reconciliation_cron' },
       run: async () => {
-        const applicationChecksPromise = runProductionConsistencyChecks({ companyId })
-        let companyIds: string[]
-        if (companyId) {
-          companyIds = [companyId]
-        } else {
-          const { data: companies, error: companiesError } = await supabaseService
-            .from('companies')
-            .select('id')
-            .neq('status', 'deleted_test_only')
-            .order('id')
-          if (companiesError) throw companiesError
-          companyIds = (companies ?? []).map((company) => company.id)
-        }
+        const companyIds = companyId ? [companyId] : await listReconciliationCompanyIds()
+        const applicationChecks = await runProductionConsistencyChecks({ companyId })
 
         const companyResults = await mapWithConcurrency(companyIds, 4, async (scopedCompanyId) => {
           const canonicalResult = await supabaseService.rpc(
@@ -61,14 +100,14 @@ async function run(request: NextRequest) {
           }
           return {
             company_id: scopedCompanyId,
-            ok: true,
+            ok: canonicalChecksCompleted(canonicalResult.data, scopedCompanyId),
             checks: canonicalResult.data,
           }
         })
         const failedCount = companyResults.filter((company) => !company.ok).length
 
         return {
-          applicationChecks: await applicationChecksPromise,
+          applicationChecks,
           canonicalArchitecture: {
             company_count: companyResults.length,
             failed_count: failedCount,
@@ -78,7 +117,13 @@ async function run(request: NextRequest) {
         }
       },
     })
-    return NextResponse.json({ ok: true, result })
+    const ok = result.canonicalArchitecture.ok &&
+      result.applicationChecks.checks.every((check) => check.error == null)
+    return NextResponse.json({
+      ok,
+      ...(!ok ? { code: 'daily_reconciliation_incomplete' } : {}),
+      result,
+    }, { status: ok ? 200 : 503 })
   } catch (error) {
     const traceId = randomUUID()
     console.error('[daily-reconciliation] failed', { traceId, companyId, error })

@@ -755,8 +755,9 @@ function hasSegment(segments: readonly string[], prefix: string): boolean {
 
 function minutesBetween(start: string | null, end: string | null): number | null {
   if (!start || !end) return null
-  const startDate = new Date(start)
-  const endDate = new Date(end)
+  // Compare DTM+324 wall-clock endpoints on a fixed timeline so host DST cannot change the duration.
+  const startDate = new Date(`${start}Z`)
+  const endDate = new Date(`${end}Z`)
   if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null
   const diff = Math.round((endDate.getTime() - startDate.getTime()) / 60000)
   return diff > 0 ? diff : null

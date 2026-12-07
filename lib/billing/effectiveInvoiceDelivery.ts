@@ -5,8 +5,8 @@
  * Rules:
  * - A contract value is an explicit exception (`contract_override`) and wins field by field.
  * - Otherwise the customer's billing profile is inherited (`customer_billing_profile`).
- * - The customer's general contact email is never used as invoice email: a contact address is not
- *   a confirmed invoice address, and changing it must not silently redirect invoices.
+ * - The shared resolver never uses the customer's general contact email as invoice email. The
+ *   legacy mode (default) does, by owner decision OPS-1811B-01; see resolveInvoiceDeliveryFor.
  * - The postal address is taken as one unit from the source that has a complete address, so street
  *   and city can never come from different addresses.
  */
@@ -25,6 +25,8 @@ export type InvoiceDeliveryContract = {
 }
 
 export type InvoiceDeliveryCustomer = {
+  /** General contact email; only the legacy resolver uses it as the invoice-email fallback (OPS-1811B-01). */
+  email?: string | null
   full_name?: string | null
   company_name?: string | null
   invoice_email?: string | null
@@ -105,11 +107,16 @@ export function resolveEffectiveInvoiceDelivery(input: {
 }
 
 /**
- * Controlled rollout (tenantservice P3). `legacy` (default) reproduces the previous behaviour
- * exactly, per consumer: readiness inherited the customer and fell back to the contact email,
- * while invoice review and export read the contract only. `shared` uses the single resolver
+ * Controlled rollout (tenantservice P3). `legacy` (default) keeps the per-consumer sources:
+ * readiness can inherit customer billing details and fall back to the contact email, while
+ * invoice review and export read the contract only. `shared` uses the single resolver
  * above for all of them. Switch with GRIDEX_INVOICE_DELIVERY_RESOLVER=shared after the
  * invoice_email backfill is reviewed.
+ * Owner decision 2026-12-02 (OPS-1811B-01): the customer's contact email is the invoice-email
+ * fallback. In legacy mode readiness and the invoice document resolve the email identically
+ * (contract, customer invoice email, contact email); recipient and postal address of the
+ * document still come from the contract only. See
+ * docs/billing/invoice-delivery-contact-email-fallback.md.
  */
 export type InvoiceDeliveryMode = 'shared' | 'legacy'
 
@@ -125,24 +132,20 @@ export function resolveInvoiceDeliveryFor(
   if (mode === 'shared') return resolveEffectiveInvoiceDelivery(input)
   const contract = input.contract ?? {}
   const customer = consumer === 'readiness' ? input.customer ?? {} : {}
-  const pick = (a: unknown, b: unknown) => clean(a) ?? clean(b)
-  const street = pick(contract.billing_street, customer.billing_street)
-  const postalCode = pick(contract.billing_postal_code, customer.billing_postal_code)
-  const city = pick(contract.billing_city, customer.billing_city)
+  const contractAddress = completeAddress(contract.billing_street, contract.billing_postal_code, contract.billing_city, contract.billing_country)
+  const customerAddress = completeAddress(customer.billing_street, customer.billing_postal_code, customer.billing_city, customer.billing_country)
   const recipient = consumer === 'readiness'
     ? clean(contract.invoice_recipient) ?? clean(input.customer?.full_name) ?? clean(input.customer?.company_name)
     : clean(contract.invoice_recipient)
-  const email = consumer === 'readiness'
-    ? clean(contract.invoice_email) ?? clean(input.customer?.invoice_email) ?? clean(input.customer?.email)
-    : clean(contract.invoice_email)
+  const email = clean(contract.invoice_email) ?? clean(input.customer?.invoice_email) ?? clean(input.customer?.email)
   return {
     recipient,
     recipientSource: recipient ? (clean(contract.invoice_recipient) ? 'contract_override' : 'customer_billing_profile') : null,
     email,
     emailSource: email ? (clean(contract.invoice_email) ? 'contract_override' : 'customer_billing_profile') : null,
     reference: clean(contract.invoice_reference),
-    postalAddress: street && postalCode && city ? { street, postalCode, city, country: clean(contract.billing_country) ?? 'SE' } : null,
-    postalAddressSource: street && postalCode && city ? 'contract_override' : null,
+    postalAddress: contractAddress ?? customerAddress,
+    postalAddressSource: contractAddress ? 'contract_override' : customerAddress ? 'customer_billing_profile' : null,
     inheritsCustomerProfile: false,
   }
 }

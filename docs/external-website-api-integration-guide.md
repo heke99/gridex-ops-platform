@@ -1,6 +1,8 @@
 # Gridex Website Integration API
 
-Current documentation: **2026-11-10.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2026-12-07.1**. Default response contract: **2026-10-09.1**.
+
+For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-07.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
 
 Documentation revisions describe the API and never require matching version headers on business requests. A newer documentation copy does not change the supported V1 response representation. Gridex can pin an older supported representation on the credential; see [API compatibility policy](api-compatibility-policy.md).
 
@@ -24,7 +26,7 @@ The API credential determines the organization and permissions. Integrations sen
 
 Base URL: `https://app.gridex.se`
 
-Use `Authorization: Bearer <GRIDEX_API_KEY>` for authenticated calls. Keep the credential server-side and never expose it in browser JavaScript, logs, analytics, URLs, screenshots or client-side error messages.
+Use `Authorization: Bearer <GRIDEX_API_KEY>` for authenticated calls. The legacy `x-api-key` header is accepted only before **2027-04-01 00:00 Europe/Stockholm** (`2027-03-31T22:00:00Z`); responses to such requests carry `Deprecation` and `Sunset` headers. From that instant a request that authenticates only with `x-api-key` is rejected with `401` and error code `api_key_header_retired`. Send the same key as `Authorization: Bearer <GRIDEX_API_KEY>` before then. Immutable release `2026-12-01.1` still shows the earlier announced `2027-03-31T23:59:59Z`; the cutoff above applies. Keep the credential server-side and never expose it in browser JavaScript, logs, analytics, URLs, screenshots or client-side error messages.
 
 ## Recommended checkout flow
 

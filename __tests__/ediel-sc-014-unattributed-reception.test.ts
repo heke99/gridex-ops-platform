@@ -31,6 +31,11 @@ vi.mock('@/lib/supabase/service', () => {
     is(key: string, value: unknown) { this.filters.push({ key, operator: 'is', value }); return this }
     not(key: string, operator: string, value: unknown) { if (operator !== 'is' || value !== null) throw Error('Undeclared NOT'); this.filters.push({ key, operator: 'is not', value }); return this }
     in(key: string, value: unknown[]) { this.filters.push({ key, operator: 'in', value }); return this }
+    or(expression: string) { this.filters.push({ key: '', operator: 'or', value: expression.split(',').map((part) => {
+      const match = /^([a-z_0-9]+)\.(eq|is|not\.is)\.(.+)$/.exec(part)
+      if (!match || ((match[2] === 'is' || match[2] === 'not.is') && match[3] !== 'null')) throw Error(`Undeclared OR ${part}`)
+      return { key: match[1], operator: match[2] === 'eq' ? '=' : match[2] === 'is' ? 'is' : 'is not', value: match[2] === 'eq' ? match[3] : null }
+    }) }); return this }
     order() { return this }
     limit(maximum: number) { this.maximum = maximum; return this }
     abortSignal() { return this }
@@ -50,7 +55,9 @@ vi.mock('@/lib/supabase/service', () => {
         const parameters: unknown[] = []
         const parameter = (value: unknown) => { parameters.push(value); return `$${parameters.length}` }
         const column = (key: string) => { if (!/^[a-z_][a-z_0-9]*$/.test(key)) throw Error(`Undeclared column ${key}`); return `"${key}"` }
-        const where = this.filters.map(({ key, operator, value }) => operator === 'is' || operator === 'is not'
+        const where = this.filters.map(({ key, operator, value }) => operator === 'or'
+          ? `(${(value as Array<{ key: string; operator: string; value: unknown }>).map((part) => part.operator === '=' ? `${column(part.key)}=${parameter(part.value)}` : `${column(part.key)} ${part.operator} null`).join(' or ')})`
+          : operator === 'is' || operator === 'is not'
           ? value === null ? `${column(key)} ${operator} null` : (() => { throw Error('Undeclared IS') })()
           : operator === 'in' ? `${column(key)} in (${(value as unknown[]).map(parameter).join(',')})`
           : `${column(key)}=${parameter(value)}`).join(' and ')
@@ -298,7 +305,7 @@ beforeEach(async () => {
   }
   const db = new PGlite(); port.db = db
   for (const [key, value] of Object.entries({ EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend', EDIEL_SMTP_FROM: 'configured@example.invalid', EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'finite-account', EDIEL_SMTP_PASS: 'synthetic-not-a-credential' })) vi.stubEnv(key, value)
-  await db.exec(`create role service_role; create role anon; create role authenticated; create schema extensions; create schema gridex_utilts_binding; create schema gridex_ediel_technical_ack; create schema gridex_ediel_retention; create schema gridex_negative_fixtures; create schema gridex_received_sources; create schema gridex_ediel_ack_guide; create schema gridex_ediel_inbound_receptions;
+  await db.exec(`create role service_role; create role anon; create role authenticated; create schema extensions; create schema gridex_ediel_transport; create schema gridex_utilts_binding; create schema gridex_ediel_technical_ack; create schema gridex_ediel_retention; create schema gridex_negative_fixtures; create schema gridex_received_sources; create schema gridex_ediel_ack_guide; create schema gridex_ediel_inbound_receptions;
     -- PGlite crypto port: same PostgreSQL sha256 bytes, not an admission verdict.
     create function extensions.digest(bytea,text) returns bytea language sql immutable as 'select sha256($1)';
     -- Declared finite native permission service. Real current actor/profile/
@@ -307,10 +314,28 @@ beforeEach(async () => {
   for (const name of ['public.gridex_normalize_org_number(', 'public.gridex_new_external_tenant_reference(']) await db.exec(definition('FUNCTION', name))
   await db.exec(definition('TYPE', 'public.ediel_environment_type AS ENUM ('))
   for (const table of tables) await db.exec(definition('TABLE', `public.${table} (`))
+  // The captured mailbox table includes the digest column and its CHECK.
+  // Load the matching current guard, grant boundary and trigger from that capture.
+  const digestGuard = 'gridex_ediel_transport.guard_mailbox_bytes_digest_v1()'
+  const digestAcl = `REVOKE ALL ON FUNCTION ${digestGuard} FROM PUBLIC;`
+  const digestTrigger = schema.match(/^CREATE TRIGGER gridex_mailbox_bytes_digest_guard [^\n]+;/m)?.[0]
+  if (!digestTrigger || !schema.includes(digestAcl)) throw Error('Missing actual mailbox digest guard trigger or ACL')
+  if (!definition('TABLE', 'public.inbound_email_messages (').includes('CONSTRAINT inbound_email_mailbox_bytes_sha256_format ')) {
+    throw Error('Missing actual mailbox digest constraint')
+  }
+  await db.exec(definition('FUNCTION', digestGuard))
+  await db.exec(digestAcl)
+  await db.exec(digestTrigger)
   // Install genuine empty private receipt readers used by current source guards.
   // These fixtures create no assigned negative birth or header authority.
   await db.exec('create schema gridex_ediel_header_negative_birth')
   await db.exec(definition('TABLE', 'gridex_ediel_header_negative_birth.receipts ('))
+  // 20261202030001 (EDIEL02.06): is_bound_v1 calls the genuine UTILTS missing-BGM
+  // classifier; install it and its committed ACL exactly from schema.sql.
+  const classifyAcl = 'REVOKE ALL ON FUNCTION gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1(raw text) FROM PUBLIC;'
+  if (!schema.includes(classifyAcl)) throw Error('Missing actual UTILTS missing-BGM classifier ACL')
+  await db.exec(definition('FUNCTION', 'gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1('))
+  await db.exec(classifyAcl)
   for (const name of ['gridex_ediel_header_negative_birth.is_bound_v1(', 'gridex_ediel_header_negative_birth.evidence_v1(']) await db.exec(definition('FUNCTION', name))
   // Real rowtypes required by the current configured-route owner, followed by
   // the real ordinary-reception owner used only for known-company fixtures.

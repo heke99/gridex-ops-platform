@@ -1,6 +1,7 @@
 // Extracted from db.ts; keep public imports on the facade module.
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { supabaseService } from '@/lib/supabase/service'
+import { mintPublicResourceReference } from '@/lib/supabase/publicResourceReference'
 
 
 
@@ -64,6 +65,7 @@ export function buildDocumentUploadIdempotencyKey(params: {
 export async function createAuditLogEntry(
   supabase: SupabaseClient,
   input: {
+    companyId: string;
     actorUserId?: string | null;
     entityType: string;
     entityId: string;
@@ -73,9 +75,11 @@ export async function createAuditLogEntry(
     metadata?: unknown;
   },
 ): Promise<void> {
+  if (!input.companyId?.trim()) throw new Error("Bolag krävs för revisionsloggen.");
   const actorId = input.actorUserId ?? (await getActorId(supabase));
 
   const { error } = await supabase.from("audit_logs").insert({
+    company_id: input.companyId,
     actor_user_id: actorId,
     entity_type: input.entityType,
     entity_id: input.entityId,
@@ -281,10 +285,14 @@ export async function savePowerOfAttorney(
     return data as PowerOfAttorneyRow;
   }
 
+  // New rows only: the column DEFAULT is service_role-only, so mint the public
+  // reference server-side and keep the INSERT itself on the caller's client (RLS).
+  const powerOfAttorneyReference = await mintPublicResourceReference("poa");
   const { data, error } = await supabase
     .from("powers_of_attorney")
     .insert({
       ...payload,
+      power_of_attorney_reference: powerOfAttorneyReference,
       created_by: actorId,
     })
     .select("*")

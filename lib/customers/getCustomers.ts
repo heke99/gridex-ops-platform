@@ -54,14 +54,10 @@ const STATUS_COUNT_KEYS: Exclude<CustomerStatusFilter, 'all'>[] = [
   'blocked',
   'archived',
 ]
-const CUSTOMER_LIST_SELECT = [
+const CUSTOMER_SUMMARY_COLUMNS = [
   'id',
   'customer_type',
   'status',
-  'possible_duplicate',
-  'duplicate_review_status',
-  'intake_status',
-  'intake_missing_fields',
   'first_name',
   'last_name',
   'full_name',
@@ -71,11 +67,19 @@ const CUSTOMER_LIST_SELECT = [
   'personal_number',
   'org_number',
   'customer_number',
+  'created_at',
+  'company_id',
+]
+const STAFF_CUSTOMER_SUMMARY_SELECT = CUSTOMER_SUMMARY_COLUMNS.join(',')
+const CUSTOMER_LIST_SELECT = [
+  ...CUSTOMER_SUMMARY_COLUMNS,
+  'possible_duplicate',
+  'duplicate_review_status',
+  'intake_status',
+  'intake_missing_fields',
   'apartment_number',
   'source',
   'is_test_data',
-  'created_at',
-  'company_id',
 ].join(',')
 
 type CustomerSiteCountRow = {
@@ -711,14 +715,18 @@ export async function listCustomersPageForCompany(options: {
   pageSize?: number
   status?: CustomerStatusFilter
   customerType?: CustomerTypeFilter
-}): Promise<Omit<CustomerListPageResult, 'counts'>> {
+  summaryOnly?: boolean
+  /** API-113: false reads page_size + 1 rows without the exact total. */
+  includeTotal?: boolean
+}): Promise<Omit<CustomerListPageResult, 'counts'> & { hasMore: boolean; totalKnown: boolean }> {
   if (!options.companyId.trim()) throw new Error('customer_company_scope_required')
   const page = options.page ?? 1
   const pageSize = options.pageSize ?? 100
   const db = tenantDb(options.companyId).unscoped() as unknown as {
     rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
   }
-  const search = await db.rpc('gridex_staff_customer_search_v1', {
+  const light = options.includeTotal === false
+  const search = await db.rpc(light ? 'gridex_staff_customer_search_light_v1' : 'gridex_staff_customer_search_v1', {
     p_company_id: options.companyId,
     p_query: (options.query ?? '').trim(),
     p_page: page,
@@ -727,21 +735,31 @@ export async function listCustomersPageForCompany(options: {
     p_customer_type: options.customerType ?? 'all',
   })
   if (search.error) throw search.error
-  const result = (search.data ?? {}) as { customer_ids?: unknown; total?: unknown }
-  if (!Array.isArray(result.customer_ids) || !Number.isSafeInteger(result.total) || Number(result.total) < 0) {
+  const result = (search.data ?? {}) as { customer_ids?: unknown; total?: unknown; has_more?: unknown }
+  if (!Array.isArray(result.customer_ids) || (light
+    ? typeof result.has_more !== 'boolean'
+    : !Number.isSafeInteger(result.total) || Number(result.total) < 0)) {
     throw new Error('staff_customer_search_result_invalid')
   }
   const ids = result.customer_ids.filter((id): id is string => typeof id === 'string')
   if (ids.length !== result.customer_ids.length || ids.length > pageSize) throw new Error('staff_customer_search_result_invalid')
-  const total = Number(result.total)
+  const total = light ? null : Number(result.total)
   let rows: CustomerListRow[] = []
   if (ids.length) {
     // Even the service-only search result is re-read with an explicit company predicate.
-    const selected = await tenantSelect(options.companyId, 'customers', CUSTOMER_LIST_SELECT).in('id', ids)
+    const selection = options.summaryOnly ? STAFF_CUSTOMER_SUMMARY_SELECT : CUSTOMER_LIST_SELECT
+    const selected = await tenantSelect(options.companyId, 'customers', selection).in('id', ids)
     if (selected.error) throw selected.error
     const byId = new Map(((selected.data ?? []) as unknown as RawCustomerRow[])
       .filter(row => typeof row.id === 'string').map(row => [row.id!, normalizeCustomerRow(row)]))
-    rows = await hydrateDerivedCustomerData(ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []), options.companyId)
+    const orderedRows = ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
+    rows = options.summaryOnly ? orderedRows : await hydrateDerivedCustomerData(orderedRows, options.companyId)
   }
-  return { rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) }
+  if (total === null) {
+    return { rows, total: 0, page, pageSize, totalPages: 0, hasMore: result.has_more === true, totalKnown: false }
+  }
+  return {
+    rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    hasMore: page * pageSize < total, totalKnown: true,
+  }
 }

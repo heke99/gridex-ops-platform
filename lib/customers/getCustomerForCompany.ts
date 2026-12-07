@@ -1,6 +1,6 @@
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { readCustomerRecordTombstones } from '@/lib/ediel/retention/customerRecordClasses'
+import { supabaseService } from '@/lib/supabase/service'
 
 /** Deliberately excludes metadata, creator IDs and all privileged operational fields. */
 export const STAFF_CUSTOMER_SELECT = 'id,customer_type,status,customer_number,first_name,last_name,full_name,company_name,personal_number,org_number,email,phone,invoice_email,preferred_language,apartment_number,created_at,updated_at'
@@ -29,23 +29,34 @@ export async function getCustomerRecordForCompany(companyId: string, customerId:
   return result.data as StaffCustomerRecord
 }
 
-/** Every child query repeats both company and customer ownership. No unscoped OPS lookup is used. */
-export async function getCustomerForCompany(companyId: string, customerId: string): Promise<StaffCustomerDetail> {
-  const customer = await getCustomerRecordForCompany(companyId, customerId)
-  const [contacts, addresses, sites, tombstones] = await Promise.all([
+/**
+ * Every child query repeats both company and customer ownership. No unscoped OPS lookup is used.
+ * A caller may pass the row it already read with getCustomerRecordForCompany for the same company.
+ */
+export async function getCustomerForCompany(
+  companyId: string,
+  customerId: string,
+  verifiedCustomer?: StaffCustomerRecord,
+): Promise<StaffCustomerDetail> {
+  const customer = verifiedCustomer?.id === customerId
+    ? verifiedCustomer
+    : await getCustomerRecordForCompany(companyId, customerId)
+  const [contacts, addresses, sites] = await Promise.all([
     tenantSelect(companyId, 'customer_contacts', 'id,type,name,email,phone,title,is_primary')
       .eq('customer_id', customerId).order('is_primary', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(STAFF_CUSTOMER_CHILD_LIMIT + 1),
-    tenantSelect(companyId, 'customer_addresses', 'id,type,street_1,street_2,postal_code,city,country,is_active')
-      .eq('customer_id', customerId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(STAFF_CUSTOMER_CHILD_LIMIT + 1),
+    // API-117/118: SQL removes erased address history before ORDER/LIMIT and repeats
+    // company/customer ownership; a failure stops the response.
+    supabaseService.rpc('gridex_staff_customer_visible_addresses_v1', {
+      p_company_id: companyId, p_customer_id: customerId, p_limit: STAFF_CUSTOMER_CHILD_LIMIT + 1,
+    }),
     tenantSelect(companyId, 'customer_sites', 'id,site_name,facility_id,site_type,status,price_area_code,street,postal_code,city')
       .eq('customer_id', customerId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(STAFF_CUSTOMER_CHILD_LIMIT + 1),
-    readCustomerRecordTombstones({ companyId, customerId }),
   ])
   for (const result of [contacts, addresses, sites]) if (result.error) throw result.error
-  const deletedAddresses = new Set(tombstones.filter(row => row.retentionClass === 'customer_address_history').map(row => row.targetId))
+  if (!Array.isArray(addresses.data)) throw new Error('staff_customer_address_page_invalid')
   const initial = (data: unknown[]) => data.slice(0, STAFF_CUSTOMER_CHILD_LIMIT) as Record<string, unknown>[]
   const contactRows = initial(contacts.data ?? [])
-  const addressRows = initial(addresses.data ?? []).filter(row => !deletedAddresses.has(String(row.id)))
+  const addressRows = initial(addresses.data)
   const siteRows = initial(sites.data ?? [])
   const page = (raw: unknown[], visible: unknown[]): StaffCustomerCollectionPage => ({
     limit: STAFF_CUSTOMER_CHILD_LIMIT, returned: visible.length, has_more: raw.length > STAFF_CUSTOMER_CHILD_LIMIT,

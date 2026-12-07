@@ -1,7 +1,5 @@
 import Link from 'next/link'
 
-export const revalidate = 3600
-
 const platformHighlights = [
   'Kundintag och kundregister',
   'Anläggningar och mätpunkter',

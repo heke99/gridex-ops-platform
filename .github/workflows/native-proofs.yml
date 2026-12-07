@@ -1,0 +1,152 @@
+name: Native proofs
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/**/*native*.test.ts'
+      - 'scripts/native-proofs.config.ts'
+      - 'scripts/native-proofs-ci-*'
+      - 'scripts/ediel-source-owner-native.config.ts'
+      - 'scripts/helpers/**'
+      - 'lib/**'
+      - 'supabase/migrations/**'
+      - '.github/native-proofs-ci.json'
+      - '.github/workflows/native-proofs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-proofs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Runs every suite selected by scripts/native-proofs.config.ts on the exact PR
+# head SHA against disposable local Supabase stacks (same clean-replay owner as
+# the other native jobs) plus a loopback GreenMail. No secrets, no hosted,
+# staging or production project. Classification in .github/native-proofs-ci.json:
+# shard suites, isolated suites (own fresh stack) and not-applicable suites
+# (with reason, never counted as passed). The merged receipt covers every file.
+env:
+  PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      isolated: ${{ steps.plan.outputs.isolated }}
+      exclude: ${{ steps.plan.outputs.exclude }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - id: plan
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open('.github/native-proofs-ci.json'))
+          iso = [{'file': i['file'], 'config': i.get('config', 'scripts/native-proofs.config.ts'),
+                  'name': i['file'].split('/')[-1].removesuffix('.test.ts')} for i in c['isolated']]
+          print('isolated=' + json.dumps(iso))
+          print('exclude=' + ' '.join('--exclude=' + f for f in [i['file'] for i in iso] + list(c['not_applicable'])))
+          PY
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps: &steps
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1 (branch snapshot)
+        with:
+          version: 2.101.0
+      - name: Run native suites after disposable clean replay
+        timeout-minutes: 95
+        shell: bash
+        env:
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+          ISOLATED_FILE: ${{ matrix.suite.file }}
+          ISOLATED_CONFIG: ${{ matrix.suite.config }}
+          SHARD: ${{ matrix.shard }}
+          EXCLUDE: ${{ needs.plan.outputs.exclude }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          if [[ -n "${ISOLATED_FILE:-}" ]]; then
+            bash scripts/native-proofs-ci-run.sh native-proofs-working "$ISOLATED_CONFIG" "$ISOLATED_FILE"
+          else
+            # shellcheck disable=SC2086
+            bash scripts/native-proofs-ci-run.sh native-proofs-working scripts/native-proofs.config.ts --shard="$SHARD/8" $EXCLUDE
+          fi
+      - name: Build and redact receipt
+        if: always()
+        shell: bash
+        env:
+          LABEL: ${{ matrix.suite.name && format('isolated-{0}', matrix.suite.name) || format('shard-{0}', matrix.shard) }}
+        run: |
+          set -uo pipefail
+          mkdir -p native-proofs-working
+          code=0; python3 scripts/native-proofs-ci-receipt.py job native-proofs-working "$PROOF_SHA" "$LABEL" || code=$?
+          if [[ -f "$RUNNER_TEMP/native-proofs-status.json" ]]; then
+            python3 scripts/gridex-redact-native-evidence.py \
+              --local-secrets "$RUNNER_TEMP/native-proofs-status.json" --root native-proofs-working || code=1
+          fi
+          rm -f "$RUNNER_TEMP/native-proofs-status.json"
+          mv native-proofs-working "native-proofs-$LABEL"
+          echo "LABEL=$LABEL" >> "$GITHUB_ENV"
+          exit "$code"
+      - name: Upload redacted native proof receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-proofs-${{ env.PROOF_SHA }}-${{ env.LABEL }}
+          path: native-proofs-${{ env.LABEL }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+  isolated:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJson(needs.plan.outputs.isolated) }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps: *steps
+
+  receipt:
+    needs: [shard, isolated]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PROOF_SHA }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-proofs-${{ env.PROOF_SHA }}-*
+          path: native-proofs-artifacts
+      - name: Merge receipts (fails on any failed or missing suite)
+        run: python3 scripts/native-proofs-ci-receipt.py merge native-proofs-artifacts "$PROOF_SHA" native-proofs-receipt.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-proofs-${{ env.PROOF_SHA }}-receipt
+          path: native-proofs-receipt.json
+          if-no-files-found: warn
+          retention-days: 30

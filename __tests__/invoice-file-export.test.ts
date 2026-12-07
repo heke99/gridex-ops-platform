@@ -7,7 +7,6 @@ vi.mock('@/lib/billing/invoiceApprovedDispatch', () => ({
   approval: (metadata: unknown) => ((metadata as { approval?: { status?: string } } | null)?.approval ?? {}),
   assertItemStillReady: vi.fn(),
   loadItemContext: vi.fn(),
-  maybeLockCompleteMonth: vi.fn(),
   updateLegacyProjection: vi.fn(),
 }))
 
@@ -40,7 +39,20 @@ describe('invoice file export', () => {
     expect(r.kwh).toBe(412.5)
     expect(r.lines).toHaveLength(1)
     expect(r.invoice_date).toBe('2026-10-02')
-    expect(r.due_date).toBe('2026-10-22')
+    // Private customer: 20 days lands on the 22nd, so the due date moves to the 28th (owner decision 2026-12-03).
+    expect(r.due_date).toBe('2026-10-28')
+  })
+
+  it('counts the term from the file date: business gets the agreed days, consumers no earlier than the 28th', () => {
+    const build = (customer: Record<string, unknown>, paymentDays: number, at: string) => buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 }, invoice: {}, customer, underlay: {}, lines: [],
+      legacyItem: null, billingMonth: '2027-01', now: new Date(at), paymentDays })
+    expect(build({ customer_type: 'business', org_number: '556677-8899' }, 30, '2027-01-15T10:00:00Z').due_date).toBe('2027-02-14')
+    expect(build({ customer_type: 'private' }, 20, '2027-01-15T10:00:00Z').due_date).toBe('2027-02-28')
+    expect(build({ customer_type: 'private' }, 20, '2027-02-09T10:00:00Z').due_date).toBe('2027-03-28')
+    expect(build({}, 20, '2027-01-09T10:00:00Z').due_date).toBe('2027-01-29')
+    // A later send never shortens the period: the same draft sent ten days later falls due ten days later.
+    expect(build({ customer_type: 'business' }, 30, '2027-01-25T10:00:00Z').due_date).toBe('2027-02-24')
   })
 
   it('uses the organisation number for business customers', () => {
@@ -56,6 +68,65 @@ describe('invoice file export', () => {
     })
     expect(business.identity_number).toBe('556677-8899')
     expect(business.customer_name).toBe('AB Test')
+  })
+
+  it.each([
+    { type: 'variable', months: 0, expectedEnd: null, expectedRemaining: null },
+    { type: 'spot_hourly', months: null, expectedEnd: null, expectedRemaining: null },
+    { type: 'variable', months: 6, expectedEnd: '2027-01-31', expectedRemaining: 3 },
+    // OPS-1811B-17: the contract end (ends_at) is the delivery end, never the binding end.
+    { type: 'fixed', months: null, expectedEnd: null, expectedRemaining: null },
+    { type: 'fixed', months: 0, expectedEnd: null, expectedRemaining: null },
+    { type: 'fixed', months: 12, expectedEnd: '2027-07-31', expectedRemaining: 9 },
+  ])('keeps delivery end separate from binding for $type with $months binding months', ({
+    type, months, expectedEnd, expectedRemaining,
+  }) => {
+    const exported = buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 },
+      invoice: {},
+      customer: {},
+      underlay: {},
+      lines: [],
+      legacyItem: null,
+      billingMonth: '2026-09',
+      now,
+      contract: {
+        contract_type: type,
+        actual_start_date: '2026-07-31',
+        binding_months: months,
+        ends_at: '2027-02-28',
+        notice_months: 1,
+      },
+    })
+    expect(exported.electricity?.contract).toMatchObject({
+      type, binding_months: months, binding_end_date: expectedEnd,
+      binding_months_remaining: expectedRemaining, notice_months: 1,
+    })
+  })
+
+  // finding: OPS-1811B-17
+  it('leaves the binding end unknown when the start is unknown, even with a contract end', () => {
+    const exported = buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 },
+      invoice: {}, customer: {}, underlay: {}, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+      contract: { contract_type: 'fixed', binding_months: 12, ends_at: '2027-02-28' },
+    })
+    expect(exported.electricity?.contract).toMatchObject({ start_date: null, binding_months: 12,
+      binding_end_date: null, binding_months_remaining: null })
+  })
+
+  // finding: OPS-1811B-19
+  it.each([
+    [{ actual_start_at: '2026-08-01' }, '2026-08-01', '2027-02-01'],
+    [{ confirmed_start_at: '2026-08-15' }, '2026-08-15', '2027-02-15'],
+    [{ actual_start_date: '2026-08-03', actual_start_at: '2026-08-01' }, '2026-08-03', '2027-02-03'],
+  ])('binds the file contract to the shared start resolver %j, not the planned start', (dates, start, end) => {
+    const exported = buildInvoiceFileRow({
+      item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 },
+      invoice: {}, customer: {}, underlay: {}, lines: [], legacyItem: null, billingMonth: '2026-09', now,
+      contract: { contract_type: 'fixed', starts_at: '2026-07-01', binding_months: 6, ...dates },
+    })
+    expect(exported.electricity?.contract).toMatchObject({ start_date: start, binding_end_date: end })
   })
 
   it('renders identical CSV for the same rows (re-download gives the same file)', () => {
@@ -87,6 +158,13 @@ describe('invoice file export', () => {
   it('gives a fixed 20-day payment term', () => {
     expect(invoiceDates(new Date('2026-12-20T12:00:00Z'))).toEqual({ invoiceDate: '2026-12-20', dueDate: '2027-01-09' })
   })
+
+  it.each([
+    ['2026-03-15T22:30:00Z', '2026-03-15', '2026-04-04'],
+    ['2026-10-15T22:30:00Z', '2026-10-16', '2026-11-05'],
+  ])('keeps a 20-day Stockholm payment term across a clock change from %s', (instant, invoiceDate, dueDate) => {
+    expect(invoiceDates(new Date(instant))).toEqual({ invoiceDate, dueDate })
+  })
 })
 
 describe('dispatch hardening (source contract)', () => {
@@ -110,5 +188,24 @@ describe('dispatch hardening (source contract)', () => {
     const check = testCenter.indexOf('await assertTenantSelectsCapwayTest(companyId)')
     expect(check).toBeGreaterThan(-1)
     expect(testCenter).toContain("text(row.billing_provider_environment) !== 'test'")
+  })
+})
+
+// finding: OPS-1811-11
+describe('OPS-1811-11 the file never invents an invoice number', () => {
+  const input = (provider: 'file_export' | 'nordfin', invoice: Record<string, unknown>) => ({
+    item: { id: '11111111-2222-3333-4444-555555555555', amount_inc_vat: 1 }, invoice, customer: {}, underlay: {}, lines: [],
+    legacyItem: null, billingMonth: '2026-09', now, provider, nordfinClientId: '48',
+  })
+  it('uses the stored persistent reference for a neutral file without a GX fallback number', () => {
+    const row = buildInvoiceFileRow(input('file_export', { invoice_reference: 'INV-REF-1' }))
+    expect(row.invoice_number).toBeNull()
+    expect(row.invoice_reference).toBe('INV-REF-1')
+  })
+  it('refuses a neutral file row without a stored reference', () => {
+    expect(() => buildInvoiceFileRow(input('file_export', {}))).toThrow()
+  })
+  it('refuses a Nordfin row without a stored invoice number', () => {
+    expect(() => buildInvoiceFileRow(input('nordfin', {}))).toThrow(/fakturanummer/)
   })
 })

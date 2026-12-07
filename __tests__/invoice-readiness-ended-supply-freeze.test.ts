@@ -1,0 +1,160 @@
+// No Ediel masterplan ID: billing scenario TERM03.05 / OPS-1811B-15 (a supplier switch's final debit is billable and
+// its billing configuration is frozen by the readiness owner, so invoice preparation is not refused).
+// Proved through the real evaluateBillingMonthInvoiceReadiness against a PostgREST-shaped fixture whose
+// gridex_read_billing_underlay_source_basis_v1 returns the shape the SQL owner actually emits for a qualified ordinary
+// ended supply (20261124050700 / 20261125100138): `terminatedPricingContract` = the exact underlay contract, only when
+// the source owner revalidated the stored underlay against its ended supply period (ordinary_ended_pricing_v1).
+// - the terminated contract's final debit over its ended, market-closed supply is ready and frozen with the company's terms;
+// - a basis without the qualified ended-supply projection, for another contract, or requiring correction stays blocked
+//   and nothing is frozen;
+// - every read and write is scoped to the caller's company.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const store = vi.hoisted(() => ({
+  tables: {} as Record<string, Row[]>,
+  updates: [] as Array<{ ids: unknown[]; patch: Row }>,
+  basis: {} as Row,
+  companyFilters: [] as Array<{ table: string; companyId: unknown }>,
+}))
+
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+vi.mock('@/lib/metering/contractMeteringResolution', () => ({ loadMeteringResolutionRequirements: async () => new Map() }))
+vi.mock('@/lib/metering/validation', () => ({
+  companyAllowsEstimatedMeteringValues: async () => false,
+  evaluateMeteringCompletenessForMonth: async () => ({ issues: [] }),
+}))
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    from(table: string) {
+      const filters: Array<(row: Row) => boolean> = []
+      let patch: Row | undefined
+      const rows = () => (store.tables[table] ?? []).filter(row => filters.every(matches => matches(row)))
+      const result = () => {
+        const matched = rows()
+        if (patch) {
+          if (table !== 'billing_underlays') throw new Error('Unexpected table write')
+          store.updates.push({ ids: matched.map(row => row.id), patch })
+          for (const row of matched) Object.assign(row, patch)
+        }
+        return Promise.resolve({ data: matched, error: null })
+      }
+      const query = {
+        select: () => query, order: () => query, limit: () => query, lte: () => query, or: () => query,
+        range: result,
+        eq(key: string, value: unknown) {
+          if (key === 'company_id') store.companyFilters.push({ table, companyId: value })
+          filters.push(row => row[key] === value)
+          return query
+        },
+        in(key: string, values: unknown[]) { filters.push(row => values.includes(row[key])); return query },
+        is(key: string, value: unknown) { filters.push(row => row[key] === value); return query },
+        update(value: Row) { patch = value; return query },
+        maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+        then: (resolve: (value: unknown) => unknown) => result().then(resolve),
+      }
+      return query
+    },
+    rpc: async (name: string, args: { p_company_id: string; p_underlay_ids: string[] }) => {
+      expect(name).toBe('gridex_read_billing_underlay_source_basis_v1')
+      expect(args.p_company_id).toBe(companyId)
+      return { data: args.p_underlay_ids.map(id => ({ id, totalKwh: '360', sourceBasisHash: 'b'.repeat(64), ...store.basis })), error: null }
+    },
+  },
+}))
+
+import { evaluateBillingMonthInvoiceReadiness } from '@/lib/billing/invoiceReadiness'
+
+const companyId = 'company-a'
+const billingMonth = '2026-11'
+const underlayId = 'underlay-a'
+/** What gridex_read_billing_underlay_source_basis_v1 emits for A's qualified final debit after the Z05 (Z22). */
+const qualifiedEndedSupplyBasis = () => ({
+  qualified: true,
+  correctionRequired: false,
+  terminatedPricingContract: { id: 'contract-a', contract_type: 'spot', starts_at: '2026-11-01', ends_at: null },
+})
+const evaluate = () => evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
+
+beforeEach(() => {
+  store.updates.length = 0
+  store.companyFilters.length = 0
+  store.basis = qualifiedEndedSupplyBasis()
+  store.tables = {
+    billing_underlays: [{
+      id: underlayId, company_id: companyId, underlay_year: 2026, underlay_month: 11, status: 'validated', readiness_status: 'ready',
+      customer_id: 'customer-a', contract_id: 'contract-a', supply_period_id: 'supply-a', metering_point_id: 'point-a',
+      contract_price_snapshot_id: 'snapshot-a', pricing_snapshot_id: 'snapshot-a', price_area: 'SE3', missing_values_count: 0,
+      calculated_total_sek_inc_vat: 450, total_kwh: '360',
+      billing_period_start: '2026-11-01', billing_period_end: '2026-11-15',
+      billing_configuration_snapshot: null, billing_configuration_snapshot_sha256: null,
+      invoice_export_locked_at: null, invoice_readiness_status: null, billing_block_reason: null, payload: {},
+    }],
+    companies: [{
+      id: companyId, name: 'Supplier A AB', legal_name: 'Supplier A AB', org_number: '556000-0001', is_active: true,
+      status: 'active', operating_environment: 'test', invoice_export_enabled: true,
+      invoice_export_target_system: 'nordfin', billing_provider_environment: 'test',
+      // The shape gridex_save_company_billing_settings_v1 writes.
+      billing_settings: {
+        payment_terms: { due_days: 30 },
+        invoice_profile: { id: `ops:${companyId}:r1`, status: 'active', distribution_method: 'customer_choice', ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' },
+        settings_revision: { number: 1 },
+      },
+    }],
+    billing_provider_connections: [{ id: 'provider-a', company_id: companyId, status: 'ready', provider: 'nordfin', environment: 'test', settings: { client_id: '48' } }],
+    customer_contracts: [{
+      id: 'contract-a', company_id: companyId, customer_id: 'customer-a', status: 'terminated', termination_reason: 'supply_end',
+      customer_site_id: 'site-a', contract_price_snapshot_id: 'snapshot-a', price_area_used: 'SE3', vat_rate: 25,
+      invoice_recipient: 'Synthetic Own Customer', invoice_email: 'invoice-a@example.invalid',
+    }],
+    contract_price_snapshots: [{ id: 'snapshot-a', company_id: companyId, contract_id: 'contract-a', snapshot_json: { price_area: 'SE3' } }],
+    customers: [{ id: 'customer-a', company_id: companyId, customer_number: 'A-1' }],
+    customer_sites: [{ id: 'site-a', company_id: companyId, customer_id: 'customer-a', price_area_code: 'SE3' }],
+    metering_points: [{ id: 'point-a', company_id: companyId, customer_id: 'customer-a', customer_site_id: 'site-a',
+      meter_point_id: '735999000000000001', price_area_code: 'SE3' }],
+    // A's supply ended by the grid owner's Z05 at local 00:00 of 16 November.
+    customer_supply_periods: [{ id: 'supply-a', company_id: companyId, customer_id: 'customer-a', contract_id: 'contract-a',
+      metering_point_id: 'point-a', status: 'ended', start_date: '2026-11-01', end_date: '2026-11-16' }],
+  }
+})
+
+describe('TERM03.05 / OPS-1811B-15: the final debit of a qualified ended supply is frozen for invoice preparation', () => {
+  it('readiness treats the terminated contract over its market-ended supply as billable and freezes the company terms', async () => {
+    const readiness = await evaluate()
+    expect(readiness.issues.filter(issue => issue.severity === 'blocked')).toEqual([])
+    expect([readiness.status, readiness.readyUnderlayIds]).toEqual(['ready', [underlayId]])
+    const freezes = store.updates.filter(update => 'billing_configuration_snapshot_sha256' in update.patch)
+    expect(freezes).toHaveLength(1)
+    expect(freezes[0].ids).toEqual([underlayId])
+    expect(freezes[0].patch.billing_configuration_snapshot_sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(freezes[0].patch.billing_configuration_snapshot).toMatchObject({
+      schema: 'billing_configuration_v1', company_id: companyId, contract_id: 'contract-a',
+      payment_terms: { dueDays: 30, defaulted: false },
+      invoice_profile: { profileId: `ops:${companyId}:r1` },
+      provider: { provider: 'nordfin', environment: 'test' },
+    })
+    expect(store.companyFilters.every(filter => filter.companyId === companyId)).toBe(true)
+  })
+
+  it.each([
+    ['no qualified ended-supply projection', () => ({ qualified: true, correctionRequired: false })],
+    ['a projection for another contract', () => ({ ...qualifiedEndedSupplyBasis(), terminatedPricingContract: { id: 'contract-b' } })],
+    ['a correction under review', () => ({ ...qualifiedEndedSupplyBasis(), correctionRequired: true })],
+    ['an unqualified source', () => ({ ...qualifiedEndedSupplyBasis(), qualified: false })],
+  ])('keeps the terminated contract blocked and frozen nothing with %s', async (_reason, basis) => {
+    store.basis = basis()
+    const readiness = await evaluate()
+    expect(readiness.status).toBe('blocked')
+    expect(readiness.readyUnderlayIds).toEqual([])
+    expect(store.updates.filter(update => 'billing_configuration_snapshot_sha256' in update.patch)).toEqual([])
+    expect(store.tables.billing_underlays[0].billing_configuration_snapshot_sha256).toBeNull()
+  })
+
+  it('keeps an ended supply period of a different period id blocked even with the contract projection', async () => {
+    store.tables.billing_underlays[0].supply_period_id = 'supply-other'
+    const readiness = await evaluate()
+    expect(readiness.status).toBe('blocked')
+    expect(readiness.issues.map(issue => issue.code)).toContain('delivery_not_started')
+    expect(store.tables.billing_underlays[0].billing_configuration_snapshot_sha256).toBeNull()
+  })
+})

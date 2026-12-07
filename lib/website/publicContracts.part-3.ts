@@ -8,11 +8,13 @@ import { loadCompanySlugById } from "@/lib/legal/publicLegalDocuments"
 
 
 import { type PublicContractPriceOption, type PublicContractPriceOptionAreaPrice } from "@/lib/external-contracts/publicContractModel"
-import { canonicalSwedishPriceArea } from "@/lib/pricing/types"
+import { canonicalSwedishPriceArea, type PriceArea } from "@/lib/pricing/types"
 import type { PublicContractOffer } from './publicContracts.part-1'
 import { clean, customerTypeAllowed, mapOfferRow, numberOrNull, objectValue, publicOfferReference } from './publicContracts.part-1'
 import type { PortfolioPricingRows, PublicPriceOptionDiagnostic, PublishedPriceOptions } from './publicContracts.part-2'
 import { dateIsActive, hasExactCanonicalLegalVersions, isWebsitePublishedRow, loadLegalVersionsByBundle, loadPublicationReadinessByVersion, stockholmDate } from './publicContracts.part-2'
+
+const AREA_PRICE_EMBED = "contract_price_option_area_prices";
 
 export async function loadPublishedPriceOptions(
   companyId: string,
@@ -27,39 +29,38 @@ export async function loadPublishedPriceOptions(
   );
   if (publicationIds.length === 0) return new Map();
 
+  // Area prices are embedded through the composite tenant foreign key
+  // (company_id, contract_price_option_id) so options and their prices arrive
+  // in one Data API round trip instead of two dependent reads on the public
+  // contract feed's critical path. Both levels stay filtered to the tenant.
   const optionQuery = await supabaseService
     .from("contract_price_options")
     .select(
-      "id,company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,customer_type,binding_months,notice_months,auto_renew_enabled,renewal_term_months,is_default,selection_required,valid_from,valid_to,earliest_start_date,latest_start_date,status,sort_order,metadata",
+      `id,company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,customer_type,binding_months,notice_months,auto_renew_enabled,renewal_term_months,is_default,selection_required,valid_from,valid_to,earliest_start_date,latest_start_date,status,sort_order,metadata,${AREA_PRICE_EMBED}!contract_area_prices_company_option_fk(company_id,contract_price_option_id,price_row_reference,price_area,amount,unit,valid_from,valid_to,status)`,
     )
     .eq("company_id", companyId)
     .in("contract_publication_version_id", publicationIds)
+    .eq(`${AREA_PRICE_EMBED}.company_id`, companyId)
     .order("sort_order", { ascending: true })
-    .order("option_reference", { ascending: true });
+    .order("option_reference", { ascending: true })
+    .order("price_area", { referencedTable: AREA_PRICE_EMBED, ascending: true });
   if (optionQuery.error) throw optionQuery.error;
 
   const optionRows = (optionQuery.data ?? []) as Array<Record<string, unknown>>;
-  const optionIds = optionRows.map((row) => String(row.id));
-  const areaRows =
-    optionIds.length === 0
-      ? []
-      : await (async () => {
-          const result = await supabaseService
-            .from("contract_price_option_area_prices")
-            .select(
-              "contract_price_option_id,price_row_reference,price_area,amount,unit,valid_from,valid_to,status",
-            )
-            .eq("company_id", companyId)
-            .in("contract_price_option_id", optionIds)
-            .order("price_area", { ascending: true });
-          if (result.error) throw result.error;
-          return (result.data ?? []) as Array<Record<string, unknown>>;
-        })();
-
   const areasByOption = new Map<string, Array<Record<string, unknown>>>();
-  for (const row of areaRows) {
-    const optionId = String(row.contract_price_option_id);
-    areasByOption.set(optionId, [...(areasByOption.get(optionId) ?? []), row]);
+  for (const row of optionRows) {
+    const optionId = String(row.id);
+    const embedded = Array.isArray(row[AREA_PRICE_EMBED])
+      ? (row[AREA_PRICE_EMBED] as Array<Record<string, unknown>>)
+      : [];
+    areasByOption.set(
+      optionId,
+      embedded.filter(
+        (area) =>
+          String(area.company_id) === companyId &&
+          String(area.contract_price_option_id) === optionId,
+      ),
+    );
   }
 
   const today = stockholmDate();
@@ -313,66 +314,108 @@ export async function loadPublishedPriceOptions(
   return byPublication;
 }
 
+export type PortfolioHistoryScope = { priceArea: PriceArea | null };
+
 export function portfolioPricingKey(portfolioId: string, pricePlanVersionId: string) {
-  return `${portfolioId}:${pricePlanVersionId}`;
+  return `${portfolioId.toLowerCase()}:${pricePlanVersionId.toLowerCase()}`;
+}
+
+const PORTFOLIO_HISTORY_PER_PAIR = 48;
+// Keep the OR filter below the normal request URL size and at most 768 rows per page.
+const PORTFOLIO_HISTORY_PAIRS_PER_BATCH = 16;
+const PORTFOLIO_HISTORY_MAX_READS = 128;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+type PortfolioHistoryCursor = { month: string; area: string; id: string };
+
+function followsPortfolioHistoryCursor(row: PortfolioHistoryCursor, cursor: PortfolioHistoryCursor): boolean {
+  return row.month < cursor.month || (row.month === cursor.month && (
+    row.area > cursor.area || (row.area === cursor.area && row.id > cursor.id)
+  ));
 }
 
 export async function loadPortfolioPricingByOffer(
   companyId: string,
   offers: PublicContractOffer[],
+  historyScope?: PortfolioHistoryScope,
 ): Promise<Map<string, PortfolioPricingRows>> {
-  const targets = offers.flatMap((offer) => {
+  const result = new Map<string, PortfolioPricingRows>();
+  const targets = new Map<string, { key: string; portfolioId: string; versionId: string }>();
+  for (const offer of offers) {
     if (
       !offer.price_plan_version_id ||
       !["portfolio", "mixed"].includes(offer.contract_type)
-    )
-      return [];
+    ) continue;
     const portfolioId = clean(
       objectValue(offer.pricing_snapshot?.portfolio_method).portfolio_id,
     );
-    return portfolioId
-      ? [{ portfolioId, pricePlanVersionId: offer.price_plan_version_id }]
-      : [];
-  });
-  const portfolioIds = Array.from(
-    new Set(targets.map((target) => target.portfolioId)),
-  );
-  const versionIds = Array.from(
-    new Set(targets.map((target) => target.pricePlanVersionId)),
-  );
-  if (portfolioIds.length === 0 || versionIds.length === 0) return new Map();
-
-  const settlements = await supabaseService
-    .from("portfolio_monthly_settlements")
-    .select(
-      "portfolio_id,price_plan_version_id,delivery_month,price_area_code,portfolio_price_ore_per_kwh,status",
-    )
-    .eq("company_id", companyId)
-    .in("portfolio_id", portfolioIds)
-    .in("price_plan_version_id", versionIds)
-    .eq("is_current", true)
-    .in("status", ["final", "locked"])
-    .order("delivery_month", { ascending: false })
-    .order("price_area_code", { ascending: true });
-  if (settlements.error) throw settlements.error;
-
-  const result = new Map<string, PortfolioPricingRows>();
-  for (const target of targets) {
-    result.set(
-      portfolioPricingKey(target.portfolioId, target.pricePlanVersionId),
-      { settlements: [] },
-    );
+    if (!portfolioId) continue;
+    const versionId = offer.price_plan_version_id;
+    if (!UUID.test(portfolioId) || !UUID.test(versionId)) throw new Error("Invalid portfolio history scope.");
+    const key = portfolioPricingKey(portfolioId, versionId);
+    targets.set(key, { key, portfolioId, versionId });
+    result.set(key, { settlements: [] });
   }
-  for (const row of (settlements.data ?? []) as Array<
-    Record<string, unknown>
-  >) {
-    const key = portfolioPricingKey(
-      String(row.portfolio_id),
-      String(row.price_plan_version_id),
-    );
-    const current = result.get(key);
-    if (current && current.settlements.length < 48)
-      current.settlements.push(row);
+
+  const pairs = [...targets.values()];
+  let reads = 0;
+  for (let start = 0; start < pairs.length; start += PORTFOLIO_HISTORY_PAIRS_PER_BATCH) {
+    let pending = pairs.slice(start, start + PORTFOLIO_HISTORY_PAIRS_PER_BATCH);
+    let cursor: PortfolioHistoryCursor | null = null;
+    while (pending.length > 0) {
+      // query-loop-budget: bounded-portfolio-history max=128
+      if (reads >= PORTFOLIO_HISTORY_MAX_READS) throw new Error("Portfolio history read budget exceeded.");
+      reads += 1;
+      const limit = pending.length * PORTFOLIO_HISTORY_PER_PAIR;
+      let query = supabaseService
+        .from("portfolio_monthly_settlements")
+        .select("id,portfolio_id,price_plan_version_id,delivery_month,price_area_code,portfolio_price_ore_per_kwh,status")
+        .eq("company_id", companyId)
+        .eq("is_current", true)
+        .in("status", ["final", "locked"])
+        .order("delivery_month", { ascending: false })
+        .order("price_area_code", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(limit);
+      if (historyScope?.priceArea) query = query.eq("price_area_code", historyScope.priceArea);
+      // Only priced rows can appear in the public history.
+      if (historyScope) query = query.gt("portfolio_price_ore_per_kwh", 0);
+      if (pending.length === 1) {
+        query = query.in("portfolio_id", [pending[0].portfolioId]).in("price_plan_version_id", [pending[0].versionId]);
+      } else {
+        query = query.or(pending.map(({ portfolioId, versionId }) =>
+          `and(portfolio_id.eq.${portfolioId},price_plan_version_id.eq.${versionId})`,
+        ).join(","));
+      }
+      if (cursor) {
+        const { month, area, id } = cursor;
+        query = query.or(
+          `delivery_month.lt.${month},and(delivery_month.eq.${month},price_area_code.gt.${area}),and(delivery_month.eq.${month},price_area_code.eq.${area},id.gt.${id})`,
+        );
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length > limit) throw new Error("Invalid portfolio history page.");
+      if (data.length === 0) break;
+      const pendingKeys = new Set(pending.map((target) => target.key));
+      for (const row of data) {
+        const { delivery_month: month, price_area_code: area, id } = row;
+        if (typeof month !== "string" || !/^\d{4}-\d{2}-01$/.test(month) ||
+            typeof area !== "string" || !/^SE[1-4]$/.test(area) || typeof id !== "string" || !UUID.test(id)) {
+          throw new Error("Invalid portfolio history page order.");
+        }
+        const next = { month, area, id: id.toLowerCase() };
+        if (cursor && !followsPortfolioHistoryCursor(next, cursor)) throw new Error("Invalid portfolio history page order.");
+        cursor = next;
+        const key = portfolioPricingKey(String(row.portfolio_id), String(row.price_plan_version_id));
+        const current = result.get(key);
+        if (!current || !pendingKeys.has(key)) throw new Error("Invalid portfolio history page scope.");
+        if (current.settlements.length < PORTFOLIO_HISTORY_PER_PAIR) current.settlements.push(row);
+      }
+      // A short page can be a Data API row cap. Probe until empty or all pairs are filled.
+      pending = pending.filter(({ key }) => result.get(key)!.settlements.length < PORTFOLIO_HISTORY_PER_PAIR);
+    }
   }
   return result;
 }
@@ -548,9 +591,7 @@ export async function listPublicContractOffers(input: {
   // the tenant, so they are read together instead of as three sequential round
   // trips (measured: load was ~87 % of public-contracts latency). Each was
   // already a separate statement; consistency is still enforced below.
-  const [tenantSlug, deliveryReadiness, primary] = await Promise.all([
-    loadCompanySlugById(input.client.company_id),
-    loadCanonicalDeliveryReadiness(input.client.company_id, "website"),
+  const primaryRead = Promise.resolve(
     supabaseService
       .from("canonical_visible_public_contracts_v")
       .select(CANONICAL_VISIBLE_CONTRACT_SELECT)
@@ -558,12 +599,38 @@ export async function listPublicContractOffers(input: {
       .eq("is_archived", false)
       .order("sort_order", { ascending: true })
       .order("public_name", { ascending: true }),
+  );
+  const offersRead = primaryRead.then((primary) =>
+    primary.error
+      ? null
+      : ((primary.data ?? []) as unknown as Array<Record<string, unknown>>)
+          .filter(isWebsitePublishedRow)
+          .map(mapOfferRow),
+  );
+  // The publication, legal, portfolio and price-option reads need only the
+  // feed rows, so they start as soon as those arrive instead of also waiting
+  // for the slug and the canonical readiness view. Their results are used only
+  // after every consistency check below has passed; if a check throws first,
+  // the speculative read outcome is deliberately discarded.
+  const loadRelated = (loaded: PublicContractOffer[]) =>
+    Promise.all([
+      loadPublicationReadinessByVersion(input.client.company_id, loaded),
+      loadLegalVersionsByBundle(input.client.company_id, loaded),
+      loadPortfolioPricingByOffer(input.client.company_id, loaded),
+      loadPublishedPriceOptions(input.client.company_id, loaded),
+    ]);
+  const relatedRead = offersRead.then((loaded) =>
+    loaded === null ? null : loadRelated(loaded),
+  );
+  relatedRead.catch(() => undefined);
+  const [tenantSlug, deliveryReadiness, primary] = await Promise.all([
+    loadCompanySlugById(input.client.company_id),
+    loadCanonicalDeliveryReadiness(input.client.company_id, "website"),
+    primaryRead,
   ]);
 
   if (primary.error) throw primary.error;
-  const offers = ((primary.data ?? []) as unknown as Array<Record<string, unknown>>)
-    .filter(isWebsitePublishedRow)
-    .map(mapOfferRow);
+  const offers = (await offersRead) as PublicContractOffer[];
   const readinessForRequest = deliveryReadiness.filter((row) => {
     const customerType = clean(row.customer_type);
     return (
@@ -617,12 +684,7 @@ export async function listPublicContractOffers(input: {
     legalByBundle,
     portfolioByOffer,
     priceOptionsByPublication,
-  ] = await Promise.all([
-    loadPublicationReadinessByVersion(input.client.company_id, offers),
-    loadLegalVersionsByBundle(input.client.company_id, offers),
-    loadPortfolioPricingByOffer(input.client.company_id, offers),
-    loadPublishedPriceOptions(input.client.company_id, offers),
-  ]);
+  ] = (await relatedRead)!;
 
   const result: PublicContractOffer[] = [];
   const consistencyIssues: PublicContractFeedConsistencyIssue[] = [];

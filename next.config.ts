@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
+import { securityHeaderRules } from "./lib/security/securityHeaders";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  // Do not advertise the framework in an X-Powered-By response header.
+  poweredByHeader: false,
   serverExternalPackages: ['pdf-lib', 'xlsx'],
   // The resource-bounded document worker is loaded by its filesystem path.
   // Include its runtime dependencies in the two mail-ingestion functions.
@@ -55,6 +58,12 @@ const nextConfig: NextConfig = {
     parallelServerBuildTraces: false,
     webpackBuildWorker: true,
     webpackMemoryOptimizations: true,
+  },
+  // CSP, clickjacking, MIME-sniffing, referrer, permissions and cross-origin
+  // isolation headers for every page response, and an API-shaped set for /api
+  // (including /api 404s); see lib/security/securityHeaders.ts.
+  async headers() {
+    return securityHeaderRules({ development: process.env.NODE_ENV === 'development' })
   },
   async redirects() {
     return [

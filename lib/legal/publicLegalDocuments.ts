@@ -172,6 +172,12 @@ function deriveBrandName(row: Record<string, unknown>): string | null {
   return null;
 }
 
+type CompanySlugFields = { slug?: string | null; company_slug?: string | null };
+
+export function resolvePublicCompanySlug(row: CompanySlugFields): string | null {
+  return row.slug ?? row.company_slug ?? null;
+}
+
 function mapCompanyRow(row: Record<string, unknown>): PublicLegalCompany {
   return {
     id: String(row.id),
@@ -187,22 +193,36 @@ function mapCompanyRow(row: Record<string, unknown>): PublicLegalCompany {
     postal_code: (row.postal_code as string | null) ?? null,
     city: (row.city as string | null) ?? null,
     country: (row.country_code as string | null) ?? null,
-    slug:
-      (row.slug as string | null) ??
-      (row.company_slug as string | null) ??
-      null,
+    slug: resolvePublicCompanySlug(row as CompanySlugFields),
   };
+}
+
+/**
+ * Records whether any query in a lookup failed. The loaders below fold a
+ * query error into `null` (the page then 404s), which is indistinguishable
+ * from "not published" for the caller; the data cache needs the difference so
+ * that a transient database error is never stored as a cached negative result.
+ */
+export type LegalLookupProbe = { failed: boolean };
+
+function noteFailure(probe: LegalLookupProbe | undefined, error: unknown): void {
+  if (error && probe) probe.failed = true;
 }
 
 const PUBLIC_COMPANY_SLUG = /^[a-z0-9-]{1,100}$/;
 
+export function isPublicCompanySlug(value: string | null): value is string {
+  return value !== null && value === value.trim() && PUBLIC_COMPANY_SLUG.test(value);
+}
+
 export async function loadCompanyBySlug(
   slug: string,
+  probe?: LegalLookupProbe,
 ): Promise<PublicLegalCompany | null> {
   const cleaned = slug.trim().toLowerCase();
   // The slug comes from the public URL and is interpolated into a PostgREST
   // `or` filter; anything beyond [a-z0-9-] could inject filter syntax.
-  if (!PUBLIC_COMPANY_SLUG.test(cleaned)) return null;
+  if (!isPublicCompanySlug(cleaned)) return null;
   const { data, error } = await supabaseService
     .from("companies")
     .select(COMPANY_PUBLIC_LEGAL_COLUMNS)
@@ -210,6 +230,7 @@ export async function loadCompanyBySlug(
     .eq("status", "active")
     .limit(1)
     .maybeSingle();
+  noteFailure(probe, error);
   if (error || !data) return null;
   return mapCompanyRow(data as Record<string, unknown>);
 }
@@ -224,8 +245,7 @@ export async function loadCompanySlugById(
     .eq("id", companyId)
     .maybeSingle();
   if (error || !data) return null;
-  const row = data as { slug?: string | null; company_slug?: string | null };
-  return row.slug ?? row.company_slug ?? null;
+  return resolvePublicCompanySlug(data as CompanySlugFields);
 }
 
 type ExactBundleDocumentRow = {
@@ -250,6 +270,7 @@ async function loadCustomerBundleDocument(input: {
   companyId: string;
   requestedType: LegalDocumentType;
   versionId: string;
+  probe?: LegalLookupProbe;
 }): Promise<PublicLegalVersion | null> {
   if (!isCustomerLegalDocumentKind(input.requestedType)) return null;
 
@@ -261,6 +282,7 @@ async function loadCustomerBundleDocument(input: {
     .eq("id", input.versionId)
     .eq("company_id", input.companyId)
     .maybeSingle();
+  noteFailure(input.probe, bundleResult.error);
   if (bundleResult.error || !bundleResult.data) return null;
 
   const bundle = bundleResult.data as Record<string, unknown>;
@@ -279,6 +301,7 @@ async function loadCustomerBundleDocument(input: {
     .eq("legal_bundle_version_id", input.versionId)
     .order("sort_order", { ascending: true })
     .order("module_key", { ascending: true });
+  noteFailure(input.probe, documentResult.error);
   if (documentResult.error) return null;
 
   const rows = (documentResult.data ?? []) as CustomerBundleDocumentRow[];
@@ -348,6 +371,7 @@ async function loadExactBundleDocument(input: {
   companyId: string;
   requestedType: LegalDocumentType;
   versionId: string;
+  probe?: LegalLookupProbe;
 }): Promise<PublicLegalVersion | null> {
   const documentResult = await supabaseService
     .from("legal_bundle_version_documents")
@@ -356,6 +380,7 @@ async function loadExactBundleDocument(input: {
     )
     .eq("id", input.versionId)
     .maybeSingle();
+  noteFailure(input.probe, documentResult.error);
   if (documentResult.error || !documentResult.data) return null;
 
   const document = documentResult.data as ExactBundleDocumentRow;
@@ -371,6 +396,7 @@ async function loadExactBundleDocument(input: {
     .eq("id", document.legal_bundle_version_id)
     .eq("company_id", input.companyId)
     .maybeSingle();
+  noteFailure(input.probe, bundleResult.error);
   if (bundleResult.error || !bundleResult.data) return null;
 
   const bundle = bundleResult.data as Record<string, unknown>;
@@ -412,6 +438,7 @@ async function loadPublishedTenantOverride(input: {
   companyId: string;
   requestedType: LegalDocumentType;
   versionId: string;
+  probe?: LegalLookupProbe;
 }): Promise<PublicLegalVersion | null> {
   const result = await supabaseService
     .from("canonical_tenant_legal_overrides_v")
@@ -422,6 +449,7 @@ async function loadPublishedTenantOverride(input: {
     .eq("id", input.versionId)
     .eq("status", "published")
     .maybeSingle();
+  noteFailure(input.probe, result.error);
   if (result.error || !result.data) return null;
   const row = result.data as Record<string, unknown>;
   const type = String(row.type ?? "");
@@ -445,6 +473,7 @@ async function loadLegacyPublishedVersion(input: {
   companyId: string;
   requestedType: LegalDocumentType;
   versionId: string;
+  probe?: LegalLookupProbe;
 }): Promise<PublicLegalVersion | null> {
   if (
     !Object.prototype.hasOwnProperty.call(
@@ -463,6 +492,7 @@ async function loadLegacyPublishedVersion(input: {
     .eq("type", input.requestedType)
     .eq("status", "published")
     .maybeSingle();
+  noteFailure(input.probe, result.error);
   if (result.error || !result.data) return null;
   const row = result.data as Record<string, unknown>;
   const metadata = (row.metadata as Record<string, unknown> | null) ?? null;
@@ -541,13 +571,14 @@ export async function loadPublishedLegalVersion(
   slug: string,
   urlSegment: string,
   versionId: string,
+  probe?: LegalLookupProbe,
 ): Promise<{
   company: PublicLegalCompany;
   version: PublicLegalVersion;
 } | null> {
   const requestedType = urlSegmentToLegalType(urlSegment);
   if (!requestedType) return null;
-  const company = await loadCompanyBySlug(slug);
+  const company = await loadCompanyBySlug(slug, probe);
   if (!company) return null;
 
   const version =
@@ -555,21 +586,25 @@ export async function loadPublishedLegalVersion(
       companyId: company.id,
       requestedType,
       versionId,
+      probe,
     })) ??
     (await loadExactBundleDocument({
       companyId: company.id,
       requestedType,
       versionId,
+      probe,
     })) ??
     (await loadPublishedTenantOverride({
       companyId: company.id,
       requestedType,
       versionId,
+      probe,
     })) ??
     (await loadLegacyPublishedVersion({
       companyId: company.id,
       requestedType,
       versionId,
+      probe,
     }));
 
   return version

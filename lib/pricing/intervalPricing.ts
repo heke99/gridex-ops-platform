@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
+import {
+  addInvoiceDecimals,
+  divideInvoiceDecimals,
+  invoiceDecimal,
+  invoiceSourceDecimal,
+  multiplyInvoiceDecimals,
+  type ExactInvoiceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 import type { PriceArea } from "@/lib/pricing/types";
 
 export type IntervalPriceEvidence = {
@@ -155,6 +163,17 @@ function quantityKwh(row: Row): number | null {
   return null;
 }
 
+function exactQuantityKwh(row: Row, fallback: number): ExactInvoiceDecimal {
+  if (numeric(row.quantity_kwh) !== null) return invoiceSourceDecimal(row.quantity_kwh, fallback);
+  const quantity = numeric(row.quantity);
+  if (quantity === null) return invoiceDecimal(fallback);
+  const exact = invoiceSourceDecimal(row.quantity, quantity);
+  const unit = (text(row.unit) ?? "kWh").toLowerCase();
+  if (unit === "wh") return divideInvoiceDecimals(exact, invoiceDecimal(1_000));
+  if (unit === "mwh") return multiplyInvoiceDecimals(exact, invoiceDecimal(1_000));
+  return exact;
+}
+
 function intervalResolution(milliseconds: number): "hour" | "quarter" | null {
   if (milliseconds === 60 * 60 * 1_000) return "hour";
   if (milliseconds === 15 * 60 * 1_000) return "quarter";
@@ -171,6 +190,7 @@ export function spotPriceResolutionMatches(
 }
 
 const QUARTER_MS = 15 * 60 * 1_000;
+const HOUR_MS = 4 * QUARTER_MS;
 
 /**
  * Since 2025-10-01 the market publishes quarter-hour prices only. An hourly
@@ -219,8 +239,10 @@ export async function resolveIntervalSpotPricing(input: {
   spotWeightPercent: number;
   expectedQuantityKwh?: number | null;
   expectedUnderlay: Row;
+  rounding?: "invoice_decimal_v1";
 }): Promise<{
   weightedAverageSekPerKwh: number | null;
+  exactWeightedAverageSekPerKwh?: ExactInvoiceDecimal;
   evidence: IntervalPriceEvidence[];
   errors: string[];
   inputSnapshot: IntervalInputSnapshot;
@@ -235,10 +257,28 @@ export async function resolveIntervalSpotPricing(input: {
     };
   }
   const sourcePriority = new Map(policies.map((policy) => [String(policy.source_key), Number(policy.priority)]));
+  const directMarketPrices = prices.filter((price) =>
+    spotPriceResolutionMatches(input.requiredResolution, price.resolution));
+  const quartersByMarketHour = new Map<number, Row[]>();
+  if (input.requiredResolution === "hourly") {
+    for (const price of prices) {
+      if (text(price.resolution) !== "quarter_hour") continue;
+      const marketHour = Math.floor(Date.parse(String(price.time_start)) / HOUR_MS) * HOUR_MS;
+      const quarters = quartersByMarketHour.get(marketHour);
+      if (quarters) quarters.push(price);
+      else quartersByMarketHour.set(marketHour, [price]);
+    }
+  }
+  const derivedHourlyPrices = new Map<number, ReturnType<typeof hourlyPriceFromQuarters>>();
   const errors: string[] = [];
   const evidence: IntervalPriceEvidence[] = [];
   let totalQuantity = 0;
   let totalRawSpotAmount = 0;
+  const exact = input.rounding === "invoice_decimal_v1";
+  let exactTotalQuantity = invoiceDecimal(0);
+  let exactRawSpotAmount = invoiceDecimal(0);
+  let unpricedZeroIntervals = 0;
+  const unpricedZeroWindows: string[] = [];
 
   if (items.length === 0) {
     return {
@@ -280,11 +320,9 @@ export async function resolveIntervalSpotPricing(input: {
       continue;
     }
 
-    const candidates = prices.filter((price) => {
+    const candidates = directMarketPrices.filter((price) => {
       const priceStart = Date.parse(String(price.time_start));
       const priceEnd = Date.parse(String(price.time_end));
-      if (!spotPriceResolutionMatches(input.requiredResolution, price.resolution))
-        return false;
       return priceStart <= startMs && priceEnd >= endMs;
     }).sort((a, b) =>
       (sourcePriority.get(String(a.source)) ?? Number.MAX_SAFE_INTEGER) -
@@ -296,15 +334,32 @@ export async function resolveIntervalSpotPricing(input: {
     if (candidates.length > 0) {
       priceValue = numeric(candidates[0].sek_per_kwh);
       priceId = text(candidates[0].id);
-    } else if (input.requiredResolution === "hourly" && resolution === "hour") {
-      const derived = hourlyPriceFromQuarters(prices, startMs, endMs, sourcePriority);
-      if (derived) {
-        priceValue = derived.value;
-        priceId = derived.ids[0];
-        priceIds = derived.ids;
+    } else if (input.requiredResolution === "hourly") {
+      // Market hours are keyed by UTC instant, including both local hours when DST ends.
+      const hourStart = resolution === "hour" ? startMs : Math.floor(startMs / HOUR_MS) * HOUR_MS;
+      const hourEnd = hourStart + HOUR_MS;
+      if (resolution === "hour" || (startMs % QUARTER_MS === 0 && endMs <= hourEnd)) {
+        if (!derivedHourlyPrices.has(hourStart)) {
+          const marketQuarters = hourStart % HOUR_MS === 0 ? quartersByMarketHour.get(hourStart) ?? [] : prices;
+          derivedHourlyPrices.set(hourStart, hourlyPriceFromQuarters(marketQuarters, hourStart, hourEnd, sourcePriority));
+        }
+        const derived = derivedHourlyPrices.get(hourStart);
+        if (derived) {
+          priceValue = derived.value;
+          priceId = derived.ids[0];
+          priceIds = derived.ids;
+        }
       }
     }
     if (candidates.length === 0 && priceIds === undefined) {
+      // OPS-1811C-02: a verified 0 kWh interval contributes 0 kr whatever the
+      // price, so it needs no market price; it still counts toward the kWh sum.
+      if (quantity === 0) {
+        unpricedZeroIntervals += 1;
+        unpricedZeroWindows.push(`${start}–${end}`);
+        if (exact) exactTotalQuantity = addInvoiceDecimals(exactTotalQuantity, exactQuantityKwh(item, quantity));
+        continue;
+      }
       errors.push(`Spotpris saknas för mätintervallet ${start}–${end}.`);
       continue;
     }
@@ -317,6 +372,16 @@ export async function resolveIntervalSpotPricing(input: {
     const contractualAmount = rawAmount * (input.spotWeightPercent / 100);
     totalQuantity += quantity;
     totalRawSpotAmount += rawAmount;
+    if (exact) {
+      const exactQuantity = exactQuantityKwh(item, quantity);
+      // Use the same selected, evidenced market rate, including the
+      // established precision of hourly prices derived from four quarters.
+      const exactPrice = invoiceSourceDecimal(candidates[0]?.sek_per_kwh, priceValue);
+      exactTotalQuantity = addInvoiceDecimals(exactTotalQuantity, exactQuantity);
+      exactRawSpotAmount = addInvoiceDecimals(
+        exactRawSpotAmount, multiplyInvoiceDecimals(exactQuantity, exactPrice),
+      );
+    }
     const evidenceCore = {
       billing_underlay_item_id: itemId,
       metering_interval_start: start,
@@ -337,6 +402,14 @@ export async function resolveIntervalSpotPricing(input: {
     });
   }
 
+  // The 0 kWh exemption applies only to an underlay without any priced interval.
+  // Once one interval is priced, the persisted evidence must cover every metered
+  // interval, so a missing spot price (for example the next spot month at a
+  // summer-time month boundary) is reported per interval instead.
+  if (evidence.length > 0) {
+    for (const window of unpricedZeroWindows) errors.push(`Spotpris saknas för mätintervallet ${window} (0 kWh).`);
+  }
+
   if (input.expectedQuantityKwh !== undefined && (
     typeof input.expectedQuantityKwh !== "number" ||
     !Number.isFinite(input.expectedQuantityKwh) || input.expectedQuantityKwh < 0 ||
@@ -348,7 +421,7 @@ export async function resolveIntervalSpotPricing(input: {
 
   if (
     errors.length > 0 ||
-    evidence.length !== items.length ||
+    evidence.length + unpricedZeroIntervals !== items.length ||
     totalQuantity <= 0
   ) {
     return { weightedAverageSekPerKwh: null, evidence, errors, inputSnapshot: receipt };
@@ -356,6 +429,8 @@ export async function resolveIntervalSpotPricing(input: {
 
   return {
     weightedAverageSekPerKwh: totalRawSpotAmount / totalQuantity,
+    exactWeightedAverageSekPerKwh: exact
+      ? divideInvoiceDecimals(exactRawSpotAmount, exactTotalQuantity) : undefined,
     inputSnapshot: receipt,
     evidence,
     errors,

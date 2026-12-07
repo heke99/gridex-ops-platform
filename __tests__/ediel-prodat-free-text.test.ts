@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 
 it('preserves the source-qualified FTX scopes, inbound response and outbound send contract', () => {
   const result = spawnSync(process.execPath, [
-    '--experimental-vm-modules', '--test',
+    '--experimental-vm-modules', '--test', '--test-reporter=tap',
     path.resolve(process.cwd(), 'scripts/test-ediel-prodat-free-text.cjs'),
     path.resolve(process.cwd(), 'scripts/test-ediel-prodat-free-text-first-message.cjs'),
   ], { cwd: process.cwd(), encoding: 'utf8', timeout: 30_000, maxBuffer: 4 * 1024 * 1024 })

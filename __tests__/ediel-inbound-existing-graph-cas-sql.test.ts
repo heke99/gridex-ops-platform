@@ -14,7 +14,11 @@ type Command = Record<string, unknown> & { customer: Row; site: Row; metering_po
 const record = (value: unknown): Row => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Row : {}
 
 function fixtureSql(schema: string): string {
- const statements: string[] = []
+ // domain_events.public_event_id defaults to extensions.gen_random_bytes since
+ // 20261202060600_domain_events_public_event_id.sql; PGlite has no pgcrypto.
+ const statements: string[] = [`CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE FUNCTION extensions.gen_random_bytes(n int) RETURNS bytea LANGUAGE sql VOLATILE AS
+ $$ SELECT substring(decode(md5(random()::text) || md5(random()::text), 'hex') from 1 for n) $$;`]
  const functions = ['gridex_new_external_tenant_reference','gridex_new_public_resource_reference','gridex_normalize_org_number','gridex_normalize_personal_number','gridex_normalize_email','gridex_normalize_phone','gridex_normalize_facility_id','gridex_normalize_metering_point_id','gridex_update_jsonb_row','gridex_insert_jsonb_row','gridex_normalize_audit_context_v1']
  for (const name of functions) {
   const found = schema.match(new RegExp(String.raw`CREATE FUNCTION public\.${name}\(.*?\n(\$[^\n]*?\$);`, 's'))

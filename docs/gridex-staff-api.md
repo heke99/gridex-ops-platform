@@ -1,6 +1,6 @@
-# Gridex Staff API — documentation 2026-11-10.1
+# Gridex Staff API — documentation 2026-12-07.1
 
-Current documentation: **2026-11-10.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2026-12-07.1**. Default response contract: **2026-10-09.1**.
 Documentation updates do not change the response contract. No documentation-version request header is required.
 
 Use the Staff API from your backend to manage staff accounts and handle customer service in your own application.
@@ -9,7 +9,7 @@ You do not need to match the latest documentation revision exactly to use a supp
 
 - Base URL: `https://app.gridex.se/api/v1/staff`
 - Current OpenAPI: `https://app.gridex.se/api/v1/openapi/staff-v1.json`
-- Immutable OpenAPI: `https://app.gridex.se/api/v1/openapi/2026-11-10.1/staff-v1.json`
+- Immutable OpenAPI: `https://app.gridex.se/api/v1/openapi/2026-12-07.1/staff-v1.json`
 - Release manifest: `https://app.gridex.se/api/v1/openapi/release-manifest.json`
 - Public guide: `https://app.gridex.se/developers/staff-api`
 
@@ -83,6 +83,8 @@ Example payload for an independent identity:
 ```
 
 Independent identities require the external identity objects to be deployed; operators verify this with `node scripts/check-ops-api-deployment-contract.cjs --url <db> --require staff_external_identity` before enabling the flow.
+
+**Central Staff flow only.** The Node.js example below signs the claims for API clients without an independent Staff registration. It omits `token_use`, `company_id`, `local_auth_*` and `staff_binding_*`, so an independent registration rejects it; use the [independent Staff server reference](staff-api/server-reference-integration.md) for that flow.
 
 This example uses RS256 and the built-in Node.js crypto library. Use your own configured issuer, audience and key ID. Keep the private PEM in your backend secret store.
 
@@ -207,5 +209,6 @@ Errors use the same closed envelope throughout this API:
 | 415 | Attachment content type | Use a supported attachment content type |
 | 429 | Rate limit | Observe `Retry-After`, then use the same operation key with a fresh assertion |
 | 500 / 503 | Processing or required service unavailable | Retain the request ID; retry only when safe and indicated by `retryable` |
+| 503 `idempotency_completion_uncertain` | The write may already be saved (`retryable: true`) | Retry with the same `Idempotency-Key` and unchanged body, signed with a fresh assertion and new `jti`; never switch to a new key |
 
 The OpenAPI document specifies each request, response field, HTTP status and required scope. Discover the active release and document checksums through the release manifest. Existing website and customer portal operations keep their existing behavior.

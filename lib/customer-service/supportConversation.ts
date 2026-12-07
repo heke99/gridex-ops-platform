@@ -2,6 +2,7 @@ import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { buildPortalDatabasePage, decodePortalCursor, portalPageLimit } from '@/lib/customer-portal/keysetPagination'
 import type { CustomerCaseStatus } from '@/lib/customer-cases/types'
+import { CUSTOMER_SUPPORT_CASE_SOURCE_FILTER, EDIEL_OPERATIONAL_CASE_SOURCE } from '@/lib/customer-cases/supportPolicy'
 import { supabaseService } from '@/lib/supabase/service'
 
 /**
@@ -42,9 +43,12 @@ export class SupportConversationError extends Error {
       | 'support_case_closed'
       | 'support_title_required'
       | 'support_phone_verification_invalid'
-      | 'support_quota_exceeded',
+      | 'support_quota_exceeded'
+      | 'support_text_too_long'
+      | 'idempotency_conflict',
     message: string,
     readonly status = 422,
+    readonly field?: string,
   ) {
     super(message)
     this.name = 'SupportConversationError'
@@ -89,6 +93,21 @@ function text(value: unknown, maxLength: number): string | null {
   if (typeof value !== 'string') return null
   const normalized = value.replace(/\u0000/g, '').trim()
   return normalized ? normalized.slice(0, maxLength) : null
+}
+
+/**
+ * API-73: submitted customer and staff text is never truncated. Text above the documented
+ * limit (counted in characters, like SQL length()) is rejected for its field.
+ */
+function boundedText(value: unknown, maxLength: number, field: string): string | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.replace(/\u0000/g, '').trim()
+  if (!normalized) return null
+  if ([...normalized].length > maxLength) {
+    throw new SupportConversationError('support_text_too_long',
+      `${field} får vara högst ${maxLength} tecken.`, 422, field)
+  }
+  return normalized
 }
 
 export function publicSupportStatus(status: string | null | undefined): PublicSupportStatus {
@@ -163,6 +182,7 @@ export async function listCustomerSupportCases(
   let query = tenantSelect(scope.companyId, 'customer_cases', SUPPORT_CASE_SELECT)
     .eq('customer_id', scope.customerId)
     .eq('metadata->>support_case', 'true')
+    .or(CUSTOMER_SUPPORT_CASE_SOURCE_FILTER)
   if (cursor) {
     query = query.or(`updated_at.lt.${cursor.orderValue},and(updated_at.eq.${cursor.orderValue},id.lt.${cursor.id})`)
   }
@@ -191,11 +211,12 @@ export async function findCustomerSupportCase(scope: CustomerScope, caseReferenc
     const direct = await tenantSelect(scope.companyId, 'customer_cases', SUPPORT_CASE_SELECT)
       .eq('customer_id', scope.customerId)
       .eq('metadata->>support_case', 'true')
+      .or(CUSTOMER_SUPPORT_CASE_SOURCE_FILTER)
       .eq('metadata->>support_public_reference', reference)
       .limit(1)
     if (direct.error) throw direct.error
     const hit = (direct.data ?? [])[0] as unknown as SupportCaseRow | undefined
-    if (hit) return hit
+    if (hit && hit.source !== EDIEL_OPERATIONAL_CASE_SOURCE) return hit
   }
   throw new SupportConversationError('support_case_not_found', 'Ärendet hittades inte.', 404)
 }
@@ -329,10 +350,11 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   category?: unknown
   idempotencyKey: string
 }) {
-  const title = text(input.title, 180)
+  const title = boundedText(input.title, 180, 'title')
   if (!title) throw new SupportConversationError('support_title_required', 'Rubrik krävs.')
-  const message = text(input.message, MESSAGE_MAX_LENGTH)
+  const message = boundedText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!message) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
+  const category = boundedText(input.category, 120, 'category') ?? 'support'
   const key = text(input.idempotencyKey, 200)
   if (!key) throw new Error('support_idempotency_key_required')
   // Replay, rolling quota, case/reference/events/audit and bounded legacy
@@ -340,11 +362,25 @@ export async function createCustomerSupportCase(input: CustomerScope & {
   const result = await customerSupportCommand('gridex_create_customer_support_case_v1', {
     p_company_id: input.companyId, p_customer_id: input.customerId,
     p_api_client_id: input.apiClientId, p_portal_identity_id: input.portalIdentityId,
-    p_title: title, p_message: message, p_category: text(input.category, 120) ?? 'support', p_idempotency_key: key,
+    p_title: title, p_message: message, p_category: category, p_idempotency_key: key,
   }) as { case?: SupportCaseRow; reused?: unknown } | null
   const row = result?.case
   if (!row?.id || row.company_id !== input.companyId || row.customer_id !== input.customerId || typeof result?.reused !== 'boolean') {
     throw new Error('support_customer_case_result_invalid')
+  }
+  // API-67: SQL finds a reused case by company, customer and key only. It is a
+  // replay only for the same API client and the same stored content.
+  if (result.reused) {
+    const storedClient = row.metadata?.api_client_id
+    const storedCategory = (row as { reason_category?: unknown }).reason_category
+    if (
+      (storedClient !== undefined && storedClient !== null && String(storedClient) !== input.apiClientId) ||
+      row.title !== title || row.description !== message ||
+      (typeof storedCategory === 'string' && storedCategory !== category)
+    ) {
+      throw new SupportConversationError('idempotency_conflict',
+        'Idempotency-Key har redan använts med annan payload.', 409)
+    }
   }
   return { case: publicSupportCase(row), reused: result.reused }
 }
@@ -356,7 +392,7 @@ export async function addCustomerSupportMessage(input: CustomerScope & {
   portalIdentityId: string | null
   message: unknown
 }) {
-  const body = text(input.message, MESSAGE_MAX_LENGTH)
+  const body = boundedText(input.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await findCustomerSupportCase(input, input.caseReference)
   if (CLOSED_STATUSES.includes(supportCase.status)) {
@@ -401,7 +437,7 @@ async function loadStaffCase(scope: StaffScope): Promise<SupportCaseRow> {
  * summary the employee wrote; it is labelled as staff-authored, never as a customer message.
  */
 export async function replyToCustomer(scope: StaffScope & { message: unknown; kind?: 'message' | 'phone_summary' }) {
-  const body = text(scope.message, MESSAGE_MAX_LENGTH)
+  const body = boundedText(scope.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Meddelande krävs.')
   const supportCase = await loadStaffCase(scope)
   return insertSupportEvent({
@@ -417,7 +453,7 @@ export async function replyToCustomer(scope: StaffScope & { message: unknown; ki
 
 /** Internal note; never customer-visible through any channel. */
 export async function addInternalNote(scope: StaffScope & { message: unknown }) {
-  const body = text(scope.message, MESSAGE_MAX_LENGTH)
+  const body = boundedText(scope.message, MESSAGE_MAX_LENGTH, 'message')
   if (!body) throw new SupportConversationError('support_message_required', 'Anteckning krävs.')
   const supportCase = await loadStaffCase(scope)
   return insertSupportEvent({
@@ -456,11 +492,18 @@ export async function recordPhoneInteraction(scope: StaffScope & {
   verificationReference?: unknown
   representative?: { name?: unknown; mandateReference?: unknown } | null
 }) {
-  const summary = text(scope.summary, MESSAGE_MAX_LENGTH)
+  const summary = boundedText(scope.summary, MESSAGE_MAX_LENGTH, 'summary')
   if (!summary) throw new SupportConversationError('support_message_required', 'Samtalsanteckning krävs.')
   if (!(scope.verificationMethod in PHONE_VERIFICATION_METHODS)) {
     throw new SupportConversationError('support_phone_verification_invalid', 'Ogiltig verifieringsmetod.')
   }
+  const verificationReference = boundedText(scope.verificationReference, 120, 'verification_reference')
+  const representative = scope.representative
+    ? {
+        name: boundedText(scope.representative.name, 160, 'representative_name'),
+        mandate_reference: boundedText(scope.representative.mandateReference, 120, 'representative_mandate_reference'),
+      }
+    : null
   const supportCase = await loadStaffCase(scope)
   return insertSupportEvent({
     companyId: scope.companyId,
@@ -476,13 +519,11 @@ export async function recordPhoneInteraction(scope: StaffScope & {
       verification: {
         method: scope.verificationMethod,
         // Reference to evidence held elsewhere (e.g. an e-ID transaction id); never codes or secrets.
-        reference: text(scope.verificationReference, 120),
+        reference: verificationReference,
         grants_customer_access: phoneVerificationAllowsCustomerAccess(scope.verificationMethod),
         verified_at: new Date().toISOString(),
       },
-      representative: scope.representative
-        ? { name: text(scope.representative.name, 160), mandate_reference: text(scope.representative.mandateReference, 120) }
-        : null,
+      representative,
     },
     actorUserId: scope.actorUserId,
   })

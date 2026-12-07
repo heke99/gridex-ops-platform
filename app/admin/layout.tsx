@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { isPlatformAdminContext, requireAdminAccess } from '@/lib/admin/guards'
 import { logoutAction } from '@/lib/auth/logoutAction'
 import AdminSidebar from '@/components/admin/AdminSidebar'
-import { getOperationalCompanyScope, TENANT_COMPANY_REQUIRED_MESSAGE, TenantCompanyRequiredError } from '@/lib/tenant/scope'
+import { listOperationalCompaniesForUser, TENANT_COMPANY_REQUIRED_MESSAGE, TenantCompanyRequiredError } from '@/lib/tenant/scope'
 import { getTenantLiveAccessForAdmin } from '@/lib/tenant/liveAccess'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import {
@@ -20,26 +20,24 @@ export default async function AdminLayout({
 }) {
  const admin = await requireAdminAccess()
  const isPlatformAdmin = isPlatformAdminContext(admin)
+ const cookieStore = await cookies()
+ const preferredMode = isPlatformAdmin
+ ? normalizeAdminNavigationMode(cookieStore.get(ADMIN_NAVIGATION_MODE_COOKIE)?.value) ?? 'platform_view'
+ : 'company_view'
  let shell: {
- cookieStore: Awaited<ReturnType<typeof cookies>>
- scope: Awaited<ReturnType<typeof resolveAdminSelectedCompanyReadScope>> & Pick<Awaited<ReturnType<typeof getOperationalCompanyScope>>, 'memberships'>
+ scope: Awaited<ReturnType<typeof resolveAdminSelectedCompanyReadScope>>
+ memberships: Awaited<ReturnType<typeof listOperationalCompaniesForUser>>
  liveAccess: Awaited<ReturnType<typeof getTenantLiveAccessForAdmin>>
  }
  try {
- const [cookieStore, canonicalScope, liveAccess, operationalScope] = await Promise.all([
- cookies(),
+ // Platform view skips the membership read. Non-platform handlers always work in company
+ // view; their active memberships (already read and cached by requireAdminAccess) feed the selector.
+ const [scope, liveAccess, memberships] = await Promise.all([
  resolveAdminSelectedCompanyReadScope(admin),
  getTenantLiveAccessForAdmin(admin),
- isPlatformAdmin ? getOperationalCompanyScope(admin.userId) : Promise.resolve(null),
+ !isPlatformAdmin || preferredMode === 'company_view' ? listOperationalCompaniesForUser(admin.userId) : [],
  ])
- const scope = {
- ...canonicalScope,
- companyName: isPlatformAdmin
- ? operationalScope && canonicalScope.companyId === operationalScope.companyId ? operationalScope.companyName : canonicalScope.companyName
- : liveAccess.companyName,
- memberships: operationalScope?.memberships ?? [],
- }
- shell = { cookieStore, scope, liveAccess }
+ shell = { scope, memberships, liveAccess }
  } catch (error) {
  if (!(error instanceof TenantCompanyRequiredError)) throw error
  // A tenant user without an active company sees no tenant data at all.
@@ -52,21 +50,22 @@ export default async function AdminLayout({
  </div>
  )
  }
- const { cookieStore, scope, liveAccess } = shell
- const preferredMode = isPlatformAdmin
- ? normalizeAdminNavigationMode(cookieStore.get(ADMIN_NAVIGATION_MODE_COOKIE)?.value) ?? 'platform_view'
- : 'company_view'
- const selectedCompanyId = isPlatformAdmin && preferredMode === 'company_view' ? scope.companyId : null
- const companyOptions = isPlatformAdmin && preferredMode === 'company_view'
- ? scope.memberships.map((membership) => ({
+ const { scope, memberships, liveAccess } = shell
+ const selectedMembership = memberships.find(membership => membership.companyId === scope.companyId)
+ // A handler with several active memberships switches company through the same
+ // revalidating navigation-mode route as the platform company view (AUTH01.04).
+ const offersCompanySelection = isPlatformAdmin ? preferredMode === 'company_view' : memberships.length > 1
+ const selectedCompanyId = offersCompanySelection ? scope.companyId : null
+ const companyOptions = offersCompanySelection
+ ? memberships.map((membership) => ({
    id: membership.companyId,
    name: membership.companyName,
    status: membership.status,
  }))
  : []
  const workspaceName = isPlatformAdmin && preferredMode === 'company_view'
- ? scope.companyName ?? 'Välj bolag'
- : isPlatformAdmin ? 'Gridex Platform' : scope.companyName ?? 'Bolagsyta saknas'
+ ? selectedMembership?.companyName ?? scope.companyName ?? 'Välj bolag'
+ : isPlatformAdmin ? 'Gridex Platform' : liveAccess.companyName ?? scope.companyName ?? 'Bolagsyta saknas'
  const workspaceSubtitle = isPlatformAdmin && preferredMode === 'company_view'
  ? 'Superadmin bolagsvy'
  : isPlatformAdmin ? 'SaaS-plattform' : 'Bolagsyta'

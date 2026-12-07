@@ -199,7 +199,7 @@ export async function getOverviewBreakdowns(companyId: string, month: string): P
   return { biddingZones, missingByGridOwner }
 }
 
-function latestCompletedConsumptionRunQuery(companyId: string, month: string) {
+function completedConsumptionRunQuery(companyId: string, month: string) {
   return supabaseService
     .from('forecast_runs')
     .select('id,created_at')
@@ -208,13 +208,14 @@ function latestCompletedConsumptionRunQuery(companyId: string, month: string) {
     .eq('status', 'completed')
     .lte('period_start', month)
     .gt('period_end', month)
-    .order('created_at', { ascending: false })
-    .limit(1)
 }
 
-export async function getFilteredForecastItems(companyId: string, filters: AnalyticsFilters): Promise<Array<Record<string, any>> | null> {
+async function readForecastRunItems(companyId: string, filters: AnalyticsFilters, expectedRunId?: string) {
   const targetMonth = monthStart(filters.month)
-  const { data: runs, error } = await latestCompletedConsumptionRunQuery(companyId, targetMonth)
+  let query = completedConsumptionRunQuery(companyId, targetMonth)
+  if (expectedRunId) query = query.eq('id', expectedRunId)
+  const { data: runs, error } = await query
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1)
   if (error) throw error
   const runId = runs?.[0]?.id
   if (!runId) return null
@@ -238,7 +239,12 @@ export async function getFilteredForecastItems(companyId: string, filters: Analy
     const allowed = new Set(customers.map(row => row.id))
     rows = rows.filter(row => allowed.has(row.customer_id))
   }
-  return rows.map(row => ({ ...row, analytics_source_created_at: runs?.[0]?.created_at ?? null }))
+  const sourceCreatedAt = runs?.[0]?.created_at ?? null
+  return { runId, sourceCreatedAt, rows: rows.map(row => ({ ...row, analytics_source_created_at: sourceCreatedAt })) }
+}
+
+export async function getFilteredForecastItems(companyId: string, filters: AnalyticsFilters, expectedRunId?: string): Promise<Array<Record<string, any>> | null> {
+  return (await readForecastRunItems(companyId, filters, expectedRunId))?.rows ?? null
 }
 
 function forecastGroups(rows: Array<Record<string, any>>, key: string): ForecastSummaryRow[] {
@@ -267,8 +273,7 @@ function forecastGroups(rows: Array<Record<string, any>>, key: string): Forecast
   })
 }
 
-export async function getLatestForecastByBiddingZone(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
-  const rows = await getFilteredForecastItems(companyId, filters)
+async function forecastByBiddingZone(companyId: string, filters: AnalyticsFilters, rows: Array<Record<string, any>> | null): Promise<ForecastSummaryRow[]> {
   if (rows === null) {
     // Area-level historical aggregates cannot answer customer/meter/owner filters.
     if (filters.gridOwnerId || filters.customerType || filters.meteringMethod || filters.status) return []
@@ -278,8 +283,7 @@ export async function getLatestForecastByBiddingZone(companyId: string, filters:
   return forecastGroups(rows, 'bidding_zone_code').sort((a, b) => a.biddingZoneCode.localeCompare(b.biddingZoneCode, 'sv'))
 }
 
-export async function getLatestForecastByGridOwner(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
-  const rows = await getFilteredForecastItems(companyId, filters)
+async function forecastByGridOwner(companyId: string, rows: Array<Record<string, any>> | null): Promise<ForecastSummaryRow[]> {
   if (!rows) return []
   const grouped = forecastGroups(rows, 'grid_owner_id')
   const owners = await readIds<{id: string; name: string}>('grid_owners', 'id,name', companyId, grouped.flatMap(row => row.gridOwnerId ? [row.gridOwnerId] : []))
@@ -287,7 +291,28 @@ export async function getLatestForecastByGridOwner(companyId: string, filters: A
     .sort((a, b) => b.forecastKwh - a.forecastKwh)
 }
 
-export async function getDeviationRows(companyId: string): Promise<DeviationRow[]> {
+export async function getLatestForecastByBiddingZone(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
+  return forecastByBiddingZone(companyId, filters, await getFilteredForecastItems(companyId, filters))
+}
+
+export async function getLatestForecastByGridOwner(companyId: string, filters: AnalyticsFilters): Promise<ForecastSummaryRow[]> {
+  return forecastByGridOwner(companyId, await getFilteredForecastItems(companyId, filters))
+}
+
+export async function getForecastView(companyId: string, filters: AnalyticsFilters) {
+  const run = await readForecastRunItems(companyId, filters)
+  const rows = run?.rows ?? null
+  const [biddingZones, gridOwners] = await Promise.all([
+    forecastByBiddingZone(companyId, filters, rows),
+    forecastByGridOwner(companyId, rows),
+  ])
+  return { biddingZones, gridOwners, runId: run?.runId ?? null, sourceCreatedAt: run?.sourceCreatedAt ?? null }
+}
+
+export async function getDeviationRows(
+  companyId: string,
+  { focusCustomerSite = false }: { focusCustomerSite?: boolean } = {},
+): Promise<DeviationRow[]> {
   const issues = await safeRows<any>('gridex_actionable_data_quality_issues_v', 'id, entity_type, entity_id, issue_type, severity, message, status', companyId, (query) =>
     query.eq('status', 'open').order('detected_at', { ascending: false })
   )
@@ -297,28 +322,36 @@ export async function getDeviationRows(companyId: string): Promise<DeviationRow[
   const meters = await readIds<{id: string; site_id: string; customer_id: string | null}>('metering_points', 'id,site_id,customer_id', companyId, meterIds)
   const allSiteIds = [...new Set([...siteIds, ...meters.map(meter => meter.site_id)].filter(Boolean))]
   const sites = await readIds<{id: string; customer_id: string}>('customer_sites', 'id,customer_id', companyId, allSiteIds)
-  const customerIds = [...new Set(sites.map(site => site.customer_id).filter(Boolean))]
-  const customers = await readIds<{id: string}>('customers', 'id', companyId, customerIds)
+  const directCustomerIds = issues.filter(issue => issue.entity_type === 'customer').map(issue => issue.entity_id)
+  const customers = await readIds<{id: string}>('customers', 'id', companyId, [
+    ...directCustomerIds, ...sites.map(site => site.customer_id),
+  ])
   const meterById = new Map(meters.map(meter => [meter.id, meter]))
   const siteById = new Map(sites.map(site => [site.id, site]))
   const allowedCustomers = new Set(customers.map(customer => customer.id))
-  const customerForIssue = (issue: any) => {
+  const followupHref = (issue: { entity_type: string; entity_id: string }) => {
+    if (issue.entity_type === 'customer') {
+      return allowedCustomers.has(issue.entity_id) ? `/admin/customers/${encodeURIComponent(issue.entity_id)}` : undefined
+    }
     const meter = issue.entity_type === 'metering_point' ? meterById.get(issue.entity_id) : null
     const site = siteById.get(issue.entity_type === 'site' ? issue.entity_id : meter?.site_id ?? '')
-    if (!site || (meter?.customer_id && meter.customer_id !== site.customer_id)) return undefined
-    return allowedCustomers.has(site.customer_id) ? site.customer_id : undefined
+    if (!site || !allowedCustomers.has(site.customer_id) || (meter?.customer_id && meter.customer_id !== site.customer_id)) return undefined
+    const path = `/admin/customers/${encodeURIComponent(site.customer_id)}?tab=sites`
+    return focusCustomerSite ? `${path}&site=${encodeURIComponent(site.id)}#vald-anlaggning` : path
   }
-  return issues.map((issue) => ({
-    id: issue.id,
-    type: labelIssueType(issue.issue_type),
-    affects: labelAffects(issue.entity_type, issue.entity_id),
-    severity: issue.severity ?? 'warning',
-    status: issue.status ?? 'open',
-    actionHref: customerForIssue(issue) ? `/admin/customers/${encodeURIComponent(customerForIssue(issue)!)}?tab=sites` : entityHref(issue.entity_type, issue.entity_id),
-    message: issue.message,
-    entityType: issue.entity_type,
-    entityId: issue.entity_id,
-  }))
+  return issues.map((issue) => {
+    return {
+      id: issue.id,
+      type: labelIssueType(issue.issue_type),
+      affects: labelAffects(issue.entity_type, issue.entity_id),
+      severity: issue.severity ?? 'warning',
+      status: issue.status ?? 'open',
+      actionHref: followupHref(issue),
+      message: issue.message,
+      entityType: issue.entity_type,
+      entityId: issue.entity_id,
+    }
+  })
 }
 
 export async function getPlatformAnalyticsIssueSummary(month = monthStart()) {
@@ -417,8 +450,8 @@ export const ANALYTICS_REPORTS: ReportDefinition[] = [
   { key: 'company_monthly_metrics', label: 'Kundstatistik per månad', description: 'Kunder, anläggningar, mätpunkter och summerad volym.' },
   { key: 'bidding_zone_metrics', label: 'Prognos per SE-område', description: 'Prognos, faktiskt utfall och differens per elområde.' },
   { key: 'grid_owner_metrics', label: 'Prognos per nätägare', description: 'Volym och saknade mätvärden per nätägare.' },
-  { key: 'missing_metering_values', label: 'Saknade mätvärden', description: 'Öppna datakvalitetsärenden för saknade mätvärden.' },
-  { key: 'data_quality_issues', label: 'Datakvalitet', description: 'Alla öppna och historiska datakvalitetsärenden.' },
+  { key: 'missing_metering_values', label: 'Saknade mätvärden', description: 'Aktuella öppna datakvalitetsärenden för saknade mätvärden.', periodScope: 'current' },
+  { key: 'data_quality_issues', label: 'Datakvalitet', description: 'Alla öppna och historiska datakvalitetsärenden.', periodScope: 'all-history' },
   { key: 'customer_monthly_metrics', label: 'Kundtillväxt', description: 'Kundnivå per månad med prognos och faktiskt utfall.' },
   { key: 'metering_points_by_grid_owner', label: 'Mätpunkter per nätägare', description: 'Mätpunktsvolym per nätägare för vald period.' },
   { key: 'forecast_run_items', label: 'Förbrukning per månad', description: 'Detaljerade prognosrader för mätpunkter och kunder.' },
@@ -450,10 +483,4 @@ function labelAffects(entityType?: string | null, entityId?: string | null): str
   if (entityType === 'customer') return entityId ? '1 kund' : 'Kunder'
   if (entityType === 'site') return entityId ? '1 anläggning' : 'Anläggningar'
   return entityId ? `1 ${entityType}` : entityType
-}
-
-function entityHref(entityType?: string | null, entityId?: string | null): string | undefined {
-  if (!entityId) return undefined
-  if (entityType === 'customer') return `/admin/customers/${entityId}`
-  return undefined
 }

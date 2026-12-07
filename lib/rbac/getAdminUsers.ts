@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { isSystemAccount, isSystemAccountId, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 import { resolveRoleKey } from '@/lib/rbac/roleKeys'
 
 type UserRoleRow = {
@@ -24,6 +25,7 @@ type ListedAuthUser = {
   created_at?: string | null
   email_confirmed_at?: string | null
   last_sign_in_at?: string | null
+  app_metadata?: Record<string, unknown> | null
 }
 
 type UserProfileRow = {
@@ -199,10 +201,14 @@ async function loadRolesById(roleIds: string[]): Promise<Map<string, RoleLookupR
 }
 
 export async function getAdminUsers(): Promise<AdminUserListItem[]> {
-  const [authUsers, profiles] = await Promise.all([
+  const [allAuthUsers, allProfiles] = await Promise.all([
     listAuthUsersPaginated(),
     loadUserProfiles(),
   ])
+  // Systemkonton (id-lista eller app_metadata.system_account) listas aldrig som användare.
+  const authUsers = withoutSystemAccounts(allAuthUsers)
+  const hiddenIds = new Set(allAuthUsers.filter((user) => isSystemAccount(user)).map((user) => user.id))
+  const profiles = allProfiles.filter((profile) => !hiddenIds.has(profile.id) && !isSystemAccountId(profile.id))
 
   const authById = new Map(authUsers.map((user) => [user.id, user]))
   const profileById = new Map(profiles.filter((profile) => typeof profile.id === 'string').map((profile) => [profile.id, profile]))

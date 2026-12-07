@@ -54,6 +54,8 @@ const LEGACY_OFFER_ALIAS_PATH =
 const EXTERNAL_OFFER_REFERENCE = /^[a-z0-9][a-z0-9_-]{2,99}$/
 // GET /api/v1/events already documents this derived webhook event reference.
 // Only the event list envelope path and the mapper's exact opaque format qualify.
+// The webhook root event_id is checked locally by the Partner publisher
+// (buildPublicWebhookPayload); the generic guard keeps rejecting it at the root.
 const PUBLIC_EVENT_REFERENCE_PATH = /^\$\.data\[\d+\]\.event_id$/
 const PUBLIC_EVENT_REFERENCE = /^event_[a-f0-9]{32}$/
 

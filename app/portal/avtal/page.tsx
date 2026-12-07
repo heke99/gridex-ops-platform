@@ -1,29 +1,89 @@
-import { portalContractTypeLabel } from "@/lib/customer-portal/labels";
+import Link from "next/link";
+import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
+import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
+import { listPortalContractDeliveryEnds } from "@/lib/customer-portal/contractDeliveryEnds";
+import { portalContractStatus, portalContractTypeLabel } from "@/lib/customer-portal/labels";
 import {
   getCustomerPortalContext,
-  listPortalContracts,
+  getPortalSelectedSite,
+  listPortalContractHistory,
+  listPortalSites,
 } from "@/lib/customer-portal/db";
-import { formatDate, formatSek } from "@/lib/customer-portal/format";
+import { listPortalContractNoticeDates } from "@/lib/customer-portal/contractNoticeDates";
+import { formatSek } from "@/lib/customer-portal/format";
+import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
+import type { CustomerPortalSiteRow } from "@/lib/customer-portal/types";
 
 export const dynamic = "force-dynamic";
 
-function contractStatusLabel(status: string | null) {
-  const map: Record<string, string> = {
-    draft: "Utkast",
-    pending_signature: "Väntar på signering",
-    signature_failed: "Signering misslyckades – försök igen",
-    signed: "Signerat",
-    active: "Aktivt",
-    terminated: "Avslutat",
-    expired: "Utgånget",
-    cancelled: "Avbrutet",
-  };
-  return map[String(status ?? "")] ?? "Under handläggning";
+const stockholmStopTime = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Stockholm", dateStyle: "short", timeStyle: "short",
+});
+
+const statusClasses = {
+  neutral: "border-slate-200 bg-slate-50 text-slate-700",
+  pending: "border-amber-200 bg-amber-50 text-amber-900",
+  positive: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  error: "border-rose-200 bg-rose-50 text-rose-900",
+};
+
+function ContractStatusBadge({ status }: { status: string | null }) {
+  const { label, tone } = portalContractStatus(status);
+  return (
+    <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusClasses[tone]}`}>
+      {label}
+    </span>
+  );
 }
 
-export default async function PortalContractsPage() {
+function siteLabel(site: CustomerPortalSiteRow) {
+  return [site.street, site.postal_code, site.city].filter(Boolean).join(", ")
+    || site.site_name || site.facility_id || "Anläggning";
+}
+
+export default async function PortalContractsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[] }>;
+} = {}) {
   const context = await getCustomerPortalContext();
-  const contracts = await listPortalContracts(context);
+  const { site_id: selection, cursor } = await searchParams ?? {};
+  const selectedSite = await getPortalSelectedSite(context, selection);
+  const invalidSite = selection !== undefined && !selectedSite;
+  let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);
+  let page: Awaited<ReturnType<typeof listPortalContractHistory>> | null = null;
+  if (!invalidSite && !invalidCursor) {
+    try {
+      page = await listPortalContractHistory(context, selectedSite ?? undefined, typeof cursor === "string" ? cursor : undefined);
+    } catch (error) {
+      invalidCursor = error instanceof PortalCursorError;
+    }
+  }
+  const contracts = page?.contracts ?? [];
+  const [noticeDates, deliveryEnds, sites] = await Promise.all([
+    listPortalContractNoticeDates(context, contracts).catch(() => null),
+    listPortalContractDeliveryEnds(context, contracts).catch(() => null),
+    selectedSite ? [selectedSite] : listPortalSites(
+      context,
+      Array.from(new Set(contracts.flatMap((contract) => contract.site_id ? [contract.site_id] : []))),
+    ),
+  ]);
+  const siteById = new Map(sites.map((site) => [site.id, site]));
+  const cards = contracts.map((contract) => {
+    const site = contract.site_id ? siteById.get(contract.site_id) : undefined;
+    const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
+    return {
+      contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
+      bindingEndsOn: rolling ? null : contractCommitment(contract).bindingEndsOn,
+    };
+  });
+
+  function pageHref(next?: string) {
+    const params = new URLSearchParams();
+    if (selectedSite) params.set("site_id", selectedSite.id);
+    if (next) params.set("cursor", next);
+    return params.size ? `/portal/avtal?${params}` : "/portal/avtal";
+  }
 
   return (
     <div className="space-y-6">
@@ -35,10 +95,24 @@ export default async function PortalContractsPage() {
           Här ser du elavtal som är kopplade till ditt kundkonto. Statusen
           uppdateras löpande och kan användas som underlag vid frågor till kundtjänst.
         </p>
+        {selectedSite ? (
+          <p className="mt-3 text-sm font-semibold text-slate-900">{siteLabel(selectedSite)}</p>
+        ) : null}
+        {selection !== undefined ? (
+          <Link href={selectedSite ? "/portal/avtal" : "/portal/anlaggningar"} className="mt-4 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">
+            {selectedSite ? "Visa alla avtal" : "Visa alla anläggningar"}
+          </Link>
+        ) : null}
       </section>
 
       <section className="space-y-4">
-        {contracts.map((contract) => (
+        {noticeDates === null ? (
+          <p role="status" className="text-sm text-slate-600">Uppsägningsuppgifterna kunde inte hämtas. Försök igen.</p>
+        ) : null}
+        {deliveryEnds === null ? (
+          <p role="status" className="text-sm text-slate-600">Verifierade leveransslut kunde inte hämtas. Försök igen.</p>
+        ) : null}
+        {cards.map(({ contract, site, notice, rolling, bindingEndsOn }) => (
           <article
             key={contract.id}
             className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -49,15 +123,38 @@ export default async function PortalContractsPage() {
                   {contract.contract_name ?? "Elavtal"}
                 </h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  {portalContractTypeLabel(contract.contract_type)} · Start{" "}
-                  {formatDate(contract.starts_at)} · Slut{" "}
-                  {formatDate(contract.ends_at)}
+                  {portalContractTypeLabel(contract.contract_type)}
+                  {rolling ? " · Tillsvidare" : null} · Start{" "}
+                  {contractCalendarDate(contract.starts_at) ?? "—"}
+                  {contract.ends_at ? <> · Avtalat slut {contractCalendarDate(contract.ends_at) ?? "—"}</> : null}
                 </p>
+                {notice ? (
+                  <div className="mt-1 text-sm text-slate-600">
+                    <p>Uppsägning mottagen {contractCalendarDate(notice.receivedOn) ?? "—"}</p>
+                    {notice.plannedEndOn ? <p>Planerat avtalsavslut {contractCalendarDate(notice.plannedEndOn) ?? "—"}</p> : null}
+                  </div>
+                ) : null}
+                {site ? (
+                  <Link href={`/portal/anlaggningar?site_id=${encodeURIComponent(site.id)}`} prefetch={false} className="mt-2 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">
+                    {siteLabel(site)}
+                  </Link>
+                ) : null}
               </div>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-                {contractStatusLabel(contract.status)}
-              </span>
+              <ContractStatusBadge status={contract.status} />
             </div>
+
+            {deliveryEnds?.get(contract.id)?.map(delivery => (
+              <dl key={delivery.period_id} className="mt-4 grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+                <div>
+                  <dt>{delivery.supply_status === "ending" ? "Planerad sista leveransdag" : "Sista leveransdag"}</dt>
+                  <dd className="font-semibold">{delivery.last_delivery_date}</dd>
+                </div>
+                <div>
+                  <dt>Bekräftad stopptid (svensk tid)</dt>
+                  <dd className="font-semibold">{stockholmStopTime.format(new Date(delivery.market_end_at))}</dd>
+                </div>
+              </dl>
+            ))}
 
             <div className="mt-5 grid gap-3 text-sm text-slate-600 sm:grid-cols-2 xl:grid-cols-4">
               <div>
@@ -93,9 +190,18 @@ export default async function PortalContractsPage() {
               <div>
                 Brytavgift: <strong>{formatSek(contract.break_fee_sek)}</strong>
               </div>
+              {!rolling ? (
+                <div>
+                  Bindningstid:{" "}
+                  <strong>{contract.binding_months ?? "—"} mån</strong>
+                  {bindingEndsOn ? <> · Bindning till <strong>{bindingEndsOn}</strong></> : null}
+                </div>
+              ) : null}
               <div>
-                Bindningstid:{" "}
-                <strong>{contract.binding_months ?? "—"} mån</strong>
+                Uppsägningstid:{" "}
+                <strong>
+                  {contract.notice_months === null ? "—" : `${contract.notice_months} mån`}
+                </strong>
               </div>
             </div>
           </article>
@@ -103,8 +209,19 @@ export default async function PortalContractsPage() {
 
         {contracts.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-            Inga avtal är kopplade till ditt kundkonto ännu. Har du nyss tecknat ett avtal kan det ta en liten stund innan det syns här.
+            {invalidSite ? "Anläggningen kunde inte öppnas. Välj en anläggning från listan."
+              : invalidCursor ? "Länken till äldre avtal är inte giltig."
+              : !page ? "Avtalen kunde inte hämtas. Ladda om sidan för att försöka igen."
+              : page.continued ? "Inga fler äldre avtal."
+              : selectedSite ? "Inga avtal visas för den valda anläggningen."
+                : "Inga avtal är kopplade till ditt kundkonto ännu. Har du nyss tecknat ett avtal kan det ta en liten stund innan det syns här."}
           </div>
+        ) : null}
+        {!invalidSite && (cursor !== undefined || page?.nextCursor) ? (
+          <nav aria-label="Avtalssidor" className="flex flex-wrap gap-4 text-sm font-semibold text-emerald-800">
+            {cursor !== undefined ? <Link href={pageHref()} prefetch={false} className="underline">Visa senaste avtal</Link> : null}
+            {page?.nextCursor ? <Link href={pageHref(page.nextCursor)} prefetch={false} className="underline">Visa äldre avtal</Link> : null}
+          </nav>
         ) : null}
       </section>
     </div>

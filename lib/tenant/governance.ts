@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { systemAccountIdInList, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 
 export type CompanyOperationalStatus =
@@ -132,7 +133,7 @@ export type CompanyUserGovernanceRow = {
 type CountFilter = {
   column: string
   value: string | number | boolean | string[]
-  op?: 'eq' | 'in' | 'neq'
+  op?: 'eq' | 'in' | 'neq' | 'not_in'
 }
 
 type CompanyRow = {
@@ -302,6 +303,8 @@ async function safeCount(table: string, filters: CountFilter[] = []): Promise<nu
         query = query.in(filter.column, filter.value)
       } else if (filter.op === 'neq') {
         query = query.neq(filter.column, filter.value as string | number | boolean)
+      } else if (filter.op === 'not_in') {
+        query = query.not(filter.column, 'in', String(filter.value))
       } else {
         query = query.eq(filter.column, filter.value as string | number | boolean)
       }
@@ -337,12 +340,19 @@ const COMPANY_FULL_SELECT = 'id, name, legal_name, slug, org_number, vat_number,
 const COMPANY_SAFE_SELECT = 'id, name, slug, org_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, created_at, updated_at'
 const COMPANY_MINIMAL_SELECT = 'id, name, status'
 
-async function selectCompanyById(companyId: string, select: string) {
+async function selectCompanyById<Columns extends string>(companyId: string, select: Columns) {
   return supabaseService
     .from('companies')
     .select(select)
     .eq('id', companyId)
     .maybeSingle()
+}
+
+// Callers must resolve the contract's tenant before checking signing availability.
+export async function canSendSignatureForCompany(companyId: string): Promise<boolean> {
+  const { data, error } = await selectCompanyById(companyId, 'is_active,lifecycle_status,suspended_at')
+  if (error) throw error
+  return data?.is_active === true && data.lifecycle_status === 'active' && data.suspended_at === null
 }
 
 export async function getCompanyById(companyId: string): Promise<CompanyRow | null> {
@@ -402,6 +412,7 @@ export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<
     safeCount('company_memberships', [
       { column: 'company_id', value: companyId },
       { column: 'status', value: 'active' },
+      { column: 'user_id', value: systemAccountIdInList(), op: 'not_in' },
     ]),
     safeCount('company_invitations', [
       { column: 'company_id', value: companyId },
@@ -732,7 +743,7 @@ async function loadCompanyMembershipRows(companyId: string): Promise<RawCompanyM
 
     const { data, error } = await query
     if (!error) {
-      return ((data ?? []) as unknown as Array<Record<string, unknown>>).map(normalizeCompanyMembershipRow)
+      return withoutSystemAccounts((data ?? []) as unknown as Array<Record<string, unknown> & { user_id?: string | null }>).map(normalizeCompanyMembershipRow)
     }
 
     lastError = error

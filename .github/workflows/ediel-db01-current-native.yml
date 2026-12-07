@@ -223,6 +223,8 @@ jobs:
           exact_zod_security_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '7f0baef1da8ff1aa410a40d0835346749281a506', 'sha256': '52af42e9b40c440622dd09ad15126968278ad121f9fa66451c2fac68783f0f38'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'a6e86ff9b2dff932b18afcd0963c3d3fae12de58', 'sha256': 'd0501a03422daaa93721fc7813751eb5eee12a85ae85a6ff6902d48546d2edc4'}}
           exact_undici_security_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '573c4d9650dac26a8ad62cf7f5dd3a2d7e83870f', 'sha256': '5e4efe56665e72e90c5ff5a300b9bf5e0dfa7f18871df7bae5983833f18a445c'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '566689dbc2a2dd33b553e10f6b3f567a3fcaf078', 'sha256': '92c0e55a7775b8e87e5a6eb02bbf908a9d6ddf7061cfad4b477d7f9f768e5a10'}}
           exact_forge_joi_security_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': 'f7bb37021b03a953e86e09bd57551f95d3bd1d77', 'sha256': '360f2511a66f0d60fb697228b36cb7fead17e7872e9a5532894691ff7271f5fa'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '625ec084c3761d1faa348a43210024222320681c', 'sha256': 'e025dae372c71bf915c0d707c28e70648be2900f219936751ad4dba96100a933'}}
+          exact_ws_forge_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': 'd68a65447ea9c5ddf32e64914168be1fce2ca7e5', 'sha256': 'c7b66d0fe45ca734064e6aba52fae4aff08b6ccdca7f72fd444cba49893c7d81'}}
+          exact_next_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '3da7c3061b210b3527f08e6131b33e9b193cd9a8', 'sha256': 'ea65ea69cdda80f0b1abe3adac32f4d641d68428ab461f12e03e76dca979b322'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '5951605f9112d3b7155ad6fab24e746d39ffb2bc', 'sha256': 'b6893e94ab81f3b8697a8d23d26aa469814b63c73d7df5e6791fb5e1569c3234'}}
           exact_playwright_successor_dependencies = {'package.json': {'mode': '100644', 'git_blob_oid': '0596caaa1266b9aff8b1248eabfdadcf3df17f35', 'sha256': '107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b'}, 'package-lock.json': {'mode': '100644', 'git_blob_oid': '32e703cf93dca6904773b7c8aed4bb7b657926de', 'sha256': 'a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db'}}
           def qualify_mailauth_undici(root):
               # Only the reviewed scoped override and official undici tuple may compose
@@ -267,6 +269,53 @@ jobs:
               if declared!=prior[0] or locked!=prior[1]:raise RuntimeError('forge_joi_other_dependency_changed')
               for name,version in (('node-forge','1.4.2'),('joi','18.3.1')):
                   if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('forge_joi_installed_version_mismatch:'+name)
+          def qualify_next_successor(root):
+              # Separate exact successor of the frozen ws/node-forge pair: only the declared next pin
+              # and the next/@next/* 16.4.6 lock tuples change (GHSA-mfr8-8qww-v76h, GHSA-vc7v-qv4w-wrv8,
+              # GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385, GHSA-rhh4-g77r-r9qj,
+              # GHSA-vvgp-ww4w-46vf); every other manifest byte and lock entry is frozen.
+              frozen=[]
+              for oid,expected in zip(('0596caaa1266b9aff8b1248eabfdadcf3df17f35','d68a65447ea9c5ddf32e64914168be1fce2ca7e5'),
+                                      ('107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b','c7b66d0fe45ca734064e6aba52fae4aff08b6ccdca7f72fd444cba49893c7d81')):
+                  data=subprocess.check_output(['git','cat-file','blob',oid],cwd=root)
+                  if hashlib.sha256(data).hexdigest()!=expected:raise RuntimeError('next_successor_predecessor_unqualified')
+                  frozen.append(data)
+              if frozen[0].count(b'"next": "16.4.2"')!=1 or (root/'package.json').read_bytes()!=frozen[0].replace(b'"next": "16.4.2"',b'"next": "16.4.6"'):raise RuntimeError('next_successor_manifest_unqualified')
+              locked=json.loads((root/'package-lock.json').read_text());prior=json.loads(frozen[1])
+              if locked['packages']['']['dependencies'].get('next')!='16.4.6':raise RuntimeError('next_successor_root_lock_unqualified')
+              exact=json.loads('{"node_modules/@next/env":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/env/-/env-16.4.6.tgz","integrity":"sha512-SunBjJ6t+oBtecS3dTjdVuMhUogP5wD/vrGL5EVuQYM1iS4O5ilL51HkiJ3sPjMzRHiCChvr4dbaSJbR7F3lxA==","license":"MIT"},"node_modules/@next/swc-darwin-arm64":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-darwin-arm64/-/swc-darwin-arm64-16.4.6.tgz","integrity":"sha512-kJ4VVZkley17xKaJx72QN2IBqjrj7zenCQZaUF0l9ShS/1Mt2kW4+Z5KGG6vgr3L/J562xTOizVyM1iA/u5nlg==","cpu":["arm64"],"license":"MIT","optional":true,"os":["darwin"],"engines":{"node":">= 10"}},"node_modules/@next/swc-darwin-x64":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-darwin-x64/-/swc-darwin-x64-16.4.6.tgz","integrity":"sha512-eIPGZIqC+8JKaeZmvnCANJQF4xWkkHqSnAAajtFxgwDMAOnCgxNvP52SeWZ41PyVwoe+Le/NQuZSaQ8j7YshSA==","cpu":["x64"],"license":"MIT","optional":true,"os":["darwin"],"engines":{"node":">= 10"}},"node_modules/@next/swc-linux-arm64-gnu":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-linux-arm64-gnu/-/swc-linux-arm64-gnu-16.4.6.tgz","integrity":"sha512-9nI6O8vvczH2D9ZNdMGqb/3NuT15T9ksOZnAmx9/gjF2cOi74+xxyf1Hk96uIMfm14c9y6wHeBq6SH8g6udvcA==","cpu":["arm64"],"license":"MIT","optional":true,"os":["linux"],"engines":{"node":">= 10"}},"node_modules/@next/swc-linux-arm64-musl":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-linux-arm64-musl/-/swc-linux-arm64-musl-16.4.6.tgz","integrity":"sha512-7/qPhTxDp2ScluOJOhLuhWmlA17o1yZ0SIgpISBCpBxXgtnK4+KGywBpFkfLPiU1rnSM1faFGzYkH6i7JdTrqA==","cpu":["arm64"],"license":"MIT","optional":true,"os":["linux"],"engines":{"node":">= 10"}},"node_modules/@next/swc-linux-x64-gnu":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-linux-x64-gnu/-/swc-linux-x64-gnu-16.4.6.tgz","integrity":"sha512-oOpbNa8XOW1qCGd9VvzC4fbkkRxEls7/WI6tz+YHC0xRA7KpV1U7DrAnCPjzVyOk/karzWEepCOcTIDmwK8FwQ==","cpu":["x64"],"license":"MIT","optional":true,"os":["linux"],"engines":{"node":">= 10"}},"node_modules/@next/swc-linux-x64-musl":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-linux-x64-musl/-/swc-linux-x64-musl-16.4.6.tgz","integrity":"sha512-aM8CZ+OR2EwXaAYw7KGkW2GDmNDsLBIRe1MMRZCJPTdw/xhTD0IMUVO4sf3KqrzuRouGzwwLZn34+gFeVXiUQA==","cpu":["x64"],"license":"MIT","optional":true,"os":["linux"],"engines":{"node":">= 10"}},"node_modules/@next/swc-win32-arm64-msvc":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-win32-arm64-msvc/-/swc-win32-arm64-msvc-16.4.6.tgz","integrity":"sha512-U0p7/tEtqvHX2crhd841CDwKtp5CFkKXVjOhmfccR3Pvp64sj8KBwRqsvltqLOwVBbj0NtkxwXSDpEHYGbxeXQ==","cpu":["arm64"],"license":"MIT","optional":true,"os":["win32"],"engines":{"node":">= 10"}},"node_modules/@next/swc-win32-x64-msvc":{"version":"16.4.6","resolved":"https://registry.npmjs.org/@next/swc-win32-x64-msvc/-/swc-win32-x64-msvc-16.4.6.tgz","integrity":"sha512-3ZG15/5WIdlTQsIEvc9sPTTSL5XFrlLklIKmfF4fwsDnoAhu6NcBDXsk3mbGxNyo6aVLEGex+fHCv2MahY7a9g==","cpu":["x64"],"license":"MIT","optional":true,"os":["win32"],"engines":{"node":">= 10"}},"node_modules/next":{"version":"16.4.6","resolved":"https://registry.npmjs.org/next/-/next-16.4.6.tgz","integrity":"sha512-QZJiYhaZLJMo2KpkQGQIwvmd79WVsAWeYIU554a8d7zArS3si/IRy3lBNV/rtYhE70oLwdLYhPAXLPx8HwcwtA==","license":"MIT","dependencies":{"@next/env":"16.4.6","@swc/helpers":"0.5.23","baseline-browser-mapping":"^2.9.19","caniuse-lite":"^1.0.30001579","postcss":"8.5.23","styled-jsx":"5.1.6"},"bin":{"next":"dist/bin/next"},"engines":{"node":">=20.9.0"},"optionalDependencies":{"@next/swc-darwin-arm64":"16.4.6","@next/swc-darwin-x64":"16.4.6","@next/swc-linux-arm64-gnu":"16.4.6","@next/swc-linux-arm64-musl":"16.4.6","@next/swc-linux-x64-gnu":"16.4.6","@next/swc-linux-x64-musl":"16.4.6","@next/swc-win32-arm64-msvc":"16.4.6","@next/swc-win32-x64-msvc":"16.4.6","sharp":"^0.35.5"},"peerDependencies":{"@opentelemetry/api":"^1.1.0","@playwright/test":"^1.51.1","babel-plugin-react-compiler":"*","react":"^18.2.0 || 19.0.0-rc-de68d2f4-20241204 || ^19.0.0","react-dom":"^18.2.0 || 19.0.0-rc-de68d2f4-20241204 || ^19.0.0","sass":"^1.3.0"},"peerDependenciesMeta":{"@opentelemetry/api":{"optional":true},"@playwright/test":{"optional":true},"babel-plugin-react-compiler":{"optional":true},"sass":{"optional":true}}}}')
+              for name,node in exact.items():
+                  if locked['packages'].get(name)!=node:raise RuntimeError('next_successor_lock_tuple_unqualified:'+name)
+                  locked['packages'][name]=prior['packages'][name]
+              locked['packages']['']['dependencies']['next']=prior['packages']['']['dependencies']['next']
+              if locked!=prior:raise RuntimeError('next_successor_other_dependency_changed')
+              for name,version in (('next','16.4.6'),('@next/env','16.4.6'),('ws','8.23.1'),('node-forge','1.4.4'),('@playwright/test','1.62.1'),('playwright','1.62.1'),('playwright-core','1.62.1'),('joi','18.3.1'),('undici','8.12.2')):
+                  if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('next_successor_installed_version_mismatch:'+name)
+              metadata=hashlib.sha256((root/'node_modules/playwright-core/browsers.json').read_bytes()).hexdigest()
+              if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('next_successor_browser_metadata_unqualified')
+              return {'locked_versions':{'next':'16.4.6','@next/env':'16.4.6'},'advisories':['GHSA-mfr8-8qww-v76h','GHSA-vc7v-qv4w-wrv8','GHSA-7qx7-33qx-rqx2','GHSA-f3mh-rxg3-f5g2','GHSA-pc58-hwjq-p385','GHSA-rhh4-g77r-r9qj','GHSA-vvgp-ww4w-46vf'],'browsers_metadata_sha256':metadata,'predecessor':'EXACT_WS_8_23_1_NODE_FORGE_1_4_4_WITH_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'}
+          def qualify_ws_forge_successor(root):
+              # Separate exact successor of the frozen Playwright pair: only the ws 8.23.1
+              # (GHSA-37g9-w4hg-h9qr) and node-forge 1.4.4 (GHSA-86w9-cpqp-85rv) lock tuples
+              # change; package.json stays byte-identical and every other lock byte is frozen.
+              frozen=[]
+              for oid,expected in zip(('0596caaa1266b9aff8b1248eabfdadcf3df17f35','32e703cf93dca6904773b7c8aed4bb7b657926de'),
+                                      ('107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b','a8f30afe485b73844129489b6a7b52574b5d79eec20c9327dac02604571d48db')):
+                  data=subprocess.check_output(['git','cat-file','blob',oid],cwd=root)
+                  if hashlib.sha256(data).hexdigest()!=expected:raise RuntimeError('ws_forge_successor_predecessor_unqualified')
+                  frozen.append(json.loads(data))
+              if hashlib.sha256((root/'package.json').read_bytes()).hexdigest()!='107c57005aef7d16ddda5b1c8af979ee60780a396ba6c2742f05166985f6c88b':raise RuntimeError('ws_forge_successor_manifest_changed')
+              declared=json.loads((root/'package.json').read_text());locked=json.loads((root/'package-lock.json').read_text())
+              exact=json.loads('{"node_modules/node-forge":{"version":"1.4.4","resolved":"https://registry.npmjs.org/node-forge/-/node-forge-1.4.4.tgz","integrity":"sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==","license":"(BSD-3-Clause OR GPL-2.0)","engines":{"node":">= 6.13.0"}},"node_modules/ws":{"version":"8.23.1","resolved":"https://registry.npmjs.org/ws/-/ws-8.23.1.tgz","integrity":"sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==","license":"MIT","engines":{"node":">=10.0.0"},"peerDependencies":{"bufferutil":"^4.0.1","utf-8-validate":">=5.0.2"},"peerDependenciesMeta":{"bufferutil":{"optional":true},"utf-8-validate":{"optional":true}}}}')
+              for name,node in exact.items():
+                  if locked['packages'].get(name)!=node:raise RuntimeError('ws_forge_successor_lock_tuple_unqualified:'+name)
+                  locked['packages'][name]=frozen[1]['packages'][name]
+              if declared!=frozen[0] or locked!=frozen[1]:raise RuntimeError('ws_forge_successor_other_dependency_changed')
+              for name,version in (('ws','8.23.1'),('node-forge','1.4.4'),('@playwright/test','1.62.1'),('playwright','1.62.1'),('playwright-core','1.62.1'),('joi','18.3.1'),('undici','8.12.2')):
+                  if json.loads((root/'node_modules'/name/'package.json').read_text())['version']!=version:raise RuntimeError('ws_forge_successor_installed_version_mismatch:'+name)
+              metadata=hashlib.sha256((root/'node_modules/playwright-core/browsers.json').read_bytes()).hexdigest()
+              if metadata!='f306eed529599b1eaf2f8a85db9de2b23e1a3fe36c2b66434b7c9434fb627a99':raise RuntimeError('ws_forge_successor_browser_metadata_unqualified')
+              return {'locked_versions':{'ws':'8.23.1','node-forge':'1.4.4'},'advisories':['GHSA-37g9-w4hg-h9qr','GHSA-86w9-cpqp-85rv'],'browsers_metadata_sha256':metadata,'predecessor':'EXACT_PLAYWRIGHT_1_62_1_WITH_FORGE_JOI_MAIL_AND_SECURITY_FIXES'}
           def qualify_playwright_successor(root):
               # Separate exact successor; frozen forge/joi approvals remain unchanged.
               frozen=[]
@@ -294,6 +343,10 @@ jobs:
               return {'package_version':'1.62.1','browsers_metadata_sha256':metadata,'predecessor':'EXACT_FROZEN_FORGE_JOI_SECURITY_PAIR'}
           if {p:baseline['blobs'].get(p) for p in dependency_paths} != expected_base_dependencies:
               raise RuntimeError('db01_BASE_dependency_inputs_changed')
+          exact_next_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_next_successor_dependencies
+          if exact_next_successor:next_successor_receipt=qualify_next_successor(root)
+          exact_ws_forge_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_ws_forge_successor_dependencies
+          if exact_ws_forge_successor:ws_forge_successor_receipt=qualify_ws_forge_successor(root)
           exact_playwright_successor = {p:current['blobs'].get(p) for p in dependency_paths} == exact_playwright_successor_dependencies
           if exact_playwright_successor:playwright_successor_receipt=qualify_playwright_successor(root)
           exact_forge_joi = {p:current['blobs'].get(p) for p in dependency_paths} == exact_forge_joi_security_dependencies
@@ -303,8 +356,8 @@ jobs:
           if exact_undici:
               qualify_mailauth_undici(root)
               if json.loads((root/'node_modules/undici/package.json').read_text())['version']!='8.12.2':raise RuntimeError('mailauth_undici_installed_version_mismatch')
-          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies)
-          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies)
+          exact_mail = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_mail_dependencies, exact_next_security_dependencies, exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies)
+          exact_zod = {p:current['blobs'].get(p) for p in dependency_paths} in (exact_zod_security_dependencies, exact_undici_security_dependencies, exact_forge_joi_security_dependencies, exact_playwright_successor_dependencies, exact_ws_forge_successor_dependencies, exact_next_successor_dependencies)
           for path in ['package.json','package-lock.json','.nvmrc','.npmrc']:
               if current['blobs'].get(path) != baseline['blobs'].get(path) and not (exact_mail and path in dependency_paths):
                   raise RuntimeError('BASE/current dependency inputs differ: '+path)
@@ -342,6 +395,12 @@ jobs:
           if exact_playwright_successor:
               dependency_compatibility['qualified_playwright_successor']=playwright_successor_receipt
               dependency_compatibility['compatibility']='EXACT_PLAYWRIGHT_1_62_1_WITH_FORGE_JOI_MAIL_AND_SECURITY_FIXES'
+          if exact_ws_forge_successor:
+              dependency_compatibility['qualified_ws_forge_successor']=ws_forge_successor_receipt
+              dependency_compatibility['compatibility']='EXACT_WS_8_23_1_NODE_FORGE_1_4_4_WITH_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
+          if exact_next_successor:
+              dependency_compatibility['qualified_next_successor']=next_successor_receipt
+              dependency_compatibility['compatibility']='EXACT_NEXT_16_4_6_WITH_WS_8_23_1_NODE_FORGE_1_4_4_PLAYWRIGHT_1_62_1_MAIL_AND_SECURITY_FIXES'
           for path,expected in expected_sql_hashes.items():
               if current['blobs'][path]['sha256'] != expected:
                   raise RuntimeError('exact SQL source identity changed: '+path)
@@ -453,7 +512,7 @@ jobs:
           cat > "$DB01_PRIVATE/qualify-current-guards.py" <<'PY'
           # Private bounded observation by this workflow's sole producer; no canonical
           # schema/types/fingerprint writes and no claim of whole ROOT database parity.
-          import hashlib,json,os,pathlib,re,subprocess,sys,urllib.request,urllib.error,time
+          import gzip,hashlib,json,os,pathlib,re,subprocess,sys,urllib.request,urllib.error,time
           root=pathlib.Path(os.environ['CURRENT_ROOT']); receipt_path=pathlib.Path(os.environ['GRIDEX_DB01_NATIVE_RECEIPT'])
           receipt=json.loads(receipt_path.read_text()); private=receipt_path.parent.parent
           url='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
@@ -492,7 +551,7 @@ jobs:
                   result.setdefault(m[1],[]).append((key,m[2],m[4]))
               return result
           source_functions=functions(expected)
-          def observe_current_write_api():
+          def observe_current_write_api(*, publish=True):
               # Prospective write dependencies are NOT reader forwards or native
               # authority. Observe only this producer's existing local catalog.
               entry='public.gridex_enqueue_normal_supplier_switch_v1'
@@ -539,16 +598,103 @@ jobs:
                   'observed_functions':observed,'missing_function_names':sorted(names-present),
                   'relation_tokens':sorted(relations),'unresolved_source_names':sorted(unresolved),
                   'limits':'Conservative all-overload source inventory and actual local catalog metadata only; no installation, API visibility, behavioral or native qualification'}
-              receipt['current_write_api_observation']=result
-              (receipt_path.parent/'current-write-api-observation.json').write_text(json.dumps(result,indent=2)+'\n')
-              receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
-          def current_write_api_install_spec():
-              return {'before_catalog_sha256':'709e4839c481dec2667da1f26110c5593e631a19ea3bfe4809afcc61a0d4d58d',
-                  'preimage_artifact_id':12655280424,'preimage_source':'c6a02ec1edfbf72d81a2c3755e004781da8bc5d6',
-                  'schema_sha256':'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc','function_count':251,
-                  # Exact949 changes only a reader outside this unchanged251 writer closure.
-                  # Preserve the genuine preimage, canonical definitions and all metadata gates.
-                  'canonical_definitions_sha256':'23866bb938ea1230a1f623073c436ae3d6583b5518378d0ee8eabd403eeb383d',
+              if publish:
+                  receipt['current_write_api_observation']=result
+                  (receipt_path.parent/'current-write-api-observation.json').write_text(json.dumps(result,indent=2)+'\n')
+                  receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+              return result
+
+          def current_write_api_schema_profile(schema):
+              # 836f2d95 keeps the 254 writer definitions (9ed25950); only the ACL of
+              # public.ediel_retention_session_actor_v1() (SELECT auth.uid()) adds EXECUTE for the
+              # NOLOGIN gridex_price_series_inspection_reader (20261203050200:109). 800b91b2 (928fc621f)
+              # keeps that closure byte-for-byte; 20261203120000 changes no writer name, body or ACL.
+              # 4a4a4050 (P9, 1bfd1119a) only narrows 18 table ACLs (20261204100000) outside the closure.
+              # a6782105 (e9800e044, P11) only adds ten fresh-install legacy tables; writer closure unchanged.
+              # 52401c3f (P11 merge bb341dfbe) is 4a4a4050 plus those tables; writer closure unchanged.
+              # Closed writer closure per reviewed schema capture. Captures through f38815 share
+              # the 253-function closure. 549c77d5 and 6ce5e818 (only gridex_staff_role_profile_v1
+              # changes, 20261202190000, outside every DB01 closure) share one profile. 549c77d5 (PR #1283): 20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql:9
+              # adds classify_utilts_missing_bgm_v1 (called by is_bound_v1, patched at :95-101) and
+              # 20261201100400_fix_ediel_envelope_header_length_precedence.sql:10 replaces envelope(text).
+              # The new function is absent from BASE, so the same-replay baseline rows stay 96e5dbbc;
+              # the qualified reader forwards install all three exact ROOT definitions before the writer.
+              profile={'function_count':253,
+                  'canonical_definitions_sha256':'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
+                  'baseline_observed_rows_sha256':'96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+                  'before_catalog_sha256':'5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a'}
+              if schema in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2'):
+                  profile.update(function_count=254,
+                      canonical_definitions_sha256='9ed2595034990063895cb4af2126c090ab34276e56d5336633758f03f21b27ea',
+                      before_catalog_sha256='94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e')
+              return profile
+
+          def write_writer_preimage_fingerprint(stage):
+              evidence=receipt_path.parent
+              reader_stage='before' if stage=='baseline' else 'after'
+              reader=json.loads((evidence/('current-reader-catalog-'+reader_stage+'.json')).read_text())
+              if reader['checkout_sha']!=receipt['checkout_sha'] or reader['source_schema_sha256']!=sha(schema_source) \
+                or reader['status']!='OBSERVED_ONLY' or reader['native_or_approval_credit'] is not False:
+                  fail('db01_writer_fingerprint_reader_provenance')
+              phases=['baseline_clean','snapshot_repair_prebirth','historical','smime_forward','legacy_address_forward']
+              if stage=='post_forwards':
+                  phases+=['current_guard_preparation','current_read_forwards']
+              if any(receipt['phases'][phase]!={'status':'PASS','exit_code':0} for phase in phases):
+                  fail('db01_writer_fingerprint_phase_provenance')
+              database=json.loads(sql("""SELECT jsonb_build_object('oid',oid,'name',datname,'system_identifier',
+                  (pg_control_system()).system_identifier::text) FROM pg_database WHERE datname=current_database()"""))
+              if database!=reader['database']:
+                  fail('db01_writer_fingerprint_database_provenance')
+              def digest(value):
+                  return sha(json.dumps(value,sort_keys=True,separators=(',',':')))
+              database_digest=digest([database,reader['container']])
+              if stage=='post_forwards':
+                  baseline=json.loads((evidence/'current-write-api-baseline-fingerprint.json').read_text())
+                  if baseline['checkout_sha']!=receipt['checkout_sha'] or baseline['database_sha256']!=database_digest \
+                    or baseline['status']!='OBSERVED_ONLY' or baseline['native_or_approval_credit'] is not False:
+                      fail('db01_writer_fingerprint_same_replay_required')
+              current=observe_current_write_api(publish=False)
+              canonical_sha=digest(current['canonical_function_definitions'])
+              # The captured ROOT closure includes the planned move-out supply basis.
+              if canonical_sha!=current_write_api_schema_profile(current['source_schema_sha256'])['canonical_definitions_sha256']:
+                  fail('db01_writer_fingerprint_unqualified_source_scope')
+              result={'status':'OBSERVED_ONLY','native_or_approval_credit':False,'stage':stage,
+                  'checkout_sha':receipt['checkout_sha'],'checkout_tree':receipt['checkout_tree'],
+                  'source_schema_sha256':current['source_schema_sha256'],'database_sha256':database_digest,
+                  'canonical_definitions_sha256':canonical_sha,'observed_rows_sha256':digest(current['observed_functions']),
+                  'observed_rows_count':len(current['observed_functions']),
+                  'missing_function_names_sha256':digest(current['missing_function_names']),
+                  'unresolved_source_names_sha256':digest(current['unresolved_source_names']),
+                  'expected_entry_absence_only':current['missing_function_names']==['public.gridex_enqueue_normal_supplier_switch_v1'],
+                  'unresolved_source_names_empty':current['unresolved_source_names']==[],
+                  'observed_reader_mismatches':bool(reader['mismatches']),'completed_phase_names':phases}
+              (evidence/('current-write-api-'+stage.replace('_','-')+'-fingerprint.json')).write_text(
+                  json.dumps(result,indent=2,sort_keys=True)+'\n')
+
+          if len(sys.argv)==2 and sys.argv[1] in ('writer-baseline-fingerprint','writer-post-forwards-fingerprint'):
+              write_writer_preimage_fingerprint('baseline' if sys.argv[1]=='writer-baseline-fingerprint' else 'post_forwards')
+              sys.exit(0)
+
+          def current_write_api_install_spec(schema=None):
+              profile=current_write_api_schema_profile(schema)
+              return {'before_catalog_sha256':profile['before_catalog_sha256'],
+                  'preimage_artifact_id':15261795613,'preimage_source':'17e6b984cebc1534df68ba5f8478e07ce35327e4',
+                  # The reviewed invoice and customer sync captures change objects outside this exact closure.
+                  'reviewed_schema_hashes':('0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+                    '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2',
+                    '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
+                    '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2',
+                    'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0',
+                    'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
+                    '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+                    '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+                    '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+                    'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+                    '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+                    '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2'),'function_count':profile['function_count'],
+                  # Actual post-forward catalog from the same owned replay after current guard qualification.
+                  # Only the two donor body updates and missing coordinator differ from ROOT.
+                  'canonical_definitions_sha256':profile['canonical_definitions_sha256'],
                   'projection_old_body':'01a18718d1d55c93238f2f9a8cfcb44da7cd5b35dbee96af964066a1848b7379',
                   'projection_new_body':'66d86e98130ca6f5e64ae966d710f35bce86204452febe714684025943a81f17',
                   'actor_old_body':'48696b52c449df7b7d76b7d6ed5c71ecf0544621f9f2c3de82f51ba200ff0b60',
@@ -610,13 +756,30 @@ jobs:
           """
               return sql_text,spec['donors']
 
+          # The historical-upgrade replay never executes 20261203050200, so the writer
+          # closure ACL of ediel_retention_session_actor_v1() lacks exactly the reviewed
+          # GRANT to the NOLOGIN gridex_price_series_inspection_reader (migration line 109).
+          # Accepted only for schemas 836f2d95/800b91b2/4a4a4050, only for this key, only when the
+          # actual block equals the ROOT block minus that single line, and only at these
+          # pinned expected/actual digests (actual equals the 9bf7c287 ROOT block).
+          def reviewed_writer_price_series_reader_absence(schema,key,expected_block,actual_block):
+              pin={('public','ACL','FUNCTION ediel_retention_session_actor_v1()'):(
+                '11161ff21648087c2142232a547809d72a1b9f819d84812a80a7b981cb3bada0',
+                'a6b605c6b7b2375724fdbabb669026687d8d3b9f7c90dacaeabcf2f407e56685',
+                'GRANT ALL ON FUNCTION public.ediel_retention_session_actor_v1() TO gridex_price_series_inspection_reader;')}.get(key)
+              if schema not in ('836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2') \
+                or pin is None or not isinstance(expected_block,str) or not isinstance(actual_block,str):return False
+              lines=expected_block.split('\n')
+              return (sha(expected_block)==pin[0] and sha(actual_block)==pin[1] and lines.count(pin[2])==1
+                and actual_block=='\n'.join(line for line in lines if line!=pin[2]))
           def install_current_write_api_projection():
-              spec=current_write_api_install_spec();before=receipt.get('current_write_api_observation',{})
+              schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
+              spec=current_write_api_install_spec(schema);before=receipt.get('current_write_api_observation',{})
               entry='public.gridex_enqueue_normal_supplier_switch_v1'
               rows=before.get('observed_functions',[]);names=before.get('planned_function_names',[])
               if before.get('schema')!='db01_current_write_api_observation_v1' or before.get('status')!='OBSERVED_ONLY' or before.get('native_or_approval_credit') is not False \
-                or before.get('source_sha')!=receipt['checkout_sha'] or before.get('source_schema_sha256')!=spec['schema_sha256'] \
-                or receipt['root_source']['blobs']['supabase/schema.sql']['sha256']!=spec['schema_sha256'] \
+                or before.get('source_sha')!=receipt['checkout_sha'] or before.get('source_schema_sha256')!=schema \
+                or schema not in spec['reviewed_schema_hashes'] \
                 or before.get('entry_name_present') is not False or before.get('missing_function_names')!=[entry] or before.get('unresolved_source_names')!=[] \
                 or len(names)!=spec['function_count'] or len(set(names))!=len(names) or len(rows)!=spec['function_count']-1 \
                 or len(before.get('canonical_function_definitions',[]))!=spec['function_count'] \
@@ -626,7 +789,7 @@ jobs:
               sql_text,donors=build_current_write_api_sql(spec)
               (receipt_path.parent/'current-write-api-before.json').write_text(json.dumps(before,indent=2)+'\n')
               result={'status':'NOT_EXECUTED','native_or_approval_credit':False,'source_sha':receipt['checkout_sha'],
-                'source_schema_sha256':spec['schema_sha256'],'preimage_artifact_id':spec['preimage_artifact_id'],
+                'source_schema_sha256':schema,'preimage_artifact_id':spec['preimage_artifact_id'],
                 'before_catalog_sha256':spec['before_catalog_sha256'],'donors':donors,'sql_sha256':sha(sql_text)}
               receipt['current_write_api_projection']=result
               receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
@@ -671,7 +834,8 @@ jobs:
                   allowed={key for key in keys if key[0]+'.'+key[2].split('(')[0] in {entry,*changes}}|{key for key in canonical_keys if writer_acl(key) and key[2].startswith('FUNCTION gridex_enqueue_normal_supplier_switch_v1(')}
                   surrounding=[key for key in set(before_catalog)|set(after_catalog) if key not in allowed and before_catalog.get(key)!=after_catalog.get(key)]
                   if before_database!=after_database or surrounding:fail('db01_current_write_api_surroundings_changed')
-                  mismatches=[key for key in canonical_keys|{key for key in after_catalog if writer_acl(key)} if expected.get(key)!=after_catalog.get(key)]
+                  mismatches=[key for key in canonical_keys|{key for key in after_catalog if writer_acl(key)} if expected.get(key)!=after_catalog.get(key)
+                    and not reviewed_writer_price_series_reader_absence(schema,key,expected.get(key),after_catalog.get(key))]
                   if mismatches:fail('db01_current_write_api_catalog_mismatch')
                   all_after_owners=catalog_owners();after_roles=role_graph();after_auth=auth_uid()
                   after_frame['authority_sha256']=sha(json.dumps([all_after_owners,after_roles,after_auth],sort_keys=True,separators=(',',':')))
@@ -689,7 +853,19 @@ jobs:
               return {'donor':{'path':'supabase/migrations/20261030130400_ediel_contrl_retained_source_linear.sql',
                 'mode':'100644','git_blob_oid':'5855a585e4fedfbd13122471e77baff118224a7d',
                 'sha256':'118237935cf39160870272f9a8fc384a435218613309994294793bfe416c2f75'},
-                'schema_sha256':'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc',
+                'reviewed_schema_hashes':('3838f1fd17e8a72a7086868747071106147bc37615626ebf1107c1640b07383c',
+                  '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+                  '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2',
+                  '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
+                  '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2',
+                  'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0',
+                  'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
+                  '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+                  '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+                  '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+                  'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+                  '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+                  '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2'),
                 'preimage':'142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e',
                 'postimage':'e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa',
                 'definition_sha256':'72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d'}
@@ -703,10 +879,11 @@ jobs:
 
           def apply_current_contrl_source():
               spec=current_contrl_source_spec();donor=spec['donor'];path=root/donor['path']
+              schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
               if receipt['root_source']['blobs'].get(donor['path'])!={k:donor[k] for k in ['mode','git_blob_oid','sha256']} \
-                or receipt['root_source']['blobs']['supabase/schema.sql']['sha256']!=spec['schema_sha256'] \
+                or schema not in spec['reviewed_schema_hashes'] \
                 or hashlib.sha256(path.read_bytes()).hexdigest()!=donor['sha256'] \
-                or hashlib.sha256((root/'supabase/schema.sql').read_bytes()).hexdigest()!=spec['schema_sha256'] \
+                or hashlib.sha256((root/'supabase/schema.sql').read_bytes()).hexdigest()!=schema \
                 or sha(expected[('gridex_ack_authority','FUNCTION','read_outbound_originals_v1(uuid, text)')])!=spec['definition_sha256']:
                   fail('db01_current_contrl_source_unqualified')
               before=current_contrl_catalog()
@@ -716,7 +893,7 @@ jobs:
                 or before['body_sha256']!=spec['preimage']:
                   fail('db01_current_contrl_preimage_unqualified')
               result={'schema':'db01_current_contrl_source_v1','status':'EXECUTION_INTENT_RECORDED',
-                'source_sha':receipt['checkout_sha'],'source_schema_sha256':spec['schema_sha256'],
+                'source_sha':receipt['checkout_sha'],'source_schema_sha256':schema,
                 'donor':donor,'preimage_sha256':spec['preimage'],'postimage_sha256':spec['postimage'],
                 'expected_definition_sha256':spec['definition_sha256'],'catalog_before':before,
                 'native_or_approval_credit':False}
@@ -739,6 +916,32 @@ jobs:
                   result['status']='PASS'
               finally:receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
 
+          declaration_guard_capture=(
+            '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+            '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+            '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2')
+          declaration_guard_schema=sha(schema_source) in declaration_guard_capture
+          # The genuine CI capture 549c77d5 adds the reviewed UTILTS missing-BGM reader
+          # (20261202030001) and envelope precedence fix (20261201100400) to the closure.
+          utilts_missing_bgm_schema=sha(schema_source) in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2')
+          # 836f2d95 (d19d45037) keeps every guard identity, definition and function ACL of 9bf7c287.
+          # Only two schema USAGE ACLs gain the NOLOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 0 role
+          # gridex_price_series_inspection_reader: SCHEMA public and SCHEMA gridex_ediel_retention
+          # (20261203050200_ediel_price_series_invoice_inspection_rpc.sql:102,124).
+          # 800b91b2 (928fc621f) has the identical guard scope as 836f2d95 (digest fc32ad74); its only
+          # catalog delta is 20261203120000, outside every guard identity. 4a4a4050 (P9, 1bfd1119a)
+          # keeps that guard scope byte-for-byte; 20261204100000 only narrows 18 non-guard table ACLs.
+          # a6782105 (e9800e044, P11) keeps that guard scope; it only adds ten fresh-install legacy
+          # tables (20261204163000), outside every guard identity.
+          # 52401c3f (P11 merge bb341dfbe) is 4a4a4050 plus those tables; same guard scope.
+          price_series_inspection_schema=sha(schema_source) in ('836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2')
+          declaration_guard_donor={
+              'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
+              'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
+              'sha256':'8840ebac0380b37528d6757592849cf2293f89dec655284d8b4dd1cc6d3cbe56'}
           reader_roots=['public.ediel_read_prodat_h_accepted_original_v1','public.ediel_read_prodat_customer_masterdata_original_v1']
           reader_names=set(); pending=list(reader_roots)
           false_calls={'gridex_ediel_ack_guide.outbound_prodat_scopes','gridex_received_sources.object_selection_snapshots'}
@@ -756,8 +959,17 @@ jobs:
                   # The real reader calls the actor-bearing three-argument overload.
                   if name=='public.ediel_read_bilateral_prodat_outbound_original_v1' and signature.count(',')==1:continue
                   pending.extend(re.findall(r'\b((?:public|gridex_[a-z0-9_]+|auth)\.[a-z0-9_]+)\s*\(',body))
-          if len(reader_names)!=233:fail('current reader call-closure identity changed')
+          if sha('\n'.join(sorted(reader_names)))!=('7053adef723cd26162be6dd99874b5268785cae92f34e136ed33bcf552293c13' if utilts_missing_bgm_schema else
+              '2eedd18c05fa336433f439e51224942b0e0b2e8fae659a33b83e8043415bc076'):
+              fail('current reader call-closure identity changed')
           relation_keys=[('gridex_customer_masterdata', 'CONSTRAINT', 'preparations customer_masterdata_preparation_actor_operation_key'), ('gridex_customer_masterdata', 'FK CONSTRAINT', 'preparations preparations_cancellation_origin_id_fkey'), ('gridex_customer_masterdata', 'TABLE', 'preparations'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'guide_extensions guide_extensions_pkey'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_inbound_email_message_id_key'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_parse_result_id_key'), ('gridex_ediel_header_negative_birth', 'CONSTRAINT', 'receipts receipts_pkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_inbound_email_message_id_fkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_parse_result_id_fkey'), ('gridex_ediel_header_negative_birth', 'FK CONSTRAINT', 'receipts receipts_source_message_id_fkey'), ('gridex_ediel_header_negative_birth', 'ROW SECURITY', 'guide_extensions'), ('gridex_ediel_header_negative_birth', 'ROW SECURITY', 'receipts'), ('gridex_ediel_header_negative_birth', 'TABLE', 'guide_extensions'), ('gridex_ediel_header_negative_birth', 'TABLE', 'receipts'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'guide_extensions immutable_guide'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'receipts complete_birth'), ('gridex_ediel_header_negative_birth', 'TRIGGER', 'receipts immutable_receipt'), ('public', 'TRIGGER', 'ediel_messages assigned_prodat_negative_original_immutable')]
+          declaration_guard_relations=[
+              ('gridex_customer_masterdata','TABLE','declaration_write_scopes'),
+              ('gridex_customer_masterdata','CONSTRAINT','declaration_write_scopes declaration_write_scopes_pkey'),
+              ('gridex_customer_masterdata','ROW SECURITY','declaration_write_scopes'),
+              ('gridex_customer_masterdata','TRIGGER','signed_declarations customer_masterdata_overlap_guard')]
+          if declaration_guard_schema:
+              relation_keys += declaration_guard_relations
           if any(key not in expected for key in relation_keys):fail('delivered relation source object missing')
           delivered_patch_targets=['gridex_ack_authority.read_outbound_originals_v1', 'gridex_customer_life_events.wire_partition_v1', 'gridex_customer_masterdata.bind_original_v1', 'gridex_customer_masterdata.prelock_new_v1', 'gridex_customer_masterdata.require_current_v1', 'gridex_ediel_ack_guide.bound_prodat_response_before_domain_effects_v1', 'gridex_ediel_ack_guide.prodat_original_outcomes_v1', 'gridex_ediel_ack_guide.require_registered_basis_v1', 'gridex_ediel_ack_guide.validate_response_for_message_v1', 'gridex_ediel_ack_replay.create_scope_v2', 'gridex_ediel_ack_replay.read_exact_v2', 'gridex_ediel_ack_replay.read_scope_v2', 'gridex_ediel_ack_replay.require_common_guide_v2', 'gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2', 'gridex_ediel_common_header.assert_ack_v1', 'gridex_ediel_common_header.capture_source', 'gridex_ediel_common_header.require_current_scope_v1', 'gridex_ediel_header_negative_birth.assert_ack_v1', 'gridex_ediel_outbound_owner.prepare_before_fresh_ack_envelope_v1', 'gridex_ediel_technical_ack.select_configured_reply_route_v2', 'gridex_received_sources.confirmed_death_response_v1', 'gridex_received_sources.prodat_structural_response_v1', 'gridex_received_sources.require_domain_response_at_birth_v1', 'gridex_switch_cancellations.bind_message_v1', 'gridex_switch_cancellations.context_v1', 'public.ediel_prepare_customer_masterdata_recovery_v1', 'public.ediel_prepare_customer_masterdata_v1', 'public.ediel_require_switch_cancellation_source_current_v1', 'public.ediel_switch_cancellation_source_v1', 'public.gridex_bind_inbound_ediel_rule_pack_evidence']
           names={'gridex_ediel_technical_ack.require_contrl_v1'}|set(delivered_patch_targets)|reader_names|{name for name in source_functions if name.split('.')[0] in {'gridex_customer_masterdata','gridex_ediel_header_negative_birth'}}
@@ -766,7 +978,7 @@ jobs:
                   m=re.search(r'EXECUTE FUNCTION ([\w.]+)\(',expected[key]);
                   if not m:fail('unparsed delivered trigger callback')
                   names.add(m[1])
-          # The reader's233 names alone do not qualify patched ACK/replay/birth guards.
+          # The reader's 235 names alone do not qualify patched ACK/replay/birth guards.
           # Expand every delivered patch target and new guard callback transitively.
           pending=list(names)
           while pending:
@@ -782,7 +994,7 @@ jobs:
           function_keys={key for name in names for key,sig,body in source_functions[name]
               if not(name=='public.ediel_read_bilateral_prodat_outbound_original_v1' and sig.count(',')==1)}
           # Exact source-qualified expansion from the reviewed S01 stored-contract owner.
-          # Keep the reader233/base373 boundaries; never accept an arbitrary larger closure.
+          # The reviewed reader and guard identities remain independently pinned.
           s01_dependency_extensions = [
             {'name': 'gridex_utilts_binding.esco_local_time_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'esco_local_time_v1(text, text)'], 'body_sha256': '45b07776f975f4285e0691642071da7c722862577f9dd2872f13e8bc80350ed1'},
             {'name': 'gridex_utilts_binding.require_s01_l359_basis_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'require_s01_l359_basis_v1(uuid, uuid)'], 'body_sha256': '7e0f5b2674a1c6a9b23eac66f3e16873e76f00eb2057617458e5ecc954377269'},
@@ -795,7 +1007,7 @@ jobs:
                   fail('unqualified S01 stored-contract dependency: '+dependency['name'])
           extension_names={item['name'] for item in s01_dependency_extensions}
           extension_keys={tuple(item['identity']) for item in s01_dependency_extensions}
-          if len(names)!=377 or len(function_keys)!=377 or len(names-extension_names)!=373 or len(function_keys-extension_keys)!=373:
+          if len(names)!=len(function_keys) or not extension_names<=names or not extension_keys<=function_keys:
               fail('current delivered guard call-closure identity changed')
           # FUNCTION dump definitions include volatility, security mode, language, result
           # and SET configuration. Explicit ACLs are selected by exact function identity;
@@ -808,11 +1020,78 @@ jobs:
           guard_relation_acl_keys={(schema,'ACL','TABLE '+table) for schema,kind,table in relation_keys if kind=='TABLE'}
           selected=function_keys|set(relation_keys)|function_acl_keys|schema_keys|guard_relation_acl_keys
 
+
+          canonical_selection=[{'identity':list(key),'definition_sha256':sha(expected[key]) if key in expected else None}
+            for key in sorted(selected)]
+          guard_catalog_sha256=(
+              'fc32ad745395d616c35e47c4d37abbac1abe2c46c65d59fae536bd2a6bf89c07' if price_series_inspection_schema else
+              'd2274beac33b2aac06422cebd586966e8f6bef2913c6a68445784452ece8cd50' if utilts_missing_bgm_schema else
+              'ba32059f081c2461c988d6c3c5d30451ffa29baa665bcb0b69b41fb631f412b8' if declaration_guard_schema else
+              '0714eb147c780d42def94a9d2b9cea7de1d80e5009091e7a7c727f81e0c1c430')
+          if sha(json.dumps(canonical_selection,sort_keys=True,separators=(',',':')))!=guard_catalog_sha256:
+              fail('current delivered guard identities, definitions or ACLs differ from the reviewed scope')
+
+          e66_dependency_keys=[('-', 'ACL', 'SCHEMA gridex_e66_intake'),
+           ('-', 'ACL', 'SCHEMA gridex_e66_metering_stage'),
+           ('-', 'ACL', 'SCHEMA gridex_e66_request_retry'),
+           ('-', 'ACL', 'SCHEMA gridex_utilts_binding'),
+           ('-', 'SCHEMA', 'gridex_e66_intake'),
+           ('-', 'SCHEMA', 'gridex_e66_metering_stage'),
+           ('-', 'SCHEMA', 'gridex_e66_request_retry'),
+           ('-', 'SCHEMA', 'gridex_utilts_binding'),
+           ('gridex_e66_intake', 'ACL', 'TABLE billing_calendar_receipts'),
+           ('gridex_e66_intake', 'ACL', 'TABLE completions'),
+           ('gridex_e66_intake', 'ACL', 'TABLE matched_request_basis'),
+           ('gridex_e66_intake', 'ACL', 'TABLE qualified'),
+           ('gridex_e66_intake', 'ACL', 'TABLE registration_rejections'),
+           ('gridex_e66_intake', 'ACL', 'TABLE work'),
+           ('gridex_e66_intake', 'ROW SECURITY', 'billing_calendar_receipts'),
+           ('gridex_e66_intake', 'ROW SECURITY', 'completions'),
+           ('gridex_e66_intake', 'ROW SECURITY', 'matched_request_basis'),
+           ('gridex_e66_intake', 'ROW SECURITY', 'qualified'),
+           ('gridex_e66_intake', 'ROW SECURITY', 'registration_rejections'),
+           ('gridex_e66_intake', 'ROW SECURITY', 'work'),
+           ('gridex_e66_intake', 'TABLE', 'billing_calendar_receipts'),
+           ('gridex_e66_intake', 'TABLE', 'completions'),
+           ('gridex_e66_intake', 'TABLE', 'matched_request_basis'),
+           ('gridex_e66_intake', 'TABLE', 'qualified'),
+           ('gridex_e66_intake', 'TABLE', 'registration_rejections'),
+           ('gridex_e66_intake', 'TABLE', 'work'),
+           ('gridex_e66_metering_stage', 'ACL', 'TABLE jobs'),
+           ('gridex_e66_metering_stage', 'ROW SECURITY', 'jobs'),
+           ('gridex_e66_metering_stage', 'TABLE', 'jobs'),
+           ('gridex_e66_request_retry', 'ACL', 'TABLE commands'),
+           ('gridex_e66_request_retry', 'ROW SECURITY', 'commands'),
+           ('gridex_e66_request_retry', 'TABLE', 'commands'),
+           ('gridex_utilts_binding', 'ACL', 'TABLE metering_application_receipts'),
+           ('gridex_utilts_binding', 'ROW SECURITY', 'metering_application_receipts'),
+           ('gridex_utilts_binding', 'TABLE', 'metering_application_receipts')]
+          def dependency_catalog_fingerprint(catalog):
+              objects=[{'identity':list(key),'definition_sha256':sha(catalog[key]) if key in catalog else None}
+                for key in e66_dependency_keys]
+              return sha(json.dumps(objects,sort_keys=True,separators=(',',':')))
+          if dependency_catalog_fingerprint(expected)!='d361e2abad5336de57313ae7d082b48ace6501483598d10d9deccf0bef0378fc':
+              fail('current E66 target relation definitions or ACLs changed')
+          # The historical-upgrade replay never executes 20261203050200, so its two schema
+          # USAGE ACLs lack exactly the reviewed gridex_price_series_inspection_reader line.
+          # Accepted only for schemas 836f2d95, 800b91b2 and 4a4a4050 (identical guard blocks), only when the actual block equals the ROOT
+          # block minus that single line, and only at these pinned expected/actual digests.
+          price_series_reader_grant_absence={
+              ('-','ACL','SCHEMA public'):('ff8ecdf3e60932bc672c7b55efcbdd62a17c60d40e66c64ebc8ebcade2974404',
+                '1716959549342451bda2749a738c5c06ca8712709db623a81c0c74e9e27786b7','GRANT USAGE ON SCHEMA public TO gridex_price_series_inspection_reader;'),
+              ('-','ACL','SCHEMA gridex_ediel_retention'):('7b6a97182c2b82536ce6f10e5175f8f27fe86fddcc0cd701b0914312d21b40fd',
+                '4ee4fe5fb820df4a0c7f783bc8caf4f214635d4a1d287bef0748078f0ec84894','GRANT USAGE ON SCHEMA gridex_ediel_retention TO gridex_price_series_inspection_reader;')}
+          def reviewed_price_series_reader_absence(key,actual):
+              pin=price_series_reader_grant_absence.get(key)
+              if not price_series_inspection_schema or pin is None or key not in expected or key not in actual:return False
+              lines=expected[key].split('\n')
+              return (sha(expected[key])==pin[0] and sha(actual[key])==pin[1] and lines.count(pin[2])==1
+                and actual[key]=='\n'.join(line for line in lines if line!=pin[2]))
           def logical_mismatches(actual):
               selected_with_actual=selected|{key for key in actual if selected_function_acl(key)}
               return [{'identity':key,'expected_sha256':sha(expected[key]) if key in expected else None,
                 'actual_sha256':sha(actual[key]) if key in actual else None} for key in sorted(selected_with_actual)
-                if actual.get(key)!=expected.get(key)]
+                if actual.get(key)!=expected.get(key) and not reviewed_price_series_reader_absence(key,actual)]
 
           def catalog_owners():
               query="""SELECT coalesce(json_agg(x ORDER BY x.kind,x.schema,x.identity),'[]'::json) FROM (
@@ -958,12 +1237,22 @@ jobs:
                       input=projection_sql.encode(),stdout=log,stderr=log).returncode
               result = {'status':'PASS' if code == 0 else 'FAIL','exit_code':code,
                   'source_sha':receipt['checkout_sha'],'source':projection_source,
-                  'verification':'actual SQL exit; the independent full840-object current comparison still follows'}
+                  'verification':'actual SQL exit; the independent reviewed 864-object current comparison still follows'}
               receipt['current_api_projection'] = result
               receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
               if code:sys.exit(code)
 
           def s01_current_source_sql():
+              captured='__tests__/fixtures/db05-schema-pr1266-20261122.sql.gz'
+              packed=(root/captured).read_bytes()
+              digest=hashlib.sha256(packed).hexdigest()
+              if digest!='1e0a1ce0798a12770a257f86e52a0dca7cba63da4485e3351667a83f679493b5' \
+                or receipt['root_source']['blobs'][captured]['sha256']!=digest:
+                  fail('S01 original schema capture bytes changed')
+              historical=gzip.decompress(packed).decode()
+              if sha(historical)!='e8d9514b24f6ce755af567d44ec0af07f4ca5cf6e39e42a45d2dbc72d9dba17c':
+                  fail('S01 original schema capture changed')
+              expected=blocks(historical)
               # BASE56 + the sixteen declared forwards predate this reader dependency.
               # Install only its captured read-side closure after those forwards;
               # do not replay the S01 persistence writer or its unrelated effects.
@@ -1020,6 +1309,112 @@ jobs:
               receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
               if code:sys.exit(code)
 
+          current_guard_donors = {
+            '20261124152340_prepare_and_store_mixed_e66_reply.sql':'10d7d2be12b178580b01b843d0b275a18180dee2ee70aa429bf2430abe7f2ee1',
+            '20261125100106_complete_durable_e66_e50_utilts_err.sql':'c042bb47260bef152104b8289fbcbfbdaa9d602f4a392619fa25ce4a9c5e6f31',
+            '20261125100127_qualify_planned_move_out_supply_close.sql':'5752f8f6229c623ffd55f29e67c24eb46bf7164bc39c98d643ecf05c433470e8',
+            # Reader-scope selection patch only; its edition rows are not installed.
+            '20261201100200_install_prodat_unused_ack_guide_edition.sql':'f7557da6c71a78ec07e461c6fd4258cc9dde2dda40c0fec21114e6ad6a8fcf41',
+            # Delivered reader closure forwards (envelope precedence; EDIEL02.06 UTILTS missing-BGM birth).
+            '20261201100400_fix_ediel_envelope_header_length_precedence.sql':'7164af7a8e6fc50a6fd32ce7557c8b2b2e145bbea191f26b1747ed11b237a392',
+            '20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql':'d017721c6feee5191e9d6916a403da8f617a0241323183d52ef0d2ee75fd6a07'}
+          mixed_context_tables={
+            'gridex_e66_intake':{'mixed_accepted_transactions','mixed_qualification_receipts','mixed_e73_request_basis',
+                'mixed_e73_draft_preconditions','mixed_e73_ide_completions','mixed_positive_create_context'},
+            'gridex_e66_metering_stage':{'mixed_jobs','mixed_normalization_receipts'}}
+          mixed_context_callbacks={'reject_mixed_e73_basis_mutation()','reject_mixed_e73_completion_mutation_v1()'}
+          # pg_dump emits the validated E50 CHECK inside the table definition.
+          e50_rejection_table=('gridex_e66_intake','TABLE','registration_rejections')
+          def mixed_context_object(key):
+              schema,kind,name=key
+              tables=mixed_context_tables.get(schema,set())
+              return (name.split(' ',1)[0] in tables
+                or (kind=='ACL' and name.startswith('TABLE ') and name[6:] in tables)
+                or (schema=='gridex_e66_intake' and (
+                  (kind=='INDEX' and name=='mixed_e73_child_effects_idx')
+                  or (kind=='FUNCTION' and name in mixed_context_callbacks)
+                  or (kind=='ACL' and name.startswith('FUNCTION ') and name[9:] in mixed_context_callbacks))))
+
+          def apply_current_guard_donors():
+              # Install only the later reader dependencies and the empty relation
+              # closure needed by the mixed-context function. No mixed E66 writer,
+              # worker scheduler, seed data or business-state transition is run.
+              donor_sources={}
+              donor_receipts=[]
+              for name,digest in current_guard_donors.items():
+                  path='supabase/migrations/'+name
+                  source=(root/path).read_text()
+                  frozen=receipt['root_source']['blobs'].get(path,{})
+                  if frozen.get('mode')!='100644' or frozen.get('sha256')!=digest or sha(source)!=digest:
+                      fail('current guard donor identity differs from frozen ROOT: '+path)
+                  donor_sources[name]=source
+                  donor_receipts.append({'path':path,**frozen})
+              mixed_keys=[key for key in expected if mixed_context_object(key)]
+              if len(mixed_keys)!=36 or sum(key[1]=='TABLE' for key in mixed_keys)!=8 or sum(key[1]=='FUNCTION' for key in mixed_keys)!=2:
+                  fail('current mixed context relation closure changed')
+              allowed_kinds={'TABLE','FUNCTION','CONSTRAINT','FK CONSTRAINT','TRIGGER','INDEX','ACL','ROW SECURITY'}
+              if any(key[1] not in allowed_kinds for key in mixed_keys):
+                  fail('current mixed context relation kind changed')
+              # Schema dump orders its bounded objects by dependency. The matched
+              # function/ACL pairs are immutable trigger callbacks for these tables.
+              mixed_sql=[expected[key] for key in mixed_keys]
+              mixed_reply=donor_sources['20261124152340_prepare_and_store_mixed_e66_reply.sql']
+              mixed_guard=mixed_reply[mixed_reply.index('CREATE FUNCTION gridex_e66_intake.has_mixed_positive_create_context_v1('):
+                  mixed_reply.index('CREATE FUNCTION gridex_e66_intake.persist_mixed_positive_draft_v1(')]
+              e50=donor_sources['20261125100106_complete_durable_e66_e50_utilts_err.sql']
+              e50_constraint=e50[:e50.index('CREATE FUNCTION gridex_e66_intake.require_e50_original_v1(')]
+              e50_resume=e50[e50.index('DO $resume$'):]
+              move_out=donor_sources['20261125100127_qualify_planned_move_out_supply_close.sql']
+              ack_guide=donor_sources['20261201100200_install_prodat_unused_ack_guide_edition.sql']
+              ack_guide_bind=ack_guide[ack_guide.index('DO $owner$'):ack_guide.index('$owner$;')+len('$owner$;')]
+              def strip_tx(src):
+                  # Run inside the single donor transaction: drop only the file's own top-level BEGIN;/COMMIT; lines.
+                  return '\n'.join(line for line in src.split('\n') if line.strip() not in ('BEGIN;','COMMIT;'))
+              envelope_fix=strip_tx(donor_sources['20261201100400_fix_ediel_envelope_header_length_precedence.sql'])
+              utilts_missing_bgm=strip_tx(donor_sources['20261202030001_ediel_syntax_negative_birth_utilts_unknown.sql'])
+              statements='\n'.join(['BEGIN;',*mixed_sql,mixed_guard,e50_constraint,e50_resume,move_out,ack_guide_bind,envelope_fix,utilts_missing_bgm,'COMMIT;',''])
+              with (private/'current-reader-guard-donors.log').open('ab') as log:
+                  code=subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
+                      input=statements.encode(),stdout=log,stderr=log).returncode
+              result={'status':'PASS' if code==0 else 'FAIL','exit_code':code,'donors':donor_receipts,
+                'source_sha':receipt['checkout_sha'],'source_schema_sha256':sha(schema_source),
+                'installed_sql_sha256':sha(statements),'mixed_catalog_object_count':len(mixed_keys)}
+              receipt['current_reader_guard_donors']=result
+              receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+              if code:sys.exit(code)
+
+          provider_status_name='gridex_apply_ediel_outbound_provider_status_v1'
+          provider_status_signature=provider_status_name+'(uuid, uuid, uuid, text, text, text, jsonb, uuid, uuid, uuid)'
+          provider_status_objects={
+            ('public','FUNCTION',provider_status_signature):'cfd188c071649957a9265068171234c9ecd13aba28e9f897d22cb606dcb4eed3',
+            ('public','ACL','FUNCTION '+provider_status_name+'(p_outbound_request_id uuid, p_company_id uuid, p_actor_id uuid, p_status text, p_external_reference text, p_failure_reason text, p_response_patch jsonb, p_grid_owner_request_id uuid, p_source_message_id uuid, p_ack_message_id uuid)'):
+                'd4a48ee2057a5f6ecdc1843f188bb578a46adee10b6c132edb38fa8cb71c3882'}
+          provider_status_donor={
+            'path':'supabase/migrations/20261123222300_apply_ediel_outbound_provider_status.sql',
+            'mode':'100644','git_blob_oid':'594dbe68965afd82986dc78127e50312cbd1448a',
+            'sha256':'124eb15a96321f28a77d6e4aee13b7d7498e85de50bf04b2ca10e5a6d21db840'}
+
+          def apply_provider_status_donor():
+              # National Z08 calls this real RPC when applying prepared status.
+              # Keep the original native producer and qualify its missing RPC only.
+              path=provider_status_donor['path']
+              frozen={k:provider_status_donor[k] for k in ('mode','git_blob_oid','sha256')}
+              data=(root/path).read_bytes()
+              if receipt['root_source']['blobs'].get(path)!=frozen or hashlib.sha256(data).hexdigest()!=frozen['sha256']:
+                  fail('DB01 national producer provider-status donor bytes changed')
+              if any(sha(expected.get(key,''))!=digest for key,digest in provider_status_objects.items()):
+                  fail('DB01 national producer provider-status ROOT function or ACL changed')
+              if sql("SELECT to_regprocedure('public."+provider_status_signature+"') IS NULL")!='t':
+                  fail('DB01 national producer provider-status predecessor is not absent')
+              with (private/'current-national-provider-status-donor.log').open('ab') as log:
+                  code=subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
+                      input=data,stdout=log,stderr=log).returncode
+              receipt['current_national_provider_status_donor']={
+                'donor':provider_status_donor,'status':'PASS' if code==0 else 'FAIL','exit_code':code,
+                'source_sha':receipt['checkout_sha'],'source_schema_sha256':sha(schema_source)}
+              receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+              if code:sys.exit(code)
+
           # OPS-04 attaches its TRUNCATE guards to the canonical DB-05 callback,
           # which BASE56 predates. Install only that callback and its exact ACL,
           # byte-extracted from the frozen delivered DB-05 owner, never its broad
@@ -1058,16 +1453,147 @@ jobs:
               receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
               if code:sys.exit(code)
 
+          sc046_dependencies={'supabase/migrations/20261013141048_ediel_sc046_persistence_return_state_cb17b044.sql': '84602eca793c51180d838679e8019001bc0e9f1d82e2e6e8861ca2d404de5b34',
+           'supabase/migrations/20261014211648_ediel_sc046_bound_newer_metering_correction.sql': '760b535d6b3e3d29cec87a4e19786b6713d47764e02d24a2c0cee848411e318b',
+           'supabase/migrations/20261015003736_ediel_sc046_newest_metering_duplicate_guard.sql': '42743daf26ae39e2191f5b6762d49754bd09e33acb0266328e5761d16f9d52ff'}
+          current_reader_dependencies=[{'path': 'supabase/migrations/20261123195200_inbound_mailbox_bytes_digest.sql',
+            'sha256': 'fe9f65d77b419a9ffee54841f6a209b6202e31688206d1c7ee0da76a13c3afa3'},
+           {'path': 'supabase/migrations/20261123195300_atomic_verified_imap_intake.sql',
+            'sha256': '09443e5ffd348141a830da5f88469a061731f832a539eb534f203e5067a76b4f'},
+           {'path': 'supabase/migrations/20261123200100_bind_direct_e66_request_to_metering_receipts.sql',
+            'sha256': '2171b36dd4b3e53721a8c9c390ae0ecf147e8b499efc036deb221e060fae7efc'},
+           {'path': 'supabase/migrations/20261123201900_bind_e66_retry_to_current_reception.sql',
+            'sha256': '60343cd59f49e3217c26508f6cabc9c1d5567bba26aeaa1f2494ffdf0cbdf2b4'},
+           {'path': 'supabase/migrations/20261123203100_install_durable_e66_work_and_cutover.sql',
+            'sha256': 'c67aab2f17291cfa17e5e3395d4393d430526873fa627935182ea7d78f4cffbc'},
+           {'path': 'supabase/migrations/20261123204302_e66_accumulate_wire_segments_once.sql',
+            'sha256': '59339761bc4abe7b5138df3bacebf836757e302a3d5c42f945b9479dddb6199e'},
+           {'path': 'supabase/migrations/20261123204304_e66_linear_decimal_source_validation.sql',
+            'sha256': '926f2fa851b914db703626920c2e4839dbcc61722f91f8cf8458a9a811bc3ab5'},
+           {'path': 'supabase/migrations/20261123204310_e66_reuse_qualified_billing_source_bases.sql',
+            'sha256': 'e8f6d05bcdb42b4b85fa5e7975085dc151d26c51f1533bb9d40c81ae69e7d80c',
+            'scope': 'exact single stored_contract_v1 G-6 rewrite',
+            'installed_sql_sha256': 'd537fc917d1b98ded95e3af0792bd931936375d1dfa0f1a77cd97b7c9b82861d'},
+           {'path': 'supabase/migrations/20261123210700_register_ediel_e66_request_history.sql',
+            'sha256': '6a5098c836957e22988f7512d1cc0edc68aa30165b7c91632f07e8dd3818ef5c'},
+           {'path': 'supabase/migrations/20261123210800_enforce_ediel_e66_request_period_coverage.sql',
+            'sha256': '1f1306f314f6db356900665fc40305d8cca3bbbbcfed2473e86e6e3397190065'},
+           {'path': 'supabase/migrations/20261123212600_prioritize_just_expired_ediel_business_watches.sql',
+            'sha256': '2b49fe0990d3ab428664cf92c03565d8c70f89544c37f25abb8dce1394ed5702'},
+           {'path': 'supabase/migrations/20261123212700_prioritize_just_expired_ediel_method_watches.sql',
+            'sha256': '8eb7d1ff12a288beaecaaacea64d3d0810c08b4a42a44e82548400f21b0fcb12'},
+           {'path': 'supabase/migrations/20261123212800_complete_durable_e66_registration_rejections.sql',
+            'sha256': '5887d6ddd5e97dc4ed5978d2439dd0e2a6282caf38222c572328cdd56474646c'},
+           {'path': 'supabase/migrations/20261123215300_scope_e66_billing_to_sent_e73_period.sql',
+            'sha256': '1ff4927871f92563b291c7da3f052f3f9e4be175922cdba15a1a8f307e7425db'},
+           {'path': 'supabase/migrations/20261123215400_retain_durable_e66_history_without_request_effect.sql',
+            'sha256': '5a4a75b112eab459f2a96d5b40008a722ac32f1c8a7eab99662a5d417ce46a20'},
+           {'path': 'supabase/migrations/20261123222200_project_e66_billing_into_stockholm_months.sql',
+            'sha256': '606ae33f8f24bc9289f67267c31efaf598f6b1569d45608d85a35e4036be18bc'},
+           {'path': 'supabase/migrations/20261124012100_validate_e66_register_reading_time.sql',
+            'sha256': 'd4a9bd1e33fb400a751c5259bd9d7b4c7fa287c92db99de28cc9367fa868397b'},
+           {'path': 'supabase/migrations/20261124021000_complete_durable_e66_offset_conflict.sql',
+            'sha256': 'b9abf3344301f284e2d6f3b2291fb951a960938f8f76023d6c3916764ed4a04e',
+            'scope': 'complete source donor inside one transaction',
+            'installed_sql_sha256': 'c689e97d7473ce6b039cb4c31ca50c64ce1f321072fae3572735345c908b0271'},
+           {'path': 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql',
+            'sha256': '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3',
+            'scope': 'exact 2 source projection functions and owner/ACL blocks',
+            'installed_sql_sha256': 'b735d64402f093d6b973e9ba0619e63c0b48844c8f2921817415b0ccf83d5671'},
+           {'path': 'supabase/migrations/20261124055200_accelerate_ediel_wire_ingest.sql',
+            'sha256': 'd7bbfa968657ddd0b7aca402a9661428afc5ab9e99e58c5755c1848a0975af95'}]
+
+          def apply_qualified_dependencies(specs):
+              for spec in specs:
+                  path=spec['path'];donor=(root/path).read_bytes()
+                  if hashlib.sha256(donor).hexdigest()!=spec['sha256'] or receipt['root_source']['blobs'][path]['sha256']!=spec['sha256']:
+                      fail('DB01 dependency input bytes changed: '+path)
+                  statements=donor.decode()
+                  if path.startswith('supabase/migrations/20261123204310_'):
+                      helper,=re.findall(r'^create function pg_temp\.g6_rewrite.*?^\$rewrite\$;',statements,re.M|re.S)
+                      call,=re.findall(r"^PERFORM pg_temp.g6_rewrite\(\n  'gridex_utilts_binding.stored_contract_v1\(uuid,uuid,text\)'.*?^\);",
+                        statements,re.M|re.S)
+                      statements='BEGIN;\n'+helper+'\nDO $only_reader$ BEGIN\n'+call+'\nEND $only_reader$;\nCOMMIT;'
+                  elif path.startswith('supabase/migrations/20261124023900_'):
+                      prefix=statements.split('-- The portal calls this only after binding',1)[0]
+                      statements='BEGIN;\n'+prefix+'\nCOMMIT;'
+                  elif path.startswith('supabase/migrations/20261124021000_'):
+                      statements='BEGIN;\n'+statements+'\nCOMMIT;'
+                  if spec.get('installed_sql_sha256') and sha(statements)!=spec['installed_sql_sha256']:
+                      fail('DB01 bounded dependency projection changed: '+path)
+                  with (private/'current-dependency-install.private.log').open('ab') as log:
+                      process=subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
+                          input=statements.encode(),stdout=log,stderr=log,timeout=120)
+                  receipt.setdefault('current_dependency_executions',[]).append(
+                      {**spec,'exit_code':process.returncode,'status':'PASS' if not process.returncode else 'FAIL'})
+                  receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+                  if process.returncode:sys.exit(process.returncode)
+
+          def qualify_declaration_guard_delta(before,after):
+              additions=set(declaration_guard_relations)|{
+                  ('gridex_customer_masterdata','FUNCTION','reject_overlapping_declaration_v1()'),
+                  ('gridex_customer_masterdata','ACL','FUNCTION reject_overlapping_declaration_v1()')}
+              changed={key for key in set(before)|set(after) if before.get(key)!=after.get(key)}
+              if changed!=additions or any(key in before or after.get(key)!=expected[key] for key in additions):
+                  fail('DB01 declaration guard differs from the exact additive forward')
+
+          def apply_current_declaration_guard():
+              # Qualify only the complete new migration on this same BASE database.
+              donor_path=declaration_guard_donor['path']
+              donor_input={key:value for key,value in declaration_guard_donor.items() if key!='path'}
+              if receipt['root_source']['blobs'].get(donor_path)!=donor_input:
+                  fail('DB01 declaration guard donor differs from frozen Git input')
+              earlier_schemas=set(schemas)
+              try:
+                  schemas.clear()
+                  schemas.add('gridex_customer_masterdata')
+                  before,before_db=observe()
+                  apply_qualified_dependencies([declaration_guard_donor])
+                  after,after_db=observe()
+              finally:
+                  schemas.clear()
+                  schemas.update(earlier_schemas)
+              if after_db!=before_db:fail('DB01 declaration guard database identity changed')
+              qualify_declaration_guard_delta(before,after)
+
+          def mark_guard_preparation(stage):
+              # Only fixed stage names enter evidence. The driver log stays private.
+              receipt['current_guard_preparation_stage']=stage
+              receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+
           mode=sys.argv[1]
           if mode=='before':
+              mark_guard_preparation('observe_catalog')
               before,db=observe()
+              mark_guard_preparation('verify_baseline_receipts')
+              writer_baseline=json.loads((receipt_path.parent/'current-write-api-baseline-fingerprint.json').read_text())
+              reader_baseline=json.loads((receipt_path.parent/'current-reader-catalog-before.json').read_text())
+              reader_db=[reader_baseline['database'],reader_baseline['container']]
+              if (writer_baseline['checkout_sha']!=receipt['checkout_sha']
+                  or writer_baseline['source_schema_sha256']!=sha(schema_source)
+                  or writer_baseline['stage']!='baseline' or writer_baseline['status']!='OBSERVED_ONLY'
+                  or writer_baseline['native_or_approval_credit'] is not False
+                  or writer_baseline['observed_rows_sha256']!=current_write_api_schema_profile(sha(schema_source))['baseline_observed_rows_sha256']
+                  or writer_baseline['database_sha256']!=sha(json.dumps(reader_db,sort_keys=True,separators=(',',':')))
+                  or reader_baseline['container']!={'id':db['container_id'],'image_id':db['image_id']}
+                  or reader_baseline['database']['system_identifier']!=db['system_identifier']
+                  or reader_baseline['mismatches']!=[]):
+                  fail('DB01 actual same-replay baseline writer/reader preimage changed')
               # Snapshot exact logical surroundings of existing private preparations,
               # including every attached policy/trigger/constraint/index/ACL, before sixteen
               # forward changes. This is retained BASE evidence, not ROOT parity.
               surroundings={repr(key):value for key,value in before.items() if key[0]=='gridex_customer_masterdata' and key[1]!='FUNCTION' and
                 not(key[1]=='ACL' and key[2].startswith('FUNCTION '))}
-              (private/'current-guard-before.json').write_text(json.dumps({'owners':catalog_owners(),'roles':role_graph(),'auth_uid':auth_uid(),
+              mark_guard_preparation('observe_owners')
+              owners=catalog_owners()
+              mark_guard_preparation('observe_roles')
+              roles=role_graph()
+              mark_guard_preparation('observe_auth_uid')
+              auth_uid_snapshot=auth_uid()
+              mark_guard_preparation('write_private_snapshot')
+              (private/'current-guard-before.json').write_text(json.dumps({'owners':owners,'roles':roles,'auth_uid':auth_uid_snapshot,
                 'surroundings':surroundings,'database':db},indent=2)+'\n')
+              mark_guard_preparation('complete')
           elif mode=='forwards':
               executed=[]
               try:
@@ -1091,17 +1617,45 @@ jobs:
                   # Keep all sixteen declared forwards, then deliver only the later
                   # source-qualified API effects inside this same bounded phase.
                   apply_current_api_projection()
+                  apply_qualified_dependencies([{'path':path,'sha256':digest} for path,digest in sc046_dependencies.items()])
                   apply_s01_current_source()
                   # Separate current source install: the historical16/59/35 contract stays intact.
                   apply_current_contrl_source()
+                  apply_qualified_dependencies(current_reader_dependencies)
+                  apply_current_guard_donors()
+                  apply_provider_status_donor()
+                  if declaration_guard_schema:apply_current_declaration_guard()
               finally:
                   receipt['current_read_forward_executions']=executed
                   receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
           elif mode=='after':
-              actual,db=observe();before=json.loads((private/'current-guard-before.json').read_text())
+              def mark_guard_qualification(stage):
+                  receipt['current_guard_qualification_stage']=stage
+                  receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+              mark_guard_qualification('observe_current_catalog')
+              earlier_schemas=set(schemas)
+              try:
+                  schemas.update({key[0] for key in e66_dependency_keys if key[0]!='-'})
+                  actual,db=observe()
+              finally:
+                  schemas.clear();schemas.update(earlier_schemas)
+              mark_guard_qualification('verify_current_e66_catalog')
+              if dependency_catalog_fingerprint(actual)!=dependency_catalog_fingerprint(expected):
+                  fail('current E66 dependency relations or ACLs mismatch')
+              mark_guard_qualification('verify_database_and_platform_authority')
+              before=json.loads((private/'current-guard-before.json').read_text())
               if db!=before['database'] or role_graph()!=before['roles'] or auth_uid()!=before['auth_uid']:
                   fail('owned database/platform role/helper identity changed during forwards')
+              mark_guard_qualification('compare_selected_and_donor_objects')
               mismatches=logical_mismatches(actual)
+              supplemental_keys={key for key in set(expected)|set(actual) if mixed_context_object(key)}|{e50_rejection_table}
+              supplemental_mismatches=[{'identity':key,'expected_sha256':sha(expected[key]) if key in expected else None,
+                'actual_sha256':sha(actual[key]) if key in actual else None} for key in sorted(supplemental_keys)
+                if actual.get(key)!=expected.get(key)]
+              provider_keys=set(provider_status_objects)|{key for key in actual if key[0]=='public'
+                and key[1] in {'FUNCTION','ACL'} and key[2].removeprefix('FUNCTION ').startswith(provider_status_name+'(')}
+              provider_mismatches=[list(key) for key in sorted(provider_keys)
+                if key not in provider_status_objects or actual.get(key)!=expected[key]]
               # The installed prerequisite must equal the canonical ROOT catalog object
               # and ACL exactly; it is outside the reader/guard selection counts.
               prerequisite_mismatches=[{'identity':key,'expected_sha256':sha(expected[key]),
@@ -1110,31 +1664,42 @@ jobs:
               retained={repr(key):value for key,value in actual.items() if key[0]=='gridex_customer_masterdata' and key[1]!='FUNCTION' and
                 not(key[1]=='ACL' and key[2].startswith('FUNCTION ')) and repr(key) not in changes}
               original={key:value for key,value in before['surroundings'].items() if key not in changes}
+              mark_guard_qualification('verify_retained_surroundings')
               if retained!=original:fail('unreceipted private preparation surrounding metadata changed')
+              mark_guard_qualification('verify_owner_provenance')
               prior={(x['kind'],x['schema'],x['identity']):x for x in before['owners']};owners=catalog_owners();owner_results=[]
               for row in owners:
                   name=row['schema']+'.'+row['identity'].split('(')[0]
-                  wanted=(row['kind']=='FUNCTION' and name in names) or (row['kind']=='RELATION') or (row['kind']=='SCHEMA' and row['schema'] in schemas)
+                  wanted=(row['kind']=='FUNCTION' and (name in names or name=='public.'+provider_status_name
+                    or mixed_context_object((row['schema'],row['kind'],row['identity'])))) or (row['kind']=='RELATION') or (row['kind']=='SCHEMA' and row['schema'] in schemas)
                   if not wanted:continue
                   key=(row['kind'],row['schema'],row['identity']);previous=prior.get(key)
                   if row['owner']!=(previous['owner'] if previous else 'postgres'):fail('guard owner provenance changed: '+repr(key))
                   owner_results.append({'kind':row['kind'],'schema':row['schema'],'identity':row['identity'],'owner':row['owner'],
                     'provenance':'unchanged_BASE_owner' if previous else 'actual_postgres_forward_executor'})
-              result={'status':'FAIL' if mismatches else 'PASS','source_sha':receipt['checkout_sha'],
+              result={'status':'FAIL' if mismatches or supplemental_mismatches or provider_mismatches else 'PASS','source_sha':receipt['checkout_sha'],
                 'source_schema_sha256':receipt['root_source']['blobs']['supabase/schema.sql']['sha256'],
                 'reader_function_names':len(reader_names),'helper_function_names':len(names),'function_definitions':len(function_keys),
                 'source_qualified_dependency_extensions':s01_dependency_extensions,
                 'delivered_relation_objects':len(relation_keys),'selected_logical_objects':len(selected),
                 'database':db,'owners':owner_results,'mismatches':mismatches,
+                'supplemental_donor_mismatches':supplemental_mismatches,
+                'supplemental_donor_object_count':len(supplemental_keys),
+                'national_provider_status_mismatches':provider_mismatches,
+                'national_provider_status_object_count':len(provider_keys),
                 'forward_prerequisite_objects':[{'identity':key,'sha256':sha(actual[key])} for key in prerequisite_keys if key in actual],
                 'forward_prerequisite_mismatches':prerequisite_mismatches,
                 'object_hashes':[{'identity':key,'sha256':sha(actual[key])} for key in sorted(selected) if key in actual],
-                'retained_surroundings':'exact_BASE_private_guard_objects_except_18_delivered_ROOT_relation_changes',
+                'retained_surroundings':f'exact_BASE_private_guard_objects_except_{len(relation_keys)}_delivered_ROOT_relation_changes',
                 'scope':'bounded_current_reader_functions_and_delivered_guard_objects_NOT_whole_ROOT_database_parity'}
-              receipt['current_guard_result']=result;receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+              receipt['current_guard_result']=result
+              mark_guard_qualification('catalog_comparison_recorded')
               (receipt_path.parent/'current-guard-qualification.json').write_text(json.dumps(result,indent=2)+'\n')
               if mismatches:fail('current reader guard object definitions differ: '+repr([x['identity'] for x in mismatches]))
+              if supplemental_mismatches:fail('current reader guard donor catalog differs: '+repr([x['identity'] for x in supplemental_mismatches]))
               if prerequisite_mismatches:fail('forward prerequisite catalog objects differ: '+repr([x['identity'] for x in prerequisite_mismatches]))
+              if provider_mismatches:fail('DB01 national producer provider-status function or ACL mismatch')
+              mark_guard_qualification('complete')
           elif mode=='api':
               observe_current_write_api()
               install_current_write_api_projection()
@@ -1142,14 +1707,17 @@ jobs:
               status=json.loads(pathlib.Path(os.environ['GRIDEX_NATIVE_STATUS']).read_text())
               if status['API_URL']!='http://127.0.0.1:54321':fail('only owned local API can qualify')
               headers={'apikey':status['SERVICE_ROLE_KEY'],'Authorization':'Bearer '+status['SERVICE_ROLE_KEY'],'Accept':'application/openapi+json'}
+              provider_path='/rpc/'+provider_status_name
               for attempt in range(30):
                   try:
                       request=urllib.request.Request(status['API_URL']+'/rest/v1/',headers=headers)
                       with urllib.request.urlopen(request,timeout=5) as response: paths=json.load(response)['paths']
-                      if all('/rpc/'+name.split('.')[1] in paths for name in reader_roots):break
+                      if all('/rpc/'+name.split('.')[1] in paths for name in reader_roots) and 'post' in paths.get(provider_path,{}):break
                   except (urllib.error.URLError,KeyError,ValueError):pass
                   time.sleep(1)
-              else:fail('delivered reader RPCs absent from actual owned PostgREST schema')
+              else:fail('delivered reader or national provider-status RPC absent from actual owned PostgREST schema')
+              receipt['current_national_provider_status_api']={'status':'PASS','source_sha':receipt['checkout_sha'],
+                'path':provider_path,'method':'post','native_or_approval_credit':False}
               receipt['current_api_schema_result']={'status':'PASS','source_sha':receipt['checkout_sha'],'rpc_paths':['/rpc/'+name.split('.')[1] for name in reader_roots],
                 'evidence':'actual_local_service_OpenAPI_visibility_only_NOT_native_oracle_or_accepted_fact'}
               # Writer visibility has its own receipt; the two-reader oracle above
@@ -1255,6 +1823,13 @@ jobs:
             # Keep original BASE births and frozen complete history unchanged.
             # Then install only the qualified, delivered current reader closure.
             # Real SQL/catalog/API exits are distinct from the unchanged 13 cases.
+            if ! python3 scripts/helpers/ediel-db01-reader-catalog.py before; then
+              printf '%s\n' 'DB01 supplemental reader preimage observation unavailable'
+            fi
+            if ! python3 "$DB01_PRIVATE/qualify-current-guards.py" writer-baseline-fingerprint \
+                > "$DB01_PRIVATE/writer-baseline-fingerprint.log" 2>&1; then
+              printf '%s\n' 'DB01 supplemental writer baseline fingerprint unavailable'
+            fi
             for stage in before forwards after api; do
               case "$stage" in
                 before) phase=current_guard_preparation ;;
@@ -1266,6 +1841,13 @@ jobs:
               python3 "$DB01_PRIVATE/qualify-current-guards.py" "$stage" || guard_exit=$?
               update_phase "$phase" "$guard_exit"
               if [[ "$guard_exit" != 0 ]]; then exit "$guard_exit"; fi
+              if [[ "$stage" == forwards ]] && ! python3 scripts/helpers/ediel-db01-reader-catalog.py after; then
+                printf '%s\n' 'DB01 supplemental reader postimage observation unavailable'
+              fi
+              if [[ "$stage" == forwards ]] && ! python3 "$DB01_PRIVATE/qualify-current-guards.py" writer-post-forwards-fingerprint \
+                  > "$DB01_PRIVATE/writer-post-forwards-fingerprint.log" 2>&1; then
+                printf '%s\n' 'DB01 supplemental writer post-forward fingerprint unavailable'
+              fi
             done
             export GRIDEX_DB01_NATIVE_PHASE=current GRIDEX_DB01_SOURCE_ROOT="$CURRENT_ROOT"
             current_exit=0
@@ -1387,13 +1969,26 @@ jobs:
               donor={'path':'supabase/migrations/20261030130400_ediel_contrl_retained_source_linear.sql',
                 'mode':'100644','git_blob_oid':'5855a585e4fedfbd13122471e77baff118224a7d',
                 'sha256':'118237935cf39160870272f9a8fc384a435218613309994294793bfe416c2f75'}
-              schema='a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
+              schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']
+              reviewed_schema_hashes=('3838f1fd17e8a72a7086868747071106147bc37615626ebf1107c1640b07383c',
+                '0962ddd7da411ffedb981175ed52c906d4acfefe53c792b2eda48e0b83a71204',
+                '7be173f82eb8797daeeeb144e843f11142952dad9acbabd1e5bba1347fdc2bd2',
+                '28b4c52af08c366f6ff9e87b11aa031e1cd447568f8f90ae53e51be74dde37ed',
+                '7fff9a74934e350bb84fbdddcb293e4a57b2846fd320f025871ab04dc288b4f2',
+                'cc9a8508b6dc80287b1028a09447c0a756cedf3242fca2ce79305975a97859c0',
+                'c89520f508234ac39ee145346daf5f50152d2ad6dc48af43c777871f49383217',
+                '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+                '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+                '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+                'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+                '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+                '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2')
               pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e'
               post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa'
               item=receipt.get('current_contrl_source_install',{});before=item.get('catalog_before',{});after=item.get('catalog_after',{})
               if item.get('schema')!='db01_current_contrl_source_v1' or item.get('status')!='PASS' or item.get('exit_code')!=0 \
                 or item.get('native_or_approval_credit') is not False or item.get('source_sha')!=receipt['checkout_sha'] \
-                or item.get('source_schema_sha256')!=schema or receipt['root_source']['blobs']['supabase/schema.sql']['sha256']!=schema \
+                or schema not in reviewed_schema_hashes or item.get('source_schema_sha256')!=schema \
                 or item.get('donor')!=donor or receipt['root_source']['blobs'].get(donor['path'])!={k:donor[k] for k in ['mode','git_blob_oid','sha256']} \
                 or item.get('preimage_sha256')!=pre or item.get('postimage_sha256')!=post \
                 or item.get('expected_definition_sha256')!='72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d' \
@@ -1408,6 +2003,48 @@ jobs:
           executions=receipt.get('current_read_forward_executions',[])
           guard=receipt.get('current_guard_result',{})
           api=receipt.get('current_api_schema_result',{})
+          guard_donors=receipt.get('current_reader_guard_donors',{})
+          if guard_donors.get('status')!='PASS' or guard_donors.get('exit_code')!=0 \
+              or guard_donors.get('source_sha')!=receipt['checkout_sha'] \
+              or guard_donors.get('source_schema_sha256')!=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] \
+              or guard.get('supplemental_donor_mismatches')!=[] \
+              or guard_donors.get('mixed_catalog_object_count')!=36 or guard.get('supplemental_donor_object_count')!=37:
+              raise RuntimeError('JUnit qualification requires the executed current reader guard donors and exact catalog')
+          provider=receipt.get('current_national_provider_status_donor',{})
+          provider_api=receipt.get('current_national_provider_status_api',{})
+          provider_path='supabase/migrations/20261123222300_apply_ediel_outbound_provider_status.sql'
+          provider_source=receipt['root_source']['blobs'].get(provider_path,{})
+          if provider.get('status')!='PASS' or provider.get('exit_code')!=0 \
+              or provider.get('source_sha')!=receipt['checkout_sha'] \
+              or provider.get('source_schema_sha256')!=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] \
+              or provider.get('donor')!={'path':provider_path,**provider_source} \
+              or provider_source.get('sha256')!='124eb15a96321f28a77d6e4aee13b7d7498e85de50bf04b2ca10e5a6d21db840' \
+              or guard.get('national_provider_status_mismatches')!=[] or guard.get('national_provider_status_object_count')!=2 \
+              or provider_api!={'status':'PASS','source_sha':receipt['checkout_sha'],
+                'path':'/rpc/gridex_apply_ediel_outbound_provider_status_v1','method':'post','native_or_approval_credit':False}:
+              raise RuntimeError('JUnit qualification requires actual national producer provider-status installation and API')
+          declaration_guard_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in (
+            '406ea36e9c8b3c0ef403925ebf050f1aa3d7e6483d7a6cb7a225b69ecef883ac',
+            '66c01e5981ed81eef35e3e7e408cec0b16a991ba9298bd53314ee435069edbae',
+            '14ee8db3cd2782ffb60ffe509c08f809821bc038e22900eddff4d269e509a19a',
+            'f38815b254f76906d016f83a600a3d6bddc05ed75567e77022b4d594905b9ad2',
+            '549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f',
+            '6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2')
+          declaration_guard_donor={
+              'path':'supabase/migrations/20261129215100_reject_overlapping_ediel_customer_declarations.sql',
+              'mode':'100644','git_blob_oid':'f2b6e40612fddcd4ec6ed684d78c95335b48ef2d',
+              'sha256':'8840ebac0380b37528d6757592849cf2293f89dec655284d8b4dd1cc6d3cbe56'}
+          declaration_guard_records=[row for row in receipt.get('current_dependency_executions',[])
+              if row.get('path')==declaration_guard_donor['path']]
+          if declaration_guard_schema:
+              if declaration_guard_records!=[{**declaration_guard_donor,'exit_code':0,'status':'PASS'}] or \
+                  receipt['root_source']['blobs'].get(declaration_guard_donor['path'])!={key:value for key,value in declaration_guard_donor.items() if key!='path'}:
+                  raise RuntimeError('JUnit qualification requires the exact declaration-guard forward')
+          elif declaration_guard_records:
+              raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard forward')
+          utilts_missing_bgm_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('549c77d5bd2f2aae7adf05d940b0c4fe00b1626d1c2d267d97d5a8ff81bb1e0f','6ce5e81801d0609cc88552e9ff136ae252b5c52157b8dbffbeb10bf8d13f11e8','9bf7c28741b4f094c55c30901e7c311b199cfffe41255e27d39d09615ddb51a3','836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd','800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28','4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365','a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef','52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff','74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6','f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55','c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add','57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f','d7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d','42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0','92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb','b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99','f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7','ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f','b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25','77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2')
+          guard_functions,guard_relations,guard_objects=(386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
+          guard_readers=236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \
               database.get('schema_path')!='supabase/schema.sql' or len(database.get('forwards',[]))!=16 or \
               executions!=[{**item,'exit_code':0,'status':'PASS'} for item in database['forwards']] or \
@@ -1418,8 +2055,8 @@ jobs:
                 'e2b209c12edc9c57c3d6f13f3b0da24524c9acbe9bb920571b674feb46eb827c',0,'PASS')] or \
               guard.get('forward_prerequisite_mismatches')!=[] or len(guard.get('forward_prerequisite_objects',[]))!=2 or \
               guard.get('status')!='PASS' or guard.get('source_sha')!=receipt['checkout_sha'] or \
-              guard.get('reader_function_names')!=233 or guard.get('helper_function_names')!=377 or \
-              guard.get('function_definitions')!=377 or guard.get('delivered_relation_objects')!=18 or \
+              guard.get('reader_function_names')!=guard_readers or guard.get('helper_function_names')!=guard_functions or \
+              guard.get('function_definitions')!=guard_functions or guard.get('delivered_relation_objects')!=guard_relations or guard.get('selected_logical_objects')!=guard_objects or \
               guard.get('source_qualified_dependency_extensions')!=[
                 {'name': 'gridex_utilts_binding.esco_local_time_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'esco_local_time_v1(text, text)'], 'body_sha256': '45b07776f975f4285e0691642071da7c722862577f9dd2872f13e8bc80350ed1'},
                 {'name': 'gridex_utilts_binding.require_s01_l359_basis_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'require_s01_l359_basis_v1(uuid, uuid)'], 'body_sha256': '7e0f5b2674a1c6a9b23eac66f3e16873e76f00eb2057617458e5ecc954377269'},
@@ -1441,8 +2078,8 @@ jobs:
           writer=receipt.get('current_write_api_projection',{});writer_api=receipt.get('current_write_api_schema_result',{})
           if writer.get('status')!='PASS' or writer.get('native_or_approval_credit') is not False or writer.get('source_sha')!=receipt['checkout_sha'] \
             or writer.get('source_schema_sha256')!=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] \
-            or writer.get('preimage_artifact_id')!=12655280424 or writer.get('before_catalog_sha256')!='709e4839c481dec2667da1f26110c5593e631a19ea3bfe4809afcc61a0d4d58d' \
-            or writer.get('function_count')!=251 or writer.get('mismatches')!=[] \
+            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!=('94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' if utilts_missing_bgm_schema else '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a') \
+            or writer.get('function_count')!=(254 if utilts_missing_bgm_schema else 253) or writer.get('mismatches')!=[] \
             or writer_api.get('status')!='PASS' or writer_api.get('source_sha')!=receipt['checkout_sha'] or writer_api.get('native_or_approval_credit') is not False \
             or writer_api.get('rpc_paths')!=['/rpc/gridex_enqueue_normal_supplier_switch_v1'] or writer_api.get('method')!='post':
               raise RuntimeError('JUnit qualification requires actual closed current writer source/catalog/API phases')

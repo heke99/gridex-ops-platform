@@ -1,0 +1,43 @@
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const io = vi.hoisted(() => ({ receipt: vi.fn(), poa: vi.fn(), state: vi.fn() }))
+vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
+  loadOnlineSignatureReceipt: io.receipt,
+  loadOnlineSignaturePoaTerms: io.poa,
+  frozenPriceSummary: vi.fn(() => 'pris'),
+  ONLINE_POA_TERMS_VERSION: 'unit',
+}))
+vi.mock('@/lib/customer-contracts/confirmationDelivery', () => ({ loadContractConfirmationState: io.state }))
+vi.mock('@/app/sign/contract/[token]/actions', () => ({ signContractAction: vi.fn() }))
+vi.mock('@/app/sign/contract/[token]/SignSubmitButton', () => ({ default: () => null }))
+
+import ContractSigningPage from '@/app/sign/contract/[token]/page'
+
+beforeEach(() => {
+  vi.stubGlobal('React', React)
+  io.receipt.mockReset(); io.poa.mockReset(); io.state.mockReset()
+})
+
+const receipt = (signed: boolean) => ({
+  request_id: 'r', company_id: 'c', company_name: 'Elbolaget', customer_name: 'K', customer_number: '1',
+  contract_name: 'A', contract_number: '2', contract_type: 'fixed', price_area: 'SE3', starts_at: null,
+  expires_at: '2030-01-01T00:00:00Z', signed_at: signed ? '2030-01-01T00:00:00Z' : null,
+  signature_snapshot_sha256: null, legal_versions: [],
+})
+
+async function render(token = 'tok') {
+  return renderToStaticMarkup(await ContractSigningPage({ params: Promise.resolve({ token }) }))
+}
+
+describe('sign contract page E07', () => {
+  it('E07: unreadable confirmation status does not claim a confirmation is sent', async () => {
+    io.receipt.mockResolvedValue(receipt(true))
+    io.state.mockRejectedValue(new Error('db'))
+    const html = await render()
+    expect(html).not.toMatch(/skickas till din e-postadress/)
+    expect(html).toContain('Status för avtalsbekräftelsen saknas')
+    expect(html).toContain('Signeringen är giltig')
+  })
+})

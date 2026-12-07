@@ -1,0 +1,282 @@
+"""Observe a bounded reader catalog on the workflow's already-running BASE56 database."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+BASE = '56e58b95518ec4d5eef210ba16ba46228afb40ac'
+READER_SCOPE_SHA256 = '819095ef9e903d7b57d8f1b9ef5a2b6c39f62fa332f633931774fd589aa3abac'
+# Genuine CI capture 836f2d95 (run 47190880219) differs in this scope by exactly one reviewed line,
+# GRANT USAGE ON SCHEMA public TO gridex_price_series_inspection_reader
+# (20261203050200_ediel_price_series_invoice_inspection_rpc.sql:102; NOLOGIN NOINHERIT NOBYPASSRLS).
+# Removing that line from 836f2d95 reproduces 819095ef exactly. Bound to that capture only.
+READER_SCOPE_BY_SCHEMA = {
+    '836f2d95f9b107b9f21db311677666604a62e3c3427faead984f07ef162b0ebd':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 800b91b2 (run 47285230135, 928fc621f) yields the same reader scope as
+    # 836f2d95; its only catalog delta (20261203120000) lies outside this scope.
+    '800b91b29e6452a09dfc152c60431d2f2c17e56b7edc9656326041e5aed2bc28':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 4a4a4050 (run 47331508675, P9 1bfd1119a) yields the same reader scope;
+    # 20261204100000 only narrows 18 table ACLs outside this scope.
+    '4a4a4050d2dcf8244a84a0ba81916387a93150c24f956f916d40537aaf800365':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture a6782105 (run 47330146368, e9800e044, P11) yields the same reader scope;
+    # its only catalog delta (ten fresh-install legacy tables, 20261204163000) lies outside this scope.
+    'a67821051a417ec50ac6bc9f55f3c7bf36bfd626f21cc803f206140d3d1c43ef':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 52401c3f (run 47379092351, P11 merge head bb341dfbe) = P9 4a4a4050 plus the
+    # ten P11 fresh-install legacy tables; same reader scope.
+    '52401c3f97f2180560001ef945c1b8c26fb5dd03d4318c73bd011db983d3a8ff':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 74b1c3fd (retention purge PR #1289) = 52401c3f plus the customer data purge
+    # tables/functions (20261205100000..100200); same reader scope.
+    '74b1c3fda9f01c45936cb352a645fe5a4441924229a57a08c79c86b923f742d6':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture f4b6432f (PR #1289 head 37871bb5b) = 74b1c3fd plus the company-scoped erasure
+    # retention key (20261205100300); same reader scope.
+    'f4b6432f61c25e44c95c77b4e14990c8a2a2d72042d810b0a168c28b75c17a55':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture c7756e00 (PR #1291 head e457f7cf9, run 47525802230) = f4b6432f with only the
+    # audit19_source_contract_v1 body changed (20261206090000/090100); same reader scope.
+    'c7756e00060211f86475fcb9215d357337d93fb1da98b31c6612674a9f120add':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 57f286d3 (PR #1294 P4 head 17cc58f90, run 47554405896) = c7756e00 plus the P4
+    # critical-row audit triggers/function body, audit_logs policy and AUDIT19 pin; same reader scope.
+    '57f286d3bfe357acf716c47e47be32a7353ea36cbf937eddb087dc5b91eace5f':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture d7f592e7 (PR #1292 head 68cb8d292, run 47584126328) = 57f286d3 plus the portal/application
+    # retention model, the narrow record_target_guard_v1 exception and the AUDIT19 portal keys; same reader scope.
+    'd7f592e77d6836e77f6f81eb5fa6056f64afde52b7a5abd9aa17894b2deecf2d':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 42bc6c41 (PR #1295 head 1bea3e169, run 47632577111) = d7f592e7 plus the customer retention
+    # fiscal-year/erasure plan forwards (20261207200000..200200); same reader scope.
+    '42bc6c41326eb3d8e49023493630d228f88360ca273de879c5347261f0adb6d0':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 92dcc049 (PR #1298 head 36d326e6c, run 47644296741) = 42bc6c41 plus the customer-data purge
+    # system actor (account, membership grant/trigger and protection guard); same reader scope.
+    '92dcc049c62cd002d33aa8a0df79d3d69ca9e69adbe9d9b74fbeb23e45e305bb':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture b47ba9d0 (PR #1293 head a023e55f1, run 47656737514) = 92dcc049 plus the one-off wipe of the
+    # flagged test customers and its storage-deletion queue; same reader scope.
+    'b47ba9d078a65fb4922712e99cb1f7726b15847fc65ca7d190ba5da531521f99':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture f3e10bd1 (PR #1305 head 337b67ee4, run 47671261101) = b47ba9d0 plus the TERM01.05
+    # price-basis contract scope (20261205160000); same reader scope.
+    'f3e10bd16d5b922c6bd5e1dcb25b3fc62f46bed444b793bdf82e50616a5929e7':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture ff862523 (schema batch PR #1313 head 0f61bbd24, run 47700258957) = f3e10bd1 plus
+    # white-label tables (20261207400000) and the provider mirror credited guard (20261207950000); same reader scope.
+    'ff8625234d3b21c4a99147351ccc289f3196eba05ea5508f8680dd06f190d28f':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture b069a277 (PR #1304 head aaef6839d, run 47703262458) = ff862523 plus BILLNEG01.04
+    # single-invoice credit notes (20261207900000) and two authenticated EXECUTE grants
+    # (20261207800000, 20261207810000); same reader scope.
+    'b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 77ca6d7e (PR #1319 head 656eaea17, run 47738963698) = b069a277 plus invoice credit
+    # totals (20261208000000), public offer VAT fraction (20261208100000) and retention purge batch limit
+    # (20261208300000); same reader scope.
+    '77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+}
+MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
+MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
+OBSERVER = 'scripts/helpers/ediel-db01-reader-catalog.py'
+WRAPPER = 'accepted_source_basis_v1'
+PROJECTION = 'accepted_source_projection_current_v1'
+OLD_WRAPPER = 'e9d3df182a52ef5228ba54d96197770cb67e4e3bb91bc5cbee19103ea57adbed'
+CURRENT_BODIES = {
+    WRAPPER: 'a7ef48bb05809d97dcf50ff438ced36c0761e3196618238de234c517046df236',
+    PROJECTION: 'fc5ea7e9513ec786c435b3dbdb95b3ed91a8553a5dafd0ca4a2c8bd1e2c8a24c',
+}
+TABLES = {
+    'public.ediel_messages', 'gridex_ediel_transport.attempts', 'gridex_outbound_dispatch.attempts',
+    'gridex_outbound_dispatch.events', 'gridex_outbound_dispatch.originals',
+}
+TRANSPORT_SCHEMA = 'gridex_ediel_transport'
+READER_NAMESPACES = {name.split('.')[0] for name in TABLES}
+SCHEMA_HEADER = re.compile(r'^-- Name: (.*?); Type: (.*?); Schema: (.*?); Owner: (.*?)\n--\n', re.M)
+
+
+def reader_scope_digest(schema):
+    keys = set()
+    for name in CURRENT_BODIES:
+        keys.add((TRANSPORT_SCHEMA, 'FUNCTION', name + '(public.ediel_messages)'))
+        keys.add((TRANSPORT_SCHEMA, 'ACL', 'FUNCTION ' + name + '(p_message public.ediel_messages)'))
+    for name in READER_NAMESPACES:
+        keys.update({('-', 'SCHEMA', name), ('-', 'ACL', 'SCHEMA ' + name)})
+    for identity in TABLES:
+        namespace, table = identity.split('.')
+        keys.update({(namespace, 'TABLE', table), (namespace, 'ACL', 'TABLE ' + table),
+                     (namespace, 'ROW SECURITY', table)})
+    objects = {key: [] for key in keys}
+    headers = list(SCHEMA_HEADER.finditer(schema))
+    for index, header in enumerate(headers):
+        name, kind, namespace, owner = header.groups()
+        key = namespace, kind, name
+        is_default = kind == 'DEFAULT ACL' and namespace in READER_NAMESPACES | {'-'}
+        is_policy = kind == 'POLICY' and namespace + '.' + name.split()[0] in TABLES
+        if key in keys or is_default or is_policy:
+            end = headers[index + 1].start() if index + 1 < len(headers) else len(schema)
+            objects.setdefault(key, []).append([owner, schema[header.end():end].strip().removesuffix('--').strip()])
+    scope = json.dumps(sorted(objects.items()), separators=(',', ':'))
+    return sha256(scope.encode()).hexdigest()
+
+
+QUERY = """
+BEGIN TRANSACTION READ ONLY;
+SET LOCAL search_path TO pg_catalog;
+WITH scopes(schema_name, object_name) AS (VALUES
+    ('public', 'ediel_messages'), ('gridex_ediel_transport', 'attempts'),
+    ('gridex_outbound_dispatch', 'attempts'), ('gridex_outbound_dispatch', 'events'),
+    ('gridex_outbound_dispatch', 'originals')
+), principal AS (
+    SELECT oid, rolname FROM pg_roles WHERE rolname IN
+      ('anon', 'authenticated', 'authenticator', 'service_role', 'postgres', 'gridex_ediel_retention_owner')
+), relation_scope AS (
+    SELECT n.nspname||'.'||c.relname identity, c.oid, n.oid namespace_oid, pg_get_userbyid(c.relowner) owner,
+      c.relkind, c.relrowsecurity rls, c.relforcerowsecurity force_rls, c.relacl::text raw_acl,
+      (SELECT jsonb_object_agg(pr.rolname,
+         (SELECT jsonb_object_agg(priv,has_table_privilege(pr.oid,c.oid,priv))
+            FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']::text[]) priv))
+         FROM principal pr) effective
+    FROM scopes s JOIN pg_namespace n ON n.nspname=s.schema_name
+    JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=s.object_name
+), functions AS (
+    SELECT p.proname name, p.oid, n.oid namespace_oid, pg_get_userbyid(p.proowner) owner,
+      p.proacl::text raw_acl, p.prosecdef security_definer, p.provolatile volatility, p.proconfig settings,
+      encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') body_sha256,
+      (SELECT jsonb_object_agg(pr.rolname,has_function_privilege(pr.oid,p.oid,'EXECUTE')) FROM principal pr) "execute"
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='gridex_ediel_transport' AND p.proname IN
+      ('accepted_source_basis_v1','accepted_source_projection_current_v1')
+      AND p.pronargs=1 AND p.proargtypes[0]='public.ediel_messages'::regtype
+), namespaces AS (
+    SELECT n.nspname name, n.oid, pg_get_userbyid(n.nspowner) owner, n.nspacl::text raw_acl,
+      (SELECT jsonb_object_agg(pr.rolname,has_schema_privilege(pr.oid,n.oid,'USAGE')) FROM principal pr) usage
+    FROM pg_namespace n WHERE n.nspname IN (SELECT schema_name FROM scopes)
+), default_acl AS (
+    SELECT coalesce(n.nspname,'') schema_name, pg_get_userbyid(d.defaclrole) owner,
+      d.defaclobjtype object_type, d.defaclacl::text raw_acl
+    FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+    WHERE d.defaclobjtype IN ('r','f') AND (d.defaclnamespace=0 OR n.nspname IN (SELECT schema_name FROM scopes))
+)
+SELECT jsonb_build_object(
+    'database',(SELECT jsonb_build_object('oid',oid,'name',datname,'system_identifier',
+         (pg_control_system()).system_identifier::text) FROM pg_database WHERE datname=current_database()),
+    'functions',coalesce((SELECT jsonb_agg(f ORDER BY name) FROM functions f),'[]'),
+    'tables',coalesce((SELECT jsonb_agg(t ORDER BY identity) FROM relation_scope t),'[]'),
+    'namespaces',coalesce((SELECT jsonb_agg(n ORDER BY name) FROM namespaces n),'[]'),
+    'default_acl',coalesce((SELECT jsonb_agg(a ORDER BY schema_name,owner,object_type) FROM default_acl a),'[]')
+);
+COMMIT;
+"""
+
+
+def function_matches(function, body, volatility):
+    return (
+        function['owner'] == 'postgres' and function['raw_acl'] == '{postgres=X/postgres}'
+        and function['security_definer'] and function['volatility'] == volatility
+        and function['settings'] == ['search_path=pg_catalog', 'TimeZone=UTC']
+        and function['body_sha256'] == body
+        and function['execute'] == {
+            'postgres': True, 'anon': False, 'authenticated': False, 'authenticator': False,
+            'service_role': False, 'gridex_ediel_retention_owner': False,
+        }
+    )
+
+
+def findings(snapshot, before=None):
+    functions = {row['name']: row for row in snapshot['functions']}
+    bodies = {WRAPPER: OLD_WRAPPER} if before is None else CURRENT_BODIES
+    problems = []
+    if set(functions) != set(bodies) or any(
+        not function_matches(functions[name], body, 'v' if name == WRAPPER else 's')
+        for name, body in bodies.items() if name in functions
+    ):
+        problems.append('function_preimage_or_target_changed')
+    if {row['identity'] for row in snapshot['tables']} != TABLES:
+        problems.append('table_scope_changed')
+    if {row['name'] for row in snapshot['namespaces']} != {name.split('.')[0] for name in TABLES}:
+        problems.append('namespace_scope_changed')
+    if before is not None:
+        if before['mismatches']:
+            problems.append('base_preimage_unqualified')
+        for field in ('database', 'container', 'tables', 'namespaces', 'default_acl'):
+            if snapshot[field] != before[field]:
+                problems.append(field + '_changed_since_preimage')
+        previous_functions = {row['name']: row for row in before['functions']}
+        current_wrapper, old_wrapper = functions.get(WRAPPER, {}), previous_functions.get(WRAPPER, {})
+        if not old_wrapper or current_wrapper.get('oid') != old_wrapper['oid']:
+            problems.append('existing_wrapper_oid_changed')
+    return problems
+
+
+def observe():
+    phase = sys.argv[1]
+    if phase not in ('before', 'after'):
+        raise ValueError('unknown observation phase')
+    receipt_path = Path(os.environ['GRIDEX_DB01_NATIVE_RECEIPT'])
+    receipt = json.loads(receipt_path.read_text())
+    root = Path(receipt['root_path'])
+    blobs = receipt['root_source']['blobs']
+    schema = (root / 'supabase/schema.sql').read_bytes()
+    schema_sha256 = sha256(schema).hexdigest()
+    reader_sha256 = reader_scope_digest(schema.decode())
+    if (receipt['base_sha'] != BASE or schema_sha256 != blobs['supabase/schema.sql']['sha256']
+            or reader_sha256 != READER_SCOPE_BY_SCHEMA.get(schema_sha256, READER_SCOPE_SHA256)
+            or sha256((root / MIGRATION).read_bytes()).hexdigest() != MIGRATION_SHA256
+            or blobs[MIGRATION]['sha256'] != MIGRATION_SHA256
+            or blobs[OBSERVER]['sha256'] != sha256(Path(__file__).read_bytes()).hexdigest()):
+        raise RuntimeError('unqualified BASE56/ROOT source for the reader observation')
+    config = (Path(receipt['base_path']) / 'supabase/config.toml').read_text()
+    project = re.search(r'^project_id\s*=\s*"([\w-]+)"', config, re.M)
+    if not project:
+        raise RuntimeError('owned BASE56 project identity is unavailable')
+    container = 'supabase_db_' + project[1]
+    docker_id = subprocess.check_output(
+        ['docker', 'inspect', '--format', '{{.Id}} {{.Image}} {{.State.Running}}', container], text=True,
+    ).strip().split()
+    if len(docker_id) != 3 or docker_id[2] != 'true':
+        raise RuntimeError('owned BASE56 database is unavailable')
+    result = subprocess.run(
+        ['docker', 'exec', '-i', docker_id[0], 'psql', '-U', 'postgres', '-d', 'postgres', '-XqAt',
+         '-v', 'ON_ERROR_STOP=1'],
+        input=QUERY, text=True, check=True, stdout=subprocess.PIPE,
+    )
+    snapshot = json.loads(result.stdout)
+    runner_system = subprocess.check_output([
+        'psql', 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-XqAt', '-v', 'ON_ERROR_STOP=1',
+        '-c', 'SELECT (pg_control_system()).system_identifier::text',
+    ], text=True).strip()
+    if snapshot['database']['system_identifier'] != runner_system:
+        raise RuntimeError('reader catalog is not on the owned runner database')
+    snapshot['container'] = {'id': docker_id[0], 'image_id': docker_id[1]}
+    before = None if phase == 'before' else json.loads(
+        (receipt_path.parent / 'current-reader-catalog-before.json').read_text()
+    )
+    if before is not None and (before['checkout_sha'] != receipt['checkout_sha']
+                               or before['source_schema_sha256'] != schema_sha256
+                               or before['source_reader_scope_sha256'] != reader_sha256
+                               or before['status'] != 'OBSERVED_ONLY'
+                               or before['native_or_approval_credit'] is not False):
+        raise RuntimeError('reader catalog preimage has different provenance')
+    snapshot['mismatches'] = findings(snapshot, before)
+    snapshot['source_schema_sha256'] = schema_sha256
+    snapshot['source_reader_scope_sha256'] = reader_sha256
+    snapshot['source_migration_sha256'] = MIGRATION_SHA256
+    snapshot['status'] = 'OBSERVED_ONLY'
+    snapshot['native_or_approval_credit'] = False
+    snapshot['checkout_sha'] = receipt['checkout_sha']
+    (receipt_path.parent / ('current-reader-catalog-' + phase + '.json')).write_text(
+        json.dumps(snapshot, indent=2, sort_keys=True) + '\n'
+    )
+
+
+if __name__ == '__main__':
+    observe()

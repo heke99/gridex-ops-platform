@@ -7,6 +7,7 @@ import {
 } from '@/lib/customer-contracts/onlineSigning'
 import { loadContractConfirmationState } from '@/lib/customer-contracts/confirmationDelivery'
 import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureReceiptReadError'
+import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
 
@@ -14,7 +15,7 @@ const CONFIRMATION_TEXT = {
   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
   pending: 'Avtalsbekräftelsen förbereds och skickas till din e-postadress så snart den är klar. Signeringen är giltig.',
   failed: 'Avtalsbekräftelsen kunde inte skickas automatiskt. Signeringen är giltig. Kontakta din elhandlare om du inte får bekräftelsen.',
-  unknown: 'Avtalsbekräftelsen skickas till din e-postadress.',
+  unknown: 'Status för avtalsbekräftelsen saknas just nu, så vi kan inte bekräfta att den skickats. Signeringen är giltig.',
 } as const
 
 export const dynamic = 'force-dynamic'
@@ -67,7 +68,9 @@ export default async function ContractSigningPage({
   searchParams?: Promise<{ error?: string }>
 }) {
   const { token } = await params
-  const signError = (searchParams ? await searchParams : {}).error === 'not_signed'
+  const errorParam = (searchParams ? await searchParams : {}).error
+  const signError = errorParam === 'not_signed'
+  const outcomeUnknown = errorParam === 'outcome_unknown'
 
   let receipt: Awaited<ReturnType<typeof loadOnlineSignatureReceipt>> | null = null
   try {
@@ -101,6 +104,9 @@ export default async function ContractSigningPage({
         companyId: receipt.company_id,
         signatureRequestId: receipt.request_id,
       }).catch(() => null)
+    : null
+  const supportHref = confirmationState === 'failed'
+    ? await loadVerifiedCompanySupportMailto(receipt.company_id).catch(() => null)
     : null
   const legalVersions = receipt.legal_versions
   const poaTerms = signed ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
@@ -201,6 +207,19 @@ export default async function ContractSigningPage({
             <p className="mt-2 text-sm leading-6 text-emerald-900">
               Avtalet, priset och villkoren är nu sparade. {CONFIRMATION_TEXT[confirmationState ?? 'unknown']}
             </p>
+            {confirmationState === null ? (
+              <a className="mt-3 inline-block text-sm font-semibold text-emerald-950 underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                Läs in status igen
+              </a>
+            ) : null}
+            {supportHref ? (
+              <p className="mt-3 text-sm leading-6 text-emerald-900">
+                <a className="font-semibold underline" href={supportHref}>Kontakta {receipt.company_name}</a>
+              </p>
+            ) : null}
+            <a className="mt-4 inline-block text-sm font-semibold text-emerald-950 underline" href="/portal">
+              Gå till Mina sidor
+            </a>
             {receipt.signature_snapshot_sha256 ? (
               <p className="mt-3 break-all text-xs text-emerald-800">
                 Kontrollkod för signeringen: {receipt.signature_snapshot_sha256}
@@ -217,6 +236,14 @@ export default async function ContractSigningPage({
                 Avtalet kunde inte signeras. Försök igen, eller kontakta din elhandlare om felet kvarstår. Du behöver inte begära en ny länk för ett tillfälligt fel.
               </p>
             ) : null}
+            {outcomeUnknown ? (
+              <div role="status" className="mt-4 rounded-2xl bg-amber-100 p-3 text-sm text-amber-950">
+                <p>Vi kunde inte bekräfta om signeringen sparades. Läs in sidan igen med samma länk innan du signerar på nytt. Om avtalet redan är signerat visas det då.</p>
+                <a className="mt-2 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                  Läs in avtalet igen
+                </a>
+              </div>
+            ) : null}
             <form action={signContractAction} className="mt-5">
               <input type="hidden" name="token" value={token} />
               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
@@ -231,7 +258,12 @@ export default async function ContractSigningPage({
                 </label>
               ) : null}
               {!poaTerms || (poaTerms.required && !poaTerms.available) ? (
-                <p role="alert">Fullmaktsvillkoren kunde inte verifieras. Försök ladda om sidan eller kontakta din elhandlare.</p>
+                <div role="alert">
+                  <p>Fullmaktsvillkoren kunde inte verifieras. Försök igen eller kontakta din elhandlare.</p>
+                  <a className="mt-3 inline-block font-semibold underline" href={`/sign/contract/${encodeURIComponent(token)}`}>
+                    Försök igen med samma länk
+                  </a>
+                </div>
               ) : <SignSubmitButton />}
             </form>
           </section>

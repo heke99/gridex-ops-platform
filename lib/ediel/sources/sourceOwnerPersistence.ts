@@ -1,3 +1,4 @@
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import {supabaseService} from '@/lib/supabase/service'
 import {takeReceivedSourceOwnerSeed} from '@/lib/ediel/core/receivedSourceValidationLedger'
 import {evidenceHash, isEvidenceRecord, isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -24,14 +25,14 @@ export async function persistReceivedSourceOwnerDecisions(seed:Seed, objects:Obj
     const {data,error} = await supabaseService.rpc('gridex_record_source_object_decisions_v1',{
       p_company_id:evidence.companyId,p_environment:evidence.environment,p_source_message_id:evidence.sourceMessageId,
       p_source_payload_hash:evidence.sourcePayloadHash,p_canonical_assessment_id:canonicalAssessmentId,p_facts_text:factsText,
-    }).abortSignal(AbortSignal.timeout(2000))
+    }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
     if (error || !isEvidenceRecord(data) || data.version !== 1 || !isEvidenceUuid(data.assessmentId)
       || data.companyId !== evidence.companyId || data.environment !== evidence.environment || data.sourceMessageId !== evidence.sourceMessageId
       || data.sourcePayloadHash !== evidence.sourcePayloadHash || data.canonicalAssessmentId !== canonicalAssessmentId || data.factsHash !== factsHash) return unconfirmed()
     const assessmentId = data.assessmentId
     const {data:witness,error:witnessError} = await supabaseService.rpc('gridex_witness_source_objects_v1',{
       p_company_id:evidence.companyId,p_environment:evidence.environment,p_assessment_id:assessmentId,p_facts_hash:factsHash,
-    }).abortSignal(AbortSignal.timeout(2000))
+    }).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
     if (witnessError || !isEvidenceRecord(witness) || witness.version !== 1 || !isEvidenceUuid(witness.witnessId)
       || witness.assessmentId !== assessmentId || witness.companyId !== evidence.companyId || witness.environment !== evidence.environment
       || witness.factsHash !== factsHash || typeof witness.availableAt !== 'string') return unconfirmed()

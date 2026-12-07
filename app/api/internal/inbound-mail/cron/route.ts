@@ -7,13 +7,16 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 function isAuthorized(request: NextRequest): boolean {
+  // Surrounding whitespace is not part of a secret, as in every other cron
+  // route (lib/automation/scheduledAuth.ts): compare trimmed values only.
   const configuredSecrets = [process.env.EDIEL_INBOUND_CRON_SECRET, process.env.CRON_SECRET]
-    .filter((secret): secret is string => Boolean(secret?.trim()))
+    .map((secret) => String(secret ?? '').trim())
+    .filter(Boolean)
   if (!configuredSecrets.length) return false
 
   const authorization = request.headers.get('authorization') ?? ''
-  const bearer = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : null
-  const headerSecret = request.headers.get('x-cron-secret')
+  const bearer = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : null
+  const headerSecret = request.headers.get('x-cron-secret')?.trim() ?? null
 
   return [bearer, headerSecret].some((candidate) => {
     if (!candidate) return false
@@ -77,6 +80,8 @@ export async function POST(request: NextRequest) {
       force,
       sharedOnly: !mailboxId,
       allowMissingMailboxConfig: true,
+      ...(process.env.GRIDEX_EDIEL_DURABLE_E66 === '1' ? { resumeDurableE66: true } : {}),
+      ...(process.env.GRIDEX_EDIEL_DURABLE_E66_REQUEST_RETRY === '1' ? { resumeDurableE66RequestRetry: true } : {}),
       actorUserId,
     })
     return NextResponse.json({ ok: true, result })

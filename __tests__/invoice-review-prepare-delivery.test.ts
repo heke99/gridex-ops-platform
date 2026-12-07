@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { resolveInvoiceDeliveryFor } from '@/lib/billing/effectiveInvoiceDelivery';
+import { loadLockedUnderlayPricingWithCore } from '@/lib/pricing/underlayPricingAdapter';
+import type { DispatchProvider } from '@/lib/billing/providers/registry';
 type DeliveryArguments = Parameters<typeof resolveInvoiceDeliveryFor>;
 type InvoiceAddress = {
     recipient: string | null;
@@ -27,17 +29,26 @@ type DraftRpcArgs = {
 };
 const state = vi.hoisted(() => ({
     tables: {} as FixtureTables,
+    underlayCap: Number.POSITIVE_INFINITY,
+    reservationCap: Number.POSITIVE_INFINITY,
+    repeatUnderlayPage: false,
+    malformedUnderlayContinuation: false,
+    draftError: null as { code: string; message: string } | null,
     calls: [] as Array<{
         name: string;
         args: DraftRpcArgs;
     }>,
     queries: [] as FixtureQueryRead[],
     updates: [] as FixtureUpdate[],
-    resolverInputs: [] as DeliveryArguments[]
+    resolverInputs: [] as DeliveryArguments[],
+    freezes: [] as Array<{ companyId: string; billingMonth: string }>,
+    freezeEffect: null as null | ((companyId: string) => void)
 }));
 const fixtureSchema: Record<string, string[]> = {
+    "companies": ["billing_settings", "id"],
     "billing_underlays": [
         "billing_block_reason",
+        "billing_configuration_snapshot",
         "billing_configuration_snapshot_sha256",
         "billing_period_end",
         "billing_period_start",
@@ -105,6 +116,7 @@ const fixtureSchema: Record<string, string[]> = {
         "site_id",
         "snapshot_hash",
         "status",
+        "updated_at",
         "vat_rate"
     ],
     "customers": [
@@ -115,6 +127,7 @@ const fixtureSchema: Record<string, string[]> = {
         "company_id",
         "company_name",
         "customer_number",
+        "email",
         "full_name",
         "id",
         "invoice_email"
@@ -227,6 +240,17 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         this.sortAscending = options.ascending !== false;
         return this;
     }
+    gt(column: string, value: string) {
+        this.check(column);
+        if (this.table !== 'billing_underlays' || !state.repeatUnderlayPage) {
+            this.filters.push(row => typeof row[column] === 'string' && String(row[column]) > value);
+        }
+        return this;
+    }
+    limit(value: number) {
+        this.bounds = [0, value - 1];
+        return this;
+    }
     range(from: number, to: number) {
         this.bounds = [from, to];
         return this;
@@ -246,6 +270,10 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         return this;
     }
     private async execute(): Promise<QueryResult> {
+        if (this.table === 'billing_underlays' && state.malformedUnderlayContinuation &&
+            state.queries.some(query => query.table === 'billing_underlays')) {
+            return { data: {}, error: null };
+        }
         let rows = state.tables[this.table].filter(row => this.filters.every(filter => filter(row)));
         if (this.sortKey) {
             const key = this.sortKey;
@@ -253,6 +281,8 @@ class ProjectionQuery implements PromiseLike<QueryResult> {
         }
         if (this.bounds)
             rows = rows.slice(this.bounds[0], this.bounds[1] + 1);
+        if (this.table === 'billing_underlays') rows = rows.slice(0, state.underlayCap);
+        if (this.table === 'invoice_export_items') rows = rows.slice(0, state.reservationCap);
         if (this.oneRow && rows.length > 1)
             throw new Error('Multiple rows for single-row fixture query');
         if (this.updateValues) {
@@ -284,17 +314,26 @@ vi.mock('@/lib/supabase/service', () => ({
     supabaseService: {
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: DraftRpcArgs) {
-            if (name !== 'gridex_create_invoice_review_draft_v1')
+            if (name !== 'gridex_create_invoice_review_draft_v1' && name !== 'gridex_create_capway_invoice_review_draft_v1')
                 throw new Error('Unexpected RPC');
             state.calls.push({
                 name,
                 args: structuredClone(args)
             });
             return {
-                data: {},
-                error: null
+                data: state.draftError ? null : {},
+                error: state.draftError
             };
         }
+    }
+}));
+// The canonical readiness owner freezes billing_configuration_v1 on billable unfrozen underlays of the month.
+vi.mock('@/lib/billing/invoiceReadiness', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/billing/invoiceReadiness')>(),
+    evaluateBillingMonthInvoiceReadiness: async (input: { companyId: string; billingMonth: string }) => {
+        state.freezes.push({ companyId: input.companyId, billingMonth: input.billingMonth });
+        state.freezeEffect?.(input.companyId);
+        return { billingMonth: input.billingMonth, status: 'ready', issues: [] };
     }
 }));
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({
@@ -339,15 +378,39 @@ vi.mock('@/lib/billing/effectiveInvoiceDelivery', async (importOriginal) => {
     };
 });
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare';
-const run = () => prepareInvoiceDraftsForReview({
+const run = (provider: DispatchProvider = 'file_export') => prepareInvoiceDraftsForReview({
     companyId: 'company-A',
     billingMonth: '2026-11',
     environment: 'test',
-    provider: 'file_export',
+    provider,
     actorUserId: 'actor-A',
     customerId: 'customer-A',
     billingUnderlayId: 'underlay-A'
 });
+function companySettings(dueDays: number) {
+    return {
+        payment_terms: { due_days: dueDays },
+        invoice_profile: { id: `ops:company:r${dueDays}`, status: 'active', distribution_method: 'customer_choice',
+            ocr_policy: 'invoice_number', payment_reference_policy: 'ocr' }
+    };
+}
+/** What the readiness owner writes once: the company's resolved terms and profile with their hash. */
+function frozenConfiguration(companyId: string, dueDays: number) {
+    return {
+        billing_configuration_snapshot: {
+            schema: 'billing_configuration_v1', company_id: companyId,
+            payment_terms: { dueDays, defaulted: false },
+            invoice_profile: { profileId: `ops:${companyId}:r${dueDays}`, status: 'active', distributionMethod: 'customer_choice',
+                ocrPolicy: 'invoice_number', paymentReferencePolicy: 'ocr' }
+        },
+        billing_configuration_snapshot_sha256: String(dueDays % 10).repeat(64)
+    };
+}
+function draftCalculation() {
+    const call = state.calls.find(call => call.name === 'gridex_create_invoice_review_draft_v1' || call.name === 'gridex_create_capway_invoice_review_draft_v1');
+    if (!call) throw new Error('Expected an actual draft RPC');
+    return (call.args.p_enrichment as unknown as { calculation_snapshot: FixtureRow }).calculation_snapshot;
+}
 function snapshot(): InvoiceAddress {
     const call = state.calls.find(call => call.name === 'gridex_create_invoice_review_draft_v1');
     if (!call)
@@ -358,10 +421,19 @@ afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
     vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', 'shared');
     state.calls = [];
+    state.underlayCap = Number.POSITIVE_INFINITY;
+    state.reservationCap = Number.POSITIVE_INFINITY;
+    state.repeatUnderlayPage = false;
+    state.malformedUnderlayContinuation = false;
+    state.draftError = null;
     state.queries = [];
     state.resolverInputs = [];
+    state.freezes = [];
+    state.freezeEffect = null;
     state.tables = {
+        companies: [{ id: 'company-A', billing_settings: companySettings(30) }],
         billing_underlays: [{
+            ...frozenConfiguration('company-A', 30),
             id: 'underlay-A',
             company_id: 'company-A',
             customer_id: 'customer-A',
@@ -384,7 +456,8 @@ beforeEach(() => {
                 customer_site_id: 'site-A',
                 site_id: 'site-A',
                 metering_point_id: 'meter-A',
-                billing_address_same_as_site: true
+                billing_address_same_as_site: true,
+                updated_at: '2026-11-01T12:00:00Z'
             }],
         customers: [{
                 id: 'customer-A',
@@ -420,6 +493,125 @@ beforeEach(() => {
                 city: 'Exact site city'
             }]
     };
+});
+describe('invoice review for a held price timeline', () => {
+    const reason = 'price_timeline_invoice_review_required';
+    const runMonth = () => prepareInvoiceDraftsForReview({
+        companyId: 'company-A', billingMonth: '2026-11', environment: 'test',
+        provider: 'file_export', actorUserId: 'actor-A'
+    });
+
+    it('keeps the two price intervals out of invoice preparation and lets the standard customer continue', async () => {
+        const ordinary = state.tables.billing_underlays[0];
+        state.tables.customers.push({ ...state.tables.customers[0], id: 'customer-held' });
+        state.tables.customer_sites.push({ ...state.tables.customer_sites[1], id: 'site-held', customer_id: 'customer-held' });
+        state.tables.metering_points.push({ ...state.tables.metering_points[0], id: 'meter-held',
+            customer_id: 'customer-held', customer_site_id: 'site-held', site_id: 'site-held' });
+        state.tables.customer_contracts.push({ ...state.tables.customer_contracts[0], id: 'contract-held',
+            customer_id: 'customer-held', customer_site_id: 'site-held', site_id: 'site-held', metering_point_id: 'meter-held' });
+        state.tables.contract_price_snapshots.push({ ...state.tables.contract_price_snapshots[0],
+            id: 'price-held', contract_id: 'contract-held', customer_id: 'customer-held' });
+        const held = { ...ordinary, customer_id: 'customer-held', billing_block_reason: reason,
+            customer_contract_id: 'contract-held', customer_site_id: 'site-held', metering_point_id: 'meter-held',
+            contract_price_snapshot_id: 'price-held' };
+        state.tables.billing_underlays.push(
+            { ...held, id: 'split-first' },
+            { ...held, id: 'split-second' }
+        );
+
+        await expect(runMonth()).resolves.toMatchObject({ underlays: 3, candidates: 1, blocked: 2, created: 1, failed: 0 });
+        expect(state.calls).toHaveLength(1);
+        expect(state.calls[0].args.p_items[0].billing_underlay_id).toBe('underlay-A');
+
+        state.calls = [];
+        await expect(prepareInvoiceDraftsForReview({
+            companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export',
+            actorUserId: 'actor-A', customerId: 'customer-held', billingUnderlayId: 'split-first'
+        })).resolves.toMatchObject({ underlays: 1, candidates: 0, blocked: 1, created: 0, failed: 0 });
+        expect(state.calls).toHaveLength(0);
+    });
+
+    it('holds a previously ready row after contract review and reports missing underlays separately', async () => {
+        await expect(prepareInvoiceDraftsForReview({
+            companyId: 'company-A', billingMonth: '2026-11', environment: 'test',
+            provider: 'file_export', actorUserId: 'actor-A',
+            priceTimelineReviewContractIds: ['contract-A', 'contract-without-row', 'contract-without-row']
+        })).resolves.toMatchObject({
+            underlays: 1, candidates: 0, blocked: 1, timelineReviewsWithoutUnderlays: 1, created: 0, failed: 0
+        });
+        expect(state.calls).toHaveLength(0);
+        expect(state.tables.billing_underlays[0]).toMatchObject({ status: 'validated', readiness_status: 'ready' });
+    });
+
+    it('reports the native stale timeline refusal from manual preparation as a blocker', async () => {
+        state.draftError = { code: '23514', message: reason };
+        await expect(runMonth()).resolves.toMatchObject({ underlays: 1, blocked: 1, created: 0, failed: 0 });
+        expect(state.calls).toHaveLength(1);
+    });
+
+    it('keeps all members of an explicit group when one member is held for review', async () => {
+        const ordinary = state.tables.billing_underlays[0];
+        state.tables.customer_contracts.push({
+            ...state.tables.customer_contracts[0], id: 'contract-held', customer_id: 'customer-held',
+            consolidated_invoice: true
+        });
+        state.tables.billing_underlays.push(
+            { ...ordinary, id: 'held-member', customer_id: 'customer-held', customer_contract_id: 'contract-held',
+                billing_block_reason: reason },
+            { ...ordinary, id: 'other-site', customer_id: 'customer-held', customer_contract_id: 'contract-held',
+                customer_site_id: 'site-B' }
+        );
+
+        await expect(runMonth()).resolves.toMatchObject({ underlays: 3, candidates: 1, blocked: 2, created: 1, failed: 0 });
+        expect(state.calls).toHaveLength(1);
+        expect(state.calls[0].args.p_items[0].billing_underlay_id).toBe('underlay-A');
+    });
+});
+
+describe('ordinary invoice preparation under a smaller underlay response limit', () => {
+    beforeEach(() => {
+        state.underlayCap = 1;
+        const original = state.tables.billing_underlays[0];
+        state.tables.billing_underlays.unshift(
+            { ...original, id: 'underlay-other-company', company_id: 'company-B' },
+            { ...original, id: 'underlay-other-month', underlay_month: 10 },
+            { ...original, id: 'earlier-underlay', status: 'pending', readiness_status: 'not_ready' }
+        );
+    });
+    it('finds the specifically selected customer and underlay after a short page', async () => {
+        await expect(run()).resolves.toMatchObject({ underlays: 1, created: 1, failed: 0 });
+        expect(state.calls).toHaveLength(1);
+        expect(state.calls[0].args.p_items[0].billing_underlay_id).toBe('underlay-A');
+    });
+    it('prepares later ready rows during an ordinary month run', async () => {
+        const result = await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' });
+        expect(result).toMatchObject({ underlays: 2, created: 1, blocked: 1 });
+        expect(state.calls).toHaveLength(1);
+    });
+    it('stops before creating drafts when the next page is not an array', async () => {
+        state.underlayCap = 1;
+        state.malformedUnderlayContinuation = true;
+        await expect(prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' }))
+            .rejects.toThrow('invoice_review_invalid_page');
+        expect(state.calls).toEqual([]);
+    });
+    it('stops before creating drafts when a later page repeats the previous ID', async () => {
+        state.repeatUnderlayPage = true;
+        await expect(prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' }))
+            .rejects.toThrow('invoice_review_prepare_underlay_cursor_not_advanced');
+        expect(state.calls).toEqual([]);
+    });
+});
+it('does not attempt to prepare an existing reservation after a short item response', async () => {
+    state.reservationCap = 1;
+    const original = state.tables.billing_underlays[0];
+    state.tables.billing_underlays.push({ ...original, id: 'underlay-B' });
+    state.tables.invoice_export_items = ['underlay-A', 'underlay-B'].map((id, index) => ({
+        id: `reservation-${index}`, billing_underlay_id: id, company_id: 'company-A', status: 'pending',
+    }));
+    const result = await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' });
+    expect(result).toMatchObject({ alreadyPrepared: 2, created: 0, failed: 0 });
+    expect(state.calls).toEqual([]);
 });
 describe('DELIVERY01.04 public prepare with projection-correct reads and real shared resolver', () => {
     it('loads same-as-site intent into draft contract snapshot independently of site availability', async () => {
@@ -464,6 +656,22 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         });
         expect(args.p_enrichment.invoice_export_item_id).toBe(args.p_items[0].id);
     });
+    // OPS-1811B-01 owner decision: in legacy mode the contact email reaches the frozen invoice email.
+    it('freezes the tenant contact email as the legacy invoice email when no invoice email exists', async () => {
+        vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', '');
+        // The same customer ID under another company is never read.
+        state.tables.customers.unshift({ id: 'customer-A', company_id: 'company-B', full_name: 'Foreign', email: 'foreign@example.invalid' });
+        const result = await run();
+        expect(result.created).toBe(1);
+        expect(snapshot().email).toBe('contact-only@example.invalid');
+        expect(state.queries.find(q => q.table === 'customers')?.cols).toContain('email');
+    });
+    it('keeps the contract invoice email ahead of the legacy contact fallback', async () => {
+        vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', '');
+        state.tables.customer_contracts[0].invoice_email = 'avtal@example.invalid';
+        await run();
+        expect(snapshot().email).toBe('avtal@example.invalid');
+    });
     it('permits confirmed invoice email without unused site or meter identities or queries', async () => {
         state.tables.customers[0].invoice_email = 'billing@example.invalid';
         for (const table of ['billing_underlays', 'customer_contracts']) {
@@ -478,9 +686,68 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         expect(snapshot().email).toBe('billing@example.invalid');
         expect(state.queries.some(q => ['customer_sites', 'metering_points'].includes(q.table))).toBe(false);
     });
-    it('preserves customer billing country for a complete inherited postal address', async () => {
+    it.each([
+        [undefined, 'paper'],
+        ['shared', 'paper'],
+        [undefined, 'email'],
+        ['shared', 'email']
+    ])('freezes %s resolver choice %s when both delivery channels are configured', async (mode, method) => {
+        vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', mode);
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = method;
+        Object.assign(state.tables.customer_contracts[0], {
+            invoice_recipient: 'Avtalad fakturamottagare',
+            invoice_email: 'faktura@example.invalid',
+            billing_street: 'Fakturagatan 1',
+            billing_postal_code: '11111',
+            billing_city: 'Stockholm',
+            billing_country: 'SE'
+        });
+        const result = await run();
+        expect(result.created).toBe(1);
+        expect(state.calls[0].args.p_enrichment).toMatchObject({
+            calculation_snapshot: { invoice_delivery_method: method }
+        });
+        expect(snapshot()).toMatchObject({
+            email: 'faktura@example.invalid',
+            street: 'Fakturagatan 1',
+            country: 'SE'
+        });
+    });
+    it.each([
+        ['file_export', 'e_invoice'],
+        ['file_export', 'direct_debit'],
+        ['nordfin', 'e_invoice'],
+        ['nordfin', 'direct_debit']
+    ] as const)('reports unsupported %s choice %s before draft preparation', async (provider, method) => {
+        vi.mocked(loadLockedUnderlayPricingWithCore).mockClear();
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = method;
+        state.tables.customers[0].invoice_email = 'confirmed@example.invalid';
+        const result = await run(provider);
+        expect(result).toMatchObject({ created: 0, failed: 1, errors: [{
+            billingUnderlayId: 'underlay-A',
+            error: 'Filexporten stöder inte fakturans valda leveranssätt.'
+        }] });
+        expect(loadLockedUnderlayPricingWithCore).not.toHaveBeenCalled();
+        expect(state.calls).toEqual([]);
+    });
+    it('keeps delivery handling with the configured non-file provider', async () => {
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = 'e_invoice';
+        const result = await run('capway_aptic');
+        expect(result).toMatchObject({ created: 1, failed: 0 });
+        expect(state.calls[0].name).toBe('gridex_create_capway_invoice_review_draft_v1');
+    });
+    it('allows legacy file drafts without an explicit channel', async () => {
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = null;
+        const result = await run();
+        expect(result).toMatchObject({ created: 1, failed: 0 });
+        expect(state.calls[0].args.p_enrichment).toHaveProperty('calculation_snapshot');
+        expect(state.calls[0].args.p_enrichment).not.toHaveProperty('calculation_snapshot.invoice_delivery_method');
+    });
+    it('freezes explicit paper and the foreign address while retaining billing contact data', async () => {
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = 'paper';
         state.tables.customer_contracts[0].billing_address_same_as_site = false;
         Object.assign(state.tables.customers[0], {
+            invoice_email: 'retained-invoice@example.invalid',
             billing_street: 'Norwegian street',
             billing_postal_code: '0123',
             billing_city: 'Oslo',
@@ -488,12 +755,37 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         });
         const result = await run();
         expect(result.created).toBe(1);
+        expect(state.calls[0].args.p_enrichment).toMatchObject({
+            calculation_snapshot: { invoice_delivery_method: 'paper' },
+            calculation_snapshot_sha256: expect.stringMatching(/^[a-f0-9]{64}$/)
+        });
         expect(snapshot()).toMatchObject({
+            email: 'retained-invoice@example.invalid',
             street: 'Norwegian street',
             postal_code: '0123',
             city: 'Oslo',
             country: 'NO'
         });
+    });
+    it('refuses explicit paper with only a confirmed email before draft RPC', async () => {
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = 'paper';
+        state.tables.customer_contracts[0].billing_address_same_as_site = false;
+        state.tables.customers[0].invoice_email = 'billing@example.invalid';
+        const result = await run();
+        expect(result.errors).toContainEqual({
+            billingUnderlayId: 'underlay-A',
+            error: 'Pappersfaktura har valts men en komplett fakturaadress saknas.'
+        });
+        expect(state.calls).toEqual([]);
+    });
+    it('refuses explicit email with only a complete postal address before draft RPC', async () => {
+        state.tables.contract_price_snapshots[0].invoice_delivery_method = 'email';
+        const result = await run();
+        expect(result.errors).toContainEqual({
+            billingUnderlayId: 'underlay-A',
+            error: 'Faktura via e-post har valts men en bekräftad faktura-e-post saknas.'
+        });
+        expect(state.calls).toEqual([]);
     });
     it('refuses shared missing recipient despite complete postal channel before draft RPC', async () => {
         delete state.tables.customers[0].full_name;
@@ -549,12 +841,13 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         await run();
         expect(state.resolverInputs[0][1].customer!.invoice_email).toBeUndefined();
     });
-    it.each(['legacy', undefined])('keeps legacy/default %s document behavior contract-only', async (mode) => {
+    // OPS-1811B-01: recipient and address stay contract-only; the email falls back to the contact email.
+    it.each(['legacy', undefined])('keeps legacy/default %s document recipient and address contract-only', async (mode) => {
         vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', mode);
         await run();
         expect(snapshot()).toMatchObject({
             recipient: null,
-            email: null,
+            email: 'contact-only@example.invalid',
             street: null,
             postal_code: null,
             city: null
@@ -562,9 +855,10 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
     });
     it('preserves existing reserved item without rewriting its frozen snapshot', async () => {
         state.tables.invoice_export_items = [{
+            id: 'reservation-existing',
             company_id: 'company-A',
             billing_underlay_id: 'underlay-A',
-            status: 'ready',
+            status: 'pending',
             invoice_address_snapshot: {
                     street: 'Frozen original'
                 }
@@ -692,6 +986,61 @@ describe('DELIVERY01.04 exact identity and distribution boundaries', () => {
         const result = await run();
         expect(result.created).toBe(0);
         expect(result.failed).toBe(1);
+        expect(state.calls).toEqual([]);
+    });
+});
+
+// Owner decision 2026-12-02: each company's own payment terms reach every invoice, not only consolidated ones.
+describe('single invoice preparation freezes the company billing terms and profile', () => {
+    function unfreeze() {
+        Object.assign(state.tables.billing_underlays[0], { billing_configuration_snapshot: null, billing_configuration_snapshot_sha256: null });
+    }
+    it('freezes an unfrozen underlay once through the readiness owner and carries the company 30 days', async () => {
+        unfreeze();
+        state.freezeEffect = companyId => {
+            for (const row of state.tables.billing_underlays) {
+                if (row.company_id === companyId && !row.billing_configuration_snapshot_sha256) Object.assign(row, frozenConfiguration(companyId, 30));
+            }
+        };
+        await expect(run()).resolves.toMatchObject({ created: 1, failed: 0 });
+        expect(state.freezes).toEqual([{ companyId: 'company-A', billingMonth: '2026-11' }]);
+        expect(draftCalculation()).toMatchObject({
+            payment_terms: { due_days: 30, source: 'company_billing_settings' },
+            invoice_profile: { profileId: 'ops:company-A:r30', distributionMethod: 'customer_choice' },
+            billing_configuration_snapshot_sha256: '0'.repeat(64)
+        });
+    });
+    it('a settings change after the freeze does not alter the prepared terms and never re-freezes', async () => {
+        state.tables.companies[0].billing_settings = companySettings(45);
+        state.freezeEffect = () => { throw new Error('Unexpected re-freeze'); };
+        await expect(run('capway_aptic')).resolves.toMatchObject({ created: 1, failed: 0 });
+        expect(state.freezes).toEqual([]);
+        expect(draftCalculation()).toMatchObject({ payment_terms: { due_days: 30, source: 'company_billing_settings' } });
+    });
+    it('refuses with a clear link to the settings page and no draft when the company has no settings', async () => {
+        unfreeze();
+        state.tables.companies[0].billing_settings = {};
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('/admin/billing/settings');
+        expect(result.errors[0].error).toContain('Faktureringsinställningar');
+        expect(state.freezes).toHaveLength(1);
+        expect(state.calls).toEqual([]);
+    });
+    it('never uses another company frozen configuration for the same underlay id', async () => {
+        unfreeze();
+        state.tables.billing_underlays.push({ ...state.tables.billing_underlays[0], company_id: 'company-B', ...frozenConfiguration('company-B', 60) });
+        state.tables.companies.push({ id: 'company-B', billing_settings: companySettings(60) });
+        state.tables.companies[0].billing_settings = {};
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
+        expect(result.errors[0].error).toContain('/admin/billing/settings');
+        expect(state.calls).toEqual([]);
+    });
+    it('refuses a frozen configuration that belongs to another company', async () => {
+        Object.assign(state.tables.billing_underlays[0], frozenConfiguration('company-B', 60));
+        const result = await run();
+        expect(result).toMatchObject({ created: 0, failed: 1 });
         expect(state.calls).toEqual([]);
     });
 });

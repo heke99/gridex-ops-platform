@@ -87,10 +87,14 @@ expect(continuation.includes('power_of_attorney_required_notification_not_queued
 expect(exists('app/admin/website-applications/[id]/page.tsx') && read('app/admin/website-applications/[id]/page.tsx').includes('Workflowhändelser'), 'admin application view exposes workflow transitions and jobs')
 expect(read('app/admin/website-applications/actions.ts').includes('requeueWebsiteApplicationContinuationAction'), 'admin can safely requeue the canonical continuation row')
 
+// The guide renders its checkout example from the shared, runtime-validated fixture (API-02).
+const developerCheckoutExample = read('docs/fixtures/website-checkout-application-request.json')
 expect(
-  developerDocs.includes('powerOfAttorney') &&
-    developerDocs.includes('facility_information_lookup') &&
-    developerDocs.includes('textVersionId'),
+  developerDocs.includes('@/docs/fixtures/website-checkout-application-request.json') &&
+    developerDocs.includes('powerOfAttorney') &&
+    developerCheckoutExample.includes("'powerOfAttorney'") &&
+    developerCheckoutExample.includes("'facility_information_lookup'") &&
+    developerCheckoutExample.includes("'textVersionId'"),
   'canonical developer guide documents structured externally-sendable POA',
 )
 expect(

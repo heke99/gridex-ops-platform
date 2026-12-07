@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Customer Portal API",
-    "version": "2026-11-10.1",
+    "version": "2026-12-07.1",
     "description": "Production API for customer portals. Access is organization-scoped by the server-side API credential and customer data is limited to the verified linked customer identity."
   },
   "servers": [
@@ -496,6 +496,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -781,7 +787,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s electricity contracts.",
+        "description": "Retrieve the customer’s electricity contracts. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -847,6 +853,26 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque continuation from page.next_cursor for the same linked customer."
           }
         ],
         "responses": {
@@ -1121,7 +1147,7 @@
             }
           }
         },
-        "description": "Retrieve customer documents without exposing internal storage paths.",
+        "description": "Retrieve customer documents without exposing internal storage paths. Use page.next_cursor with the same linked customer. New traversals on the current profile paginate a linked power of attorney by its stable identity and time while its metadata comes from the visible source. Existing cursors retain their original ordering. Older pinned profiles retain their earlier representation. Use the verified power-of-attorney archive endpoints to retrieve original signed PDFs. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -1187,6 +1213,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -1461,7 +1493,7 @@
             }
           }
         },
-        "description": "Retrieve customer-visible events.",
+        "description": "Retrieve customer-visible events. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -1527,6 +1559,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -1801,7 +1839,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s invoices.",
+        "description": "Retrieve the customer’s invoices. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -1972,6 +2010,36 @@
           },
           "403": {
             "description": "Scope, IP eller origin tillåts inte. When the tenant requires a verified customer login: customer_assertion_required (header missing) or customer_assertion_invalid (signature, issuer, audience, subject, lifetime or replay check failed).",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "resource_not_found: no invoice with this reference belongs to the verified customer.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -2217,6 +2285,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -2491,7 +2565,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s recorded legal acceptances.",
+        "description": "Retrieve the customer’s recorded legal acceptances. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -2897,6 +2971,54 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only values whose period_start is at or after this ISO 8601 instant. Use the same value for every page. An invalid date returns 422 invalid_date; a range ending before it starts returns 422 invalid_date_range."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only values whose period_end is at or before this ISO 8601 instant. Use the same value for every page. An invalid date returns 422 invalid_date; a range ending before it starts returns 422 invalid_date_range."
+          },
+          {
+            "name": "facility_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only values for this facility id of the verified customer. Use the same value for every page. It must contain exactly 18 digits after removing spaces and hyphens; otherwise 422 invalid_facility_id."
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "consumption",
+                "production",
+                "net_consumption",
+                "net_production"
+              ]
+            },
+            "description": "Only values of this series direction. Without the parameter every stored direction is returned, as before. Use the same value for every page; a cursor from another direction returns 400. Any other value returns 422 invalid_direction."
           }
         ],
         "responses": {
@@ -3171,7 +3293,7 @@
             }
           }
         },
-        "description": "Retrieve metering values available to the customer. The list is a bounded detail list of current interval values; it is not a complete-month aggregate. Do not sum it to show monthly totals: a month can contain more values than one response returns.",
+        "description": "Retrieve metering values available to the customer. The list is a bounded detail list of current interval values; it is not a complete-month aggregate. Do not sum it to show monthly totals: a month can contain more values than one response returns. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true. Each value carries direction (consumption, production, net_consumption or net_production) so series of the same metering point and period can be told apart; the same field is returned for metering_values in the portal bundle.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "expensive",
         "x-cache-policy": "no-store",
@@ -3362,7 +3484,7 @@
             }
           },
           "400": {
-            "description": "Ogiltig JSON eller validering.",
+            "description": "Ogiltig JSON eller validering. invalid_json_object: new_address, contact_details or metadata was sent with a non-object value (error.field names it); the key is not reserved. invalid_field: authenticated_user_reference is not a non-empty string of at most 200 characters.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3422,7 +3544,37 @@
             }
           },
           "403": {
-            "description": "Scope, IP eller origin tillåts inte. When the tenant requires a verified customer login: customer_assertion_required (header missing) or customer_assertion_invalid (signature, issuer, audience, subject, lifetime or replay check failed).",
+            "description": "Scope, IP eller origin tillåts inte. When the tenant requires a verified customer login: customer_assertion_required (header missing) or customer_assertion_invalid (signature, issuer, audience, subject, lifetime or replay check failed). customer_identity_binding_required with error.field authenticated_user_reference: the body field names another account than the linked portal user resolved for the request. The field never selects the customer.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "resource_not_found: the facility or contract reference does not belong to the verified customer.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3452,7 +3604,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. move_out_already_active: another move-out for the same supply point (facility) of this customer is already active (submitted, in review or accepted), whether it was sent through this API or the customer portal. Nothing is stored. An identical retry with the original Idempotency-Key still returns the earlier receipt.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -3483,6 +3635,36 @@
           },
           "410": {
             "$ref": "#/components/responses/OrganizationGone"
+          },
+          "413": {
+            "description": "payload_too_large: the JSON request body exceeds 256000 bytes. Nothing is stored; send a smaller body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "422": {
             "description": "Affärsvalidering misslyckades.",
@@ -3677,6 +3859,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -3951,7 +4139,7 @@
             }
           }
         },
-        "description": "Retrieve customer notifications.",
+        "description": "Retrieve customer notifications. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -4177,6 +4365,36 @@
               }
             }
           },
+          "404": {
+            "description": "notification_reference_not_found: a notification reference does not belong to the verified customer; no notification is marked as read.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
             "headers": {
@@ -4209,6 +4427,36 @@
           },
           "410": {
             "$ref": "#/components/responses/OrganizationGone"
+          },
+          "413": {
+            "description": "payload_too_large: the JSON request body exceeds 256000 bytes. Nothing is stored; send a smaller body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "422": {
             "description": "Affärsvalidering misslyckades.",
@@ -4337,7 +4585,7 @@
             }
           }
         },
-        "description": "Mark customer notifications as read.",
+        "description": "Mark customer notifications as read. notification_references is a set: duplicates and order do not change the request, so a retry may list the same references in any order under the same Idempotency-Key.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "write",
         "x-cache-policy": "no-store",
@@ -4421,6 +4669,59 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "name": "summary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "true",
+                "yes"
+              ]
+            },
+            "description": "Summary mode: limits metering_values, documents and events to 30 items each unless the matching *_limit is supplied. Any other value means full mode."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated optional sections to read: metering_values, documents, events, invoices, notifications. Omitted sections are not read and are returned as empty lists; contracts, sites, metering_points, powers_of_attorney, legal_acceptances and website_applications are always read. Without include every optional section is read."
+          },
+          {
+            "name": "metering_values_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Maximum number of metering_values items."
+          },
+          {
+            "name": "documents_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Maximum number of documents items."
+          },
+          {
+            "name": "events_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Maximum number of events items."
           }
         ],
         "responses": {
@@ -4674,7 +4975,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -4689,7 +4990,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PortalBundleUnavailableEnvelope"
+                    }
+                  ]
                 }
               }
             }
@@ -4777,6 +5085,59 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "name": "summary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "true",
+                "yes"
+              ]
+            },
+            "description": "Summary mode: limits metering_values, documents and events to 30 items each unless the matching *_limit is supplied. Any other value means full mode."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated optional sections to read: metering_values, documents, events, invoices, notifications. Omitted sections are not read and are returned as empty lists; contracts, sites, metering_points, powers_of_attorney, legal_acceptances and website_applications are always read. Without include every optional section is read."
+          },
+          {
+            "name": "metering_values_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Maximum number of metering_values items."
+          },
+          {
+            "name": "documents_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Maximum number of documents items."
+          },
+          {
+            "name": "events_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Maximum number of events items."
           }
         ],
         "requestBody": {
@@ -5040,7 +5401,7 @@
             }
           },
           "503": {
-            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction.",
+            "description": "The required service or configured credential response profile is unavailable. Profile configuration errors require an operator correction. When a required bundle section is unavailable the body is PortalBundleUnavailableEnvelope: the sections that were read plus data.bundle_status.status unavailable.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -5055,7 +5416,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PortalBundleUnavailableEnvelope"
+                    }
+                  ]
                 }
               }
             }
@@ -5127,6 +5495,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -5401,7 +5775,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s powers of attorney.",
+        "description": "Retrieve the customer’s powers of attorney. Paged: read page.has_more and send page.next_cursor as cursor to read the next page. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -5633,6 +6007,36 @@
               }
             }
           },
+          "404": {
+            "description": "resource_not_found: the verified customer account was not found for this organization.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
             "headers": {
@@ -5665,6 +6069,36 @@
           },
           "410": {
             "$ref": "#/components/responses/OrganizationGone"
+          },
+          "413": {
+            "description": "payload_too_large: the JSON request body exceeds 256000 bytes. Nothing is stored; send a smaller body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "422": {
             "description": "Affärsvalidering misslyckades.",
@@ -5869,6 +6303,12 @@
               "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
             },
             "description": "Signed proof of the end customer's own login, forwarded by the tenant server. Compact JWS signed with RS256, PS256 or ES256 (none and HS* are rejected). Claims: iss and aud as configured for the tenant in OPS (own-login keys use iss=gridex-tenant:<organization> and aud=gridex-customer-api:<organization>), sub = the linked portal user id, exp at most 15 minutes after iat, and a unique jti (each assertion is accepted once). Required only when the tenant has enabled \"require verified customer\"; in report mode a missing or invalid assertion is logged but the call proceeds; tenants without a configuration are unaffected."
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PortalPageCursor"
           }
         ],
         "responses": {
@@ -6143,7 +6583,7 @@
             }
           }
         },
-        "description": "Retrieve the customer’s electricity sites.",
+        "description": "Retrieve the customer’s electricity sites. Paged: read page.sites.has_more and send page.sites.next_cursor as cursor to read the next page of sites. A single response is not the complete list while has_more is true.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-cache-policy": "no-store",
@@ -6369,6 +6809,36 @@
               }
             }
           },
+          "404": {
+            "description": "resource_not_found: the customer account to link was not found for this organization.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
             "headers": {
@@ -6401,6 +6871,36 @@
           },
           "410": {
             "$ref": "#/components/responses/OrganizationGone"
+          },
+          "413": {
+            "description": "payload_too_large: the JSON request body exceeds 256000 bytes. Nothing is stored; send a smaller body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "422": {
             "description": "Affärsvalidering misslyckades.",
@@ -6529,7 +7029,7 @@
             }
           }
         },
-        "description": "Submit customer data required to complete an existing customer record or process.",
+        "description": "Submit customer data required to complete an existing customer record or process. The JSON request body may be at most 256000 bytes; larger bodies return 413 payload_too_large.",
         "x-scope-mode": "all",
         "x-rate-limit-class": "write",
         "x-cache-policy": "no-store",
@@ -6585,6 +7085,18 @@
             }
           },
           {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque continuation from the previous Link header. Use the same authenticated credential and filters. Cannot be combined with before.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -6618,7 +7130,8 @@
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "description": "Legacy timestamp for a strict older-than page. Follow Link to keep all events at the same timestamp."
                     },
                     "request_id": {
                       "type": "string"
@@ -6655,6 +7168,12 @@
               },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
+              },
+              "Link": {
+                "description": "Present if another page exists. Follow the relative link with rel=\"next\" to preserve equal-timestamp events. The JSON envelope and next_before remain available for older clients.",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -7417,10 +7936,10 @@
             "description": "Versionerad OpenAPI JSON",
             "headers": {
               "X-Gridex-Contract-Version": {
-                "description": "Revision of the OpenAPI document being fetched; business responses use x-contract-schema-version.",
+                "description": "Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.",
                 "schema": {
                   "type": "string",
-                  "const": "2026-10-12.1"
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
                 }
               },
               "X-Request-ID": {
@@ -7455,10 +7974,10 @@
             "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
             "headers": {
               "X-Gridex-Contract-Version": {
-                "description": "Revision of the OpenAPI document being fetched; business responses use x-contract-schema-version.",
+                "description": "Documentation revision (info.version) of the current OpenAPI document being served. This alias advances to each new revision; pin a versioned URL for a fixed revision. Business responses use x-contract-schema-version.",
                 "schema": {
                   "type": "string",
-                  "const": "2026-10-12.1"
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
                 }
               },
               "X-Request-ID": {
@@ -9575,7 +10094,7 @@
         },
         "responses": {
           "201": {
-            "description": "Lyckat svar.",
+            "description": "Lyckat svar. Idempotency-Replayed is true when an earlier attempt with the same key had already created this case.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9625,6 +10144,16 @@
               },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
+              },
+              "Idempotency-Replayed": {
+                "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned and nothing new is stored; false for a new write.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
               }
             }
           },
@@ -9719,7 +10248,7 @@
             }
           },
           "409": {
-            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key.",
+            "description": "Tvetydig matchning eller idempotenskonflikt. idempotency_reconciliation_required: an earlier attempt with this Idempotency-Key stopped without a confirmed result; check the resource state before using a new key. idempotency_conflict is also returned when the Idempotency-Key already identifies a support case of this customer opened by another API client or with other content.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -9751,8 +10280,38 @@
           "410": {
             "$ref": "#/components/responses/OrganizationGone"
           },
+          "413": {
+            "description": "payload_too_large: the JSON request body exceeds 256000 bytes. Nothing is stored; send a smaller body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Affärsvalidering misslyckades.",
+            "description": "Affärsvalidering misslyckades. support_text_too_long: title (above 180 characters), message (above 8000 characters) or category (above 120 characters) exceeds its documented limit after trimming; error.field names the field. Text is never shortened.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -9785,7 +10344,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "429": {
-            "description": "API-klientens trafikgräns har överskridits.",
+            "description": "API-klientens trafikgräns har överskridits. support_quota_exceeded: the end customer opened 50 support cases in the last 24 hours. Nothing was written; Retry-After (86400) gives a conservative delay and the same Idempotency-Key and payload may be retried.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -10851,6 +11410,16 @@
               },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
+              },
+              "Idempotency-Replayed": {
+                "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned and nothing new is stored; false for a new write.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
               }
             }
           },
@@ -11007,8 +11576,38 @@
           "410": {
             "$ref": "#/components/responses/OrganizationGone"
           },
+          "413": {
+            "description": "payload_too_large: the JSON request body exceeds 256000 bytes. Nothing is stored; send a smaller body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "$ref": "#/components/headers/GridexContractVersion"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Gridex-Documentation-Version": {
+                "$ref": "#/components/headers/GridexDocumentationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Affärsvalidering misslyckades.",
+            "description": "Affärsvalidering misslyckades. support_text_too_long: title (above 180 characters), message (above 8000 characters) or category (above 120 characters) exceeds its documented limit after trimming; error.field names the field. Text is never shortened.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -11041,7 +11640,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "429": {
-            "description": "API-klientens trafikgräns har överskridits.",
+            "description": "API-klientens trafikgräns har överskridits. support_quota_exceeded: the end customer sent 150 messages in the last hour (the first message of a new case counts but is not checked). Nothing was written; Retry-After (3600) gives a conservative delay and the same Idempotency-Key and payload may be retried.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -11723,6 +12322,16 @@
               },
               "X-Gridex-Documentation-Version": {
                 "$ref": "#/components/headers/GridexDocumentationVersion"
+              },
+              "Idempotency-Replayed": {
+                "description": "true when the stored result of an earlier identical request (same Idempotency-Key and body) is returned and nothing new is stored; false for a new write.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
               }
             }
           },
@@ -11973,7 +12582,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "429": {
-            "description": "API-klientens trafikgräns har överskridits.",
+            "description": "API-klientens trafikgräns har överskridits. attachment_quota_exceeded: the end customer uploaded 20 attachments in the last 24 hours (staff files never count). The slot is reserved atomically; nothing was written and the same Idempotency-Key may be retried later.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -12036,7 +12645,7 @@
             }
           },
           "503": {
-            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key.",
+            "description": "idempotency_completion_uncertain: the write may already be saved but its receipt could not be confirmed. Retry with the same Idempotency-Key and payload, never with a new key. attachment_unavailable: the upload stopped before its content check was stored and nothing of it remains; retry with the same Idempotency-Key, headers and bytes.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -12897,6 +13506,342 @@
         "x-cache-policy": "public-immutable",
         "x-public-id-policy": "none"
       }
+    },
+    "/api/v1/openapi/2026-12-07.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-07.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-07.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-07.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-07.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612071CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-12-01.2/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-01.2",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-01.2.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-01.2"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612012CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-12-01.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-01.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-01.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-01.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-01.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612011CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-11-23.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-11-23.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-11-23.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-11-23.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-11-23.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202611231CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
     }
   },
   "components": {
@@ -12910,8 +13855,9 @@
         "type": "apiKey",
         "in": "header",
         "name": "x-api-key",
-        "deprecated": true,
-        "description": "Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Sunset: 2026-10-31T23:59:59.000Z."
+        "description": "Deprecated compatibility header. New integrations MUST use Authorization: Bearer <GRIDEX_API_KEY>. Accepted only before 2027-03-31T22:00:00.000Z (2027-04-01 00:00 Europe/Stockholm); responses to x-api-key requests carry Deprecation and Sunset headers. From that instant a request authenticated only with x-api-key is rejected with 401 api_key_header_retired; send the same key as Authorization: Bearer <GRIDEX_API_KEY>.",
+        "x-deprecated": true,
+        "x-sunset": "2027-03-31T22:00:00.000Z"
       }
     },
     "parameters": {
@@ -12979,6 +13925,27 @@
           "type": "string",
           "format": "uuid"
         }
+      },
+      "PortalPageLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50
+        },
+        "description": "Maximum number of items in this page. Values above 100 are capped at 100; a missing or invalid value uses 50."
+      },
+      "PortalPageCursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Opaque continuation value from the previous response. Send it unchanged with the same filters to read the next page. It is bound to the organization, the verified customer and the list; a modified or foreign cursor returns 400."
       }
     },
     "responses": {
@@ -14279,6 +15246,20 @@
               "null"
             ]
           },
+          "credited_amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Sum of issued credit notes against this invoice, including VAT, as a positive amount in the invoice currency (same unit as amount_inc_vat). 0 when the invoice has not been credited. Null only while the credit read model is unavailable."
+          },
+          "remaining_amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "amount_inc_vat minus credited_amount, never below 0, in the same unit as amount_inc_vat. Equals amount_inc_vat when the invoice has not been credited and 0 when it is fully credited. Null when amount_inc_vat is null or the credit read model is unavailable."
+          },
           "currency": {
             "type": "string"
           },
@@ -15409,10 +16390,7 @@
             "maxItems": 100,
             "uniqueItems": true,
             "items": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "pattern": "^[a-z][a-z0-9_]{1,31}_[A-Za-z0-9_-]{20,64}$"
             }
           }
@@ -16165,19 +17143,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-11-10.1"
+            "const": "2026-12-07.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-11-10.1"
+            "const": "2026-12-07.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-11-10.1"
+            "const": "2026-12-07.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-11-10.1"
+            "const": "2026-12-07.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -16185,7 +17163,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-11-10.1"
+            "const": "2026-12-07.1"
           },
           "released_at": {
             "type": "string",
@@ -16273,7 +17251,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-11-10.1"
+            "const": "2026-12-07.1"
           },
           "url": {
             "type": "string",
@@ -16293,6 +17271,89 @@
               "backward-compatible",
               "breaking-client-update-required",
               "breaking"
+            ]
+          }
+        }
+      },
+      "PortalBundleUnavailableEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "request_id",
+          "contract_schema_version"
+        ],
+        "description": "A required bundle section (contracts, sites or metering points) could not be read. data contains every section that was read; data.bundle_status lists the unavailable sections. Retry the bundle or read the listed resources separately.",
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "bundle_status"
+            ],
+            "properties": {
+              "bundle_status": {
+                "type": "object",
+                "required": [
+                  "status",
+                  "complete",
+                  "unavailable_sections",
+                  "warnings"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "const": "unavailable"
+                  },
+                  "complete": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "unavailable_sections": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "warnings": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "correlation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contract_schema_version": {
+            "type": "string",
+            "const": "2026-10-09.1"
+          },
+          "page": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PortalPage"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sites"
+                ],
+                "properties": {
+                  "sites": {
+                    "$ref": "#/components/schemas/PortalPage"
+                  }
+                }
+              }
             ]
           }
         }
@@ -16316,7 +17377,8 @@
         "schema": {
           "type": "integer",
           "minimum": 1
-        }
+        },
+        "description": "Request limit of the current window. Limits apply per API client and operation: the operation is the HTTP method class and the route template, so resource references in the path do not create separate limits, and reads and writes on the same path are counted separately. Write and expensive operations consume more of the configured per-minute budget than reads."
       },
       "RateLimitRemaining": {
         "schema": {
@@ -16367,10 +17429,10 @@
         }
       },
       "GridexDocumentationVersion": {
-        "description": "Optional documentation revision associated with this business response. It does not change contract_schema_version or the supported wire schema.",
+        "description": "Current documentation revision of the deployment that served this business response (the info.version of the current OpenAPI document). It advances with new documentation revisions and does not change contract_schema_version or the supported wire schema.",
         "schema": {
           "type": "string",
-          "const": "2026-10-12.1"
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.\\d+$"
         }
       }
     }
@@ -16393,9 +17455,10 @@
       "description": "Verifiera API-nyckelns tenantkontext, fasta base URL och one-secret readiness."
     }
   ],
-  "x-gridex-release-version": "2026-11-10.1",
+  "x-gridex-release-version": "2026-12-07.1",
   "x-error-codes": [
     "missing_api_token",
+    "api_key_header_retired",
     "invalid_api_token",
     "api_token_expired",
     "api_client_inactive",
@@ -16419,7 +17482,8 @@
     "PUBLIC_CONTRACT_SCHEMA_OUTDATED",
     "PUBLIC_CONTRACTS_TEMPORARILY_UNAVAILABLE",
     "offer_reference_mismatch",
-    "api_contract_profile_unavailable"
+    "api_contract_profile_unavailable",
+    "move_out_already_active"
   ],
   "x-scope-aliases": {
     "customer_portal.read": {

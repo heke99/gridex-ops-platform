@@ -1,6 +1,9 @@
 import {createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
-import { OUTBOUND_BUSINESS_RESPONSE_STATUSES } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
+import {
+  OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES,
+  OUTBOUND_REJECTED_ACK_STATUSES,
+} from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
@@ -21,10 +24,78 @@ import { resolveCancellationBirthProfile } from '@/lib/inbound-mail/cancellation
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import { normalizeEdifactMessageCode } from '@/lib/inbound-mail/edielEmailParser'
 import type { InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
+import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { classifyProductionInboundDecision } from '@/lib/ediel/inbound/productionInboundDecisionEngine'
 import { tenantResolutionForStorage, type InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import type { Database } from '@/supabase/database.types'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { evidenceHash, isEvidenceRecord, isEvidenceUuid } from '@/lib/ediel/utilts/durableSourceDiscovery'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
+
+/** UTILTS whose actual wire lacks the mandatory BGM segment (parsed code
+ * UTILTS_UNKNOWN). Observation only selects the SQL-owned syntax-negative birth;
+ * it grants no rule pack, business attribution, APERAK or repair of the wire. */
+export function observeUtiltsMissingBgmSyntaxNegative(parsed: Pick<ParsedEdifactEnvelope, 'messageFamily' | 'messageCode' | 'rawPayload'>): boolean {
+  const raw = parsed.rawPayload
+  if (parsed.messageFamily !== 'UTILTS' || parsedMessageCode(parsed as ParsedEdifactEnvelope) !== 'UTILTS_UNKNOWN') return false
+  if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 262144) return false
+  try {
+    const { segments, una } = tokenizeEdifact(raw)
+    const count = (tag: string) => segments.filter(row => row.tag === tag).length
+    if (['UNB', 'UNH', 'UNT', 'UNZ'].some(tag => count(tag) !== 1) || count('BGM') !== 0) return false
+    const unh = segments.find(row => row.tag === 'UNH')!
+    return segments.indexOf(unh) === 1 && segmentComposite(unh, 2, una)[0] === 'UTILTS'
+  } catch {
+    return false
+  }
+}
+
+type BirthRpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+
+function birthRefusalReason(error: unknown): string | null {
+  const message = error && typeof error === 'object' ? (error as { message?: unknown }).message : null
+  return typeof message === 'string' ? message.slice(0, 200) : null
+}
+
+/** Payload-free DB/runtime error for logs: code + truncated message only.
+ * details/hint (and any other field) can carry raw wire bytes and are never logged. */
+function safeDbError(error: unknown): { code: string | null; message: string | null } {
+  return { code: postgresErrorCode(error), message: birthRefusalReason(error) }
+}
+
+/** Structured, payload-free log for a check-constraint (23514) refusal at birth. */
+function logInboundBirthCheckRefusal(input: { error: unknown; stage: string; messageFamily: string | null; messageCode: string | null; inboundEmailMessageId: string; interchangeReference: string | null }) {
+  if (postgresErrorCode(input.error) !== '23514') return
+  console.warn('[inbound-mail] ediel_message_birth_check_refused', {
+    code: '23514', reason: birthRefusalReason(input.error), stage: input.stage, messageFamily: input.messageFamily,
+    messageCode: input.messageCode, inboundEmailMessageId: input.inboundEmailMessageId, interchangeReference: input.interchangeReference,
+  })
+}
+
+/** SQL owns retained mail/parse custody, current actor, source UUID and the
+ * one-use receipt. Caller fields cannot add a BGM, rule pack or business link. */
+export async function createUtiltsMissingBgmSyntaxNegativeSource(input: { companyId: string; environment: 'test' | 'production'; actorUserId: string
+  inboundEmailMessageId: string; parseResultId: string; rawPayload: string; interchangeReference: string | null }): Promise<string> {
+  const { companyId, environment, actorUserId, inboundEmailMessageId, parseResultId, rawPayload } = input
+  if (!isEvidenceUuid(companyId) || !isEvidenceUuid(actorUserId) || !isEvidenceUuid(inboundEmailMessageId) || !isEvidenceUuid(parseResultId)
+    || !['test', 'production'].includes(environment)) throw new Error('ediel_utilts_syntax_negative_scope_required')
+  const hash = evidenceHash(rawPayload)
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as BirthRpc
+  const { data, error } = await rpc('ediel_create_utilts_syntax_negative_v1', { p_company_id: companyId, p_environment: environment,
+    p_actor_user_id: actorUserId, p_inbound_email_message_id: inboundEmailMessageId, p_parse_result_id: parseResultId,
+    p_expected_raw_payload: rawPayload, p_expected_payload_hash: hash })
+  if (error) {
+    logInboundBirthCheckRefusal({ error, stage: 'utilts_syntax_negative_birth', messageFamily: 'UTILTS', messageCode: 'UTILTS_UNKNOWN',
+      inboundEmailMessageId, interchangeReference: input.interchangeReference })
+    throw error
+  }
+  if (!isEvidenceRecord(data) || data.version !== 1 || data.disposition !== 'utilts_syntax_negative' || data.permanentNegative !== true
+    || data.authorizesBusinessEffect !== false || data.missingSegment !== 'BGM' || data.companyId !== companyId || data.environment !== environment
+    || !isEvidenceUuid(data.sourceMessageId) || data.sourcePayloadHash !== hash || data.inboundEmailMessageId !== inboundEmailMessageId
+    || data.parseResultId !== parseResultId || parseSourceReceiptInstant(data.sourceReceivedAt) === null) throw new Error('ediel_utilts_syntax_negative_birth_required')
+  return data.sourceMessageId
+}
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -204,12 +275,12 @@ function mergeTenantResolutionIntoPayload(
 }
 
 function matchedOutboundRow(match: InboundEntityMatch): Record<string, unknown> {
-  return match.candidates?.[0] ?? {}
+  return uniqueMatchedRow(match)
 }
 
 function matchedContext(input: { outboundMatch: InboundEntityMatch; meteringPointMatch: InboundEntityMatch }) {
   const outbound = matchedOutboundRow(input.outboundMatch)
-  const metering = input.meteringPointMatch.status === 'matched' ? input.meteringPointMatch.candidates?.[0] ?? {} : {}
+  const metering = uniqueMatchedRow(input.meteringPointMatch)
   return {
     customerId: typeof outbound.customer_id === 'string' ? outbound.customer_id : typeof metering.customer_id === 'string' ? metering.customer_id : null,
     siteId: typeof outbound.site_id === 'string' ? outbound.site_id : typeof metering.site_id === 'string' ? metering.site_id : null,
@@ -284,6 +355,7 @@ export async function createParseResult(input: {
   companyId?: string | null
   parsed: ParsedEdifactEnvelope
   tenantResolution?: InboundTenantResolution | null
+  recoveredSmime?: boolean
 }): Promise<string> {
   const { data, error } = await supabaseService
     .from('inbound_ediel_parse_results')
@@ -300,9 +372,10 @@ export async function createParseResult(input: {
       receiver_sub_address: input.parsed.receiverSubAddress,
       application_reference: input.parsed.applicationReference,
       parse_status: 'parsed',
-      parsed_payload: mergeTenantResolutionIntoPayload(input.parsed as unknown as Record<string, unknown>, input.tenantResolution),
+      parsed_payload: input.recoveredSmime ? { retainedSmimeRecovery: true }
+        : mergeTenantResolutionIntoPayload(input.parsed as unknown as Record<string, unknown>, input.tenantResolution),
       validation_report: mergeTenantResolutionIntoPayload({ status: 'parsed_by_batch_7a1_engine' }, input.tenantResolution),
-      raw_payload: input.parsed.rawPayload,
+      raw_payload: input.recoveredSmime ? null : input.parsed.rawPayload,
     })
     .select('id')
     .single()
@@ -344,21 +417,24 @@ export async function createInboundEdielMessage(input: {
     return createAssignedProdatHeaderNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
       parseResultId,rawPayload:input.parsed.rawPayload})
   }
+  if(observeUtiltsMissingBgmSyntaxNegative(input.parsed)){
+    if(environment!=='test'&&environment!=='production')throw new Error('ediel_inbound_duplicate_scope_required')
+    return createUtiltsMissingBgmSyntaxNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
+      parseResultId,rawPayload:input.parsed.rawPayload,interchangeReference:input.parsed.interchangeReference??null})
+  }
   const matchedOutboundRequestId =
     input.outboundMatch?.status === 'matched' && input.outboundMatch.entityType === 'outbound_request'
       ? input.outboundMatch.entityId
-      : typeof input.outboundMatch?.candidates?.[0]?.outbound_request_id === 'string'
-        ? input.outboundMatch.candidates[0].outbound_request_id as string
+      : typeof uniqueMatchedRow(input.outboundMatch).outbound_request_id === 'string'
+        ? uniqueMatchedRow(input.outboundMatch).outbound_request_id as string
         : null
   const matchedOutboundEdielMessageId =
     input.outboundMatch?.status === 'matched' && input.outboundMatch.entityType === 'ediel_message'
       ? input.outboundMatch.entityId
       : null
   const matchedMeteringPointId = input.meteringPointMatch?.status === 'matched' ? input.meteringPointMatch.entityId : null
-  const matchedOutbound = input.outboundMatch?.candidates?.[0] ?? {}
-  const matchedMetering = input.meteringPointMatch?.status === 'matched'
-    ? input.meteringPointMatch.candidates?.[0] ?? {}
-    : {}
+  const matchedOutbound = uniqueMatchedRow(input.outboundMatch)
+  const matchedMetering = uniqueMatchedRow(input.meteringPointMatch)
 
   const payload = payloadForInbound({
     parsed: input.parsed,
@@ -544,13 +620,18 @@ export async function createInboundEdielMessage(input: {
       if (isUnsafeBatch7aTransactionConflict(result.error)) {
         console.warn(
           '[inbound-mail] Inbound ediel_message blockerades av gammalt för grovt Batch 7A transaction-unique-index. Kör migration 20260604113000_fix_ediel_inbound_transaction_dedupe.sql och synka igen.',
-          result.error,
+          safeDbError(result.error),
         )
         return null
       }
     }
 
-    console.warn('[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message', result.error)
+    logInboundBirthCheckRefusal({ error: result.error, stage: 'ediel_message_insert', messageFamily: input.parsed.messageFamily ?? null,
+      messageCode: insertPayload.message_code ?? null, inboundEmailMessageId, interchangeReference: input.parsed.interchangeReference ?? null })
+    // Payload-free: details/hint can carry the raw wire, so only code+message.
+    if (postgresErrorCode(result.error) !== '23514') console.warn('[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message', {
+      ...safeDbError(result.error), inboundEmailMessageId,
+    })
     return null
   }
 
@@ -606,7 +687,7 @@ export async function createUnresolvedInboundEdielMessage(input: {
     })
     edielMessageId = admitted.sourceMessageId
   } catch (error) {
-    console.warn('[inbound-mail] Teknisk källa hålls utan säker originalauktoritet', error)
+    console.warn('[inbound-mail] Teknisk källa hålls utan säker originalauktoritet', safeDbError(error))
     return null
   }
 
@@ -677,7 +758,7 @@ async function updateOutboundEdielAckState(input: {
     .limit(5)
 
   if (error) {
-    console.warn('[inbound-mail] Kunde inte läsa outbound ediel_messages för ACK-update', error)
+    console.warn('[inbound-mail] Kunde inte läsa outbound ediel_messages för ACK-update', safeDbError(error))
     return
   }
 
@@ -693,7 +774,7 @@ async function updateOutboundEdielAckState(input: {
     })
     .in('id', messageIds)
 
-  if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera outbound ediel_messages ACK-status', updateError)
+  if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera outbound ediel_messages ACK-status', safeDbError(updateError))
 
   await supabaseService.from('ediel_message_events').insert(messageIds.map((id) => ({
     company_id: input.companyId,
@@ -768,7 +849,7 @@ async function updateMeteringPermissionFromZ14(input: {
       })
       .eq('company_id', input.companyId)
       .eq('id', sourceId)
-    if (error) console.warn('[inbound-mail] Kunde inte uppdatera metering_permission från Z14', error)
+    if (error) console.warn('[inbound-mail] Kunde inte uppdatera metering_permission från Z14', safeDbError(error))
     return
   }
 
@@ -781,7 +862,7 @@ async function updateMeteringPermissionFromZ14(input: {
       .limit(5)
 
     if (error) {
-      console.warn('[inbound-mail] Kunde inte leta metering_permission via grid_owner_data_request', error)
+      console.warn('[inbound-mail] Kunde inte leta metering_permission via grid_owner_data_request', safeDbError(error))
       return
     }
 
@@ -802,7 +883,7 @@ async function updateMeteringPermissionFromZ14(input: {
       })
       .eq('company_id', input.companyId)
       .eq('id', rows[0].id)
-    if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera metering_permission via grid_owner_data_request', updateError)
+    if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera metering_permission via grid_owner_data_request', safeDbError(updateError))
   }
 }
 
@@ -868,7 +949,7 @@ async function importUtiltsMeteringValue(input: {
     .eq('company_id', input.companyId)
     .eq('canonical_dedupe_key', canonicalDedupeKey)
     .maybeSingle()
-  if (existing.error) console.warn('[inbound-mail] Kunde inte kontrollera UTILTS dedupe', existing.error)
+  if (existing.error) console.warn('[inbound-mail] Kunde inte kontrollera UTILTS dedupe', safeDbError(existing.error))
   if ((existing.data as { id?: string } | null)?.id) return
 
   const outbound = matchedOutboundRow(input.outboundMatch)
@@ -1006,7 +1087,7 @@ async function updateBusinessStatusFromInbound(input: {
       })
       .eq('company_id', input.companyId)
       .eq('id', sourceId)
-    if (error) console.warn('[inbound-mail] Kunde inte markera metering_permission som terminated från Z15V', error)
+    if (error) console.warn('[inbound-mail] Kunde inte markera metering_permission som terminated från Z15V', safeDbError(error))
   }
 
 
@@ -1049,6 +1130,10 @@ export async function applySafeInboundStatusUpdate(input: {
 
   if(!inboundEdielMessageId)throw new Error('ediel_inbound_original_persistence_required')
 
+  // E66 business effects belong to the canonical processor after storage.
+  // The mail stage records the original and leaves request/outbound state intact.
+  if (input.parsed.messageFamily === 'UTILTS' && parsedMessageCode(input.parsed) === 'E66') return
+
   const responsePayload = payloadForInbound({
     parsed: input.parsed,
     outboundMatch: input.outboundMatch,
@@ -1057,8 +1142,32 @@ export async function applySafeInboundStatusUpdate(input: {
     parseResultId: input.parseResultId ?? null,
   })
 
+  // A later positive ACK never degrades a rejected request; it is an outcome conflict.
+  const positiveAfterRejection = async (isNegative: boolean): Promise<boolean> => {
+    if (isNegative || input.outboundMatch.entityType !== 'outbound_request') return false
+    const current = await supabaseService.from('outbound_requests').select('status')
+      .eq('company_id', input.companyId).eq('id', input.outboundMatch.entityId).maybeSingle()
+    if (current.error) throw new Error('ediel_inbound_ack_request_state_required', { cause: current.error })
+    const status = (current.data as { status?: string } | null)?.status
+    if (!status || !OUTBOUND_REJECTED_ACK_STATUSES.includes(status)) return false
+    await createAckProblemTask({
+      companyId: input.companyId,
+      parsed: input.parsed,
+      outboundMatch: input.outboundMatch,
+      meteringPointMatch: input.meteringPointMatch,
+      responsePayload,
+      title: `Positiv ${input.parsed.messageFamily} efter avvisning kräver manuell granskning`,
+      description: 'Utgående meddelande är redan avvisat; en senare positiv kvittens ändrar inte utfallet.',
+      taskType: 'ediel_inbound_ack_conflict',
+      actorUserId: input.actorUserId ?? null,
+    })
+    await updateInboundEmailStatusOnly({ inboundEmailMessageId: input.inboundEmailMessageId, status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
+    return true
+  }
+
   if (input.parsed.messageFamily === 'CONTRL') {
     const isNegative = isNegativeContrL(input.parsed)
+    if (await positiveAfterRejection(isNegative)) return
     if (input.outboundMatch.entityType === 'outbound_request') {
       const ackRequest = supabaseService
         .from('outbound_requests')
@@ -1073,7 +1182,7 @@ export async function applySafeInboundStatusUpdate(input: {
         .eq('id', input.outboundMatch.entityId)
         .eq('company_id', input.companyId)
       // A positive ACK after the business response (e.g. Z04 first) never rolls the request back.
-      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_BUSINESS_RESPONSE_STATUSES))
+      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
 
       await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
       await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
@@ -1098,6 +1207,7 @@ export async function applySafeInboundStatusUpdate(input: {
 
   if (input.parsed.messageFamily === 'APERAK') {
     const isNegative = isNegativeAperak(input.parsed)
+    if (await positiveAfterRejection(isNegative)) return
     if (input.outboundMatch.entityType === 'outbound_request') {
       const ackRequest = supabaseService
         .from('outbound_requests')
@@ -1112,7 +1222,7 @@ export async function applySafeInboundStatusUpdate(input: {
         .eq('id', input.outboundMatch.entityId)
         .eq('company_id', input.companyId)
       // A positive ACK after the business response (e.g. Z04 first) never rolls the request back.
-      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_BUSINESS_RESPONSE_STATUSES))
+      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
 
       await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
       await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })

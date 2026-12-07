@@ -1,26 +1,56 @@
 'use server'
 
-import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
+import { InvoiceProviderConfigError, requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
-import { requireOperationalCompanyId } from '@/lib/tenant/scope'
+import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
+import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
 import { approveAndSendReadyInvoicesForMonth } from '@/lib/billing/invoiceApprovedDispatch'
+import { InvoiceApprovalSelectionChangedError } from '@/lib/billing/invoiceApprovalSelection'
 import { parseBillingMonth } from '@/lib/time/stockholm'
+import { readSubmittedBillingMonth } from './billingMonthForm'
+import {
+  applyRequiredPaymentPeriodForAdmin, approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin,
+  type ConsolidatedInvoicePaymentPeriod,
+} from '@/lib/billing/consolidatedInvoiceAdmin'
+import type { InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 
 function value(formData: FormData, key: string) {
   return String(formData.get(key) ?? '').trim()
 }
 
-export async function approveAndSendReadyInvoicesAction(formData: FormData) {
-  await requireAdminActionAccess(['billing_underlay.export'])
+function exactApprovalField(formData: FormData, name: string, expected: string) {
+  const values = formData.getAll(name)
+  return values.length === 1 && values[0] === expected
+}
+
+function redirectToReviewChangedInvoiceScope(billingMonth: string): never {
+  const query = new URLSearchParams({ month: billingMonth, approval_scope_changed: '1' })
+  redirect(`/admin/billing?${query.toString()}`)
+}
+
+function redirectToChangedApprovalSelection(billingMonth: string): never {
+  // OPS-1811-08: a 409 conflict. The shown selection is no longer the one the server would approve.
+  const query = new URLSearchParams({ month: billingMonth, approval_selection_changed: '1' })
+  redirect(`/admin/billing?${query.toString()}`)
+}
+
+/** Shared guard: the rendered company, actor and invoice path must still be the active ones. */
+async function readInvoiceMonthCommandScope(formData: FormData) {
+  const actor = await requireAdminActionAccess(['billing_underlay.export'])
+  const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
+  if (!companyId) throw new Error('Välj ett bolag innan du godkänner fakturor.')
+  const billingMonth = readSubmittedBillingMonth(formData, { trimWhitespace: true })
+  if (!billingMonth) redirect('/admin/billing?approval_month_invalid=1')
+  if (!exactApprovalField(formData, 'expected_company_id', companyId)
+      || !exactApprovalField(formData, 'expected_actor_user_id', actor.userId)) {
+    redirectToReviewChangedInvoiceScope(billingMonth)
+  }
+  await requireCompanyOperationalForWrites(companyId)
   const supabase = await createSupabaseServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) throw new Error('Du måste vara inloggad.')
-  const companyId = await requireOperationalCompanyId(user.id)
-  const billingMonth = parseBillingMonth(value(formData, 'billing_month')).value
 
   const company = await supabase
     .from('companies')
@@ -30,22 +60,52 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
   if (company.error) throw company.error
   if (!company.data) throw new Error('Tenant saknas.')
   const { environment, provider } = requireTenantInvoiceProvider(company.data)
+  if (!exactApprovalField(formData, 'expected_provider', provider)
+      || !exactApprovalField(formData, 'expected_environment', environment)) {
+    redirectToReviewChangedInvoiceScope(billingMonth)
+  }
+  return { actor, companyId, billingMonth, provider, environment }
+}
 
-  // Refresh first so meter values that arrived since the page loaded can make
-  // only the affected customers reviewable. Already-reserved invoices are
-  // idempotently skipped.
-  await prepareInvoiceDraftsForReview({
+/**
+ * Preparation is its own command. It may create new drafts from meter values
+ * that arrived after the page was shown; those drafts are only approved after
+ * they have been shown in a later view.
+ */
+export async function prepareInvoiceDraftsAction(formData: FormData) {
+  const { actor, companyId, billingMonth, provider, environment } = await readInvoiceMonthCommandScope(formData)
+  const preparation = await prepareInvoiceDraftsForReview({
     companyId,
     billingMonth,
     environment,
     provider,
-    actorUserId: user.id,
+    actorUserId: actor.userId,
   })
+  revalidatePath('/admin/billing')
+  const query = new URLSearchParams({ month: billingMonth, prepared: '1' })
+  for (const reason of preparation?.groupErrorCodes ?? []) query.append('group_error', reason)
+  redirect(`/admin/billing?${query.toString()}`)
+}
+
+export async function approveAndSendReadyInvoicesAction(formData: FormData) {
+  const { actor, companyId, billingMonth, provider, environment } = await readInvoiceMonthCommandScope(formData)
+  // OPS-1811-08: the command names the exact selection that was shown.
+  const shown = formData.getAll('approval_selection_sha256')
+  const reviewedSelectionSha256 = shown.length === 1 && typeof shown[0] === 'string' && /^[0-9a-f]{64}$/.test(shown[0]) ? shown[0] : null
+  if (!reviewedSelectionSha256) redirectToChangedApprovalSelection(billingMonth)
 
   const result = await approveAndSendReadyInvoicesForMonth({
     companyId,
     billingMonth,
-    actorUserId: user.id,
+    actorUserId: actor.userId,
+    reviewedSelectionSha256,
+    expectedPath: { provider, environment },
+  }).catch((error: unknown) => {
+    if (error instanceof InvoiceProviderConfigError && error.code === 'invoice_batch_provider_scope_changed') {
+      redirectToReviewChangedInvoiceScope(billingMonth)
+    }
+    if (error instanceof InvoiceApprovalSelectionChangedError) redirectToChangedApprovalSelection(billingMonth)
+    throw error
   })
   revalidatePath('/admin/billing')
   revalidatePath('/admin/customers')
@@ -56,5 +116,70 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
     approved: String(result.approved),
   })
   if (result.approveOnly) query.set('mode', 'file')
+  if (result.approvalBusy > 0) query.set('approval_busy', String(result.approvalBusy))
+  if (result.approvalPriceReview > 0) query.set('approval_price_review', String(result.approvalPriceReview))
+  if (result.approvalCorrectionReview > 0) query.set('approval_correction_review', String(result.approvalCorrectionReview))
+  if (result.approvalProviderReview > 0) query.set('approval_provider_review', String(result.approvalProviderReview))
+  if (result.dispatchFrozen) query.set('dispatch_frozen', String(result.dispatchFrozen))
+  if (result.restrictedReview) query.set('restricted_review', String(result.restrictedReview))
   redirect(`/admin/billing?${query.toString()}`)
+}
+
+function showConsolidatedInvoiceConflict(formData: FormData, groupError: InvoiceGroupPreparationCode): never {
+  const query = new URLSearchParams({ group_error: groupError })
+  try {
+    query.set('month', parseBillingMonth(value(formData, 'billing_month')).value)
+  } catch {
+    // Older or invalid form context uses the billing page's current month.
+  }
+  redirect(`/admin/billing?${query.toString()}`)
+}
+
+function withSubmittedMonth(formData: FormData, query: URLSearchParams) {
+  try {
+    query.set('month', parseBillingMonth(value(formData, 'billing_month')).value)
+  } catch {
+    // Older or invalid form context uses the billing page's current month.
+  }
+  return query
+}
+
+/** Owner decision 2026-12-03: show the required due date and offer to update the unsent draft. */
+function showPaymentPeriodTooShort(formData: FormData, paymentPeriod: ConsolidatedInvoicePaymentPeriod): never {
+  const query = new URLSearchParams({ payment_period_invoice: paymentPeriod.invoiceId })
+  if (paymentPeriod.requiredDueDate) query.set('payment_period_due', paymentPeriod.requiredDueDate)
+  redirect(`/admin/billing?${withSubmittedMonth(formData, query).toString()}`)
+}
+
+export async function approveConsolidatedInvoiceDraftAction(formData: FormData) {
+  const receipt = await approveConsolidatedInvoiceDraftForAdmin({
+    invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
+  })
+  if (receipt.success === false) {
+    if ('paymentPeriod' in receipt) showPaymentPeriodTooShort(formData, receipt.paymentPeriod)
+    showConsolidatedInvoiceConflict(formData, receipt.groupError)
+  }
+  revalidatePath('/admin/billing')
+  return receipt
+}
+
+export async function issueConsolidatedInvoiceAction(formData: FormData): Promise<void> {
+  const receipt = await issueConsolidatedInvoiceForAdmin({
+    invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
+  })
+  if (receipt.success === false) {
+    if ('paymentPeriod' in receipt) showPaymentPeriodTooShort(formData, receipt.paymentPeriod)
+    showConsolidatedInvoiceConflict(formData, receipt.groupError)
+  }
+  revalidatePath('/admin/billing')
+}
+
+/** Updates the unsent draft to the required payment period; the handler then approves it again. */
+export async function applyRequiredPaymentPeriodAction(formData: FormData): Promise<void> {
+  const receipt = await applyRequiredPaymentPeriodForAdmin({
+    invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'),
+  })
+  revalidatePath('/admin/billing')
+  const query = new URLSearchParams({ payment_period_updated: receipt.invoiceId })
+  redirect(`/admin/billing?${withSubmittedMonth(formData, query).toString()}`)
 }

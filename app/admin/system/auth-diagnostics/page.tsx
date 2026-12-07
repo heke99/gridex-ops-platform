@@ -2,12 +2,15 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { assertSupabaseAdminHealth } from '@/lib/supabase/adminHealth'
 import { supabaseService } from '@/lib/supabase/service'
+import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
 
 export const dynamic = 'force-dynamic'
 
-async function safeCount(table: string) {
+async function safeCount(table: string, options: { excludeSystemAccounts?: boolean } = {}) {
   try {
-    const { count, error } = await supabaseService.from(table).select('*', { count: 'exact', head: true })
+    let query = supabaseService.from(table).select('*', { count: 'exact', head: true })
+    if (options.excludeSystemAccounts) query = excludeSystemAccounts(query)
+    const { count, error } = await query
     if (error) return { table, count: null, error: error.message }
     return { table, count: count ?? 0, error: null }
   } catch (error) {
@@ -45,7 +48,7 @@ export default async function AuthDiagnosticsPage() {
     Promise.all([
       safeCount('companies'),
       safeCount('user_profiles'),
-      safeCount('company_memberships'),
+      safeCount('company_memberships', { excludeSystemAccounts: true }),
       safeCount('user_roles'),
       safeCount('company_invitations'),
       safeCount('auth_provisioning_events'),

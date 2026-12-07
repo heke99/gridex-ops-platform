@@ -15,7 +15,7 @@ function chain(table: string) {
     return { data: { id: `${table}-row` }, error: null };
   };
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "limit", "upsert"]) builder[method] = () => builder;
+  for (const method of ["select", "eq", "order", "limit", "upsert"]) builder[method] = () => builder;
   builder.maybeSingle = async () => result();
   builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve);
   return builder;

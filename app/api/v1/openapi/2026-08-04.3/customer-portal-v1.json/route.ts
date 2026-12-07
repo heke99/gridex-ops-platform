@@ -10,6 +10,6 @@ export async function GET(request: NextRequest) {
     request,
     customerPortalOpenApi,
     'gridex-customer-portal-v1-2026-08-04.3.json',
-    { cacheControl: 'public, max-age=31536000, immutable' },
+    { cacheControl: 'public, max-age=31536000, immutable', preservePublishedBytes: true },
   )
 }

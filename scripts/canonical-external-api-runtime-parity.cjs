@@ -4,6 +4,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { currentDocumentationVersion, currentReleasePath } = require('./lib/current-api-contract.cjs')
 
+const DEGRADED_REPRESENTATIONS = new Set(['#/components/schemas/PortalBundleUnavailableEnvelope'])
+
 const root = path.resolve(__dirname, '..')
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8')
 const json = (relative) => JSON.parse(read(relative))
@@ -200,8 +202,12 @@ for (const [documentName, document] of [['website', website], ['customer portal'
         const headers = effectiveResponse?.headers ?? {}
         if (String(status).match(/^[45]\d\d$/)) {
           const errorSchema = effectiveResponse?.content?.['application/json']?.schema
+          // A documented degraded representation (data returned with a 503) may sit
+          // next to the canonical error envelope; the envelope must still be a branch.
+          const branches = Array.isArray(errorSchema?.oneOf) ? errorSchema.oneOf.map((branch) => branch?.$ref) : [errorSchema?.$ref]
           check(
-            errorSchema?.$ref === '#/components/schemas/ErrorEnvelope',
+            branches.includes('#/components/schemas/ErrorEnvelope') &&
+              branches.every((ref) => ref === '#/components/schemas/ErrorEnvelope' || (status === '503' && DEGRADED_REPRESENTATIONS.has(ref))),
             `${documentName} ${method.toUpperCase()} ${route} ${status} uses the canonical error envelope`,
           )
         }

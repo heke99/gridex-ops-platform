@@ -237,6 +237,9 @@ begin
   select count(*) into v_claim_count
   from public.gridex_claim_customer_operation_jobs('pr164-worker',1)
   where id=v_job_id;
+  -- API-207 (20261201130100): the claim no longer terminalizes; the worker
+  -- calls the bounded terminalizer separately (automation.part-3.ts).
+  perform public.gridex_terminalize_exhausted_customer_operation_jobs(500);
 
   if v_claim_count <> 0 or not exists(
     select 1 from public.customer_operation_jobs
@@ -256,6 +259,7 @@ begin
   select count(*) into v_claim_count
   from public.gridex_claim_customer_operation_jobs('pr164-worker',10)
   where id=v_capped_job_id;
+  perform public.gridex_terminalize_exhausted_customer_operation_jobs(500);
 
   if v_claim_count <> 0 or not exists(
     select 1 from public.customer_operation_jobs

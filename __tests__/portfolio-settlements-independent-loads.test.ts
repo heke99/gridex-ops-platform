@@ -142,7 +142,7 @@ describe('portfolio settlement independent reads', () => {
     const ordered = observations.slice().sort((a, b) => a - b)
     writeFileSync(path, JSON.stringify({
       scope: 'actual page with authenticated synthetic guard and database ports; no live DB/network/browser',
-      method: '100 sequential page requests, same fixture and8ms independent table adapter latency, Node22',
+      method: `100 sequential page requests, same fixture and 8 ms independent table adapter latency, Node ${process.version}`,
       samples: observations.length, p50_ms: ordered[49], p95_ms: ordered[94],
       errors: 0, observations_ms: observations,
     }, null, 2) + '\n')

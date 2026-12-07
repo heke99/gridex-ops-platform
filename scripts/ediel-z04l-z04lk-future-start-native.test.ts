@@ -261,7 +261,7 @@ function requireBirthRefusal(field:string|undefined,raw:string,observation:Birth
   }
   assert.equal(observation.warnings.length,1,'one_actual_public_birth_error_required')
   const [marker,error]=observation.warnings[0]
-  assert.equal(marker,'[inbound-mail] Kunde inte skapa/uppdatera inbound ediel_message')
+  assert.equal(marker,'[inbound-mail] ediel_message_birth_check_refused')
   assert(error&&typeof error==='object','actual_public_birth_database_error_required')
   assert(premise,'exact_current_birth_profile_premise_required')
   if(field==='202'){
@@ -274,7 +274,7 @@ function requireBirthRefusal(field:string|undefined,raw:string,observation:Birth
   }
   const message=`canonical_inbound_rule_profile_resolution_failed:PRODAT:${String(premise.code)}:${String(premise.day)}:${String(premise.count)}`
   assert.equal((error as Row).code,'23514','unknown_SQLSTATE_is_not_a_field_refusal')
-  assert.equal((error as Row).message,message,'exact_actual_source_profile_refusal_required')
+  assert.equal((error as Row).reason,message,'exact_actual_source_profile_refusal_required')
   return {field,kind:'exact_public_birth_database_refusal',code:'23514',message,premise,public_invocations:1}
 }
 function mailCustody(mail:{inboundEmailMessageId:string;parseResultId:string}){return sql<Row>(`SELECT jsonb_build_object(
@@ -297,7 +297,7 @@ async function receive(f:Fixture,raw:string,expectedSubtype?:Subtype|'C',negativ
   const mail=await seedOriginalMailboxNative(transportSql,literal,{companyId:f.companyId,environment:'test',raw,smtpFrom:assertEdielSmtpReadiness().from})
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_unattributed_intake.raw_births WHERE inbound_email_message_id=${literal(mail.inboundEmailMessageId)};`)).toBe(1)
   expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_unattributed_intake.parse_births WHERE inbound_email_message_id=${literal(mail.inboundEmailMessageId)};`)).toBe(1)
-  const outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
+  const outboundMatch=await matchOutboundRequestForInbound({companyId:f.companyId,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
   const meteringPointMatch=await matchMeteringPointForInbound({companyId:f.companyId,parsed:mail.parsed})
   const transportCustody=mailCustody(mail)
   assert.equal(transportCustody.raw,raw);assert.equal(transportCustody.parsedRaw,raw)

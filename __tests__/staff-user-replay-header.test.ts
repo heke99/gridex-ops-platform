@@ -4,9 +4,16 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), order: [] as string[], ctx: { companyId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', actorUserId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', apiClientId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', permissions: ['users.write', 'users.read'] } }))
 // The wrapper mock records that current auth/ownership ran before any idempotent replay lookup.
+// Auth lookup for app_metadata.system_account is covered in system-account-mutation-guards.test.ts.
+vi.mock('@/lib/auth/systemAccountGuard', async () => {
+  const { isSystemAccountId } = await import('@/lib/auth/systemAccounts')
+  return { isSystemAccountUserId: async (id: string) => isSystemAccountId(id) }
+})
 vi.mock('@/lib/staff-api/http', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-api/http')>(), withStaffApi: async (_r: unknown, _o: unknown, h: (ctx: unknown) => Promise<Response>) => { mocks.order.push('auth'); return h(mocks.ctx) } }))
 vi.mock('@/lib/tenant/staffCommands', () => ({ inviteStaff: vi.fn(), changeStaffRole: vi.fn(), disableStaff: vi.fn(), reactivateStaff: vi.fn(), listStaff: vi.fn(), listStaffRoles: vi.fn() }))
 vi.mock('@/lib/api/strictRequest', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/api/strictRequest')>(), executeIdempotentPortalWrite: mocks.write }))
+// The target-membership check reads company_memberships; these route tests stub it as a member.
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { user_id: 'member' }, error: null }) }) }) }) }))
 
 import { disableStaffUser, enableStaffUser, patchStaffUser, postStaffUser } from '@/lib/staff-api/userHandlers'
 

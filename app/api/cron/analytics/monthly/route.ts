@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { buildCompanyMonthlyMetrics, rebuildMeteringMonthlyConsumption } from '@/lib/analytics/monthlyMetricsBuilder'
-import { monthStart, addMonths } from '@/lib/analytics/utils'
+import { addMonths, monthStart, readAnalyticsMonth } from '@/lib/analytics/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
   if (!isAnalyticsCronAuthorized(request)) return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
-  const month = monthStart(request.nextUrl.searchParams.get('month') ?? addMonths(monthStart(), -1))
+  const month = readAnalyticsMonth(request.nextUrl.searchParams, {
+    monthsBefore: 11,
+    defaultMonth: addMonths(monthStart(), -1),
+  })
+  if (month === null) {
+    return NextResponse.json({ ok: false, error: 'Månaden måste anges som ÅÅÅÅ-MM.' }, { status: 400 })
+  }
   const companies = await listAnalyticsCompanyIds()
   for (const companyId of companies) {
     // Corrections can arrive for any of the last 12 months; refresh their rollup

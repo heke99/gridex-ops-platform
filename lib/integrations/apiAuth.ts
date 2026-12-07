@@ -7,6 +7,7 @@ import { ipAllowedByRules, trustedClientIp } from '@/lib/integrations/ipPolicy'
 import { tenantContextForIntegration, type TenantContext } from '@/lib/tenant/context'
 import { publicRouteCost } from '@/lib/api/publicRouteRegistry'
 import { bindAuthenticatedApiResponseProfile } from '@/lib/integrations/apiResponseProfile'
+import { isLegacyApiKeyRequest, LEGACY_API_KEY_RETIRED_ERROR_CODE, LEGACY_API_KEY_RETIRED_MESSAGE, legacyApiKeyHeaderRetired } from '@/lib/integrations/legacyCompatibilityStatus'
 
 export type IntegrationApiClient = {
   id: string
@@ -70,7 +71,7 @@ export type IntegrationApiAuthResult =
 
 export type IntegrationCredential =
   | { ok: true; token: string; legacyApiKey: boolean }
-  | { ok: false; malformedAuthorization: boolean }
+  | { ok: false; malformedAuthorization: boolean; retiredApiKeyHeader?: true }
 
 export function integrationCredential(request: Pick<NextRequest, 'headers'>): IntegrationCredential {
   const authorization = request.headers.get('authorization')
@@ -81,9 +82,11 @@ export function integrationCredential(request: Pick<NextRequest, 'headers'>): In
       : { ok: false, malformedAuthorization: true }
   }
   const apiKey = request.headers.get('x-api-key')?.trim()
-  return apiKey
-    ? { ok: true, token: apiKey, legacyApiKey: true }
-    : { ok: false, malformedAuthorization: false }
+  if (!apiKey) return { ok: false, malformedAuthorization: false }
+  // From the cutoff the legacy header is no credential at all: every caller of
+  // this parser (auth, staff bindings, partner lookups) fails closed on it.
+  if (legacyApiKeyHeaderRetired()) return { ok: false, malformedAuthorization: false, retiredApiKeyHeader: true }
+  return { ok: true, token: apiKey, legacyApiKey: true }
 }
 
 export function expandIntegrationApiScopes(clientScopes: string[]): Set<string> {
@@ -214,19 +217,68 @@ function retryAfterSeconds(resetAt: string | null): number {
   return Math.max(1, Math.ceil((resetAtMs - Date.now()) / 1000))
 }
 
+/**
+ * Run secondary telemetry after the response (Next.js after()), reporting failures.
+ * Outside a request context (direct calls, tests) the task is awaited instead.
+ */
+async function runAfterResponse(label: string, task: () => Promise<void>) {
+  const guarded = async () => {
+    try {
+      await task()
+    } catch (error) {
+      console.error(`[api-telemetry] ${label}_failed`, {
+        event: `${label}_failed`, code: (error as { code?: string } | null)?.code ?? null,
+      })
+    }
+  }
+  try {
+    after(guarded)
+  } catch {
+    await guarded()
+  }
+}
+
+/** Minimum interval between persisted last_used_at updates per client (API-132). */
+const CLIENT_USAGE_WRITE_INTERVAL_MS = 60_000
+const lastUsageWriteByClient = new Map<string, number>()
+
+function recordClientUsage(clientId: string) {
+  const nowMs = Date.now()
+  const previous = lastUsageWriteByClient.get(clientId)
+  if (previous !== undefined && nowMs - previous < CLIENT_USAGE_WRITE_INTERVAL_MS) return
+  lastUsageWriteByClient.set(clientId, nowMs)
+  if (lastUsageWriteByClient.size > 10_000) lastUsageWriteByClient.clear()
+  const now = new Date(nowMs).toISOString()
+  const staleBefore = new Date(nowMs - CLIENT_USAGE_WRITE_INTERVAL_MS).toISOString()
+  return runAfterResponse('integration_api_client_usage', async () => {
+    // Coalesced: a row already touched within the interval (by any instance) is not rewritten.
+    const { error } = await supabaseService
+      .from('integration_api_clients')
+      .update({ last_used_at: now, updated_at: now })
+      .eq('id', clientId)
+      .or(`last_used_at.is.null,last_used_at.lt.${staleBefore}`)
+    if (error) throw error
+  })
+}
+
 async function recordRateLimitEvent(
   client: IntegrationApiClient,
   request: NextRequest,
-  requestCount: number,
-  resetAt: string | null
+  rateLimit: IntegrationApiRateLimit,
+  rateLimitCost: number,
 ) {
+  const requestCount = rateLimit.count
+  const resetAt = rateLimit.resetAt
   const cooldownUntil = resetAt ?? new Date(Date.now() + 60_000).toISOString()
   const metadata = {
     route: request.nextUrl.pathname,
     ip_address: requestIp(request),
     user_agent: request.headers.get('user-agent'),
     origin: requestOrigin(request),
+    // Configured base value; the evaluated limit is base / cost for this operation (API-136).
     rate_limit_per_minute: client.rate_limit_per_minute,
+    effective_limit: rateLimit.limit,
+    rate_limit_cost: rateLimitCost,
     observed_requests_last_minute: requestCount,
     cooldown_until: cooldownUntil,
   }
@@ -240,7 +292,8 @@ async function recordRateLimitEvent(
       ip_address: requestIp(request),
       user_agent: request.headers.get('user-agent'),
       request_count: requestCount,
-      limit_per_minute: client.rate_limit_per_minute,
+      // The limit request_count was evaluated against, not the configured base value.
+      limit_per_minute: rateLimit.limit,
       cooldown_until: cooldownUntil,
       metadata,
     })
@@ -251,16 +304,14 @@ async function recordRateLimitEvent(
   // integration_api_rate_limit_events; rewriting `metadata` from the stale
   // authentication snapshot would clobber concurrent admin changes (for
   // example lifecycle_status) and nothing reads a last_rate_limit key.
-  await supabaseService
+  const cooldown = await supabaseService
     .from('integration_api_clients')
     .update({
       rate_limited_until: cooldownUntil,
       updated_at: new Date().toISOString(),
     })
     .eq('id', client.id)
-    .then((result) => {
-      if (result.error && !missingSchema(result.error)) throw result.error
-    })
+  if (cooldown.error && !missingSchema(cooldown.error)) throw cooldown.error
 }
 
 type AuthenticationRpcRow = {
@@ -317,6 +368,12 @@ async function resolveIntegrationApiAccess(
   // Reject unauthenticated traffic before touching Supabase. Besides being the
   // correct security boundary, this keeps public 401 responses deterministic
   // during schema outages and prevents route tests from waiting on the network.
+  // API-08: from the cutoff an x-api-key caller gets its own stable 401 that points to Bearer.
+  if (isLegacyApiKeyRequest(request) && legacyApiKeyHeaderRetired()) return publicError({
+    status: 401,
+    code: LEGACY_API_KEY_RETIRED_ERROR_CODE,
+    message: LEGACY_API_KEY_RETIRED_MESSAGE,
+  })
   const credential = integrationCredential(request)
   if (!credential.ok) return publicError({
     status: 401,
@@ -392,7 +449,8 @@ async function resolveIntegrationApiAccess(
           ? 'The API client does not have the required scope.'
           : 'API access was denied by the authentication policy.'
     if (code === 'rate_limited' && client) {
-      await recordRateLimitEvent(client, request, rateLimit.count, rateLimit.resetAt).catch(() => undefined)
+      // SQL already decided; the 429 does not wait for the telemetry writes (API-131).
+      await runAfterResponse('integration_api_rate_limit_event', () => recordRateLimitEvent(client, request, rateLimit, routeCost))
     }
     return publicError({
       status,
@@ -404,19 +462,19 @@ async function resolveIntegrationApiAccess(
     })
   }
 
-  // Usage telemetry must not hold the response path open. The update is best
-  // effort and intentionally detached from the authenticated request.
-  void supabaseService
-    .from('integration_api_clients')
-    .update({ last_used_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq('id', client.id)
-    .then(() => null)
+  // Usage telemetry must not hold the response path open (API-132): coalesced
+  // per client and run with after(), with failures reported.
+  await recordClientUsage(client.id)
 
   if (credential.legacyApiKey) {
-    void supabaseService.rpc('gridex_record_legacy_api_key_use_v1', {
-      p_api_client_id: client.id,
-      p_route: route,
-    }).then(() => null)
+    // Every legacy use is still counted for migration follow-up.
+    await runAfterResponse('integration_api_legacy_key_use', async () => {
+      const { error } = await supabaseService.rpc('gridex_record_legacy_api_key_use_v1', {
+        p_api_client_id: client.id,
+        p_route: route,
+      })
+      if (error) throw error
+    })
   }
 
   const context = tenantContextForIntegration({
@@ -498,10 +556,19 @@ export async function logIntegrationApiRequest(input: {
   }
 
   const persist = async () => {
-    await supabaseService
+    const { error } = await supabaseService
       .from('integration_api_requests')
       .insert(payload)
-      .then(() => null)
+    // The HTTP response stays independent of the log table, but a rejected
+    // write is reported as its own operational signal (API-133).
+    if (error) {
+      console.error('[api-log] integration_api_request_log_failed', {
+        event: 'integration_api_request_log_failed',
+        code: (error as { code?: string }).code ?? null,
+        route: payload.route,
+        status_code: payload.status_code,
+      })
+    }
   }
 
   // API audit/telemetry is secondary to the tenant response. Next.js after()

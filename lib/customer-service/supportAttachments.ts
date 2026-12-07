@@ -38,6 +38,44 @@ export class SupportAttachmentError extends Error {
   }
 }
 
+/**
+ * API-71: the upload stopped before a content-check result was stored, and
+ * nothing of it remains (no file, no quarantined row). Nothing was written, so
+ * the caller may release its idempotency claim and the client can retry.
+ */
+export class SupportAttachmentUploadAbortedError extends SupportAttachmentError {
+  constructor(readonly cause: unknown) {
+    super('attachment_unavailable', 'Filen kunde inte sparas just nu. Försök igen.', 503)
+    this.name = 'SupportAttachmentUploadAbortedError'
+  }
+}
+
+/** API-70: the customer quota refused the upload before anything was written. */
+export class SupportAttachmentQuotaExceededError extends SupportAttachmentError {
+  constructor() {
+    super('attachment_quota_exceeded', 'För många bilagor för kunden det senaste dygnet. Försök igen senare.', 429)
+    this.name = 'SupportAttachmentQuotaExceededError'
+  }
+}
+
+/** Removes an upload that never got a content-check result. Returns true only when confirmed. */
+async function removeAbortedUpload(input: CaseScope & { rowId: string; storagePath: string }): Promise<boolean> {
+  try {
+    const removed = await supabaseService.from('customer_case_attachments').delete({ count: 'exact' })
+      .eq('company_id', input.companyId)
+      .eq('customer_id', input.customerId)
+      .eq('customer_case_id', input.caseId)
+      .eq('id', input.rowId)
+      .eq('scan_status', 'quarantined')
+    if (removed.error || removed.count !== 1) return false
+    // A leftover private object without a row is never served; the row is what counts.
+    await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).remove([input.storagePath]).catch(() => undefined)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Real file type from the first bytes; the declared type and file name are never trusted. */
 export function detectAttachmentMime(bytes: Buffer): AttachmentMime | null {
   if (bytes.length >= 5 && bytes.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf'
@@ -94,15 +132,118 @@ const COLUMNS = 'id,public_reference,file_name,detected_mime_type,byte_size,sha2
 
 type CaseScope = { companyId: string; customerId: string; caseId: string }
 
-async function assertDailyQuota(scope: CaseScope) {
+async function assertDailyQuota(scope: CaseScope, uploaderKind: SupportAttachmentRow['uploaded_by_kind']) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
-  const { count, error } = await tenantSelect(scope.companyId, 'customer_case_attachments', 'id', { count: 'exact', head: true })
+  let query = tenantSelect(scope.companyId, 'customer_case_attachments', 'id', { count: 'exact', head: true })
     .eq('customer_id', scope.customerId)
     .gte('created_at', since)
+  if (uploaderKind === 'customer') query = query.eq('uploaded_by_kind', 'customer')
+  const { count, error } = await query
   if (error) throw error
   if ((count ?? 0) >= SUPPORT_ATTACHMENT_QUOTA_PER_DAY) {
     throw new SupportAttachmentError('attachment_quota_exceeded', 'För många bilagor för kunden det senaste dygnet. Försök igen senare.', 429)
   }
+}
+
+type StoreInput = CaseScope & { bytes: Buffer; fileName: string | null; declaredMime: string | null; reference: string; sha256: string; storagePath: string }
+
+/**
+ * API-70: a customer upload first reserves its quota slot atomically (the
+ * quarantined row is inserted under the per-customer support quota guard),
+ * then stores the bytes. An aborted store removes the row and frees the slot.
+ */
+async function reserveAndStoreCustomerUpload(input: StoreInput & { apiClientId: string | null }): Promise<SupportAttachmentRow> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>
+  const reserved = await rpc('gridex_reserve_customer_support_attachment_v1', {
+    p_company_id: input.companyId, p_customer_id: input.customerId, p_case_id: input.caseId,
+    p_api_client_id: input.apiClientId, p_public_reference: input.reference,
+    p_file_name: sanitizeFileName(input.fileName, null), p_declared_mime_type: input.declaredMime?.slice(0, 120) ?? null,
+    p_byte_size: input.bytes.length, p_sha256: input.sha256, p_storage_path: input.storagePath,
+  })
+  if (reserved.error) {
+    if (reserved.error.code === 'P0001' && reserved.error.message === 'support_attachment_quota_exceeded') {
+      throw new SupportAttachmentQuotaExceededError()
+    }
+    throw reserved.error
+  }
+  const row = reserved.data as SupportAttachmentRow | null
+  if (!row?.id || row.storage_path !== input.storagePath || row.scan_status !== 'quarantined') {
+    throw new Error('support_attachment_reservation_result_invalid')
+  }
+  const upload = await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).upload(input.storagePath, input.bytes, {
+    contentType: 'application/octet-stream',
+    upsert: false,
+  })
+  if (upload.error) {
+    if (await removeAbortedUpload({ ...input, rowId: row.id, storagePath: input.storagePath })) {
+      throw new SupportAttachmentUploadAbortedError(upload.error)
+    }
+    throw new SupportAttachmentError('attachment_unavailable', 'Filen kunde inte sparas just nu.', 503)
+  }
+  return row
+}
+
+/** Staff uploads keep their existing count, store and record order. */
+async function storeStaffUpload(input: StoreInput & {
+  visibility: 'customer' | 'internal'
+  uploadedBy: { kind: 'staff'; userId: string; apiClientId?: string }
+}): Promise<SupportAttachmentRow> {
+  // OPS-1711-64: a previous upload of the same bytes by the same staff user that
+  // never got a content-check result is the same upload intent. Resume it: store
+  // the identical bytes again under its own path and let the caller finish the
+  // check, instead of creating a second quarantined row.
+  const stuck = await tenantSelect(input.companyId, 'customer_case_attachments', COLUMNS)
+    .eq('customer_id', input.customerId)
+    .eq('customer_case_id', input.caseId)
+    .eq('sha256', input.sha256)
+    .eq('visibility', input.visibility)
+    .eq('uploaded_by_kind', 'staff')
+    .eq('uploaded_by_user_id', input.uploadedBy.userId)
+    .eq('scan_status', 'quarantined')
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+  if (stuck.error) throw new SupportAttachmentUploadAbortedError(stuck.error)
+  const resumable = stuck.data as unknown as SupportAttachmentRow | null
+  if (resumable && resumable.sha256 === input.sha256) {
+    const restored = await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).upload(resumable.storage_path, input.bytes, {
+      contentType: 'application/octet-stream',
+      upsert: true,
+    })
+    if (restored.error) throw new SupportAttachmentError('attachment_unavailable', 'Filen kunde inte sparas just nu.', 503)
+    return resumable
+  }
+
+  await assertDailyQuota(input, 'staff')
+  const upload = await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).upload(input.storagePath, input.bytes, {
+    contentType: 'application/octet-stream',
+    upsert: false,
+  })
+  if (upload.error) throw new SupportAttachmentUploadAbortedError(upload.error)
+
+  const insert = await tenantInsert(input.companyId, 'customer_case_attachments', {
+    customer_id: input.customerId,
+    customer_case_id: input.caseId,
+    public_reference: input.reference,
+    file_name: sanitizeFileName(input.fileName, null),
+    declared_mime_type: input.declaredMime?.slice(0, 120) ?? null,
+    byte_size: input.bytes.length,
+    sha256: input.sha256,
+    storage_path: input.storagePath,
+    visibility: input.visibility,
+    uploaded_by_kind: 'staff',
+    uploaded_by_user_id: input.uploadedBy.userId,
+    api_client_id: input.uploadedBy.apiClientId ?? null,
+    scan_status: 'quarantined',
+  }).select(COLUMNS).single()
+  if (insert.error) {
+    await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).remove([input.storagePath]).catch(() => undefined)
+    // No row was written; an unreferenced private object is never served. The
+    // merged-customer conflict keeps its own mapped API error.
+    if (insert.error.message === 'customer_merged_write_conflict') throw insert.error
+    throw new SupportAttachmentUploadAbortedError(insert.error)
+  }
+  return insert.data as unknown as SupportAttachmentRow
 }
 
 /** Stores, records, inspects and releases or rejects one attachment. */
@@ -120,48 +261,38 @@ export async function addSupportAttachment(input: CaseScope & {
   if (input.uploadedBy.kind === 'customer' && input.visibility !== 'customer') {
     throw new SupportAttachmentError('attachment_rejected', 'Kundens bilagor är alltid synliga för kunden.')
   }
-  await assertDailyQuota(input)
-
   const reference = `support_attachment_${randomBytes(18).toString('base64url')}`
   const sha256 = createHash('sha256').update(input.bytes).digest('hex')
-  const storagePath = `${input.companyId}/${input.caseId}/${reference}`
-  const upload = await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).upload(storagePath, input.bytes, {
-    contentType: 'application/octet-stream',
-    upsert: false,
-  })
-  if (upload.error) throw new SupportAttachmentError('attachment_unavailable', 'Filen kunde inte sparas just nu.', 503)
-
-  const insert = await tenantInsert(input.companyId, 'customer_case_attachments', {
-    customer_id: input.customerId,
-    customer_case_id: input.caseId,
-    public_reference: reference,
-    file_name: sanitizeFileName(input.fileName, null),
-    declared_mime_type: input.declaredMime?.slice(0, 120) ?? null,
-    byte_size: input.bytes.length,
-    sha256,
-    storage_path: storagePath,
-    visibility: input.visibility,
-    uploaded_by_kind: input.uploadedBy.kind,
-    uploaded_by_user_id: input.uploadedBy.kind === 'staff' ? input.uploadedBy.userId : null,
-    api_client_id: input.uploadedBy.apiClientId ?? null,
-    scan_status: 'quarantined',
-  }).select(COLUMNS).single()
-  if (insert.error) {
-    await supabaseService.storage.from(SUPPORT_ATTACHMENT_BUCKET).remove([storagePath]).catch(() => undefined)
-    throw insert.error
-  }
+  const stored = input.uploadedBy.kind === 'customer'
+    ? await reserveAndStoreCustomerUpload({ ...input, apiClientId: input.uploadedBy.apiClientId, reference, sha256, storagePath: `${input.companyId}/${input.caseId}/${reference}` })
+    : await storeStaffUpload({ ...input, uploadedBy: input.uploadedBy, reference, sha256, storagePath: `${input.companyId}/${input.caseId}/${reference}` })
+  const storagePath = stored.storage_path
 
   const inspection = inspectAttachment(input.bytes)
   const patch = inspection.ok
     ? { scan_status: 'released', detected_mime_type: inspection.mime, file_name: sanitizeFileName(input.fileName, inspection.mime), scan_reason: null, scanned_at: new Date().toISOString() }
     : { scan_status: 'rejected', scan_reason: inspection.reason, scanned_at: new Date().toISOString() }
   const updated = await tenantUpdate(input.companyId, 'customer_case_attachments', patch)
-    .eq('id', (insert.data as unknown as SupportAttachmentRow).id)
+    .eq('id', stored.id)
     .eq('customer_case_id', input.caseId)
     .select(COLUMNS)
     .single()
-  if (updated.error) throw updated.error
+  if (updated.error) {
+    if (await removeAbortedUpload({ ...input, rowId: stored.id, storagePath })) throw new SupportAttachmentUploadAbortedError(updated.error)
+    throw updated.error
+  }
   return updated.data as unknown as SupportAttachmentRow
+}
+
+/** A quarantine without a result after this long is an interrupted check, not one in progress. */
+export const SUPPORT_ATTACHMENT_INTERRUPTED_AFTER_MS = 15 * 60 * 1000
+
+export type SupportAttachmentScanState = 'released' | 'rejected' | 'checking' | 'interrupted'
+
+export function supportAttachmentScanState(row: Pick<SupportAttachmentRow, 'scan_status' | 'created_at'>, now = Date.now()): SupportAttachmentScanState {
+  if (row.scan_status === 'released' || row.scan_status === 'rejected') return row.scan_status
+  const created = Date.parse(row.created_at)
+  return Number.isFinite(created) && now - created > SUPPORT_ATTACHMENT_INTERRUPTED_AFTER_MS ? 'interrupted' : 'checking'
 }
 
 export async function listSupportAttachments(scope: CaseScope & { audience: 'staff' | 'customer' }): Promise<SupportAttachmentRow[]> {

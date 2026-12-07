@@ -192,7 +192,10 @@ function CreatedCustomerNextSteps({ state, access }: { state: IntakeActionState;
   if (!state.createdCustomerId) return null;
 
   const customerHref = `/admin/customers/${encodeURIComponent(state.createdCustomerId)}`;
-  const dataRequestsHref = `/admin/customer-info-requests?customer_id=${encodeURIComponent(state.createdCustomerId)}#create-info-request`;
+  const requestSelection = new URLSearchParams({ customer_id: state.createdCustomerId });
+  if (state.createdSiteId) requestSelection.set("site_id", state.createdSiteId);
+  if (state.createdMeteringPointId) requestSelection.set("metering_point_id", state.createdMeteringPointId);
+  const dataRequestsHref = `/admin/customer-info-requests?${requestSelection}#create-info-request`;
   const defaultRequestTarget = state.postCreateRequestTarget ?? "both";
   const showRequestFirst = state.postCreateAction === "request_data";
 
@@ -427,7 +430,6 @@ export default function CustomerIntakeForm({
         onInvalidCapture={(event) => openFieldSections(event.target as HTMLElement)}
         className="mt-4 space-y-3"
         data-customer-intake-form
-        encType="multipart/form-data"
       >
         {state.status === "error" && state.message ? (
           <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
@@ -1278,6 +1280,21 @@ export default function CustomerIntakeForm({
                 Samla flera anläggningar och mätpunkter på samma fakturaadress.
               </span>
             </span>
+          </label>
+
+          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+            <span className="font-medium text-slate-900">Fakturaleveranssätt</span>
+            <select
+              name="invoiceDeliveryMethod"
+              defaultValue={state.values.invoiceDeliveryMethod ?? ""}
+              className={inputClassName(state, "invoiceDeliveryMethod")}
+            >
+              <option value="">Välj leveranssätt</option>
+              <option value="email">E-post</option>
+              <option value="paper">Papper</option>
+            </select>
+            <span className="text-xs text-slate-600">Krävs för samlingsfaktura. Väljs uttryckligen, härleds aldrig från adress.</span>
+            <FieldError state={state} name="invoiceDeliveryMethod" />
           </label>
         </Section>
 

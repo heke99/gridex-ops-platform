@@ -102,6 +102,11 @@ describe('public contract error tenant attribution across parallel reads', () =>
       if (offerCalls === 2) started.resolve()
       return result
     })
+    // Distinct feed fingerprints: concurrent reads of one unchanged feed share
+    // a single offer load, so each request needs its own load to fail here.
+    ports.fingerprint
+      .mockResolvedValueOnce({ data: [{ fingerprint: 'a'.repeat(32) }], error: null })
+      .mockResolvedValueOnce({ data: [{ fingerprint: 'b'.repeat(32) }], error: null })
     const responses = [GET(request()), GET(request())]
     await started.promise
     tenants[0].resolve('tenant-first')

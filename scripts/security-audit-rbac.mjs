@@ -181,6 +181,18 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-01 (integration regression): each file guards first and
+  // filters by the selected company; tenant users always carry a company
+  // (resolveAdminSelectedCompanyReadScope throws otherwise), only platform
+  // admins may read across tenants.
+  //  - billing/integrations: requireAdminPageKeyAccess + exact-count queues (OPS-1711-03, b286bb2ec)
+  //  - ediel/messages: requirePlatformAdminAccess + keyset page (OPS-1711-30, d09afcb50)
+  //  - ediel/outbox/actions: requireEdielSendActionAccess + owned item by company_id (919053cef)
+  //  - pricing/price-plans: requirePlatformAdminAccess + keyset versions (OPS-1711-04, 743c1f8bf)
+  "app/admin/billing/integrations/page.tsx",
+  "app/admin/ediel/messages/page.tsx",
+  "app/admin/ediel/outbox/actions.ts",
+  "app/admin/pricing/price-plans/page.tsx",
   // Reviewed 2026-07-03 (production readiness audit): each file guards access
   // via requirePlatformAdminActionAccess / requirePlatformAdminAccess /
   // requireAdminActionAccess / requireAdminPageKeyAccess (+ tenant read scope
@@ -257,17 +269,14 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/ediel/settings/actions.ts",
   "app/admin/contracts/actions.ts",
   "app/admin/customers/[id]/actions.ts",
-  "app/admin/customers/[id]/email-actions.ts",
   "app/admin/customers/[id]/document-actions.ts",
   "app/admin/customers/[id]/grid-owner-import-actions.ts",
   "app/admin/customers/[id]/profile-actions.ts",
-  "app/admin/customers/[id]/switch-actions.ts",
   "app/admin/customers/[id]/switch-create-actions.ts",
   "app/admin/customers/actions.ts",
   "app/admin/customers/page.tsx",
   "app/admin/controltower/page.tsx",
   "app/admin/ediel/control-tower/page.tsx",
-  "app/admin/customers/segments/page.tsx",
   "app/admin/data-quality/page.tsx",
   "app/admin/ediel/actors/actions.ts",
   "app/admin/ediel/actors/page.tsx",
@@ -308,6 +317,9 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/ediel/ai-purpose-sources/page.tsx",
   "app/admin/ediel/customer-source-agreements/page.tsx",
   "app/admin/ediel/network-registry-sources/page.tsx",
+  // Read-only supply-end disposition. The page requires cases access, binds
+  // the projected case and source to one company, and verifies the RPC receipt.
+  "app/admin/ediel/operational-cases/page.tsx",
   "app/admin/ediel/regulated-supply/page.tsx",
   "app/admin/ediel/requested-customer-changes/page.tsx",
 ]);

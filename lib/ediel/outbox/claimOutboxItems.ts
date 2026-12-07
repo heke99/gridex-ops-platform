@@ -1,6 +1,7 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
+import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 
 export type ClaimedEdielOutboxItem = {
   id: string
@@ -30,17 +31,20 @@ async function blockClaimedOutboxItem(input: {
   reason: string
   companyStatus?: string | null
   operationDecision?: Record<string, unknown> | null
+  batch?: { runId: string; attemptId: string }
 }): Promise<void> {
-  const { data, error } = await supabaseService.rpc(
-    'canonical_block_claimed_ediel_outbox_item',
-    {
-      p_outbox_item_id: input.outboxItemId,
-      p_worker_id: input.workerId,
-      p_reason: input.reason,
-      p_company_status: input.companyStatus ?? null,
-      p_operation_decision: input.operationDecision ?? {},
-    },
-  )
+  const args = {
+    p_outbox_item_id: input.outboxItemId,
+    p_worker_id: input.workerId,
+    p_reason: input.reason,
+    p_company_status: input.companyStatus ?? null,
+    p_operation_decision: input.operationDecision ?? {},
+  }
+  const { data, error } = input.batch
+    ? await supabaseService.rpc('gridex_block_ediel_outbox_batch_item_v1', {
+      ...args, p_run_id: input.batch.runId, p_attempt_id: input.batch.attemptId,
+    })
+    : await supabaseService.rpc('canonical_block_claimed_ediel_outbox_item', args)
   if (error) throw error
   if (data !== BLOCKED_TENANT_STATE) {
     throw new Error('ediel_outbox_claim_block_lock_lost')
@@ -52,22 +56,38 @@ export async function claimEdielOutboxItemsWithProgress(params: {
   companyId?: string | null
   environment?: string | null
   limit?: number | null
-}): Promise<{ items: ClaimedEdielOutboxItem[]; claimed: number; blocked: number }> {
-  const { data, error } = await supabaseService.rpc('claim_ediel_outbox_items', {
-    p_environment: clean(params.environment),
-    p_company_id: clean(params.companyId),
-    p_limit: Math.max(1, Math.min(params.limit ?? 25, 100)),
-    p_worker_id: assertWorkerId(params.workerId),
-  })
+  batchRunId?: string
+}): Promise<{ items: ClaimedEdielOutboxItem[]; claimed: number; blocked: number; staleTransitionCount: number }> {
+  const claimRpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_claim_ediel_outbox_progress_v1',
+    args: { p_environment: string | null; p_company_id: string | null; p_limit: number; p_worker_id: string },
+  ) => Promise<{ data: { items?: unknown; staleTransitionCount?: unknown } | null; error: unknown }>
+  const workerId = assertWorkerId(params.workerId)
+  const { data, error } = params.batchRunId
+    ? await supabaseService.rpc('gridex_claim_ediel_outbox_batch_v1', { p_run_id: params.batchRunId, p_worker_id: workerId })
+    : await claimRpc('gridex_claim_ediel_outbox_progress_v1', {
+      p_environment: clean(params.environment),
+      p_company_id: clean(params.companyId),
+      p_limit: Math.max(1, Math.min(params.limit ?? 25, 100)),
+      p_worker_id: workerId,
+    })
 
   if (error) throw error
-  const claimed = (data ?? []) as ClaimedEdielOutboxItem[]
+  if (!data || !Array.isArray(data.items) || typeof data.staleTransitionCount !== 'number' ||
+      !Number.isSafeInteger(data.staleTransitionCount) || data.staleTransitionCount < 0) {
+    throw new Error('ediel_outbox_claim_progress_invalid')
+  }
+  const claimed = data.items as ClaimedEdielOutboxItem[]
   const allowed: ClaimedEdielOutboxItem[] = []
   for (const item of claimed) {
+    const attemptId = clean(item.current_send_attempt_id)
+    if (params.batchRunId && !attemptId) throw new Error('ediel_outbox_batch_attempt_missing')
+    const batch = params.batchRunId && attemptId ? { runId: params.batchRunId, attemptId } : undefined
     if (!item.company_id) {
       await blockClaimedOutboxItem({
         outboxItemId: item.id,
-        workerId: params.workerId,
+        workerId,
+        batch,
         reason: 'missing_company_scope',
       })
       continue
@@ -77,16 +97,23 @@ export async function claimEdielOutboxItemsWithProgress(params: {
     if (!decision.allowed) {
       await blockClaimedOutboxItem({
         outboxItemId: item.id,
-        workerId: params.workerId,
+        workerId,
+        batch,
         reason: decision.reason_code,
         companyStatus: decision.company_status,
         operationDecision: decision as unknown as Record<string, unknown>,
       })
       continue
     }
+    // GDPR art. 18: the message of a restricted customer is held, the batch continues
+    // (20261203020080). Lifting the restriction re-queues it. A failed check throws.
+    if (await isOutboundItemProcessingRestricted({ companyId: item.company_id, channel: 'ediel_outbox', itemId: item.id })) {
+      await blockClaimedOutboxItem({ outboxItemId: item.id, workerId, batch, reason: CUSTOMER_PROCESSING_RESTRICTED })
+      continue
+    }
     allowed.push(item)
   }
-  return { items: allowed, claimed: claimed.length, blocked: claimed.length - allowed.length }
+  return { items: allowed, claimed: claimed.length, blocked: claimed.length - allowed.length, staleTransitionCount: data.staleTransitionCount }
 }
 
 // Keep the existing array API for callers that do not need raw queue progress.
@@ -146,6 +173,10 @@ export async function claimEdielOutboxItem(params: {
       companyStatus: decision.company_status,
       operationDecision: decision as unknown as Record<string, unknown>,
     })
+    return null
+  }
+  if (await isOutboundItemProcessingRestricted({ companyId: claimed.company_id, channel: 'ediel_outbox', itemId: claimed.id })) {
+    await blockClaimedOutboxItem({ outboxItemId: claimed.id, workerId: params.workerId, reason: CUSTOMER_PROCESSING_RESTRICTED })
     return null
   }
   return claimed

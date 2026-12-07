@@ -1,5 +1,6 @@
 import { getBaseAppUrl } from '@/lib/auth/urls'
 import { supabaseService } from '@/lib/supabase/service'
+import { findAuthUserByNormalizedEmail } from '@/lib/auth/authUserLookup'
 import { getTenantEmailBranding, renderTenantEmailLayout } from '@/lib/tenant/emailBranding'
 import { sendTransactionalEmail, getAuthSmtpReadiness } from '@/lib/auth/smtpTransactionalEmail'
 
@@ -21,20 +22,8 @@ type PasswordResetUser = {
 }
 
 export async function findAuthUserForTenantPasswordReset(emailInput: string): Promise<PasswordResetUser | null> {
-  const email = normalizeEmail(emailInput)
-  if (!email) return null
-
-  for (let page = 1; page <= 20; page += 1) {
-    const { data, error } = await supabaseService.auth.admin.listUsers({ page, perPage: 1000 })
-    if (error) throw error
-
-    const users = data.users ?? []
-    const match = users.find((user) => normalizeEmail(user.email) === email)
-    if (match) return { id: match.id, email: match.email }
-    if (users.length < 1000) return null
-  }
-
-  return null
+  const user = await findAuthUserByNormalizedEmail(emailInput)
+  return user ? { id: user.id, email: user.email } : null
 }
 
 async function getPreferredCompanyIdForUser(userId: string): Promise<string | null> {
@@ -89,8 +78,15 @@ async function generateRecoveryActionLink(email: string): Promise<string | null>
   if (error) throw error
 
   const properties = data?.properties && typeof data.properties === 'object' ? data.properties as Record<string, unknown> : {}
-  const actionLink = properties.action_link ?? properties.actionLink ?? data?.action_link
-  return typeof actionLink === 'string' && actionLink.trim() ? actionLink : null
+  const tokenHash = typeof properties.hashed_token === 'string' ? properties.hashed_token.trim() : ''
+  if (!tokenHash) throw new Error('Auth recovery response is missing its verification hash.')
+
+  // The provider action_link returns a fragment session that the server callback
+  // cannot consume. Keep verification on the existing explicit SSR action path.
+  const actionLink = new URL(authCallbackRedirect())
+  actionLink.searchParams.set('token_hash', tokenHash)
+  actionLink.searchParams.set('type', 'recovery')
+  return actionLink.toString()
 }
 
 async function recordPasswordResetEvent(input: {
@@ -126,7 +122,7 @@ export async function sendTenantBrandedPasswordResetEmail(input: {
   if (!user) throw new Error('Den här e-postadressen finns inte som användare.')
 
   const companyId = await getPreferredCompanyIdForUser(user.id)
-  const actionLink = await generateRecoveryActionLink(email)
+  const actionLink = companyId ? await generateRecoveryActionLink(email) : null
 
   if (companyId && actionLink) {
     const branding = await getTenantEmailBranding(companyId)

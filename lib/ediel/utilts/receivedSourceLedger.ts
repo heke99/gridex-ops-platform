@@ -1,10 +1,11 @@
+import {SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS} from '@/lib/ediel/core/serverBoundedRpcDeadline'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { discoverAndRecordReceivedSources, emptyReceivedSourceInventory, type PersistedReceivedSourceInventory } from '@/lib/ediel/utilts/durableSourceDiscovery'
 
 import {emptySourceDecisionTimeline, readReceivedSourceDecisionTimeline, type SourceDecisionTimeline} from '@/lib/ediel/sources/receivedSourceDecisionTimeline'
 
-const DEADLINE_MS = 2000
+const DEADLINE_MS = SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS
 /** Explicit original-company/environment RPC scope. Service callers are trusted
  * backend producers; the SQL wrappers are not executable by human/anon roles.
  * No operational metering-point link, status or receipt can approve a source. */

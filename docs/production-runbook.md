@@ -30,27 +30,58 @@ rename the legacy files.
 
 ## 3. Cron matrix (vercel.json)
 
-| Path | Schedule | Lock / idempotency | Notes |
+The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
+
+| Path | Cron (UTC) | Lock / idempotency | Notes |
 | --- | --- | --- | --- |
-| `/api/internal/inbound-mail/cron?environment=test\|production` | */5 min | mailbox `locked_at` optimistic lock, stale 30 min; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED) | batch 10 mailboxes / 25 msgs |
-| `/api/ediel/outbox/process` | */5 min | claim RPC / CAS `prepared→sending`; `lock_key` upsert; stale `sending` → `delivery_uncertain` (10 min) | batch 25 |
-| `/api/internal/email/outbox/process` | */5 min | `queued→processing` + `lock_token`; stale 15 min → `delivery_uncertain` | retry ≤5, auth mails 1 |
-| `/api/internal/manual-email/outbox/process` | */5 min | `queued→sending` claim; stale 15 min → `delivery_uncertain` (hardening 2026-07-03) | retry ≤5 |
-| `/api/internal/manual-inbound/cron?environment=…` | */5 min | mailbox lock + poll-interval throttle (2026-07-03) | GX-FIR replies only |
-| `/api/internal/webhooks/dispatch` | */5 min | `webhook_deliveries` status transitions, unique idempotency_key | max 8 attempts |
-| `/api/internal/customer-operations/cron` | */5 min | job claim locks; guarded status transitions | also resumes stuck intents |
-| `/api/cron/pricing/spot-prices` | 03:15 daily | upsert by (area, date) | |
-| `/api/cron/ediel/actor-readiness?mode=full` | 02:25 daily | full readiness sweep | |
-| `/api/internal/system/health` | 02:35 daily | read-only checks | renders on /admin/system-health |
-| `/api/internal/platform/grid-areas/import/cron` | */10 min | import cursor | |
-| `/api/cron/billing/monthly` | 04:20 monthly | pricing run locks + immutability triggers | |
-| `/api/cron/billing/invoice-export-retry` | */15 min | guarded retry statuses, `invoice_export_attempts` audit | never retries `configuration_error` |
+| `/api/internal/inbound-mail/cron?environment=production` | `0-55/5 * * * *` | mailbox `locked_at` optimistic lock, stale 30 min; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED) | batch 10 mailboxes / 25 msgs |
+| `/api/ediel/outbox/process` | `1-56/5 * * * *` | claim RPC / CAS `prepared→sending`; `lock_key` upsert; stale `sending` → `delivery_uncertain` (10 min) | batch 25 |
+| `/api/internal/email/outbox/process` | `2-57/5 * * * *` | `queued→processing` + `lock_token`; stale 15 min → `delivery_uncertain` | retry ≤5, auth mails 1 |
+| `/api/internal/manual-email/outbox/process` | `* * * * *` | `queued→sending` claim; stale 15 min → `delivery_uncertain` (hardening 2026-07-03) | retry ≤5, every minute |
+| `/api/internal/manual-inbound/cron?environment=production` | `* * * * *` | mailbox lock + poll-interval throttle (2026-07-03) | GX-FIR replies only, every minute |
+| `/api/cron/pricing/spot-prices` | `15 * * * *` | upsert by (area, date) | hourly at minute 15 |
+| `/api/cron/pricing/spot-settlement` | `35 3 * * *` | month and price-area transaction lock | per-area result in `settlements` and `failed_areas` |
+| `/api/cron/ediel/actor-readiness?mode=full` | `25 2 * * *` | full readiness sweep |  |
+| `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | `webhook_deliveries` status transitions, unique idempotency_key | max 8 attempts |
+| `/api/internal/customer-operations/cron` | `1-56/5 * * * *` | job claim locks; guarded status transitions | also resumes stuck intents |
+| `/api/internal/system/health` | `35 2 * * *` | read-only checks | returns a JSON health result |
+| `/api/internal/platform/grid-areas/import/cron` | `2-52/10 * * * *` | import cursor |  |
+| `/api/cron/billing/monthly` | `20 */6 * * *` | pricing run locks + immutability triggers | every six hours at minute 20 |
+| `/api/cron/billing/invoice-export-retry` | `8-53/15 * * * *` | guarded retry statuses, `invoice_export_attempts` audit | never retries `configuration_error` |
+| `/api/cron/billing/invoice-file-reconciliation` | `4-54/10 * * * *` | period lock reconciliation of stored invoice files | HTTP 503 unless `outcome: completed` |
+| `/api/cron/billing/invoice-dispatch-period` | `7-57/10 * * * *` | invoice dispatch period locks | HTTP 503 on `failed` or `deferred` |
+| `/api/cron/analytics/daily` | `45 3 * * *` |  |  |
+| `/api/cron/analytics/monthly` | `50 4 1 * *` |  |  |
+| `/api/cron/forecast/run` | `5 4 * * 1` |  |  |
+| `/api/cron/data-quality/scan` | `25 3 * * *` |  |  |
+| `/api/cron/reconciliation/daily` | `10 5 * * *` |  |  |
+| `/api/cron/reconciliation/end-to-end` | `30 5 * * *` |  |  |
+| `/api/cron/gdpr/customer-data-purge` | `40 1 * * *` | automation lock `gdpr:customer-data-purge:daily`; per-company advisory lock in DB; file claim/lease, `deleted` only after verified removal | per company: purge then file job; kill switch `CUSTOMER_DATA_PURGE_ENABLED=1`, `CUSTOMER_DATA_PURGE_DRY_RUN=1`, actor `CUSTOMER_DATA_PURGE_ACTOR_USER_ID` = `7e5e0000-0000-4000-8000-00000000d0a1` (dedicated non-login system account, migration `20261207500000_customer_data_purge_system_actor.sql`) |
+| `/api/cron/gdpr/portal-retention` | `50 1 * * *` | automation lock `gdpr:portal-retention:daily`; per-company advisory locks in DB; notice idempotent per customer and grace anchor | per company: (b)/(c) purge, closure notices, then close ceased portal access (90 days after final invoice, 14 days after a sent notice); kill switch `PORTAL_RETENTION_ENABLED=1`, `PORTAL_RETENTION_DRY_RUN=1`, actor `PORTAL_RETENTION_ACTOR_USER_ID` = the system account `7e5e0000-0000-4000-8000-00000000d0a1` (#1298), with an active membership in every company; without an actor every company fails with `portal_retention_actor_not_configured` and nothing is deleted, sent or closed. Only that account gets the narrow exception in `gridex_ediel_retention.record_target_guard_v1`: rows in `customer_portal_api_access_logs` / `customer_portal_events` older than 12 months and unused, revoked/expired signature links older than 2 months, not under legal hold or processing restriction, are deleted and counted per table in the `portal_retention.purged` audit row. Any other actor gets `native_class_retention_required` for those tables; used/signed links are never deleted |
+| `/api/cron/maintenance/test-customer-wipe-storage` | `20 3 * * *` | automation lock `maintenance:test-customer-wipe-storage`; claim/confirm in DB, idempotent | removes storage files queued by migration 20261207700000_wipe_flagged_test_customers; no-op when the queue is empty |
+| `/api/internal/tenant-provisioning/cron` | `7-57/10 * * * *` |  |  |
 
 Auth: all cron routes validate `Authorization: Bearer <CRON_SECRET>` (Vercel
 injects it) or per-route secrets (`EDIEL_INBOUND_CRON_SECRET`,
 `EMAIL_OUTBOX_CRON_SECRET`, `MANUAL_INBOUND_CRON_SECRET`, …) with
 `timingSafeEqual`. **Accepted risk M8:** one shared `CRON_SECRET` unlocks all
 jobs — set per-route secrets post-launch to reduce blast radius.
+
+The system health endpoint returns HTTP 200 for a complete v5 result with no
+blocking checks. A valid v5 warning remains HTTP 200 with `status: warning`.
+An invalid or incomplete result returns HTTP 503 with `schema_ready: false`.
+During rollout, if v5 is absent, the endpoint can return still-available v4 or
+v3 diagnostics. Those results identify the selected `check_version`, set
+`fallback: true` and use HTTP 503. A failed check inside an installed version
+is reported against that version.
+Each run writes one structured runtime log line with `event: "ops_health_run"`
+(`checked_at`, `http_status`, `status`, `check_version`, `fallback`, counts and
+the blocking/warning check keys, never check details). Read the daily 02:35 UTC
+run in the deployment's Cron Jobs view and its runtime logs filtered on
+`ops_health_run`. `/admin/system-health` performs its own live reads and is not a
+record of the scheduled run.
+The source RPC includes `workflow:missing_atomic_commit_marker` when the
+provisioning-step relation exists in that schema.
 
 ## 4. Kill switches / pause controls (all server-side)
 

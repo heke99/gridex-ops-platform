@@ -15,6 +15,10 @@ const db = vi.hoisted(() => ({
   itemWrites: 0,
   // Simulates a concurrent writer that commits right after our read.
   beforeFirstUpdate: null as null | (() => void),
+  // Runs once just before the portal mirror is written (API-195).
+  beforeMirror: null as null | (() => Promise<void>),
+  mirrorResults: [] as string[],
+  claims: [] as Array<{ name: string; args: Row }>,
 }));
 
 function itemsBuilder() {
@@ -92,17 +96,51 @@ vi.mock("@/lib/supabase/service", () => ({
   supabaseService: {
     from: (table: string) =>
       table === "invoice_export_items" ? itemsBuilder() : table === "invoice_provider_events" ? eventsBuilder() : portalBuilder(),
-    rpc: async () => ({ data: db.events.splice(0), error: null }),
+    rpc: async (name: string, args: Row) => {
+      if (name !== "gridex_mirror_invoice_provider_portal_status") {
+        db.claims.push({ name, args });
+        return { data: db.events.splice(0), error: null };
+      }
+      if (db.beforeMirror) {
+        const hook = db.beforeMirror;
+        db.beforeMirror = null;
+        await hook();
+      }
+      if (db.portalFail) return { data: null, error: new Error("portal down") };
+      // Mirrors the SQL guard: only the event that last changed the export item may write the portal copy.
+      const last = (db.item.status_payload as Row | undefined)?.last_provider_event_id;
+      if (args.p_company_id !== db.item.company_id || args.p_export_item_id !== db.item.id) {
+        return { data: null, error: new Error("invoice_export_item_not_found") };
+      }
+      if (last !== args.p_provider_event_id) {
+        db.mirrorResults.push("superseded");
+        return { data: "superseded", error: null };
+      }
+      db.mirrorResults.push("applied");
+      db.portal.push({ ...(args.p_row as Row) });
+      return { data: "applied", error: null };
+    },
   },
 }));
 vi.mock("@/lib/platform/schemaReadiness", () => ({ assertPlatformSchemaReady: async () => undefined }));
-vi.mock("@/lib/events/domainEvents", () => ({ emitDomainEvent: async () => undefined }));
+const emitted = vi.hoisted(() => ({ keys: [] as string[], failNext: 0 }));
+vi.mock("@/lib/events/domainEvents", () => ({
+  emitDomainEvent: async (input: { idempotencyKey: string }) => {
+    if (emitted.failNext > 0) {
+      emitted.failNext -= 1;
+      throw new Error("domain event store down");
+    }
+    emitted.keys.push(input.idempotencyKey);
+  },
+}));
 
 import {
   isAllowedProviderTransition,
   parseProviderTimestamp,
   processPendingInvoiceProviderEvents,
   retryReviewableInvoiceProviderEvents,
+  reprocessInvoiceProviderEventsForOperator,
+  PROVIDER_EVENT_MAX_ATTEMPTS,
 } from "@/lib/billing/providerEventProcessor";
 
 const COMPANY = "c-1";
@@ -142,6 +180,11 @@ beforeEach(() => {
   db.portalFail = false;
   db.itemWrites = 0;
   db.beforeFirstUpdate = null;
+  db.beforeMirror = null;
+  db.mirrorResults = [];
+  db.claims = [];
+  emitted.keys = [];
+  emitted.failNext = 0;
 });
 
 it('rereads a same-state concurrent operator receipt before merging the signed event', async () => {
@@ -182,6 +225,43 @@ describe("D: explicit provider-state transition table", () => {
     const result = await run(event("e1", "invoice.overdue", { occurred_at: "2026-10-04T10:00:00Z" }));
     expect(result.results[0].reason).toBe("stale_provider_state_ignored");
     expect(db.item.provider_status).toBe("unpaid");
+  });
+
+  it.each([
+    ["2026-10-05T10:00:00.000000900Z", "2026-10-05T12:00:00.000000100+02:00", "2026-10-05T10:00:00.000Z"],
+    ["2026-10-05T12:00:00.420000900", "2026-10-05T10:00:00.419999999Z", "2026-10-05T10:00:00.000Z"],
+  ])("preserves event ordering and the existing timestamp representation for %s", async (newer, older, timestamp) => {
+    await run(event("newer", "invoice.unpaid", { occurred_at: newer }));
+
+    const result = await run(event("older", "invoice.overdue", { occurred_at: older }));
+
+    expect(result.results[0].reason).toBe("stale_provider_state_ignored");
+    expect(db.item.provider_status).toBe("unpaid");
+    expect(db.item.status_payload).toMatchObject({
+      last_provider_event_id: "newer",
+      last_provider_event_occurred_at: timestamp,
+    });
+    expect(db.itemWrites).toBe(1);
+    expect(db.portal).toHaveLength(1);
+  });
+
+  it("keeps allowed transitions for an equal instant expressed with a different offset", async () => {
+    await run(event("first", "invoice.unpaid", { occurred_at: "2026-10-05T10:00:00.900Z" }));
+    const result = await run(event("tie", "invoice.overdue", { occurred_at: "2026-10-05T12:00:00.900000000+0200" }));
+
+    expect(result.processed).toBe(1);
+    expect(result.results[0].reason).toBeUndefined();
+    expect(db.item.provider_status).toBe("overdue");
+  });
+
+  it("still uses the timestamp on a historical row without a precise clock", async () => {
+    db.item.provider_status = "unpaid";
+    db.item.status_payload = { last_provider_event_occurred_at: "2026-10-05T10:00:00.001Z" };
+
+    const result = await run(event("legacy-older", "invoice.overdue", { occurred_at: "2026-10-05T10:00:00.000999999Z" }));
+
+    expect(result.results[0].reason).toBe("stale_provider_state_ignored");
+    expect(db.itemWrites).toBe(0);
   });
 });
 
@@ -225,14 +305,98 @@ describe("E: paid_at validated before any write; retries complete", () => {
   it("completes the portal mirror on retry after a mirror failure", async () => {
     db.item.provider_status = "unpaid";
     db.portalFail = true;
-    const first = await run(event("e1", "invoice.paid", { paid_at: "2026-10-05T10:00:00Z" }));
+    const payload = { paid_at: "2026-10-05T10:00:00.123456Z", occurred_at: "2026-10-05T10:00:00.123456Z" };
+    const first = await run(event("e1", "invoice.paid", payload));
     expect(first.failed).toBe(1);
     expect(db.item.provider_status).toBe("paid");
     db.portalFail = false;
-    db.events = [event("e1", "invoice.paid", { paid_at: "2026-10-05T10:00:00Z" })];
+    db.events = [event("e1", "invoice.paid", payload)];
     const retry = await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
     expect(retry.processed).toBe(1);
     expect(db.portal).toHaveLength(1);
     expect(db.portal[0].status).toBe("paid");
+    expect(db.portal[0].paid_at).toBe("2026-10-05T10:00:00.123Z");
+  });
+});
+
+// API-196: the inbound event is only acknowledged after its follow-up domain
+// events are durable, so a publish failure leaves it retryable.
+describe("API-196: follow-up events before acknowledgement", () => {
+  it("leaves the event failed and retryable when follow-up publication fails, then completes on retry", async () => {
+    db.item.provider_status = "unpaid";
+    emitted.failNext = 1;
+    const payload = { paid_at: "2026-10-05T10:00:00Z", occurred_at: "2026-10-05T10:00:00Z" };
+    const first = await run(event("e1", "invoice.paid", payload));
+    expect(first.failed).toBe(1);
+    expect(db.marks.map((mark) => mark.status)).toEqual(["failed"]);
+    expect(emitted.keys).toEqual([]);
+
+    db.events = [event("e1", "invoice.paid", payload)];
+    const retry = await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
+    expect(retry.processed).toBe(1);
+    expect(db.marks.map((mark) => mark.status)).toEqual(["failed", "processed"]);
+    expect(emitted.keys).toEqual([
+      "invoice-provider-state:c-1:e1",
+      "invoice-public-state:c-1:e1:invoice.paid",
+    ]);
+    expect(db.item.provider_status).toBe("paid");
+    expect(db.portal.at(-1)?.status).toBe("paid");
+  });
+});
+
+// API-195: the portal copy is written under the same ordering guard as the
+// export item, so a delayed older event cannot overwrite a newer paid status.
+describe("API-195: portal mirror follows the export item version", () => {
+  it("a delayed overdue mirror is superseded by a newer paid event", async () => {
+    db.item.provider_status = "unpaid";
+    db.beforeMirror = async () => {
+      // The newer paid event runs to completion while the older overdue is paused before its mirror.
+      db.events = [event("newer-paid", "invoice.paid", { occurred_at: "2026-10-05T11:00:00Z", paid_at: "2026-10-05T11:00:00Z" })];
+      await processPendingInvoiceProviderEvents({ companyId: COMPANY });
+    };
+    const older = await run(event("older-overdue", "invoice.overdue", { occurred_at: "2026-10-05T10:00:00Z" }));
+    expect(older.processed).toBe(1);
+    expect(db.item.provider_status).toBe("paid");
+    expect(db.mirrorResults).toEqual(["applied", "superseded"]);
+    expect(db.portal.map((row) => row.status)).toEqual(["paid"]);
+  });
+
+  it("sends the tenant and export item identity to the guarded mirror", async () => {
+    await run(event("e1", "invoice.unpaid"));
+    expect(db.mirrorResults).toEqual(["applied"]);
+    expect(db.portal[0]).toMatchObject({ company_id: COMPANY, invoice_export_item_id: "item-1", status: "sent" });
+  });
+});
+
+// API-198: automatic retry and the operator's explicit reprocess use separate claim paths;
+// a failure on the last allowed attempt becomes a visible review case, not another retry.
+describe("API-198: retry backoff, attempt cap and operator reprocess", () => {
+  it("cron retry uses the scheduled claim for needs_review and failed", async () => {
+    await retryReviewableInvoiceProviderEvents({ companyId: COMPANY, limit: 50 });
+    expect(db.claims).toEqual([{ name: "gridex_claim_invoice_provider_events",
+      args: expect.objectContaining({ p_company_id: COMPANY, p_statuses: ["needs_review", "failed"], p_limit: 50, p_max_age_days: 30 }) }]);
+  });
+
+  it("operator reprocess uses its own tenant-scoped claim that skips the wait", async () => {
+    db.item.provider_status = "unpaid";
+    db.events = [event("e1", "invoice.paid", { paid_at: "2026-10-05T10:00:00Z", occurred_at: "2026-10-05T10:00:00Z" })];
+    const result = await reprocessInvoiceProviderEventsForOperator({ companyId: COMPANY, limit: 100 });
+    expect(result.processed).toBe(1);
+    expect(db.claims).toEqual([{ name: "gridex_claim_invoice_provider_events_for_operator_v1",
+      args: expect.objectContaining({ p_company_id: COMPANY, p_limit: 100 }) }]);
+    await expect(reprocessInvoiceProviderEventsForOperator({ companyId: "" })).rejects.toThrow();
+  });
+
+  it("marks a failure on the last allowed attempt as needs_review with retry_exhausted", async () => {
+    db.item.provider_status = "unpaid";
+    emitted.failNext = 2;
+    const payload = { paid_at: "2026-10-05T10:00:00Z", occurred_at: "2026-10-05T10:00:00Z" };
+    db.events = [{ ...event("e1", "invoice.paid", payload), attempt_count: PROVIDER_EVENT_MAX_ATTEMPTS - 1 }];
+    await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
+    db.events = [{ ...event("e1", "invoice.paid", payload), attempt_count: PROVIDER_EVENT_MAX_ATTEMPTS }];
+    await retryReviewableInvoiceProviderEvents({ companyId: COMPANY });
+    expect(db.marks.map((mark) => mark.status)).toEqual(["failed", "needs_review"]);
+    expect(String(db.marks[1].failure_reason)).toMatch(/^retry_exhausted: /);
+    expect(PROVIDER_EVENT_MAX_ATTEMPTS).toBe(8);
   });
 });

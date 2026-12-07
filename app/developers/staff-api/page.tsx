@@ -9,8 +9,6 @@ export const metadata: Metadata = {
   description: 'Manage staff accounts and customer service from your own backend with signed staff identity and scoped access.',
 }
 
-export const revalidate = 3600
-
 const signingExample = `import { createPrivateKey, randomUUID, sign } from 'node:crypto'
 
 function staffAssertion(authenticatedStaffGridexUserId) {
@@ -50,6 +48,7 @@ const errors = [
   ['429', 'Rate limit exceeded', 'Observe Retry-After and sign a fresh assertion for the retry.'],
   ['412', 'storage_project_mismatch', 'Use the deployment serving the expected project; nothing was executed.'],
   ['500 / 503', 'Processing or service unavailable', 'Keep the request ID; retry only when safe and retryable.'],
+  ['503 idempotency_completion_uncertain', 'The write may already be saved (retryable: true)', 'Retry with the same Idempotency-Key and unchanged body, signed with a fresh assertion and new jti.'],
 ]
 
 export default function StaffApiGuide() {
@@ -75,10 +74,15 @@ export default function StaffApiGuide() {
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold">Sign each request</h2>
         <p>Send Authorization: Bearer &lt;GRIDEX_API_KEY&gt; and x-gridex-staff-assertion: &lt;SIGNED_JWT&gt; on every call. Supported algorithms are RS256, PS256 and ES256. The JWT requires the configured iss and aud, sub equal to the staff Gridex user UUID, integer iat and exp with a lifetime of at most 900 seconds, and a unique jti. Optional nbf controls the earliest valid time.</p>
-        <p>Clients registered for an independent staff identity additionally send token_use &quot;staff_access&quot;, company_id, local_auth_issuer, local_auth_subject, staff_binding_id and staff_binding_version from onboarding; sub stays the central Gridex user UUID. A removed or revoked registration is rejected and never falls back to the central flow. See the independent staff onboarding guide in docs/staff-api/independent-onboarding.md.</p>
+        <p>The central Staff flow applies to API clients without an independent Staff registration.</p>
+        <p>
+          Clients registered for an independent staff identity additionally send token_use &quot;staff_access&quot;, company_id, local_auth_issuer, local_auth_subject, staff_binding_id and staff_binding_version from onboarding. The sub claim remains the central Gridex user UUID.
+          A removed or revoked registration is rejected and never falls back to the central flow.
+          {' '}Use the <a className="underline" href="https://github.com/heke99/gridex-ops-platform/blob/main/docs/staff-api/server-reference-integration.md">independent Staff server reference</a> for setup and request examples.
+        </p>
         <p>Each assertion is accepted once. Generate a new assertion and jti for every attempt, including reads and retries. Gridex checks the current central account, active organization membership, current identity binding where required, and the person&apos;s role permissions and overrides for every request.</p>
         <p>Your backend verifies the local Auth session before signing. Gridex also calls the registered local Auth getUser during identity resolution and invitation acceptance. A normal Staff request validates the signed proof and current central authority; it does not call local Auth getUser again for an already signed proof.</p>
-        <CopyCodeBlock code={signingExample} />
+        <CopyCodeBlock code={signingExample} label="Central Staff identity (Node.js)" />
       </section>
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold">Scopes and permissions</h2>
@@ -106,7 +110,10 @@ export default function StaffApiGuide() {
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold">Read complete case history</h2>
         <p>Case detail includes events_page and attachments_page. Follow next_cursor through GET /api/v1/staff/cases/&#123;reference&#125;/events or GET /api/v1/staff/cases/&#123;reference&#125;/attachments until has_more is false. Each list accepts limit from 1 to 100 (default 50) and cursor. Sign a fresh assertion for every page. Cursors are bound to the organization, customer and case.</p>
-        <p>Customer detail marks its initial contacts, addresses and sites with contacts_page, addresses_page and sites_page: limit is 100, returned is the included count, and has_more identifies additional records beyond the initial collection.</p>
+      </section>
+      <section className="space-y-4">
+        <h2 className="text-2xl font-semibold">Customer detail previews</h2>
+        <p><code>GET /api/v1/staff/customers/&#123;ref&#125;</code> previews contacts, addresses and sites with up to 100 records per collection. In <code>contacts_page</code>, <code>addresses_page</code> and <code>sites_page</code>, <code>limit</code> is 100, <code>returned</code> is the included count, and <code>has_more</code> signals records beyond the preview. The customer detail response ends at this preview, even when <code>has_more</code> is true.</p>
       </section>
       <section className="space-y-4">
         <h2 className="text-2xl font-semibold">Errors</h2>

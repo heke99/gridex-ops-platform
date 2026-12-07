@@ -48,6 +48,17 @@ vi.mock('@/lib/supabase/tenantQuery', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
+    // API-70 stand-in for the atomic reservation (native proof: migration 20261201160100).
+    rpc: async (name: string, args: Row) => {
+      expect(name).toBe('gridex_reserve_customer_support_attachment_v1')
+      const row = { id: `att-${rows.length + 1}`, created_at: new Date().toISOString(), company_id: args.p_company_id,
+        customer_id: args.p_customer_id, customer_case_id: args.p_case_id, public_reference: args.p_public_reference,
+        file_name: args.p_file_name, declared_mime_type: args.p_declared_mime_type, byte_size: args.p_byte_size,
+        sha256: args.p_sha256, storage_path: args.p_storage_path, visibility: 'customer', uploaded_by_kind: 'customer',
+        api_client_id: args.p_api_client_id, scan_status: 'quarantined' }
+      rows.push(row)
+      return { data: row, error: null }
+    },
     storage: {
       from: () => ({
         upload: async (path: string, bytes: Buffer) => {

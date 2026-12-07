@@ -96,6 +96,12 @@ beforeEach(async () => {
   await db.exec('create schema gridex_ediel_common_header')
   await db.exec(definition('TABLE', 'gridex_ediel_common_header.sources ('))
   await db.exec(definition('TABLE', 'gridex_ediel_header_negative_birth.receipts ('))
+  // 20261202030001 (EDIEL02.06): is_bound_v1 calls the genuine UTILTS missing-BGM
+  // classifier; install it and its committed ACL exactly from schema.sql.
+  const classifyAcl = 'REVOKE ALL ON FUNCTION gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1(raw text) FROM PUBLIC;'
+  if (!schema.includes(classifyAcl)) throw Error('Missing actual UTILTS missing-BGM classifier ACL')
+  await db.exec(definition('FUNCTION', 'gridex_ediel_header_negative_birth.classify_utilts_missing_bgm_v1('))
+  await db.exec(classifyAcl)
   for (const name of ['gridex_ediel_header_negative_birth.is_bound_v1(', 'gridex_ediel_header_negative_birth.evidence_v1(']) await db.exec(definition('FUNCTION', name))
   for (const name of ['wire_tokens_bounded_v1', 'closure_wire_tokens_v1', 'source_wire_point_v1']) await db.exec(definition('FUNCTION', `gridex_received_sources.${name}(`))
   for (const table of ['gridex_ediel_technical_ack.sources', 'gridex_ediel_technical_ack.replies',

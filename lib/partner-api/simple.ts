@@ -1,6 +1,9 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
+import { z } from 'zod'
 import {
   ApiInputError,
   executeIdempotentPortalWrite,
@@ -17,9 +20,18 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
 import { supabaseService } from '@/lib/supabase/service'
-import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { isCompanyPrefixedStorageObject, normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
+import { buildPortalDatabasePage, decodePortalCursor, encodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
+import { readDefaultPartnerOfferReferences } from './defaultOffer'
 import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
-import { readCompletePartnerMeasurements } from './measurementRead'
+import {
+  MAX_PARTNER_MEASUREMENT_PAGE_SIZE,
+  partnerMeasurementAfterFilter,
+  partnerSeriesReference,
+  readCompletePartnerMeasurements,
+  readPartnerMeasurementPage,
+  type PartnerMeasurementKey,
+} from './measurementRead'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -33,6 +45,16 @@ const SIMPLE_MEASUREMENT_DIRECTIONS = ['consumption', 'production'] as const
 export const PARTNER_NEXT_CURSOR_HEADER = 'X-Gridex-Next-Cursor'
 const NULL_ISSUED_AT_CURSOR = 'issued_at:null'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const siteInvoicePageSchema = z.array(z.object({
+  id: z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+  invoice_reference: z.string(),
+  invoice_number: z.string().nullable(),
+  amount_inc_vat: z.union([z.number(), z.string()]).nullable(),
+  currency: z.string().nullable(),
+  due_date: z.string().nullable(),
+  issued_at: z.string().min(1).nullable(),
+  status: z.enum(PARTNER_VISIBLE_INVOICE_STATUSES),
+})).max(SITE_INVOICE_PAGE_SIZE + 1)
 
 const SIMPLE_WEBHOOK_EVENTS = {
   CUSTOMER_CREATED: 'customer.created',
@@ -161,6 +183,8 @@ function normalizedError(error: unknown): { status: number; code: string; messag
   const known: Array<[RegExp, number, string, string]> = [
     [/partner_api_site_offer_direction_mismatch/i, 422, 'site_offer_direction_mismatch', 'The site electricity type does not match the selected published offer.'],
     [/partner_api_offer_direction_unavailable/i, 503, 'offer_direction_unavailable', 'The selected offer energy direction could not be verified.'],
+    // The selected offer renews automatically without a bindable renewal term (API01.01); older stacks raise the contract guard text.
+    [/partner_api_offer_renewal_term_missing|auto_renew_term_months or binding_months must be set when auto_renew_enabled/i, 422, 'offer_renewal_term_missing', 'The selected offer renews automatically but has no renewal term; the offer must be corrected before contracts can be created.'],
     [/partner_api_offer_not_found/i, 404, 'offer_not_found', 'No published API offer is available for this customer type.'],
     [/partner_api_customer_email_required/i, 422, 'customer_email_required', 'email is required.'],
     [/partner_api_customer_identity_number_required/i, 422, 'soc_id_required', 'soc_id is required for PRIVATE customers.'],
@@ -199,7 +223,7 @@ async function auth(
     }).catch(() => undefined)
     return {
       ok: false,
-      response: simpleJson({ error: { code: result.errorCode, message: result.error } }, result.status, id),
+      response: simpleJson({ error: { code: result.errorCode, message: result.error } }, result.status, id, partnerRateLimitHeaders(result)),
     }
   }
   return { ok: true, client: result.client, startedAt, id }
@@ -430,9 +454,22 @@ async function withStoredPoaPdf<R extends { error: unknown }>(
     }
   }
   const result = await mutate()
-  if (result.error && file) await cleanupPoa(file.path)
+  if (result.error && file && isDefinitiveDatabaseRejection(result.error)) await cleanupPoa(file.path)
   return result
 }
+
+/**
+ * True only when the database answered with a verdict (SQLSTATE or PostgREST code). The
+ * installed client also returns an error object for a lost transport response, where the
+ * write may have committed and linked the file; such outcomes keep the upload (OPS-1811-28).
+ */
+function isDefinitiveDatabaseRejection(error: unknown) {
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
+  return typeof code === 'string' && (/^[0-9A-Z]{5}$/.test(code) || /^PGRST\d+$/.test(code))
+}
+
+/** Stored POA scope per partner transaction type; a move-out never grants switch scope (OPS-1811-25). */
+const POA_SCOPE_BY_TRANSACTION = { SWITCH: 'supplier_switch', MOVE_OUT: 'move_out' } as const
 
 async function cleanupPoa(path: string | null | undefined) {
   if (!path) return
@@ -448,7 +485,7 @@ async function readPrivateFile(bucket: string, path: string, maxBytes: number): 
   return Buffer.from(await result.data.arrayBuffer())
 }
 
-async function resolveInvoicePdf(document: { file_path: string | null; metadata: unknown }) {
+async function resolveInvoicePdf(companyId: string, document: { file_path: string | null; metadata: unknown }) {
   const filePath = text(document.file_path)
   if (!filePath) throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
   const metadata = record(document.metadata)
@@ -469,16 +506,35 @@ async function resolveInvoicePdf(document: { file_path: string | null; metadata:
   } else if (candidates.length === 0) {
     for (const bucket of allowedBuckets) candidates.push({ bucket, path: filePath })
   }
+  // file_path and metadata.bucket are tenant-writable; the service-role reader
+  // only follows object names under the API client company's own prefix.
+  const scoped = candidates.filter(candidate => {
+    const name = normalizedStorageObjectName(candidate.path)
+    return name !== null && isCompanyPrefixedStorageObject(name, companyId)
+  })
+  if (scoped.length === 0) throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
+  candidates.splice(0, candidates.length, ...scoped)
 
-  let lastError: unknown = null
+  let documentError: SimplePartnerApiError | undefined
+  let storageUnavailable = false
   for (const candidate of candidates) {
     try {
       return await readPrivateFile(candidate.bucket, candidate.path, MAX_INVOICE_PDF_BYTES)
     } catch (error) {
-      lastError = error
+      if (error instanceof SimplePartnerApiError) {
+        documentError ??= error
+        continue
+      }
+      const { status, statusCode } = record(error)
+      // Legacy Storage responses can use HTTP 400 with a specific missing-object code.
+      const missing = status === 404 || (status === 400 && ['404', 'NoSuchKey', 'NoSuchBucket', 'not_found'].includes(String(statusCode)))
+      storageUnavailable ||= !missing
     }
   }
-  if (lastError instanceof SimplePartnerApiError) throw lastError
+  if (documentError) throw documentError
+  if (storageUnavailable) {
+    throw new SimplePartnerApiError('Invoice PDF Storage is temporarily unavailable.', 'invoice_pdf_storage_unavailable', 503)
+  }
   throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
 }
 
@@ -487,23 +543,7 @@ async function defaultOfferReference(client: IntegrationApiClient, customerType:
   const configured = text(metadata.partner_default_offer_reference ?? metadata.default_offer_reference)
   if (configured) return configured
 
-  const candidates = await supabaseService
-    .from('canonical_public_contract_diagnostics_v')
-    .select('offer_reference,customer_type')
-    .eq('company_id', client.company_id)
-    .eq('channel', 'api')
-    .eq('visible', true)
-    .limit(20)
-  if (candidates.error) throw candidates.error
-  const references = Array.from(new Set(
-    (candidates.data ?? [])
-      .filter((row) => {
-        const type = String(row.customer_type ?? '').toLowerCase()
-        return type === 'both' || type === customerType
-      })
-      .map((row) => text(row.offer_reference))
-      .filter((value): value is string => Boolean(value)),
-  ))
+  const references = await readDefaultPartnerOfferReferences(client.company_id, customerType)
   if (references.length === 1) return references[0]
   if (references.length === 0) {
     throw new SimplePartnerApiError('No published API offer is available.', 'offer_not_found', 404)
@@ -678,7 +718,7 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             customer_id: customer.id,
             site_id: site.id,
             customer_site_id: site.id,
-            scope: 'supplier_switch',
+            scope: POA_SCOPE_BY_TRANSACTION[transactionType],
             status: 'signed',
             signed_at: acceptedAt,
             accepted_at: acceptedAt,
@@ -697,10 +737,16 @@ async function createPowerOfAttorney(request: NextRequest, customerReference: st
             customer_number: customer.customer_number,
             external_customer_id: customer.external_customer_id,
           })
-          .select('power_of_attorney_reference')
+          .select('power_of_attorney_reference,scope,evidence_payload')
           .single())
         if (result.error) throw result.error
-        return { statusCode: 201, body: { entity_id: result.data.power_of_attorney_reference } }
+        // Read back both the stored scope and the transaction type for this intent.
+        const stored = result.data as { power_of_attorney_reference: string; scope?: unknown; evidence_payload?: unknown }
+        if (stored.scope !== POA_SCOPE_BY_TRANSACTION[transactionType]
+            || record(stored.evidence_payload).transaction_type !== transactionType) {
+          throw new Error('partner_poa_scope_readback_mismatch')
+        }
+        return { statusCode: 201, body: { entity_id: stored.power_of_attorney_reference } }
       },
     })
     if (write.replayed) {
@@ -746,7 +792,6 @@ async function createContract(request: NextRequest) {
     const customer = customerInput(customerBody)
     const site = siteInput(siteBody)
     const externalCustomerId = stableExternalCustomerId(context.client.id, request)
-    const offerReference = await defaultOfferReference(context.client, customer.customerType)
 
     let poaFile: PreparedPoaPdf | null = null
     let poaPayload: Json | undefined
@@ -778,7 +823,9 @@ async function createContract(request: NextRequest) {
       }
     }
 
-    const rpcPayload: Json = {
+    // OPS-1811-27: today's default offer is resolved inside the write, after a
+    // completed identical request has been replayed by the idempotency ledger.
+    const contractPayload = (offerReference: string): Json => ({
       offer_reference: offerReference,
       external_customer_id: externalCustomerId,
       customer: {
@@ -806,7 +853,7 @@ async function createContract(request: NextRequest) {
       },
       ...(poaPayload ? { power_of_attorney: poaPayload } : {}),
       metadata: { partner_surface: 'simple_v1' },
-    }
+    })
 
     const write = await executeIdempotentPortalWrite<Json>({
       request,
@@ -820,6 +867,10 @@ async function createContract(request: NextRequest) {
         ...(poaIdempotency ? { power_of_attorney: poaIdempotency } : {}),
       },
       execute: async () => {
+        // Nothing is written yet: release the key so a corrected publication can retry it.
+        const offerReference = await defaultOfferReference(context.client, customer.customerType)
+          .catch((error: unknown) => { throw new IdempotentWriteNotStartedError(error) })
+        const rpcPayload = contractPayload(offerReference)
         await requirePartnerOfferDirection({
           companyId: context.client.company_id,
           offerReference,
@@ -901,10 +952,16 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
   const context = await auth(request, ['customer_power_of_attorney.read'])
   if (!context.ok) return context.response
   try {
+    // API-110: include_document=false returns status and availability without reading Storage.
+    const includeDocumentParam = request.nextUrl.searchParams.get('include_document')
+    if (includeDocumentParam !== null && !['true', 'false'].includes(includeDocumentParam)) {
+      throw new SimplePartnerApiError('include_document must be true or false.', 'include_document_invalid', 422, 'include_document')
+    }
+    const includeDocument = includeDocumentParam !== 'false'
     const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
     const result = await supabaseService
       .from('powers_of_attorney')
-      .select('power_of_attorney_reference,status,valid_from,valid_to,revoked_at,method,document_path,evidence_payload,created_at')
+      .select('power_of_attorney_reference,status,valid_from,valid_to,valid_until,expires_at,revoked_at,method,document_path,evidence_payload,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', customer.id)
       .eq('customer_site_id', site.id)
@@ -915,7 +972,7 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
     if (!result.data) throw new SimplePartnerApiError('Power of attorney not found.', 'power_of_attorney_not_found', 404)
     const evidence = record(result.data.evidence_payload)
     const path = text(result.data.document_path)
-    const file = path ? await readPrivateFile(POA_BUCKET, path, MAX_POA_BYTES) : null
+    const file = path && includeDocument ? await readPrivateFile(POA_BUCKET, path, MAX_POA_BYTES) : null
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'power_of_attorney.get', id: context.id })
     return simpleJson({
       entity_id: result.data.power_of_attorney_reference,
@@ -923,10 +980,12 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
       transaction_type: String(evidence.transaction_type ?? 'SWITCH').toUpperCase(),
       file_base64: file ? file.toString('base64') : null,
       file_extension: file ? 'pdf' : null,
-      status: result.data.status,
+      // API01.03: expired from the validity boundary, not from when the sweep runs.
+      status: effectivePowerOfAttorneyStatus(result.data, new Date()),
       valid_from: result.data.valid_from,
       valid_to: result.data.valid_to,
       revoked_at: result.data.revoked_at,
+      ...(includeDocument ? {} : { document_available: Boolean(path) }),
     }, 200, context.id)
   } catch (error) {
     return failureResponse({ request, client: context.client, startedAt: context.startedAt, id: context.id, error })
@@ -942,6 +1001,10 @@ async function getInvoices(request: NextRequest, customerReference: string, site
     const toDate = request.nextUrl.searchParams.get('to_date')
     const from = fromDate ? requireIsoDate(fromDate, 'from_date') : null
     const to = toDate ? requireIsoDate(toDate, 'to_date') : null
+    // API-54: a reversed range is a client error, not an empty result.
+    if (from && to && from > to) {
+      throw new SimplePartnerApiError('from_date must be on or before to_date.', 'invoice_date_range_invalid', 422, 'from_date')
+    }
     // The cursor is encrypted and bound to tenant, customer, site and the date filter.
     const cursorScope = {
       companyId: context.client.company_id,
@@ -949,45 +1012,25 @@ async function getInvoices(request: NextRequest, customerReference: string, site
       resource: `partner_site_invoices:${site.id}:${from ?? ''}:${to ?? ''}`,
     }
     const cursor = decodePortalCursor({ ...cursorScope, cursor: request.nextUrl.searchParams.get('cursor') })
-    const contracts = await supabaseService
-      .from('customer_contracts')
-      .select('id')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_id', customer.id)
-      .eq('customer_site_id', site.id)
-    if (contracts.error) throw contracts.error
-    const contractIds = Array.from(new Set((contracts.data ?? []).map((row) => String(row.id)))).filter((id) => UUID_PATTERN.test(id))
-    if (contractIds.length === 0) {
-      await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'invoice.list', id: context.id })
-      return simpleJson({ invoices: [] }, 200, context.id)
+    const fromInstant = from ? stockholmDayStartUtc(from).toISOString() : null
+    const untilInstant = to ? stockholmNextDayStartUtc(to).toISOString() : null
+    const { data, error } = await supabaseService.rpc('gridex_read_partner_site_invoice_page_v1', {
+      p_company_id: context.client.company_id,
+      p_customer_id: customer.id,
+      p_site_id: site.id,
+      p_from_issued_at: fromInstant,
+      p_until_issued_at: untilInstant,
+      p_after_issued_at: cursor && cursor.orderValue !== NULL_ISSUED_AT_CURSOR ? cursor.orderValue : null,
+      p_after_id: cursor?.id ?? null,
+    })
+    if (error) throw error
+    const candidates = siteInvoicePageSchema.safeParse(data)
+    if (!candidates.success || new Set(candidates.data.map((row) => row.id)).size !== candidates.data.length) {
+      throw new Error('Unable to verify the site invoice page.')
     }
-    // Site filter runs in the database before the limit: customer_contract_id wins, contract_id is the legacy fallback.
-    const ids = contractIds.join(',')
-    const siteFilter = `or(customer_contract_id.in.(${ids}),and(customer_contract_id.is.null,contract_id.in.(${ids})))`
-    let keysetFilter: string | null = null
-    if (cursor) {
-      keysetFilter = cursor.orderValue === NULL_ISSUED_AT_CURSOR
-        ? `and(issued_at.is.null,id.lt.${cursor.id})`
-        : `or(issued_at.lt.${cursor.orderValue},and(issued_at.eq.${cursor.orderValue},id.lt.${cursor.id}),issued_at.is.null)`
-    }
-    let query = supabaseService
-      .from('customer_invoices')
-      .select('id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_id', customer.id)
-      .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
-      .or(keysetFilter ? `and(${siteFilter},${keysetFilter})` : siteFilter.slice(3, -1))
-      .order('issued_at', { ascending: false, nullsFirst: false })
-      .order('id', { ascending: false })
-      .limit(SITE_INVOICE_PAGE_SIZE + 1)
-    // Calendar dates are Europe/Stockholm days; the upper bound is half-open.
-    if (from) query = query.gte('issued_at', stockholmDayStartUtc(from).toISOString())
-    if (to) query = query.lt('issued_at', stockholmNextDayStartUtc(to).toISOString())
-    const result = await query
-    if (result.error) throw result.error
-    const page = buildPortalDatabasePage((result.data ?? []).map((row) => ({
+    const page = buildPortalDatabasePage(candidates.data.map((row) => ({
       ...row,
-      cursor_order_value: row.issued_at ? String(row.issued_at) : NULL_ISSUED_AT_CURSOR,
+      cursor_order_value: row.issued_at ?? NULL_ISSUED_AT_CURSOR,
     })), { ...cursorScope, limit: SITE_INVOICE_PAGE_SIZE, orderColumn: 'cursor_order_value' })
     const invoices = page.items.map((row) => ({
       entity_id: row.invoice_reference,
@@ -1008,7 +1051,7 @@ async function getInvoices(request: NextRequest, customerReference: string, site
 async function resolveInvoice(companyId: string, invoiceReference: string) {
   const result = await supabaseService
     .from('customer_invoices')
-    .select('id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
+    .select('id,customer_id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
     .eq('company_id', companyId)
     .eq('invoice_reference', invoiceReference)
     .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -1049,14 +1092,26 @@ async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
       .eq('company_id', context.client.company_id)
       .eq('invoice_id', invoice.id)
       .eq('document_type', 'invoice_pdf')
+      // Only the invoice customer's rows, or legacy customer-less rows of this verified invoice.
+      .or(invoice.customer_id ? `customer_id.eq.${invoice.customer_id},customer_id.is.null` : 'customer_id.is.null')
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
     if (document.error) throw document.error
     if (!document.data) throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
-    const { requireInvoiceFileCopyAvailable } = await import('@/lib/ediel/retention/invoiceFileRetention')
-    await requireInvoiceFileCopyAvailable({companyId:context.client.company_id,retentionClass:'customer_invoice_document_pdf_bytes',targetId:document.data.id})
-    const file = await resolveInvoicePdf(document.data)
+    const { readInvoiceFileAvailability } = await import('@/lib/customer-portal/invoiceFileAvailability')
+    const availability = await readInvoiceFileAvailability({
+      companyId: context.client.company_id,
+      retentionClass: 'customer_invoice_document_pdf_bytes',
+      targetId: document.data.id,
+    })
+    if (availability === 'retired') {
+      throw new SimplePartnerApiError('Invoice PDF is not available.', 'invoice_pdf_not_available', 404)
+    }
+    const file = await resolveInvoicePdf(context.client.company_id, document.data)
+    if (!inspectPdfStructure(file).ok) {
+      throw new SimplePartnerApiError('The stored invoice document is not a readable PDF.', 'invoice_pdf_invalid_document', 502)
+    }
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'invoice.pdf', id: context.id })
     return simpleJson({
       entity_id: invoice.invoice_reference,
@@ -1072,7 +1127,6 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
   const context = await auth(request, ['customer_metering.read'])
   if (!context.ok) return context.response
   try {
-    const { site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
     const from = requireIsoDate(request.nextUrl.searchParams.get('from_date'), 'from_date')
     const to = requireIsoDate(request.nextUrl.searchParams.get('to_date'), 'to_date')
     const resolution = String(request.nextUrl.searchParams.get('resolution') ?? '1h').trim().toLowerCase()
@@ -1087,22 +1141,47 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
     const resolutionValues = resolution === '15m'
       ? ['15m', 'PT15M', 'quarterly']
       : ['1h', 'PT1H', 'hourly']
-    const rows = await readCompletePartnerMeasurements((offset, size) => supabaseService
-      .from('normalized_metering_values')
-      .select('id,period_start,quantity_kwh,direction')
-      .eq('company_id', context.client.company_id)
-      .eq('customer_site_id', site.id)
-      // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
-      .eq('revision_status', 'current')
-      // V1 vocabulary is gross CONSUMPTION/PRODUCTION. Net series are not part of this response
-      // (they would otherwise be mislabelled or double counted against gross series).
-      .in('direction', [...SIMPLE_MEASUREMENT_DIRECTIONS])
-      .gte('period_start', stockholmDayStartUtc(from).toISOString())
-      .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
-      .in('resolution', resolutionValues)
-      .order('period_start', { ascending: true })
-      .order('id', { ascending: true })
-      .range(offset, offset + size - 1))
+    // Optional client pagination (API-109). Without page_size/cursor the complete range is returned as before.
+    const pageSizeParam = request.nextUrl.searchParams.get('page_size')
+    const cursorParam = request.nextUrl.searchParams.get('cursor')
+    const paged = pageSizeParam !== null || cursorParam !== null
+    const pageSize = pageSizeParam === null ? MAX_PARTNER_MEASUREMENT_PAGE_SIZE : Number(pageSizeParam)
+    if (!/^\d+$/.test(pageSizeParam ?? '1') || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > MAX_PARTNER_MEASUREMENT_PAGE_SIZE) {
+      throw new SimplePartnerApiError(`page_size must be an integer from 1 to ${MAX_PARTNER_MEASUREMENT_PAGE_SIZE}.`, 'page_size_invalid', 422, 'page_size')
+    }
+    // Validate the query before any customer/site lookup (API-107).
+    const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
+    // The cursor is encrypted and bound to tenant, customer, site, date range and resolution.
+    const cursorScope = {
+      companyId: context.client.company_id,
+      customerId: String(customer.id),
+      resource: `partner_site_measurements:${site.id}:${from}:${to}:${resolution}`,
+    }
+    const cursor = paged ? decodePortalCursor({ ...cursorScope, cursor: cursorParam }) : null
+    const readPage = (after: PartnerMeasurementKey | null, size: number) => {
+      let query = supabaseService
+        .from('normalized_metering_values')
+        .select('id,period_start,quantity_kwh,direction,metering_point_id')
+        .eq('company_id', context.client.company_id)
+        .eq('customer_site_id', site.id)
+        // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
+        .eq('revision_status', 'current')
+        // V1 vocabulary is gross CONSUMPTION/PRODUCTION. Net series are not part of this response
+        // (they would otherwise be mislabelled or double counted against gross series).
+        .in('direction', [...SIMPLE_MEASUREMENT_DIRECTIONS])
+        .gte('period_start', stockholmDayStartUtc(from).toISOString())
+        .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
+        .in('resolution', resolutionValues)
+      if (after) query = query.or(partnerMeasurementAfterFilter(after))
+      return query
+        .order('period_start', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(size)
+    }
+    const page = paged
+      ? await readPartnerMeasurementPage(readPage, cursor ? { period_start: cursor.orderValue, id: cursor.id } : null, pageSize)
+      : null
+    const rows = page ? page.rows : await readCompletePartnerMeasurements(readPage)
     const measurements = rows.map((row) => ({
       timestamp: row.period_start,
       // quantity_kwh is the canonical kWh amount normalized at ingest (source Wh/MWh already converted);
@@ -1110,9 +1189,22 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
       value: row.quantity_kwh === null || row.quantity_kwh === undefined ? null : Number(row.quantity_kwh),
       unit: 'kWh' as const,
       type: String(row.direction).toUpperCase(),
+      // One series per metering point; several meters on a site can share a timestamp (API-51).
+      series_id: partnerSeriesReference(context.client.company_id, row.metering_point_id),
     }))
     await successLog({ request, client: context.client, startedAt: context.startedAt, status: 200, operation: 'measurement.list', id: context.id })
-    return simpleJson({ site_id: site.facility_reference, measurements }, 200, context.id)
+    if (!page) return simpleJson({ site_id: site.facility_reference, measurements }, 200, context.id)
+    // Every non-empty page carries a continuation; only an empty page ends the walk, so a backend
+    // that capped a page below page_size can never end the series early.
+    const nextCursor = page.next
+      ? encodePortalCursor({ ...cursorScope, tuple: { orderValue: page.next.period_start, id: page.next.id } })
+      : null
+    return simpleJson(
+      { site_id: site.facility_reference, measurements, next_cursor: nextCursor },
+      200,
+      context.id,
+      nextCursor ? { [PARTNER_NEXT_CURSOR_HEADER]: nextCursor } : {},
+    )
   } catch (error) {
     return failureResponse({ request, client: context.client, startedAt: context.startedAt, id: context.id, error })
   }

@@ -101,8 +101,10 @@ export type CustomerPageProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     editSite?: string;
+    site?: string | string[];
     editMeteringPoint?: string;
     tab?: string;
+    resend?: string | string[];
   }>;
 };
 
@@ -612,7 +614,13 @@ export function buildCustomerLifecycleSummary(params: {
         readyToExecute += 1;
         break;
       case "failed":
+      case "cancellation_requested":
+      case "manual_followup":
+        // OPS-1711-46: a cancellation to send or a manual follow-up needs action.
         failed += 1;
+        break;
+      case "cancellation_sent":
+        awaitingResponse += 1;
         break;
       case "completed":
         completed += 1;

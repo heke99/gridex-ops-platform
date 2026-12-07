@@ -1,5 +1,7 @@
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
+import { ApiInputError } from '@/lib/api/strictRequest'
+import { logIntegrationApiRequest } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   customerPortalJson,
@@ -16,13 +18,57 @@ import {
   publicPortalDocument,
   publicPortalInvoice,
 } from '@/lib/customer-portal/publicDto'
+import { PRICE_SERIES_TEST_INVOICE_SOURCE } from '@/lib/customer-portal/types'
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { readRetiredInvoiceDocuments } from '@/lib/customer-portal/invoiceFileAvailability'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
- async function profiledGET(request: NextRequest, contextInput: { params: Promise<{ id: string }> }) {
+const COLLECTION_PAGE_SIZE = 500
+
+function incompleteInvoiceRead() {
+  return new ApiInputError('Fakturans innehåll kunde inte läsas fullständigt.', 'invoice_read_incomplete', 503)
+}
+
+// Reads the complete ordered collection; a missing read model or an unverifiable
+// count is reported instead of being served as an empty or silently capped list.
+async function readInvoiceCollection<Row extends { id: string }>(
+  readPage: (offset: number, limit: number) => PromiseLike<{ data: Row[] | null; count: number | null; error: unknown }>,
+): Promise<Row[]> {
+  const rows: Row[] = []
+  const seenIds = new Set<string>()
+  let expectedCount: number | null = null
+  // query-loop-budget: paginated-scan page=500
+  for (;;) {
+    const limit = expectedCount === null
+      ? COLLECTION_PAGE_SIZE
+      : Math.min(COLLECTION_PAGE_SIZE, expectedCount - rows.length)
+    const { data, count, error } = await readPage(rows.length, limit)
+    if (error) {
+      if (isMissingSchemaError(error)) {
+        throw new ApiInputError('Fakturans läsmodell är tillfälligt otillgänglig.', 'invoice_read_model_unavailable', 503)
+      }
+      throw error
+    }
+    // The first exact count detects short reads even if the deployment's
+    // PostgREST cap is lower than COLLECTION_PAGE_SIZE.
+    if (expectedCount === null) {
+      if (count === null || !Number.isSafeInteger(count) || count < 0) throw incompleteInvoiceRead()
+      expectedCount = count
+    }
+    const page = data ?? []
+    for (const row of page) {
+      if (seenIds.has(row.id)) throw incompleteInvoiceRead()
+      seenIds.add(row.id)
+      rows.push(row)
+    }
+    if (rows.length === expectedCount) return rows
+    if (page.length === 0 || rows.length > expectedCount) throw incompleteInvoiceRead()
+  }
+}
+
+async function profiledGET(request: NextRequest, contextInput: { params: Promise<{ id: string }> }) {
   const context = await requireCustomerPortalApiContext(request, ['customer_invoices.read'])
   if (!context.ok) return context.response
 
@@ -42,47 +88,66 @@ export const dynamic = 'force-dynamic'
     })
     const invoice = await getPortalInvoiceByReference(portalContext, id)
     if (!invoice || typeof invoice.id !== 'string') {
-      await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 0, metadata: { invoice_reference: id, found: false } })
+      await logIntegrationApiRequest({
+        request, client: context.client, startedAt: context.startedAt,
+        statusCode: 404, errorCode: 'invoice_not_found',
+        metadata: { result_count: 0, invoice_reference: id, found: false },
+      })
       return customerPortalJson({ error: 'Fakturan hittades inte.', code: 'invoice_not_found' }, { status: 404 })
     }
     const internalInvoiceId = invoice.id
 
-    const [{ data: lines, error: lineError }, { data: documents, error: documentError }] = await Promise.all([
-      documentReference ? { data: [], error: null } : supabaseService
-        .from('customer_invoice_lines')
-        .select('id,description,quantity,unit_price,amount_ex_vat,vat_amount,amount_inc_vat,metadata,created_at')
-        .eq('company_id', context.client.company_id)
-        .eq('invoice_id', internalInvoiceId)
-        .order('created_at', { ascending: true }),
-      supabaseService
-        .from('customer_invoice_documents')
-        .select('id,document_type,title,public_url,source_system,created_at')
-        .eq('company_id', context.client.company_id)
-        .eq('invoice_id', internalInvoiceId)
-        .order('created_at', { ascending: false }),
+    const [lines, documents] = await Promise.all([
+      documentReference ? [] : readInvoiceCollection((offset, limit) => {
+        const query = supabaseService
+          .from('customer_invoice_lines')
+          .select('id,description,quantity,unit_price,amount_ex_vat,vat_amount,amount_inc_vat,created_at',
+            offset === 0 ? { count: 'exact' } : undefined)
+          .eq('company_id', context.client.company_id)
+          .eq('invoice_id', internalInvoiceId)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+        return offset === 0 ? query.limit(limit) : query.range(offset, offset + limit - 1)
+      }),
+      readInvoiceCollection((offset, limit) => {
+        const query = supabaseService
+          .from('customer_invoice_documents')
+          .select('id,document_type,title,file_name,mime_type,public_url,source_system,created_at',
+            offset === 0 ? { count: 'exact' } : undefined)
+          .eq('company_id', context.client.company_id)
+          .eq('invoice_id', internalInvoiceId)
+          // Legacy rows without a customer belong to the already verified invoice and company.
+          .or(`customer_id.eq.${portalContext.customerId},customer_id.is.null`)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+        return offset === 0 ? query.limit(limit) : query.range(offset, offset + limit - 1)
+      }),
     ])
-
-    if (lineError && !isMissingSchemaError(lineError)) throw lineError
-    if (documentError && !isMissingSchemaError(documentError)) throw documentError
-    const scopedDocuments = documentError ? [] : documents ?? []
-    const matchingDocuments = documentReference
-      ? scopedDocuments.filter(document => publicReference('document', context.client.company_id, document.id) === documentReference)
+    const scopedDocuments = documents
+    const visibleDocuments = invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE
+      ? scopedDocuments.filter(document => document.document_type !== 'invoice_pdf')
       : scopedDocuments
+    const matchingDocuments = documentReference
+      ? visibleDocuments.filter(document => publicReference('document', context.client.company_id, document.id) === documentReference)
+      : visibleDocuments
     if (documentReference && matchingDocuments.length !== 1) {
       return customerPortalJson({ error: 'Bilagan hittades inte.', code: 'invoice_document_not_found' }, { status: 404 })
     }
 
+    // Only documents with a link the API can expose need the retention check;
+    // its sole effect is to null that link.
     const retired = await readRetiredInvoiceDocuments(
-      context.client.company_id, internalInvoiceId, matchingDocuments.map(document => document.id),
+      context.client.company_id, internalInvoiceId,
+      matchingDocuments.filter(document => document.public_url?.trim()).map(document => document.id),
     )
     const safeDocuments = matchingDocuments.map(document =>
       retired.has(document.id) ? { ...document, public_url: null } : document)
 
-    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { invoice_reference: id } })
-    return customerPortalJson({
+    const response = customerPortalJson({
       data: {
         invoice: publicPortalInvoice(context.client.company_id, invoice),
-        lines: (lineError ? [] : lines ?? []).map((line) => ({
+        lines: lines.map((line) => ({
           line_reference: publicReference(
             'invoice_line',
             context.client.company_id,
@@ -101,6 +166,8 @@ export const dynamic = 'force-dynamic'
         ),
       },
     })
+    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { invoice_reference: id } })
+    return response
   } catch (error) {
     return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error })
   }

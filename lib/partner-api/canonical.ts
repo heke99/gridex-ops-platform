@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   logIntegrationApiRequest,
@@ -7,6 +8,7 @@ import {
   type IntegrationScopeRequirement,
 } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
+import { effectivePowerOfAttorneyStatus } from '@/lib/customers/poaReadiness'
 import { handlePartnerApi } from './core'
 import { PARTNER_API_VERSION } from './openApi'
 
@@ -26,12 +28,13 @@ function requestId(request: NextRequest) {
   return candidate && candidate.length <= 128 ? candidate : randomUUID()
 }
 
-function canonicalJson(body: JsonObject, status: number, id: string) {
+function canonicalJson(body: JsonObject, status: number, id: string, extraHeaders: Record<string, string> = {}) {
   return NextResponse.json(
     { ...body, request_id: id, api_version: PARTNER_API_VERSION },
     {
       status,
       headers: {
+        ...extraHeaders,
         'Cache-Control': 'no-store',
         'X-Request-ID': id,
         'X-Gridex-API-Version': PARTNER_API_VERSION,
@@ -141,6 +144,7 @@ async function requireCustomerSite(
         { error: { code: access.errorCode, message: access.error } },
         access.status,
         id,
+        partnerRateLimitHeaders(access),
       ),
     }
   }
@@ -230,7 +234,7 @@ async function getCanonicalPowerOfAttorney(
 
     const result = await supabaseService
       .from('powers_of_attorney')
-      .select('power_of_attorney_reference,status,scope,signed_at,valid_from,valid_to,method,revoked_at,document_path,evidence_payload,created_at')
+      .select('power_of_attorney_reference,status,scope,signed_at,valid_from,valid_to,valid_until,expires_at,method,revoked_at,document_path,evidence_payload,created_at')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.customer.id)
       .eq('customer_site_id', context.site.id)
@@ -249,7 +253,8 @@ async function getCanonicalPowerOfAttorney(
       : {}
     const data = {
       power_of_attorney_reference: result.data.power_of_attorney_reference,
-      status: result.data.status,
+      // Expired from the validity boundary, not from when the sweep runs.
+      status: effectivePowerOfAttorneyStatus(result.data, new Date()),
       scope: result.data.scope,
       signed_at: result.data.signed_at,
       valid_from: result.data.valid_from,

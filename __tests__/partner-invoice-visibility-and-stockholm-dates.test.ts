@@ -2,18 +2,36 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { sortRows } from './helpers/postgrestOrFilter'
+import { minimalPdf } from './helpers/minimalPdf'
 import { postgrestOr } from './helpers/postgrestOrFilter'
+import { simulatePartnerSiteInvoicePage } from './helpers/partnerSiteInvoiceRpc'
 
 type Row = Record<string, unknown>
-const m = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, inserts: [] as string[] }))
+const m = vi.hoisted(() => ({
+  companyId: 'b0000000-0000-4000-8000-000000000001',
+  tables: {} as Record<string, Record<string, unknown>[]>,
+  inserts: [] as string[],
+  readRetention: vi.fn(),
+  // A structurally valid PDF: the Partner PDF route rejects non-PDF bytes (API-55).
+  download: vi.fn(async () => ({ data: new Blob([Uint8Array.from((await import('./helpers/minimalPdf')).minimalPdf())]), error: null })),
+}))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/integrations/apiAuth', () => ({
-  requireIntegrationApiAccess: vi.fn(async () => ({ ok: true, client: { id: 'client_synthetic', company_id: 'company_synthetic' } })),
+  requireIntegrationApiAccess: vi.fn(async () => ({ ok: true, client: { id: 'client_synthetic', company_id: m.companyId } })),
   logIntegrationApiRequest: vi.fn(async () => {}),
 }))
-vi.mock('@/lib/ediel/retention/invoiceFileRetention', () => ({ requireInvoiceFileCopyAvailable: vi.fn(async () => {}) }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ error: null }), download: async () => ({ data: new Blob([Buffer.from('%PDF-1.7\n%%EOF')]), error: null }) }) },
+    rpc(name: string, args: Row) {
+      if (name === 'gridex_read_partner_site_invoice_page_v1') {
+        return Promise.resolve({
+          data: simulatePartnerSiteInvoicePage(args, m.tables.customer_contracts, m.tables.customer_invoices),
+          error: null,
+        })
+      }
+      return m.readRetention(name, args)
+    },
+    storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ error: null }), download: m.download }) },
     from(table: string) {
       const filters: Array<(row: Row) => boolean> = []
       const orders: Array<{ column: string; ascending: boolean; nullsFirst?: boolean }> = []
@@ -26,7 +44,11 @@ vi.mock('@/lib/supabase/service', () => ({
         in: (k: string, vs: unknown[]) => { filters.push((row) => vs.includes(row[k])); return b },
         or: (e: string) => { filters.push(postgrestOr(e)); return b },
         gte: (k: string, v: string) => cmp(k, (a, c) => a >= c)(v),
-        gt: (k: string, v: string) => cmp(k, (a, c) => a > c)(v),
+        gt: (k: string, v: string) => {
+          if (k !== 'id') return cmp(k, (a, c) => a > c)(v)
+          filters.push((row) => typeof row.id === 'string' && row.id > v)
+          return b
+        },
         lte: (k: string, v: string) => cmp(k, (a, c) => a <= c)(v),
         lt: (k: string, v: string) => cmp(k, (a, c) => a < c)(v),
         order: (column: string, o?: { ascending?: boolean; nullsFirst?: boolean }) => { orders.push({ column, ascending: o?.ascending ?? true, nullsFirst: o?.nullsFirst }); return b },
@@ -42,6 +64,8 @@ vi.mock('@/lib/supabase/service', () => ({
     },
   },
 }))
+import { GET } from '@/app/api/partner/v1/[[...path]]/route'
+import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/integrations/apiAuth'
 import { handleSimplePartnerApi } from '@/lib/partner-api/simple'
 import { handlePartnerApi } from '@/lib/partner-api/core'
 
@@ -49,20 +73,22 @@ const CONTRACT = 'a0000000-0000-4000-8000-000000000001'
 let seq = 0
 const id = () => `e0000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`
 function invoice(ref: string, status: string, issuedAt: string): Row {
-  return { id: id(), company_id: 'company_synthetic', customer_id: 'customer_internal', invoice_reference: ref, invoice_number: ref, amount_inc_vat: 1, currency: 'SEK', due_date: '2026-12-01', issued_at: issuedAt, status, customer_contract_id: CONTRACT, contract_id: null }
+  return { id: id(), company_id: m.companyId, customer_id: 'customer_internal', invoice_reference: ref, invoice_number: ref, amount_inc_vat: 1, currency: 'SEK', due_date: '2026-12-01', issued_at: issuedAt, status, customer_contract_id: CONTRACT, contract_id: null }
 }
 function value(start: string, minutes = 60): Row {
   const s = new Date(start)
-  return { id: id(), company_id: 'company_synthetic', customer_site_id: 'site_internal', period_start: s.toISOString(), period_end: new Date(s.getTime() + minutes * 60_000).toISOString(), resolution: '1h', revision_status: 'current', quantity_kwh: 1, unit: 'kWh', direction: 'consumption', quality_status: null }
+  return { id: id(), company_id: m.companyId, customer_site_id: 'site_internal', period_start: s.toISOString(), period_end: new Date(s.getTime() + minutes * 60_000).toISOString(), resolution: '1h', revision_status: 'current', quantity_kwh: 1, unit: 'kWh', direction: 'consumption', quality_status: null }
 }
 
 beforeEach(() => {
   seq = 0
+  vi.clearAllMocks()
+  m.readRetention.mockReset().mockResolvedValue({ data: null, error: null })
   m.inserts = []
   m.tables = {
-    customers: [{ id: 'customer_internal', company_id: 'company_synthetic', customer_reference: 'customer_public', customer_type: 'private' }],
-    customer_sites: [{ id: 'site_internal', company_id: 'company_synthetic', customer_id: 'customer_internal', facility_reference: 'site_public', site_type: 'consumption' }],
-    customer_contracts: [{ id: CONTRACT, company_id: 'company_synthetic', customer_id: 'customer_internal', customer_site_id: 'site_internal' }],
+    customers: [{ id: 'customer_internal', company_id: m.companyId, customer_reference: 'customer_public', customer_type: 'private' }],
+    customer_sites: [{ id: 'site_internal', company_id: m.companyId, customer_id: 'customer_internal', facility_reference: 'site_public', site_type: 'consumption' }],
+    customer_contracts: [{ id: CONTRACT, company_id: m.companyId, customer_id: 'customer_internal', customer_site_id: 'site_internal' }],
     customer_invoices: [],
     customer_invoice_documents: [],
     normalized_metering_values: [],
@@ -81,7 +107,7 @@ describe('Partner invoices never expose draft or failed invoices', () => {
       invoice('inv_draft', 'draft', '2026-10-03T10:00:00Z'),
       invoice('inv_failed', 'failed', '2026-10-04T10:00:00Z'),
     ]
-    m.tables.customer_invoice_documents = m.tables.customer_invoices.map((row) => ({ id: id(), company_id: 'company_synthetic', invoice_id: row.id, document_type: 'invoice_pdf', file_path: 'x.pdf', public_url: 'https://files.example.invalid/x.pdf', metadata: {}, created_at: '2026-10-05T00:00:00Z' }))
+    m.tables.customer_invoice_documents = m.tables.customer_invoices.map((row) => ({ id: id(), company_id: m.companyId, invoice_id: row.id, document_type: 'invoice_pdf', file_path: `companies/${m.companyId}/x.pdf`, public_url: 'https://files.example.invalid/x.pdf', metadata: {}, created_at: '2026-10-05T00:00:00Z' }))
   })
 
   it('simple: list, detail and PDF', async () => {
@@ -102,6 +128,107 @@ describe('Partner invoices never expose draft or failed invoices', () => {
       expect((await core(['invoices', ref, 'pdf']))!.status).toBe(404)
     }
     expect((await core(['invoices', 'inv_paid']))!.status).toBe(200)
+  })
+})
+
+describe('Partner invoice PDF retention through the public dispatcher', () => {
+  const reference = 'inv_issued'
+  const documentId = 'c0000000-0000-4000-8000-000000000001'
+  const downloadUrl = 'https://files.example.invalid/x.pdf'
+  const requestId = 'invoice-pdf-test'
+  const retired = { code: '23514', message: 'invoice_file_copy_retention_tombstoned' }
+
+  beforeEach(() => {
+    const issued = invoice(reference, 'issued', '2026-10-01T10:00:00Z')
+    m.tables.customer_invoices = [issued]
+    m.tables.customer_invoice_documents = [{
+      id: documentId,
+      company_id: m.companyId,
+      invoice_id: issued.id,
+      document_type: 'invoice_pdf',
+      file_path: `companies/${m.companyId}/x.pdf`,
+      public_url: downloadUrl,
+      metadata: { bucket: 'customer-documents' },
+      created_at: '2026-10-05T00:00:00Z',
+    }]
+  })
+
+  function getInvoice(segment: string, pdf = true) {
+    const path = pdf ? [segment, reference, 'pdf'] : [segment, reference]
+    const request = new NextRequest(`https://example.invalid/api/partner/v1/${path.join('/')}`, {
+      headers: { 'x-request-id': requestId },
+    })
+    return GET(request, { params: Promise.resolve({ path }) })
+  }
+
+  it.each(['invoice', 'invoices'])('returns the existing unavailable response for a retired %s PDF', async (segment) => {
+    m.readRetention.mockResolvedValueOnce({ data: null, error: retired })
+    const response = await getInvoice(segment)
+
+    expect(response.status).toBe(404)
+    expect(response.headers.get('x-request-id')).toBe(requestId)
+    expect(await response.json()).toMatchObject({
+      error: { code: 'invoice_pdf_not_available', message: 'Invoice PDF is not available.' },
+    })
+    expect(requireIntegrationApiAccess).toHaveBeenCalledWith(expect.any(NextRequest), ['customer_invoices.read'])
+    expect(m.readRetention).toHaveBeenCalledExactlyOnceWith('ediel_require_invoice_file_copy_available_v1', {
+      p_company_id: m.companyId,
+      p_retention_class: 'customer_invoice_document_pdf_bytes',
+      p_target_id: documentId,
+    })
+    expect(m.download).not.toHaveBeenCalled()
+    expect(logIntegrationApiRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      statusCode: 404,
+      errorCode: 'invoice_pdf_not_available',
+    }))
+
+    expect((await getInvoice(segment, false)).status).toBe(200)
+    expect(m.readRetention).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['invoice', 'invoices'])('keeps unknown retention failures retryable on %s', async (segment) => {
+    for (const error of [
+      { ...retired, code: '57014' },
+      { ...retired, message: 'other_constraint' },
+    ]) {
+      m.readRetention.mockResolvedValueOnce({ data: null, error })
+      const response = await getInvoice(segment)
+      expect(response.status).toBe(500)
+      expect(await response.json()).toMatchObject({ error: { code: 'partner_api_internal_error' } })
+    }
+    expect(m.download).not.toHaveBeenCalled()
+  })
+
+  it.each(['invoice', 'invoices'])('returns unavailable on %s when the scoped invoice has no PDF', async (segment) => {
+    m.tables.customer_invoice_documents[0].company_id = 'b0000000-0000-4000-8000-000000000002'
+    const response = await getInvoice(segment)
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toMatchObject({ error: { code: 'invoice_pdf_not_available' } })
+    expect(m.readRetention).not.toHaveBeenCalled()
+    expect(m.download).not.toHaveBeenCalled()
+  })
+
+  it('keeps returning retained PDF bytes on the published path', async () => {
+    const response = await getInvoice('invoice')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      entity_id: reference,
+      file_base64: minimalPdf().toString('base64'),
+      file_extension: 'pdf',
+    })
+    expect(m.download).toHaveBeenCalledExactlyOnceWith(`companies/${m.companyId}/x.pdf`)
+  })
+
+  it('keeps returning the retained legacy link on the plural path', async () => {
+    const response = await getInvoice('invoices')
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      data: { invoice_reference: reference, download_url: downloadUrl, content_type: 'application/pdf' },
+    })
+    expect(m.download).not.toHaveBeenCalled()
   })
 })
 

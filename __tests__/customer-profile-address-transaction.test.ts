@@ -21,7 +21,12 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    rpc: m.rpc,
+    // OPS-1711-14: the profile-update receipt command is counted like the former receipt insert.
+    rpc: (name: string, args: any) => {
+      if (name !== 'gridex_record_profile_update_receipt_v1') return m.rpc(name, args)
+      m.completion++
+      return Promise.resolve({ data: { id: 'completion', completion_reference: 'completion_public', status: args.p_needs_review ? 'submitted' : 'accepted', created_at: '2026-10-09', linked_case_id: args.p_needs_review ? 'case' : null, replayed: false }, error: null })
+    },
     from(table: string) {
       let action = 'read'
       let patch: any = {}
@@ -34,7 +39,8 @@ vi.mock('@/lib/supabase/service', () => ({
           if (action === 'update' && site) { m.updates.push(patch); Object.assign(site, patch) }
           return { data: site, error: null }
         }
-        if (table === 'customer_portal_completions') { m.completion++; return { data: { id: 'completion', completion_reference: 'completion_public', status: 'accepted', created_at: '2026-10-09' }, error: null } }
+        // API-56: the keyed receipt lookup finds no earlier receipt; only the insert returns one.
+        if (table === 'customer_portal_completions') { if (action !== 'insert') return { data: null, error: null }; m.completion++; return { data: { id: 'completion', completion_reference: 'completion_public', status: 'accepted', created_at: '2026-10-09' }, error: null } }
         if (table === 'customer_site_address_conflicts') { m.conflicts.push(patch); return { data: null, error: null } }
         if (table === 'customer_site_address_history') { m.history.push(patch); return { data: null, error: null } }
         throw Error(table)
@@ -62,7 +68,6 @@ vi.mock('@/lib/customer-portal/externalApi', async (orig) => ({
   logCustomerPortalSuccess: vi.fn(),
 }))
 vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: vi.fn() }))
-vi.mock('@/lib/customer-portal/db', () => ({ createPortalCompletionCase: vi.fn() }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: vi.fn() }))
 
 import { POST } from '@/app/api/v1/customer/profile-update/route'

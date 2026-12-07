@@ -41,8 +41,11 @@ function query(request: NextRequest, allowed: string[]) {
     }
   }
 }
+/** One server request ID per successful response, shared by log, header and JSON body. */
 async function success(request: NextRequest, client: IntegrationApiClient, startedAt: number, count: number) {
-  await logIntegrationApiRequest({ request, client, startedAt, statusCode: 200, metadata: { result_count: count } })
+  const requestId = randomUUID()
+  await logIntegrationApiRequest({ request, client, startedAt, statusCode: 200, requestId, metadata: { result_count: count } })
+  return requestId
 }
 
 export async function customerPoaEvidenceList(request: NextRequest) {
@@ -58,8 +61,8 @@ export async function customerPoaEvidenceList(request: NextRequest) {
     const cursor = request.nextUrl.searchParams.get('cursor')
     if (cursor && cursor.length > 2048) throw new ApiInputError('Ogiltig sidmarkör.', 'invalid_cursor', 400, 'cursor')
     const result = await listCustomerPoaArchives(access.scope, { limit: Number(raw), cursor })
-    await success(request, client, startedAt, result.data.length)
-    return customerPortalJson(result)
+    const requestId = await success(request, client, startedAt, result.data.length)
+    return customerPortalJson({ ...result, request_id: requestId })
   } catch (error) { return handleCustomerPortalRouteError({ request, client, startedAt, error }) }
 }
 
@@ -79,12 +82,12 @@ export async function customerPoaEvidenceDetail(request: NextRequest, context: {
     if (hash !== null && !/^[a-f0-9]{64}$/.test(hash)) throw new ApiInputError('sha256 måste vara en SHA-256-kontrollsumma.', 'invalid_sha256', 400, 'sha256')
     if (format === 'pdf' && hash !== null) throw new ApiInputError('Kontrollsummejämförelse kräver format=json.', 'invalid_query_parameter', 400, 'sha256')
     const result = await readCustomerPoaArchive(access.scope, verificationReference, hash)
-    await success(request, client, startedAt, 1)
-    if (format === 'json') return customerPortalJson({ data: result.data })
+    const requestId = await success(request, client, startedAt, 1)
+    if (format === 'json') return customerPortalJson({ data: result.data, request_id: requestId })
     const headers = new Headers({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store',
       'Content-Disposition': `attachment; filename="fullmakt-${result.data.power_of_attorney_reference}.pdf"`,
       'X-Content-Type-Options': 'nosniff', 'X-Gridex-Document-SHA256': result.data.sha256,
-      'X-Gridex-Verification-Reference': verificationReference, 'X-Request-ID': randomUUID() })
+      'X-Gridex-Verification-Reference': verificationReference, 'X-Request-ID': requestId })
     const limits = currentIntegrationApiResponseContext()?.rateLimit
     if (limits) {
       headers.set('X-RateLimit-Limit', String(limits.limit)); headers.set('X-RateLimit-Remaining', String(limits.remaining))

@@ -23,8 +23,9 @@ import { resumeCustomerIntake } from '@/lib/customer-operations/customerIntakeOr
 
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { AUTOMATION_USER_REQUIRED_ADMIN_ACTION, isAutomationConfigurationError, missingAutomationUserJobResult } from '@/lib/customer-operations/automationConfig'
+import { CUSTOMER_PROCESSING_RESTRICTED, isCustomerProcessingRestricted } from '@/lib/gdpr/restriction'
 import type { JobOutcome, JobRow } from './automation.part-1'
-import { blockerResult, clean, mapWithConcurrency, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
+import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
 
 export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
@@ -389,28 +390,149 @@ export async function processJob(job: JobRow): Promise<JobOutcome> {
   }
 }
 
-export async function processCustomerOperationJobs(input: { workerId: string; limit?: number } = { workerId: 'customer-operation-worker' }) {
-  const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
-    p_worker_id: input.workerId,
-    p_limit: Math.min(Math.max(input.limit ?? 20, 1), 100),
+type WorkerJobResult = {
+  outcome: JobOutcome | null
+  error: string | null
+  terminal: boolean
+  statusNotPersisted: boolean
+  followUpEventFailed: boolean
+}
+
+const CUSTOMER_OPERATION_HEARTBEAT_MS = 60_000
+
+// GDPR art. 18: a restriction covering background_jobs stops the job before
+// any business step; it waits for manual review. A failed check throws and the
+// job is retried later, never processed on an unknown answer.
+async function restrictedJobOutcome(job: JobRow): Promise<JobOutcome | null> {
+  const restricted = await isCustomerProcessingRestricted({
+    companyId: job.company_id, customerId: job.customer_id, operation: 'background_jobs',
   })
+  if (!restricted) return null
+  return {
+    status: 'needs_review',
+    result: { stale_reason: CUSTOMER_PROCESSING_RESTRICTED, reason_code: CUSTOMER_PROCESSING_RESTRICTED, operation: 'background_jobs' },
+  }
+}
+
+// Renews the token-bound heartbeat while the job runs so the claim does not
+// treat a long, live job as a stale lock (API-206). A lost token stops renewal.
+function startJobHeartbeat(job: JobRow): () => void {
+  if (!job.lock_token) return () => undefined
+  let stopped = false
+  const timer = setInterval(() => {
+    if (stopped) return
+    void supabaseService
+      .from('customer_operation_jobs')
+      .update({ heartbeat_at: nowIso() })
+      .eq('id', job.id)
+      .eq('lock_token', job.lock_token as string)
+      .eq('status', 'running')
+      .select('id')
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (error || !data) {
+          stopped = true
+          clearInterval(timer)
+        }
+      }, () => undefined)
+  }, CUSTOMER_OPERATION_HEARTBEAT_MS)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
+}
+
+// Exhausted jobs are terminalized in a separate, bounded batch whose size is
+// reported in the run result (API-207).
+async function terminalizeExhaustedJobs(limit: number): Promise<number> {
+  const { data, error } = await supabaseService.rpc('gridex_terminalize_exhausted_customer_operation_jobs', { p_limit: limit })
   if (error) {
-    if (missingSchema(error)) return { claimed: 0, completed: 0, needsReview: 0, failed: 0, errors: ['customer_operation_jobs_schema_missing'] }
+    if (missingSchema(error) || (error as { code?: string }).code === 'PGRST202') return 0
     throw error
   }
+  return Number(data ?? 0) || 0
+}
 
-  const jobs = ((data ?? []) as unknown as JobRow[])
+export async function processCustomerOperationJobs(input: { workerId: string; limit?: number } = { workerId: 'customer-operation-worker' }) {
+  const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
+  const exhaustedTerminalized = await terminalizeExhaustedJobs(limit)
+  const concurrency = Math.max(1, Math.min(Math.floor(Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3)) || 1, limit))
+
+  // A job is claimed (attempt charged, lock taken) only when a worker slot is
+  // free, never while it waits behind other jobs (API-205).
+  const jobs: JobRow[] = []
+  let remaining = limit
+  let drained = false
+  let schemaMissing = false
+  let claimError: unknown = null
+  async function claimOne(): Promise<JobRow | null> {
+    if (drained || remaining <= 0) return null
+    remaining -= 1
+    const { data, error } = await supabaseService.rpc('gridex_claim_customer_operation_jobs', {
+      p_worker_id: input.workerId,
+      p_limit: 1,
+    })
+    if (error) {
+      drained = true
+      if (missingSchema(error)) schemaMissing = true
+      else claimError ??= error
+      return null
+    }
+    const row = ((data ?? []) as unknown as JobRow[])[0]
+    if (!row) {
+      drained = true
+      return null
+    }
+    jobs.push(row)
+    return row
+  }
+
   let completed = 0
   let needsReview = 0
   let failed = 0
   const errors: string[] = []
 
-  const outcomes = await mapWithConcurrency(
-    jobs,
-    Number(process.env.CUSTOMER_OPERATION_JOB_CONCURRENCY ?? 3),
-    async (job) => {
+  const outcomes: WorkerJobResult[] = []
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    for (;;) {
+      const job = await claimOne()
+      if (!job) return
+      const stopHeartbeat = startJobHeartbeat(job)
       try {
-        const outcome = await processJob(job)
+        outcomes.push(await runClaimedJob(job))
+      } catch (error) {
+        // Failure handling itself failed (lost lock, unpersisted status...).
+        // Report it for this job instead of rejecting the whole batch.
+        const message = error instanceof Error ? error.message : 'Kundautomation misslyckades.'
+        console.error('[customer-operation] job failure handling failed', { jobId: job.id, error })
+        outcomes.push({ outcome: null, error: `${job.id}: ${message}`, terminal: false, statusNotPersisted: false, followUpEventFailed: false })
+      } finally {
+        stopHeartbeat()
+      }
+    }
+  }))
+
+  if (jobs.length === 0) {
+    if (claimError) throw claimError
+    if (schemaMissing) {
+      return { claimed: 0, completed: 0, needsReview: 0, failed: 0, statusNotPersisted: 0, followUpEventFailures: 0, exhaustedTerminalized, errors: ['customer_operation_jobs_schema_missing'] }
+    }
+  } else if (claimError) {
+    errors.push(`claim: ${claimError instanceof Error ? claimError.message : String((claimError as { message?: unknown }).message ?? 'claim_failed')}`)
+  }
+
+  async function runClaimedJob(job: JobRow): Promise<WorkerJobResult> {
+      let outcome: JobOutcome
+      let restrictedByGdpr = false
+      try {
+        const restricted = await restrictedJobOutcome(job)
+        restrictedByGdpr = restricted !== null
+        outcome = restricted ?? await processJob(job)
+      } catch (error) {
+        return handleJobError(job, error)
+      }
+      const storedStatus = operationEventStatus(outcome.status)
+      try {
         await updateJob(job, {
           status: operationEventStatus(outcome.status),
           result: outcome.result ?? {},
@@ -424,6 +546,22 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           last_error_message: null,
           completed_at: ['completed', 'needs_review', 'blocked', 'delivery_uncertain', 'failed', 'skipped', 'cancelled'].includes(outcome.status) ? nowIso() : null,
         })
+      } catch (error) {
+        // The business step ran but its status transition was not acknowledged.
+        // Publish nothing: the job is still claimable and is not reported done.
+        const message = error instanceof Error ? error.message : 'customer_operation_job_status_not_persisted'
+        console.error('[customer-operation] job status transition not acknowledged', { jobId: job.id, status: storedStatus, error })
+        return {
+          outcome: null,
+          error: `${job.id}: customer_operation_job_status_not_persisted: ${message}`,
+          terminal: false,
+          statusNotPersisted: true,
+          followUpEventFailed: false,
+        }
+      }
+      // A restricted customer gets no follow-up event (no further processing).
+      if (restrictedByGdpr) return { outcome, error: null, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
+      try {
         await emitCustomerOperationEvent({
           companyId: job.company_id,
           customerId: job.customer_id,
@@ -439,8 +577,23 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           payload: { job_type: job.job_type, result: outcome.result ?? {} },
           idempotencyKey: `operation-status:${job.id}:${outcome.status}`,
         })
-        return { outcome, error: null as string | null, terminal: false }
       } catch (error) {
+        // The status transition is durable; only the follow-up event is
+        // missing. Never route this into the retry branch (its lock token is
+        // already cleared). The stable idempotency key allows a later replay.
+        console.error('[customer-operation] follow-up event failed after persisted status', { jobId: job.id, status: storedStatus, error })
+        return {
+          outcome,
+          error: `${job.id}: customer_operation_follow_up_event_failed`,
+          terminal: false,
+          statusNotPersisted: false,
+          followUpEventFailed: true,
+        }
+      }
+      return { outcome, error: null, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
+  }
+
+  async function handleJobError(job: JobRow, error: unknown): Promise<WorkerJobResult> {
         const message = error instanceof Error ? error.message : 'Kundautomation misslyckades.'
 
         // Missing/invalid GRIDEX_AUTOMATION_USER_ID is a configuration error,
@@ -505,7 +658,7 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
             },
             idempotencyKey: `automation-configuration-missing:${job.id}`,
           })
-          return { outcome: null, error: `${job.id}: ${message}`, terminal: true }
+          return { outcome: null, error: `${job.id}: ${message}`, terminal: true, statusNotPersisted: false, followUpEventFailed: false }
         }
 
         const terminal = job.attempts >= job.max_attempts
@@ -585,21 +738,25 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
             idempotencyKey: `operation-terminal:${job.id}:${reviewTerminal ? 'needs_review' : 'failed'}`,
           })
         }
-        return { outcome: null, error: `${job.id}: ${message}`, terminal }
-      }
-    },
-  )
+        return { outcome: null, error: `${job.id}: ${message}`, terminal, statusNotPersisted: false, followUpEventFailed: false }
+  }
 
+  let statusNotPersisted = 0
+  let followUpEventFailures = 0
   for (const item of outcomes) {
-    if (item.error) {
-      errors.push(item.error)
+    if (item.error) errors.push(item.error)
+    if (item.statusNotPersisted) statusNotPersisted += 1
+    if (item.followUpEventFailed) followUpEventFailures += 1
+    if (!item.outcome) {
       if (item.terminal) failed += 1
       continue
     }
-    if (item.outcome?.status === 'completed') completed += 1
-    else if (item.outcome?.status === 'needs_review') needsReview += 1
-    else if (item.outcome?.status === 'failed') failed += 1
+    // Count by the status that was stored (delivery_uncertain -> needs_review).
+    const stored = operationEventStatus(item.outcome.status)
+    if (stored === 'completed') completed += 1
+    else if (stored === 'needs_review') needsReview += 1
+    else if (stored === 'failed') failed += 1
   }
 
-  return { claimed: jobs.length, completed, needsReview, failed, errors }
+  return { claimed: jobs.length, completed, needsReview, failed, statusNotPersisted, followUpEventFailures, exhaustedTerminalized, errors }
 }

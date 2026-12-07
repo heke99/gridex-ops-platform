@@ -133,7 +133,10 @@ export default async function CompanyUsersPage({
     )
   }
 
-  const externalStaffClients = await externalStaffEnrollmentAdmin.listClients(company.id).catch(() => [])
+  // A failed connection read is not a verified empty list (OPS-1711-80).
+  const externalStaffClientsResult = await externalStaffEnrollmentAdmin.listClients(company.id)
+    .then((clients) => ({ clients, failed: false }))
+    .catch(() => ({ clients: [], failed: true }))
   const usersResult = await listCompanyUsersForGovernance(company.id)
     .then((rows) => ({ rows, error: null as string | null }))
     .catch((error: unknown) => ({
@@ -142,9 +145,12 @@ export default async function CompanyUsersPage({
     }))
   const users = usersResult.rows
   const usersLoadError = usersResult.error
-  const activeUsers = users.filter((user) => user.status === 'active').length
-  const disabledUsers = users.filter((user) => user.status !== 'active').length
-  const missingAuthUsers = users.filter((user) => user.authStatus === 'missing_auth_user').length
+  // Counts are unknown, not zero, when the member list could not be read (OPS-1711-80).
+  const countOrUnknown = (count: number) => (usersLoadError ? 'Okänt' : String(count))
+  const activeUsers = countOrUnknown(users.filter((user) => user.status === 'active').length)
+  const disabledUsers = countOrUnknown(users.filter((user) => user.status !== 'active').length)
+  const missingAuthUsers = countOrUnknown(users.filter((user) => user.authStatus === 'missing_auth_user').length)
+  const reloadHref = `/admin/companies/${company.id}/users`
 
   return (
     <div className="min-h-screen">
@@ -197,13 +203,21 @@ export default async function CompanyUsersPage({
             <p className="font-semibold">Användarlistan kunde inte läsas från databasen.</p>
             <p className="mt-1">Sidan laddar ändå så att du kan kontrollera bolaget. Kör användar-/rollmigrationen eller kontrollera company_memberships-kolumnerna.</p>
             <p className="mt-2 font-mono text-xs">{usersLoadError}</p>
+            <Link href={reloadHref} className="mt-2 inline-block font-semibold underline">Läs in igen</Link>
           </div>
         ) : null}
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Personalportal · första administratören</h2>
           <p className="mt-1 text-sm text-slate-700">Bjud in bolagets första administratör till deras egen personalportal och inloggning. Därefter hanterar bolaget sin personal via personalportalen.</p>
-          <ExternalStaffEnrollmentForm companyId={company.id} clients={externalStaffClients} idempotencyKey={randomUUID()} />
+          {externalStaffClientsResult.failed ? (
+            <div role="alert" className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p>Personalportalens anslutningar kunde inte läsas just nu. Det betyder inte att bolaget saknar anslutning; registrera ingen ny anslutning innan listan har lästs.</p>
+              <Link href={reloadHref} className="mt-2 inline-block font-semibold underline">Läs in igen</Link>
+            </div>
+          ) : (
+            <ExternalStaffEnrollmentForm companyId={company.id} clients={externalStaffClientsResult.clients} idempotencyKey={randomUUID()} />
+          )}
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -237,7 +251,9 @@ export default async function CompanyUsersPage({
         <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-5">
             <h2 className="text-lg font-semibold text-slate-950">Bolagets användare</h2>
-            <p className="mt-1 text-sm text-slate-700">{users.length} kopplingar till detta bolag.</p>
+            <p className="mt-1 text-sm text-slate-700">
+              {usersLoadError ? 'Antalet kopplingar är okänt eftersom listan inte kunde läsas.' : `${users.length} kopplingar till detta bolag.`}
+            </p>
           </div>
 
           <div className="overflow-x-auto">

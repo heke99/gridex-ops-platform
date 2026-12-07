@@ -45,8 +45,14 @@ vi.mock('@/lib/supabase/service', async () => {
           }
           const order = url.searchParams.get('order')
           if (order) {
-            const [field, direction] = order.split('.')
-            rows.sort((a, b) => String(a[field]).localeCompare(String(b[field])) * (direction === 'desc' ? -1 : 1))
+            rows.sort((a, b) => {
+              for (const ordering of order.split(',')) {
+                const [field, direction] = ordering.split('.')
+                const diff = String(a[field]).localeCompare(String(b[field]))
+                if (diff) return diff * (direction === 'desc' ? -1 : 1)
+              }
+              return 0
+            })
           }
           // PostgREST reports the filtered total before range/limit pagination.
           const total = rows.length

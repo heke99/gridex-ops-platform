@@ -30,6 +30,12 @@ vi.mock('@/lib/supabase/service', async () => {
           const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
             status, headers: { 'content-type': 'application/json' },
           })
+          if (url.pathname.endsWith('/rpc/gridex_invoice_credit_totals_v1')) {
+            const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
+            return reply((io.tables.customer_invoices ?? [])
+              .filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(String(row.id)))
+              .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null })))
+          }
           if (url.pathname.includes('/rpc/')) {
             if (io.retentionError) return reply(io.retentionError, 500)
             if (!['ediel_require_portal_retention_access_v1', 'ediel_require_invoice_file_copy_available_v1'].includes(table)) {
@@ -45,13 +51,19 @@ vi.mock('@/lib/supabase/service', async () => {
           io.reads.push({ table, query: url.searchParams.toString() })
           if (!Object.hasOwn(io.tables, table)) throw new Error(`Unexpected read: ${table}`)
           if (table === 'customer_invoices' && io.invoiceError) return reply(io.invoiceError, 500)
-          if (table === 'customer_invoices' && io.legacySelectMissing && url.searchParams.get('select')?.includes('invoice_export_item_id')) {
-            return reply({ code: '42703', message: 'column invoice_export_item_id does not exist' }, 400)
+          if (table === 'customer_invoices' && io.legacySelectMissing && url.searchParams.get('select')?.split(',').includes('total_kwh')) {
+            // An optional public column absent on an older schema (API-161: private columns are no longer read).
+            return reply({ code: '42703', message: 'column total_kwh does not exist' }, 400)
           }
           let rows = [...io.tables[table]]
           for (const [field, expression] of url.searchParams) {
             if (['select', 'order', 'limit'].includes(field)) continue
             if (field === 'or') {
+              const ownCustomer = expression.match(/^\(customer_id\.eq\.([0-9a-f-]{36}),customer_id\.is\.null\)$/)
+              if (table === 'customer_invoice_documents' && ownCustomer) {
+                rows = rows.filter(row => row.customer_id == null || row.customer_id === ownCustomer[1])
+                continue
+              }
               const cursor = expression.match(/^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)\)$/)
               if (!cursor) throw new Error(`Unexpected cursor filter: ${expression}`)
               rows = rows.filter(row => String(row.created_at) < cursor[1]
@@ -64,6 +76,7 @@ vi.mock('@/lib/supabase/service', async () => {
             rows = rows.filter(row => {
               if (op === 'eq') return String(row[field]) === value
               if (op === 'in') return value.slice(1, -1).split(',').includes(String(row[field]))
+              if (op === 'lte') return row[field] != null && String(row[field]) <= value
               throw new Error(`Unexpected filter: ${op}`)
             })
           }
@@ -180,7 +193,7 @@ describe('existing published invoice policy shared by web and API reads', () => 
         invoice(10, 'issued'), invoice(11, 'sent'), invoice(12, 'paid'),
         invoice(13, 'overdue'), invoice(14, 'cancelled'), invoice(15, 'credited'),
       ]
-      const rows = await Promise.all([10, 11, 12, 13, 14, 15].map(read))
+      const rows = await Promise.all([10, 11, 12, 13, 14, 15].map(id => read(id)))
       expect(rows.map(row => row?.status)).toEqual(['issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited'])
       for (const row of rows) expect(row).toMatchObject({ amount_inc_vat: 1000, total_kwh: 120, currency: 'SEK' })
     })

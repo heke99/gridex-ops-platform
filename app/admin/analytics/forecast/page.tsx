@@ -3,7 +3,7 @@ import { formatAdminDateTime } from '@/lib/ui/format'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
-import { getLatestForecastByBiddingZone, getLatestForecastByGridOwner, listAnalyticsFilterOptions } from '@/lib/analytics/db'
+import { getForecastView, listAnalyticsFilterOptions } from '@/lib/analytics/db'
 import { formatMwh, monthStart } from '@/lib/analytics/utils'
 import { AnalyticsUnavailable, AnalyticsFilters, AnalyticsTabs, ForecastTable, GridOwnerForecastTable, MetricCards } from '../_components'
 import type { MetricCard } from '@/lib/analytics/types'
@@ -35,11 +35,10 @@ export default async function AnalyticsForecastPage({ searchParams }: PageProps)
   }
   const loaded = await Promise.all([
     listAnalyticsFilterOptions(companyId),
-    getLatestForecastByBiddingZone(companyId, filters),
-    getLatestForecastByGridOwner(companyId, filters),
+    getForecastView(companyId, filters),
   ]).catch(() => null)
   if (!loaded) return <AnalyticsUnavailable />
-  const [filterOptions, rows, gridOwnerRows] = loaded
+  const [filterOptions, { biddingZones: rows, gridOwners: gridOwnerRows, runId, sourceCreatedAt }] = loaded
   const totalValue = rows.reduce((sum, row) => sum + row.forecastKwh, 0)
   const actualValue = rows.reduce((sum, row) => sum + row.actualKwh, 0)
   const total = rows.length && rows.every(row => row.forecastAvailable !== false) ? totalValue : null
@@ -55,14 +54,14 @@ export default async function AnalyticsForecastPage({ searchParams }: PageProps)
     { key: 'missing', label: 'Saknad data', value: missingKnown ? String(missing) : '–', hint: missingKnown ? missing ? 'Påverkar säkerheten' : 'Ingen saknad prognosbas i urvalet' : 'Antal saknade prognosbaser kan inte bedömas', status: !missingKnown ? 'info' : missing ? 'warning' : 'ok' },
   ]
 
-  const exportParams = new URLSearchParams({ report: 'forecast_run_items', month: month.slice(0, 7) })
+  const exportParams = new URLSearchParams({ report: 'forecast_run_items', month: month.slice(0, 7), expected_company_id: companyId, forecastRun: runId ?? 'none' })
   for (const [key, value] of Object.entries(filters)) if (key !== 'month' && value) exportParams.set(key, value)
 
   return (
     <div className="min-h-screen">
       <AdminHeader title="Prognos" subtitle="Förbruknings- och inköpsprognos per SE-område med synlig säkerhet." userEmail={admin.email} workspaceName={scope.companyName} />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
-        <AnalyticsTabs active="forecast" />
+        <AnalyticsTabs active="forecast" month={month} />
         <AnalyticsFilters
           month={month}
           biddingZones={filterOptions.biddingZones}
@@ -72,7 +71,7 @@ export default async function AnalyticsForecastPage({ searchParams }: PageProps)
           selected={params}
         />
         <p className="text-sm text-slate-600">Vald månad: {month.slice(0, 7)}. Senaste färdigställda prognos som täcker perioden. Streck betyder att underlag saknas. Exporten avser motsvarande detaljerade prognosunderlag och valda filter; utan sådant underlag blir exporten tom.</p>
-        <p className="text-sm text-slate-600">Prognosunderlag skapat: {formatAdminDateTime(rows[0]?.sourceCreatedAt, 'Tidpunkt saknas')}. Detta är källans tidpunkt, ingen automatisk garanti för aktualitet.</p>
+        <p className="text-sm text-slate-600">Prognosunderlag skapat: {formatAdminDateTime(sourceCreatedAt, 'Tidpunkt saknas')}. Detta är källans tidpunkt, ingen automatisk garanti för aktualitet.</p>
         <MetricCards cards={cards} />
         <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-sm font-bold leading-6 text-emerald-950">
           Prognosen baseras på historisk förbrukning där den finns. Om historik saknas används uppskattad årsförbrukning och säsongsprofil.
