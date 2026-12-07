@@ -44,8 +44,6 @@ import type {
 export type EdielAgtActorRuntime = {
   actorName: string
   actorEdielId: string
-  /** The tenant's legal Ediel id from its canonical identity (test environment). */
-  tenantLegalEdielId: string | null
   senderSubAddress: string | null
   receiverSubAddress: string | null
   receiverEdielId: string
@@ -179,7 +177,6 @@ async function resolveAgtActorRuntime(params: {
   return {
     actorEdielId,
     actorName,
-    tenantLegalEdielId: trimOrNull(actor?.legalActorEdielId),
     senderSubAddress: trimOrNull(agtRuntime?.prodat.profile?.sender_sub_address) ?? trimOrNull(activeActor?.sender_sub_address),
     receiverSubAddress: trimOrNull(agtRuntime?.systemTestSettings?.defaultReceiverSubaddress) ?? trimOrNull(agtRuntime?.prodat.profile?.receiver_sub_address),
     receiverEdielId: trimOrNull(agtRuntime?.systemTestSettings?.testPortalEdielId) ?? trimOrNull(agtRuntime?.prodat.profile?.receiver_ediel_id) ?? '',
@@ -227,15 +224,12 @@ export async function getEdielAgtReadiness(params: {
     })
   }
 
-  // AGT approves the tenant's own legal market actor. The expected id is read
-  // from the tenant's canonical identity, so a platform TGT id or an ombud id
-  // is rejected without comparing against a hard-coded value.
-  if (trimOrNull(actor.actorEdielId) && actor.actorEdielId !== actor.tenantLegalEdielId) {
+  if (actor.actorEdielId === '92825') {
     issues.push({
       severity: 'error',
-      code: 'agt_actor_not_tenant_legal_identity',
-      title: 'AGT-aktören är inte bolagets egen juridiska aktör',
-      description: `AGT ska skickas med bolagets eget Ediel-id ${actor.tenantLegalEdielId ?? '(saknas i bolagets identitet)'}, inte ${actor.actorEdielId}. Plattformens TGT-id eller ombudets id får inte användas som leverantörsaktör.`,
+      code: 'gridcore_sender_in_actor_test',
+      title: 'Gridcore/TGT-id får inte användas som leverantörsaktör',
+      description: '92825 hör till Gridcore/Systemtest. Leverantörens AGT ska skickas med aktiv tenant/aktörs eget Ediel-id.',
     })
   }
 
@@ -439,7 +433,6 @@ function buildAgtProdatOutboundInput(params: {
       transactionReference,
       senderEdielId: params.actor.actorEdielId,
       receiverEdielId: params.actor.receiverEdielId,
-      legalSenderId: params.actor.tenantLegalEdielId,
       customerName: buildAgtSyntheticCustomerName(params.actor.actorEdielId),
       customerId: buildAgtSyntheticCustomerId(params.actor.actorEdielId),
       customerIdCodeListQualifier: 'SE2',

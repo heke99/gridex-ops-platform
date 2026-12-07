@@ -1,6 +1,6 @@
 // Extracted from tgtRegistry.ts; keep public imports on the facade module.
 
-import { EDIEL_TGT_PRODAT_APPLICATION_REFERENCE, EDIEL_TGT_PRODAT_RECEIVER_SUB_ADDRESS, EDIEL_TGT_TESTSYSTEM_EDIEL_ID } from "@/lib/ediel/fileEngineConstants"
+import { EDIEL_TGT_PRODAT_APPLICATION_REFERENCE, EDIEL_TGT_PRODAT_RECEIVER_SUB_ADDRESS, EDIEL_TGT_TESTSYSTEM_EDIEL_ID, GRIDEX_EDIEL_ID } from "@/lib/ediel/fileEngineConstants"
 import type { EdielTgtTestCaseDefinition } from './tgtRegistry.part-1'
 import { PRODAT_POSITIVE_APERAK } from './tgtRegistry.part-1'
 import { additionalEdielTgtTestCases } from './tgtRegistry.part-2'
@@ -85,7 +85,7 @@ export const EDIEL_TGT_TEST_CASES: readonly EdielTgtTestCaseDefinition[] = [
       },
     ],
     notes: [
-      `TGT outbound skickas från bolagets eget test-Ediel-ID till ${EDIEL_TGT_TESTSYSTEM_EDIEL_ID}.`,
+      `TGT outbound ska normalt skickas från ${GRIDEX_EDIEL_ID} till ${EDIEL_TGT_TESTSYSTEM_EDIEL_ID}.`,
       `PRODAT i TGT ska ha mottagarens subadress ${EDIEL_TGT_PRODAT_RECEIVER_SUB_ADDRESS}.`,
       `Application Reference för elmarknadens PRODAT-test är ${EDIEL_TGT_PRODAT_APPLICATION_REFERENCE}.`,
     ],

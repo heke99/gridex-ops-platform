@@ -62,14 +62,14 @@ describe('Z14 builder and parser integration',()=>{
   })
   it('generic builder rejects a positive message lacking the bounded fields',()=>{
     const base:BuildProdatMessageInput={companyId:'synthetic',role:'energy_service_company',businessCode:'Z14',transactionSubtype:'V',
-      sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A'},environment:'test',codedAttributes:{Z13:'S17'},references:{LI:'CASE'}}
+      sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A'},environment:'test',codedAttributes:{Z13:'S17'},references:{LI:'CASE'}}
     expect(()=>buildProdatMessage(base)).toThrow(/Z14:/)
   })
 })
 
 it('generic positive Z14 can represent and validate its installation parent',()=>{
   const base = {dependentConditionFacts:{reportingPermission:reportingZ14Selection()},companyId:'synthetic',role:'energy_service_company',businessCode:'Z14',transactionSubtype:'V',
-    sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A',gridArea:'ABC'},environment:'test',
+    sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A',gridArea:'ABC'},environment:'test',
     codedAttributes:{Z13:'S17',Z04:'Z04',Z12:'D',Z14:'8716867000030',Z22:'E17'},
     references:{LI:'CASE',Z09:'PERMISSION'},customer:{id:'ID',name:'User',idAgency:'89' as const,country:'SE'},
     installation:{address:'Site',idAgency:'89' as const},

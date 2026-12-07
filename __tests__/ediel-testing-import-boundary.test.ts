@@ -62,11 +62,38 @@ describe('test-centre import boundary', () => {
       .toEqual([`${file}: production runtime must not import lib/ediel/testing/testCenterRuntimePolicy`])
   })
 
-  it('scans other directories named testing and ignores the testing modules themselves', () => {
+  it('scans other directories named testing and allows only the reviewed test-centre chain to use its policy', () => {
     const page = 'app/admin/platform/companies/[companyId]/testing/page.tsx'
     expect(scanFixture({
       [page]: `import { a } from '@/lib/ediel/testing/agtRegistry'`,
       'lib/ediel/testing/testCenterRuntimeChain.ts': `import { assertTestCenterRuntimeMessage } from '@/lib/ediel/testing/testCenterRuntimePolicy'`,
+      'lib/ediel/testing/agtRegistry.ts': `import { a } from './tgtRegistry'`,
     })).toEqual([unreviewed(page, 'agtRegistry')])
+  })
+
+  it.each([
+    ['an alias through ..', `import { x } from '@/lib/ediel/rulebook/../testing/utiltsAckOverrides'`],
+    ['an alias through .', `import { x } from '@/lib/ediel/./testing/utiltsAckOverrides'`],
+    ['a template dynamic import', 'const m = await import(`@/lib/ediel/testing/utiltsAckOverrides`)'],
+    ['require with a space', `const m = require ('@/lib/ediel/testing/utiltsAckOverrides')`],
+    ['a side-effect import', `import '@/lib/ediel/testing/utiltsAckOverrides'`],
+    ['an index suffix', `import { x } from '@/lib/ediel/testing/utiltsAckOverrides/index'`],
+    ['a file extension', `import { x } from '../testing/utiltsAckOverrides.ts'`],
+  ])('catches the gated fixture behind %s', (_label, source) => {
+    const file = 'lib/ediel/flows/newFlow.ts'
+    expect(scanFixture({ [file]: source })).toEqual([gateOnly(file)])
+  })
+
+  it('rejects a test-centre module that re-exports a gated fixture to production', () => {
+    const reexport = 'lib/ediel/testing/tgtRegistry.ts'
+    const policy = 'lib/ediel/testing/agtRuntime.ts'
+    expect(scanFixture({
+      [reexport]: `export { applyUtiltsTestAckPlanOverride } from './utiltsAckOverrides'`,
+      [policy]: `export * from '@/lib/ediel/testing/testCenterRuntimePolicy'`,
+      'app/admin/ediel/system-tests/page.tsx': `import { applyUtiltsTestAckPlanOverride } from '@/lib/ediel/testing/tgtRegistry'`,
+    })).toEqual([
+      `${policy}: test-centre module may not import or re-export lib/ediel/testing/testCenterRuntimePolicy`,
+      `${reexport}: test-centre module may not import or re-export lib/ediel/testing/utiltsAckOverrides`,
+    ])
   })
 })

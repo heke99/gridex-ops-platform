@@ -105,14 +105,16 @@ describe('PR326 review: legacy builder separates legal and transport identities'
     expect(raw).toContain('NAD+DO+Receiver?:1:160:SVK+++++++NO')
     expect(parseCanonicalEdielPayload({ rawPayload: raw })).toMatchObject({ sender: 'TECH-S', receiver: 'TECH-R' })
   })
-  it('retains explicit legacy fallbacks when legal fields are omitted', () => {
-    const raw = buildProdatMessage(base).rawEdifact
-    expect(raw).toContain('NAD+FR+TECH-S:160:SVK+++++++SE')
+  // ediel-defect: C2-NAD-FR-RESERV
+  it('never takes NAD+FR from the transport sender; only the receiver keeps its legacy fallback', () => {
+    expect(() => buildProdatMessage({ ...base } as unknown as Parameters<typeof buildProdatMessage>[0])).toThrow('prodat_legal_sender_required:Z03')
+    const raw = buildProdatMessage({ ...base, legalSenderId: 'LEGAL-S' }).rawEdifact
+    expect(raw).toContain('NAD+FR+LEGAL-S:160:SVK+++++++SE')
     expect(raw).toContain('NAD+DO+TECH-R:160:SVK+++++++SE')
   })
   for (const bad of [{ legalSenderId: '' }, { legalReceiverId: 'A'.repeat(36) }, { legalSenderCountry: 'SWE' }, { legalReceiverCountry: '' }]) {
     it(`rejects explicit invalid legal metadata ${JSON.stringify(bad)}`, () => {
-      expect(() => buildProdatMessage({ ...base, ...bad })).toThrow(/prodat_(legal_party|party_field)_invalid/)
+      expect(() => buildProdatMessage({ legalSenderId: 'LEGAL-S', ...base, ...bad })).toThrow(/prodat_(legal_party|party_field)_invalid|prodat_legal_sender_required/)
     })
   }
 })

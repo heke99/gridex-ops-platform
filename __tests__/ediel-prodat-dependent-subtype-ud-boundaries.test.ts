@@ -125,7 +125,7 @@ describe('UD builder and read-consumer effects', () => {
     own.legalGridOwner={id:'12345',qualifier:'160',agency:'SVK'};own.legalSupplier={id:'54321',qualifier:'160',agency:'SVK'};return selection}
 
   const base: BuildProdatMessageInput = {companyId:'synthetic-company',role:'supplier',businessCode:'Z06',transactionSubtype:'E',
-    sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A'},environment:'test',
+    sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A'},environment:'test',
     customer:{identity:'00-CUSTOMER',idAgency:'89',name:'User',country:'SE'},codedAttributes:{Z13:'E34'},
     dates:{validityStartDate:'2026-10-01'},references:{LI:'CASE'},dependentConditionFacts:{deathStatus:nonDeath('CASE'),dateEventObjects:[changeDateFact('A','9')],dateEventSource:{kind:'caller_selection',reference:'independent-change'},market:'electricity',endUserAddressObjects:[selectedAddressFact('A','synthetic-company','9','00-CUSTOMER')],invoiceeObjects:[selectedInvoiceeFact('A','synthetic-company','9','00-CUSTOMER',[],'','001 23','Town')],meterReadingsSentInUtilts:false,
       registerObjects:[{meteringPointId:'A',identityAgency:'9',expectedRegisterCount:1,meterReadingsSentInUtilts:false}]}}

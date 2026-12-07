@@ -69,7 +69,7 @@ describe('builders and persisted protected consumers',()=>{
   const r=buildProfiledProdatSegments({context,variant:'L',mode:'test',portalSnapshot:{customerAddressLines:clear,customerAddress:null}})
   expect(r.issues.some(i=>i.code.includes('ADDRESS'))).toBe(true)
  })
- it('generic builder refuses unqualified address',()=>expect(()=>buildProdatMessage({companyId:'tenant',role:'supplier',businessCode:'Z01',transactionSubtype:'L',sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89',gridArea:'TES'},customer:{id:'USER',idAgency:'89',name:'Synthetic',address:'Street'},dates:{contractStartDate:'202610010000'},references:{LI:'CASE',ANJ:'POA'},codedAttributes:{Z13:'E03'},environment:'test'})).toThrow(/address|adress|ADDRESS/))
+ it('generic builder refuses unqualified address',()=>expect(()=>buildProdatMessage({companyId:'tenant',role:'supplier',businessCode:'Z01',transactionSubtype:'L',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89',gridArea:'TES'},customer:{id:'USER',idAgency:'89',name:'Synthetic',address:'Street'},dates:{contractStartDate:'202610010000'},references:{LI:'CASE',ANJ:'POA'},codedAttributes:{Z13:'E03'},environment:'test'})).toThrow(/address|adress|ADDRESS/))
  for(const snapshot of [true,false])it(`unknown address cannot bypass either guard with snapshot ${snapshot}`,()=>{
   const r=buildProfiledProdatSegments({context:{...context,dependentConditionFacts:undefined},variant:'L',mode:'test'});const m=row(r)
   if(!snapshot)delete m.parsed_payload.prodatEngine.dependentConditionStatuses
@@ -117,7 +117,7 @@ for(const snapshot of ['missing','stale'] as const)it(`production ${snapshot} sn
 })
 it('generic builder persists independently selected source without replacing source empty street',()=>{
  const selected=selection('A','available',['','BOX',"c/o :+?'"])
- const built=buildProdatMessage({companyId:'tenant',role:'supplier',businessCode:'Z01',transactionSubtype:'L',sender:{edielId:'12345'},receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89',gridArea:'TES'},customer:{id:'USER',idAgency:'89',name:'Synthetic',addressLines:['','BOX',"c/o :+?'"]},dates:{contractStartDate:'202610010000'},references:{LI:'CASE',ANJ:'POA'},codedAttributes:{Z13:'E03'},environment:'test',dependentConditionFacts:{endUserAddressObjects:[selected]}})
+ const built=buildProdatMessage({companyId:'tenant',role:'supplier',businessCode:'Z01',transactionSubtype:'L',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},meteringPoint:{id:'A',identityAgency:'89',gridArea:'TES'},customer:{id:'USER',idAgency:'89',name:'Synthetic',addressLines:['','BOX',"c/o :+?'"]},dates:{contractStartDate:'202610010000'},references:{LI:'CASE',ANJ:'POA'},codedAttributes:{Z13:'E03'},environment:'test',dependentConditionFacts:{endUserAddressObjects:[selected]}})
  const wire=tokenizeEdifact(built.rawEdifact), parsedPayload={prodatEngine:{registerEvidence:built.registerEvidence}}
  expect(readProdatRegisterEvidence({code:'Z01',rawSegments:wire.segments.map(s=>s.raw),una:wire.una,companyId:'tenant',parsedPayload})?.endUserAddressObjects).toEqual([selected])
  expect(parseProdatMessage(built.rawEdifact).lineItems[0].endUserAddressLines).toEqual(['.','BOX',"c/o :+?'"])

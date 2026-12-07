@@ -176,18 +176,25 @@ const TESTING_GATED_MODULES = new Map([
   ['testCenterRuntimePolicy', null],
 ])
 
+// Inside lib/ediel/testing the gated modules may only be imported by these
+// modules, so no test-centre module can re-export them to production code.
+const TESTING_INTERNAL_GATED_IMPORTERS = new Map([
+  ['utiltsAckOverrides', []],
+  ['testCenterRuntimePolicy', ['testCenterRuntimeChain']],
+])
+
 function normalize(file) {
   return file.replaceAll('\\', '/')
 }
 
-function testingImportRuntimeFiles(root) {
+function sourceFiles(root, relativeRoots, skip) {
   const files = []
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name)
       const relative = normalize(path.relative(root, full))
       if (entry.isDirectory()) {
-        if (['node_modules', '.next', '__tests__'].includes(entry.name) || relative === TESTING_ROOT) continue
+        if (['node_modules', '.next', '__tests__'].includes(entry.name) || skip(relative)) continue
         walk(full)
         continue
       }
@@ -196,26 +203,40 @@ function testingImportRuntimeFiles(root) {
       files.push(relative)
     }
   }
-  for (const relative of ['lib', 'app', 'components']) {
+  for (const relative of relativeRoots) {
     if (fs.existsSync(path.join(root, relative))) walk(path.join(root, relative))
   }
   return files
 }
 
+// Every static, re-export, dynamic (also template), require and side-effect form.
+function testingImportSpecifiers(source) {
+  const specifiers = []
+  for (const pattern of [
+    /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(['"`])([^'"`]+)\1/g,
+    /\bimport\s*(['"`])([^'"`]+)\1/g,
+  ]) {
+    for (const match of source.matchAll(pattern)) specifiers.push(match[2])
+  }
+  return specifiers
+}
+
 function testingModuleOf(importer, specifier) {
-  const resolved = specifier.startsWith('.')
-    ? `@/${path.posix.normalize(path.posix.join(path.posix.dirname(importer), specifier))}`
-    : specifier
-  if (resolved === `@/${TESTING_ROOT}`) return 'index'
-  const prefix = `@/${TESTING_ROOT}/`
-  return resolved.startsWith(prefix) ? resolved.slice(prefix.length).replace(/\.(?:ts|tsx|js)$/, '') : null
+  let resolved
+  if (specifier.startsWith('.')) resolved = path.posix.normalize(path.posix.join(path.posix.dirname(importer), specifier))
+  else if (specifier.startsWith('@/')) resolved = path.posix.normalize(specifier.slice(2))
+  else return null
+  resolved = resolved.replace(/\.(?:ts|tsx|js|jsx|mjs|cjs)$/, '').replace(/\/index$/, '')
+  if (resolved === TESTING_ROOT) return 'index'
+  return resolved.startsWith(`${TESTING_ROOT}/`) ? resolved.slice(TESTING_ROOT.length + 1) : null
 }
 
 function scanTestingImports(root) {
   const violations = []
-  for (const relative of testingImportRuntimeFiles(root)) {
+  const runtime = sourceFiles(root, ['lib', 'app', 'components'], (relative) => relative === TESTING_ROOT)
+  for (const relative of runtime) {
     const source = fs.readFileSync(path.join(root, relative), 'utf8')
-    for (const specifier of importedModules(source)) {
+    for (const specifier of testingImportSpecifiers(source)) {
       const testingModule = testingModuleOf(relative, specifier)
       if (!testingModule) continue
       if (TESTING_GATED_MODULES.has(testingModule)) {
@@ -229,6 +250,18 @@ function scanTestingImports(root) {
       }
       if (!(TESTING_IMPORT_ENTRYPOINTS.get(relative) ?? []).includes(testingModule)) {
         violations.push(`${relative}: production runtime imports ${TESTING_ROOT}/${testingModule} outside the reviewed test-centre entry points`)
+      }
+    }
+  }
+  // A test-centre module must not hand a gated fixture to production.
+  for (const relative of sourceFiles(root, [TESTING_ROOT], () => false)) {
+    const importer = testingModuleOf(relative, `./${path.posix.basename(relative)}`)
+    const source = fs.readFileSync(path.join(root, relative), 'utf8')
+    for (const specifier of testingImportSpecifiers(source)) {
+      const testingModule = testingModuleOf(relative, specifier)
+      if (!TESTING_INTERNAL_GATED_IMPORTERS.has(testingModule) || testingModule === importer) continue
+      if (!TESTING_INTERNAL_GATED_IMPORTERS.get(testingModule).includes(importer)) {
+        violations.push(`${relative}: test-centre module may not import or re-export ${TESTING_ROOT}/${testingModule}`)
       }
     }
   }

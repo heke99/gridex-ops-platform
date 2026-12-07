@@ -5,8 +5,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
 import { buildProdatZ03FromSwitch, buildProdatZ09FromSwitch } from '@/lib/ediel/prodat/compatAdapter'
-import { renderProdat26A } from '@/lib/ediel/prodat/engine'
-import type { ProdatEngineProductionContext } from '@/lib/ediel/prodat/types'
+import { renderProdat, renderProdat26A } from '@/lib/ediel/prodat/engine'
+import { buildProdatMessage } from '@/lib/ediel/prodat/buildProdat'
+import type { ProdatEngineProductionContext, ProdatLegacyAdapterContext } from '@/lib/ediel/prodat/types'
 
 const io = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -114,7 +115,7 @@ describe('switch path for a supplier behind the ombud', () => {
 })
 
 describe('PRODAT renderer legal sender', () => {
-  const context = (legalSenderId?: string | null): ProdatEngineProductionContext => ({
+  const context = (legalSenderId?: string | null): ProdatLegacyAdapterContext => ({
     code: 'Z03', bgmReference: 'DOC1', transactionReference: 'LI1', senderEdielId: OMBUD, receiverEdielId: GRID_OWNER,
     ...(legalSenderId === undefined ? {} : { legalSenderId }), legalReceiverId: GRID_OWNER,
     customerName: 'Kund', customerId: PERSON, customerIdCodeListQualifier: 'SE2', meterPointId: point, gridAreaId: 'TES', startDate: '2026-10-01',
@@ -122,14 +123,45 @@ describe('PRODAT renderer legal sender', () => {
     reasonForTransaction: 'Z22', meteringMethod: 'Z03', powerOfAttorneyReference: 'POA', balanceResponsibleId: '11111',
   })
   const preview = { reasonForTransaction: 'Z22', meteringMethod: 'Z03' }
+  const render = (legalSenderId: unknown) => renderProdat({ code: 'Z03', mode: 'test', variant: 'L', portalSnapshot: preview,
+    actor: { senderEdielId: OMBUD, receiverEdielId: GRID_OWNER }, route: { applicationReference: '23-DDQ-PRODAT' },
+    version: { selectedVersion: 'E2SE6A', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A' },
+    // Untyped callers (JavaScript, casts) are still stopped at runtime.
+    context: { ...context(), legalSenderId } as ProdatEngineProductionContext })
 
   it('renders NAD+FR from the legal sender and never from the UNB sender', () => {
-    const rendered = renderProdat26A({ context: context(SUPPLIER), portalSnapshot: preview })
-    expect(rendered.segments).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
-    expect(rendered.segments).not.toContain(`NAD+FR+${OMBUD}:160:SVK+++++++SE`)
+    expect(render(SUPPLIER).segments).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
+    const legacy = renderProdat26A({ context: context(SUPPLIER), portalSnapshot: preview })
+    expect(legacy.segments).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
+    expect(legacy.segments).not.toContain(`NAD+FR+${OMBUD}:160:SVK+++++++SE`)
   })
 
-  it.each([undefined, null, '', '   '])('stops instead of falling back to the UNB sender when the legal sender is %j', (legalSenderId) => {
-    expect(() => renderProdat26A({ context: context(legalSenderId), portalSnapshot: preview })).toThrow('prodat_legal_sender_required:Z03')
+  it.each([undefined, null, '', '   '])('stops the renderer instead of falling back to the UNB sender when the legal sender is %j', (legalSenderId) => {
+    expect(() => render(legalSenderId)).toThrow('prodat_legal_sender_required:Z03')
+  })
+
+  it.each([undefined, null, '', '   '])('stops a send-mode legacy render when the legal sender is %j', (legalSenderId) => {
+    expect(() => renderProdat26A({ context: context(legalSenderId) })).toThrow('prodat_legal_sender_required:Z03')
+  })
+
+  it('stops the generic PRODAT message builder instead of falling back to the UNB sender', () => {
+    const input = (legalSenderId?: string) => ({ companyId: 'company', role: 'supplier', businessCode: 'Z03', sender: { edielId: OMBUD }, receiver: { edielId: GRID_OWNER },
+      ...(legalSenderId === undefined ? {} : { legalSenderId }),
+      meteringPoint: { id: 'OBJECT' }, customer: { id: 'CUSTOMER', idAgency: '89' as const, name: 'Customer' }, dates: { createdAt: '2026-09-17T12:00:00Z', startDate: '2026-10-01' },
+      codedAttributes: { Z13: 'Z22' }, references: { documentReference: 'DOC1', LI: 'CASE' }, environment: 'test' as const,
+      dependentConditionFacts: { market: 'electricity' as const, endUserAddressObjects: [selectedAddressFact('OBJECT', 'company', '9', 'CUSTOMER')],
+        invoiceeObjects: [selectedInvoiceeFact('OBJECT', 'company', '9', 'CUSTOMER')] } }) as Parameters<typeof buildProdatMessage>[0]
+    const built = buildProdatMessage(input(SUPPLIER))
+    expect(segments(built.rawEdifact)).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
+    expect(built.rawEdifact).toContain(`UNB+UNOC:3+${OMBUD}`)
+    for (const legalSenderId of [undefined, '', '   ']) expect(() => buildProdatMessage(input(legalSenderId))).toThrow('prodat_legal_sender_required:Z03')
+  })
+
+  it('keeps the DB01-locked AGT test adapter on its own AGT actor until it gets the ombud envelope (steps 4 and 12)', () => {
+    // agtEngine renders a portal-snapshot test message whose UNB sender is the
+    // tenant's own AGT actor. An empty or blank legal sender still stops.
+    const rendered = renderProdat26A({ context: { ...context(), senderEdielId: SUPPLIER }, portalSnapshot: preview })
+    expect(rendered.segments).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
+    expect(() => renderProdat26A({ context: context(''), portalSnapshot: preview })).toThrow('prodat_legal_sender_required:Z03')
   })
 })

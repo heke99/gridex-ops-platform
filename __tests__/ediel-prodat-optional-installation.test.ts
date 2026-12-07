@@ -181,7 +181,7 @@ describe('optional installation builders', () => {
   const genericBase: BuildProdatMessageInput = {
     dependentConditionFacts:{endUserAddressObjects:[selectedAddressFact('OBJECT-A','synthetic-company','89','USER')],invoiceeObjects:[selectedInvoiceeFact('OBJECT-A','synthetic-company','89','USER')]},
     companyId: 'synthetic-company', role: 'supplier', businessCode: 'Z03', transactionSubtype: 'L',
-    sender: { edielId: '12345' }, receiver: { edielId: '54321' },
+    sender: { edielId: '12345' }, legalSenderId: '12345', receiver: { edielId: '54321' },
     meteringPoint: { id: 'OBJECT-A', identityAgency: '89' }, environment: 'test',
     customer: { identity: 'USER', idAgency: '89', name: 'Synthetic User', country: 'SE' },
     dates: { startDate: '2026-10-01' }, references: { LI: 'CASE' }, codedAttributes: { Z13: 'Z22' },
