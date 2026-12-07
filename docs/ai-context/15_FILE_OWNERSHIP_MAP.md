@@ -231,7 +231,6 @@ These files are known to be large and should not be refactored casually. If a ta
 Additional large files observed in this repo that should also be handled carefully:
 
 - `app/admin/customers/[id]/document-actions.ts`
-- `components/admin/ediel/EdielProductionProdatPanel.tsx`
 - `lib/ediel/flows/utiltsDataRequest.ts`
 - `lib/ediel/db.ts`
 - `app/admin/ediel/system-tests/cases/[id]/page.tsx`

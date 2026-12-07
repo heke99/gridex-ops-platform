@@ -1,9 +1,8 @@
 {
-  "description": "Permissive SELECT/ALL reads for authenticated, anon or PUBLIC whose predicate does not bind rows to the caller's companies, on tables with company_id. Checked by scripts/check-company-rls-using-true.cjs against supabase/schema.sql plus migrations newer than the schema capture. The list may only shrink: replace an entry with a company-scoped policy, then run the check with --prune, which removes stale entries and lowers maxExceptions. Never add an entry or raise maxExceptions.",
+  "description": "Permissive SELECT/ALL reads for authenticated, anon or PUBLIC whose predicate does not bind rows to the caller's companies, on tables with company_id. Checked by scripts/check-company-rls-using-true.cjs against supabase/schema.sql plus migrations newer than the schema capture. The list may only shrink: maxExceptions must equal the number of entries and MAX_EXCEPTIONS_CEILING in the script, and the test pins the set. Replace an entry with a company-scoped policy, then run the check with --prune, which removes stale entries and lowers both numbers. Never add an entry.",
   "maxExceptions": 72,
   "reasons": {
-    "restrictive_company_guard": "The permissive branch is wider than the company, mostly the TRUE branch of the RLS read-performance rewrite (20260826093000). The effective read equals the restrictive tenant_lifecycle_select_guard (session allowed AND platform admin OR company member); the check requires that exact guard for every client role. Replace with a company-scoped permissive policy to stop depending on the guard alone.",
-    "pending_schema_capture": "Removed by the named migration, which the check cannot apply literally; supabase/schema.sql still shows it until the next schema capture. The migration must drop the policy and not create it again."
+    "restrictive_company_guard": "The permissive branch is wider than the company, mostly the TRUE branch of the RLS read-performance rewrite (20260826093000). The effective read equals the restrictive tenant_lifecycle_select_guard (session allowed AND platform admin OR company member); the check requires that exact guard for every client role. Replace with a company-scoped permissive policy to stop depending on the guard alone."
   },
   "exceptions": [
     {

@@ -15,8 +15,10 @@
 -- unchanged. The restrictive guards, the write policies and the grants are not
 -- changed.
 --
--- Idempotent. A same-named policy with another definition, or any other
--- permissive open SELECT branch for a client role, aborts the migration.
+-- Idempotent. A same-named policy with another definition, or any remaining
+-- permissive SELECT/ALL policy USING (true) for authenticated, anon or PUBLIC,
+-- aborts the migration. Other open predicate forms are caught by
+-- scripts/check-company-rls-using-true.cjs on the captured schema.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '120s';
 
@@ -66,7 +68,7 @@ BEGIN
 
   DROP POLICY IF EXISTS gridex_perf_authenticated_select_v1 ON public.ediel_brp_settings;
 
-  -- No permissive SELECT/ALL branch for authenticated, anon or PUBLIC may stay open.
+  -- No permissive SELECT/ALL policy USING (true) for authenticated, anon or PUBLIC may remain.
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_policy p
     WHERE p.polrelid = 'public.ediel_brp_settings'::regclass
