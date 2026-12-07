@@ -25,7 +25,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
 import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
 import { routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
-import { isAgtPortalProdatAddress, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
+import { edielAckPlaintextOverTlsAllowed, isAgtPortalProdatAddress, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 
 
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -639,9 +639,11 @@ export async function assertRouteTransportSecurity(params: {
     throw new Error('Sändning stoppad: routen är explicit okrypterad men meddelandet försöker skickas som S/MIME.')
   }
 
+  // TR-09: a receipt is sent without S/MIME, but only over a route that requires TLS.
   if (
     message.environment === 'production' &&
-    effectiveEncryptionMode !== 'smime'
+    effectiveEncryptionMode !== 'smime' &&
+    !edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: routeProfile?.tls_required })
   ) {
     throw new Error(family === 'PRODAT'
       ? 'Sändning stoppad: real grid owner PRODAT i produktion kräver required_encrypted/S/MIME.'
@@ -660,6 +662,7 @@ export async function assertRouteTransportSecurity(params: {
       environment: message.environment,
       message_standard: message.message_standard,
       message_family: String(message.message_family),
+      tls_required: routeProfile?.tls_required ?? null,
       encryption_mode: normalizeRouteEncryptionMode(effectiveEncryptionMode),
       certificate_id: effectiveCertificateId,
       allow_unencrypted_production: routeProfile?.allow_unencrypted_production ?? false,

@@ -1,6 +1,7 @@
 import {captureEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/productionGuards'
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
+import {edielAckPlaintextOverTlsAllowed,isEdielAckPlaintextTlsFamily} from '@/lib/ediel/partyRegistry'
 import {loadRecoveryReportingValidationContext} from '@/lib/ediel/recovery/reportingContext'
 import {assertRequestedChangeSendSource} from '@/lib/ediel/production/requestedChangeSource'
 import {assertBrpChangeSendSource} from '@/lib/ediel/production/brpChangeSource'
@@ -366,9 +367,15 @@ export async function sendEdielMessageViaSmtp(
     || effectiveCertificateId !== controlledBinding.certificateId)) {
     throw new Error('ops04_controlled_transport_binding_changed')
   }
+  // TR-09 (owner decision 2026-12-07): a production receipt (CONTRL, APERAK,
+  // UTILTS-ERR) is sent without S/MIME, but only over a route that requires TLS.
+  const ackPlaintext=message.environment==='production'&&!plaintextException&&effectiveEncryptionMode!=='smime'
+    &&isEdielAckPlaintextTlsFamily(message.message_family)
+  if(ackPlaintext&&!edielAckPlaintextOverTlsAllowed({messageFamily:message.message_family,tlsRequired:routeProfile?.tls_required}))
+    throw new Error('ediel_ack_plaintext_verified_tls_route_required')
   // Legacy route-level "allow unencrypted production" is never an incident
   // source. Only an exact private current capability can reserve plaintext.
-  if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException)
+  if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   if(plaintextException){
     if(!routeProfile||routeProfile.tls_required!==true||routeProfile.transport_security_mode==='needs_verification')
@@ -396,7 +403,7 @@ export async function sendEdielMessageViaSmtp(
     })
   const routeEncryptionMode = effectiveEncryptionMode
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
-  if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException)
+  if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   const normalizedPayload = isEdifactMessage(message) || message.message_standard === 'ai_list'
     ? message.raw_payload ?? ''

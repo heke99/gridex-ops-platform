@@ -1,7 +1,9 @@
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow, EdielRouteProfileRow, EdielTestRunMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import {
+  edielAckPlaintextOverTlsAllowed,
   isAgtPortalProdatAddress,
+  isEdielAckPlaintextTlsFamily,
   resolveRouteTransportSecurityMode,
   transportSecurityModeToEncryptionMode,
 } from '@/lib/ediel/partyRegistry'
@@ -244,6 +246,16 @@ export async function validateEdielSendContext(params: {
     addIssue(blockingIssues, 'unencrypted_route_mismatch', 'Sending blocked: this route is explicitly unencrypted but the message is configured as S/MIME.')
   }
   if (
+    params.message.environment === 'production' &&
+    finalEncryptionMode !== 'smime' &&
+    isEdielAckPlaintextTlsFamily(params.message.message_family)
+  ) {
+    // TR-09: receipts are sent without S/MIME, but only over a route that requires TLS.
+    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: params.message.message_family, tlsRequired: routeProfile?.tls_required })) {
+      addIssue(blockingIssues, 'production_ack_plaintext_requires_tls',
+        'Sending blocked: a production receipt without S/MIME requires a route profile with tls_required=true.')
+    }
+  } else if (
     params.message.environment === 'production' &&
     finalEncryptionMode !== 'smime'
   ) {
