@@ -634,13 +634,14 @@ jobs:
               # gridex_supply_rescission.scope_v1, public.gridex_assert_supplier_switch_ready) and four functions join
               # (public.gridex_supplier_switch_power_of_attorney_v1, public.gridex_normalize_swedish_identity,
               # public.gridex_swedish_legal_identity_v1, public.gridex_swedish_legal_identity_unusable_v1): 258/51e34e3d.
-              # The four new functions are absent from BASE, so the same-replay BASE rows stay 96e5dbbc. No qualified
-              # native receipt exists yet for the post-forward writer preimage, so before_catalog_sha256 stays unset and
-              # the install refuses this schema until a DB01 producer run pins it.
+              # The four new functions are absent from BASE, so the same-replay BASE rows stay 96e5dbbc (239 rows). The
+              # post-forward writer preimage a5499dc0 (257 rows, entry absent only) is the actual receipt of DB01 run
+              # 47907598638, job 146936174930 (head 4f773ec21, artifact 16105400751), after the S1-E dependencies
+              # 20261208550000/20261208560000 and a PASS guard qualification (239/389/22/881).
               if schema=='025b4f3c0e0249ecec36f36ebbea88792f9046a32771b07f960d5414582f76f9':
                   profile.update(function_count=258,
                       canonical_definitions_sha256='51e34e3d301da8d19a981db10cdd0ae11883528c449f421d675e9eec584624fa',
-                      before_catalog_sha256=None)
+                      before_catalog_sha256='a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e')
               return profile
 
           def write_writer_preimage_fingerprint(stage):
@@ -2105,7 +2106,7 @@ jobs:
           writer=receipt.get('current_write_api_projection',{});writer_api=receipt.get('current_write_api_schema_result',{})
           if writer.get('status')!='PASS' or writer.get('native_or_approval_credit') is not False or writer.get('source_sha')!=receipt['checkout_sha'] \
             or writer.get('source_schema_sha256')!=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] \
-            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!=(None if s1_identity_schema else '94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' if utilts_missing_bgm_schema else '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a') \
+            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!=('a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e' if s1_identity_schema else '94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' if utilts_missing_bgm_schema else '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a') \
             or writer.get('function_count')!=(258 if s1_identity_schema else 254 if utilts_missing_bgm_schema else 253) or writer.get('mismatches')!=[] \
             or writer_api.get('status')!='PASS' or writer_api.get('source_sha')!=receipt['checkout_sha'] or writer_api.get('native_or_approval_credit') is not False \
             or writer_api.get('rpc_paths')!=['/rpc/gridex_enqueue_normal_supplier_switch_v1'] or writer_api.get('method')!='post':

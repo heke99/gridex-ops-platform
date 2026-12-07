@@ -1367,7 +1367,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // and four functions join it (public.gridex_supplier_switch_power_of_attorney_v1, public.gridex_normalize_swedish_identity,
     // public.gridex_swedish_legal_identity_v1, public.gridex_swedish_legal_identity_unusable_v1), so the writer is no
     // longer unchanged and 025b4f3c gets its own 258/51e34e3d profile. CONTRL stays unchanged. The post-forward
-    // writer preimage has no qualified native receipt yet, so before_catalog_sha256 stays unset (install refuses).
+    // writer preimage a5499dc0 is the receipt of DB01 run 47907598638, job 146936174930.
     s1WriterProfile: false,
     s1Schema: capturedS1BatchSchema,
     s1ChangedCount: 84,
@@ -1412,7 +1412,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s1WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 258,
       canonical_definitions_sha256: '51e34e3d301da8d19a981db10cdd0ae11883528c449f421d675e9eec584624fa',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: 'a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e' } },
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
 })
