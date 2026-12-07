@@ -6,7 +6,9 @@
 export const SMIME_REATTRIBUTION_RPC = 'gridex_ediel_smime_payload_reattribution_v1'
 export const SMIME_REATTRIBUTION_BATCH = 500
 
-export type SmimeReattributionReason = 'verified_link' | 'no_verified_link' | 'linked_companies_ambiguous' | 'mail_company_unverified'
+export const SMIME_REATTRIBUTION_REASONS = ['verified_link', 'no_verified_link', 'technical_custody',
+  'linked_companies_ambiguous', 'ack_unb_attributed', 'mail_company_unverified'] as const
+export type SmimeReattributionReason = typeof SMIME_REATTRIBUTION_REASONS[number]
 
 export type SmimeReattributionRow = {
   payloadId: string
@@ -18,18 +20,51 @@ export type SmimeReattributionRow = {
 }
 
 export type SmimeReattributionDryRun = {
-  totals: { candidates: number; toChange: number; toVerifiedCompany: number; toNull: number; alreadyCorrect: number }
+  totals: {
+    candidates: number
+    toChange: number
+    toVerifiedCompany: number
+    toNull: number
+    alreadyCorrect: number
+    inboundSmimeWithCompany: number
+    notCandidates: number
+  }
   rows: SmimeReattributionRow[]
   related: {
+    aiBiPayloadsTotal: number
     aiBiPayloads: Array<{ payloadId: string; inboundEmailMessageId: string | null; companyId: string }>
+    dsnObservationsTotal: number
     dsnObservations: Array<{ observationId: string; inboundEmailMessageId: string; companyId: string }>
+    aiBiDecisionsTotal: number
     aiBiDecisions: Array<{ inboundEmailMessageId: string; decisionId: string; companyId: string }>
   }
 }
 
 export type SmimeReattributionApply = { changed: number; remaining: number }
 
-const REASONS: readonly string[] = ['verified_link', 'no_verified_link', 'linked_companies_ambiguous', 'mail_company_unverified']
+export type SmimeReattributionActionState =
+  | { status: 'idle' }
+  | { status: 'applied'; changed: number; remaining: number }
+  | { status: 'error'; message: string }
+
+const ERROR_TEXTS: Record<string, string> = {
+  smime_payload_reattribution_session_required: 'Sessionen är inte giltig. Logga in igen och försök på nytt.',
+  smime_payload_reattribution_platform_admin_required: 'Endast plattformsadmin får rätta S/MIME-råmeddelanden.',
+  smime_payload_reattribution_arguments_invalid: 'Ogiltig omgångsstorlek.',
+  smime_payload_reattribution_concurrent_change: 'Raderna ändrades samtidigt av en annan körning. Läs om torrkörningen och försök igen.',
+  smime_payload_reattribution_result_invalid: 'Databasen svarade med ett oväntat resultat. Inget har visats som verkställt.',
+}
+
+/** Swedish text for a known RPC error code; unknown errors keep their code visible. */
+export function smimeReattributionErrorText(message: string | null | undefined): string {
+  const known = Object.keys(ERROR_TEXTS).find(code => String(message ?? '').includes(code))
+  return known ? ERROR_TEXTS[known] : `Åtgärden misslyckades (${String(message ?? 'okänt fel')}).`
+}
+
+/** "1 rad" / "2 rader". */
+export function smimeRowCount(count: number): string {
+  return `${count} ${count === 1 ? 'rad' : 'rader'}`
+}
 
 function invalid(): never {
   throw new Error('smime_payload_reattribution_result_invalid')
@@ -62,20 +97,24 @@ export function parseSmimeReattributionDryRun(data: unknown): SmimeReattribution
   const related = record(result.related)
   return {
     totals: { candidates: count(totals.candidates), toChange: count(totals.toChange), toVerifiedCompany: count(totals.toVerifiedCompany),
-      toNull: count(totals.toNull), alreadyCorrect: count(totals.alreadyCorrect) },
+      toNull: count(totals.toNull), alreadyCorrect: count(totals.alreadyCorrect),
+      inboundSmimeWithCompany: count(totals.inboundSmimeWithCompany), notCandidates: count(totals.notCandidates) },
     rows: list(result.rows, row => ({
       payloadId: id(row.payloadId),
       inboundEmailMessageId: optionalId(row.inboundEmailMessageId),
       currentCompanyId: id(row.currentCompanyId),
       targetCompanyId: optionalId(row.targetCompanyId),
-      reason: REASONS.includes(String(row.reason)) ? row.reason as SmimeReattributionReason : invalid(),
+      reason: (SMIME_REATTRIBUTION_REASONS as readonly string[]).includes(String(row.reason)) ? row.reason as SmimeReattributionReason : invalid(),
       change: typeof row.change === 'boolean' ? row.change : invalid(),
     })),
     related: {
+      aiBiPayloadsTotal: count(related.aiBiPayloadsTotal),
       aiBiPayloads: list(related.aiBiPayloads, row => ({ payloadId: id(row.payloadId),
         inboundEmailMessageId: optionalId(row.inboundEmailMessageId), companyId: id(row.companyId) })),
+      dsnObservationsTotal: count(related.dsnObservationsTotal),
       dsnObservations: list(related.dsnObservations, row => ({ observationId: id(row.observationId),
         inboundEmailMessageId: id(row.inboundEmailMessageId), companyId: id(row.companyId) })),
+      aiBiDecisionsTotal: count(related.aiBiDecisionsTotal),
       aiBiDecisions: list(related.aiBiDecisions, row => ({ inboundEmailMessageId: id(row.inboundEmailMessageId),
         decisionId: id(row.decisionId), companyId: id(row.companyId) })),
     },

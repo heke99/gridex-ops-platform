@@ -15,6 +15,7 @@ import {
   saveSharedMailboxProfileAction,
 } from "@/app/admin/inbound-mail/actions";
 import SmimePayloadReattributionSection, { readSmimeReattributionDryRun } from "@/app/admin/inbound-mail/SmimePayloadReattributionSection";
+import { listPlatformCompanies } from "@/lib/tenant/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -170,18 +171,15 @@ function envName(reference: string | null | undefined): string {
   return reference.startsWith("env:") ? reference : `env:${reference}`;
 }
 
-function smimeReattributionCount(value: string | string[] | undefined): number | null {
-  return typeof value === "string" && /^\d{1,9}$/.test(value) ? Number(value) : null;
-}
-
 export default async function InboundMailPage(props: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 } = {}) {
   const admin = await requirePlatformAdminAccess();
   const query = (await props.searchParams) ?? {};
-  const smimeChanged = smimeReattributionCount(query.smime_changed);
-  const smimeRemaining = smimeReattributionCount(query.smime_remaining);
-  const smimeDryRun = query.smime_reattribution === "review" ? await readSmimeReattributionDryRun() : null;
+  const smimeReview = query.smime_reattribution === "review";
+  const [smimeDryRun, smimeCompanies] = smimeReview
+    ? await Promise.all([readSmimeReattributionDryRun(), listPlatformCompanies()])
+    : [null, []];
 
   const [
     mailboxesResult,
@@ -332,7 +330,7 @@ export default async function InboundMailPage(props: {
         </section>
         <SmimePayloadReattributionSection
           outcome={smimeDryRun}
-          applied={smimeChanged !== null && smimeRemaining !== null ? { changed: smimeChanged, remaining: smimeRemaining } : null}
+          companyNames={new Map(smimeCompanies.map((company) => [company.id, company.name]))}
         />
 
         <section className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">

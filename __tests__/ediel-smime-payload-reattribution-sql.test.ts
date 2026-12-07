@@ -1,7 +1,8 @@
 // ediel-defect: G2-D-TENANT-ACK-OMBUD (S1-G)
 // Behaviour of supabase/migrations/20261208570000_ediel_smime_payload_reattribution.sql
-// on the complete GEN export. Certificate company C pre-attributed four
-// decrypted inbound_smime payload rows; A and B are the verified tenants.
+// on the complete GEN export. Certificate company C pre-attributed decrypted
+// inbound_smime payload rows in the platform-shared mailbox; A and B are the
+// verified tenants. Every branch of the target rule has its own row.
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
@@ -12,10 +13,14 @@ const FN = 'public.gridex_ediel_smime_payload_reattribution_v1(boolean,integer)'
 
 const id = (group: string, n: number) => `5e000000-0000-4000-8000-${group}${String(n).padStart(10, '0')}`
 const A = id('aa', 1), B = id('bb', 1), C = id('cc', 1)
-const ADMIN = id('ad', 1), USER = id('ee', 1)
-const MAIL = { moved: id('e1', 1), ambiguous: id('e1', 2), aiBi: id('e1', 3), correct: id('e1', 4) }
-const PAYLOAD = { moved: id('f1', 1), ambiguous: id('f1', 2), aiBi: id('f1', 3), correct: id('f1', 4) }
-const DECISION = id('de', 1), DSN = id('d5', 1)
+const ADMIN = id('ad', 1), USER = id('ee', 1), COMPANY_ADMIN = id('ca', 1), GLOBAL_COMPANY_ADMIN = id('cb', 1)
+const SHARED = id('5b', 1), OWN = id('5b', 2)
+const ORIGINAL = id('0a', 1), DECISION = id('de', 1), DSN = id('d5', 1)
+const CASES = ['moved', 'ambiguous', 'aiBi', 'correct', 'upper', 'nullRaw', 'mailUnverified', 'custody', 'mixedNull', 'ackUnb', 'ackBound', 'ackCrossBound', 'ownMailbox'] as const
+type Case = typeof CASES[number]
+const MAIL = Object.fromEntries(CASES.map((name, i) => [name, id('e1', i + 1)])) as Record<Case, string>
+const PAYLOAD = Object.fromEntries(CASES.map((name, i) => [name, id('f1', i + 1)])) as Record<Case, string>
+const EDIFACT = "Content-Type: application/edifact\r\n\r\nUNA:+.? 'UNB+UNOC:3+99903:14+21660:14'"
 
 let counter = 0
 const uuid = () => `00000000-0000-4000-8000-${(++counter).toString().padStart(12, '0')}`
@@ -44,19 +49,36 @@ async function seed(db: PGlite, table: string, values: Record<string, unknown>) 
   names.map(n => (row[n] !== null && typeof row[n] === 'object' ? JSON.stringify(row[n]) : row[n])))
 }
 
-async function asUser<T>(db: PGlite, userId: string | null, run: () => Promise<T>): Promise<T> {
-  await db.query(`select set_config('request.jwt.claims', $1, false)`, [userId ? JSON.stringify({ sub: userId, role: 'authenticated' }) : ''])
-  await db.exec(userId ? 'set role authenticated' : 'set role anon')
+async function as<T>(db: PGlite, role: string, claims: Record<string, unknown> | null, run: () => Promise<T>): Promise<T> {
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [claims ? JSON.stringify(claims) : ''])
+  await db.exec(`set role ${role}`)
   try { return await run() } finally { await db.exec('reset role'); await db.query(`select set_config('request.jwt.claims', '', false)`) }
 }
-
-const call = (db: PGlite, apply: boolean, limit = 500) => asUser(db, ADMIN, async () =>
-  (await db.query<{ r: Record<string, unknown> }>(`select public.gridex_ediel_smime_payload_reattribution_v1($1, $2) as r`, [apply, limit])).rows[0].r)
+const asUser = <T>(db: PGlite, userId: string, run: () => Promise<T>) => as(db, 'authenticated', { sub: userId, role: 'authenticated' }, run)
+const rpc = (apply: boolean, limit = 500) => `select public.gridex_ediel_smime_payload_reattribution_v1(${apply}, ${limit}) as r`
+const call = async (db: PGlite, apply: boolean, limit = 500) =>
+  (await asUser(db, ADMIN, () => db.query<{ r: Record<string, unknown> }>(rpc(apply, limit)))).rows[0].r
 const companies = async (db: PGlite) => Object.fromEntries((await db.query<{ id: string; company_id: string | null }>(
   `select id::text, company_id::text from public.ediel_message_payloads where id = any($1::uuid[])`, [Object.values(PAYLOAD)])).rows
-  .map(row => [row.id, row.company_id]))
-const audits = async (db: PGlite) => (await db.query<Record<string, unknown>>(`select company_id, actor_user_id::text actor, entity_id,
-  old_values, new_values, metadata->>'reason' reason from public.audit_logs where action = 'ediel_smime_payload_company_reattributed' order by entity_id`)).rows
+  .map(row => [CASES.find(name => PAYLOAD[name] === row.id), row.company_id]))
+const audits = async (db: PGlite) => (await db.query<{ entity_id: string } & Record<string, unknown>>(`select company_id, actor_user_id::text actor,
+  entity_id, old_values, new_values, metadata->>'reason' reason from public.audit_logs
+  where action = 'ediel_smime_payload_company_reattributed' order by entity_id`)).rows
+
+// Expected outcome per candidate: target company and reason.
+const EXPECTED: Partial<Record<Case, { target: string | null; reason: string }>> = {
+  moved: { target: A, reason: 'verified_link' },
+  ambiguous: { target: null, reason: 'linked_companies_ambiguous' },
+  correct: { target: C, reason: 'verified_link' },
+  upper: { target: A, reason: 'verified_link' },
+  nullRaw: { target: null, reason: 'no_verified_link' },
+  mailUnverified: { target: null, reason: 'mail_company_unverified' },
+  custody: { target: null, reason: 'technical_custody' },
+  mixedNull: { target: null, reason: 'linked_companies_ambiguous' },
+  ackUnb: { target: null, reason: 'ack_unb_attributed' },
+  ackBound: { target: A, reason: 'verified_link' },
+  ackCrossBound: { target: null, reason: 'ack_unb_attributed' },
+}
 
 describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
   let db: PGlite
@@ -66,87 +88,119 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
     await db.exec(MIGRATION)
     await db.exec('set session_replication_role = replica')
     for (const company of [A, B, C]) await seed(db, 'public.companies', { id: company })
-    for (const [user, admin] of [[ADMIN, true], [USER, false]] as const) {
+    const users: Array<[string, 'platform' | 'plain' | 'company' | 'global_company']> = [
+      [ADMIN, 'platform'], [USER, 'plain'], [COMPANY_ADMIN, 'company'], [GLOBAL_COMPANY_ADMIN, 'global_company']]
+    for (const [user, kind] of users) {
       await db.query(`insert into auth.users(id, email, email_confirmed_at) values ($1, $2, now())`, [user, `${user}@example.invalid`])
       await seed(db, 'public.user_profiles', { id: user, user_status: 'active' })
-      if (admin) await seed(db, 'public.admin_users', { user_id: user, role: 'platform_admin', is_active: true })
+      if (kind === 'platform') await seed(db, 'public.admin_users', { user_id: user, role: 'platform_admin', is_active: true })
+      if (kind !== 'platform' && kind !== 'plain') await seed(db, 'public.user_roles', { user_id: user,
+        company_id: kind === 'company' ? C : null, role: 'company_admin', is_active: true, status: 'active' })
     }
+    await seed(db, 'public.ediel_mailboxes', { id: SHARED, company_id: null, environment: 'production', mailbox_name: 'shared' })
+    await seed(db, 'public.ediel_mailboxes', { id: OWN, company_id: C, environment: 'production', mailbox_name: 'own' })
     await seed(db, 'gridex_ai_processing.decisions', { id: DECISION, company_id: C, list_type: 'AI', purpose: 'ediel_list_reconciliation',
       gdpr_basis: 'fixture', source_reference: 'fixture', source_sha256: 'a'.repeat(64), valid_from: '2026-10-01T00:00:00Z', valid_until: '2027-10-01T00:00:00Z' })
-    // Mails as stored: certificate company C, except the ambiguous one whose routing cleared it.
-    const mails: Array<[string, string | null, string | null]> = [[MAIL.moved, A, null], [MAIL.ambiguous, null, null], [MAIL.aiBi, C, DECISION], [MAIL.correct, C, null]]
-    for (const [mail, company, decision] of mails) {
-      await seed(db, 'public.inbound_email_messages', { id: mail, company_id: company, environment: 'production', ai_processing_decision_id: decision })
+    // Mail company after processing on main.
+    const mailCompany: Record<Case, string | null> = { moved: A, ambiguous: null, aiBi: C, correct: C, upper: A, nullRaw: null,
+      mailUnverified: null, custody: null, mixedNull: A, ackUnb: C, ackBound: A, ackCrossBound: C, ownMailbox: C }
+    for (const name of CASES) {
+      await seed(db, 'public.inbound_email_messages', { id: MAIL[name], company_id: mailCompany[name], environment: 'production',
+        mailbox_id: name === 'ownMailbox' ? OWN : SHARED, ai_processing_decision_id: name === 'aiBi' ? DECISION : null })
     }
-    const inbound = (mail: string, company: string) => seed(db, 'public.ediel_messages', { company_id: company, direction: 'inbound',
-      environment: 'production', message_family: 'APERAK', inbound_email_message_id: mail })
-    await inbound(MAIL.moved, A)
-    await inbound(MAIL.ambiguous, A)
-    await inbound(MAIL.ambiguous, B)
-    await inbound(MAIL.correct, C)
-    const payloads: Array<[string, string, string]> = [
-      [PAYLOAD.moved, MAIL.moved, "Content-Type: application/edifact\r\n\r\nUNA:+.? 'UNB+UNOC:3+99903:14+21660:14'"],
-      [PAYLOAD.ambiguous, MAIL.ambiguous, "Content-Type: application/edifact\r\n\r\nUNA:+.? 'UNB+UNOC:3+99903:14+21660:14'"],
-      [PAYLOAD.aiBi, MAIL.aiBi, 'Content-Type: text/plain\r\n\r\nAI;1;99901;Fixture'],
-      [PAYLOAD.correct, MAIL.correct, "Content-Type: application/edifact\r\n\r\nUNA:+.? 'UNB+UNOC:3+99903:14+21660:14'"],
-    ]
-    for (const [payload, mail, raw] of payloads) {
-      await seed(db, 'public.ediel_message_payloads', { id: payload, company_id: C, ediel_message_id: null, inbound_email_message_id: mail,
-        payload_kind: 'inbound_smime', security_status: 'decrypted', encryption_mode: 'smime', raw_payload: raw,
-        metadata: { matchedCompanyId: C, matchedCertificateId: 'cert-c' }, created_at: '2026-11-01T10:00:00Z' })
+    const message = (mail: Case | null, company: string | null, extra: Record<string, unknown> = {}) => seed(db, 'public.ediel_messages', {
+      company_id: company, direction: 'inbound', environment: 'production', message_family: 'PRODAT',
+      inbound_email_message_id: mail ? MAIL[mail] : null, ...extra })
+    await message('moved', A)
+    await message('moved', C, { direction: 'outbound' }) // outbound rows never decide
+    await message('ambiguous', A)
+    await message('ambiguous', B)
+    await message('correct', C)
+    await message('upper', A)
+    await message('mailUnverified', A)
+    await message('custody', null)
+    await message('mixedNull', A)
+    await message('mixedNull', null)
+    // Main attributed this APERAK by the UNB receiver; it is bound to no sent original.
+    await message('ackUnb', C, { message_family: 'APERAK' })
+    await message(null, A, { id: ORIGINAL, direction: 'outbound' })
+    await message('ackBound', A, { message_family: 'CONTRL', related_message_id: ORIGINAL })
+    // Bound to a sent original of another company: still not a binding for C.
+    await message('ackCrossBound', C, { message_family: 'APERAK', related_message_id: ORIGINAL })
+    for (const name of CASES) {
+      await seed(db, 'public.ediel_message_payloads', { id: PAYLOAD[name], company_id: C, ediel_message_id: null, inbound_email_message_id: MAIL[name],
+        payload_kind: 'inbound_smime', security_status: 'decrypted', encryption_mode: 'smime',
+        raw_payload: name === 'aiBi' ? 'Content-Type: text/plain\r\n\r\nAI;1;99901;Fixture' : name === 'nullRaw' ? null : EDIFACT,
+        // EDIEL_SMIME_CERT_COMPANY_ID may be stored in upper case.
+        metadata: { matchedCompanyId: name === 'upper' ? ` ${C.toUpperCase()} ` : C, matchedCertificateId: 'cert-c' },
+        created_at: '2026-11-01T10:00:00Z' })
     }
     await seed(db, 'gridex_ediel_transport.dsn_observations', { id: DSN, inbound_email_message_id: MAIL.ambiguous, company_id: C,
       environment: 'production', lane: 'generic_journal', source_field: 'raw_email', source_sha256: 'b'.repeat(64),
       report: { transportCorrelation: 'unverified' }, report_sha256: 'c'.repeat(64) })
     await db.exec('set session_replication_role = origin')
-  }, 120_000)
+  }, 180_000)
 
-  it('is a SECURITY DEFINER with a locked search_path, executable by authenticated and service_role but not anon', async () => {
+  it('is a SECURITY DEFINER with a locked search_path, executable only by authenticated', async () => {
     const security = (await db.query<Record<string, unknown>>(`select p.prosecdef, p.proconfig,
         has_function_privilege('anon', p.oid, 'execute') as anon,
         has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
         has_function_privilege('service_role', p.oid, 'execute') as service_role
       from pg_proc p where p.oid = '${FN}'::regprocedure`)).rows[0]
-    expect(security).toEqual({ prosecdef: true, proconfig: ['search_path=pg_catalog'], anon: false, authenticated: true, service_role: true })
-    await expect(asUser(db, null, () => db.query(`select public.gridex_ediel_smime_payload_reattribution_v1(false, 500)`)))
-      .rejects.toThrow(/permission denied/)
+    expect(security).toEqual({ prosecdef: true, proconfig: ['search_path=pg_catalog'], anon: false, authenticated: true, service_role: false })
+    await expect(as(db, 'anon', null, () => db.query(rpc(false)))).rejects.toThrow(/permission denied/)
+    await expect(as(db, 'service_role', { role: 'service_role' }, () => db.query(rpc(true)))).rejects.toThrow(/permission denied/)
   })
 
-  it('refuses an ordinary authenticated user', async () => {
-    await expect(asUser(db, USER, () => db.query(`select public.gridex_ediel_smime_payload_reattribution_v1(false, 500)`)))
-      .rejects.toThrow(/smime_payload_reattribution_platform_admin_required/)
-    await expect(asUser(db, USER, () => db.query(`select public.gridex_ediel_smime_payload_reattribution_v1(true, 500)`)))
-      .rejects.toThrow(/smime_payload_reattribution_platform_admin_required/)
+  it('the helper schema is closed to every API role, platform admins included', async () => {
+    for (const [role, claims] of [['authenticated', { sub: ADMIN, role: 'authenticated' }], ['service_role', { role: 'service_role' }], ['anon', null]] as const) {
+      await expect(as(db, role, claims, () => db.query('select * from gridex_ediel_smime_reattribution.scope_v1()'))).rejects.toThrow(/permission denied/)
+    }
   })
 
-  it('the dry run lists every candidate with its target and reason and changes nothing', async () => {
+  it('refuses everyone but an active platform admin with an allowed session', async () => {
+    for (const user of [USER, COMPANY_ADMIN, GLOBAL_COMPANY_ADMIN]) {
+      for (const apply of [false, true]) {
+        await expect(asUser(db, user, () => db.query(rpc(apply)))).rejects.toThrow(/smime_payload_reattribution_platform_admin_required/)
+      }
+    }
+    await expect(as(db, 'authenticated', { sub: ADMIN, role: 'authenticated', session_id: '00000000-0000-4000-8000-000000000999' },
+      () => db.query(rpc(false)))).rejects.toThrow(/smime_payload_reattribution_session_required/)
+  })
+
+  it('the dry run gives every branch its target and reason, shows what it leaves out, and changes nothing', async () => {
     const before = await companies(db)
     const dry = await call(db, false)
-    expect(dry).toMatchObject({ mode: 'dry_run', totals: { candidates: 3, toChange: 2, toVerifiedCompany: 1, toNull: 1, alreadyCorrect: 1 } })
-    expect(dry.rows).toEqual([
-      { payloadId: PAYLOAD.moved, inboundEmailMessageId: MAIL.moved, currentCompanyId: C, targetCompanyId: A, reason: 'verified_link', change: true },
-      { payloadId: PAYLOAD.ambiguous, inboundEmailMessageId: MAIL.ambiguous, currentCompanyId: C, targetCompanyId: null, reason: 'linked_companies_ambiguous', change: true },
-      { payloadId: PAYLOAD.correct, inboundEmailMessageId: MAIL.correct, currentCompanyId: C, targetCompanyId: C, reason: 'verified_link', change: false },
-    ].sort((x, y) => Number(x.change === false) - Number(y.change === false) || x.payloadId.localeCompare(y.payloadId)))
+    expect(dry.totals).toEqual({ candidates: 11, toChange: 10, toVerifiedCompany: 3, toNull: 7, alreadyCorrect: 1,
+      inboundSmimeWithCompany: 13, notCandidates: 2 })
+    const rows = dry.rows as Array<{ payloadId: string; targetCompanyId: string | null; reason: string; change: boolean; currentCompanyId: string }>
+    expect(Object.fromEntries(rows.map(row => [CASES.find(name => PAYLOAD[name] === row.payloadId), { target: row.targetCompanyId, reason: row.reason }])))
+      .toEqual(EXPECTED)
+    expect(rows.every(row => row.currentCompanyId === C)).toBe(true)
+    expect(rows.map(row => row.change).indexOf(false)).toBe(10)
     expect(dry.related).toEqual({
-      aiBiPayloads: [{ payloadId: PAYLOAD.aiBi, inboundEmailMessageId: MAIL.aiBi, companyId: C }],
-      dsnObservations: [{ observationId: DSN, inboundEmailMessageId: MAIL.ambiguous, companyId: C }],
-      aiBiDecisions: [{ inboundEmailMessageId: MAIL.aiBi, decisionId: DECISION, companyId: C }],
+      aiBiPayloadsTotal: 1, aiBiPayloads: [{ payloadId: PAYLOAD.aiBi, inboundEmailMessageId: MAIL.aiBi, companyId: C }],
+      dsnObservationsTotal: 1, dsnObservations: [{ observationId: DSN, inboundEmailMessageId: MAIL.ambiguous, companyId: C }],
+      aiBiDecisionsTotal: 1, aiBiDecisions: [{ inboundEmailMessageId: MAIL.aiBi, decisionId: DECISION, companyId: C }],
     })
+    expect(JSON.stringify(dry)).not.toContain('UNB+')
+    expect((await call(db, false, 2)).rows).toHaveLength(2)
     expect(await companies(db)).toEqual(before)
     expect(await audits(db)).toEqual([])
   })
 
-  it('applies in batches with an audit row per change, leaves AI/BI and correct rows untouched, and is idempotent', async () => {
-    expect(await call(db, true, 1)).toEqual({ mode: 'apply', changed: 1, remaining: 1 })
-    expect(await call(db, true, 1)).toEqual({ mode: 'apply', changed: 1, remaining: 0 })
+  it('applies in batches with an audit row per change, leaves AI/BI, own-mailbox and correct rows alone, and is idempotent', async () => {
+    expect(await call(db, true, 4)).toEqual({ mode: 'apply', changed: 4, remaining: 6 })
+    expect(await call(db, true)).toEqual({ mode: 'apply', changed: 6, remaining: 0 })
     expect(await call(db, true)).toEqual({ mode: 'apply', changed: 0, remaining: 0 })
-    expect(await companies(db)).toEqual({ [PAYLOAD.moved]: A, [PAYLOAD.ambiguous]: null, [PAYLOAD.aiBi]: C, [PAYLOAD.correct]: C })
-    expect(await audits(db)).toEqual([
-      { company_id: null, actor: ADMIN, entity_id: PAYLOAD.moved, old_values: { company_id: C }, new_values: { company_id: A }, reason: 'verified_link' },
-      { company_id: null, actor: ADMIN, entity_id: PAYLOAD.ambiguous, old_values: { company_id: C }, new_values: { company_id: null }, reason: 'linked_companies_ambiguous' },
-    ].sort((x, y) => x.entity_id.localeCompare(y.entity_id)))
-    expect(await call(db, false)).toMatchObject({ totals: { candidates: 1, toChange: 0, alreadyCorrect: 1 } })
+    expect(await companies(db)).toEqual({ ...Object.fromEntries(Object.entries(EXPECTED).map(([name, value]) => [name, value.target])),
+      aiBi: C, ownMailbox: C })
+    const written = await audits(db)
+    expect(written).toHaveLength(10)
+    expect(written.find(row => row.entity_id === PAYLOAD.ackUnb)).toEqual({ company_id: null, actor: ADMIN, entity_id: PAYLOAD.ackUnb,
+      old_values: { company_id: C }, new_values: { company_id: null }, reason: 'ack_unb_attributed' })
+    expect(written.find(row => row.entity_id === PAYLOAD.moved)).toMatchObject({ new_values: { company_id: A }, reason: 'verified_link' })
+    expect((await call(db, false)).totals).toMatchObject({ candidates: 1, toChange: 0, alreadyCorrect: 1 })
   })
 
   it('refuses invalid arguments', async () => {
