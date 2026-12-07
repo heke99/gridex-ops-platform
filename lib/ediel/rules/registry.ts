@@ -2,11 +2,12 @@
 // Registret tar alltid emot en uttrycklig tidpunkt (`at`) och läser aldrig klockan.
 // Perioden väljs efter kalenderdatumet i Stockholm för `at`.
 
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import {
-  toInstant,
+  instant,
+  stockholmDatum,
   type AnyRegel,
   type Familj,
+  type Instant,
   type IsoDatum,
   type Kalla,
   type Period,
@@ -24,7 +25,7 @@ type RegelAv<I extends RuleId> = Extract<Regler, { id: I }>
 export type ParamsAv<I extends RuleId> = RegelAv<I>['perioder'][number]['params']
 type FaktaAv<I extends RuleId> = Parameters<RegelAv<I>['evaluate']>[0]
 type DetaljAv<I extends RuleId> = NonNullable<ReturnType<RegelAv<I>['evaluate']>['detalj']>
-type Tidpunkt = Date | string
+type Tidpunkt = Date | string | Instant
 
 export type RegelResultat<D = unknown> = {
   ruleId: string
@@ -53,7 +54,7 @@ const PER_STEG: ReadonlyMap<Steg, readonly AnyRegel[]> = SORTERADE.reduce((map, 
 }, new Map<Steg, AnyRegel[]>())
 
 function datumFor(at: Tidpunkt): IsoDatum {
-  return stockholmDateForInstant(toInstant(at)) as IsoDatum
+  return stockholmDatum(at)
 }
 
 /** Utgåvans hash: sha256 över regler, perioder och regelkällkod. Sparas med varje beslut. */
@@ -115,14 +116,14 @@ export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): rea
 export function evaluateRule<I extends RuleId>(id: I, fakta: FaktaAv<I>, at: Tidpunkt): RegelResultat<DetaljAv<I>> {
   const rule = getRule(id) as AnyRegel
   if (fakta === null || typeof fakta !== 'object') throw new Error(`ediel_rule_invalid_facts:${id}`)
-  const instant = toInstant(at)
-  const period = periodAt(id, instant)
-  const utfall = rule.evaluate(fakta, period.params, instant) as Utfall<DetaljAv<I>>
+  const tid = instant(at)
+  const period = periodAt(id, tid)
+  const utfall = rule.evaluate(fakta, period.params, tid) as Utfall<DetaljAv<I>>
   return {
     ruleId: rule.id,
     editionHash: EDIEL_RULE_EDITION_HASH,
-    at: instant.toISOString(),
-    datum: datumFor(instant),
+    at: tid.iso,
+    datum: datumFor(tid),
     utfall,
     period: {
       giltigFran: period.giltigFran,

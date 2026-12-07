@@ -1,12 +1,21 @@
-// Typer och defineRule för Ediel-regelregistret.
-// Beroenderegel: lib/ediel/rules/** importerar ingenting utanför lib/ediel/rules
-// utom vitlistade rena funktioner i lib/time/stockholm.ts, och en regelfil
-// importerar aldrig registry.ts eller index.generated.ts. Registerkontrollen
-// upprätthåller detta med en AST-analys och tillåtelselistor.
+// Typer och defineRule för Ediel-regelregistret. Betrodd infrastruktur.
+//
+// Två nivåer:
+// - Infrastruktur (defineRule.ts, registry.ts, fristberakning.ts, calendar/*,
+//   generated/*) sköter all Date-hantering och granskas som vanlig kod.
+// - Regelfiler (<kategori>/<ID>.ts) ser aldrig Date. De får tidpunkter som
+//   Instant och importerar bara från infrastrukturen. Registerkontrollen
+//   upprätthåller detta med en strikt AST-analys.
 
-import { dateObjectTimeMs } from '@/lib/time/stockholm'
+import { dateObjectTimeMs, stockholmDateForInstant } from '@/lib/time/stockholm'
 
 export type IsoDatum = `${number}-${number}-${number}`
+
+declare const INSTANT: unique symbol
+/** En tidpunkt som infrastrukturen har validerat. Skapas bara av `instant()`. */
+export type Instant = { readonly epochMs: number; readonly iso: string; readonly [INSTANT]: true }
+/** Tidpunkt som en regel kan få i sina fakta: zonad ISO 8601-sträng eller Instant. */
+export type Tidpunkt = string | Instant
 export type Sakerhet = 'KÄLLA' | 'HÄRLEDD' | 'BESLUT' | 'GRIDEX'
 export type Roll = 'DDQ' | 'DGI' | 'OMBUD'
 export type Riktning = 'skickar' | 'tar_emot' | 'bada'
@@ -92,7 +101,7 @@ export type RegelDef<I extends string = string, P = unknown, F = never, D = unkn
   /** Krävs för regler med frister i dagar. */
   helgflytt?: Helgflytt
   /** Ren funktion: samma indata ger samma utfall, ingen I/O och ingen klocka. */
-  evaluate: (fakta: F, params: Readonly<P>, at: Date) => Utfall<D>
+  evaluate: (fakta: F, params: Readonly<P>, at: Instant) => Utfall<D>
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -128,6 +137,9 @@ function dagarIManad(ar: number, manad: number): number {
  * sekund högst 59). Allt annat ger ediel_rule_invalid_instant.
  */
 export function toInstant(value: unknown): Date {
+  if (typeof value === 'object' && value !== null && INSTANTER.has(value)) {
+    return new Date((value as Instant).epochMs)
+  }
   if (typeof value === 'object' && value !== null) {
     // Bara äkta Date-instanser: Date.prototype.getTime kastar för allt annat.
     const time = dateObjectTimeMs(value)
@@ -152,6 +164,24 @@ export function toInstant(value: unknown): Date {
   const instant = new Date(normaliserad)
   if (!Number.isFinite(instant.getTime())) return ogiltig(value)
   return instant
+}
+
+const INSTANTER = new WeakSet<object>()
+
+/** Validerar en tidpunkt (se toInstant) och ger en fryst Instant. */
+export function instant(value: unknown): Instant {
+  const date = toInstant(value)
+  const result = Object.freeze({ epochMs: date.getTime(), iso: date.toISOString() }) as Instant
+  INSTANTER.add(result)
+  return result
+}
+
+/**
+ * Kalenderdatumet i Stockholm för en tidpunkt. Strikt: går via toInstant, så en
+ * zonlös sträng ger ediel_rule_invalid_instant i stället för värdens tidszon.
+ */
+export function stockholmDatum(value: unknown): IsoDatum {
+  return stockholmDateForInstant(toInstant(value)) as IsoDatum
 }
 
 export function isDefinedRule(value: unknown): value is AnyRegel {

@@ -202,6 +202,7 @@ function renderIndex(entries, sources) {
 
 module.exports = {
   ALLOWED_EXTERNAL,
+  INFRA_FILES,
   INDEX_FILE,
   RULES_DIR,
   createLoader,
@@ -215,6 +216,13 @@ module.exports = {
 
 if (require.main === module) {
   const root = path.resolve(__dirname, '..')
+  // Kör aldrig regelkod som inte klarar den statiska kontrollen.
+  const sourceViolations = require('./check-ediel-rule-registry.cjs').checkSources(root)
+  if (sourceViolations.length) {
+    console.error(`Regelträdet klarar inte den statiska kontrollen (${sourceViolations.length}); inget laddas.`)
+    for (const violation of sourceViolations) console.error(`- ${violation}`)
+    process.exit(1)
+  }
   const { entries, sources, violations } = loadRules(root)
   if (violations.length) {
     console.error(`Regelträdet har ${violations.length} fel; indexet skrivs inte.`)

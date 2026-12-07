@@ -12,7 +12,7 @@ import {
   param,
   rulesForStage,
 } from '@/lib/ediel/rules/registry'
-import { toInstant } from '@/lib/ediel/rules/defineRule'
+import { instant, stockholmDatum, toInstant } from '@/lib/ediel/rules/defineRule'
 import { ALL_RULES } from '@/lib/ediel/rules/index.generated'
 
 const require = createRequire(import.meta.url)
@@ -121,7 +121,8 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
 
   // Varje kringgående av renhetsspärren som granskningarna hittade, ett per fil:
   // [namn, källkod, förväntat fel].
-  const DATE_FEL = 'Date får bara användas som new Date(argument) med ett argument'
+  const DATE_FEL = 'Date är inte tillåtet i regelfiler; använd Instant och infrastrukturens hjälpfunktioner'
+  const INFRA_FEL = 'regelfiler får bara importera betrodd infrastruktur, inte @/lib/time/stockholm'
   const bypasses: ReadonlyArray<readonly [string, string, string]> = [
     ['DATE-NOW', 'export const t = () => Date.now()', DATE_FEL],
     ['NEW-DATE-PARENS', 'export const t = () => new Date()', DATE_FEL],
@@ -160,9 +161,28 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     ['WEAKREF', 'export const t = () => new WeakRef({})', 'WeakRef är inte en tillåten global'],
     ['LAT-IMPORT', "export const t = () => import('@/lib/time/stockholm')", 'dynamisk import() är inte tillåten'],
     ['REQUIRE', "export const t = () => require('@/lib/time/stockholm')", 'require är inte en tillåten global'],
-    ['STOCKHOLM-NOW', "import { currentStockholmCalendarDate } from '@/lib/time/stockholm'\nexport const t = () => currentStockholmCalendarDate()", 'currentStockholmCalendarDate är inte en vitlistad ren funktion'],
-    ['STOCKHOLM-NAMESPACE', "import * as tid from '@/lib/time/stockholm'\nexport const t = () => tid.addCalendarDays('2026-01-01', 1)", 'bara namngivna importer är tillåtna'],
-    ['STOCKHOLM-REEXPORT', "export * from '@/lib/time/stockholm'", 'bara namngivna importer är tillåtna'],
+    ['STOCKHOLM-NOW', "import { currentStockholmCalendarDate } from '@/lib/time/stockholm'\nexport const t = () => currentStockholmCalendarDate()", INFRA_FEL],
+    ['STOCKHOLM-NAMESPACE', "import * as tid from '@/lib/time/stockholm'\nexport const t = () => tid.addCalendarDays('2026-01-01', 1)", INFRA_FEL],
+    ['STOCKHOLM-REEXPORT', "export * from '@/lib/time/stockholm'", INFRA_FEL],
+    // Runda 4.
+    ['SKUGGAD-MATH', 'export function s(Math: number) {\n  return Math\n}', 'Math: lokal deklaration döljer en global'],
+    ['SKUGGAD-OBJECT', "import { toInstant as Object } from '../defineRule'\nexport const t = Object", 'Object: lokal deklaration döljer en global'],
+    ['SKUGGAD-CATCH', 'export const t = () => {\n  try {\n    return 1\n  } catch (Math) {\n    return Math\n  }\n}', 'Math: lokal deklaration döljer en global'],
+    ['SKUGGAD-DESTRUKTURERING', 'const { a: JSON } = { a: 1 }\nexport const t = JSON', 'JSON: lokal deklaration döljer en global'],
+    ['MALLSTRANG', 'export const t = () => `${new Date(0)}`', DATE_FEL],
+    ['STRING-AV-DATE', 'export const t = (d: Date) => String(d)', DATE_FEL],
+    ['ZONLOS-NEW-DATE', "export const t = () => new Date('2026-12-30T23:30')", DATE_FEL],
+    ['STOCKHOLM-ZONLOS', "import { stockholmDateForInstant } from '@/lib/time/stockholm'\nexport const t = () => stockholmDateForInstant('2026-12-30T23:30')", INFRA_FEL],
+    ['OBJECT-ENTRIES-TILLDELNING', 'Object.entries = () => []', 'tilldelning till en egenskap på det globala objektet Object är inte tillåten'],
+    ['DELETE-GLOBAL', 'export const t = () => delete (Math as never as { PI?: number }).PI', 'tilldelning till en egenskap på det globala objektet Math är inte tillåten'],
+    ['GETTER', 'export const o = {\n  get x() {\n    return 1\n  },\n}', 'getters och setters är inte tillåtna i regelfiler'],
+    ['SETTER', 'export const o = {\n  set x(v: number) {},\n}', 'getters och setters är inte tillåtna i regelfiler'],
+    ['LOCALECOMPARE', "export const t = () => 'a'.localeCompare('b')", 'egenskapen localeCompare är inte tillåten'],
+    ['TOLOCALEUPPERCASE', "export const t = () => 'a'.toLocaleUpperCase()", 'egenskapen toLocaleUpperCase är inte tillåten'],
+    ['STACK', "export const t = () => new Error('x').stack", 'egenskapen stack är inte tillåten'],
+    ['NEW-TARGET', 'export function f() {\n  return new.target\n}', 'new.target är inte tillåtet'],
+    ['IMPORT-META', 'export const t = () => import.meta', 'import.meta är inte tillåtet'],
+    ['REGEL-IMPORTERAR-REGEL', "import z from '../frist/Z04L-FRIST'\nexport const t = z", 'regelfiler får bara importera betrodd infrastruktur, inte ../frist/Z04L-FRIST'],
   ]
 
   it.each(bypasses)('nekar kringgående av renhetsspärren: %s', (namn, kod, fel) => {
@@ -175,13 +195,13 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     expect(checkSources(ROOT)).toEqual([])
   })
 
-  it('godtar new Date med argument, typer och vitlistade importer', () => {
+  it('godtar infrastrukturens hjälpfunktioner, Instant och tillåtna globala namn i en regelfil', () => {
     const file = 'kvittens/HJALP-RENT.ts'
     const violations = withFixture((root) =>
       write(
         root,
         file,
-        "import { addCalendarDays } from '@/lib/time/stockholm'\nexport const t = (at: Date): Date => new Date(at.getTime())\nexport const d = addCalendarDays('2026-01-01', 1)\n",
+        "import { instant, type Instant } from '../defineRule'\nimport { beraknaFrist } from '../fristberakning'\nexport const t = (at: Instant): Instant => beraknaFrist(at, 3, 'kalenderdagar', 'sfs1930_173')\nexport const d = instant('2026-01-01T00:00:00Z').epochMs + Math.max(1, 2)\n",
       ),
     )
     // Bara AST-fel (<fil>:<rad>:) räknas; filen är ingen regel och ger därför ett annat fel.
@@ -210,6 +230,23 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
       writeFileSync(file, readFileSync(file, 'utf8').replace('avvikelser: [avvikelse24Timmar]', 'avvikelser: [{ ...BARA_Z03L, kallor: [] }]'))
     })
     expect(violations.join('\n')).toContain('period 2 har en avvikelse utan källor')
+  })
+})
+
+describe('infrastrukturens tidshantering', () => {
+  it('stockholmDatum är strikt och avvisar zonlösa strängar', () => {
+    expect(stockholmDatum('2026-12-30T23:30:00Z')).toBe('2026-12-31')
+    expect(stockholmDatum(new Date('2026-12-30T22:59:59.999Z'))).toBe('2026-12-30')
+    expect(stockholmDatum(instant('2026-12-30T23:00:00Z'))).toBe('2026-12-31')
+    expect(() => stockholmDatum('2026-12-30T23:30')).toThrow('ediel_rule_invalid_instant:2026-12-30T23:30')
+  })
+
+  it('instant ger en fryst Instant som toInstant godtar, men inte en efterlikning', () => {
+    const tid = instant('2026-12-31T00:30:00.123456+01:00')
+    expect(tid).toEqual({ epochMs: Date.parse('2026-12-30T23:30:00.123Z'), iso: '2026-12-30T23:30:00.123Z' })
+    expect(Object.isFrozen(tid)).toBe(true)
+    expect(toInstant(tid).toISOString()).toBe('2026-12-30T23:30:00.123Z')
+    expect(() => toInstant({ epochMs: 0, iso: '1970-01-01T00:00:00.000Z' })).toThrow('ediel_rule_invalid_instant')
   })
 })
 

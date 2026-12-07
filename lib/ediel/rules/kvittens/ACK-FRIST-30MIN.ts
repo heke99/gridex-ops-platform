@@ -1,14 +1,14 @@
 // Exempelregel för registret. Inte inkopplad i produktionskod (läge: logg).
-import { defineRule, type Period } from '../defineRule'
+import { defineRule, type Period, type Tidpunkt } from '../defineRule'
 import { beraknaFrist, fristUtfall, type FristDetalj } from '../fristberakning'
 
 export type AckFristParams = { langd: number; enhet: 'minuter' }
 
 export type AckFristFakta = {
   /** När kvittensen skickades, om den har skickats. */
-  kvitteradAt?: Date | string | null
+  kvitteradAt?: Tidpunkt | null
   /** Tidpunkt för kontrollen; används bara när kvittens saknas. */
-  kontrolleradAt?: Date | string | null
+  kontrolleradAt?: Tidpunkt | null
 }
 
 const perioder: readonly Period<AckFristParams>[] = [

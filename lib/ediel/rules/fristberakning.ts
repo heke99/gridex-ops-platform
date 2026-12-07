@@ -1,8 +1,8 @@
 // Gemensam fristberäkning för regler i registret. Ren: ingen klocka och ingen I/O.
 
-import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc } from '@/lib/time/stockholm'
+import { addCalendarDays, stockholmDayEndUtc } from '@/lib/time/stockholm'
 import { addBusinessDays, shiftToBusinessDay } from './calendar/sfs1930_173'
-import { toInstant, type Helgflytt, type Utfall } from './defineRule'
+import { instant, stockholmDatum, toInstant, type Helgflytt, type Instant, type Tidpunkt, type Utfall } from './defineRule'
 
 export type FristEnhet = 'minuter' | 'timmar' | 'kalenderdagar' | 'arbetsdagar'
 
@@ -16,18 +16,18 @@ export type FristDetalj = {
  * tid utan helguppehåll. Dagsfrister slutar vid dygnets slut i Stockholm, och
  * flyttas enligt SFS 1930:173 när regeln anger det.
  */
-export function beraknaFrist(ankare: Date | string, langd: number, enhet: FristEnhet, helgflytt: Helgflytt): Date {
+export function beraknaFrist(ankare: Tidpunkt, langd: number, enhet: FristEnhet, helgflytt: Helgflytt): Instant {
   if (!Number.isInteger(langd) || langd < 0) throw new Error(`ediel_rule_invalid_deadline_length:${langd}`)
   const start = toInstant(ankare)
-  if (enhet === 'minuter') return new Date(start.getTime() + langd * 60_000)
-  if (enhet === 'timmar') return new Date(start.getTime() + langd * 3_600_000)
-  const datum = stockholmDateForInstant(start)
-  if (enhet === 'arbetsdagar') return stockholmDayEndUtc(addBusinessDays(datum, langd))
+  if (enhet === 'minuter') return instant(new Date(start.getTime() + langd * 60_000))
+  if (enhet === 'timmar') return instant(new Date(start.getTime() + langd * 3_600_000))
+  const datum = stockholmDatum(start)
+  if (enhet === 'arbetsdagar') return instant(stockholmDayEndUtc(addBusinessDays(datum, langd)))
   const sista = addCalendarDays(datum, langd)
-  return stockholmDayEndUtc(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista)
+  return instant(stockholmDayEndUtc(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista))
 }
 
-function satt(value: Date | string | null | undefined): value is Date | string {
+function satt(value: Tidpunkt | null | undefined): value is Tidpunkt {
   return value !== null && value !== undefined
 }
 
@@ -37,14 +37,14 @@ function satt(value: Date | string | null | undefined): value is Date | string {
  * inte "saknas".
  */
 export function fristUtfall(
-  fristTill: Date,
-  utfordAt: Date | string | null | undefined,
-  kontrolleradAt: Date | string | null | undefined,
+  fristTill: Instant,
+  utfordAt: Tidpunkt | null | undefined,
+  kontrolleradAt: Tidpunkt | null | undefined,
 ): Utfall<FristDetalj> {
-  const detalj = { fristTill: fristTill.toISOString() }
+  const detalj = { fristTill: fristTill.iso }
   if (satt(utfordAt)) {
-    return { status: toInstant(utfordAt) <= fristTill ? 'pass' : 'fail', detalj }
+    return { status: instant(utfordAt).epochMs <= fristTill.epochMs ? 'pass' : 'fail', detalj }
   }
-  if (satt(kontrolleradAt) && toInstant(kontrolleradAt) > fristTill) return { status: 'fail', detalj }
+  if (satt(kontrolleradAt) && instant(kontrolleradAt).epochMs > fristTill.epochMs) return { status: 'fail', detalj }
   return { status: 'pending', detalj }
 }

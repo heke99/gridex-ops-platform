@@ -1,5 +1,5 @@
 // Exempelregel för registret. Inte inkopplad i produktionskod (läge: logg).
-import { defineRule, type Avvikelse, type Helgflytt, type Kalla, type Period, type Sakerhet } from '../defineRule'
+import { defineRule, type Avvikelse, type Helgflytt, type Kalla, type Period, type Sakerhet, type Tidpunkt } from '../defineRule'
 import { beraknaFrist, fristUtfall, type FristDetalj } from '../fristberakning'
 
 const HELGFLYTT: Helgflytt = 'sfs1930_173'
@@ -20,9 +20,9 @@ export type Z04lFristFakta = {
   /** Z03L som avvisats eller återtagits startar ingen frist: bara ett byte som kan godkännas bevakas. */
   z03lStatus: 'aktiv' | 'avvisad' | 'aterkallad'
   /** När Z04L togs emot, om det har kommit. */
-  z04lMottagenAt?: Date | string | null
+  z04lMottagenAt?: Tidpunkt | null
   /** Tidpunkt för kontrollen; används bara när Z04L saknas. */
-  kontrolleradAt?: Date | string | null
+  kontrolleradAt?: Tidpunkt | null
 }
 
 const KALLA_SIDA_24H =
