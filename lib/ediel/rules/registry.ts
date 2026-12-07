@@ -198,7 +198,7 @@ export function explainRule(id: RuleId, at: Tidpunkt): string {
       ...(period.avvikelser ?? []).map(
         (a) =>
           `Medveten avvikelse (${a.sakerhet}): ${a.vad} Beslut: ${a.beslut} Motivering: ${a.motivering}` +
-          (a.kallor.length ? ` Avviker från: ${a.kallor.map((k) => k.matrisId ?? k.dokument).join(', ')}.` : ''),
+          ` Källor: ${a.kallor.map((k) => k.matrisId ?? k.dokument).join(', ')}.`,
       ),
       `Matris-ID: ${period.matrisId.join(', ')}.`,
     )

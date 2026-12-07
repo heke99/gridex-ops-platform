@@ -1,8 +1,9 @@
 // ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
 // Kontrollerar att varje matris-ID och varje citat i registret finns ordagrant i
-// regelmatris v54. Utdraget i quality/sources prövas alltid; hela exporten
-// (regler_v54.jsonl.gz) prövas när den finns, eftersom den ännu inte ligger på
-// main (AR-B1). Sökväg kan anges med EDIEL_V54_EXPORT.
+// regelmatris v54 eller i det angivna dokumentet. Utdraget i quality/sources
+// prövas alltid. Hela exporten och planen prövas när granskningskatalogen finns;
+// finns katalogen men en fil saknas eller avviker, failar testet.
+// TODO(#1339): ta bort skipIf när granskningskatalogen finns på main.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -11,19 +12,20 @@ import { describe, expect, it } from 'vitest'
 import type { AnyRegel, Kalla } from '@/lib/ediel/rules/defineRule'
 import { ALL_RULES } from '@/lib/ediel/rules/index.generated'
 
-type Rad = Record<string, unknown> & {
-  id: string
-  kalla_dokument: string
-  kalla_sida: string
-  kalla_citat: string
-}
+type Rad = Record<string, unknown> & { id: string; kalla_dokument: string; kalla_sida: string }
 
 const ROOT = path.resolve(__dirname, '..')
+const AUDIT = 'quality/audits/ediel-regelgranskning-2026-12-03'
+// Lokalt kan granskningskatalogen anges med EDIEL_AUDIT_DIR (t.ex. en annan arbetskopia).
+const auditDir = process.env.EDIEL_AUDIT_DIR ?? path.join(ROOT, AUDIT)
+const auditFinns = existsSync(auditDir)
+const iAudit = (relative: string) =>
+  relative.startsWith(`${AUDIT}/`) ? path.join(auditDir, relative.slice(AUDIT.length + 1)) : path.join(ROOT, relative)
+
 const utdrag = JSON.parse(
   readFileSync(path.join(ROOT, 'quality/sources/ediel-regelmatris-v54/regelregister-utdrag.json'), 'utf8'),
 ) as { export: { fil: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
 const rader = new Map(utdrag.rader.map((rad) => [rad.id, rad]))
-const exportPath = process.env.EDIEL_V54_EXPORT ?? path.join(ROOT, utdrag.export.fil)
 
 const regler = ALL_RULES as readonly AnyRegel[]
 const perioder = regler.flatMap((rule) => rule.perioder.map((period) => ({ rule, period })))
@@ -43,18 +45,29 @@ describe('registret mot regelmatris v54', () => {
     expect(utdrag.rader.map((rad) => rad.id).filter((id) => !refererade.has(id))).toEqual([])
   })
 
-  it('varje källa har matrisrad, och dokument, avsnitt och citat är ordagranna', () => {
+  it('varje matriskälla har ordagrant dokument, avsnitt och citat ur sin rad', () => {
     for (const { rule, kalla } of kallor) {
-      const rad = kalla.matrisId ? rader.get(kalla.matrisId) : undefined
-      expect(rad, `${rule.id}: källan saknar matrisrad`).toBeDefined()
+      expect(kalla.matrisId || kalla.fil, `${rule.id}: källan saknar matrisId och fil`).toBeTruthy()
+      if (!kalla.matrisId) continue
+      const rad = rader.get(kalla.matrisId)
+      expect(rad, `${rule.id}: ${kalla.matrisId} saknas`).toBeDefined()
       expect(kalla.dokument).toBe(rad!.kalla_dokument)
       expect(kalla.avsnitt).toBe(rad!.kalla_sida)
-      expect(rad!.kalla_citat.includes(kalla.citat), `${rule.id}: citat ur ${kalla.matrisId}`).toBe(true)
+      const text = String(rad![kalla.matrisFalt ?? 'kalla_citat'])
+      expect(text.includes(kalla.citat), `${rule.id}: citat ur ${kalla.matrisId}.${kalla.matrisFalt ?? 'kalla_citat'}`).toBe(true)
     }
   })
 
-  it.skipIf(!existsSync(exportPath))('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
-    const gz = readFileSync(exportPath)
+  it.skipIf(!auditFinns)('källor med fil citeras ordagrant ur filen', () => {
+    const medFil = kallor.filter(({ kalla }) => kalla.fil)
+    expect(medFil.length).toBeGreaterThan(0)
+    for (const { rule, kalla } of medFil) {
+      expect(readFileSync(iAudit(kalla.fil!), 'utf8').includes(kalla.citat), `${rule.id}: citat ur ${kalla.fil}`).toBe(true)
+    }
+  })
+
+  it.skipIf(!auditFinns)('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
+    const gz = readFileSync(iAudit(utdrag.export.fil))
     expect(createHash('sha256').update(gz).digest('hex')).toBe(utdrag.export.sha256)
     const alla = gunzipSync(gz)
       .toString('utf8')

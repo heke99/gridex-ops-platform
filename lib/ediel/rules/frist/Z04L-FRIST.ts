@@ -1,5 +1,5 @@
 // Exempelregel för registret. Inte inkopplad i produktionskod (läge: logg).
-import { defineRule, type Avvikelse, type Helgflytt, type Period, type Sakerhet } from '../defineRule'
+import { defineRule, type Avvikelse, type Helgflytt, type Kalla, type Period, type Sakerhet } from '../defineRule'
 import { beraknaFrist, fristUtfall, type FristDetalj } from '../fristberakning'
 
 const HELGFLYTT: Helgflytt = 'sfs1930_173'
@@ -25,6 +25,9 @@ export type Z04lFristFakta = {
   kontrolleradAt?: Date | string | null
 }
 
+const KALLA_SIDA_24H =
+  'Energiföretagen 2026-09-04 ”Tekniskt leverantörsbyte på 24 h”; ETG 2026-04-28 s.3; EU 2026/855 art. 1.1, bilagan steg 1.13–1.19; förordning 1182/71 art. 3; H 26B §4.1.8 tryckt s.88; ENTSO-E/EU DSO Guidance s.10–11; T 24.A rev 7 s.11, §5.2.5 s.29'
+
 const BARA_Z03L = {
   vad: 'Bara Z03L startar fristen; Z03LK bevakas inte.',
   sakerhet: 'BESLUT',
@@ -49,6 +52,39 @@ const avvikelseTreDagar: Avvikelse = {
         'EIFS 2025:1 s. 21: "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans i en uttagspunkt enligt 10 kap. 1 § meddela elleverantören om följande:"',
       matrisId: 'EIFS-D-11-06-001',
     },
+  ],
+}
+
+// Ägarbeslutet i rättningsplanen (godkänd 2026-12-07), avsnittet "Ägarbeslut".
+const AGARBESLUT: Kalla = {
+  dokument: 'Rättnings- och byggplan för Gridex OPS som Ediel-ombud (godkänd av ägaren 2026-12-07)',
+  avsnitt: 'Bakgrund, Ägarbeslut',
+  citat: 'Z04L: 24 h för bara Z03L, från 2026-12-31.',
+  fil: 'quality/audits/ediel-regelgranskning-2026-12-03/rattningsplan-2026-12-07/RATTNINGSPLAN.md',
+}
+
+// Matrisen anger att 24 h för Z04LK är Gridex tolkning; registret bevakar inte Z03LK.
+const GRIDEX_TOLKNING_Z04LK =
+  'att ändå tillämpa 24 timmar på Z03L mottagen 2026-12-31 och på Z04LK är Gridex tolkning enligt kontrollen av F-018 (ägarens 24-timmarsregel gäller det ordinarie Z04L-svaret)'
+
+const avvikelse24Timmar: Avvikelse = {
+  ...BARA_Z03L,
+  kallor: [
+    {
+      dokument: 'Energiföretagen 2026-09-04; EU 2026/855; förordning 1182/71; Elmarknadshandboken 26B; ETG 2026-04-28',
+      avsnitt: KALLA_SIDA_24H,
+      citat: GRIDEX_TOLKNING_Z04LK,
+      matrisId: 'P-05-LUCKA',
+      matrisFalt: 'regel',
+    },
+    {
+      dokument: 'Energiföretagen 2026-09-04; EU 2026/855; förordning 1182/71; Elmarknadshandboken 26B; ETG 2026-04-28',
+      avsnitt: KALLA_SIDA_24H,
+      citat: GRIDEX_TOLKNING_Z04LK,
+      matrisId: 'VD01-CAL',
+      matrisFalt: 'regel',
+    },
+    AGARBESLUT,
   ],
 }
 
@@ -90,8 +126,7 @@ const perioder: readonly Period<Z04lFristParams>[] = [
     sakerhet: 'BESLUT',
     kalla: {
       dokument: 'Energiföretagen 2026-09-04; EU 2026/855; förordning 1182/71; Elmarknadshandboken 26B; ETG 2026-04-28',
-      avsnitt:
-        'Energiföretagen 2026-09-04 ”Tekniskt leverantörsbyte på 24 h”; ETG 2026-04-28 s.3; EU 2026/855 art. 1.1, bilagan steg 1.13–1.19; förordning 1182/71 art. 3; H 26B §4.1.8 tryckt s.88; ENTSO-E/EU DSO Guidance s.10–11; T 24.A rev 7 s.11, §5.2.5 s.29',
+      avsnitt: KALLA_SIDA_24H,
       citat:
         'Energiföretagen: ”Det innebär att Z04L ska skickas inom 24 timmar från och med mottagen Z03L om leverantörsbytet godkänns.” ETG: ”Tolkningen bör vara att det är PRODAT Z04 som ska skickas inom 24 timmar, oavsett dag i veckan”. Guidance s.11: ”For future-dated switches, step 1.19 is still executed in the 24 hours beginning from step 1.13”. H s.88: ”Samtidigt som Z04L sänds till det framtida elhandelsföretaget ska Z05L sändas till det nuvarande”.',
       matrisId: 'P-05-LUCKA',
@@ -104,8 +139,10 @@ const perioder: readonly Period<Z04lFristParams>[] = [
           'Det innebär att Z04L ska skickas inom 24 timmar från och med mottagen Z03L om leverantörsbytet godkänns. … Z03L tas emot tisdag kl 09.00. Aperak ska fortsatt skickas inom 30 minuter, dvs senast kl 09.30. När anmälan godkänns, skickas Z04L senast onsdag 09.00. | Nyheten: ”Från och med årsskiftet, 1 januari 2027, ska ett leverantörsbyte tekniskt bekräftas inom 24h.” | EU 2026/855 art. 12: ”Artikel 3 ska tillämpas från och med den 31 december 2026.”',
         matrisId: 'BD-03-LUCKA',
       },
+      // Ägarbeslutet som BESLUT-nivån för perioden vilar på (tillsammans med F-016 i VD01-CAL).
+      AGARBESLUT,
     ],
-    avvikelser: [{ ...BARA_Z03L, kallor: [] }],
+    avvikelser: [avvikelse24Timmar],
     matrisId: ['P-05-LUCKA', 'VD01-CAL', 'BD-03-LUCKA'],
     lage: 'logg',
   },

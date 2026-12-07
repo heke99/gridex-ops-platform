@@ -1,5 +1,5 @@
 // ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import {
   param,
   rulesForStage,
 } from '@/lib/ediel/rules/registry'
+import { toInstant } from '@/lib/ediel/rules/defineRule'
 import { ALL_RULES } from '@/lib/ediel/rules/index.generated'
 
 const require = createRequire(import.meta.url)
@@ -105,20 +106,136 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     expect(violations.join('\n')).toContain('period 1 saknar källa')
   })
 
-  it('hittar importer av registret, importer utanför lib/ediel/rules och klockläsning', () => {
+  // Violations från AST-kontrollen har formen <fil>:<rad>: <text>.
+  const hit = (violations: string[], file: string, text: string) =>
+    violations.some((v) => v.startsWith(`${RULES}/${file}:`) && v.includes(text))
+
+  it('hittar importer av registret och importer utanför lib/ediel/rules', () => {
     const violations = withFixture((root, ack) => {
+      write(root, `kvittens/${ACK}.ts`, `import '../registry'\nimport '@/lib/ediel/specRegistry'\n${ack}`)
+    })
+    expect(hit(violations, `kvittens/${ACK}.ts`, 'importerar registret (cirkulärt beroende)')).toBe(true)
+    expect(hit(violations, `kvittens/${ACK}.ts`, `importerar @/lib/ediel/specRegistry utanför ${RULES}`)).toBe(true)
+  })
+
+  // Varje kringgående av klockspärren som granskningen hittade, ett per fil.
+  const bypasses: Record<string, string> = {
+    DATE_NOW: 'export const t = () => Date.now()',
+    NEW_DATE_PARENS: 'export const t = () => new Date()',
+    NEW_DATE_UTAN_PARENTESER: 'export const t = () => new Date',
+    DATE_ANROP: 'export const t = () => Date()',
+    DATE_ELEMENT: "export const t = () => Date['now']()",
+    REFLECT_CONSTRUCT: 'export const t = () => Reflect.construct(Date, [])',
+    ALIAS: 'const D = Date\nexport const t = () => new D()',
+    SPRIDNING: 'export const t = () => new Date(...[])',
+    GLOBALTHIS: 'export const t = () => new globalThis.Date()',
+    PERFORMANCE: 'export const t = () => performance.now()',
+    LAT_IMPORT: "export const t = () => import('@/lib/time/stockholm')",
+    REQUIRE: "export const t = () => require('@/lib/time/stockholm')",
+    STOCKHOLM_NOW: "import { currentStockholmCalendarDate } from '@/lib/time/stockholm'\nexport const t = () => currentStockholmCalendarDate()",
+    STOCKHOLM_NAMESPACE: "import * as tid from '@/lib/time/stockholm'\nexport const t = () => tid.addCalendarDays('2026-01-01', 1)",
+    STOCKHOLM_REEXPORT: "export * from '@/lib/time/stockholm'",
+  }
+
+  it.each(Object.keys(bypasses))('nekar kringgående av klockspärren: %s', (namn) => {
+    const file = `kvittens/HJALP-${namn.replaceAll('_', '-')}.ts`
+    const violations = withFixture((root) => write(root, file, `${bypasses[namn]}\n`))
+    const expected: Record<string, string> = {
+      PERFORMANCE: 'performance är inte tillåtet',
+      LAT_IMPORT: 'dynamisk import() är inte tillåten',
+      REQUIRE: 'require är inte tillåtet',
+      GLOBALTHIS: 'globalThis är inte tillåtet',
+      STOCKHOLM_NOW: 'currentStockholmCalendarDate är inte en vitlistad ren funktion',
+      STOCKHOLM_NAMESPACE: 'bara namngivna importer är tillåtna',
+      STOCKHOLM_REEXPORT: 'bara namngivna importer är tillåtna',
+    }
+    expect(hit(violations, file, expected[namn] ?? 'läser klockan: Date får bara användas som new Date(argument)')).toBe(true)
+  })
+
+  it('godtar new Date med argument, typer och vitlistade importer', () => {
+    const file = 'kvittens/HJALP-RENT.ts'
+    const violations = withFixture((root) =>
       write(
         root,
-        `kvittens/${ACK}.ts`,
-        `import '../registry'\nimport '@/lib/ediel/specRegistry'\nexport const t = () => [Date.now(), new Date()]\n${ack}`,
-      )
-    })
-    const file = `${RULES}/kvittens/${ACK}.ts`
-    expect(violations).toContain(`${file}: importerar registret (cirkulärt beroende)`)
-    expect(violations).toContain(`${file}: importerar @/lib/ediel/specRegistry utanför ${RULES}`)
-    expect(violations).toContain(`${file}: läser klockan (Date.now())`)
-    expect(violations).toContain(`${file}: läser klockan (new Date() utan argument)`)
+        file,
+        "import { addCalendarDays } from '@/lib/time/stockholm'\nexport const t = (at: Date): Date => new Date(at.getTime())\nexport const d = addCalendarDays('2026-01-01', 1)\n",
+      ),
+    )
+    // Bara AST-fel (<fil>:<rad>:) räknas; filen är ingen regel och ger därför ett annat fel.
+    expect(violations.filter((v) => /^\S+:\d+: /.test(v) && v.startsWith(`${RULES}/${file}:`))).toEqual([])
+    expect(violations).toContain(`${RULES}/${file}: default-export saknas eller är inte skapad med defineRule`)
   })
+
+  it('nekar andra filtyper, symlänkar och okänd kategori', () => {
+    const violations = withFixture((root, ack) => {
+      write(root, 'kvittens/REGEL.tsx', ack)
+      write(root, 'kvittens/REGEL.js', 'module.exports = {}\n')
+      write(root, 'kvittens/REGEL.mts', ack)
+      symlinkSync(path.join(root, RULES, 'kvittens', `${ACK}.ts`), path.join(root, RULES, 'kvittens', 'LANK.ts'))
+      write(root, `okand/${ACK}.ts`, ack)
+    })
+    for (const file of ['REGEL.tsx', 'REGEL.js', 'REGEL.mts']) {
+      expect(violations).toContain(`${RULES}/kvittens/${file}: bara .ts-filer är tillåtna`)
+    }
+    expect(violations).toContain(`${RULES}/kvittens/LANK.ts: symlänkar är inte tillåtna`)
+    expect(violations).toContain(`${RULES}/okand/${ACK}.ts: okänd kategori okand`)
+  })
+
+  it('kräver källor för varje avvikelse', () => {
+    const violations = withFixture((root) => {
+      const file = path.join(root, RULES, 'frist', `${Z04L}.ts`)
+      writeFileSync(file, readFileSync(file, 'utf8').replace('avvikelser: [avvikelse24Timmar]', 'avvikelser: [{ ...BARA_Z03L, kallor: [] }]'))
+    })
+    expect(violations.join('\n')).toContain('period 2 har en avvikelse utan källor')
+  })
+})
+
+describe('toInstant', () => {
+  it.each([
+    ['2026-12-30T23:30:00Z', '2026-12-30T23:30:00.000Z'],
+    ['2026-12-30T23:30Z', '2026-12-30T23:30:00.000Z'],
+    ['2026-12-31T00:30:00+01:00', '2026-12-30T23:30:00.000Z'],
+    ['2026-12-30T23:30:00.5Z', '2026-12-30T23:30:00.500Z'],
+    ['2026-12-30T23:30:00.123456+00:00', '2026-12-30T23:30:00.123Z'], // mikrosekunder från PostgREST
+    ['2028-02-29T12:00:00Z', '2028-02-29T12:00:00.000Z'],
+  ])('godtar %s', (value, expected) => {
+    expect(toInstant(value).toISOString()).toBe(expected)
+  })
+
+  it('godtar en giltig Date och returnerar en kopia', () => {
+    const date = new Date('2026-12-30T23:30:00Z')
+    const copy = toInstant(date)
+    expect(copy).toEqual(date)
+    expect(copy).not.toBe(date)
+  })
+
+  it.each([
+    '2026-02-30T12:00:00Z',
+    '2027-02-29T12:00:00Z',
+    '2026-04-31T12:00:00Z',
+    '2026-13-01T12:00:00Z',
+    '2026-00-10T12:00:00Z',
+    '2026-12-30T24:00:00Z',
+    '2026-12-30T23:60:00Z',
+    '2026-12-30T23:30:60Z',
+    '2026-12-30T23:30:00.1234567Z',
+    '2026-12-30T23:30:00.Z',
+    '2026-12-30T23:30:00+24:00',
+    '2026-12-30T23:30:00+01:60',
+    '2026-12-30T23:30',
+    '2026-12-30',
+    '2026-12-30 23:30:00Z',
+    '',
+  ])('avvisar strängen %j', (value) => {
+    expect(() => toInstant(value)).toThrow('ediel_rule_invalid_instant')
+  })
+
+  it.each([null, undefined, 0, 1_700_000_000_000, true, false, {}, [], new Date('ogiltig')])(
+    'avvisar %j',
+    (value) => {
+      expect(() => toInstant(value)).toThrow('ediel_rule_invalid_instant')
+    },
+  )
 })
 
 describe('editionHash', () => {
@@ -289,6 +406,9 @@ describe('explainRule', () => {
     expect(text).toContain('Övrig källa: Elmarknadsutveckling')
     expect(text).toContain('matrisrad BD-03-LUCKA')
     expect(text).toContain('Medveten avvikelse (BESLUT): Bara Z03L startar fristen; Z03LK bevakas inte.')
+    expect(text).toContain('Källor: P-05-LUCKA, VD01-CAL, Rättnings- och byggplan')
+    expect(text).toContain('Övrig källa: Rättnings- och byggplan för Gridex OPS som Ediel-ombud (godkänd av ägaren 2026-12-07)')
+    expect(text).toContain('Citat: Z04L: 24 h för bara Z03L, från 2026-12-31.')
     expect(text).toContain('Matris-ID: P-05-LUCKA, VD01-CAL, BD-03-LUCKA.')
     expect(text).toContain('Vid fel: IGNORE. Ingen kvittenskod. Uteblivet Z04L efter fristen: kontakta nätet omgående')
     expect(text).toContain(`Utgåva: ${editionHash()}.`)
@@ -300,7 +420,7 @@ describe('explainRule', () => {
     expect(text).toContain('langd = 3; enhet = kalenderdagar')
     expect(text).toContain('Helgflytt: sista dagen flyttas enligt lag (1930:173) 2 §')
     expect(text).toContain('Källa: Lag (1930:173); EIFS 2025:1 (avsnitt: Lag (1930:173) 2 §; EIFS 2025:1 s. 21 (11 kap. 6 §); matrisrad P-05-SVAR)')
-    expect(text).toContain('Avviker från: Z04L-Z04LK-CONFIRM-3D, EIFS-D-11-06-001.')
+    expect(text).toContain('Källor: Z04L-Z04LK-CONFIRM-3D, EIFS-D-11-06-001.')
     expect(text).toContain('Motivering: En bevakad Z03LK ger falsk fail.')
   })
 

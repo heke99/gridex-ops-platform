@@ -11,8 +11,11 @@ export type Lage = 'logg' | 'aktiv' | 'manuell'
 export type VidFelTyp = 'ERC' | 'A903' | 'A904' | 'A905' | 'A902' | '531' | 'UCI' | 'IGNORE'
 export type Helgflytt = 'sfs1930_173' | 'ingen'
 export type Familj = 'PRODAT' | 'UTILTS' | 'UTILTS_ERR' | 'APERAK' | 'CONTRL'
-export type Kategori = 'kvittens' | 'frist' | 'falt' | 'version' | 'process' | 'kodlista'
-export type Steg = 'mottagning' | 'validering' | 'kvittens' | 'affarsbeslut' | 'sandning' | 'bevakning'
+/** Kategori är också katalognamnet: lib/ediel/rules/<kategori>/<ID>.ts. */
+export const KATEGORIER = ['kvittens', 'frist', 'falt', 'version', 'process', 'kodlista'] as const
+export type Kategori = (typeof KATEGORIER)[number]
+export const STEG = ['mottagning', 'validering', 'kvittens', 'affarsbeslut', 'sandning', 'bevakning'] as const
+export type Steg = (typeof STEG)[number]
 
 /** Källa med ordagrant citat. */
 export type Kalla = {
@@ -21,6 +24,10 @@ export type Kalla = {
   citat: string
   /** Matrisradens `id` (kolumnen id i v54-exporten) som citatet är hämtat ur. */
   matrisId?: string
+  /** Matriskolumnen som citatet är hämtat ur; standard är kalla_citat. */
+  matrisFalt?: 'kalla_citat' | 'regel'
+  /** Repo-relativ sökväg till dokumentet när källan inte är en matrisrad (t.ex. ägarbeslut i planen). */
+  fil?: string
 }
 
 /** En medveten avvikelse från en källa, med beslut och motivering. */
@@ -93,16 +100,47 @@ export const REGEL_MARKE: unique symbol = Symbol.for('gridex.ediel.defineRule')
 
 const ID_MONSTER = /^[A-Z0-9][A-Z0-9-]*$/
 const DAGENHETER = new Set(['kalenderdagar', 'arbetsdagar'])
-// ISO 8601 med uttrycklig zon (Z eller ±hh:mm). Tider utan zon tolkas annars i värdens tidszon.
-const ISO_TIDPUNKT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/
+// ISO 8601 med uttrycklig zon (Z eller ±hh:mm) och 1–6 decimaler (PostgREST ger mikrosekunder).
+// Tider utan zon tolkas annars i värdens tidszon och avvisas därför.
+const ISO_TIDPUNKT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(?:Z|([+-])(\d{2}):(\d{2}))$/
+const DAGAR_I_MANAD = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-/** Tolkar en tidpunkt. Strängar måste ha zon; ogiltiga värden ger fel i stället för ett tyst NaN. */
-export function toInstant(value: Date | string): Date {
-  if (typeof value === 'string' && !ISO_TIDPUNKT.test(value)) {
-    throw new Error(`ediel_rule_invalid_instant:${value}`)
+function ogiltig(value: unknown): never {
+  throw new Error(`ediel_rule_invalid_instant:${typeof value === 'string' ? value : typeof value}`)
+}
+
+function dagarIManad(ar: number, manad: number): number {
+  const skottar = (ar % 4 === 0 && ar % 100 !== 0) || ar % 400 === 0
+  return manad === 2 && skottar ? 29 : DAGAR_I_MANAD[manad - 1]
+}
+
+/**
+ * Tolkar en tidpunkt strikt. Godtar bara giltiga Date-instanser och zonade
+ * ISO 8601-strängar med giltigt datum och klockslag (timme högst 23, minut och
+ * sekund högst 59). Allt annat ger ediel_rule_invalid_instant.
+ */
+export function toInstant(value: unknown): Date {
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    const time = (value as { getTime(): number }).getTime()
+    if (!Number.isFinite(time)) ogiltig('Invalid Date')
+    return new Date(time)
   }
-  const instant = value instanceof Date ? new Date(value.getTime()) : new Date(value)
-  if (Number.isNaN(instant.getTime())) throw new Error(`ediel_rule_invalid_instant:${String(value)}`)
+  if (typeof value !== 'string') return ogiltig(value)
+  const m = ISO_TIDPUNKT.exec(value)
+  if (!m) return ogiltig(value)
+  const [ar, manad, dag, timme, minut] = [m[1], m[2], m[3], m[4], m[5]].map(Number)
+  const sekund = Number(m[6] ?? '0')
+  const zonTimme = Number(m[9] ?? '0')
+  const zonMinut = Number(m[10] ?? '0')
+  if (manad < 1 || manad > 12 || dag < 1 || dag > dagarIManad(ar, manad)) return ogiltig(value)
+  if (timme > 23 || minut > 59 || sekund > 59 || zonTimme > 23 || zonMinut > 59) return ogiltig(value)
+  // Millisekunder är Date-precisionen; mikrosekunder trunkeras.
+  const ms = (m[7] ?? '').padEnd(3, '0').slice(0, 3)
+  const zon = m[8] ? `${m[8]}${m[9]}:${m[10]}` : 'Z'
+  const normaliserad = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? '00'}.${ms}${zon}`
+  const instant = new Date(normaliserad)
+  if (!Number.isFinite(instant.getTime())) return ogiltig(value)
   return instant
 }
 
@@ -123,9 +161,11 @@ export function validateRule(rule: AnyRegel): string[] {
   const id = typeof rule?.id === 'string' ? rule.id : '<saknar id>'
   const fel: string[] = []
   if (!ID_MONSTER.test(id) || id.startsWith('R-')) fel.push(`${id}: ogiltigt id`)
-  for (const key of ['namn', 'beskrivning', 'gor', 'kategori', 'steg'] as const) {
+  for (const key of ['namn', 'beskrivning', 'gor'] as const) {
     if (tom(rule[key])) fel.push(`${id}: ${key} saknas`)
   }
+  if (!(KATEGORIER as readonly string[]).includes(rule.kategori)) fel.push(`${id}: okänd kategori ${String(rule.kategori)}`)
+  if (!(STEG as readonly string[]).includes(rule.steg)) fel.push(`${id}: okänt steg ${String(rule.steg)}`)
   if (typeof rule.evaluate !== 'function') fel.push(`${id}: evaluate saknas`)
   if (!rule.vidFel || tom(rule.vidFel.typ) || tom(rule.vidFel.beskrivning)) fel.push(`${id}: vidFel saknas`)
   if (!rule.scope?.familj?.length || !rule.scope.roller?.length || !rule.scope.meddelanden?.length) {
@@ -139,7 +179,9 @@ export function validateRule(rule: AnyRegel): string[] {
     if (kallor.some(kallaSaknas)) fel.push(`${namn} saknar källa`)
     for (const avvikelse of period.avvikelser ?? []) {
       if (tom(avvikelse.vad) || tom(avvikelse.beslut) || tom(avvikelse.motivering)) fel.push(`${namn} har en ofullständig avvikelse`)
+      if (!avvikelse.kallor?.length) fel.push(`${namn} har en avvikelse utan källor`)
     }
+    if (kallor.some((k) => k && !k.matrisId && tom(k.fil))) fel.push(`${namn} har en källa utan matrisId eller fil`)
     if (!period.matrisId?.length) fel.push(`${namn} saknar matrisId`)
     if (period.giltigFran && period.giltigTill && period.giltigFran > period.giltigTill) {
       fel.push(`${namn} slutar före den börjar`)

@@ -11,4 +11,4 @@ export const ALL_RULES = [
 ] as const
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = 'f88d980104166116d17aea8da60aa0ac5e877faee866ddde947afd13aee5eb8b'
+export const EDIEL_RULE_EDITION_HASH = '29fb6423ffd979123ae99a745c83291f572806811d941dd83535cf3564b70a3b'
