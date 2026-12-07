@@ -1,8 +1,9 @@
 {
- "versions_id": "regelmatris-v55-omg20-330167fb0a0c",
+ "versions_id": "regelmatris-v55-omg20-a20d411708b5",
  "version": "regelmatris v55, omgång 20",
  "skapad": "2026-12-07",
- "last": true,
+ "last": false,
+ "status": "väntar på granskning",
  "kalla": {
   "bas": "regelmatris v54, omgång 19b",
   "kallcommit": "a8d40108269f51f084ebc171194bb00995527540",
@@ -28,41 +29,48 @@
     "sha256": "a9ea4a78dc0b02889178d07a66637635d0e114fd84ea31fccd2b15b83180dfcc"
    }
   },
-  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py [--kalla <katalog>]"
+  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py [--kalla <katalog>] [--last]"
  },
  "filer": {
   "regler_v55.jsonl.gz": {
-   "sha256": "330167fb0a0c9ff1ad01e906284b35a3084a62779ad42887a397ba8f0645d093",
-   "byte": 10994562,
-   "rader": 49780
+   "sha256": "a20d411708b5e4c6c79c5c5fa2d57be236f98cf1b3693de271cbc6b8099adff5",
+   "byte": 11036687,
+   "rader": 49912
   },
   "regler_v55_utanfor.jsonl.gz": {
-   "sha256": "2699035b24ebe626d66b5bd5d2321f481664b5d97f4544d877951865127b3c50",
-   "byte": 950889,
-   "rader": 4005
+   "sha256": "7164415bedff95adceb7afc2ce6a8cc5be2df59d0fe0c7e428d11bafb9cd1745",
+   "byte": 910686,
+   "rader": 3881
   },
   "regler_v55_meta.json": {
-   "sha256": "973d8e67daf71bf5dea6d65899b2c2bed29842e44a3eb47ef0e9fdef55a3106d",
-   "byte": 2101
+   "sha256": "197b5da1948c5dd0c643f10dc5f66756c53e1041890b23b9eb4c9d818f1155a6",
+   "byte": 2479
   },
   "ANDRINGAR_v55.tsv": {
-   "sha256": "5453f93e78f801a06d57eb782dbb88c294447c49eb88dd5fe345570154db507a",
-   "byte": 10024580,
-   "rader": 25207
+   "sha256": "84140a739d4a625d967b277a34f67c87226617d6027557cbb87f841908c137b7",
+   "byte": 12176879,
+   "rader": 28159
   },
   "KONTROLL_v55.md": {
-   "sha256": "1b2d662daf82c08aa4ed73a98efbf6ef13522ff351c12e2f4f454f3c505a7263",
-   "byte": 4232
+   "sha256": "39040abc6cb3c5b42949d7ea89705c57e3ec31ac388cc1a6363373ff3817a2f7",
+   "byte": 13356
+  },
+  "README.md": {
+   "sha256": "a313d4fc13ed8907b75f20e78b3e72d532ff191b476284df14fdb8e67de59028",
+   "byte": 24535
   },
   "bygg_v55.py": {
-   "sha256": "f198f34a0a84c118d892430d11d2a2a1e42a9cd1beaaa2b97a88f2de40fd9566",
-   "byte": 77671
+   "sha256": "3790be4deb7e4bb330a3c076ad7f4c8f18f46c1de89dded492d29146ded80162",
+   "byte": 117007
   }
  },
  "kontroller": {
   "inga_omojliga_intervall": 0,
   "inga_26A_utan_slutdatum": 0,
+  "e2se6a_och_s17_utan_slutdatum": 0,
+  "radens_eget_fonster": 0,
   "ingen_kontroll_och_erc_41_42": 0,
+  "kolumn_och_regel_samstammiga": 0,
   "unika_id": 0,
   "varje_rad_har_kalla": 0,
   "giltig_till_ej_null": 0,
@@ -70,7 +78,10 @@
   "varje_andring_har_post": 0,
   "varje_post_har_kalla_och_fynd": 0,
   "sistahand_fore_2027_07_01": 0,
-  "s19_fore_2027_04_01": 0
+  "s19_fore_2027_04_01": 0,
+  "hanvisning_till_flyttad_rad": 0,
+  "n07_en_period_per_rad": 0,
+  "tackning_fran_2027_04_01": 0
  },
  "kontroller_ok": true,
  "facit": {
@@ -84,9 +95,14 @@
   ],
   "ta_inte_med": [
    "INFO",
-   "PROV (prov är testfall, inte regler)",
-   "UTANFÖR (finns bara i regler_v55_utanfor.jsonl.gz)"
+   "PROV",
+   "UTANFÖR"
   ],
-  "regel": "Generatorn i steg 6 läser bara filerna ovan och kontrollerar sha256 före läsning. Avvikelser från facit läggs i granskade overrides med ID och motivering, aldrig i exporten."
+  "ta_inte_med_skal": {
+   "INFO": "förklaring eller navigering, ingen byggregel",
+   "PROV": "testfall, inte regler",
+   "UTANFÖR": "finns bara i regler_v55_utanfor.jsonl.gz"
+  },
+  "regel": "Generatorn i steg 6 läser bara filerna ovan, kontrollerar sha256 före läsning och kräver last: true. Avvikelser från facit läggs i granskade overrides med ID och motivering, aldrig i exporten."
  }
 }

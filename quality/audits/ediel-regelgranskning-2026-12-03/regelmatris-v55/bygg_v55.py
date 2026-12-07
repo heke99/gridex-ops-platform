@@ -7,16 +7,17 @@ kvittensversionen under övergången 2027-04-01–04-14 (dokumentfel D35).
 
 Skriptet är deterministiskt: samma indata ger samma utdata, byte för byte
 (gzip utan tidsstämpel och filnamn, fast datum, stabil ordning). Indatafilernas
-sha256 kontrolleras innan något skrivs.
+sha256 kontrolleras innan något skrivs. Utdata skrivs först till en temporär
+katalog bredvid utdatakatalogen och flyttas in bara när alla kontroller är OK;
+vid FEL skrivs ingenting.
 
 Körning från repots rot (<REPO>):
 
     python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py
 
 Indata läses från granskningskatalogen (föräldern till denna katalog). Om indata
-inte finns där, till exempel på en gren där v54 inte är incheckad, kan en annan
-katalog med samma struktur anges med --kalla <katalog>. Indata finns incheckade i
-commit KALLCOMMIT nedan.
+inte finns där kan en utcheckning av commit KALLCOMMIT nedan anges med
+--kalla <katalog>. Exporten märks låst (last: true) bara med --last, efter merge.
 """
 import argparse
 import csv
@@ -26,7 +27,9 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from collections import Counter, OrderedDict
 
 VERSION = 'regelmatris v55, omgång 20'
@@ -112,12 +115,27 @@ K = {
                           '"Nätföretaget ska … meddela elleverantören om följande: …"'),
     'ESETT_GAS': ('NBS Handbook §3.5.9; verksamhetsbeslut 2026-12-05 punkt 4',
                   '"eSett register the new RE … The BRP is required to enter the information at least 5 days prior"; "Gas tas med i en senare etapp."'),
-    'E74S07': ('U 25.A-5 (E74 och S07 sänds efter bilateral överenskommelse); beslut AP-B6; ägarbeslut 2026-12-07',
-               'Jämförelsen (F-E74, F-S07): "Bilateralt meddelande (efter överenskommelse) som medvetet inte är infört (manual_review)." '
-               'Ägarbeslut 2026-12-07: "E74 och S07 kräver manuellt beslut."'),
-    'NATFRIST': ('EIFS 2025:1 11 kap. 6 och 9 §§; EU 2026/855 art. 3',
-                 'EIFS 11 kap. 6 §: nätföretaget meddelar den nya elleverantören "senast tredje dagen efter mottagen fullständig anmälan"; '
-                 'EU 2026/855: steg 1.13–1.19 "ska senast 2026 kunna slutföras inom 24 timmar".'),
+    'E74S07': ('Rättningsplanen 2026-12-07 (RATTNINGSPLAN.md, Ägarbeslut); beslut AP-B6',
+               'RATTNINGSPLAN.md, Ägarbeslut: "E74 och S07 avgörs manuellt."'),
+    'NATFRIST': ('EIFS 2025:1 s. 21 (11 kap. 6 §); EU 2026/855 bilagan',
+                 'EIFS 11 kap. 6 §: "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande '
+                 'av en elleverans …"; EU 2026/855 bilagan: "omfattar förfarandestegen 1.13–1.19 … ska senast 2026 kunna slutföras inom 24 timmar".'),
+    'HELGFLYTT': ('Lag (1930:173) om beräkning av lagstadgad tid 2 §; EIFS 2025:1 s. 21 (11 kap. 6 §)',
+                  'Lag (1930:173) 2 §: "Infaller den tid … på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton, '
+                  'får åtgärden vidtas nästa vardag."; EIFS 11 kap. 6 §: "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan …"'),
+    'BIL4_260': ('P 26.A r4 och P 27.A r1 Bilaga 4 s. 125; P 27.A r1 §2.1 s. 15; SFS 2026:1282 1 §',
+                 'P 26.A r4 Bilaga 4 s. 125, fält 260: "Z04A - giltigt omr.id där leverantören är anvisad leverantör"; P 27.A r1 s. 125: '
+                 '"Z04A - giltigt omr.id där leverantören är anvisad leverantör / sistahandsleverantör"; P 27.A §2.1 s. 15: "Ett PRODAT Z04A gällande '
+                 'sistahandsleverantör bör avvisas om inte förutsättningarna att ta emot PRODAT Z04A är uppfyllda."; SFS 2026:1282 1 §: "träder i kraft '
+                 'den 1 juli 2027 i fråga om 11 kap. 26-33 §§".'),
+    'E2SE6A_SLUT': ('P 26.A r4 s. 1; P 27.A r1 s. 1 och §2.6 s. 42; T 24.A r7 §1.4 s. 4',
+                    'P 27.A r1: "giltig fr o m 1 april 2027"; "Version, fält 312: … E2SE7A (elmarknaden)"; T §1.4 s. 4: "… två veckor från och med '
+                    'att en ny anvisning börjar gälla, även kunna hantera den närmast föregående giltiga anvisningen."'),
+    'TACKNING_27A': ('P 27.A r1 s. 1; FK-P27-PF-* (fältkatalogen för 27.A)',
+                     'P 27.A r1: "giltig fr o m 1 april 2027". Fältkatalogen för 27.A: "Fältnärvaro och affärsvillkor från oförändrad basregel." '
+                     '(fältnivå; kombinations- och villkorstabellerna är inte prövade mot 27.A).'),
+    'HANVISNING': ('regler_v55_utanfor.jsonl.gz (arkivet)',
+                   'Den hänvisade raden har nivån UTANFÖR i omgång 20 och finns bara i arkivet.'),
     'REGKOD': ('U 25.A-5 och P 26.A r4 (räkneverkskoden anges av avsändaren, nätföretaget)',
                'Jämförelsen (F-REGKOD): "Kodvalet för räkneverk görs av avsändaren (nätet). Mottagarens E62-kontroll finns."'),
     'NAT_PROCESS': ('Radernas kolumn Ansvar (P 26.A r4, Elmarknadshandboken 26B)',
@@ -246,7 +264,7 @@ class Logg:
         kalla, citat = K[kalla_nyckel]
         post = OrderedDict([
             ('rad_id', rad['id']), ('fynd_id', fynd), ('falt', falt),
-            ('fore', '' if gammalt is None else gammalt), ('efter', nytt),
+            ('fore', gammalt), ('efter', nytt),
             ('motiv', motiv), ('kalla', kalla), ('citat', citat),
         ])
         satt(rad, falt, nytt)
@@ -290,6 +308,7 @@ def main():
     ap.add_argument('--kalla', default=GRANSKNING,
                     help='katalog med indata (struktur som ediel-regelgranskning-2026-12-03)')
     ap.add_argument('--ut', default=HAR, help='katalog för utdata')
+    ap.add_argument('--last', action='store_true', help='märk exporten last: true (bara efter merge och godkänd granskning)')
     args = ap.parse_args()
 
     indata = OrderedDict()
@@ -366,20 +385,35 @@ def main():
     ej_rattade = []  # (fynd, id, skäl)
 
     # ---------------- M1: formatfel i 7111 ger negativt CONTRL ----------------
+    # Bara 242-avsteget ersätts; övriga avsteg i raden (217, 254) står kvar. Avkortade texter (…) ersätts också.
+    M1_GAMMAL = re.compile(r'242_SAKNAS_I_FÖRSTA_7110\s*·\s*fält 242\s*·\s*ERC 41\s*·\s*'
+                           r'(?:El kräver 242 i C889 position 4\. Ett separat eller oanvänt element fyller det inte\.|[^|;\n]*?…)')
+    M1_NY = ('242_I_7111_FORMATFEL · fält 242 · negativt CONTRL (UCI/0083 = 4), ingen APERAK · '
+             'Produktkoden (4–5 tecken) ryms inte i C889/7111 (an..3). Formatfelet är ett syntaxfel som '
+             'upptäcks i syntaxkontrollen (T 24.A r7 §2.1.2; P 26.A r4 s. 87).')
+    M1_HELA = (' Syntaxfelet avvisar hela utbytet med negativt CONTRL, så övriga fältavsteg i raden leder inte till APERAK.')
     for i in M_LISTOR['M1']:
         p = rader[i]
         kol = 'kolumner.Fältavsteg och felkod'
         gammal = hamta(p, kol)
-        kräv(gammal and 'ERC 41' in gammal, 'M1: ERC 41 saknas i ' + i)
-        ny = ('242_I_7111_FORMATFEL · fält 242 · negativt CONTRL (UCI/0083 = 4), ingen APERAK · '
-              'Produktkoden (4–5 tecken) ryms inte i C889/7111 (an..3). Formatfelet är ett syntaxfel som '
-              'upptäcks i syntaxkontrollen (T 24.A r7 §2.1.2; P 26.A r4 s. 87).')
+        kräv(gammal and M1_GAMMAL.search(gammal), 'M1: 242-avsteget saknas i ' + i)
         motiv = 'M1: formatfel i dataelement (7111 an..3) är ett syntaxfel och ger negativt CONTRL, inte APERAK 41/242.'
-        for f in TEXTFALT:
-            v = p[f]
-            if gammal in v:
-                logg.andra(p, f, v.replace(gammal, ny), 'M1', motiv, 'CONTRL_FORMAT')
-        logg.andra(p, kol, ny, 'M1', motiv, 'CONTRL_FORMAT')
+        n = 0
+        for f in textfalt(p):
+            v = hamta(p, f)
+            if not isinstance(v, str) or not M1_GAMMAL.search(v):
+                continue
+            ny_v = M1_GAMMAL.sub(M1_NY, v)
+            if re.search(r'\b(?!242_)\d{3}_[A-ZÅÄÖ_]+\s*·', ny_v):
+                ny_v = ny_v.rstrip() + M1_HELA
+            logg.andra(p, f, ny_v, 'M1', motiv, 'CONTRL_FORMAT')
+            n += 1
+        for f in ('forvantat_beteende', 'testfall'):
+            if '242_I_7111_FORMATFEL' not in p[f]:
+                logg.andra(p, f, p[f].rstrip() + ' Raden har också formatfelet i 7111 (fält 242), som ger negativt CONTRL för hela '
+                           'utbytet; APERAK-utfallet nås därför inte.', 'M1', motiv, 'CONTRL_FORMAT')
+        kräv(not any(isinstance(hamta(p, f), str) and '242_SAKNAS_I_FÖRSTA_7110' in hamta(p, f) for f in textfalt(p)),
+             'M1: gammalt utfall kvar i ' + i)
         logg.andra(p, 'kalla_sida', p['kalla_sida'] + '; T 24.A r7 §2.1.2 s. 12–13; P 26.A r4 s. 87', 'M1', motiv, 'CONTRL_FORMAT')
         logg.andra(p, 'kalla_citat', p['kalla_citat'] + ' | ' + K['CONTRL_FORMAT'][1], 'M1', motiv, 'CONTRL_FORMAT')
 
@@ -559,7 +593,7 @@ def main():
         ny['andringar_v55'] = ['N06']
         nya_efter.setdefault(i, []).append(ny)
         logg.poster.append(OrderedDict([
-            ('rad_id', ny['id']), ('fynd_id', 'N06'), ('falt', '(ny rad)'), ('fore', ''), ('efter', ny['regel']),
+            ('rad_id', ny['id']), ('fynd_id', 'N06'), ('falt', '(ny rad)'), ('fore', None), ('efter', ny['regel']),
             ('motiv', 'N06: provet delas. Ledande blank ger APERAK 41/210 eller 41/211; avslutande blank ger negativt CONTRL (se %s).' % i),
             ('kalla', K['BLANK'][0]), ('citat', K['BLANK'][1]),
         ]))
@@ -575,28 +609,95 @@ def main():
         kräv(n > 0, 'N21: inget mönster i ' + i)
 
     # ---------------- N07: omöjliga intervall, delas i två perioder ----------------
+    # Varje textfält delas per period: de fraser som beskriver båda perioderna ersätts med periodens egen del.
+    N07_B_SATS = ('prövas mot fält 260 (giltigt nätområde där mottagaren är sistahandsleverantör, P 27.A rev 1 Bilaga 4 s. 125), '
+                  'och ERC 42 med A904 223 (härledd, ej uttrycklig) sänds när förutsättningarna uppenbart saknas, annars handläggning; '
+                  'P 27.A §2.1 s. 15 säger ”bör avvisas” (tillfälligt val, Svk5; det som källan inte anger för 2027 står i lucklistan L27-04)')
+    N07_A_SATS = 'tas alltid emot och behandlas; ingen avvisning för saknade förutsättningar hos mottagaren (daterad regel med källa, Svk5, se Beslut 2026-12-05)'
+    N07_TVA = ('tas alltid emot och behandlas till och med 2027-06-30 (Daterad regel med källa (Svk5, se Beslut 2026-12-05); det som '
+               'källan inte anger för 2027 står i lucklistan L27-04 och tas inte med nu. Tillfälligt val: från 2027-07-01 kontrolleras '
+               'fält 260 (giltigt nätområde där mottagaren är sistahandsleverantör, P 27.A rev 1 Bilaga 4 s. 125), och ERC 42 med A904 '
+               '223 (härledd, ej uttrycklig) sänds när förutsättningarna uppenbart saknas, annars handläggning; P 27.A §2.1 s. 15 säger '
+               '”bör avvisas”)')
+    N07_FRASER = [
+        # (gammal text, del till och med 2027-06-30, del från 2027-07-01); literal ersättning i given ordning
+        (N07_TVA, N07_A_SATS, N07_B_SATS),
+        (N07_TVA.replace('tas alltid emot och behandlas till', 'tas alltid emot till'), N07_A_SATS, N07_B_SATS),
+        ('Tillfälligt val: Z04A tas alltid emot till och med 2027-06-30; från 2027-07-01 kontrolleras fält 260 (giltigt nätområde där '
+         'mottagaren är sistahandsleverantör, P 27.A rev 1 Bilaga 4 s. 125), och ERC 42 med A904 223 (härledd, ej uttrycklig) sänds när '
+         'förutsättningarna (förlorat balansansvar som inte återställts) uppenbart saknas, annars handläggning.',
+         'Tillfälligt val: Z04A tas alltid emot.',
+         'Tillfälligt val: fält 260 kontrolleras (giltigt nätområde där mottagaren är sistahandsleverantör, P 27.A rev 1 Bilaga 4 s. 125), '
+         'och ERC 42 med A904 223 (härledd, ej uttrycklig) sänds när förutsättningarna (förlorat balansansvar som inte återställts) '
+         'uppenbart saknas, annars handläggning.'),
+        ('Till och med 2027-06-30 ingen avvisning för saknade förutsättningar hos sistahandsmottagaren; från 2027-07-01 tillämpas '
+         'P 27.A §2.1 ("bör avvisas").',
+         'Ingen avvisning för saknade förutsättningar hos mottagaren.',
+         'P 27.A §2.1 tillämpas ("bör avvisas").'),
+        ('Till och med 2027-06-30 ger rollbristen i 260 ingen avvisning; från 2027-07-01 prövas förutsättningarna enligt P 27.A §2.1 '
+         'och P 26.A rev 4 Bil. 4 s. 125 fält 260 ("Z04A - giltigt omr.id där leverantören är anvisad leverantör").',
+         'Rollbristen i 260 ger ingen avvisning.',
+         'Förutsättningarna prövas enligt P 27.A §2.1 och P 26.A rev 4 Bil. 4 s. 125 fält 260 ("Z04A - giltigt omr.id där leverantören '
+         'är anvisad leverantör").'),
+    ]
+    # Avkortade fält (förväntat beteende och testfall) slutar mitt i frasen.
+    N07_AVKORTAD = re.compile(r'(tas alltid emot (?:och behandlas )?till och med 2027-06-30 \(Daterad regel med källa).*\Z', re.S)
+    N07_REFKOLUMNER = ('kolumner.Källställen', 'kolumner.Källhänvisning och avsnitt')
+    N07_BARA_JULI = {'Z04AZ25-K-A-JULY-MISSING-ROLE'}  # provfallet gäller själv tiden efter 1 juli
+
+    def dela_period(v, period):
+        for gammal, a, b in N07_FRASER:
+            v = v.replace(gammal, a if period == 'A' else b)
+        m = N07_AVKORTAD.search(v)
+        if m:
+            v = v[:m.start()] + (N07_A_SATS if period == 'A' else N07_B_SATS) + '.'
+        return v
+
+    n07_delade = {}
     for i in N['N07']:
         p = rader[i]
         kräv(p['giltig_fran'] == '2027-07-01' and p['giltig_till'] == '2027-06-30', 'N07: oväntade datum i ' + i)
         original = json.loads(json.dumps(p))
-        motiv = ('N07: giltig_fran 2027-07-01 låg efter giltig_till 2027-06-30, så raden gällde aldrig. Raden delas: '
-                 'denna del gäller till och med 2027-06-30 (anvisning); delen från 2027-07-01 (sistahand) får ID %s-FRAN-2027-07-01.' % i)
+        if i in N07_BARA_JULI:
+            motiv = ('N07: giltig_fran 2027-07-01 låg efter giltig_till 2027-06-30. Provfallet gäller själv tiden efter 1 juli '
+                     '(Styrkt förutsättning), så raden gäller från 2027-07-01 och alla fält beskriver bara den perioden.')
+            logg.andra(p, 'giltig_till', '', 'N07', motiv, 'SISTAHAND')
+            for f in textfalt(p):
+                v = hamta(p, f)
+                if isinstance(v, str) and f not in N07_REFKOLUMNER:
+                    ny_v = dela_period(v, 'B')
+                    if ny_v != v:
+                        logg.andra(p, f, ny_v, 'N07', motiv, 'SISTAHAND')
+            n07_delade[i] = ('B', None)
+            continue
+        motiv = ('N07: giltig_fran 2027-07-01 låg efter giltig_till 2027-06-30, så raden gällde aldrig. Raden delas per period i alla '
+                 'fält: denna del gäller till och med 2027-06-30 (anvisning); delen från 2027-07-01 (sistahand) får ID %s-FRAN-2027-07-01.' % i)
         logg.andra(p, 'giltig_fran', '', 'N07', motiv, 'SISTAHAND')
-        logg.andra(p, 'regel', 'Period till och med 2027-06-30 (anvisning; textens del för tiden från 2027-07-01 gäller inte här): '
-                   + p['regel'], 'N07', motiv, 'SISTAHAND')
+        for f in textfalt(p):
+            v = hamta(p, f)
+            if isinstance(v, str) and f not in N07_REFKOLUMNER:
+                ny_v = dela_period(v, 'A')
+                if ny_v != v:
+                    logg.andra(p, f, ny_v, 'N07', motiv, 'SISTAHAND')
+        logg.andra(p, 'regel', 'Period till och med 2027-06-30 (anvisning): ' + p['regel'], 'N07', motiv, 'SISTAHAND')
         ny = original
         ny['id'] = i + '-FRAN-2027-07-01'
         ny['befintligt_id'] = ny['id']
         ny['giltig_fran'] = '2027-07-01'
         ny['giltig_till'] = ''
-        ny['regel'] = ('Period från 2027-07-01 (sistahand, elmarknadslagen 11 kap. 26–33 §§; textens del för tiden till och med '
-                       '2027-06-30 gäller inte här): ' + ny['regel'])
+        for f in textfalt(ny):
+            v = hamta(ny, f)
+            if isinstance(v, str) and f not in N07_REFKOLUMNER:
+                satt(ny, f, dela_period(v, 'B'))
+        ny['regel'] = 'Period från 2027-07-01 (sistahand, elmarknadslagen 11 kap. 26–33 §§): ' + ny['regel']
         ny['sakerhet_grund'] = 'Omgång 20 (N07): delad ur %s, perioden från 2027-07-01. ' % i + ny['sakerhet_grund']
         ny['andringar_v55'] = ['N07']
         nya_efter.setdefault(i, []).append(ny)
+        n07_delade[i] = ('A', ny)
         logg.poster.append(OrderedDict([
-            ('rad_id', ny['id']), ('fynd_id', 'N07'), ('falt', '(ny rad)'), ('fore', ''), ('efter', ny['regel']),
-            ('motiv', 'N07: delen från 2027-07-01 av den delade raden %s (giltig_fran 2027-07-01, giltig_till tom).' % i),
+            ('rad_id', ny['id']), ('fynd_id', 'N07'), ('falt', '(ny rad)'), ('fore', None), ('efter', ny['regel']),
+            ('motiv', 'N07: delen från 2027-07-01 av den delade raden %s (giltig_fran 2027-07-01, giltig_till tom). '
+                      'Förväntat beteende, testfall och utfallskolumner beskriver bara perioden från 2027-07-01.' % i),
             ('kalla', K['SISTAHAND'][0]), ('citat', K['SISTAHAND'][1]),
         ]))
 
@@ -619,18 +720,40 @@ def main():
         logg.andra(p, 'giltig_fran', '2026-04-01', 'N10', motiv, 'P26_312')
         logg.andra(p, 'giltig_till', '2027-03-31', 'N10', motiv, 'P26_312')
 
+    # ---------------- Radens eget fönster (S17 vid energidelning januari–mars 2027) ----------------
+    FONSTER_JAN_MARS = re.compile(r'2027-01-01\s*[–-]\s*2027-03-31|under januari[–-]mars 2027')
+    FONSTER_KOLUMNER = ('Gren', 'När det gäller')
+
+    def eget_fonster(p):
+        """Fönstret 2027-01-01–2027-03-31 när radens egen gren eller situation anger det."""
+        for k in FONSTER_KOLUMNER:
+            if FONSTER_JAN_MARS.search(str((p.get('kolumner') or {}).get(k, ''))):
+                return ('2027-01-01', '2027-03-31')
+        return None
+
+    def datera_26a(p, fynd, motiv, kalla_nyckel):
+        f = eget_fonster(p)
+        if f:
+            motiv += (' Raden anger själv fönstret %s–%s (S17 vid energidelning enligt P 26.A §2.3), så det används i stället för '
+                      '2026-04-01.' % f)
+            logg.andra(p, 'giltig_fran', f[0], fynd, motiv, 'S17')
+            logg.andra(p, 'giltig_till', f[1], fynd, motiv, 'S17')
+            return
+        if p['giltig_fran'] == '':
+            logg.andra(p, 'giltig_fran', '2026-04-01', fynd, motiv, kalla_nyckel)
+        kräv(p['giltig_fran'] <= '2027-03-31', '%s: giltig_fran efter 2027-03-31 i %s' % (fynd, p['id']))
+        logg.andra(p, 'giltig_till', '2027-03-31', fynd, motiv, kalla_nyckel)
+
     # ---------------- N11 ----------------
     for i in N['N11']:
         p = rader[i]
         motiv = ('N11: E2SE6A-kravet för fält 312 saknade slutdatum och gällde parallellt med E2SE7A från 2027-04-01. '
                  'Slutdatum 2027-03-31; mottagning av E2SE6A till och med 2027-04-14 följer BD-01 och V55-D35-KVITTENS-MOTTAG.')
-        if p['giltig_fran'] == '':
-            logg.andra(p, 'giltig_fran', '2026-04-01', 'N11', motiv, 'P26_312')
-        logg.andra(p, 'giltig_till', '2027-03-31', 'N11', motiv, 'P26_312')
+        datera_26a(p, 'N11', motiv, 'P26_312')
 
     # ---------------- N12: alla 26.A-rader får slutdatum ----------------
     n12 = set(N['N12'])
-    p27_ids = {i for i in rader if i.startswith('P27-')}
+    p27_ids = {i for i in rader if i.startswith(('P27-', 'FK-P27-'))}
 
     def motsvarighet(i):
         kand = []
@@ -640,6 +763,8 @@ def main():
             kand.append('P27-' + i[4:].replace('E2SE6A', 'E2SE7A'))
         if i.startswith('PF-'):
             kand.append('P27-PF-' + i[3:])
+        if i.startswith('FK-PF-'):
+            kand.append('FK-P27-PF-' + i[6:])
         for k in kand:
             if k in p27_ids:
                 return k
@@ -654,30 +779,40 @@ def main():
                            'N12: raden gäller oförändrat i 26.A och 27.A (kolumnen utgava = 26.A r4 + 27.A r1). Startdatum 2026-04-01, inget slutdatum.',
                            'P26_SLUT')
             continue
-        if p['utgava'] != '26.A r4' or i.startswith('FK-'):
-            continue
-        if p['giltig_till'] == '2027-03-31' and p['giltig_fran'] != '':
+        if p['utgava'] != '26.A r4':
             continue
         mot = motsvarighet(i)
         if not mot:
             utan_motsvarighet.append(i)
+        if i.startswith('FK-'):
+            continue
+        if p['giltig_till'] == '2027-03-31' and p['giltig_fran'] != '' and not (
+                eget_fonster(p) and p['giltig_fran'] != eget_fonster(p)[0]):
+            continue
         bas = 'N12' if i in n12 else 'N12 (26.A-rad utanför N12:s lista, samma fel)'
         motiv = ('%s: 26.A-regel utan slutdatum gällde parallellt med 27.A efter 2027-04-01. 27.A-motsvarighet: %s.'
-                 % (bas, mot or 'saknas med samma ID-mönster; täckningen för 27.A prövas i steg 7'))
-        if p['giltig_fran'] == '':
-            logg.andra(p, 'giltig_fran', '2026-04-01', 'N12', motiv, 'P26_SLUT')
-        kräv(p['giltig_fran'] <= '2027-03-31', 'N12: giltig_fran efter 2027-03-31 i ' + i)
-        logg.andra(p, 'giltig_till', '2027-03-31', 'N12', motiv, 'P26_SLUT')
+                 % (bas, mot or 'saknas med samma ID-mönster; se täckningsluckan i kolumnen lucka'))
+        datera_26a(p, 'N12', motiv, 'P26_SLUT')
 
     # ---------------- N13: S17 januari–mars, S19 från 2027-04-01 ----------------
     p = rader['PV-004']
     logg.andra(p, 'giltig_fran', '2027-04-01', 'N13',
                'N13: S19 finns först i 27.A. Januari–mars 2027 gäller 26.A med S17 (MSG-P-DELNING-26, N27-05).', 'S17')
-    for i in ('MSG-P-DELNING-26', 'N27-05'):
+    for i in ('MSG-P-DELNING-26', 'N27-05', 'ENERGI-JAN'):
         p = rader[i]
-        motiv = 'N13: raden anger själv fönstret 2027-01-01–2027-03-31 (S17 och E2SE6A) men datumfälten var tomma.'
+        motiv = 'N13: raden anger själv fönstret 2027-01-01–2027-03-31 (S17 och E2SE6A vid energidelning) men datumfälten var tomma.'
+        if i == 'ENERGI-JAN':
+            motiv = 'N13 (samma fel utanför listan): radens situation är "energidelning under januari–mars 2027" men datumfälten var tomma.'
+            kräv(eget_fonster(p), 'N13: ENERGI-JAN saknar fönster')
         logg.andra(p, 'giltig_fran', '2027-01-01', 'N13', motiv, 'S17')
         logg.andra(p, 'giltig_till', '2027-03-31', 'N13', motiv, 'S17')
+    # Regelrader som kräver S19 men saknar startdatum: S19 finns först i 27.A.
+    for i in ('SENERGI-K-27-S17-FALSE', 'ENERGI-Z13S', 'ENERGI-Z18S', 'ENERGI-Z15S', 'V12', 'V48-B08'):
+        p = rader[i]
+        kräv(p['giltig_fran'] == '' and re.search(r'\bS19\b', p['regel']), 'N13: oväntad rad ' + i)
+        logg.andra(p, 'giltig_fran', '2027-04-01', 'N13',
+                   'N13 (samma fel utanför listan): raden kräver S19, som finns först i 27.A (från 2027-04-01), men saknade startdatum. '
+                   'Januari–mars 2027 gäller S17.', 'S17')
 
     # ---------------- N14: sistahand från 2027-07-01 ----------------
     for i in N['N14']:
@@ -686,18 +821,23 @@ def main():
                  'Gäller från 2027-07-01.')
         logg.andra(p, 'giltig_fran', '2027-07-01', 'N14', motiv, 'SISTAHAND')
         logg.andra(p, 'giltig_till', '', 'N14', motiv, 'SISTAHAND')
-    # Samma fel i ägarbeslutsraden för fält 260 (BESLUT, daterad 2027-04-01). Källan vinner: lagens datum gäller.
-    p = rader['P27-PF-Z04A-260-LUCKA']
-    kräv(p['giltig_fran'] == '2027-04-01' and p['regel'].startswith('Från 2027-04-01: ett Z04A'), 'N14: oväntad text i -LUCKA-raden')
-    motiv = ('N14 (samma fel i BESLUT-raden utanför listan): sistahandsavvisningen var daterad 2027-04-01, före lagens 2027-07-01. '
-             'Datumet följer lagen; ägarbeslutets felkod (ERC 42, A904 260) står kvar.')
-    logg.andra(p, 'giltig_fran', '2027-07-01', 'N14', motiv, 'SISTAHAND')
-    logg.ersatt(p, r'^Från 2027-04-01: ett Z04A', 'Från 2027-07-01: ett Z04A', 'N14', motiv, 'SISTAHAND',
-                falt=list(TEXTFALT), flaggor=re.M)
-    logg.ersatt(p, r'förväntat: Från 2027-04-01: ett Z04A', 'förväntat: Från 2027-07-01: ett Z04A', 'N14', motiv, 'SISTAHAND',
-                falt=['testfall'])
-    logg.ersatt(p, r'PRODAT fält 260: Från 2027-04-01: ett Z04A', 'PRODAT fält 260: Från 2027-07-01: ett Z04A', 'N14', motiv,
-                'SISTAHAND', falt=['forvantat_beteende'])
+    # Samma fel i ägarbeslutsraderna (BESLUT, daterade 2027-04-01) och i en odaterad källrad. Källan vinner: lagens datum gäller
+    # för sistahandsavvisningen. Kontrollen av fält 260 för anvisad leverantör finns i Bilaga 4 s. 125 i både 26.A och 27.A, så om den
+    # ska gälla redan 2027-04-01–06-30 är ägarens val (fråga i README).
+    motiv_260 = ('N14 (samma fel utanför listan): sistahandsavvisningen var daterad före lagens 2027-07-01 (SFS 2026:1282 1 §). Datumet '
+                 'följer lagen; ägarbeslutets felkod (ERC 42, A904 260) står kvar. Bilaga 4 s. 125 har kontrollen av fält 260 i både 26.A '
+                 '("anvisad leverantör") och 27.A ("anvisad leverantör / sistahandsleverantör"), så om kontrollen för anvisad leverantör ska '
+                 'gälla redan 2027-04-01–06-30 styrs av ägarens val; frågan ställs till ägaren (README).')
+    for i in ('P27-PF-Z04A-260-LUCKA', 'V32-S-01-LUCKA', 'Z04A-P27-ACK'):
+        p = rader[i]
+        kräv(p['giltig_fran'] == '2027-04-01' and 'Från 2027-04-01: ett Z04A' in p['regel'], 'N14: oväntad text i ' + i)
+        logg.andra(p, 'giltig_fran', '2027-07-01', 'N14', motiv_260, 'BIL4_260')
+        logg.ersatt(p, r'Från 2027-04-01: ett Z04A', 'Från 2027-07-01: ett Z04A', 'N14', motiv_260, 'BIL4_260')
+    p = rader['V32-AK-Z04A-ROLE-SL']
+    kräv(p['giltig_fran'] == '' and 'sistahandsrollen' in p['regel'], 'N14: oväntad text i V32-AK-Z04A-ROLE-SL')
+    logg.andra(p, 'giltig_fran', '2027-07-01', 'N14',
+               'N14 (samma fel utanför listan): raden avser P27:s sistahandsroll med avvisning men saknade datum; sistahandsrollen gäller '
+               'från 2027-07-01 (SFS 2026:1282 1 §).', 'BIL4_260')
 
     # ---------------- N15: lagdatum ----------------
     N15_DATUM = OrderedDict([
@@ -783,24 +923,107 @@ def main():
     for i in M_LISTOR['M6']:
         p = rader[i]
         logg.andra(p, 'hantering',
-                   'manuell: bilateralt meddelande (E74/S07) som avgörs manuellt i varje fall (ägarbeslut 2026-12-07; beslut AP-B6)',
-                   'M6', 'M6: E74 och S07 ingår i rollen men är bilaterala. Ägaren har beslutat manuell hantering.', 'E74S07')
+                   'manuell: bilateralt meddelande (E74/S07) som avgörs manuellt i varje fall (rättningsplanen 2026-12-07; beslut AP-B6)',
+                   'M6', 'M6: E74 och S07 ingår i rollen men är bilaterala. Enligt rättningsplanen avgörs de manuellt.', 'E74S07')
 
-    # ---------------- Flytt till UTANFÖR (M4, M5, M9, M11, N17, N20) ----------------
-    FLYTT = [
-        ('M4', M_LISTOR['M4'], 'AVGRANSNING', 'Allmän APERAK 05.B för DELFOR/MSCONS ligger utanför rollerna DDQ och DGI'),
-        ('M5', M_LISTOR['M5'], 'AVGRANSNING', 'Nätföretagets sändkrav (AI-detalj 12–17, BI-detalj 6); ingen kontroll hos Gridex'),
-        ('M9', M_LISTOR['M9'], 'AVGRANSNING', 'Energidelning: överlåtarens, organisatörens och nätets skyldigheter'),
-        ('M11', M_LISTOR['M11'], 'AVGRANSNING', 'Nätägarens eller BRP:s roll, eller nätets skyldighet'),
-        ('N17', N['N17'], 'EIFS_NAT', 'Nätföretagets skyldighet ("Nätföretaget ska …")'),
-        ('N20', N['N20'], 'ESETT_GAS', 'eSett-, BRP- eller gaskrav (gas ligger utanför första etappen)'),
+    # ---------------- Rollfynd: flytta, eller behåll med märkning (M4, M5, M9, M11, N17, N20) ----------------
+    # Radvis prövning: en rad flyttas bara när den saknar Gridex del. Rader där Gridex är aktör behålls utan märkning;
+    # rader där Gridex tar emot, kontrollerar eller bevakar behålls med ansvar och gridex_del.
+    REFKOL = re.compile(r'^(Käll|Officiell|Kompletterande)', re.I)
+    GRIDEX_AKTOR = re.compile(
+        r'(?:^|[.;:!?]\s+|\b(?:Ansvarig roll|Ansvar):\s*)(?:Elleverantören|Elhandelsföretag(?:et)?|Elhandlaren|Leverantören|'
+        r'Avgående elleverantör|Tillträdande elleverantör|Den berättigade parten|Berättigad part|Ett ombud|Energitjänsteföretag(?:et)?)\b'
+        r'|leverantörer med Ediel-avtal ska göra AGT', re.I)
+    GRIDEX_TERM = re.compile(r'elleverantör|elhandel|leverantör|berättigad|energitjänst|ombud|\bDGI\b|\bDDQ\b|Gridex|APERAK|mottagare', re.I)
+
+    def rolltext(p):
+        return ' '.join([p['regel']] + [str(v) for k, v in (p.get('kolumner') or {}).items() if not REFKOL.match(k)])
+
+    def pröva_roll(p):
+        k = p.get('kolumner') or {}
+        if p['flik'] == 'Ediel provsteg' and k.get('Roll') in ('nätägare', 'balansansvarig part'):
+            return 'FLYTTA', 'provsteg för rollen %s (testaktör), inte för DDQ/DGI' % k.get('Roll')
+        m = GRIDEX_AKTOR.search(p['regel'])
+        if m:
+            return 'GRIDEX', 'Gridex roll är aktör i raden ("%s")' % m.group(0).strip(' .;:')
+        m = GRIDEX_TERM.search(rolltext(p))
+        if m:
+            return 'MOTTAG', 'raden berör Gridex som mottagare eller part ("%s")' % m.group(0)
+        return 'FLYTTA', 'ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning'
+
+    BEHALL_KRAV = {  # granskarnas uttryckliga krav (PR #1338)
+        'M5': set(M_LISTOR['M5']),
+        'M11': {'H-7.4.3-03', 'H-7.4.3-04', 'H-7.5.4-04', 'V44-VD08-R09', 'V49-SE-R-AGENT', 'V49-SE-R-SVK-TEST-SVAR'},
+        'N20': {'OM-01', 'Z09B-ESETT-DAILY-14-HANDBOOK'},
+    }
+    flytt_skal = OrderedDict()   # id -> skäl (för README)
+    behallna = OrderedDict()     # id -> (fynd, utfall, skäl)
+    ROLLFYND = [
+        ('M4', M_LISTOR['M4'], 'AVGRANSNING', None),
+        ('M5', M_LISTOR['M5'], 'AVGRANSNING', 'M5'),
+        ('M9', M_LISTOR['M9'], 'AVGRANSNING', None),
+        ('M11', M_LISTOR['M11'], 'AVGRANSNING', 'pröva'),
+        ('N17', N['N17'], 'EIFS_NAT', 'pröva'),
+        ('N20', N['N20'], 'ESETT_GAS', 'N20'),
     ]
-    for fynd, ids, kalla_nyckel, skal in FLYTT:
+    FAST_SKAL = {
+        'M4': 'Allmän APERAK 05.B för DELFOR/MSCONS ligger utanför rollerna DDQ och DGI',
+        'M9': 'Energidelning: överlåtarens, organisatörens och nätets skyldigheter (Gridex är inte organisatör)',
+    }
+
+    def behall(fynd, i, utfall, skal, kalla_nyckel):
+        p = rader[i]
+        behallna[i] = (fynd, utfall, skal)
+        if utfall != 'MOTTAG':
+            return
+        motiv = '%s: raden prövad för sig och behålls (%s).' % (fynd, skal)
+        ansvar = {'M5': 'nätföretaget (skapar AI- och BI-listan)',
+                  'N20': 'eSett och balansansvarig (registrering)'}.get(fynd, 'nätföretaget eller annan roll enligt raden')
+        gdel = {'M5': 'Gridex läser och kontrollerar listan',
+                'N20': 'styr när Gridex sänder Z09B'}.get(fynd, 'mottagning, kontroll eller bevakning hos Gridex')
+        logg.andra(p, 'ansvar', ansvar, fynd, motiv, kalla_nyckel)
+        logg.andra(p, 'gridex_del', gdel, fynd, motiv, kalla_nyckel)
+
+    for fynd, ids, kalla_nyckel, satt_sätt in ROLLFYND:
         for i in ids:
-            if i in flyttas:
-                flyttas[i][0].append(fynd)
+            p = rader[i]
+            if satt_sätt is None:
+                utfall, skal = 'FLYTTA', FAST_SKAL[fynd]
+            elif satt_sätt == 'M5':
+                utfall, skal = 'MOTTAG', 'AI- och BI-listan går från nätet till elhandlaren, som läser och kontrollerar den'
+            elif satt_sätt == 'N20':
+                if i in BEHALL_KRAV['N20']:
+                    utfall, skal = 'MOTTAG', 'eSett- och BRP-registreringen styr när Gridex sänder Z09B'
+                else:
+                    utfall, skal = 'FLYTTA', ('Gasmarknaden ligger utanför första etappen' if re.search(r'\bgas', p['regel'], re.I)
+                                              else 'eSetts och BRP:s registrering utan Gridex del')
+            else:
+                utfall, skal = pröva_roll(p)
+            if i in BEHALL_KRAV.get(fynd, ()):
+                kräv(utfall != 'FLYTTA', '%s: %s ska behållas enligt granskningen' % (fynd, i))
+            if utfall == 'FLYTTA':
+                if i in flyttas:
+                    flyttas[i][0].append(fynd)
+                    continue
+                flyttas[i] = ([fynd], skal, kalla_nyckel)
+                flytt_skal[i] = (fynd, skal)
                 continue
-            flyttas[i] = ([fynd], skal, kalla_nyckel)
+            behall(fynd, i, utfall, skal, kalla_nyckel)
+    # En grundrad vars delrad (-SVAR, -LUCKA, -GRIDEX …) behålls har Gridex del och behålls också.
+    andrat = True
+    while andrat:
+        andrat = False
+        for i in list(flytt_skal):
+            fynd = flytt_skal[i][0]
+            if fynd not in ('M11', 'N17'):
+                continue
+            delrader = [i + s for s in ('-SVAR', '-SVAR2', '-LUCKA', '-GRIDEX', '-EDIEL') if i + s in rader and i + s not in flyttas]
+            if delrader:
+                kalla_nyckel = flyttas[i][2]
+                del flyttas[i]
+                del flytt_skal[i]
+                behall(fynd, i, 'MOTTAG', 'grundrad till den behållna raden %s' % ', '.join(delrader), kalla_nyckel)
+                andrat = True
 
     # ---------------- D35: kvittensens version under övergången ----------------
     d35_mall = OrderedDict((k, '') for k in v54[0].keys())
@@ -850,10 +1073,153 @@ def main():
         })
         d35_nya.append(r)
         logg.poster.append(OrderedDict([
-            ('rad_id', i), ('fynd_id', 'D35'), ('falt', '(ny rad)'), ('fore', ''), ('efter', regel),
+            ('rad_id', i), ('fynd_id', 'D35'), ('falt', '(ny rad)'), ('fore', None), ('efter', regel),
             ('motiv', 'D35: kvittensens version under övergången 2027-04-01–04-14 avgörs ur källan.'),
             ('kalla', K[kn][0]), ('citat', K[kn][1]),
         ]))
+
+    # N27-11, som D35 bygger på: sändning med E2SE7A från 2027-04-01 utan slutdatum (mottagning av E2SE6A t.o.m. 04-14 står i texten).
+    p = rader['N27-11']
+    motiv = ('D35: N27-11 hade giltig_till 2027-04-14, vilket strider mot regeltexten "Från 2027-04-01 sänds PRODAT och PRODAT-APERAK '
+             'med UNH-version E2SE7A". Raden gäller från 2027-04-01 utan slutdatum; mottagningen av E2SE6A till och med 2027-04-14 '
+             'står i texten och i V55-D35-KVITTENS-MOTTAG.')
+    logg.andra(p, 'giltig_fran', '2027-04-01', 'D35', motiv, 'T14')
+    logg.andra(p, 'giltig_till', '', 'D35', motiv, 'T14')
+
+    # ---------------- M8: helgflytt för de tredagarsfrister som gäller till och med 2026-12-30 ----------------
+    HELG = (' Infaller sista dagen på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton flyttas '
+            'fristen till nästa vardag (lag (1930:173) 2 §).')
+    for i, exempel in (('TF-10', ''), ('GT7-02-SVAR', ' En Z03L mottagen 2026-12-28, -29 eller -30 har därför frist 2027-01-04.'),
+                       ('Z04L-Z04LK-CONFIRM-3D', ' En Z03L mottagen 2026-12-28, -29 eller -30 har därför frist 2027-01-04.')):
+        p = rader[i]
+        kräv(p['giltig_till'] == '2026-12-30', 'M8: oväntat datum i ' + i)
+        motiv = ('M8: tredagarsfristen (EIFS 11 kap. 6 och 9 §§) saknade helgflytt. Enligt lag (1930:173) 2 § flyttas en frist som '
+                 'slutar på en helgdag till nästa vardag.')
+        logg.andra(p, 'regel', p['regel'].rstrip() + HELG + exempel, 'M8', motiv, 'HELGFLYTT')
+        logg.andra(p, 'kalla_sida', p['kalla_sida'] + '; lag (1930:173) 2 §', 'M8', motiv, 'HELGFLYTT')
+        logg.andra(p, 'kalla_citat', p['kalla_citat'] + ' | Lag (1930:173) 2 §: "Infaller den tid … på en söndag, annan allmän '
+                   'helgdag, lördag, midsommarafton, julafton eller nyårsafton, får åtgärden vidtas nästa vardag."', 'M8', motiv, 'HELGFLYTT')
+
+    # ---------------- E2SE6A och S17 utan slutdatum (rader utan 26.A-ID) ----------------
+    UNDANTAG_OVERGANG = re.compile(r'E2SE7A|\bS19\b|27\.A|27-A|övergång|2027-04|april 2027|1 april', re.I)
+
+    def kraver_e2se6a(p):
+        return (p['sakerhet'] != 'INFO' and p['utgava'] != '26.A r4 + 27.A r1' and 'E2SE6A' in p['regel']
+                and not UNDANTAG_OVERGANG.search(p['regel']))
+
+    def kraver_s17_energidelning(p):
+        return (p['sakerhet'] != 'INFO' and re.search(r'\bS17\b', p['regel']) and re.search(r'energidelning', p['regel'], re.I)
+                and not UNDANTAG_OVERGANG.search(p['regel']) and not re.search(r'\bS17\b[^.]{0,40}\b(används ej|inte)\b', p['regel']))
+
+    e2se6a_daterade = []
+    for p in rader.values():
+        if p['id'] in flyttas or (p['giltig_till'] and p['giltig_till'] <= '2027-04-14'):
+            continue
+        s17 = kraver_s17_energidelning(p)
+        if not (kraver_e2se6a(p) or s17):
+            continue
+        kräv(not p['giltig_fran'] or p['giltig_fran'] <= '2027-03-31', 'E2SE6A/S17: start efter 2027-03-31 i ' + p['id'])
+        bas = ('N12 (samma fel utanför N12:s lista): raden kräver %s men har inget 26.A-ID och saknade slutdatum.'
+               % ('S17 vid energidelning' if s17 else 'E2SE6A'))
+        if s17:
+            motiv = bas + ' S17 används vid energidelning bara januari–mars 2027 (P 26.A §2.3 not 1); därefter S19.'
+            if not p['giltig_fran']:
+                logg.andra(p, 'giltig_fran', '2027-01-01', 'N12', motiv, 'S17')
+            logg.andra(p, 'giltig_till', '2027-03-31', 'N12', motiv, 'S17')
+        elif p['riktning'] == 'skickar':
+            motiv = bas + ' Sändning med E2SE6A sker till och med 2027-03-31.'
+            logg.andra(p, 'giltig_till', '2027-03-31', 'N12', motiv, 'E2SE6A_SLUT')
+        else:
+            motiv = (bas + ' Raden gäller sändning och mottagning: sändning till och med 2027-03-31, mottagning till och med 2027-04-14 '
+                     '(T §1.4). Slutdatumet är 2027-04-14 och regeltexten anger sändningens slut.')
+            logg.andra(p, 'giltig_till', '2027-04-14', 'N12', motiv, 'E2SE6A_SLUT')
+            if p['riktning'] != 'tar emot':
+                logg.andra(p, 'regel', 'Sändning med E2SE6A till och med 2027-03-31; mottagning av E2SE6A till och med 2027-04-14 '
+                           '(T 24.A r7 §1.4). ' + p['regel'], 'N12', motiv, 'E2SE6A_SLUT')
+        e2se6a_daterade.append(p['id'])
+
+    # ---------------- Täckning från 2027-04-01: lucka per kluster för 26.A-rader utan 27.A-motsvarighet ----------------
+    luckrader = []
+    kluster_27a = OrderedDict()
+    for i in utan_motsvarighet:
+        if i in flyttas or rader[i]['sakerhet'] in ('INFO', 'PROV'):
+            continue
+        kluster_27a.setdefault(rader[i]['flik'], []).append(i)
+    for nr, (flik, ids) in enumerate(kluster_27a.items(), start=1):
+        lucka_id = 'L-V55-27A-%02d' % nr
+        rad_id = 'V55-LUCKA-27A-%02d' % nr
+        motiv = ('N12: 26.A-raden har slutdatum 2027-03-31 men ingen 27.A-rad med samma ID-mönster. Täckningen från 2027-04-01 är '
+                 'inte prövad mot P 27.A r1; luckan %s (rad %s) gäller tills den är prövad.' % (lucka_id, rad_id))
+        for i in ids:
+            p = rader[i]
+            logg.andra(p, 'lucka', list(p['lucka']) + [lucka_id], 'N12', motiv, 'TACKNING_27A')
+        energi = flik == 'Fält vid energidelning'
+        regel = ('Från 2027-04-01 saknas 27.A-rader för klustret "%s" (%d rader ur 26.A med slutdatum 2027-03-31, till exempel %s). '
+                 'Tillfälligt val tills P 27.A r1 är prövad för klustret (steg 7): fältkatalogens 27.A-rader (FK-P27-PF-*) gäller för fält '
+                 'och status; klustrets 26.A-rader används som referens för kombinationer och villkor, med profil E2SE7A, och en avvikelse '
+                 'ger handläggning i stället för automatisk avvisning.%s'
+                 % (flik, len(ids), ', '.join(ids[:3]),
+                    ' 27.A:s energidelning använder S19 (Marknadsfält energidelning, Z13S/Z14S/Z15S/Z18S-F-*); kopplingen till de rader '
+                    'som finns där är inte prövad.' if energi else ''))
+        r = OrderedDict(d35_mall)
+        r.update({
+            'id': rad_id, 'sakerhet': 'LUCKA',
+            'sakerhet_grund': ('Omgång 20 (granskning av PR #1338): ingen regel får tyst sakna rad från 2027-04-01. Källan för 27.A är inte '
+                               'prövad för klustret; luckan %s är öppen och pekar på steg 7.' % lucka_id),
+            'lucka': [lucka_id], 'typ': 'regel', 'flik': 'Ändringar v55', 'rad': 100 + nr, 'befintligt_id': rad_id,
+            'meddelande': 'PRODAT', 'variant': '', 'falt': 'X', 'giltig_fran': '2027-04-01', 'giltig_till': '',
+            'roll': 'Ej angiven (DDQ och DGI)', 'riktning': 'ej angiven', 'regel': regel,
+            'forvantat_beteende': 'Från 2027-04-01 finns en uttrycklig regel för klustret "%s": 27.A-fältkatalogen gäller, och en avvikelse '
+                                  'från 26.A-kombinationerna ger handläggning.' % flik,
+            'testfall': 'Indata: meddelande med E2SE7A inom klustret "%s" efter 2027-04-01; förväntat: fältkontroll enligt FK-P27-PF-*, '
+                        'avvikelse mot 26.A-kombinationen ger handläggning, inte automatisk avvisning.' % flik,
+            'kalla_dokument': 'PRODAT/APERAK P 27.A r1', 'kalla_sida': K['TACKNING_27A'][0], 'kalla_citat': K['TACKNING_27A'][1],
+            'citat_typ': 'utdrag', 'provar_regel': '',
+            'kolumner': OrderedDict([('Kluster', flik), ('Antal 26.A-rader', str(len(ids))), ('Lucka', lucka_id)]),
+            'utgava': '27.A r1', 'ansvar': '', 'gridex_del': '', 'hantering': '', 'andringar_v55': ['N12'],
+        })
+        luckrader.append(r)
+        logg.poster.append(OrderedDict([
+            ('rad_id', rad_id), ('fynd_id', 'N12'), ('falt', '(ny rad)'), ('fore', None), ('efter', regel),
+            ('motiv', 'N12: täckningslucka från 2027-04-01 för klustret "%s" (%d rader utan 27.A-motsvarighet).' % (flik, len(ids))),
+            ('kalla', K['TACKNING_27A'][0]), ('citat', K['TACKNING_27A'][1]),
+        ]))
+
+    # ---------------- Hänvisningar till flyttade rader ----------------
+    flyttade = set(flyttas)
+    SUFFIX = ('-GRIDEX', '-LUCKA', '-SVAR', '-SVAR2', '-EDIEL')
+    id_rx = re.compile(r'(?<![\w-])(' + '|'.join(re.escape(i) for i in sorted(flyttade, key=len, reverse=True)) + r')(?![\w-])')
+
+    def hanvisningar(p):
+        ref = set()
+        for s in SUFFIX:
+            if p['id'].endswith(s) and p['id'][:-len(s)] in flyttade:
+                ref.add(p['id'][:-len(s)])
+        texter = [p['regel'], p['forvantat_beteende'], p['testfall'], p['provar_regel'], p['befintligt_id']]
+        texter += [str(v) for k, v in (p.get('kolumner') or {}).items() if k not in ('Prov-ID', 'Regel-ID', 'Rad-ID', 'Kontroll-ID')
+                   or str(v) != p['id']]
+        for t in texter:
+            for m in id_rx.finditer(t):
+                if m.group(1) != p['id']:
+                    ref.add(m.group(1))
+        return sorted(ref)
+
+    hanvisande = OrderedDict()
+    for p in rader.values():
+        if p['id'] in flyttade:
+            continue
+        ref = hanvisningar(p)
+        if not ref:
+            continue
+        hanvisande[p['id']] = ref
+        fynd = flyttas[ref[0]][0][0]
+        motiv = ('%s: raden hänvisar till %s, som är flyttad till UTANFÖR i omgång 20. Hänvisningen märks i sakerhet_grund.'
+                 % (fynd, ', '.join(ref)))
+        logg.andra(p, 'sakerhet_grund', p['sakerhet_grund'] + ' Omgång 20: hänvisade rader flyttade till UTANFÖR: %s '
+                   '(regler_v55_utanfor.jsonl.gz).' % ', '.join(ref), fynd, motiv, 'HANVISNING')
+        if p['sakerhet'] == 'PROV' and p['provar_regel'] in flyttade:
+            logg.andra(p, 'provar_regel', 'okopplad', fynd,
+                       'Provet pekade på %s, som flyttats till UTANFÖR. Provet blir okopplat.' % p['provar_regel'], 'HANVISNING')
 
     # ---------------- Bygg utdata ----------------
     ut = []
@@ -884,14 +1250,7 @@ def main():
         for ny in nya_efter.get(i, []):
             ut.append(ny)
     ut.extend(d35_nya)
-
-    # provar_regel som pekar på flyttade rader
-    flyttade = set(flyttas)
-    for p in ut:
-        if p['sakerhet'] == 'PROV' and p['provar_regel'] in flyttade:
-            gammal = p['provar_regel']
-            logg.andra(p, 'provar_regel', 'okopplad', flyttas[gammal][0][0],
-                       'Provet pekade på %s, som flyttats till UTANFÖR. Provet blir okopplat.' % gammal, flyttas[gammal][2])
+    ut.extend(luckrader)
 
     utanfor = []
     for u in v54_utanfor:
@@ -916,26 +1275,69 @@ def main():
     def kontroll(namn, beskrivning, traffar):
         kontroller[namn] = (beskrivning, traffar)
 
+    per_id = {p['id']: p for p in ut}
+
     kontroll('inga_omojliga_intervall', 'giltig_fran och giltig_till är ifyllda och giltig_fran > giltig_till',
              [p['id'] for p in ut if p['giltig_fran'] and p['giltig_till'] and p['giltig_fran'] > p['giltig_till']])
     kontroll('inga_26A_utan_slutdatum', 'utgava = "26.A r4" och giltig_till är inte 2027-03-31 eller tidigare',
              [p['id'] for p in ut if p['utgava'] == '26.A r4' and not (p['giltig_till'] and p['giltig_till'] <= '2027-03-31')])
+    kontroll('e2se6a_och_s17_utan_slutdatum',
+             'regeltexten kräver E2SE6A, eller S17 vid energidelning, utan att nämna övergången, och giltig_till är inte 2027-04-14 eller tidigare',
+             [p['id'] for p in ut if (kraver_e2se6a(p) or kraver_s17_energidelning(p))
+              and not (p['giltig_till'] and p['giltig_till'] <= '2027-04-14')])
+    kontroll('radens_eget_fonster', 'radens gren eller situation anger 2027-01-01–2027-03-31 men datumfälten säger något annat',
+             [p['id'] for p in ut if eget_fonster(p) and (p['giltig_fran'], p['giltig_till']) != eget_fonster(p)])
+
     def ingen_kontroll(p):
         t = radtext(p)
         return bool(re.search(r'ingen kontroll', t, re.I)) and positiv_41_42(t)
 
     kontroll('ingen_kontroll_och_erc_41_42', 'raden säger "ingen kontroll" och kräver samtidigt ERC 41/42 (inte negerat)',
              [p['id'] for p in ut if ingen_kontroll(p)])
+
+    def meningar(t):
+        return {' '.join(s.split()) for s in re.split(r'(?<=[.!?])\s+|\n', t or '') if len(s.strip()) >= 25}
+
+    motsagelser = set()
+    for post in logg.poster:
+        if not post['falt'].startswith('kolumner.') or not isinstance(post['fore'], str) or post['rad_id'] not in per_id:
+            continue
+        borttagna = meningar(post['fore']) - meningar(post['efter'])
+        p = per_id[post['rad_id']]
+        regeltext = ' '.join(' '.join(p[f].split()) for f in TEXTFALT)
+        if any(s in regeltext for s in borttagna):
+            motsagelser.add(p['id'])
+    for p in ut:
+        alla = radtext(p)
+        if '{felposition_i_7111}' in alla and '242_SAKNAS_I_FÖRSTA_7110' in alla:
+            motsagelser.add(p['id'])
+    kontroll('kolumn_och_regel_samstammiga', 'ett utfall som rättats i en kolumn står kvar i regel, förväntat beteende eller testfall',
+             sorted(motsagelser))
     raknare = Counter(p['id'] for p in ut) + Counter(u['id'] for u in utanfor)
     kontroll('unika_id', 'samma id förekommer mer än en gång i regler_v55 och arkivet tillsammans',
              sorted(i for i, n in raknare.items() if n > 1))
 
-    def har_kalla(p):
-        if p['sakerhet'] in ('KÄLLA', 'HÄRLEDD'):
-            return all(str(p[f]).strip() for f in ('kalla_dokument', 'kalla_sida', 'kalla_citat'))
-        return any(str(p[f]).strip() for f in ('kalla_dokument', 'kalla_sida', 'kalla_citat', 'sakerhet_grund'))
+    kalla_kategori = Counter()
+    endast_grund = []
 
-    kontroll('varje_rad_har_kalla', 'KÄLLA/HÄRLEDD utan dokument, sida och citat, eller annan nivå utan källa och grund',
+    def har_kalla(p):
+        dok, sida, cit, grund = (str(p[f]).strip() for f in ('kalla_dokument', 'kalla_sida', 'kalla_citat', 'sakerhet_grund'))
+        if p['sakerhet'] in ('KÄLLA', 'HÄRLEDD'):
+            kat = 'dokument, sida och citat' if dok and sida and cit else 'KÄLLA/HÄRLEDD utan dokument, sida eller citat'
+        elif dok and cit:
+            kat = 'dokument och citat'
+        elif dok:
+            kat = 'dokument utan citat'
+        elif grund:
+            kat = 'endast sakerhet_grund'
+            if p['sakerhet'] not in ('INFO', 'PROV'):
+                endast_grund.append(p['id'])
+        else:
+            kat = 'ingen källa'
+        kalla_kategori[(p['sakerhet'], kat)] += 1
+        return kat not in ('KÄLLA/HÄRLEDD utan dokument, sida eller citat', 'ingen källa')
+
+    kontroll('varje_rad_har_kalla', 'KÄLLA/HÄRLEDD utan dokument, sida och citat, eller rad utan både dokument och sakerhet_grund',
              [p['id'] for p in ut if not har_kalla(p)])
     kontroll('giltig_till_ej_null', 'giltig_fran eller giltig_till är null (ska vara tom sträng)',
              [p['id'] for p in ut if p['giltig_fran'] is None or p['giltig_till'] is None])
@@ -946,10 +1348,68 @@ def main():
              [p['id'] for p in ut + utanfor if p['andringar_v55'] and p['id'] not in andrade])
     kontroll('varje_post_har_kalla_och_fynd', 'ändringspost utan källa, citat, motiv eller fynd-id',
              [post['rad_id'] for post in logg.poster if not all(post[f] for f in ('kalla', 'citat', 'motiv', 'fynd_id'))])
-    kontroll('sistahand_fore_2027_07_01', 'rad med utgava 27.A r1 som avvisar för sistahand och gäller före 2027-07-01',
-             [p['id'] for p in ut if p['id'].startswith('P27-PF-Z04A-260') and p['giltig_fran'] < '2027-07-01'])
-    kontroll('s19_fore_2027_04_01', 'rad som kräver S19 och gäller före 2027-04-01 (S17 gäller januari–mars)',
-             [p['id'] for p in ut if re.search(r'CAV\+S19', p['regel']) and p['giltig_fran'] and p['giltig_fran'] < '2027-04-01'])
+
+    # Sistahand och S19: alla regelrader (INFO och PROV undantagna, prov använder medvetet fel kod) och all text utom källhänvisningar.
+    ID_ELLER_KALLA = re.compile(r'^(Käll|Officiell|Kompletterande|Återanvänd|.*-ID$|.*ID$)', re.I)
+    NEG = re.compile(r'\b(ingen|inte|ej|aldrig|utan|fel)\b', re.I)
+    SH_KRAV = re.compile(r'sistahand\w*[^.]{0,60}\b(bör|ska) avvisa|\bavvisa\w*[^.]{0,60}sistahand', re.I)
+    SH_DATUM = re.compile(r'2027-07-01|1 juli|juli 2027|efter juni|från juli', re.I)
+    S19_KRAV = re.compile(r'(använd\w*|ange\w*|sänd\w*|bygg\w*|kräver|ska vara|CAV\+)\s*[^.]{0,30}\bS19\b'
+                          r'|\bS19\b[^.]{0,30}\b(används|krävs|ska användas)\b', re.I)
+    S19_DATUM = re.compile(r'2027-04-01|1 april|april 2027|27\.A|27-A|P27|från april|E2SE7A|aprilgränsen', re.I)
+
+    def satser(p):
+        texter = [p['regel'], p['forvantat_beteende'], p['testfall']]
+        texter += [str(v) for k, v in (p.get('kolumner') or {}).items() if not ID_ELLER_KALLA.match(k)]
+        for t in texter:
+            for s in re.split(r'(?<=[.;!?])\s+|\n| · | \| | ⇒ ', t):
+                yield s
+
+    def bryter(p, krav, datum, grans):
+        if p['sakerhet'] in ('INFO', 'PROV') or (p['giltig_fran'] and p['giltig_fran'] >= grans):
+            return False
+        return any(krav.search(s) and not datum.search(s) and not NEG.search(s) for s in satser(p))
+
+    kontroll('sistahand_fore_2027_07_01', 'regelrad som kräver sistahandsavvisning (i någon text) och gäller före 2027-07-01',
+             [p['id'] for p in ut if bryter(p, SH_KRAV, SH_DATUM, '2027-07-01')])
+    kontroll('s19_fore_2027_04_01', 'regelrad som kräver S19 (i någon text) och gäller före 2027-04-01',
+             [p['id'] for p in ut if bryter(p, S19_KRAV, S19_DATUM, '2027-04-01')])
+    flyttade_ids = {u['id'] for u in utanfor}
+    id_rx_alla = re.compile(r'(?<![\w-])(' + '|'.join(re.escape(i) for i in sorted(flyttade, key=len, reverse=True)) + r')(?![\w-])')
+
+    def omarkerad_hanvisning(p):
+        ref = set()
+        for s in SUFFIX:
+            if p['id'].endswith(s) and p['id'][:-len(s)] in flyttade:
+                ref.add(p['id'][:-len(s)])
+        texter = [p['regel'], p['forvantat_beteende'], p['testfall'], p['provar_regel'], p['befintligt_id']]
+        texter += [str(v) for v in (p.get('kolumner') or {}).values()]
+        for t in texter:
+            for m in id_rx_alla.finditer(t):
+                if m.group(1) != p['id']:
+                    ref.add(m.group(1))
+        return [r for r in ref if r not in p['sakerhet_grund']] or (p['provar_regel'] in flyttade_ids)
+
+    kontroll('hanvisning_till_flyttad_rad', 'rad hänvisar till en rad i UTANFÖR utan att hänvisningen är märkt, eller prov kopplat till en sådan rad',
+             [p['id'] for p in ut if omarkerad_hanvisning(p)])
+    def blandad_period(rad_id, period):
+        p = per_id[rad_id]
+        fel = r'från 2027-07-01|bör avvisas|prövas mot fält 260' if period == 'A' else r'till och med 2027-06-30|tas alltid emot och behandlas;'
+        texter = [p['regel'], p['forvantat_beteende'], p['testfall']]
+        texter += [str(v) for k, v in p['kolumner'].items() if 'kolumner.' + k not in N07_REFKOLUMNER]
+        return any(re.search(fel, t) for t in texter)
+
+    delade = []
+    for i, (typ, ny) in n07_delade.items():
+        if typ == 'A':
+            delade += [(i, 'A'), (ny['id'], 'B')]
+        else:
+            delade.append((i, 'B'))
+    kontroll('n07_en_period_per_rad', 'en delad N07-rad beskriver den andra periodens utfall i något fält (källhänvisningar undantagna)',
+             [i for i, period in delade if blandad_period(i, period)])
+    kontroll('tackning_fran_2027_04_01', 'regelrad ur 26.A (slutdatum 2027-03-31) utan 27.A-motsvarighet och utan täckningslucka L-V55-27A-*',
+             [p['id'] for p in ut if p['utgava'] == '26.A r4' and p['sakerhet'] not in ('INFO', 'PROV') and not motsvarighet(p['id'])
+              and not any(str(x).startswith('L-V55-27A-') for x in p['lucka'])])
 
     # Diagnostik (inte krav): 26.A-citerade rader utan ID-utgåva och utan slutdatum
     diag_26a = [p['id'] for p in ut if p['utgava'] == '' and p['sakerhet'] not in ('INFO', 'PROV') and not p['giltig_till']
@@ -957,46 +1417,77 @@ def main():
                 and not re.search(r'27[.-]A|E2SE7A', p['kalla_dokument'] + ' ' + p['kalla_sida'] + ' ' + p['regel'])]
 
     alla_ok = all(not t for _, t in kontroller.values())
+    if not alla_ok:
+        for namn, (_, traff) in kontroller.items():
+            print('kontroll', namn, 'OK' if not traff else 'FEL %d: %s' % (len(traff), ', '.join(traff[:15])))
+        print('FEL: minst en kontroll misslyckades. Ingenting har skrivits.', file=sys.stderr)
+        return 1
 
-    # ---------------- Skriv ----------------
-    os.makedirs(args.ut, exist_ok=True)
-    f_regler = os.path.join(args.ut, 'regler_v55.jsonl.gz')
-    f_utanfor = os.path.join(args.ut, 'regler_v55_utanfor.jsonl.gz')
-    skriv_jsonl_gz(f_regler, ut)
-    skriv_jsonl_gz(f_utanfor, utanfor)
+    # ---------------- Skriv (till temporär katalog, flyttas in när allt är skrivet) ----------------
+    ut_katalog = os.path.abspath(args.ut)
+    os.makedirs(ut_katalog, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix='.bygg_v55_', dir=os.path.dirname(ut_katalog))
+    try:
+        skriv_alla(tmp, args, ut, utanfor, utanfor_nya, logg, indata, kontroller, alla_ok, fore_status, fore_utanfor,
+                   nyckelordning, N, N16_2027, N16_EJ, n01_extra, variant_n01, utan_motsvarighet, diag_26a, kalla_kategori,
+                   endast_grund, flytt_skal, behallna, hanvisande, e2se6a_daterade, luckrader, kluster_27a, n07_delade)
+        for namn in sorted(os.listdir(tmp)):
+            os.replace(os.path.join(tmp, namn), os.path.join(ut_katalog, namn))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
-    # Ändringar
-    def tsv(v):
-        return str(v).replace('\\', '\\\\').replace('\t', '\\t').replace('\r', '\\r').replace('\n', '\\n')
+    for namn, (_, traff) in kontroller.items():
+        print('kontroll', namn, 'OK' if not traff else 'FEL %d' % len(traff))
+    with open(os.path.join(ut_katalog, 'EXPORT_v55.json'), encoding='utf-8') as f:
+        print('versions_id:', json.load(f)['versions_id'])
+    print('rader v55:', len(ut), '| utanför:', len(utanfor), '| ändringsposter:', len(logg.poster))
+    return 0
+
+
+def tsv(v):
+    if v is None:
+        v = 'null'
+    elif not isinstance(v, str):
+        v = json.dumps(v, ensure_ascii=False)
+    return v.replace('\\', '\\\\').replace('\t', '\\t').replace('\r', '\\r').replace('\n', '\\n')
+
+
+def skriv_alla(tmp, args, ut, utanfor, utanfor_nya, logg, indata, kontroller, alla_ok, fore_status, fore_utanfor,
+               nyckelordning, N, N16_2027, N16_EJ, n01_extra, variant_n01, utan_motsvarighet, diag_26a, kalla_kategori,
+               endast_grund, flytt_skal, behallna, hanvisande, e2se6a_daterade, luckrader, kluster_27a, n07_delade):
+    skriv_jsonl_gz(os.path.join(tmp, 'regler_v55.jsonl.gz'), ut)
+    skriv_jsonl_gz(os.path.join(tmp, 'regler_v55_utanfor.jsonl.gz'), utanfor)
 
     rubrik = ['nr', 'rad_id', 'fynd_id', 'falt', 'fore', 'efter', 'motiv', 'kalla', 'citat']
     rader_tsv = ['\t'.join(rubrik)]
     for nr, post in enumerate(logg.poster, start=1):
         rader_tsv.append('\t'.join([str(nr)] + [tsv(post[k]) for k in rubrik[1:]]))
-    skriv_text(os.path.join(args.ut, 'ANDRINGAR_v55.tsv'), '\n'.join(rader_tsv) + '\n')
+    skriv_text(os.path.join(tmp, 'ANDRINGAR_v55.tsv'), '\n'.join(rader_tsv) + '\n')
 
     efter_status = Counter(p['sakerhet'] for p in ut)
     alla_status = sorted(set(fore_status) | set(efter_status))
     per_fynd_rader = OrderedDict()
     per_fynd_poster = Counter()
-    ordning = ['M%d' % n for n in range(1, 12)] + ['N%02d' % n for n in range(1, 23)] + ['D35']
-    for f in ordning:
+    for f in ['M%d' % n for n in range(1, 12)] + ['N%02d' % n for n in range(1, 23)] + ['D35']:
         per_fynd_rader[f] = set()
     for post in logg.poster:
         for f in post['fynd_id'].split(';'):
             per_fynd_rader.setdefault(f, set()).add(post['rad_id'])
             per_fynd_poster[f] += 1
 
+    UTGAVA_BESKRIVNING = ('Härledd utgåva. Fältkatalogens rader (FK-*): ur kolumnen Giltighet ("26.A r4" om den bara nämner 26.A eller '
+                          'E2SE6A, "27.A r1" om den bara nämner 27.A eller E2SE7A, "26.A r4 + 27.A r1" om båda). Övriga rader: ur ID '
+                          '("26.A r4" för P26- och PF-, "27.A r1" för P27-, "26.A r4 + 27.A r1" för P26P27-). Täckningsluckorna '
+                          'V55-LUCKA-27A-* har "27.A r1". Annars tom. En rad med "26.A r4" har alltid giltig_till 2027-03-31 eller tidigare.')
     meta = OrderedDict([
         ('version', VERSION), ('skapad', DATUM), ('bas', 'regelmatris v54, omgång 19b'),
         ('kallcommit', KALLCOMMIT), ('antal', len(ut)), ('fil', 'regler_v55.jsonl.gz'),
         ('format', 'gzip, JSON Lines: en post per rad (samma som v54, plus fälten nedan)'),
         ('falt', nyckelordning),
         ('nya_falt', OrderedDict([
-            ('utgava', 'Härledd ur ID: "26.A r4" (P26-, PF-, FK-PF-), "27.A r1" (P27-, FK-P27-), "26.A r4 + 27.A r1" (P26P27-), annars tom. '
-                       'En rad med utgava "26.A r4" har alltid giltig_till 2027-03-31 eller tidigare.'),
-            ('ansvar', 'Tom, eller den roll som kravet egentligen gäller när raden står kvar för Gridex del (M7, M8, N18, N19).'),
-            ('gridex_del', 'Gridex del av ett krav som ägs av någon annan (bevakning, mottagningskontroll, förväntat innehåll).'),
+            ('utgava', UTGAVA_BESKRIVNING),
+            ('ansvar', 'Tom, eller den roll som kravet egentligen gäller när raden står kvar för Gridex del (M5, M7, M8, M11, N17–N20).'),
+            ('gridex_del', 'Gridex del av ett krav som ägs av någon annan (bevakning, mottagning, kontroll, förväntat innehåll).'),
             ('hantering', 'Tom, eller "manuell: …" för rader som avgörs manuellt (M6: E74 och S07).'),
             ('andringar_v55', 'Fynd-id (M, N, D) som ändrat raden i omgång 20; detaljer i ANDRINGAR_v55.tsv.'),
         ])),
@@ -1005,16 +1496,41 @@ def main():
         ('utanfor', OrderedDict([('antal', len(utanfor)), ('fil', 'regler_v55_utanfor.jsonl.gz'),
                                   ('antal_omg20', len(utanfor_nya))])),
         ('giltighet', 'Tomt betyder att raden inte anger datum. PRODAT 26.A r4 gäller till och med 2027-03-31 och 27.A r1 från 2027-04-01. '
-                      'Mottagning av närmast föregående version till och med 2027-04-14 styrs av BD-01, N27-11 och V55-D35-KVITTENS-MOTTAG, '
-                      'inte av radernas giltig_till.'),
+                      'Mottagning av närmast föregående version till och med 2027-04-14 styrs av BD-01, N27-11 och V55-D35-KVITTENS-MOTTAG; '
+                      'rader som bara kräver E2SE6A och gäller både sändning och mottagning har giltig_till 2027-04-14 och anger sändningens slut i regeltexten.'),
         ('andringsposter', len(logg.poster)),
     ])
-    skriv_text(os.path.join(args.ut, 'regler_v55_meta.json'), json.dumps(meta, ensure_ascii=False, indent=1) + '\n')
+    skriv_text(os.path.join(tmp, 'regler_v55_meta.json'), json.dumps(meta, ensure_ascii=False, indent=1) + '\n')
 
-    # Kontrollrapport
+    # Granskningspunkter (PR #1338)
+    def rader_med(fynd, villkor=lambda post: True):
+        return {post['rad_id'] for post in logg.poster if fynd in post['fynd_id'].split(';') and villkor(post)}
+
+    fonster = [p['id'] for p in ut if p['giltig_fran'] == '2027-01-01' and p['giltig_till'] == '2027-03-31']
+    behall_per = Counter((v[0], v[1]) for v in behallna.values())
+    gp = [
+        ('1 N07, delning per period i alla fält', '%d rader (%d delade par, %d rad bara från 2027-07-01)' % (
+            len(rader_med('N07')), sum(1 for v in n07_delade.values() if v[0] == 'A'),
+            sum(1 for v in n07_delade.values() if v[0] == 'B'))),
+        ('2 M1, alla fält', '%d rader' % len(rader_med('M1'))),
+        ('3 S17-fönstret 2027-01-01–2027-03-31', '%d rader har radens eget fönster' % len(fonster)),
+        ('4 Rollfynd prövade radvis', 'flyttade %d; behållna med märkning %d; behållna som Gridex roll %d' % (
+            len(utanfor_nya), sum(n for (f, u), n in behall_per.items() if u == 'MOTTAG'),
+            sum(n for (f, u), n in behall_per.items() if u == 'GRIDEX'))),
+        ('5 E2SE6A och S17 utan 26.A-ID', '%d rader fick slutdatum' % len(e2se6a_daterade)),
+        ('N27-11', '1 rad'),
+        ('Täckning från 2027-04-01', '%d luckrader, %d 26.A-rader märkta med lucka' % (
+            len(luckrader), len(rader_med('N12', lambda post: post['falt'] == 'lucka')))),
+        ('Hänvisningar till flyttade rader', '%d rader märkta' % len(hanvisande)),
+        ('Z04L helgflytt', '%d rader' % len(rader_med('M8', lambda post: post['falt'] == 'regel'))),
+        ('Sistahand och S19 utanför listorna', '%d och %d rader' % (
+            len(rader_med('N14', lambda post: post['falt'] == 'giltig_fran')) - 2,
+            len(rader_med('N13', lambda post: post['falt'] == 'giltig_fran')) - 3)),
+    ]
+
     k = []
     k.append('# Kontroll av regelmatris v55 (omgång 20)\n')
-    k.append('Rapporten skrivs av `bygg_v55.py`. Den ändras inte för hand.\n')
+    k.append('Rapporten skrivs av `bygg_v55.py`. Den ändras inte för hand. Bygget skriver ingenting om någon kontroll är FEL.\n')
     k.append('## Indata\n')
     k.append('| Fil | sha256 |\n|---|---|')
     for namn, (rel, _, sha) in indata.items():
@@ -1025,10 +1541,12 @@ def main():
     for namn, (besk, traff) in kontroller.items():
         k.append('| `%s` | %s | %d | %s |' % (namn, besk, len(traff), 'OK' if not traff else 'FEL'))
     k.append('\nSamlat utfall: **%s**.\n' % ('alla kontroller OK' if alla_ok else 'minst en kontroll FEL'))
-    for namn, (besk, traff) in kontroller.items():
-        if traff:
-            k.append('### %s\n' % namn)
-            k.append('\n'.join('- `%s`' % t for t in traff[:200]) + '\n')
+    k.append('### Källa per rad\n')
+    k.append('| Säkerhet | Kategori | Rader |\n|---|---|---|')
+    for (sak, kat), n in sorted(kalla_kategori.items()):
+        k.append('| %s | %s | %d |' % (sak, kat, n))
+    k.append('\nRegelrader (inte INFO eller PROV) med endast `sakerhet_grund` som källa: %d. De bygger på ett beslut eller ett Gridex-val, '
+             'inte på ett källcitat: %s.\n' % (len(endast_grund), ', '.join('`%s`' % i for i in endast_grund)))
     k.append('## Räknetal\n')
     k.append('| Säkerhet | v54 | v55 | Skillnad |\n|---|---|---|---|')
     for s in alla_status:
@@ -1041,73 +1559,60 @@ def main():
     for f, ids in per_fynd_rader.items():
         k.append('| %s | %d | %d |' % (f, len(ids), per_fynd_poster[f]))
     k.append('| **Unika rader** | **%d** | **%d** |\n' % (len({p['rad_id'] for p in logg.poster}), len(logg.poster)))
+    k.append('## Granskningen av PR #1338\n')
+    k.append('| Punkt | Utfall |\n|---|---|')
+    for a, b in gp:
+        k.append('| %s | %s |' % (a, b))
+    k.append('')
     k.append('## Diagnostik (inte krav)\n')
     k.append('- N01-mönstret i sändrader utanför N01:s lista, rättade med samma text: %d rader.' % len(n01_extra))
     k.append('- Samma motsägelse ("Ingen kontroll" och ERC 41/42 i samma rad) utanför listorna, rättad som variant av N01–N04: '
-             '%d rader (%s).' % (len(variant_n01), ', '.join('`%s`' % i for i in variant_n01[:30])))
-    k.append('- 26.A-rader (ID) utan 27.A-motsvarighet med samma ID-mönster: %d rader. De får slutdatum 2027-03-31 som övriga; '
-             'täckningen för 27.A prövas i steg 7.' % len(utan_motsvarighet))
-    k.append('- Rader utan 26.A-ID som bara citerar 26.A och saknar slutdatum (KÄLLA/HÄRLEDD/BESLUT/GRIDEX/LUCKA): %d. De ingår inte '
-             'i N12 och är inte ändrade; de kräver radvis bedömning om regeln också gäller i 27.A.' % len(diag_26a))
-    k.append('- PROV som pekade på en flyttad rad och blev okopplade: %d.' % sum(
-        1 for post in logg.poster if post['falt'] == 'provar_regel'))
+             '%d rader.' % len(variant_n01))
+    k.append('- 26.A-rader utan 27.A-motsvarighet med samma ID-mönster: %d (alla nivåer); regelraderna bland dem, %d, fördelade på %d täckningsluckor.'
+             % (len(utan_motsvarighet), sum(len(v) for v in kluster_27a.values()), len(kluster_27a)))
+    k.append('- Rader utan 26.A-ID som citerar 26.A och saknar slutdatum, men vars regeltext inte kräver E2SE6A eller S17: %d. '
+             'De är inte ändrade; de behöver bedömas radvis.' % len(diag_26a))
     k.append('')
-    skriv_text(os.path.join(args.ut, 'KONTROLL_v55.md'), '\n'.join(k) + '\n')
+    skriv_text(os.path.join(tmp, 'KONTROLL_v55.md'), '\n'.join(k) + '\n')
 
-    # Låst export
-    filer = OrderedDict()
-    for namn in ('regler_v55.jsonl.gz', 'regler_v55_utanfor.jsonl.gz', 'regler_v55_meta.json', 'ANDRINGAR_v55.tsv',
-                 'KONTROLL_v55.md', 'bygg_v55.py'):
-        sokvag = os.path.join(args.ut, namn) if namn != 'bygg_v55.py' else os.path.abspath(__file__)
-        filer[namn] = OrderedDict([('sha256', sha256_fil(sokvag)), ('byte', os.path.getsize(sokvag))])
-    filer['regler_v55.jsonl.gz']['rader'] = len(ut)
-    filer['regler_v55_utanfor.jsonl.gz']['rader'] = len(utanfor)
-    filer['ANDRINGAR_v55.tsv']['rader'] = len(logg.poster)
-    versions_id = 'regelmatris-v55-omg20-' + filer['regler_v55.jsonl.gz']['sha256'][:12]
-    export = OrderedDict([
-        ('versions_id', versions_id), ('version', VERSION), ('skapad', DATUM), ('last', True),
-        ('kalla', OrderedDict([
-            ('bas', 'regelmatris v54, omgång 19b'),
-            ('kallcommit', KALLCOMMIT),
-            ('fynd', ['jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md (M1–M11)',
-                      'granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md (N01–N22, D35)']),
-            ('indata', OrderedDict((namn, OrderedDict([('fil', rel), ('sha256', sha)])) for namn, (rel, _, sha) in indata.items())),
-            ('bygge', 'python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py [--kalla <katalog>]'),
-        ])),
-        ('filer', filer),
-        ('kontroller', OrderedDict((n, len(t)) for n, (_, t) in kontroller.items())),
-        ('kontroller_ok', alla_ok),
-        ('facit', OrderedDict([
-            ('fil', 'regler_v55.jsonl.gz'),
-            ('ta_med', ['KÄLLA', 'HÄRLEDD', 'BESLUT', 'GRIDEX', 'LUCKA']),
-            ('ta_inte_med', ['INFO', 'PROV (prov är testfall, inte regler)', 'UTANFÖR (finns bara i regler_v55_utanfor.jsonl.gz)']),
-            ('regel', 'Generatorn i steg 6 läser bara filerna ovan och kontrollerar sha256 före läsning. '
-                      'Avvikelser från facit läggs i granskade overrides med ID och motivering, aldrig i exporten.'),
-        ])),
-    ])
-    skriv_text(os.path.join(args.ut, 'EXPORT_v55.json'), json.dumps(export, ensure_ascii=False, indent=1) + '\n')
+    versions_id = 'regelmatris-v55-omg20-' + sha256_fil(os.path.join(tmp, 'regler_v55.jsonl.gz'))[:12]
+    last = bool(alla_ok and args.last)
+    status = 'låst' if last else 'väntar på granskning'
 
-    # README
+    # README (skrivs före exporten så att dess sha256 kan låsas i exporten)
     r = []
     r.append('# Regelmatris v55 (omgång 20)\n')
     r.append('Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden '
              'M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) '
-             'i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Allt är dokumentarbete: '
-             'ingen produktionskod och ingen sändning.\n')
-    r.append('Versions-id: `%s`. Alla automatiska kontroller: **%s** (se `KONTROLL_v55.md`).\n' % (versions_id, 'OK' if alla_ok else 'FEL'))
+             'i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av '
+             'PR #1338 är införda. Allt är dokumentarbete: ingen produktionskod och ingen sändning.\n')
+    r.append('Versions-id: `%s`. Status: **%s** (`last: %s` i `EXPORT_v55.json`). Alla automatiska kontroller: **%s** (se `KONTROLL_v55.md`).\n'
+             % (versions_id, status, 'true' if last else 'false', 'OK' if alla_ok else 'FEL'))
     r.append('## Filer\n')
     r.append('| Fil | Innehåll |\n|---|---|')
     r.append('| `regler_v55.jsonl.gz` | Matrisen, en post per rad (%d rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |' % len(ut))
     r.append('| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (%d rader, varav %d flyttade i omgång 20). |' % (len(utanfor), len(utanfor_nya)))
     r.append('| `regler_v55_meta.json` | Metadata och fältbeskrivning. |')
-    r.append('| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (%d poster). |' % len(logg.poster))
+    r.append('| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (%d poster). '
+             '`null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |' % len(logg.poster))
     r.append('| `KONTROLL_v55.md` | De automatiska kontrollerna och räknetalen. |')
-    r.append('| `EXPORT_v55.json` | Låst export: versions-id, källa och sha256 per fil. Facit för generatorn i steg 6. |')
+    r.append('| `EXPORT_v55.json` | Export med versions-id, källa och sha256 per fil. Facit för generatorn i steg 6. |')
     r.append('| `bygg_v55.py` | Bygget. Samma indata ger samma utdata och sha256. |\n')
     r.append('Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py`. '
-             'Indata (v54, ID-listorna och jämförelsen) finns i commit `%s` på grenen `claude/tender-hopper-zbpipx` och ännu inte på main; '
-             'finns de inte i arbetskatalogen anges en utcheckning av den commiten med `--kalla <katalog>`. Skriptet stoppar om indatas '
-             'sha256 avviker.\n' % KALLCOMMIT[:9])
+             'Indata (v54, ID-listorna och jämförelsen) finns i commit `%s`; finns de inte i arbetskatalogen anges en utcheckning av den '
+             'commiten med `--kalla <katalog>`. Skriptet stoppar om indatas sha256 avviker. Utdata skrivs till en temporär katalog och flyttas '
+             'in först när alla kontroller är OK; vid FEL skrivs ingenting. Exporten märks `last: true` bara med `--last`, när PR:en är mergad.\n'
+             % KALLCOMMIT[:9])
+    r.append('## Exportens schema (`EXPORT_v55.json`)\n')
+    r.append('| Fält | Typ | Innehåll |\n|---|---|---|')
+    r.append('| `versions_id` | sträng | `regelmatris-v55-omg20-` följt av de 12 första tecknen i sha256 för `regler_v55.jsonl.gz`. |')
+    r.append('| `version`, `skapad` | sträng | Version och datum. |')
+    r.append('| `last` | bool | `true` bara när alla kontroller är OK och bygget körts med `--last` efter merge. |')
+    r.append('| `status` | sträng | `låst` eller `väntar på granskning`. |')
+    r.append('| `kalla` | objekt | `bas`, `kallcommit`, `fynd` och `indata` (fil och sha256 per indatafil) samt kommandot för `bygge`. |')
+    r.append('| `filer` | objekt | Per fil: `sha256`, `byte` och för datafilerna `rader`. Omfattar data, meta, ändringar, kontroll, README och skriptet. |')
+    r.append('| `kontroller` | objekt | Antal fel per kontroll. `kontroller_ok` är `true` när alla är 0. |')
+    r.append('| `facit` | objekt | `fil`, `ta_med` och `ta_inte_med` (listor med värden i fältet `sakerhet`), `ta_inte_med_skal` och `regel`. |\n')
     r.append('## Räknetal per status\n')
     r.append('| Säkerhet | v54 | v55 | Skillnad |\n|---|---|---|---|')
     for s in alla_status:
@@ -1117,32 +1622,54 @@ def main():
     r.append('## Ändrade rader per fynd\n')
     r.append('| Fynd | Rader | Åtgärd |\n|---|---|---|')
     atgard = {
-        'M1': 'Formatfel i 7111 ger negativt CONTRL, inte APERAK 41/242.',
+        'M1': 'Formatfel i 7111 ger negativt CONTRL, inte APERAK 41/242, i alla fält. Övriga avsteg i raden står kvar.',
         'M2': 'Fält 316: kontroll frivillig, 41/316 tillåtet.',
         'M3': 'Kolumnerna Förväntat källutfall och ERC samma som regeln (41/225 tillåtet).',
-        'M4': 'Flyttade till UTANFÖR.', 'M5': 'Flyttade till UTANFÖR.',
-        'M6': 'Märkta `hantering` = manuell (E74/S07, ägarbeslut).',
+        'M4': 'Flyttade till UTANFÖR.', 'M5': 'Behållna och märkta: AI- och BI-listan läses och kontrolleras av Gridex.',
+        'M6': 'Märkta `hantering` = manuell (E74/S07).',
         'M7': 'Märkta `ansvar` = nätet; mottagarregeln står kvar.',
-        'M8': 'Nätets frist skild från Gridex bevakning (`ansvar`, `gridex_del`).',
+        'M8': 'Nätets frist skild från Gridex bevakning; helgflytt i tredagarsfristerna.',
         'M9': 'Flyttade till UTANFÖR.', 'M10': 'Ingen matrisändring (namnrymd `mp:` i registret, steg 6).',
-        'M11': 'Flyttade till UTANFÖR.',
+        'M11': 'Prövade radvis: rader utan Gridex del flyttade, övriga behållna.',
         'N01': 'Kontroll frivillig i fältkatalogen; båda utfallen tillåtna (inklusive samma mönster i sändrader).',
         'N02': 'Som M2.', 'N03': 'Grå O-fält: saknat ger aldrig avvisning, felaktigt får ge 42.',
         'N04': 'Grå D-fält: villkoret delat.', 'N05': 'Fält som inte används ger aldrig 42 eller negativt APERAK.',
         'N06': 'Avslutande blank ger negativt CONTRL; nytt prov för ledande blank.',
-        'N07': 'Omöjliga intervall delade i två perioder (ny rad -FRAN-2027-07-01).',
+        'N07': 'Omöjliga intervall delade per period i alla fält (ny rad -FRAN-2027-07-01).',
         'N08': 'Slutdatum borttaget.', 'N09': 'null blev tom sträng.', 'N10': '2026-04-01–2027-03-31.',
-        'N11': 'Slutdatum 2027-03-31 för E2SE6A.', 'N12': 'Alla 26.A-rader har slutdatum 2027-03-31; P26P27 märkta som båda utgåvorna.',
+        'N11': 'Slutdatum 2027-03-31 för E2SE6A (radens eget fönster för S17).',
+        'N12': '26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; täckningsluckor från 2027-04-01.',
         'N13': 'S17 januari–mars, S19 från 2027-04-01.', 'N14': 'Sistahand från 2027-07-01.', 'N15': 'Lagdatum satta.',
         'N16': 'Lagdatum 2027-01-01 efter radvis kontroll (%d av %d).' % (len(N16_2027), len(N['N16'])),
-        'N17': 'Flyttade till UTANFÖR.', 'N18': 'Märkta som nätets sändinnehåll med Gridex del.',
-        'N19': 'Märkta som nätets krav med Gridex del.', 'N20': 'Flyttade till UTANFÖR.',
+        'N17': 'Prövade radvis: nätets mottagningsrelevanta skyldigheter behållna och märkta.',
+        'N18': 'Märkta som nätets sändinnehåll med Gridex del.',
+        'N19': 'Märkta som nätets krav med Gridex del.', 'N20': 'OM-01 och Z09B-ESETT-DAILY-14-HANDBOOK behållna; övriga flyttade.',
         'N21': 'Regeltexten säger Z14N: – (utelämna).', 'N22': 'giltig_fran 2027-01-01 (via N16).',
-        'D35': 'Tre nya regler för kvittensens version under övergången.',
+        'D35': 'Tre nya regler för kvittensens version; N27-11 gäller från 2027-04-01.',
     }
     for f, ids in per_fynd_rader.items():
         r.append('| %s | %d | %s |' % (f, len(ids), atgard.get(f, '')))
     r.append('')
+    r.append('## Rader som flyttas till UTANFÖR\n')
+    r.append('Varje rad i rollfynden är prövad för sig. En rad flyttas bara när den saknar Gridex del: provsteg för rollerna nätägare och '
+             'balansansvarig, och rader där varken elhandelsföretag, leverantör, berättigad part, energitjänsteföretag, ombud, DDQ, DGI, '
+             'APERAK eller mottagare förekommer. Rader där Gridex är aktör behålls utan märkning; rader där Gridex tar emot, kontrollerar '
+             'eller bevakar behålls med `ansvar` och `gridex_del`.\n')
+    grupper = OrderedDict()
+    for i, (fynd, skal) in flytt_skal.items():
+        grupper.setdefault((fynd, skal), []).append(i)
+    r.append('| Fynd | Skäl | Rader |\n|---|---|---|')
+    for (fynd, skal), ids in grupper.items():
+        r.append('| %s | %s | %d |' % (fynd, skal, len(ids)))
+    r.append('')
+    for (fynd, skal), ids in grupper.items():
+        r.append('<details><summary>%s: %s (%d)</summary>\n\n%s\n\n</details>\n' % (fynd, skal, len(ids), ', '.join('`%s`' % i for i in ids)))
+    behall_grupper = OrderedDict()
+    for i, (fynd, utfall, skal) in behallna.items():
+        behall_grupper.setdefault((fynd, 'märkt' if utfall == 'MOTTAG' else 'Gridex roll'), []).append(i)
+    r.append('Behållna rader ur rollfynden:\n')
+    for (fynd, typ), ids in behall_grupper.items():
+        r.append('<details><summary>%s, %s (%d)</summary>\n\n%s\n\n</details>\n' % (fynd, typ, len(ids), ', '.join('`%s`' % i for i in ids)))
     r.append('## D35: kvittensens version 2027-04-01–04-14\n')
     r.append('Avgjort ur källan (T 24.A r7 §1.4 s. 4: "alltid använda aktuell version av en Ediel-anvisning och ska dessutom under en '
              'övergångsperiod, två veckor från och med att en ny anvisning börjar gälla, även kunna hantera den närmast föregående giltiga '
@@ -1150,53 +1677,87 @@ def main():
              'skickas ska användas."):\n')
     r.append('- **CONTRL** har alltid `CONTRL:2:2:UN:EDIEL2` (T 24.A r7 s. 15) och påverkas inte av profilbytet (`V55-D35-KVITTENS-CONTRL`).')
     r.append('- **PRODAT-APERAK som sänds från 2027-04-01** har `E2SE7A`, också på original med `E2SE6A` och på original mottagna före 04-01. '
-             'APERAK som sänds till och med 2027-03-31 har `E2SE6A` (`V55-D35-KVITTENS-APERAK-SAND`, HÄRLEDD).')
+             'APERAK som sänds till och med 2027-03-31 har `E2SE6A` (`V55-D35-KVITTENS-APERAK-SAND`, HÄRLEDD). N27-11 gäller nu från 2027-04-01.')
     r.append('- **Mottagning 2027-04-01–04-14**: `E2SE6A` hanteras i PRODAT och PRODAT-APERAK; från 2027-04-15 inte (`V55-D35-KVITTENS-MOTTAG`, HÄRLEDD).')
     r.append('- Källan säger inte uttryckligen vilken version en kvittens på ett `E2SE6A`-original ska ha. Slutsatsen vilar på att kvittensen '
              'är ett nytt meddelande som sänds i aktuell version. Den ska styrkas i motpartsprov VD-02.\n')
-    r.append('## Inte rättat eller kräver ägarbeslut\n')
+    r.append('## Inte rättat, eller kräver ägarbeslut\n')
+    r.append('- **Fråga till ägaren: fält 260 i Z04A 2027-04-01–06-30.** Bilaga 4 s. 125 har kontrollen av fält 260 i både 26.A ("anvisad '
+             'leverantör") och 27.A ("anvisad leverantör / sistahandsleverantör"). Sistahandsavvisningen (P 27.A §2.1) gäller från 2027-07-01 '
+             'enligt lag, och raderna `P27-PF-Z04A-260-LUCKA`, `V32-S-01-LUCKA` och `Z04A-P27-ACK` gäller nu därifrån. Ska kontrollen för '
+             'anvisad leverantör (ERC 42, A904 260) gälla redan 2027-04-01–06-30? Det är ägarens val.')
     r.append('- **N16, %d rader utan datum.** De bygger på regler som redan gäller (ellagen 1997:857, EIFS 2025:1, handboken) eller blandar '
              'perioder. De behöver radvis kontroll mot gällande rätt: %s.' % (len(N16_EJ), ', '.join('`%s`' % i for i in N16_EJ)))
     r.append('- **Gridex val för grå fält (N01–N04, M2, M3).** Källan gör kontrollen frivillig. Matrisen anger nu båda utfallen som tillåtna. '
              'Vilket utfall Gridex väljer per fält är ett designval (GRIDEX) som ägaren eller steg 6 bestämmer; tills dess behåller koden sitt nuvarande utfall.')
-    r.append('- **N12, %d rader utan 27.A-motsvarighet med samma ID.** De har fått slutdatum 2027-03-31. Om regeln ska gälla även i 27.A '
-             'prövas i steg 7 (Z06-kombinationer, Z04D/Z10M och fälten vid energidelning).' % len(utan_motsvarighet))
-    r.append('- **%d rader utan 26.A-ID som bara citerar 26.A och saknar slutdatum.** De ingår inte i N12 och är inte ändrade. '
-             'Många gäller oförändrat i 27.A; det behöver bedömas radvis.' % len(diag_26a))
-    r.append('- **N18 och N19 (TROLIG).** Märkta som nätets krav i stället för flyttade, eftersom de beskriver vad Gridex tar emot. '
-             'Flytt till UTANFÖR kräver radvis bedömning.')
+    r.append('- **Täckning från 2027-04-01.** %d regelrader ur 26.A saknar 27.A-rad med samma ID-mönster. Det gick inte att visa ur källan att '
+             'tabellerna är oförändrade i 27.A, så varje kluster har en LUCKA-rad (`V55-LUCKA-27A-*`) med tillfälligt val och lucka i '
+             'kolumnen `lucka`. Klustren prövas i steg 7: %s.' % (sum(len(v) for v in kluster_27a.values()), '; '.join(
+                 '%s (%d)' % (flik, len(ids)) for flik, ids in kluster_27a.items())))
+    r.append('- **%d rader utan 26.A-ID som citerar 26.A och saknar slutdatum**, men vars regeltext inte kräver E2SE6A eller S17. '
+             'De är inte ändrade; många gäller oförändrat i 27.A och behöver bedömas radvis.' % len(diag_26a))
+    r.append('- **N18 och N19 (TROLIG).** Märkta som nätets krav i stället för flyttade, eftersom de beskriver vad Gridex tar emot.')
     r.append('- **N06 (TROLIG).** Provet för avslutande blank ger nu negativt CONTRL. Utfallet ska styrkas i motpartsprov.')
     r.append('- **M10.** Ingen ändring i matrisen; namnrymden `mp:` för masterplanens ID införs i registret i steg 6.')
-    r.append('- **Två oberoende granskare** (en för regel och källa, en för format och kontroller) återstår innan exporten kan låsas på main.\n')
+    r.append('- **Exporten låses** (`last: true`) först när granskarna har godkänt och PR:en är mergad.\n')
     r.append('## Ägarbeslut mot källan\n')
     r.append('Källan vinner. Ingen källrad är ändrad för att följa ett ägarbeslut; där en beslutsrad strider mot källan följer raden källan.\n')
     r.append('| Beslut | Bedömning |\n|---|---|')
     r.append('| TR-09: kvittenser (CONTRL, APERAK, UTILTS-ERR) utan S/MIME men med TLS; PRODAT krypteras | Stämmer med T 24.A r7 §3.1 s. 20 '
              '("krypteras samtliga typer av PRODAT-meddelanden. Däremot inte tillhörande kvittenser") och CONTRL-TRANSPORT. |')
-    r.append('| TR-09: UTILTS-affärsmeddelanden behåller S/MIME | **Konflikt att flagga.** Enligt T §3.1 krypteras bara PRODAT; andra meddelanden '
-             'krypteras bara efter bilateral överenskommelse (bygghandboken 00_kuvert_och_transport: "Andra meddelanden (t.ex. UTILTS) bara efter '
-             'bilateral överenskommelse"). S/MIME för UTILTS kräver därför ett avtal per motpart; utan avtal ska UTILTS sändas utan S/MIME men med TLS. '
-             'Matrisen är inte ändrad. |')
+    r.append('| TR-09: UTILTS-affärsmeddelanden behåller S/MIME | Ingen konflikt, men **villkorat av bilateral överenskommelse**. T 24.A r7 §3.1 '
+             's. 20 kräver kryptering av PRODAT och tillåter kryptering av andra meddelanden efter överenskommelse: "krypteras samtliga typer av '
+             'PRODAT-meddelanden. Däremot inte tillhörande kvittenser. Aktörer kan överenskomma bilateralt …". S/MIME för UTILTS förutsätter '
+             'alltså en överenskommelse per motpart; TLS gäller alltid. |')
     r.append('| Z14: påminnelse efter 24 h är intern och stängs när Z14 kommer | Ingen konflikt. Gridex interna design (GRIDEX); ingen rad gör 24 h till avvisning. |')
-    r.append('| Z04L: 24 h från 2026-12-31, bara för Z03L; 3 kalenderdagar för Z03L mottagen till och med 2026-12-30 | I sak förenligt (EIFS 11 kap. 6 §, '
-             'EU 2026/855 art. 3). **Att bekräfta:** EIFS-fristen "senast tredje dagen" flyttas enligt lag (1930:173) 2 § när sista dagen är en helgdag, '
-             'så en Z03L mottagen 2026-12-28–30 har frist 2027-01-04 (rättningsplanen steg 2). "3 kalenderdagar" utan helgflytt vore strängare än källan. '
-             'Bevakningen är Gridex egen (M8). |')
+    r.append('| Z04L: 24 h från 2026-12-31, bara för Z03L; 3 kalenderdagar för Z03L mottagen till och med 2026-12-30 | Förenligt (EIFS 11 kap. 6 §, '
+             'EU 2026/855 art. 3). Tredagarsfristen flyttas enligt lag (1930:173) 2 § när sista dagen är en helgdag; det står nu i TF-10, '
+             'GT7-02-SVAR och Z04L-Z04LK-CONFIRM-3D. En Z03L mottagen 2026-12-28–30 har frist 2027-01-04. Bevakningen är Gridex egen (M8). |')
     r.append('| Energidelning som elhandlare manuellt från 2027-01-01; avdrag enligt 14 kap. 6 § utom i undantagsfallen | Ingen konflikt. '
-             'Raderna för avdrag (SF-24, V48-AV-*, ED-ANM-*) gäller nu från 2027-01-01; S17 gäller i PRODAT januari–mars (N13). |')
-    r.append('| Beslutsraden `P27-PF-Z04A-260-LUCKA` (BESLUT): Z04A för sistahand avvisas med ERC 42/A904 260 från 2027-04-01 | '
-             '**Konflikt, rättad efter källan.** Sistahandsrollen gäller först från 2027-07-01 (SFS 2026:1282 1 §: 11 kap. 26–33 §§). '
-             'Raden gäller nu från 2027-07-01; ägarens val av felkod står kvar (N14). |')
+             'Raderna för avdrag (SF-24, V48-AV-*, ED-ANM-*) gäller från 2027-01-01; S17 gäller i PRODAT januari–mars (N13). |')
+    r.append('| Beslutsraderna för Z04A och fält 260 (`P27-PF-Z04A-260-LUCKA`, `V32-S-01-LUCKA`, `Z04A-P27-ACK`): sistahandsavvisning från 2027-04-01 | '
+             '**Konflikt, rättad efter källan.** Sistahandsrollen gäller först från 2027-07-01 (SFS 2026:1282 1 §). Ägarens felkod står kvar. '
+             'Om kontrollen för anvisad leverantör ska gälla 04-01–06-30 är en fråga till ägaren (se ovan). |')
     r.append('| DGI förbereds men startar först efter verifiering | Ingen konflikt (beslut 1a1). |')
-    r.append('| E74 och S07 kräver manuellt beslut | Ingen konflikt; källan gör dem bilaterala. Märkta i M6. |')
+    r.append('| E74 och S07 avgörs manuellt | Ingen konflikt; källan gör dem bilaterala. Märkta i M6. |')
     r.append('')
-    skriv_text(os.path.join(args.ut, 'README.md'), '\n'.join(r) + '\n')
+    skriv_text(os.path.join(tmp, 'README.md'), '\n'.join(r) + '\n')
 
-    print('rader v55:', len(ut), '| utanför:', len(utanfor), '| ändringsposter:', len(logg.poster))
-    for namn, (_, traff) in kontroller.items():
-        print('kontroll', namn, 'OK' if not traff else 'FEL %d' % len(traff))
-    print('versions_id:', versions_id)
-    return 0 if alla_ok else 1
+    filer = OrderedDict()
+    for namn in ('regler_v55.jsonl.gz', 'regler_v55_utanfor.jsonl.gz', 'regler_v55_meta.json', 'ANDRINGAR_v55.tsv',
+                 'KONTROLL_v55.md', 'README.md', 'bygg_v55.py'):
+        sokvag = os.path.join(tmp, namn) if namn != 'bygg_v55.py' else os.path.abspath(__file__)
+        filer[namn] = OrderedDict([('sha256', sha256_fil(sokvag)), ('byte', os.path.getsize(sokvag))])
+    filer['regler_v55.jsonl.gz']['rader'] = len(ut)
+    filer['regler_v55_utanfor.jsonl.gz']['rader'] = len(utanfor)
+    filer['ANDRINGAR_v55.tsv']['rader'] = len(logg.poster)
+    export = OrderedDict([
+        ('versions_id', versions_id), ('version', VERSION), ('skapad', DATUM), ('last', last), ('status', status),
+        ('kalla', OrderedDict([
+            ('bas', 'regelmatris v54, omgång 19b'),
+            ('kallcommit', KALLCOMMIT),
+            ('fynd', ['jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md (M1–M11)',
+                      'granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md (N01–N22, D35)']),
+            ('indata', OrderedDict((namn, OrderedDict([('fil', rel), ('sha256', sha)])) for namn, (rel, _, sha) in indata.items())),
+            ('bygge', 'python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py [--kalla <katalog>] [--last]'),
+        ])),
+        ('filer', filer),
+        ('kontroller', OrderedDict((n, len(t)) for n, (_, t) in kontroller.items())),
+        ('kontroller_ok', alla_ok),
+        ('facit', OrderedDict([
+            ('fil', 'regler_v55.jsonl.gz'),
+            ('ta_med', ['KÄLLA', 'HÄRLEDD', 'BESLUT', 'GRIDEX', 'LUCKA']),
+            ('ta_inte_med', ['INFO', 'PROV', 'UTANFÖR']),
+            ('ta_inte_med_skal', OrderedDict([
+                ('INFO', 'förklaring eller navigering, ingen byggregel'),
+                ('PROV', 'testfall, inte regler'),
+                ('UTANFÖR', 'finns bara i regler_v55_utanfor.jsonl.gz'),
+            ])),
+            ('regel', 'Generatorn i steg 6 läser bara filerna ovan, kontrollerar sha256 före läsning och kräver last: true. '
+                      'Avvikelser från facit läggs i granskade overrides med ID och motivering, aldrig i exporten.'),
+        ])),
+    ])
+    skriv_text(os.path.join(tmp, 'EXPORT_v55.json'), json.dumps(export, ensure_ascii=False, indent=1) + '\n')
 
 
 if __name__ == '__main__':
