@@ -210,6 +210,7 @@ describe('after 20261208590000: nothing from the current supplier holds or delay
     ['legacy manual_review without reason plus inactive site', `update public.customer_sites set current_supplier_response_status='manual_review',is_active=false`],
     ['legacy manual_review without reason plus inactive customer', `update public.customer_sites set current_supplier_response_status='manual_review';update public.customers set status='inactive'`],
     ['free_to_switch plus terminated customer', `update public.customers set status='terminated'`],
+    ['free_to_switch plus moved customer', `update public.customers set status='moved'`],
   ])('%s still refuses entry', async (_label, sql) => {
     await db.exec(sql)
     await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })

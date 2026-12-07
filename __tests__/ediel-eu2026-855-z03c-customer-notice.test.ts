@@ -218,8 +218,15 @@ describe('EU 2026/855 III.2 2.3: own validation failed', () => {
   })
 
   it('explains an agreement outside the withdrawal right', () => {
-    expect(cancellationValidationFailedReason({ withdrawal_possible: false, switch_can_be_stopped: true, withdrawal_deadline_at: null }))
+    expect(cancellationValidationFailedReason({ withdrawal_possible: false, switch_can_be_stopped: true, withdrawal_deadline_at: null,
+      is_distance_agreement: false, agreement_channel: 'store' }))
       .toBe('Avtalet ingicks inte på distans och omfattas därför inte av ångerrätten.')
+  })
+
+  it('stays neutral when the agreement channel is unknown', () => {
+    expect(cancellationValidationFailedReason({ withdrawal_possible: false, switch_can_be_stopped: true, withdrawal_deadline_at: null,
+      is_distance_agreement: false, agreement_channel: null }))
+      .toBe('Vi kunde inte fastställa att avtalet omfattas av ångerrätten. Kontakta oss om du har underlag, så prövar vi din ånger igen.')
   })
 
   it('gives customers a plain next step for every withdrawal scenario', () => {

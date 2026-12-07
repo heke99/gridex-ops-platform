@@ -48,9 +48,10 @@ export function cancellationValidationFailedReason(row: Pick<CustomerCaseRow,
     // assessWithdrawal gives no deadline both outside distance agreements and
     // when the agreement or information date is missing; tell them apart.
     const distance = row.is_distance_agreement === true || isDistanceChannel(row.agreement_channel)
-    return distance
-      ? 'Vi saknar uppgift om när avtalet ingicks eller när du fick information om ångerrätten, så ångerfristen kunde inte bekräftas. Kontakta oss om du har underlag, så prövar vi din ånger igen.'
-      : 'Avtalet ingicks inte på distans och omfattas därför inte av ångerrätten.'
+    if (distance) return 'Vi saknar uppgift om när avtalet ingicks eller när du fick information om ångerrätten, så ångerfristen kunde inte bekräftas. Kontakta oss om du har underlag, så prövar vi din ånger igen.'
+    // An unknown channel proves nothing about the agreement: stay neutral.
+    if (!row.agreement_channel?.trim()) return 'Vi kunde inte fastställa att avtalet omfattas av ångerrätten. Kontakta oss om du har underlag, så prövar vi din ånger igen.'
+    return 'Avtalet ingicks inte på distans och omfattas därför inte av ångerrätten.'
   }
   if (!row.switch_can_be_stopped) {
     return 'Leveransen startar så snart att leverantörsbytet inte längre kan annulleras hos nätägaren.'

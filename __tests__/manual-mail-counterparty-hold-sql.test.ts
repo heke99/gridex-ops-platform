@@ -12,7 +12,7 @@ const CIR = '33333333-3333-4333-8333-333333333333', OTHER = '44444444-4444-4444-
 const POSITIVE = '55555555-5555-4555-8555-555555555555'
 const HASH = 'a'.repeat(64)
 let db: PGlite
-const io = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn() }))
+const io = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn(), notifyFacts: vi.fn(async () => false) }))
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: io.rpc,
@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     maybeSingle: async () => ({ data: null, error: null }) }; return q },
 } }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: io.event }))
+vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ notifyCustomerOfCurrentSupplierFacts: io.notifyFacts }))
 import { recordManualCounterpartyReply } from '@/lib/inbound-mail/manualCounterpartyReply'
 import { assessManualReply } from '@/lib/inbound-mail/manualReplyAssessment'
 import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manualSupplierReadiness'
@@ -162,6 +163,13 @@ describe('new counterparty denial after completed commercial facts', () => {
     // V46-EU-R23: no veto. The denial is recorded on the switch, which is not paused.
     expect(await read('supplier_switch_requests', REQUEST)).toMatchObject({ lifecycle_blocked: false, status: 'queued', paused_at: null,
       lifecycle_block_source: null, metadata: { manual_counterparty_hold: { requires_review: true, inbound_id: INBOUND } } })
+    // The manual_review it sets records the current supplier's reason (information).
+    expect(await read('customer_sites')).toMatchObject({ current_supplier_response_status: 'manual_review',
+      metadata: { current_supplier_review_reason: 'current_supplier_poa_rejected' } })
+    expect(await read('customer_info_requests', CIR)).toMatchObject({ blocker_code: 'current_supplier_poa_rejected',
+      next_required_action: 'Granska motpartens fullmaktsbesked. Leverantörsbytet fortsätter; nuvarande leverantör har inget veto.' })
+    // Steg 1.5: the customer is told about any restriction the current supplier reported.
+    expect(io.notifyFacts).toHaveBeenCalledWith({ companyId: CO, customerId: CUSTOMER, siteId: SITE })
     expect(await read('supplier_switch_requests', OTHER)).toEqual(sentSwitch)
     expect(await read('supplier_switch_requests', CONTACT)).toEqual(cancelSwitch)
     expect(await read('ediel_messages')).toEqual(original)

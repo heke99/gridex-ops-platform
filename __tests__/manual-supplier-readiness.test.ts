@@ -117,6 +117,7 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     ['legacy manual_review plus inactive site', { current_supplier_response_status: 'manual_review', is_active: false }, 'active'],
     ['legacy manual_review plus inactive customer', { current_supplier_response_status: 'manual_review' }, 'inactive'],
     ['free_to_switch plus terminated customer', { current_supplier_response_status: 'free_to_switch' }, 'terminated'],
+    ['free_to_switch plus moved customer', { current_supplier_response_status: 'free_to_switch' }, 'moved'],
   ])('blocks %s', async (_label, sitePatch, customerStatus) => {
     io.site = site(sitePatch)
     io.customer = { id: 'customer-1', company_id: 'company-1', status: customerStatus }

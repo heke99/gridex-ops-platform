@@ -17,6 +17,7 @@
 --      manual supplier terms and their source proof no longer refuse entry;
 --    * Gridex's own check still refuses, read directly: customer_sites
 --      .protected_identity, customer_sites.is_active, and the customer's status
+--      inactive, terminated, archived, blocked or moved
 --      (public.customers has no protected_identity or is_active column), joined
 --      on company_id, independent of the supplier status and any stored reason;
 --      and manual_review whose metadata->>'current_supplier_review_reason' is
@@ -29,10 +30,14 @@
 --      contractEndDate + 1): both are the current supplier's dates.
 -- 2. public.gridex_apply_manual_commercial_reply_v1 no longer raises
 --    supplier_switch_requests.requested_start_date to that date; it only records
---    the terms on the request.
+--    the terms on the request and clears current_supplier_review_reason. The
+--    manual_reply_outbound_original_bound refusal protected only the raised date
+--    and is removed: terms after a bound Z03 are recorded as information.
 -- 3. public.gridex_hold_manual_counterparty_reply_v1 no longer pauses the switch
 --    (lifecycle_blocked, current_supplier_poa_rejected) when the current
---    supplier denies the PoA; the denial is recorded as information.
+--    supplier denies the PoA; the denial is recorded as information, with
+--    current_supplier_review_reason set to the denial code when it sets
+--    manual_review.
 -- 4. Trigger gridex_manual_supplier_start_floor_v1 on
 --    public.supplier_switch_requests and its function
 --    public.gridex_guard_manual_supplier_start_floor_v1(), which raised
@@ -68,7 +73,7 @@ begin
         and candidate.customer_id=m.customer_id and (
           candidate.protected_identity is true or candidate.is_active is false
           or exists(select 1 from public.customers c where c.id=candidate.customer_id and c.company_id=candidate.company_id
-            and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
+            and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked','moved'))
           or (lower(coalesce(candidate.current_supplier_response_status,''))='manual_review'
             and coalesce(candidate.metadata->>'current_supplier_review_reason','') in ('supplier_customer_context_invalid','missing_automation_user'))))
       then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
@@ -109,7 +114,7 @@ begin
   -- do not (EU 2026/855 III.1 steg 1.2–1.4).
   if s.protected_identity is true or s.is_active is false
     or exists(select 1 from public.customers c where c.id=s.customer_id and c.company_id=s.company_id
-      and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
+      and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked','moved'))
     or (lower(coalesce(s.current_supplier_response_status,''))='manual_review'
       and coalesce(s.metadata->>'current_supplier_review_reason','') in ('supplier_customer_context_invalid','missing_automation_user'))
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
@@ -283,17 +288,14 @@ begin
     or (terms ? 'contractStatus' and site->>'current_supplier_contract_status' is not null and site->>'current_supplier_contract_status'<>terms->>'contractStatus')
     or (fee is not null and site->>'current_supplier_termination_fee' is not null and (site->>'current_supplier_termination_fee')::numeric<>fee)
     then return jsonb_build_object('ok',false,'code','manual_reply_existing_fact_conflict'); end if;
-  -- Native original binding locks the switch row before sealing its date.
-  -- Serialize existing normal switches before examining any outbound reference;
-  -- a concurrent binder must either finish first or observe the raised date.
+  -- Serialize the existing normal switches whose metadata is recorded below.
   perform ss.id from public.supplier_switch_requests ss
     where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
       and ss.request_type='switch' and (ss.site_id is null or ss.site_id=v_site_id) and (ss.customer_site_id is null or ss.customer_site_id=v_site_id)
     order by ss.id for update;
-  if effective is not null and exists(select 1 from public.supplier_switch_requests ss
-    where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
-      and ss.outbound_z03_message_id is not null)
-    then return jsonb_build_object('ok',false,'code','manual_reply_outbound_original_bound'); end if;
+  -- manual_reply_outbound_original_bound is removed: it protected the raised
+  -- date. No date changes now, so terms after a bound Z03 are recorded as
+  -- information; bound originals are never rewritten (see the update below).
   complete := earliest is not null and coalesce(fee=0,false);
   response_status := case when fee>0 then 'termination_fee' when complete then 'free_to_switch' else 'waiting_response' end;
   snapshot:=jsonb_build_object('version',1,'inboundId',p_inbound_id,'sourceHash',p_payload->>'sourceHash','receivedAt',received,'companyId',p_company_id,'customerId',v_customer_id,'siteId',v_site_id,'requestId',p_request_id,'customerInfoRequestId',ctx#>'{request,metadata,customer_info_request_id}','supplierId',ctx#>'{request,metadata,supplier_id}','supplierActorId',ctx#>'{request,metadata,supplier_actor_id}','supplierContactId',ctx#>'{request,metadata,supplier_contact_id}','powerOfAttorneyId',ctx#>'{request,poa_id}','authorizationDocumentId',ctx#>'{request,metadata,authorization_document_id}','terms',terms,'evidence',evidence,'fieldSources',field_sources,'extracted',p_payload->'extracted');
@@ -307,7 +309,8 @@ begin
     current_supplier_notice_period=coalesce(terms->>'noticePeriod',current_supplier_notice_period),
     current_supplier_termination_fee=coalesce(fee,current_supplier_termination_fee),
     current_supplier_response_status=response_status,
-    metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('manual_supplier_terms',snapshot),updated_at=now()
+    -- The status now comes from the reply, so no manual_review reason applies.
+    metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('manual_supplier_terms',snapshot,'current_supplier_review_reason',null),updated_at=now()
     where company_id=p_company_id and customer_id=v_customer_id and id=v_site_id;
   update public.grid_owner_information_requests set status=case when complete then 'completed' else 'manual_response_received' end,
     completed_at=case when complete then now() else null end,next_follow_up_at=case when complete then null else next_follow_up end,received_at=received,
@@ -338,13 +341,6 @@ begin
         and ss.submitted_at is null and ss.completed_at is null and ss.paused_at is null
         and ss.outbound_z03_message_id is null and ss.lifecycle_blocked=false;
   end if;
-  -- Defense in depth against a binding introduced by a statement trigger or
-  -- another application hook after the first check. Raising rolls back every
-  -- site/request/source/event write in this command, including hook effects.
-  if effective is not null and exists(select 1 from public.supplier_switch_requests ss
-    where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
-      and ss.outbound_z03_message_id is not null)
-    then raise exception 'manual_reply_outbound_original_bound' using errcode='40001'; end if;
   return jsonb_build_object('ok',true,'applied',true,'alreadyApplied',false,'complete',complete,'effectiveStartDate',effective,'customerId',v_customer_id,'customerSiteId',v_site_id);
 exception when others then
   -- PL/pgSQL exception block rolls back every write in this command.
@@ -467,13 +463,18 @@ begin
     received_payload=coalesce(received_payload,'{}'::jsonb)||jsonb_build_object('counterparty_reply',hold_payload),
     last_error_code=p_assessment#>>'{reason_codes,0}',last_error_message=left(p_assessment->>'message',500),updated_at=now()
     where company_id=p_company_id and id=r.id;
-  update public.customer_sites set current_supplier_response_status=case
+  -- The manual_review it sets records the current supplier's reason, which is
+  -- information and never one of Gridex's own customer checks.
+  update public.customer_sites set
+    metadata=case when current_supplier_response_status is null or current_supplier_response_status in ('free_to_switch','waiting_response','received','response_received')
+      then coalesce(metadata,'{}'::jsonb)||jsonb_build_object('current_supplier_review_reason',blocker) else metadata end,
+    current_supplier_response_status=case
       when current_supplier_response_status is null or current_supplier_response_status in ('free_to_switch','waiting_response','received','response_received') then 'manual_review'
       else current_supplier_response_status end,updated_at=now()
     where company_id=p_company_id and customer_id=r.customer_id and id=r.customer_site_id;
   update public.customer_info_requests set status='manual_review_required',blocker_code=blocker,
     blocker_reason=left(p_assessment->>'message',500),blocker_details=jsonb_build_object('manual_supplier_request_id',r.id,'inbound_id',i.id),
-    next_required_action='Granska motpartens fullmaktsbesked innan leverantörsbytet fortsätter.',
+    next_required_action='Granska motpartens fullmaktsbesked. Leverantörsbytet fortsätter; nuvarande leverantör har inget veto.',
     verified_payload=coalesce(verified_payload,'{}'::jsonb)||jsonb_build_object('counterparty_reply',hold_payload),updated_at=now()
     where company_id=p_company_id and customer_id=r.customer_id and site_id=r.customer_site_id and id=cir.id;
   -- The current supplier has no veto (EU 2026/855 III.1 steg 1.4): its PoA

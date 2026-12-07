@@ -194,6 +194,28 @@ describe('EU 2026/855 III.1 1.2–1.4: the current supplier cannot hold the swit
     expect(informationEvents()).toHaveLength(2)
   })
 
+  // The notice says the switch goes ahead; while Gridex's own check holds it,
+  // that would be untrue. It is sent once the hold is released.
+  it.each([
+    ['skyddad identitet', { current_supplier_response_status: 'binding_period', protected_identity: true }, null],
+    ['avslutad kund', { current_supplier_response_status: 'termination_fee', current_supplier_termination_fee: 900 }, 'terminated'],
+    ['flyttad kund', { current_supplier_response_status: 'blocked' }, 'moved'],
+  ])('sends no customer notice while Gridex holds the switch (%s), and sends it after release', async (_label, sitePatch, customerStatus) => {
+    seed(sitePatch as Row)
+    if (customerStatus) io.db.tables.customers = [{ id: CU, company_id: CO, status: customerStatus }]
+    const held = await reconcile()
+    expect(held.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'gridex_customer_review_required' })]))
+    expect(customerNotices()).toHaveLength(0)
+    expect(io.queue).not.toHaveBeenCalled()
+
+    io.site = { ...io.site, protected_identity: false }
+    io.db.tables.customers = [{ id: CU, company_id: CO, status: 'active' }]
+    const released = await reconcile()
+    expect(released.blockers).toEqual([])
+    expect(customerNotices()).toHaveLength(1)
+    expect(io.queue).toHaveBeenCalledOnce()
+  })
+
   it.each(['waiting_response', 'manual_review'])('does not send the customer a notice while only %s', async status => {
     seed({ current_supplier_response_status: status })
     await reconcile()

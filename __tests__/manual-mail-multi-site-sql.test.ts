@@ -357,3 +357,25 @@ it('20261208590000: a commercial reply records the current supplier terms withou
     await db.exec('rollback')
   }
 })
+
+it('20261208590000: records terms after a bound Z03 and clears the manual_review reason',async()=>{
+  const source=fs.readFileSync('supabase/migrations/20261208590000_eu2026_855_current_supplier_checks_do_not_hold_switch.sql','utf8')
+  const start=source.indexOf('CREATE OR REPLACE FUNCTION public.gridex_apply_manual_commercial_reply_v1(')
+  const forward=source.slice(start,source.indexOf('end $_$;',start)+'end $_$;'.length)
+  await db.exec('begin')
+  try {
+    await db.exec(forward)
+    await db.exec(`update public.customer_sites set metadata=coalesce(metadata,'{}'::jsonb)||'{"current_supplier_review_reason":"supplier_conversation_requires_review"}' where id='${SITE}'`)
+    await db.exec(`update public.supplier_switch_requests set outbound_z03_message_id='${OTHER}' where id='${SWITCH}'`)
+    const bound=await read('supplier_switch_requests',SWITCH)
+    await db.exec('set local role service_role')
+    const result=(await db.query<{result:Reply}>('select public.gridex_apply_manual_commercial_reply_v1($1,$2,$3,$4::jsonb) result',
+      [CO,REQUEST,INBOUND,JSON.stringify(payload({earliestStartDate:'2027-05-01',effectiveStartDate:'2027-05-01',terminationFee:'0 kr'}))])).rows[0].result
+    await db.exec('reset role')
+    expect(result).toMatchObject({ok:true,applied:true})
+    expect(await read('supplier_switch_requests',SWITCH)).toEqual(bound)
+    expect((await read('customer_sites',SITE)).metadata).toMatchObject({current_supplier_review_reason:null,manual_supplier_terms:expect.any(Object)})
+  } finally {
+    await db.exec('rollback')
+  }
+})

@@ -87,7 +87,7 @@ type SiteFacts = Pick<CustomerSiteRow, 'current_supplier_response_status' | 'cur
 export type CustomerFacts = { status?: string | null } | null
 
 /** Customer statuses that are Gridex's own stop, kept identical to migration 20261208590000. */
-export const GRIDEX_INACTIVE_CUSTOMER_STATUSES: ReadonlySet<string> = new Set(['inactive', 'terminated', 'archived', 'blocked'])
+export const GRIDEX_INACTIVE_CUSTOMER_STATUSES: ReadonlySet<string> = new Set(['inactive', 'terminated', 'archived', 'blocked', 'moved'])
 
 /** The persisted manual_review reason, or null when none is recorded. */
 export function currentSupplierReviewReason(site: SiteFacts): string | null {

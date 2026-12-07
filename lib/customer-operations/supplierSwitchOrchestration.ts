@@ -15,7 +15,7 @@ import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEve
 import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
-import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, CURRENT_SUPPLIER_CHECK_SOURCE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
+import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
@@ -104,6 +104,50 @@ const SUPPLIER_SWITCH_CREATION_BLOCKER_CODES = new Set<string>([
 /** Only Gridex's own customer review holds; waiting for or reviewing the current supplier is information. */
 function currentSupplierResponseReviewBlockers(site: CustomerSiteRow): SupplierSwitchOrchestrationBlocker[] {
   return gridexOwnReviewBlockers(site)
+}
+
+/**
+ * Steg 1.5 says the switch goes ahead. While Gridex's own check holds it, that
+ * would be untrue, so the customer notice waits until the hold is released and
+ * a later reconcile still finds something to tell (idempotent per request).
+ */
+function customerMessageUnlessGridexHold(site: CustomerSiteRow, blockers: SupplierSwitchOrchestrationBlocker[]): string | null {
+  return blockers.some(blocker => blocker.code === GRIDEX_OWN_REVIEW_BLOCKER_CODE) ? null : currentSupplierCustomerMessage(site)
+}
+
+/**
+ * Steg 1.5 after a current-supplier reply that does not otherwise reconcile the
+ * switch (for example a PoA denial): tell the customer about the current
+ * supplier's restrictions for the open normal switch, unless Gridex's own check
+ * holds it. Tenant-filtered; same idempotency key as the orchestration.
+ */
+export async function notifyCustomerOfCurrentSupplierFacts(input: { companyId: string; customerId: string; siteId: string }): Promise<boolean> {
+  let companyId: string, customerId: string, siteId: string
+  try {
+    companyId = requireUuid(input.companyId, 'company_id')
+    customerId = requireUuid(input.customerId, 'customer_id')
+    siteId = requireUuid(input.siteId, 'site_id')
+  } catch {
+    return false // No real tenant scope, so nothing to tell.
+  }
+  const site = await findCustomerSiteById(supabaseService, siteId)
+  if (!site || site.company_id !== companyId || site.customer_id !== customerId) return false
+  const request = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
+  if (!request || request.company_id !== companyId || request.customer_id !== customerId || request.request_type !== 'switch') return false
+  const customer = await tenantSelect(companyId, 'customers', 'id,company_id,status').eq('company_id', companyId).eq('id', customerId).maybeSingle()
+  if (customer.error) throw customer.error
+  const customerRow = customer.data as { id?: string; company_id?: string; status?: string | null } | null
+  if (gridexOwnReviewBlockers(site, customerRow?.company_id === companyId ? customerRow : null).length > 0) return false
+  const message = currentSupplierCustomerMessage(site)
+  if (!message) return false
+  await enqueueCustomerLifecycleNotification({
+    companyId, customerId,
+    eventType: 'supplier_switch.current_supplier_information',
+    sourceEventId: `current_supplier_information:${companyId}:${request.id}`,
+    siteId, meteringPointId: request.metering_point_id ?? null, contractId: null,
+    payload: { supplier_switch_request_id: request.id, case_message: message, rule_source: CURRENT_SUPPLIER_CHECK_SOURCE },
+  })
+  return true
 }
 
 /**
@@ -596,7 +640,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
     await emitCurrentSupplierInformationTask({
       companyId, customerId, siteId, meteringPointId: candidate.id, requestId: updated.id,
       actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
-      customerMessage: currentSupplierCustomerMessage(site), contractId: exactContractId,
+      customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers), contractId: exactContractId,
     })
 
     if (shouldClearManagedBusinessBlock) {
@@ -712,7 +756,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
   await emitCurrentSupplierInformationTask({
     companyId, customerId, siteId, meteringPointId: candidate.id, requestId: request.id,
     actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
-    customerMessage: currentSupplierCustomerMessage(site), contractId: exactContractId,
+    customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers), contractId: exactContractId,
   })
 
   return {
