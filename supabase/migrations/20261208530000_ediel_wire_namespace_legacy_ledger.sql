@@ -13,17 +13,18 @@
 -- Rader utan täckning är rader från före triggern eller rader som skrivits med
 -- triggern avstängd; varje rad som skrivs genom triggern får täckning eller
 -- avvisas. inspect_legacy_v1() inspekterar dem till en ledger som bara växer:
---   legacy_sources: rad, inspekterade bytes (sha256), nyckelfingeravtryck,
---     miljö, kvalificerad eller felets SQLSTATE;
+--   legacy_sources: rad, miljö, inspekterade bytes (sha256), nyckelfingeravtryck,
+--     kvalificerad eller felets SQLSTATE;
 --   legacy_keys: nycklarna enligt keys(text) för just de bytesen;
 --   legacy_ledger: fingeravtrycket ledgern senast byggdes med.
--- Fingeravtrycket är sha256 av kropparna för keys(text) och de funktioner den
+-- Fingeravtrycket är sha256 av definitionerna (kropp, SECURITY DEFINER,
+-- volatilitet och SET-alternativ) för keys(text) och de funktioner den
 -- tokeniserar med (wire_tokens_v1, utilts_reference_constraints_v1). reserve()
 -- jämför det med katalogen och stoppar med ediel_wire_reference_legacy_ledger_stale
 -- om de skiljer sig (fail closed). En migrering som omdefinierar någon av dem
 -- måste därför avslutas med SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 -- Samma anrop tar in rader som skrivits eller ändrats med triggern avstängd;
--- rader vars bytes ändrats inspekteras på nytt, inte bara nya id.
+-- rader vars bytes eller miljö ändrats inspekteras på nytt, inte bara nya id.
 --
 -- reserve() byts med CREATE OR REPLACE. Allt utom genomsökningen är detsamma.
 -- En ledgerrad räknas precis som en rad i den tidigare genomsökningen: raden
@@ -76,7 +77,7 @@ CREATE TABLE IF NOT EXISTS gridex_ediel_wire_namespace.legacy_sources(
  failure_sqlstate text,
  inspected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  CHECK(qualified = (failure_sqlstate IS NULL)),
- CONSTRAINT legacy_sources_pkey PRIMARY KEY(source_message_id,payload_sha256,keys_fingerprint)
+ CONSTRAINT legacy_sources_pkey PRIMARY KEY(source_message_id,environment,payload_sha256,keys_fingerprint)
 );
 CREATE INDEX IF NOT EXISTS ediel_wire_namespace_legacy_unqualified_idx
  ON gridex_ediel_wire_namespace.legacy_sources(environment,keys_fingerprint) WHERE NOT qualified;
@@ -90,8 +91,8 @@ CREATE TABLE IF NOT EXISTS gridex_ediel_wire_namespace.legacy_keys(
  source_message_id uuid NOT NULL,
  payload_sha256 text NOT NULL,
  CONSTRAINT legacy_keys_pkey PRIMARY KEY(environment,sender_namespace,application_namespace,reference_kind,wire_reference,keys_fingerprint,source_message_id,payload_sha256),
- CONSTRAINT legacy_keys_source_fkey FOREIGN KEY(source_message_id,payload_sha256,keys_fingerprint)
-  REFERENCES gridex_ediel_wire_namespace.legacy_sources(source_message_id,payload_sha256,keys_fingerprint)
+ CONSTRAINT legacy_keys_source_fkey FOREIGN KEY(source_message_id,environment,payload_sha256,keys_fingerprint)
+  REFERENCES gridex_ediel_wire_namespace.legacy_sources(source_message_id,environment,payload_sha256,keys_fingerprint)
 );
 ALTER TABLE gridex_ediel_wire_namespace.legacy_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gridex_ediel_wire_namespace.legacy_ledger FORCE ROW LEVEL SECURITY;
@@ -102,10 +103,12 @@ ALTER TABLE gridex_ediel_wire_namespace.legacy_keys FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON gridex_ediel_wire_namespace.legacy_ledger,gridex_ediel_wire_namespace.legacy_sources,gridex_ediel_wire_namespace.legacy_keys
  FROM PUBLIC,anon,authenticated,service_role;
 
--- Bodies that decide which keys a payload has.
+-- Definitions that decide which keys a payload has: identity, body, SECURITY
+-- DEFINER, volatility and SET options (e.g. search_path) of each function.
 CREATE OR REPLACE FUNCTION gridex_ediel_wire_namespace.keys_fingerprint_v1() RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
- SELECT encode(sha256(convert_to(coalesce(string_agg(p.oid::regprocedure::text||E'\n'||p.prosrc,E'\n' ORDER BY p.oid::regprocedure::text),''),'UTF8')),'hex')
+ SELECT encode(sha256(convert_to(coalesce(string_agg(concat_ws(E'\n',p.oid::regprocedure::text,'prosecdef='||p.prosecdef::text,
+   'provolatile='||p.provolatile::text,'proconfig='||coalesce(array_to_string(p.proconfig,E'\x1f'),''),p.prosrc),E'\n' ORDER BY p.oid::regprocedure::text),''),'UTF8')),'hex')
  FROM pg_proc p
  WHERE p.oid IN(to_regprocedure('gridex_ediel_wire_namespace.keys(text)'),to_regprocedure('gridex_utilts_binding.wire_tokens_v1(text)'),
   to_regprocedure('gridex_ediel_ack_guide.utilts_reference_constraints_v1()'))
@@ -125,7 +128,7 @@ BEGIN
   ORDER BY e.id
  LOOP
   CONTINUE WHEN EXISTS(SELECT FROM gridex_ediel_wire_namespace.legacy_sources s
-   WHERE s.source_message_id=r.id AND s.payload_sha256=r.payload_sha256 AND s.keys_fingerprint=fp);
+   WHERE s.source_message_id=r.id AND s.environment=r.environment AND s.payload_sha256=r.payload_sha256 AND s.keys_fingerprint=fp);
   inspected:=NULL;failure:=NULL;
   BEGIN inspected:=gridex_ediel_wire_namespace.keys(r.raw_payload);
   EXCEPTION WHEN OTHERS THEN failure:=SQLSTATE;

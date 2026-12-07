@@ -102,6 +102,12 @@ BEGIN
  UPDATE public.ediel_messages SET raw_payload=p_raw WHERE id=p_id;
  PERFORM set_config('session_replication_role','origin',true);
 END $f$;
+CREATE FUNCTION pg_temp.bypass_environment(p_id uuid,p_env text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+ PERFORM set_config('session_replication_role','replica',true);
+ UPDATE public.ediel_messages SET environment=p_env WHERE id=p_id;
+ PERFORM set_config('session_replication_role','origin',true);
+END $f$;
 -- The documented follow-up after such writes; a no-op on a stack without the fix.
 CREATE FUNCTION pg_temp.rebuild() RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -169,6 +175,7 @@ const inbound=(id:string)=>`SELECT pg_temp.turn_inbound(${lit(id)})`
 const remove=(id:string)=>`SELECT pg_temp.remove(${lit(id)})`
 const bypassRewrite=(id:string,raw:string)=>`SELECT pg_temp.bypass_rewrite(${lit(id)},${lit(raw)})`
 const bypassInsert=(r:Row)=>`SELECT pg_temp.store(${args(r)})`
+const bypassEnvironment=(id:string,env:Env)=>`SELECT pg_temp.bypass_environment(${lit(id)},${lit(env)})`
 const REBUILD='SELECT pg_temp.rebuild()'
 
 type Case={name:string;legacy:Row[];steps:string[];ids:string[];expected:string[];ledger?:number}
@@ -266,6 +273,15 @@ function cases():Case[]{
    ids:[old.id,late.id,formerKeys.id,changedKeys.id,addedKeys.id],expected:['ok','ok','ok','ok',COLLISION,COLLISION],ledger:2})
  }
  {
+  const sender=s(),I1=i()
+  const old=row(a,'test',utilts({sender,env:'test',interchange:I1,document:d(),ide:t()}))
+  const prodUnb=row(b,'production',utilts({sender,env:'production',interchange:I1,document:d(),ide:t()}))
+  const testUnb=row(b,'test',utilts({sender,env:'test',interchange:I1,document:d(),ide:t()}))
+  list.push({name:'a row moved to another environment with the trigger off counts there once the ledger is rebuilt',legacy:[old],
+   steps:[REBUILD,bypassEnvironment(old.id,'production'),REBUILD,admit(prodUnb),admit(testUnb)],
+   ids:[old.id,prodUnb.id,testUnb.id],expected:['ok','ok','ok',COLLISION,'ok']})
+ }
+ {
   const sender=s()
   const fresh=row(a,'test',utilts({sender,env:'test',interchange:i(),document:d(),ide:t()}))
   const copy={...fresh,id:randomUUID(),company:b}
@@ -292,8 +308,10 @@ describe('wire-namespace reservation without the full legacy scan (A-NAMNRYMD-TR
   const covered=row(a,'test',utilts({sender,env:'test',...refs()}))
   const fresh=row(b,'test',utilts({sender,env:'test',...refs()}))
   const fresh2=row(b,'test',utilts({sender,env:'test',...refs()}))
+  const fresh3=row(b,'test',utilts({sender,env:'test',...refs()}))
   const copy={...old,id:randomUUID(),company:b}
-  // What a later migration does: replace the body (here: append a comment).
+  // What a later migration does: replace the body (here: append a comment),
+  // or change a function option with ALTER FUNCTION ... SET.
   const redefine=(fn:string)=>`DO $r$DECLARE f record;BEGIN
  SELECT p.prosrc,pg_get_functiondef(p.oid) d INTO STRICT f FROM pg_proc p WHERE p.oid=${lit(fn)}::regprocedure;
  EXECUTE replace(f.d,f.prosrc,f.prosrc||E'\\n-- redefined by a later migration\\n');END$r$;`
@@ -314,13 +332,18 @@ ${redefine('gridex_utilts_binding.wire_tokens_v1(text)')}
 ${step(7,admit(fresh2))}
 ${step(8,REBUILD)}
 ${step(9,admit(fresh2))}
+ALTER FUNCTION gridex_ediel_wire_namespace.keys(text) SET search_path=pg_catalog,public;
+${step(10,admit(fresh3))}
+${step(11,REBUILD)}
+${step(12,admit(fresh3))}
 SELECT jsonb_build_object('steps',(SELECT jsonb_agg(outcome ORDER BY n) FROM pg_temp.steps),
  'fingerprints',(SELECT count(DISTINCT keys_fingerprint) FROM gridex_ediel_wire_namespace.legacy_sources WHERE source_message_id=${lit(old.id)}::uuid));
 ROLLBACK;`)
   const STALE='ediel_wire_reference_legacy_ledger_stale'
-  expect(out.steps).toEqual(['ok',STALE,'ok',STALE,'ok','ok',COLLISION,STALE,'ok','ok'])
-  // The legacy row was re-inspected under each of the three fingerprints.
-  expect(out.fingerprints).toBe(3)
+  expect(out.steps).toEqual(['ok',STALE,'ok',STALE,'ok','ok',COLLISION,STALE,'ok','ok',STALE,'ok','ok'])
+  // The legacy row was re-inspected under each of the four fingerprints
+  // (body of keys, body of wire_tokens_v1, SET option of keys).
+  expect(out.fingerprints).toBe(4)
  },180000)
 
  it('a reservation does one index lookup per key instead of tokenizing every legacy row',()=>{

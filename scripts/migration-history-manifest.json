@@ -1087,7 +1087,7 @@
     "20261208000000_invoice_credit_totals_v1.sql": "3920746015d06e1c325f61c4f410a760472d3a2d6f8d4774dd4813ab88916bf7",
     "20261208100000_public_contract_offer_vat_fraction.sql": "ead6e045598a7a0754bc2c30738e94885872096b63356e2d21121c08c9c9f36b",
     "20261208300000_retention_purge_batch_limit.sql": "1630809133f7187f02c2c5b4c3f4a2a0a743f8c80a27d6312decd93821cce548",
-    "20261208530000_ediel_wire_namespace_legacy_ledger.sql": "02580efe24ca063765d0eef8172a0b654c535c153b078a0c5708b5698ba7e6db",
+    "20261208530000_ediel_wire_namespace_legacy_ledger.sql": "c30775ba59f0c875b3bd10dc7e9cbe4c06ee00f54a9c1b94b3290c5fc98542a8",
     "20261208530100_ediel_messages_interchange_reference_lookup_idx.sql": "2f9ee8e7a8d35c841caffb2702a57616d5be26fa600e11aa37aa12da2feb84a7",
     "20261208530200_ediel_messages_transaction_reference_lookup_idx.sql": "3777a12293fc27aff03bafcaa90179e72d2ff7f3374fdb29aa3d3178abe10085",
     "20261208530300_ediel_messages_external_reference_lookup_idx.sql": "19ca00bea0fb1d4913215a22a0aaa293c53d64cfb1e454d6866f0c068104b764",
