@@ -10,7 +10,9 @@
 --    ligger efter ankaret och att fristen har passerat vid p_checked_at.
 --    Z03LK och Z03C bevakas inte. Regelns läge styr effekten: i 'aktiv' sätts
 --    utskicket till waiting_attention; i 'logg' och 'manuell' skapas bara den
---    interna uppgiften med läget i metadata.
+--    interna uppgiften med läget i metadata. En loggad uppgift har titeln
+--    'Z04L-bevakning (logg)' och låg prioritet, och den lyfts när perioden
+--    blir aktiv.
 --    Kandidaterna läses med gridex_z04l_watch_candidates_v1. Den filtrerar bort
 --    återtagna Z03L och Z03L som redan har en Z04L-uppgift och bläddrar med
 --    nyckeln (sent_at, id), så att inget tak tappar rader. En Z03L utan
@@ -87,6 +89,11 @@ CREATE UNIQUE INDEX customer_operation_tasks_ediel_z04l_source_uidx
   ON public.customer_operation_tasks (company_id, task_type, ((metadata->>'sourceId')))
   WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor';
 
+-- Stöd för kandidatfrågan: Z03 i kvitterat läge, sorterade på (sent_at, id).
+CREATE INDEX outbound_requests_z04l_watch_idx
+  ON public.outbound_requests (message_code, status, (coalesce(sent_at,'-infinity'::timestamptz)), id)
+  WHERE message_code = 'Z03';
+
 -- Kandidater för Z04L-bevakningen, en sida i taget med nyckeln (sent_at, id).
 -- Rader utan sent_at kommer först. Återtagna Z03L (leverantörsbytet i samma
 -- bolag är annullerat eller på väg att annulleras) och Z03L som redan har en
@@ -112,9 +119,13 @@ BEGIN
     AND NOT EXISTS (SELECT FROM public.supplier_switch_requests s
       WHERE r.source_type = 'supplier_switch_request' AND s.company_id = r.company_id AND s.id = r.source_id
         AND s.status IN ('cancellation_requested','cancellation_sent','cancelled','cancelled_before_start'))
+    -- En uppgift i läget aktiv eller manuell avslutar bevakningen av raden. En
+    -- loggad uppgift gör det inte: när perioden blir aktiv ska raden larma.
+    -- Uppgiften för saknad leveranstid gäller bara så länge sent_at saknas.
     AND NOT EXISTS (SELECT FROM public.customer_operation_tasks t
-      WHERE t.company_id = r.company_id AND t.task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing')
-        AND t.metadata->>'sourceId' = r.id::text)
+      WHERE t.company_id = r.company_id AND t.metadata->>'sourceId' = r.id::text
+        AND ((t.task_type = 'ediel_z04_overdue' AND t.metadata->>'lage' IN ('aktiv','manuell'))
+          OR (t.task_type = 'ediel_z04l_anchor_missing' AND r.sent_at IS NULL)))
     AND (p_after_id IS NULL OR (coalesce(r.sent_at,'-infinity'::timestamptz), r.id)
          > (coalesce(p_after_sent_at,'-infinity'::timestamptz), p_after_id))
   ORDER BY coalesce(r.sent_at,'-infinity'::timestamptz), r.id
@@ -137,8 +148,17 @@ BEGIN
   END IF;
   SELECT * INTO request FROM public.outbound_requests r
     WHERE r.company_id = p_company_id AND r.id = p_request_id FOR UPDATE;
-  IF NOT FOUND OR request.message_code IS DISTINCT FROM 'Z03' OR request.sent_at IS NOT NULL
+  IF NOT FOUND OR request.message_code IS DISTINCT FROM 'Z03' OR request.request_type IS DISTINCT FROM 'supplier_switch'
+     OR request.sent_at IS NOT NULL
      OR request.status NOT IN ('syntax_accepted','application_accepted','acknowledged') THEN
+    RETURN 'skipped';
+  END IF;
+  -- En återtagen Z03L bevakas inte.
+  IF request.source_type = 'supplier_switch_request' AND EXISTS (
+    SELECT FROM public.supplier_switch_requests s
+    WHERE s.company_id = request.company_id AND s.id = request.source_id
+      AND s.status IN ('cancellation_requested','cancellation_sent','cancelled','cancelled_before_start')
+  ) THEN
     RETURN 'skipped';
   END IF;
   INSERT INTO public.customer_operation_tasks (
@@ -201,8 +221,9 @@ BEGIN
   INSERT INTO public.customer_operation_tasks (
     company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,due_at,metadata
   ) VALUES (
-    request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_z04_overdue','open','high',
-    'Z04L saknas efter fristen',
+    request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_z04_overdue','open',
+    CASE WHEN p_period_mode = 'logg' THEN 'low' ELSE 'high' END,
+    CASE WHEN p_period_mode = 'logg' THEN 'Z04L-bevakning (logg)' ELSE 'Z04L saknas efter fristen' END,
     format('Leverantörsbyte %s (Z03L levererad %s) har inte fått Z04L inom fristen %s. Kontakta nätföretaget.',request.id,request.sent_at,p_due_at),
     p_due_at,
     jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,
@@ -217,6 +238,16 @@ BEGIN
     WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
     DO NOTHING;
   GET DIAGNOSTICS inserted = ROW_COUNT;
+  -- En loggad uppgift lyfts när perioden är aktiv eller manuell. Den kan inte sänkas igen.
+  IF inserted = 0 AND p_period_mode <> 'logg' THEN
+    UPDATE public.customer_operation_tasks t
+      SET priority = 'high', title = 'Z04L saknas efter fristen', due_at = p_due_at, updated_at = p_checked_at,
+          metadata = t.metadata || jsonb_build_object('lage',p_period_mode,'checkedAt',p_checked_at,'ruleId',p_rule_id,
+            'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'raisedFrom','logg')
+      WHERE t.company_id = request.company_id AND t.task_type = 'ediel_z04_overdue'
+        AND t.metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
+        AND t.metadata->>'sourceId' = request.id::text AND t.metadata->>'lage' = 'logg';
+  END IF;
 
   -- Bara en aktiv regel styr utskicket. I 'logg' och 'manuell' är uppgiften hela effekten.
   IF p_period_mode = 'aktiv' THEN

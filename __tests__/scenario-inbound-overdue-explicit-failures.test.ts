@@ -64,6 +64,24 @@ it('pages the Z04L candidates with the key (sent_at, id) until a short page', as
   ])
 })
 
+it('reports the rest as deferred when the page limit is reached', async () => {
+  io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
+  candidates = [[z03(3), z03(4)], [z03(5), z03(6)], [z03(7)]]
+  const result = await createInboundOverdueTasks({ checkedAt, limit: 2, z04MaxPages: 2 })
+  expect(result).toMatchObject({ z04Overdue: 4, deferred: ['z04_overdue'], unavailable: [] })
+  expect(io.rpc.mock.calls.filter(call => call[0] === 'gridex_z04l_watch_candidates_v1')).toHaveLength(2)
+})
+
+it('aborts with an error when the cursor does not advance', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
+  candidates = [[z03(3), z03(4)], [z03(3), z03(4)], [z03(5)]]
+  const result = await createInboundOverdueTasks({ checkedAt, limit: 2 })
+  expect(result).toMatchObject({ unavailable: ['z04_overdue'], deferred: [] })
+  expect(io.rpc.mock.calls.filter(call => call[0] === 'gridex_z04l_watch_candidates_v1')).toHaveLength(2)
+  expect(String(error.mock.calls[0]?.[0])).toContain('z04l_cursor_stalled')
+})
+
 it('reports a candidate read failure as unavailable instead of zero work', async () => {
   io.rpc.mockImplementation(async (name: string) => name === 'gridex_z04l_watch_candidates_v1'
     ? { data: null, error: { message: 'synthetic read failure' } } : { data: answer(name), error: null })
