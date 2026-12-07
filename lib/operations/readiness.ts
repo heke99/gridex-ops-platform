@@ -38,13 +38,15 @@ function selectCandidateMeteringPoint(
 
 /** The scope column defaults to supplier_switch; the signed scope snapshot is
  * the customer's exact grant. Only an empty array (no recorded grant beyond the
- * column) or an array that includes supplier_switch covers a Z03; any other
+ * column) or an array that includes the exact string 'supplier_switch' covers
+ * a Z03, like jsonb `?` in gridex_supplier_switch_power_of_attorney_v1: no
+ * trimming or case folding, so 'Supplier_Switch' does not cover. Any other
  * value, including a missing or non-array snapshot, blocks. */
 function coversSupplierSwitch(poa: PowerOfAttorneyRow): boolean {
   if (poa.scope !== 'supplier_switch') return false
-  const signed = poa.signed_scope_snapshot
+  const signed = poa.signed_scope_snapshot as unknown
   if (!Array.isArray(signed)) return false
-  return signed.length === 0 || signed.some((scope) => String(scope).trim().toLowerCase() === 'supplier_switch')
+  return signed.length === 0 || signed.some((scope) => scope === 'supplier_switch')
 }
 
 /** Two references to the same object must agree when both are present. */
@@ -55,13 +57,18 @@ function consistent(a: string | null, b: string | null): boolean {
 /**
  * The governing fullmakt, chosen like gridex_supplier_switch_power_of_attorney_v1:
  * the newest row (created_at, then id) for the same company, customer, site
- * and, when given, contract, whose signed scope covers supplier_switch and
- * whose metering point (if any) is the target point. Validity is checked on
- * that row only, so a newer revoked or pending fullmakt is not bypassed by an
- * older one.
+ * and, when given, contract, whose signed scope covers supplier_switch.
+ * Metering point rule, the same as SQL: a fullmakt bound to a point covers the
+ * switch only when that point belongs to the customer at this site and, when
+ * the target point is known, is that point. The target is the contract's
+ * metering point (customer_contracts.metering_point_id): the Z03 is sent for
+ * the contract, and the database gate compares with the contract. Validity is
+ * checked on the governing row only, so a newer revoked or pending fullmakt is
+ * not bypassed by an older one.
  */
 function getRelevantPowerOfAttorney(
   site: CustomerSiteRow,
+  sitePointIds: ReadonlySet<string>,
   meteringPointId: string | null,
   contractId: string | undefined,
   powersOfAttorney: PowerOfAttorneyRow[]
@@ -82,7 +89,7 @@ function getRelevantPowerOfAttorney(
         && (!site.company_id || poa.company_id === site.company_id)
         && (contractId === undefined || ((rowContract === contractId || rowCustomerContract === contractId)
           && consistent(rowContract, rowCustomerContract)))
-        && (!rowPoint || rowPoint === meteringPointId)
+        && (!rowPoint || (sitePointIds.has(rowPoint) && (!meteringPointId || rowPoint === meteringPointId)))
     })
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
 
@@ -93,7 +100,9 @@ export function evaluateSiteSwitchReadiness(params: {
   site: CustomerSiteRow
   meteringPoints: MeteringPointRow[]
   powersOfAttorney: PowerOfAttorneyRow[]
-  /** The metering point the Z03 is for; defaults to the site's candidate point. */
+  /** The Z03's target metering point: the contract's metering point when a
+   * contract is given (null when the contract has none). Defaults to the
+   * site's candidate point when omitted. */
   meteringPointId?: string | null
   /** The contract the Z03 is for. When given, the fullmakt must be bound to it. */
   contractId?: string
@@ -103,10 +112,12 @@ export function evaluateSiteSwitchReadiness(params: {
   const now = params.now ?? new Date()
 
   const issues: SwitchReadinessIssue[] = []
-  const candidateMeteringPoint = selectCandidateMeteringPoint(meteringPoints.filter(point => point.site_id === site.id
+  const sitePoints = meteringPoints.filter(point => point.site_id === site.id
     && (!site.company_id || point.company_id === site.company_id)
-    && (!point.customer_id || point.customer_id === site.customer_id)))
-  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, params.meteringPointId ?? candidateMeteringPoint?.id ?? null,
+    && (!point.customer_id || point.customer_id === site.customer_id))
+  const candidateMeteringPoint = selectCandidateMeteringPoint(sitePoints)
+  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, new Set(sitePoints.map(point => point.id)),
+    params.meteringPointId !== undefined ? params.meteringPointId : candidateMeteringPoint?.id ?? null,
     params.contractId, powersOfAttorney)
 
   if (!latestPowerOfAttorney) {

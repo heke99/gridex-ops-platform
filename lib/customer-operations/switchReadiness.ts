@@ -233,18 +233,31 @@ export async function checkSupplierSwitchReadiness(
     if (!candidate.error && candidate.data?.id) effectiveContractId = String(candidate.data.id)
   }
 
+  // The fullmakt's metering point is compared with the contract's point, as in
+  // gridex_supplier_switch_power_of_attorney_v1 (the Z03 is sent for the
+  // contract). Without a readable contract the selected switch's point is used.
+  let targetMeteringPointId: string | null | undefined = selectedSwitch?.metering_point_id ?? undefined
+  if (effectiveContractId) {
+    const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', 'id,metering_point_id')
+      .eq('id', effectiveContractId)
+      .maybeSingle()
+    const contractRow = contractPoint.data as { id?: unknown; metering_point_id?: unknown } | null
+    if (!contractPoint.error && contractRow?.id) {
+      targetMeteringPointId = typeof contractRow.metering_point_id === 'string' ? contractRow.metering_point_id : null
+    }
+  }
+
   const meteringPoints = await listMeteringPointsForSite(supabaseService, site.id)
   const powersOfAttorney = await listPowersOfAttorneyByCustomerId(supabaseService, input.customerId, {
     companyId: input.companyId,
   })
 
-  // The POA must cover the contract and the exact point of the selected switch,
-  // at evaluation time.
+  // The POA must cover the contract and its metering point at evaluation time.
   const siteReadiness = evaluateSiteSwitchReadiness({
     site,
     meteringPoints,
     powersOfAttorney,
-    meteringPointId: selectedSwitch?.metering_point_id ?? null,
+    meteringPointId: targetMeteringPointId,
     contractId: effectiveContractId ?? undefined,
     now: input.now,
   })

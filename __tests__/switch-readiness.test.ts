@@ -15,6 +15,8 @@ const dbMocks = vi.hoisted(() => ({
 
 // The customer row read for the identity check-digit warning (null: none stored).
 const customerRow = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }))
+// The contract row (the fullmakt's metering point is compared with its point).
+const contractRow = vi.hoisted(() => ({ current: { id: 'contract-1' } as Record<string, unknown> }))
 
 const collaboratorMocks = vi.hoisted(() => ({
   evaluateSupplierSwitchSchedule: vi.fn(),
@@ -29,7 +31,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from(table: string) {
       const response =
         table === 'customer_contracts'
-          ? { data: { id: 'contract-1' }, error: null, count: 1 }
+          ? { data: contractRow.current, error: null, count: 1 }
           : table === 'customer_contract_lifecycle_readiness_v'
             ? {
                 data: {
@@ -317,6 +319,7 @@ const BASE_INPUT = {
 beforeEach(() => {
   vi.clearAllMocks()
   customerRow.current = null
+  contractRow.current = { id: 'contract-1' }
   primeHappyPath()
 })
 
@@ -490,13 +493,29 @@ describe('checkSupplierSwitchReadiness binds the fullmakt to the switch contract
     result.blockers.map((blocker) => blocker.code).filter((code) => code.startsWith('power_of_attorney'))
   const poa = (extra: Record<string, unknown>) => signedPoa(extra as unknown as Partial<PowerOfAttorneyRow>)
 
-  it('passes the selected switch metering point to the fullmakt gate', async () => {
+  it("compares the fullmakt's metering point with the contract's point, like the SQL gate", async () => {
     dbMocks.listMeteringPointsForSite.mockResolvedValue([meteringPoint(), meteringPoint({ id: 'mp-2' })])
+    contractRow.current = { id: 'contract-1', metering_point_id: 'mp-1' }
     dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-2' })])
-    // switch-1 is for mp-1: a fullmakt bound to mp-2 does not authorize it.
+    // The contract is for mp-1: a fullmakt bound to mp-2 does not authorize it.
     expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual(['power_of_attorney_missing'])
     dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-1' })])
     expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual([])
+    // A contract without a point: any point of the customer at this site, never another site's point.
+    contractRow.current = { id: 'contract-1', metering_point_id: null }
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-2' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual([])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-elsewhere' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual(['power_of_attorney_missing'])
+  })
+
+  it('reads the signed scope exactly like jsonb ?: Supplier_Switch does not cover a Z03', async () => {
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ signed_scope_snapshot: ['Supplier_Switch'] })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ signed_scope_snapshot: [' supplier_switch'] })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ signed_scope_snapshot: ['supplier_switch'] })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual([])
   })
 
   it('requires the fullmakt to be bound to the contract the switch is for', async () => {

@@ -195,6 +195,9 @@ function normalizePersonIdentity(raw: string, today: Date): NormalizedSwedishIde
   return { kind: personKind(value), value, checksumValid: hasLuhnChecksum(ten) }
 }
 
+/** Digits, '-', '+' and spaces (space, NBSP, tab), starting and ending with a digit. */
+const IDENTITY_CHARACTERS = /^[0-9](?:[0-9+\-  \t]*[0-9])?$/
+
 /**
  * The one normalisation of a sent or compared Swedish legal identity.
  * gridex_normalize_swedish_identity(value, kind, today) is its SQL twin and
@@ -207,6 +210,10 @@ function normalizePersonIdentity(raw: string, today: Date): NormalizedSwedishIde
  *   organisation number is the owner's personnummer also becomes 10 digits;
  *   `kind` then says it is a person.
  *
+ * The trimmed value may hold only digits, '-', '+' and spaces (space, NBSP,
+ * tab), and must start and end with a digit; any other character (a letter,
+ * a leading '+') makes it invalid.
+ *
  * Returns null only for an invalid format or date; callers must fail closed.
  * A wrong check digit is reported in `checksumValid`, not by null.
  */
@@ -216,7 +223,7 @@ export function normalizeSwedishIdentityNumber(
   today: Date = new Date(),
 ): NormalizedSwedishIdentity | null {
   const raw = value?.trim() ?? ''
-  if (!raw) return null
+  if (!IDENTITY_CHARACTERS.test(raw)) return null
   if (expected === 'organization') {
     const digits = digitsOnly(raw)
     const ten = digits.length === 12 && digits.startsWith('16') ? digits.slice(2) : digits

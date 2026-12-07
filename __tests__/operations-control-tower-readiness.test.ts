@@ -65,7 +65,7 @@ const meteringPoint = {
 }
 const power = {
   id: id(6), site_id: siteId, company_id: companyId, customer_id: customerId,
-  scope: 'supplier_switch', status: 'signed', accepted_at: recordTime, signed_at: recordTime,
+  scope: 'supplier_switch', signed_scope_snapshot: ['supplier_switch'], status: 'signed', accepted_at: recordTime, signed_at: recordTime,
   valid_from: recordTime, created_at: recordTime,
 }
 const request = {

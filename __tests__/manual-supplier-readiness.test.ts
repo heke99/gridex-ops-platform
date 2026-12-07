@@ -20,6 +20,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
     const result = () => {
       if (table === 'supplier_switch_requests') return { data: io.selected, error: null }
+      // The contract's metering point, compared with a fullmakt bound to a point.
+      if (table === 'customer_contracts') return { data: { id: 'contract-1', metering_point_id: null }, error: null }
       if (table === 'customer_contract_lifecycle_readiness_v') return { data: { customer_contract_id: 'contract-1',
         company_id: 'company-1', customer_id: 'customer-1', customer_site_id: 'site-1', accepted_document_count: 5, blockers: [], switch_ready: true }, error: null }
       throw new Error(`Undeclared readiness table: ${table}`)

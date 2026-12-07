@@ -5,6 +5,8 @@
 --    returns the same value for the same input and Europe/Stockholm date:
 --    personnummer and samordningsnummer as 12 digits, organisationsnummer
 --    (also a sole trader's) as 10 digits, NULL for an invalid format or date.
+--    A valid format holds only digits, '-', '+' and spaces (space, NBSP, tab)
+--    and starts and ends with a digit.
 --    The normalisation is format only: a wrong check digit is still
 --    normalised, so stored identities are sent and compared as before until
 --    the identity backfill (the TypeScript side reports the check digit as a
@@ -34,7 +36,10 @@
 --    application workflow; the Z03 gate (gridex_assert_supplier_switch_ready)
 --    and every other fullmakt-gated step still require status 'signed'.
 -- 5. An authorization scope of a fullmakt awaiting verification is never
---    active: the trigger keeps it as 'draft' until the fullmakt is verified.
+--    active: the trigger keeps it as 'draft' while the fullmakt is
+--    pending_verification. The manual verification on the customer card first
+--    signs the fullmakt and then turns this same draft row active
+--    (ensureAuthorizationScopeFromPowerOfAttorney); no second row is created.
 -- No stored data is changed.
 
 create or replace function public.gridex_normalize_swedish_identity(p_value text, p_kind text, p_today date)
@@ -57,6 +62,11 @@ declare
   v_person text;
 begin
   if v_raw = '' or p_today is null or p_kind is null or p_kind not in ('person', 'organization') then
+    return null;
+  end if;
+  -- Only digits, '-', '+' and spaces (space, NBSP, tab), starting and ending
+  -- with a digit: a letter or a leading '+' makes the value invalid.
+  if v_raw !~ ('^[0-9]([0-9+ ' || chr(160) || chr(9) || '-]*[0-9])?$') then
     return null;
   end if;
 
@@ -172,7 +182,7 @@ end;
 $$;
 
 comment on function public.gridex_authorization_scope_awaits_poa_verification_v1() is
-  'Keeps an authorization scope of a fullmakt awaiting verification in draft; the manual verification activates the fullmakt and its scope.';
+  'Keeps an authorization scope of a fullmakt awaiting verification (pending_verification) in draft. The manual verification signs the fullmakt first and then activates this draft row (ensureAuthorizationScopeFromPowerOfAttorney).';
 
 revoke all on function public.gridex_authorization_scope_awaits_poa_verification_v1() from public, anon, authenticated;
 

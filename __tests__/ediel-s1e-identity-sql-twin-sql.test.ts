@@ -84,6 +84,9 @@ const VALUES = [
   '701063-2391', '197010632391', '0101012383', '010101-2383',
   '5560360793', '556036-0793', '165560360793', '16556036-0793', '556036-0794', '175560360793',
   'abc8112189876', 'synthetic-identity', '12345', '', '   ', '+',
+  // Only digits, '-', '+' and spaces (space, NBSP, tab), starting and ending with a digit.
+  '81121a8-9876', '8112189876xyz', '+8112189876', '-8112189876', '8112189876-', '811218/9876', '811218.9876',
+  '811218\u00A09876', '811218\t9876', '811218\u20039876', '16556036-0793x', '556036_0793',
   ...WRONG_CHECK_DIGIT.map(([value]) => value),
 ]
 
@@ -165,6 +168,11 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
     expect(await sqlNormalise('16556036-0793', 'organization', '2026-12-07')).toBe('5560360793')
     expect(await sqlNormalise('208112189876', 'person', '2026-12-07')).toBeNull()
     expect(await sqlNormalise('810230-9876', 'person', '2026-12-07')).toBeNull()
+    for (const value of ['81121a8-9876', '8112189876xyz', '+8112189876']) {
+      expect(await sqlNormalise(value, 'person', '2026-12-07')).toBeNull()
+      expect(await sqlNormalise(value, 'organization', '2026-12-07')).toBeNull()
+    }
+    expect(await sqlNormalise('811218\u00A09876', 'person', '2026-12-07')).toBe('198112189876')
   })
 
   it('normalises a valid format with a wrong check digit in both, and TypeScript reports the check digit', async () => {

@@ -12,7 +12,7 @@ import { archiveCustomerAuthorizationDocument, createAuditLogEntry, getCustomerA
 
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
 
-import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
+import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { requirePoaVerificationDecision, reviewPoaVerification, verifiedPoaVerificationMetadata } from '@/lib/customers/poaVerificationReview'
 
@@ -642,6 +642,29 @@ Verifierad manuellt från kundkortet.`
     const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
     const verificationReview = reviewPoaVerification(pendingRow)
     const overrideReason = requirePoaVerificationDecision(verificationReview, formValue(formData, 'verification_override_reason'))
+    if (verificationReview.pending) {
+      // The decision is recorded before the fullmakt becomes signed: metadata
+      // and audit entry first, status last. A failure in between leaves the
+      // fullmakt pending (and the action can be repeated), never signed
+      // without an audit entry.
+      const { error: verificationError } = await supabase
+        .from('powers_of_attorney')
+        .update({ metadata: verifiedPoaVerificationMetadata(pendingRow, { actorUserId: actor.id, verifiedAt: new Date().toISOString(), overrideReason }) })
+        .eq('company_id', actionContext.companyId)
+        .eq('id', linkedPowerOfAttorney.id)
+        .eq('status', 'pending_verification')
+      if (verificationError) throw verificationError
+      await createAuditLogEntry(supabase, {
+        companyId: actionContext.companyId,
+        actorUserId: actor.id,
+        entityType: 'power_of_attorney',
+        entityId: linkedPowerOfAttorney.id,
+        action: overrideReason ? 'power_of_attorney.verification_override' : 'power_of_attorney.verified',
+        oldValues: { status: 'pending_verification' },
+        newValues: { status: 'signed' },
+        metadata: { customer_id: customerId, document_id: existingDocument.id, reasons: verificationReview.reasons, override_reason: overrideReason },
+      })
+    }
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       id: linkedPowerOfAttorney.id,
       customer_id: linkedPowerOfAttorney.customer_id,
@@ -662,24 +685,6 @@ Verifierad manuellt från kundkortet.`
       signedScopes: immutableScopes,
       companyId: actionContext.companyId,
     })
-    if (verificationReview.pending) {
-      const { error: verificationError } = await supabase
-        .from('powers_of_attorney')
-        .update({ metadata: verifiedPoaVerificationMetadata(pendingRow, { actorUserId: actor.id, verifiedAt: new Date().toISOString(), overrideReason }) })
-        .eq('company_id', actionContext.companyId)
-        .eq('id', linkedPowerOfAttorney.id)
-      if (verificationError) throw verificationError
-      await createAuditLogEntry(supabase, {
-        companyId: actionContext.companyId,
-        actorUserId: actor.id,
-        entityType: 'power_of_attorney',
-        entityId: linkedPowerOfAttorney.id,
-        action: overrideReason ? 'power_of_attorney.verification_override' : 'power_of_attorney.verified',
-        oldValues: { status: 'pending_verification' },
-        newValues: { status: 'signed' },
-        metadata: { customer_id: customerId, document_id: existingDocument.id, reasons: verificationReview.reasons, override_reason: overrideReason },
-      })
-    }
   }
 
   if (!powerOfAttorneyId) {
@@ -729,6 +734,12 @@ Verifierad manuellt från kundkortet.`
     siteId,
     powerOfAttorneyId,
     authorizationDocumentId: document.id,
+  })
+  // A website application held for this fullmakt's verification continues:
+  // its continuation job goes from needs_review back to the queue.
+  const requeuedContinuationJobIds = await requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney({
+    companyId: actionContext.companyId,
+    powerOfAttorneyId,
   })
   const automationDecision = await resolveUploadAutomationDecision({
     supabase,
@@ -850,6 +861,7 @@ Verifierad manuellt från kundkortet.`
       linkedPowerOfAttorneyId: powerOfAttorneyId,
       authorizationScopeId,
       resolvedPowerOfAttorneyBlockers: blockerResult.resolved,
+      requeuedContinuationJobIds,
       createdGridOwnerRequestIds,
       createdGridOwnerOutboundIds,
       switchRequestId,

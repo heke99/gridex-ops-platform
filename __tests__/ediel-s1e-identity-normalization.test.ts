@@ -76,6 +76,10 @@ describe('normalizeSwedishIdentityNumber', () => {
   })
 
   it.each([
+    ['81121a8-9876', 'a letter'],
+    ['8112189876xyz', 'trailing letters'],
+    ['+8112189876', 'a leading +'],
+    ['811218/9876', 'another separator'],
     ['811318-9876', 'month 13'],
     ['810230-9876', '30 February'],
     ['701093-2391', 'samordningsnummer day 33'],
@@ -96,6 +100,15 @@ describe('normalizeSwedishIdentityNumber', () => {
   it('gives a sole trader one canonical form: 10 digits, even when stored with 12', () => {
     for (const value of ['811218-9876', '8112189876', '198112189876', '19811218-9876']) {
       expect(normalizeSwedishIdentityNumber(value, 'organization', TODAY)).toEqual({ kind: 'personal_number', value: '8112189876', checksumValid: true })
+    }
+  })
+
+  it('accepts only digits, -, + and spaces (space, NBSP, tab) in both kinds', () => {
+    for (const value of ['811218\u00A09876', '811218\t9876', '811218 9876']) {
+      expect(normalizeSwedishIdentityNumber(value, 'person', TODAY)?.value).toBe('198112189876')
+    }
+    for (const value of ['556036-0793x', '+5560360793', '556036.0793']) {
+      expect(normalizeSwedishIdentityNumber(value, 'organization', TODAY)).toBeNull()
     }
   })
 

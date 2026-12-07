@@ -8,6 +8,9 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
+import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
+import type { PowerOfAttorneyRow } from '@/lib/operations/types'
 
 const MIGRATION = readFileSync('supabase/migrations/20261208550000_supplier_switch_power_of_attorney_send_gate.sql', 'utf8')
 const HELPER = 'public.gridex_supplier_switch_power_of_attorney_v1(uuid,uuid,timestamptz)'
@@ -156,6 +159,35 @@ describe('20261208550000 supplier switch fullmakt send gate', () => {
 
   it.each(INVALID)('rejects a fullmakt that is %s', async (_name, extra) => {
     expect(await inCase([fullmakt(extra)], () => governing())).toBeNull()
+  })
+
+  it('chooses the same governing fullmakt as the TypeScript readiness (exact scope, contract point)', async () => {
+    const site = { id: SITE, company_id: COMPANY, customer_id: CUSTOMER } as unknown as CustomerSiteRow
+    const points = [
+      { id: POINT_A, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, status: 'active', meter_point_id: '735999000000000071' },
+      { id: POINT_B, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, status: 'active', meter_point_id: '735999000000000072' },
+      { id: FOREIGN_POINT, company_id: OTHER_COMPANY, customer_id: OTHER_CUSTOMER, site_id: SITE, status: 'active', meter_point_id: '735999000000000073' },
+    ] as unknown as MeteringPointRow[]
+    const tsGoverning = (rows: Array<Record<string, unknown>>) => {
+      const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints: points, powersOfAttorney: rows as unknown as PowerOfAttorneyRow[],
+        // The contract's metering point, as the SQL gate reads customer_contracts.metering_point_id.
+        meteringPointId: POINT_A, contractId: CONTRACT, now: new Date(AT) })
+      return readiness.issues.some((issue) => issue.code.startsWith('power_of_attorney')) ? null : readiness.latestPowerOfAttorneyId
+    }
+    const cases: Array<Record<string, unknown>> = [
+      {}, { signed_scope_snapshot: [] }, { signed_scope_snapshot: ['Supplier_Switch'] }, { signed_scope_snapshot: [' supplier_switch'] },
+      { signed_scope_snapshot: ['SUPPLIER_SWITCH', 'facility_information_lookup'] }, { metering_point_id: null },
+      { metering_point_id: POINT_B }, { metering_point_id: FOREIGN_POINT }, { status: 'pending_verification', signed_at: null },
+    ]
+    const results = []
+    for (const extra of cases) {
+      const row = fullmakt(extra)
+      const sql = await inCase([row], () => governing())
+      results.push({ extra, sql, ts: tsGoverning([row]) })
+    }
+    for (const result of results) expect(result.ts, JSON.stringify(result.extra)).toBe(result.sql)
+    // Supplier_Switch is not supplier_switch in either.
+    expect(results.find((result) => JSON.stringify(result.extra).includes('Supplier_Switch'))).toMatchObject({ sql: null, ts: null })
   })
 
   it('lets the newest matching fullmakt govern so a later revocation or pending claim is not bypassed', async () => {
