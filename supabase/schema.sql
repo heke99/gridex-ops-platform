@@ -238440,12 +238440,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.customer_authorization_doc
 CREATE POLICY tenant_lifecycle_select_guard ON public.customer_blockers AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: customer_case_events tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.customer_case_events AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: customer_cases tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -238594,12 +238588,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.customer_legal_acceptances
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.customer_lifecycle_decisions AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: customer_lifecycle_events tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.customer_lifecycle_events AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: customer_match_review_cases tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -238800,12 +238788,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_active_test_configur
 CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_actor_settings AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: ediel_agt_readiness tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_agt_readiness AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: ediel_ai_list_imports tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -238906,12 +238888,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_decision_traces AS R
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_dedupe_keys AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: ediel_engine_runs tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_engine_runs AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_error_rules tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -239160,12 +239136,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_system_test_settings
 CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_test_artifacts AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: ediel_test_run_locks tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_test_run_locks AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: ediel_test_run_messages tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -239194,12 +239164,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_tgt_test_data AS RES
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_transport_profiles AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: ediel_unlinked_test_messages tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.ediel_unlinked_test_messages AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_unresolved_items tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -239268,12 +239232,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.forecast_runs AS RESTRICTI
 CREATE POLICY tenant_lifecycle_select_guard ON public.grid_area_mappings AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: grid_owner_access_agreements tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.grid_owner_access_agreements AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: grid_owner_contact_channels tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -239308,24 +239266,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.grid_owner_monthly_metrics
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.grid_owners AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: inbound_ediel_match_attempts tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.inbound_ediel_match_attempts AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: inbound_ediel_parse_results tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.inbound_ediel_parse_results AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: inbound_email_attachments tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.inbound_email_attachments AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: inbound_email_messages tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -239430,18 +239370,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.manual_email_outbox AS RES
 CREATE POLICY tenant_lifecycle_select_guard ON public.manual_inbound_messages AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
--- Name: meter_reading_series tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.meter_reading_series AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: meter_reading_values tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.meter_reading_values AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
 -- Name: metering_period_gaps tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -239464,12 +239392,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.metering_permissions AS RE
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.metering_points AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: metering_requirements tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.metering_requirements AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: metering_value_batches tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
@@ -239686,12 +239608,6 @@ CREATE POLICY tenant_lifecycle_select_guard ON public.tenant_contract_assignment
 --
 
 CREATE POLICY tenant_lifecycle_select_guard ON public.tenant_customer_sync_requests AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
-
---
--- Name: tenant_email_domains tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY tenant_lifecycle_select_guard ON public.tenant_email_domains AS RESTRICTIVE FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: tenant_email_outbox tenant_lifecycle_select_guard; Type: POLICY; Schema: public; Owner: -
