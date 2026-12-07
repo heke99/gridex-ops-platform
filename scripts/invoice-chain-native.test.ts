@@ -225,7 +225,7 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect(items(f.companyId)[0].metadata.approval).toEqual(approval)
   })
 
-  it('BILLNEG01.04: a re-sent series with the same document time is older/equal history: no current value, no correction, approved invoice unchanged', async () => {
+  it('BILLNEG01.04: a re-sent series with the same document time is refused by the consumer: no current value, no correction, approved invoice unchanged', async () => {
     const { f } = chain
     const frozen = () => sql<unknown>(`SELECT jsonb_build_object(
       'items',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat,'kwh',total_kwh,'approval',metadata->'approval') ORDER BY id) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}),
@@ -236,12 +236,15 @@ describe.sequential('invoice chain on the owned native stack', () => {
     const kwhBefore = current()
     // The grid owner re-sends 28 October with 1 kWh per hour (a later revision of the same values).
     const corrected = await ingest(f, await receiveHourlyE66(f, 2026, 10, 28, () => '1'))
-    // Same planned document time as the original: classified late_older_history (Ediel version order), retained as
-    // source only. The original scenario's correction is a NEWER revision (see the 12 -> 18 kWh case below).
-    expect(corrected).toEqual({ error: null, returned: 0 })
+    // Same 532/512 version time as the original, different content. Deployed contract: 20261202230000 restored the
+    // pre-T3-017 persist_series_v2 after 20261202060700 (scripts/ediel-utilts-series-current-readers-native.test.ts,
+    // R1/SC046 in scripts/ediel-utilts-err-gateway-native.test.ts). The equal-time version is stored as the series
+    // head and the canonical consumer refuses it, because the stored business row collides (the re-send differs in
+    // more than the quantity). Only a strictly NEWER revision corrects (see the 12 -> 18 kWh case below).
+    expect(corrected).toEqual({ error: 'utilts_consumption_existing_metering_conflict', returned: null })
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_billing_source.correction_journal WHERE company_id=${literal(f.companyId)}`)).toBe(0)
-    // Not lost: the re-sent series is stored as a non-current later version of the same period.
-    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_array(version_no,is_current) ORDER BY created_at) FROM public.meter_reading_series WHERE company_id=${literal(f.companyId)} AND period_start='2026-10-27T23:00:00Z'`)).toEqual([[1, true], [2, false]])
+    // Not lost: the re-sent source is retained as the later series version of the same period; no value moved.
+    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_array(version_no,is_current) ORDER BY created_at) FROM public.meter_reading_series WHERE company_id=${literal(f.companyId)} AND period_start='2026-10-27T23:00:00Z'`)).toEqual([[1, false], [2, true]])
     expect(current()).toBe(kwhBefore)
     expect(frozen()).toEqual(before)
   })
