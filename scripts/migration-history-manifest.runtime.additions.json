@@ -290,6 +290,7 @@
     "20261125100127_qualify_planned_move_out_supply_close.sql": "5752f8f6229c623ffd55f29e67c24eb46bf7164bc39c98d643ecf05c433470e8",
     "20261125100128_qualify_planned_move_out_finance.sql": "e796c68f6ed0d417dbc030e7d204fb713634e9efbd9e405010109c8434368680",
     "20261125100129_requalify_single_planned_move_out_metering.sql": "b82847ddfa4751f7de76aaf32cd04a8dedaf766baf8bc6ad8a9dec5ec814a9b9",
-    "20261125100130_keep_portfolio_denial_on_optional_schema.sql": "b73f8b98600fcf2f8fb8e1547b2e04ee4edda5e7dd8be0cc3386b2c61c842d00"
+    "20261125100130_keep_portfolio_denial_on_optional_schema.sql": "b73f8b98600fcf2f8fb8e1547b2e04ee4edda5e7dd8be0cc3386b2c61c842d00",
+    "20261208600000_ediel_z04l_registry_deadline_and_z14_internal_reminder.sql": "6c2c92121cd5f56b264650bb2f817472080e3fe66b7e916a33c3ae0de08ab041"
   }
 }

@@ -19,6 +19,7 @@ import { resolveBilateralSwitchBirthProfile } from '@/lib/inbound-mail/bilateral
 import {captureBilateralSwitchBirthResources,resolveBilateralSwitchBirthResources} from '@/lib/inbound-mail/bilateralSwitchBirthResources'
 import { resolveRejectedBilateralSwitchBirthProfile } from '@/lib/inbound-mail/rejectedBilateralSwitchBirthProfile'
 import {resolveRejectedZ04HRequiredFieldBirthProfile} from '@/lib/inbound-mail/rejectedZ04HRequiredFieldBirthProfile'
+import { closeZ14ReminderOnArrival } from '@/lib/inbound-mail/inboundOverdueMonitor'
 import { resolveSupplyEndBirthProfile } from '@/lib/inbound-mail/supplyEndBirthProfile'
 import { resolveCancellationBirthProfile } from '@/lib/inbound-mail/cancellationBirthProfile'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
@@ -1284,6 +1285,13 @@ export async function applySafeInboundStatusUpdate(input: {
       .update({ status: nextStatus, response_payload: responsePayload, acknowledged_at: nowIso(), updated_at: nowIso() })
       .eq('id', input.outboundMatch.entityId)
       .eq('company_id', input.companyId)
+    // Z14 has arrived: the internal 24-hour reminder for this request closes.
+    // A failed close leaves an open internal reminder; it never fails the Z14 intake.
+    if (input.parsed.messageFamily === 'PRODAT' && String(input.parsed.messageCode ?? '').toUpperCase() === 'Z14'
+      && input.outboundMatch.entityType === 'outbound_request' && input.outboundMatch.entityId) {
+      await closeZ14ReminderOnArrival({ companyId: input.companyId, requestId: input.outboundMatch.entityId })
+        .catch((error) => console.warn('[inbound-mail] Kunde inte stänga Z14-påminnelsen', safeDbError(error)))
+    }
 
     await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
   }
