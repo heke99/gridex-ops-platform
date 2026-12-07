@@ -1,0 +1,72 @@
+{
+ "version": "regelmatris v55, omgång 20",
+ "skapad": "2026-12-07",
+ "bas": "regelmatris v54, omgång 19b",
+ "kallcommit": "a8d40108269f51f084ebc171194bb00995527540",
+ "antal": 49780,
+ "fil": "regler_v55.jsonl.gz",
+ "format": "gzip, JSON Lines: en post per rad (samma som v54, plus fälten nedan)",
+ "falt": [
+  "id",
+  "sakerhet",
+  "sakerhet_grund",
+  "lucka",
+  "typ",
+  "flik",
+  "rad",
+  "befintligt_id",
+  "meddelande",
+  "variant",
+  "falt",
+  "giltig_fran",
+  "giltig_till",
+  "roll",
+  "riktning",
+  "regel",
+  "forvantat_beteende",
+  "testfall",
+  "kalla_dokument",
+  "kalla_sida",
+  "kalla_citat",
+  "citat_typ",
+  "provar_regel",
+  "kolumner",
+  "utgava",
+  "ansvar",
+  "gridex_del",
+  "hantering",
+  "andringar_v55"
+ ],
+ "nya_falt": {
+  "utgava": "Härledd ur ID: \"26.A r4\" (P26-, PF-, FK-PF-), \"27.A r1\" (P27-, FK-P27-), \"26.A r4 + 27.A r1\" (P26P27-), annars tom. En rad med utgava \"26.A r4\" har alltid giltig_till 2027-03-31 eller tidigare.",
+  "ansvar": "Tom, eller den roll som kravet egentligen gäller när raden står kvar för Gridex del (M7, M8, N18, N19).",
+  "gridex_del": "Gridex del av ett krav som ägs av någon annan (bevakning, mottagningskontroll, förväntat innehåll).",
+  "hantering": "Tom, eller \"manuell: …\" för rader som avgörs manuellt (M6: E74 och S07).",
+  "andringar_v55": "Fynd-id (M, N, D) som ändrat raden i omgång 20; detaljer i ANDRINGAR_v55.tsv."
+ },
+ "sakerhet": {
+  "BESLUT": 71,
+  "GRIDEX": 948,
+  "HÄRLEDD": 7519,
+  "INFO": 4522,
+  "KÄLLA": 31582,
+  "LUCKA": 7,
+  "PROV": 5131
+ },
+ "sakerhet_v54": {
+  "BESLUT": 71,
+  "GRIDEX": 960,
+  "HÄRLEDD": 7673,
+  "INFO": 4522,
+  "KÄLLA": 31934,
+  "LUCKA": 7,
+  "PROV": 5128
+ },
+ "utanfor": {
+  "antal": 4005,
+  "fil": "regler_v55_utanfor.jsonl.gz",
+  "antal_omg20": 527
+ },
+ "giltighet": "Tomt betyder att raden inte anger datum. PRODAT 26.A r4 gäller till och med 2027-03-31 och 27.A r1 från 2027-04-01. Mottagning av närmast föregående version till och med 2027-04-14 styrs av BD-01, N27-11 och V55-D35-KVITTENS-MOTTAG, inte av radernas giltig_till.",
+ "andringsposter": 25207
+}
