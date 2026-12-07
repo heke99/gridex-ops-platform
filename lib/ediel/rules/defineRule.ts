@@ -1,21 +1,16 @@
 // Typer och defineRule för Ediel-regelregistret. Betrodd infrastruktur.
 //
-// Två nivåer:
-// - Infrastruktur (defineRule.ts, registry.ts, fristberakning.ts, calendar/*,
-//   generated/*) sköter all Date-hantering och granskas som vanlig kod.
-// - Regelfiler (<kategori>/<ID>.ts) ser aldrig Date. De får tidpunkter som
-//   Instant och importerar bara från infrastrukturen. Registerkontrollen
-//   upprätthåller detta med en strikt AST-analys.
+// Modell: en regel är data. En regelfil <kategori>/<ID>.ts innehåller bara
+// `import { defineRule } from '../defineRule'` och
+// `export default defineRule({...})` med literaler. Logiken ligger i granskade
+// utvärderare i utvarderare/, som regeln väljer med `utvardering.typ`.
+// Registerkontrollen underkänner allt annat i en regelfil.
 
-import { dateObjectTimeMs, stockholmDateForInstant } from '@/lib/time/stockholm'
+import type { IsoDatum } from './tid'
+import { utvarderare } from './utvarderare/index'
 
-export type IsoDatum = `${number}-${number}-${number}`
+export type { Instant, IsoDatum, Tidpunkt } from './tid'
 
-declare const INSTANT: unique symbol
-/** En tidpunkt som infrastrukturen har validerat. Skapas bara av `instant()`. */
-export type Instant = { readonly epochMs: number; readonly iso: string; readonly [INSTANT]: true }
-/** Tidpunkt som en regel kan få i sina fakta: zonad ISO 8601-sträng eller Instant. */
-export type Tidpunkt = string | Instant
 export type Sakerhet = 'KÄLLA' | 'HÄRLEDD' | 'BESLUT' | 'GRIDEX'
 export type Roll = 'DDQ' | 'DGI' | 'OMBUD'
 export type Riktning = 'skickar' | 'tar_emot' | 'bada'
@@ -24,167 +19,99 @@ export type VidFelTyp = 'ERC' | 'A903' | 'A904' | 'A905' | 'A902' | '531' | 'UCI
 export type Helgflytt = 'sfs1930_173' | 'ingen'
 export type Familj = 'PRODAT' | 'UTILTS' | 'UTILTS_ERR' | 'APERAK' | 'CONTRL'
 /** Kategori är också katalognamnet: lib/ediel/rules/<kategori>/<ID>.ts. */
-export const KATEGORIER = ['kvittens', 'frist', 'falt', 'version', 'process', 'kodlista'] as const
+export const KATEGORIER = Object.freeze(['kvittens', 'frist', 'falt', 'version', 'process', 'kodlista'] as const)
 export type Kategori = (typeof KATEGORIER)[number]
-export const STEG = ['mottagning', 'validering', 'kvittens', 'affarsbeslut', 'sandning', 'bevakning'] as const
+export const STEG = Object.freeze(['mottagning', 'validering', 'kvittens', 'affarsbeslut', 'sandning', 'bevakning'] as const)
 export type Steg = (typeof STEG)[number]
+
+/** Värden som en regel får innehålla: bara data. */
+export type Data = string | number | boolean | null | readonly Data[] | { readonly [key: string]: Data }
 
 /** Källa med ordagrant citat. */
 export type Kalla = {
-  dokument: string
-  avsnitt: string
-  citat: string
+  readonly dokument: string
+  readonly avsnitt: string
+  readonly citat: string
   /** Matrisradens `id` (kolumnen id i v54-exporten) som citatet är hämtat ur. */
-  matrisId?: string
+  readonly matrisId?: string
   /** Matriskolumnen som citatet är hämtat ur; standard är kalla_citat. */
-  matrisFalt?: 'kalla_citat' | 'regel'
+  readonly matrisFalt?: 'kalla_citat' | 'regel'
   /** Repo-relativ sökväg till dokumentet när källan inte är en matrisrad (t.ex. ägarbeslut i planen). */
-  fil?: string
+  readonly fil?: string
 }
 
 /** En medveten avvikelse från en källa, med beslut och motivering. */
 export type Avvikelse = {
-  vad: string
-  sakerhet: Sakerhet
-  beslut: string
-  motivering: string
+  readonly vad: string
+  readonly sakerhet: Sakerhet
+  readonly beslut: string
+  readonly motivering: string
   /** Källorna som avvikelsen gäller. */
-  kallor: readonly Kalla[]
+  readonly kallor: readonly Kalla[]
 }
 
-export type Period<P> = {
+export type Period<P = { readonly [key: string]: Data }> = {
   /** Första dagen (Stockholm) perioden gäller; null = ingen nedre gräns. */
-  giltigFran: IsoDatum | null
+  readonly giltigFran: IsoDatum | null
   /** Sista dagen (Stockholm, inklusive); null = tills vidare. */
-  giltigTill: IsoDatum | null
-  params: Readonly<P>
-  sakerhet: Sakerhet
-  kalla: Kalla
-  ovrigaKallor?: readonly Kalla[]
-  avvikelser?: readonly Avvikelse[]
+  readonly giltigTill: IsoDatum | null
+  readonly params: P
+  readonly sakerhet: Sakerhet
+  readonly kalla: Kalla
+  readonly ovrigaKallor?: readonly Kalla[]
+  readonly avvikelser?: readonly Avvikelse[]
   /** Matrisrader som belägger perioden: kolumnen `id` i v54-exporten (unik), inte `befintligt_id`. */
-  matrisId: readonly string[]
-  lage: Lage
+  readonly matrisId: readonly string[]
+  readonly lage: Lage
 }
 
 export type RegelScope = {
-  familj: readonly Familj[]
-  meddelanden: readonly string[]
-  varianter?: readonly string[]
-  roller: readonly Roll[]
-  riktning: Riktning
+  readonly familj: readonly Familj[]
+  readonly meddelanden: readonly string[]
+  readonly varianter?: readonly string[]
+  readonly roller: readonly Roll[]
+  readonly riktning: Riktning
 }
 
 export type VidFel = {
-  typ: VidFelTyp
+  readonly typ: VidFelTyp
   /** Kodvärdet, t.ex. '41' för ERC. Saknas för IGNORE. */
-  kod?: string
-  beskrivning: string
+  readonly kod?: string
+  readonly beskrivning: string
 }
 
-export type Utfall<D = unknown> = {
-  status: 'pass' | 'fail' | 'pending' | 'not_applicable'
-  detalj?: D
+/** Vilken granskad utvärderare som kör regeln, och dess konfiguration som data. */
+export type Utvardering = { readonly typ: string; readonly [key: string]: Data }
+
+export type Utfall = {
+  readonly status: 'pass' | 'fail' | 'pending' | 'not_applicable'
+  readonly detalj?: Readonly<Record<string, string>>
 }
 
-export type RegelDef<I extends string = string, P = unknown, F = never, D = unknown> = {
-  id: I
-  namn: string
-  beskrivning: string
-  gor: string
-  kategori: Kategori
-  steg: Steg
-  scope: RegelScope
-  perioder: readonly Period<P>[]
-  vidFel: VidFel
-  kraverBilateral?: boolean
+export type Regel = {
+  readonly id: string
+  readonly namn: string
+  readonly beskrivning: string
+  readonly gor: string
+  readonly kategori: Kategori
+  readonly steg: Steg
+  readonly scope: RegelScope
+  readonly perioder: readonly Period[]
+  readonly vidFel: VidFel
+  readonly kraverBilateral?: boolean
   /** Krävs för regler med frister i dagar. */
-  helgflytt?: Helgflytt
-  /** Ren funktion: samma indata ger samma utfall, ingen I/O och ingen klocka. */
-  evaluate: (fakta: F, params: Readonly<P>, at: Instant) => Utfall<D>
+  readonly helgflytt?: Helgflytt
+  readonly utvardering: Utvardering
 }
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AnyRegel = RegelDef<string, any, any, any>
 
 // Regler som skapats med defineRule. Generatorn och registerkontrollen frågar
 // isDefinedRule i samma laddade modul som regelfilerna använder.
-const DEFINIERADE = new Set<object>()
+const DEFINIERADE = new WeakSet<object>()
 
 const ID_MONSTER = /^[A-Z0-9][A-Z0-9-]*$/
 const DAGENHETER = new Set(['kalenderdagar', 'arbetsdagar'])
-// ISO 8601 med uttrycklig zon (Z eller ±hh:mm) och 1–6 decimaler (PostgREST ger mikrosekunder).
-// Tider utan zon tolkas annars i värdens tidszon och avvisas därför.
-const ISO_TIDPUNKT =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(?:Z|([+-])(\d{2}):(\d{2}))$/
-const DAGAR_I_MANAD = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-// Tillåten zonförskjutning: −12:00 till +14:00.
-const MINSTA_ZON_MINUTER = -12 * 60
-const STORSTA_ZON_MINUTER = 14 * 60
 
-function ogiltig(value: unknown): never {
-  throw new Error(`ediel_rule_invalid_instant:${typeof value === 'string' ? value : typeof value}`)
-}
-
-function dagarIManad(ar: number, manad: number): number {
-  const skottar = (ar % 4 === 0 && ar % 100 !== 0) || ar % 400 === 0
-  return manad === 2 && skottar ? 29 : (DAGAR_I_MANAD.at(manad - 1) ?? 0)
-}
-
-/**
- * Tolkar en tidpunkt strikt. Godtar bara giltiga Date-instanser och zonade
- * ISO 8601-strängar med giltigt datum och klockslag (timme högst 23, minut och
- * sekund högst 59). Allt annat ger ediel_rule_invalid_instant.
- */
-export function toInstant(value: unknown): Date {
-  if (typeof value === 'object' && value !== null && INSTANTER.has(value)) {
-    return new Date((value as Instant).epochMs)
-  }
-  if (typeof value === 'object' && value !== null) {
-    // Bara äkta Date-instanser: Date.prototype.getTime kastar för allt annat.
-    const time = dateObjectTimeMs(value)
-    if (time === null) return ogiltig(value)
-    return new Date(time)
-  }
-  if (typeof value !== 'string') return ogiltig(value)
-  const m = ISO_TIDPUNKT.exec(value)
-  if (!m) return ogiltig(value)
-  const [ar, manad, dag, timme, minut] = [m[1], m[2], m[3], m[4], m[5]].map(Number)
-  const sekund = Number(m[6] ?? '0')
-  const zonTimme = Number(m[9] ?? '0')
-  const zonMinut = Number(m[10] ?? '0')
-  const zon = (m[8] === '-' ? -1 : 1) * (zonTimme * 60 + zonMinut)
-  if (manad < 1 || manad > 12 || dag < 1 || dag > dagarIManad(ar, manad)) return ogiltig(value)
-  if (timme > 23 || minut > 59 || sekund > 59 || zonMinut > 59) return ogiltig(value)
-  if (zon < MINSTA_ZON_MINUTER || zon > STORSTA_ZON_MINUTER) return ogiltig(value)
-  // Millisekunder är Date-precisionen; mikrosekunder trunkeras.
-  const ms = (m[7] ?? '').padEnd(3, '0').slice(0, 3)
-  const zonText = m[8] ? `${m[8]}${m[9]}:${m[10]}` : 'Z'
-  const normaliserad = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? '00'}.${ms}${zonText}`
-  const instant = new Date(normaliserad)
-  if (!Number.isFinite(instant.getTime())) return ogiltig(value)
-  return instant
-}
-
-const INSTANTER = new WeakSet<object>()
-
-/** Validerar en tidpunkt (se toInstant) och ger en fryst Instant. */
-export function instant(value: unknown): Instant {
-  const date = toInstant(value)
-  const result = Object.freeze({ epochMs: date.getTime(), iso: date.toISOString() }) as Instant
-  INSTANTER.add(result)
-  return result
-}
-
-/**
- * Kalenderdatumet i Stockholm för en tidpunkt. Strikt: går via toInstant, så en
- * zonlös sträng ger ediel_rule_invalid_instant i stället för värdens tidszon.
- */
-export function stockholmDatum(value: unknown): IsoDatum {
-  return stockholmDateForInstant(toInstant(value)) as IsoDatum
-}
-
-export function isDefinedRule(value: unknown): value is AnyRegel {
+export function isDefinedRule(value: unknown): value is Regel {
   return typeof value === 'object' && value !== null && DEFINIERADE.has(value)
 }
 
@@ -197,7 +124,7 @@ function kallaSaknas(kalla: Kalla | undefined): boolean {
 }
 
 /** Strukturkontroll av en regel. Tom lista betyder att regeln är giltig. */
-export function validateRule(rule: AnyRegel): string[] {
+export function validateRule(rule: Regel): string[] {
   const id = typeof rule?.id === 'string' ? rule.id : '<saknar id>'
   const fel: string[] = []
   if (!ID_MONSTER.test(id) || id.startsWith('R-')) fel.push(`${id}: ogiltigt id`)
@@ -206,13 +133,15 @@ export function validateRule(rule: AnyRegel): string[] {
   if (tom(rule.gor)) fel.push(`${id}: gor saknas`)
   if (!(KATEGORIER as readonly string[]).includes(rule.kategori)) fel.push(`${id}: okänd kategori ${String(rule.kategori)}`)
   if (!(STEG as readonly string[]).includes(rule.steg)) fel.push(`${id}: okänt steg ${String(rule.steg)}`)
-  if (typeof rule.evaluate !== 'function') fel.push(`${id}: evaluate saknas`)
   if (!rule.vidFel || tom(rule.vidFel.typ) || tom(rule.vidFel.beskrivning)) fel.push(`${id}: vidFel saknas`)
   if (!rule.scope?.familj?.length || !rule.scope.roller?.length || !rule.scope.meddelanden?.length) {
     fel.push(`${id}: scope saknar familj, meddelanden eller roller`)
   }
   const perioder = rule.perioder ?? []
   if (perioder.length === 0) fel.push(`${id}: perioder saknas`)
+  const utv = rule.utvardering ? utvarderare(rule.utvardering.typ) : null
+  if (!utv) fel.push(`${id}: okänd utvärderare ${String(rule.utvardering?.typ)}`)
+  else fel.push(...utv.validera(rule).map((text) => `${id}: ${text}`))
   perioder.forEach((period, index) => {
     const namn = `${id}: period ${index + 1}`
     const kallor = [period.kalla, ...(period.ovrigaKallor ?? []), ...(period.avvikelser ?? []).flatMap((a) => a.kallor)]
@@ -226,7 +155,7 @@ export function validateRule(rule: AnyRegel): string[] {
     if (period.giltigFran && period.giltigTill && period.giltigFran > period.giltigTill) {
       fel.push(`${namn} slutar före den börjar`)
     }
-    const enhet = (period.params as { enhet?: unknown } | null)?.enhet
+    const enhet = period.params?.enhet
     if (typeof enhet === 'string' && DAGENHETER.has(enhet) && !rule.helgflytt) {
       fel.push(`${namn} har frist i dagar men regeln anger inte helgflytt`)
     }
@@ -250,9 +179,8 @@ function deepFreeze<T>(value: T, besokta = new Set<object>()): T {
   return value
 }
 
-export function defineRule<I extends string, P, F = never, D = unknown>(
-  def: RegelDef<I, P, F, D>,
-): Readonly<RegelDef<I, P, F, D>> {
+/** Validerar och fryser en regel. `const` behåller literaltyperna för param(). */
+export function defineRule<const R extends Regel>(def: R): R {
   const fel = validateRule(def)
   if (fel.length) throw new Error(`ediel_rule_invalid:${fel.join('; ')}`)
   const fryst = deepFreeze(def)

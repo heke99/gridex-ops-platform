@@ -1,16 +1,29 @@
 'use strict'
 
 // Körs som underprocess av __tests__/ediel-rule-determinism.test.ts med olika
-// TZ och LANG/LC_ALL. Laddar registret, stubbar alla klock- och slumpkällor så
-// att de kastar, kör evaluateRule, explainRule och param för varje regel över
-// en tabell av fakta och tidpunkter, och skriver en sha256 över utdata.
+// TZ och LANG/LC_ALL. Stubbar alla klock- och slumpkällor så att de kastar,
+// laddar sedan registret, kör evaluateRule, explainRule och param för varje
+// regel över en tabell av fakta och tidpunkter, och skriver en sha256 över
+// utdata (utgåvans hash ersatt med en platshållare).
 
 const crypto = require('node:crypto')
+const fs = require('node:fs')
 const path = require('node:path')
-const { createLoader } = require('../generate-ediel-rule-index.cjs')
+const ts = require('typescript')
+const { ALLOWED_EXTERNAL, RULES_DIR, createLoader, listRuleTree } = require('../generate-ediel-rule-index.cjs')
 
 const root = path.resolve(__dirname, '../..')
-const registry = createLoader(root, { allowRegistry: true })(path.join(root, 'lib/ediel/rules/registry.ts'))
+
+// Transpilera i förväg, så att laddningen under stubbarna inte kör TypeScript-kompilatorn.
+const transpiled = new Map()
+for (const file of [...listRuleTree(root).map((f) => path.join(root, RULES_DIR, f)), ...ALLOWED_EXTERNAL.map((f) => path.join(root, f))]) {
+  transpiled.set(
+    file,
+    ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    }).outputText,
+  )
+}
 
 // Tidpunkter runt periodbyten, helger, sommartid och tabellens gränser.
 const TIDER = [
@@ -69,8 +82,21 @@ function installStubs() {
   globalThis.crypto.getRandomValues = fail('crypto.getRandomValues')
   globalThis.crypto.randomUUID = fail('crypto.randomUUID')
   globalThis.performance.now = fail('performance.now')
+  Object.defineProperty(globalThis.performance, 'timeOrigin', { get: fail('performance.timeOrigin') })
   process.hrtime = fail('process.hrtime')
   process.hrtime.bigint = fail('process.hrtime.bigint')
+  process.uptime = fail('process.uptime')
+  process.getBuiltinModule = fail('process.getBuiltinModule')
+  globalThis.require = fail('require')
+  // Intl.DateTimeFormat utan uttrycklig timeZone läser värdens tidszon.
+  const RealDateTimeFormat = Intl.DateTimeFormat
+  const DateTimeFormat = function DateTimeFormat(locales, options) {
+    if (!options || typeof options.timeZone !== 'string') throw new Error('ediel_nondeterministic:Intl.DateTimeFormat utan timeZone')
+    return new RealDateTimeFormat(locales, options)
+  }
+  DateTimeFormat.prototype = RealDateTimeFormat.prototype
+  DateTimeFormat.supportedLocalesOf = RealDateTimeFormat.supportedLocalesOf
+  Intl.DateTimeFormat = DateTimeFormat
 }
 
 function stubsActive() {
@@ -81,6 +107,11 @@ function stubsActive() {
     () => globalThis.crypto.getRandomValues(new Uint8Array(1)),
     () => globalThis.performance.now(),
     () => process.hrtime(),
+    () => process.uptime(),
+    () => globalThis.performance.timeOrigin,
+    () => process.getBuiltinModule('node:fs'),
+    () => globalThis.require('node:fs'),
+    () => new Intl.DateTimeFormat('sv-SE').format(0),
   ]
   return probes.every((probe) => {
     try {
@@ -106,6 +137,7 @@ const miljo = {
 }
 
 installStubs()
+const registry = createLoader(root, { allowRegistry: true, transpiled })(path.join(root, RULES_DIR, 'registry.ts'))
 const utdata = []
 for (const id of registry.allRuleIds()) {
   const rule = registry.getRule(id)
@@ -119,7 +151,7 @@ for (const id of registry.allRuleIds()) {
   }
 }
 
-const text = JSON.stringify(utdata)
+const text = JSON.stringify(utdata).replaceAll(registry.editionHash(), '<utgava>')
 process.stdout.write(
   JSON.stringify({
     hash: crypto.createHash('sha256').update(text).digest('hex'),

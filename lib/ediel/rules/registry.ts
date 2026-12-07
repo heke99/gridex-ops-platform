@@ -2,39 +2,27 @@
 // Registret tar alltid emot en uttrycklig tidpunkt (`at`) och läser aldrig klockan.
 // Perioden väljs efter kalenderdatumet i Stockholm för `at`.
 
-import {
-  instant,
-  stockholmDatum,
-  type AnyRegel,
-  type Familj,
-  type Instant,
-  type IsoDatum,
-  type Kalla,
-  type Period,
-  type Riktning,
-  type Roll,
-  type Steg,
-  type Utfall,
-  type VidFel,
-} from './defineRule'
+import type { Familj, Kalla, Period, Regel, Riktning, Roll, Steg, Utfall, VidFel } from './defineRule'
 import { ALL_RULES, EDIEL_RULE_EDITION_HASH } from './index.generated'
+import { instant, isInstant, stockholmDatum, type Instant, type IsoDatum } from './tid'
+import { utvarderare } from './utvarderare/index'
 
 type Regler = (typeof ALL_RULES)[number]
 export type RuleId = Regler['id']
 type RegelAv<I extends RuleId> = Extract<Regler, { id: I }>
 export type ParamsAv<I extends RuleId> = RegelAv<I>['perioder'][number]['params']
-type FaktaAv<I extends RuleId> = Parameters<RegelAv<I>['evaluate']>[0]
-type DetaljAv<I extends RuleId> = NonNullable<ReturnType<RegelAv<I>['evaluate']>['detalj']>
 type Tidpunkt = Date | string | Instant
+/** Fakta till en regel. Kopieras och fryses innan utvärderaren anropas. */
+export type Fakta = Readonly<Record<string, unknown>>
 
-export type RegelResultat<D = unknown> = {
-  ruleId: string
-  editionHash: string
-  at: string
-  datum: IsoDatum
-  utfall: Utfall<D>
-  period: Pick<Period<unknown>, 'giltigFran' | 'giltigTill' | 'sakerhet' | 'lage' | 'matrisId'>
-  vidFel: VidFel
+export type RegelResultat = {
+  readonly ruleId: string
+  readonly editionHash: string
+  readonly at: string
+  readonly datum: IsoDatum
+  readonly utfall: Utfall
+  readonly period: Pick<Period, 'giltigFran' | 'giltigTill' | 'sakerhet' | 'lage' | 'matrisId'>
+  readonly vidFel: VidFel
 }
 
 export type ScopeFilter = {
@@ -45,13 +33,16 @@ export type ScopeFilter = {
   riktning?: Exclude<Riktning, 'bada'>
 }
 
-const byId = (a: AnyRegel, b: AnyRegel) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-const SORTERADE: readonly AnyRegel[] = [...(ALL_RULES as readonly AnyRegel[])].sort(byId)
-const REGLER: ReadonlyMap<string, AnyRegel> = new Map(SORTERADE.map((rule) => [rule.id, rule]))
-const PER_STEG: ReadonlyMap<Steg, readonly AnyRegel[]> = SORTERADE.reduce((map, rule) => {
-  map.set(rule.steg, [...(map.get(rule.steg) ?? []), rule])
-  return map
-}, new Map<Steg, AnyRegel[]>())
+const byId = (a: Regel, b: Regel) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+// Interna strukturer: frysta och aldrig utlämnade (Map lämnas inte ut, listor kopieras).
+const SORTERADE: readonly Regel[] = Object.freeze([...(ALL_RULES as readonly Regel[])].sort(byId))
+const REGLER: ReadonlyMap<string, Regel> = new Map(SORTERADE.map((rule) => [rule.id, rule]))
+const PER_STEG: ReadonlyMap<Steg, readonly Regel[]> = new Map(
+  [...new Set(SORTERADE.map((rule) => rule.steg))].map((steg) => [
+    steg,
+    Object.freeze(SORTERADE.filter((rule) => rule.steg === steg)),
+  ]),
+)
 
 function datumFor(at: Tidpunkt): IsoDatum {
   return stockholmDatum(at)
@@ -72,7 +63,7 @@ export function getRule<I extends RuleId>(id: I): RegelAv<I> {
   return rule as RegelAv<I>
 }
 
-function periodFor<P>(perioder: readonly Period<P>[], datum: IsoDatum): Period<P> | null {
+function periodFor(perioder: readonly Period[], datum: IsoDatum): Period | null {
   return (
     perioder.find(
       (period) =>
@@ -83,9 +74,9 @@ function periodFor<P>(perioder: readonly Period<P>[], datum: IsoDatum): Period<P
 }
 
 /** Perioden som gäller vid `at`. Fail closed: fel om ingen period gäller. */
-export function periodAt(id: RuleId, at: Tidpunkt): Period<unknown> {
+export function periodAt(id: RuleId, at: Tidpunkt): Period {
   const datum = datumFor(at)
-  const period = periodFor((getRule(id) as AnyRegel).perioder, datum)
+  const period = periodFor((getRule(id) as Regel).perioder, datum)
   if (!period) throw new Error(`ediel_rule_not_valid:${id}:${datum}`)
   return period
 }
@@ -97,7 +88,7 @@ export function param<I extends RuleId, K extends keyof ParamsAv<I>>(id: I, key:
   return traff[1] as ParamsAv<I>[K]
 }
 
-function matchar(rule: AnyRegel, scope: ScopeFilter): boolean {
+function matchar(rule: Regel, scope: ScopeFilter): boolean {
   const s = rule.scope
   if (scope.familj && !s.familj.includes(scope.familj)) return false
   if (scope.meddelande && !s.meddelanden.includes(scope.meddelande)) return false
@@ -108,30 +99,48 @@ function matchar(rule: AnyRegel, scope: ScopeFilter): boolean {
 }
 
 /** Regler för ett steg och scope som har en giltig period vid `at`, sorterade efter id. */
-export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): readonly AnyRegel[] {
+export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): readonly Regel[] {
   const datum = datumFor(at)
   return (PER_STEG.get(steg) ?? []).filter((rule) => matchar(rule, scope) && periodFor(rule.perioder, datum) !== null)
 }
 
-export function evaluateRule<I extends RuleId>(id: I, fakta: FaktaAv<I>, at: Tidpunkt): RegelResultat<DetaljAv<I>> {
-  const rule = getRule(id) as AnyRegel
-  if (fakta === null || typeof fakta !== 'object') throw new Error(`ediel_rule_invalid_facts:${id}`)
+/**
+ * Kopierar fakta till frysta data. Date blir Instant, Instant behålls, och
+ * vanliga objekt och listor kopieras djupt. Funktioner och andra objekt avvisas.
+ */
+function kopieraFakta(value: unknown, id: string): unknown {
+  if (value === null || ['string', 'number', 'boolean', 'undefined'].includes(typeof value)) return value
+  if (isInstant(value)) return value
+  if (Object.prototype.toString.call(value) === '[object Date]') return instant(value)
+  if (Array.isArray(value)) return Object.freeze(value.map((item) => kopieraFakta(item, id)))
+  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, kopieraFakta(item, id)])))
+  }
+  throw new Error(`ediel_rule_invalid_facts:${id}`)
+}
+
+export function evaluateRule(id: RuleId, fakta: Fakta, at: Tidpunkt): RegelResultat {
+  const rule = getRule(id) as Regel
+  if (fakta === null || typeof fakta !== 'object' || Array.isArray(fakta)) throw new Error(`ediel_rule_invalid_facts:${id}`)
+  const kopia = kopieraFakta(fakta, id) as Fakta
   const tid = instant(at)
   const period = periodAt(id, tid)
-  const utfall = rule.evaluate(fakta, period.params, tid) as Utfall<DetaljAv<I>>
+  const utv = utvarderare(rule.utvardering.typ)
+  if (!utv) throw new Error(`ediel_rule_unknown_evaluator:${id}:${rule.utvardering.typ}`)
+  const utfall = Object.freeze(utv.utvardera(rule, kopia, period.params, tid))
   return {
     ruleId: rule.id,
     editionHash: EDIEL_RULE_EDITION_HASH,
     at: tid.iso,
     datum: datumFor(tid),
     utfall,
-    period: {
+    period: Object.freeze({
       giltigFran: period.giltigFran,
       giltigTill: period.giltigTill,
       sakerhet: period.sakerhet,
       lage: period.lage,
       matrisId: period.matrisId,
-    },
+    }),
     vidFel: rule.vidFel,
   }
 }
@@ -142,7 +151,7 @@ const RIKTNING = new Map<Riktning, string>([
   ['bada', 'både när Gridex skickar och tar emot'],
 ])
 
-const LAGE = new Map<Period<unknown>['lage'], string>([
+const LAGE = new Map<Period['lage'], string>([
   ['logg', 'logg (utfallet loggas men styr inget)'],
   ['aktiv', 'aktiv (utfallet styr behandlingen)'],
   ['manuell', 'manuell (utfallet går till manuell hantering)'],
@@ -151,7 +160,7 @@ const LAGE = new Map<Period<unknown>['lage'], string>([
 const HELGFLYTT_SFS =
   'sista dagen flyttas enligt lag (1930:173) 2 § till nästa vardag när den är lördag, söndag, allmän helgdag, midsommarafton, julafton eller nyårsafton'
 
-function intervall(period: Period<unknown>): string {
+function intervall(period: Period): string {
   const fran = period.giltigFran ? `från och med ${period.giltigFran}` : 'utan startdatum'
   const till = period.giltigTill ? `till och med ${period.giltigTill}` : 'tills vidare'
   return `${fran} ${till}`
@@ -167,7 +176,7 @@ function kalla(k: Kalla): string {
   return `${k.dokument} (avsnitt: ${k.avsnitt}${k.matrisId ? `; matrisrad ${k.matrisId}` : ''}). Citat: ${k.citat}`
 }
 
-function helgflyttFor(rule: AnyRegel, period: Period<unknown>): string {
+function helgflyttFor(rule: Regel, period: Period): string {
   const enhet = (period.params as { enhet?: unknown } | null)?.enhet
   const dagar = enhet === 'kalenderdagar' || enhet === 'arbetsdagar'
   return rule.helgflytt === 'sfs1930_173' && dagar ? HELGFLYTT_SFS : 'ingen (löpande tid)'
@@ -178,7 +187,7 @@ function helgflyttFor(rule: AnyRegel, period: Period<unknown>): string {
  * ogiltig tidpunkt. Ett datum utan giltig period ger en förklaring, inte ett fel.
  */
 export function explainRule(id: RuleId, at: Tidpunkt): string {
-  const rule = getRule(id) as AnyRegel
+  const rule = getRule(id) as Regel
   const datum = datumFor(at)
   const period = periodFor(rule.perioder, datum)
   const s = rule.scope

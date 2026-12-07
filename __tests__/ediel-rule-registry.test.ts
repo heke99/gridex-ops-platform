@@ -4,16 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  editionHash,
-  evaluateRule,
-  explainRule,
-  getRule,
-  param,
-  rulesForStage,
-} from '@/lib/ediel/rules/registry'
-import { instant, stockholmDatum, toInstant } from '@/lib/ediel/rules/defineRule'
-import { ALL_RULES } from '@/lib/ediel/rules/index.generated'
+import { instant, stockholmDatum, toInstant } from '@/lib/ediel/rules/tid'
 
 const require = createRequire(import.meta.url)
 const { checkEdielRuleRegistry, checkSources } = require('../scripts/check-ediel-rule-registry.cjs') as {
@@ -31,13 +22,23 @@ const ACK = 'ACK-FRIST-30MIN'
 const Z04L = 'Z04L-FRIST'
 const AKTIV = { utlosandeVariant: 'Z03L', z03lStatus: 'aktiv' } as const
 
+// Laddordning: registret (och därmed regelfilerna) importeras först när
+// registerkontrollen är grön, så att underkänd regelkod aldrig körs.
+const forhandskontroll = checkEdielRuleRegistry(ROOT)
+if (forhandskontroll.length) throw new Error(`Registerkontrollen är röd:\n${forhandskontroll.join('\n')}`)
+const { editionHash, evaluateRule, explainRule, getRule, param, rulesForStage } = await import('@/lib/ediel/rules/registry')
+const { ALL_RULES } = await import('@/lib/ediel/rules/index.generated')
+const { KATEGORIER, STEG } = await import('@/lib/ediel/rules/defineRule')
+const { fristUtfall } = await import('@/lib/ediel/rules/utvarderare/frist')
+
 afterEach(() => {
   vi.useRealTimers()
 })
 
 describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
   it('är grön för registret på grenen', () => {
-    expect(checkEdielRuleRegistry(ROOT)).toEqual([])
+    expect(forhandskontroll).toEqual([])
+    expect(checkSources(ROOT)).toEqual([])
   })
 
   function withFixture(mutate: (root: string, ackSource: string) => void): string[] {
@@ -59,6 +60,7 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
   }
   const notAllowed = (relative: string) =>
     `${RULES}/${relative}: varken infrastrukturfil eller regelfil på <kategori>/<ID>.ts`
+  const medId = (ack: string, id: string) => ack.replace(`id: '${ACK}'`, `id: '${id}'`)
 
   it('hittar dubbla id och inaktuellt index', () => {
     const violations = withFixture((root, ack) => write(root, `frist/${ACK}.ts`, ack))
@@ -68,28 +70,33 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
   })
 
   it('godtar bara infrastrukturfiler och <kategori>/<ID>.ts', () => {
-    const fixed = (ack: string) => ack.replaceAll("'../", "'../../")
     const violations = withFixture((root, ack) => {
-      write(root, `kvittens/nested/${ACK}.ts`, fixed(ack))
+      write(root, `kvittens/nested/${ACK}.ts`, ack)
       write(root, 'ACK-I-ROTEN.ts', ack)
       write(root, 'calendar/HELG-REGEL.ts', ack)
       write(root, 'generated/GEN-REGEL.ts', ack)
-      write(root, 'kvittens/hjalp.ts', 'export const x = 1\n')
+      write(root, 'utvarderare/EGEN.ts', ack)
+      write(root, 'kvittens/hjalp.ts', ack)
     })
-    for (const relative of [`kvittens/nested/${ACK}.ts`, 'ACK-I-ROTEN.ts', 'calendar/HELG-REGEL.ts', 'generated/GEN-REGEL.ts', 'kvittens/hjalp.ts']) {
+    for (const relative of [
+      `kvittens/nested/${ACK}.ts`,
+      'ACK-I-ROTEN.ts',
+      'calendar/HELG-REGEL.ts',
+      'generated/GEN-REGEL.ts',
+      'utvarderare/EGEN.ts',
+      'kvittens/hjalp.ts',
+    ]) {
       expect(violations).toContain(notAllowed(relative))
     }
   })
 
-  it('kräver defineRule, default-export och id lika med filnamnet', () => {
+  it('kräver id lika med filnamnet och en känd utvärderare', () => {
     const violations = withFixture((root, ack) => {
-      write(root, 'kvittens/HJALP.ts', 'export const hjalp = 1\n')
-      write(root, 'kvittens/OMARKT.ts', "export default { id: 'OMARKT', kategori: 'kvittens' }\n")
-      write(root, 'kvittens/ANNAT-ID.ts', ack.replaceAll(`'${ACK}'`, "'ETT-TREDJE-ID'"))
+      write(root, 'kvittens/ANNAT-ID.ts', medId(ack, 'ETT-TREDJE-ID'))
+      write(root, 'kvittens/OKAND-UTV.ts', medId(ack, 'OKAND-UTV').replace("typ: 'frist'", "typ: 'finns-inte'"))
     })
-    expect(violations).toContain(`${RULES}/kvittens/HJALP.ts: default-export saknas eller är inte skapad med defineRule`)
-    expect(violations).toContain(`${RULES}/kvittens/OMARKT.ts: default-export saknas eller är inte skapad med defineRule`)
     expect(violations).toContain(`${RULES}/kvittens/ANNAT-ID.ts: filnamnet ska vara lika med id ETT-TREDJE-ID`)
+    expect(violations.join('\n')).toContain('OKAND-UTV: okänd utvärderare finns-inte')
   })
 
   it('hittar överlappande perioder', () => {
@@ -107,106 +114,27 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     expect(violations.join('\n')).toContain('period 1 saknar källa')
   })
 
-  // Violations från AST-kontrollen har formen <fil>:<rad>: <text>.
-  const hit = (violations: string[], file: string, text: string) =>
-    violations.some((v) => v.startsWith(`${RULES}/${file}:`) && v.includes(text))
-
-  it('hittar importer av registret och importer utanför lib/ediel/rules', () => {
+  it('kräver källor för varje avvikelse', () => {
     const violations = withFixture((root, ack) => {
-      write(root, `kvittens/${ACK}.ts`, `import '../registry'\nimport '@/lib/ediel/specRegistry'\n${ack}`)
-    })
-    expect(hit(violations, `kvittens/${ACK}.ts`, 'importerar registret (cirkulärt beroende)')).toBe(true)
-    expect(hit(violations, `kvittens/${ACK}.ts`, `importerar @/lib/ediel/specRegistry utanför ${RULES}`)).toBe(true)
-  })
-
-  // Varje kringgående av renhetsspärren som granskningarna hittade, ett per fil:
-  // [namn, källkod, förväntat fel].
-  const DATE_FEL = 'Date är inte tillåtet i regelfiler; använd Instant och infrastrukturens hjälpfunktioner'
-  const INFRA_FEL = 'regelfiler får bara importera betrodd infrastruktur, inte @/lib/time/stockholm'
-  const bypasses: ReadonlyArray<readonly [string, string, string]> = [
-    ['DATE-NOW', 'export const t = () => Date.now()', DATE_FEL],
-    ['NEW-DATE-PARENS', 'export const t = () => new Date()', DATE_FEL],
-    ['NEW-DATE-UTAN-PARENTESER', 'export const t = () => new Date', DATE_FEL],
-    ['DATE-ANROP', 'export const t = () => Date()', DATE_FEL],
-    ['DATE-ELEMENT', "export const t = () => Date['now']()", DATE_FEL],
-    ['DATE-FLERA-ARGUMENT', 'export const t = () => new Date(2026, 0, 1)', DATE_FEL],
-    ['DATE-SPRIDNING', 'export const t = () => new Date(...[0])', DATE_FEL],
-    ['REFLECT-CONSTRUCT', 'export const t = () => Reflect.construct(Date, [])', DATE_FEL],
-    ['ALIAS', 'const D = Date\nexport const t = () => new D()', DATE_FEL],
-    ['EXTENDS-DATE', 'class K extends Date {}\nexport const t = () => new K()', DATE_FEL],
-    ['KONSTRUKTOR-NOW', 'export const t = () => (new Date(0).constructor as never as { now(): number }).now()', 'egenskapen constructor är inte tillåten'],
-    ['KONSTRUKTOR-HAKPARENTES', "export const t = () => new Date(0)['constructor']", 'egenskapen constructor är inte tillåten'],
-    ['FUNCTION-KONSTRUKTOR', "export const t = () => ''.constructor.constructor('return Date.now()')()", 'egenskapen constructor är inte tillåten'],
-    ['PROTO', 'export const t = (x: { __proto__: unknown }) => x.__proto__', 'egenskapen __proto__ är inte tillåten'],
-    ['PROTOTYP', 'export const t = () => Number.prototype', 'egenskapen prototype är inte tillåten'],
-    ['DESTRUKTURERING', 'export const t = () => {\n  const { constructor: c } = new Date(0)\n  return c\n}', 'egenskapen constructor är inte tillåten'],
-    ['BERAKNAD-NYCKEL', "const k = 'construct' + 'or'\nexport const t = (x: object) => (x as never)[k]", 'beräknad egenskapsåtkomst får bara ha en sträng- eller talliteral'],
-    ['GET-PROTOTYPE-OF', 'export const t = () => Object.getPrototypeOf(new Date(0))', 'Object.getPrototypeOf är inte tillåtet'],
-    ['OBJECT-SOM-VARDE', 'export const t = () => Object', 'Object är inte tillåtet'],
-    ['MATH-RANDOM', 'export const t = () => Math.random()', 'Math.random är inte tillåtet'],
-    ['MATH-ALIAS', 'const M = Math\nexport const t = () => M.random()', 'Math är inte tillåtet'],
-    ['SYMBOL-ITERATOR', 'export const t = () => Symbol.iterator', 'Symbol.iterator är inte tillåtet'],
-    ['INTL', 'export const t = () => Intl.DateTimeFormat().format()', 'Intl är inte en tillåten global'],
-    ['GETHOURS', 'export const t = (d: { getHours(): number }) => d.getHours()', 'egenskapen getHours är inte tillåten'],
-    ['GETTIMEZONEOFFSET', 'export const t = (d: { getTimezoneOffset(): number }) => d.getTimezoneOffset()', 'egenskapen getTimezoneOffset är inte tillåten'],
-    ['TOLOCALESTRING', 'export const t = (d: { toLocaleString(): string }) => d.toLocaleString()', 'egenskapen toLocaleString är inte tillåten'],
-    ['TOSTRING', 'export const t = (d: object) => d.toString()', 'egenskapen toString är inte tillåten'],
-    ['SKUGGAD-GLOBAL', 'export const t = (Intl: unknown) => Intl', 'Intl: lokal deklaration döljer en global'],
-    ['GLOBALTHIS', 'export const t = () => new globalThis.Date()', 'globalThis är inte en tillåten global'],
-    ['PERFORMANCE', 'export const t = () => performance.now()', 'performance är inte en tillåten global'],
-    ['PROCESS', 'export const t = () => process.hrtime()', 'process är inte en tillåten global'],
-    ['CRYPTO', 'export const t = () => crypto.randomUUID()', 'crypto är inte en tillåten global'],
-    ['SETTIMEOUT', 'export const t = () => setTimeout(() => 0, 1)', 'setTimeout är inte en tillåten global'],
-    ['FETCH', "export const t = () => fetch('https://example.invalid')", 'fetch är inte en tillåten global'],
-    ['WEAKREF', 'export const t = () => new WeakRef({})', 'WeakRef är inte en tillåten global'],
-    ['LAT-IMPORT', "export const t = () => import('@/lib/time/stockholm')", 'dynamisk import() är inte tillåten'],
-    ['REQUIRE', "export const t = () => require('@/lib/time/stockholm')", 'require är inte en tillåten global'],
-    ['STOCKHOLM-NOW', "import { currentStockholmCalendarDate } from '@/lib/time/stockholm'\nexport const t = () => currentStockholmCalendarDate()", INFRA_FEL],
-    ['STOCKHOLM-NAMESPACE', "import * as tid from '@/lib/time/stockholm'\nexport const t = () => tid.addCalendarDays('2026-01-01', 1)", INFRA_FEL],
-    ['STOCKHOLM-REEXPORT', "export * from '@/lib/time/stockholm'", INFRA_FEL],
-    // Runda 4.
-    ['SKUGGAD-MATH', 'export function s(Math: number) {\n  return Math\n}', 'Math: lokal deklaration döljer en global'],
-    ['SKUGGAD-OBJECT', "import { toInstant as Object } from '../defineRule'\nexport const t = Object", 'Object: lokal deklaration döljer en global'],
-    ['SKUGGAD-CATCH', 'export const t = () => {\n  try {\n    return 1\n  } catch (Math) {\n    return Math\n  }\n}', 'Math: lokal deklaration döljer en global'],
-    ['SKUGGAD-DESTRUKTURERING', 'const { a: JSON } = { a: 1 }\nexport const t = JSON', 'JSON: lokal deklaration döljer en global'],
-    ['MALLSTRANG', 'export const t = () => `${new Date(0)}`', DATE_FEL],
-    ['STRING-AV-DATE', 'export const t = (d: Date) => String(d)', DATE_FEL],
-    ['ZONLOS-NEW-DATE', "export const t = () => new Date('2026-12-30T23:30')", DATE_FEL],
-    ['STOCKHOLM-ZONLOS', "import { stockholmDateForInstant } from '@/lib/time/stockholm'\nexport const t = () => stockholmDateForInstant('2026-12-30T23:30')", INFRA_FEL],
-    ['OBJECT-ENTRIES-TILLDELNING', 'Object.entries = () => []', 'tilldelning till en egenskap på det globala objektet Object är inte tillåten'],
-    ['DELETE-GLOBAL', 'export const t = () => delete (Math as never as { PI?: number }).PI', 'tilldelning till en egenskap på det globala objektet Math är inte tillåten'],
-    ['GETTER', 'export const o = {\n  get x() {\n    return 1\n  },\n}', 'getters och setters är inte tillåtna i regelfiler'],
-    ['SETTER', 'export const o = {\n  set x(v: number) {},\n}', 'getters och setters är inte tillåtna i regelfiler'],
-    ['LOCALECOMPARE', "export const t = () => 'a'.localeCompare('b')", 'egenskapen localeCompare är inte tillåten'],
-    ['TOLOCALEUPPERCASE', "export const t = () => 'a'.toLocaleUpperCase()", 'egenskapen toLocaleUpperCase är inte tillåten'],
-    ['STACK', "export const t = () => new Error('x').stack", 'egenskapen stack är inte tillåten'],
-    ['NEW-TARGET', 'export function f() {\n  return new.target\n}', 'new.target är inte tillåtet'],
-    ['IMPORT-META', 'export const t = () => import.meta', 'import.meta är inte tillåtet'],
-    ['REGEL-IMPORTERAR-REGEL', "import z from '../frist/Z04L-FRIST'\nexport const t = z", 'regelfiler får bara importera betrodd infrastruktur, inte ../frist/Z04L-FRIST'],
-  ]
-
-  it.each(bypasses)('nekar kringgående av renhetsspärren: %s', (namn, kod, fel) => {
-    const file = `kvittens/HJALP-${namn}.ts`
-    const violations = withFixture((root) => write(root, file, `${kod}\n`))
-    expect(hit(violations, file, fel), violations.join('\n')).toBe(true)
-  })
-
-  it('godtar de befintliga reglerna, fristberäkningen och registret', () => {
-    expect(checkSources(ROOT)).toEqual([])
-  })
-
-  it('godtar infrastrukturens hjälpfunktioner, Instant och tillåtna globala namn i en regelfil', () => {
-    const file = 'kvittens/HJALP-RENT.ts'
-    const violations = withFixture((root) =>
       write(
         root,
-        file,
-        "import { instant, type Instant } from '../defineRule'\nimport { beraknaFrist } from '../fristberakning'\nexport const t = (at: Instant): Instant => beraknaFrist(at, 3, 'kalenderdagar', 'sfs1930_173')\nexport const d = instant('2026-01-01T00:00:00Z').epochMs + Math.max(1, 2)\n",
-      ),
-    )
-    // Bara AST-fel (<fil>:<rad>:) räknas; filen är ingen regel och ger därför ett annat fel.
-    expect(violations.filter((v) => /^\S+:\d+: /.test(v) && v.startsWith(`${RULES}/${file}:`))).toEqual([])
-    expect(violations).toContain(`${RULES}/${file}: default-export saknas eller är inte skapad med defineRule`)
+        'kvittens/AVVIKELSE-UTAN-KALLA.ts',
+        medId(ack, 'AVVIKELSE-UTAN-KALLA').replace(
+          "lage: 'logg',",
+          "avvikelser: [{ vad: 'x', sakerhet: 'BESLUT', beslut: 'y', motivering: 'z', kallor: [] }],\n      lage: 'logg',",
+        ),
+      )
+    })
+    expect(violations.join('\n')).toContain('period 1 har en avvikelse utan källor')
+  })
+
+  it('hittar importer av registret och importer utanför lib/ediel/rules i infrastrukturen', () => {
+    const violations = withFixture((root) => {
+      const file = path.join(root, RULES, 'tid.ts')
+      writeFileSync(file, `import './registry'\nimport '@/lib/ediel/specRegistry'\n${readFileSync(file, 'utf8')}`)
+    })
+    expect(violations).toContain(`${RULES}/tid.ts:1: importerar registret (cirkulärt beroende)`)
+    expect(violations).toContain(`${RULES}/tid.ts:2: importerar @/lib/ediel/specRegistry utanför ${RULES}`)
   })
 
   it('nekar andra filtyper, symlänkar och okänd kategori', () => {
@@ -224,12 +152,117 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     expect(violations).toContain(`${RULES}/okand/${ACK}.ts: okänd kategori okand`)
   })
 
-  it('kräver källor för varje avvikelse', () => {
-    const violations = withFixture((root) => {
-      const file = path.join(root, RULES, 'frist', `${Z04L}.ts`)
-      writeFileSync(file, readFileSync(file, 'utf8').replace('avvikelser: [avvikelse24Timmar]', 'avvikelser: [{ ...BARA_Z03L, kallor: [] }]'))
-    })
-    expect(violations.join('\n')).toContain('period 2 har en avvikelse utan källor')
+  it('godtar en ny regelfil som bara är data', () => {
+    const file = 'kvittens/NY-REGEL.ts'
+    const violations = withFixture((root, ack) => write(root, file, medId(ack, 'NY-REGEL')))
+    expect(violations.filter((v) => v.startsWith(`${RULES}/${file}:`))).toEqual([])
+  })
+
+  // Regelfiler är data. Varje tidigare kringgående, och några nya, stoppas av
+  // regeln "bara literaler" eller av kravet på exakt import och export.
+  const IMPORT = "import { defineRule } from '../defineRule'\n"
+  const iRegel = (uttryck: string) => `${IMPORT}export default defineRule({ id: 'X', x: ${uttryck} })\n`
+  const sats = (kod: string) => `${IMPORT}${kod}\nexport default defineRule({ id: 'X' })\n`
+  const kringgaenden: ReadonlyArray<readonly [string, string]> = [
+    // Runda 1–3: klocka, konstruktorer och globala namn.
+    ['DATE-NOW', iRegel('Date.now()')],
+    ['NEW-DATE', iRegel('new Date()')],
+    ['NEW-DATE-UTAN-PARENTESER', iRegel('new Date')],
+    ['DATE-ANROP', iRegel('Date()')],
+    ['DATE-ELEMENT', iRegel("Date['now']()")],
+    ['DATE-FLERA-ARGUMENT', iRegel('new Date(2026, 0, 1)')],
+    ['REFLECT-CONSTRUCT', iRegel('Reflect.construct(Date, [])')],
+    ['ALIAS', sats('const D = Date')],
+    ['EXTENDS-DATE', sats('class K extends Date {}')],
+    ['KONSTRUKTOR', iRegel('new Date(0).constructor.now()')],
+    ['FUNCTION-KONSTRUKTOR', iRegel("''.constructor.constructor('return 1')()")],
+    ['PROTOTYP', iRegel('Number.prototype')],
+    ['GET-PROTOTYPE-OF', iRegel('Object.getPrototypeOf(1)')],
+    ['MATH-RANDOM', iRegel('Math.random()')],
+    ['INTL', iRegel('Intl.DateTimeFormat().format()')],
+    ['GLOBALTHIS', iRegel('globalThis')],
+    ['PERFORMANCE', iRegel('performance.now()')],
+    ['PROCESS-UPTIME', iRegel('process.uptime()')],
+    ['CRYPTO', iRegel('crypto.randomUUID()')],
+    ['LAT-IMPORT', iRegel("import('node:fs')")],
+    ['REQUIRE', iRegel("require('node:fs')")],
+    ['IMPORT-META', iRegel('import.meta')],
+    ['NEW-TARGET', sats('function f() { return new.target }')],
+    ['STOCKHOLM-IMPORT', `import { stockholmDateForInstant } from '@/lib/time/stockholm'\n${iRegel('1')}`],
+    ['TOINSTANT-IMPORT', `import { toInstant } from '../tid'\n${iRegel('1')}`],
+    ['REGEL-IMPORTERAR-REGEL', `import z from '../frist/Z04L-FRIST'\n${iRegel('1')}`],
+    ['NAMESPACE-IMPORT', "import * as d from '../defineRule'\nexport default d.defineRule({ id: 'X' })\n"],
+    ['IMPORT-ALIAS', "import { defineRule as Object } from '../defineRule'\nexport default Object({ id: 'X' })\n"],
+    // Runda 4: skuggning, tilldelning, getters och strängomvandling.
+    ['SKUGGAD-MATH', sats('function s(Math: number) { return Math }')],
+    ['SKUGGAD-CATCH', sats('try { void 0 } catch (Math) { void Math }')],
+    ['MALLSTRANG', iRegel('`${new Date(0)}`')],
+    ['STRING-AV-DATE', iRegel('String(new Date(0))')],
+    ['ZONLOS-NEW-DATE', iRegel("new Date('2026-12-30T23:30')")],
+    ['OBJECT-ENTRIES-TILLDELNING', sats('Object.entries = () => []')],
+    ['GETTER', iRegel('{ get y() { return 1 } }')],
+    ['SETTER', iRegel('{ set y(v: number) { void v } }')],
+    ['LOCALECOMPARE', iRegel("'a'.localeCompare('b')")],
+    ['STACK', iRegel("new Error('x').stack")],
+    // Runda 5: destrukturering, alias-tilldelning och fler källor.
+    ['FUNCTION-VIA-DESTRUKTURERING', sats('let F: unknown\n;({ constructor: F } = () => 0)')],
+    ['ALIAS-TILLDELNING', sats('const N = Number\nN.isInteger = () => true')],
+    // Nya former som regeln "bara literaler" stoppar.
+    ['PILFUNKTION', iRegel('() => 1')],
+    ['FUNKTION', iRegel('function () { return 1 }')],
+    ['METOD', iRegel('{ m() { return 1 } }')],
+    ['SPRIDNING-OBJEKT', iRegel('{ ...{ a: 1 } }')],
+    ['SPRIDNING-LISTA', iRegel('[...[1]]')],
+    ['BERAKNAD-NYCKEL', iRegel("{ ['a' + 'b']: 1 }")],
+    ['KORTFORM', sats('const a = 1').replace("{ id: 'X' }", "{ id: 'X', a }")],
+    ['IDENTIFIERARE', iRegel('NaN')],
+    ['MALL-MED-UTTRYCK', iRegel('`${1}`')],
+    ['PROTO-NYCKEL', iRegel('{ __proto__: { a: 1 } }')],
+    ['AS-UTTRYCK', iRegel("'a' as const")],
+    ['BINART-UTTRYCK', iRegel('1 + 1')],
+    ['VILLKOR', iRegel('true ? 1 : 2')],
+    ['TYPARGUMENT', `${IMPORT}export default defineRule<never>({ id: 'X' })\n`],
+    ['TVA-EXPORTER', `${IMPORT}export default defineRule({ id: 'X' })\nexport const y = 1\n`],
+    ['INGEN-EXPORT', IMPORT],
+    ['EXPORT-AV-VARIABEL', `${IMPORT}const r = defineRule({ id: 'X' })\nexport default r\n`],
+  ]
+
+  it.each(kringgaenden)('stoppar regelfilen %s', (namn, kod) => {
+    const file = `kvittens/${namn}.ts`
+    const violations = withFixture((root) => write(root, file, kod))
+    const traffar = violations.filter((v) => v.startsWith(`${RULES}/${file}:`))
+    expect(traffar.length, violations.join('\n')).toBeGreaterThan(0)
+    expect(traffar.every((v) => /bara literaler|regelfilen får bara|nyckeln __proto__/.test(v)), traffar.join('\n')).toBe(true)
+  })
+})
+
+describe('låst infrastruktur', () => {
+  it('KATEGORIER och STEG är frysta', () => {
+    expect(Object.isFrozen(KATEGORIER)).toBe(true)
+    expect(Object.isFrozen(STEG)).toBe(true)
+  })
+
+  it('reglerna är frysta data utan funktioner', () => {
+    for (const rule of ALL_RULES) {
+      expect(Object.isFrozen(rule)).toBe(true)
+      expect(Object.isFrozen(rule.perioder[0].params)).toBe(true)
+      expect(JSON.parse(JSON.stringify(rule))).toEqual(rule)
+    }
+  })
+
+  it('fristUtfall godtar bara en Instant som infrastrukturen har skapat', () => {
+    const fejk = { epochMs: 0, iso: '1970-01-01T00:00:00.000Z' } as never
+    expect(() => fristUtfall(fejk, null, null)).toThrow('ediel_rule_invalid_instant')
+    expect(fristUtfall(instant('2026-12-31T00:00:00Z'), '2026-12-30T23:00:00Z', null)).toMatchObject({ status: 'pass' })
+  })
+
+  it('kopierar fakta: Date blir Instant, indata ändras inte och funktioner avvisas', () => {
+    const at = '2026-12-31T09:00:00+01:00'
+    const fakta = { kvitteradAt: new Date('2026-12-31T08:20:00Z') as unknown, extra: { lista: [1] } }
+    expect(evaluateRule(ACK, fakta, at).utfall.status).toBe('pass')
+    expect(Object.isFrozen(fakta)).toBe(false)
+    expect(Object.isFrozen(fakta.extra)).toBe(false)
+    expect(() => evaluateRule(ACK, { kvitteradAt: () => '2026-12-31T08:20:00Z' }, at)).toThrow('ediel_rule_invalid_facts:ACK-FRIST-30MIN')
   })
 })
 
@@ -330,7 +363,8 @@ describe('editionHash', () => {
     const files = sources as [string, string][]
     expect(files.map(([file]) => file)).toEqual(
       expect.arrayContaining([
-        `${RULES}/fristberakning.ts`,
+        `${RULES}/tid.ts`,
+        `${RULES}/utvarderare/frist.ts`,
         `${RULES}/calendar/sfs1930_173.ts`,
         `${RULES}/frist/${Z04L}.ts`,
         `${RULES}/kvittens/${ACK}.ts`,

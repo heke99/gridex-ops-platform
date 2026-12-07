@@ -8,9 +8,17 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import type { AnyRegel, Kalla } from '@/lib/ediel/rules/defineRule'
-import { ALL_RULES } from '@/lib/ediel/rules/index.generated'
+import type { Kalla, Regel } from '@/lib/ediel/rules/defineRule'
+
+// Regelfilerna importeras först när registerkontrollen är grön.
+const { checkEdielRuleRegistry } = createRequire(import.meta.url)('../scripts/check-ediel-rule-registry.cjs') as {
+  checkEdielRuleRegistry: (root?: string) => string[]
+}
+const forhandskontroll = checkEdielRuleRegistry(path.resolve(__dirname, '..'))
+if (forhandskontroll.length) throw new Error(`Registerkontrollen är röd:\n${forhandskontroll.join('\n')}`)
+const { ALL_RULES } = await import('@/lib/ediel/rules/index.generated')
 
 type Rad = Record<string, unknown> & { id: string; kalla_dokument: string; kalla_sida: string }
 
@@ -29,7 +37,7 @@ const utdrag = JSON.parse(
 ) as { export: { fil: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
 const rader = new Map(utdrag.rader.map((rad) => [rad.id, rad]))
 
-const regler = ALL_RULES as readonly AnyRegel[]
+const regler = ALL_RULES as readonly Regel[]
 const perioder = regler.flatMap((rule) => rule.perioder.map((period) => ({ rule, period })))
 const kallor = perioder.flatMap(({ rule, period }) =>
   [period.kalla, ...(period.ovrigaKallor ?? []), ...(period.avvikelser ?? []).flatMap((a) => a.kallor)].map(

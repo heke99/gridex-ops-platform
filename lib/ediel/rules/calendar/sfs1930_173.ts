@@ -8,7 +8,7 @@
 // (fail closed) i stället för en gissning.
 
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
-import type { IsoDatum } from '../defineRule'
+import type { IsoDatum } from '../tid'
 
 export type DagTyp = 'allmän helgdag' | 'midsommarafton' | 'julafton' | 'nyårsafton'
 

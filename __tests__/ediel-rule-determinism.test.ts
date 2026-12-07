@@ -1,7 +1,8 @@
 // ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
 // Skyddsnät för regelregistrets renhet: samma tabell av fakta och tidpunkter
 // körs i underprocesser med olika tidszon och språk, med klock- och
-// slumpkällor stubbade så att de kastar. Alla körningar ska ge samma hash.
+// slumpkällor stubbade så att de kastar redan innan registret laddas. Alla
+// körningar ska ge samma hash, och den ska vara lika med det incheckade facit.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +11,9 @@ const ROOT = path.resolve(__dirname, '..')
 const RUNNER = path.join(ROOT, 'scripts', 'lib', 'ediel-rule-determinism-run.cjs')
 const TIDSZONER = ['UTC', 'America/New_York', 'Europe/Stockholm', 'Asia/Kolkata', 'Pacific/Kiritimati']
 const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
+// Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
+// platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
+const FACIT = 'a8c3bb811b421e6db3d9cab9bab9ffbd2c71003fc3f5b500f6d2e09019d69496'
 
 type Korning = {
   hash: string
@@ -44,6 +48,6 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.lyckade).toBeGreaterThan(200)
     }
     expect(new Set(korningar.map((korning) => korning.miljo.locale)).size, 'språket ska slå igenom').toBe(2)
-    expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([korningar[0].hash]))
+    expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([FACIT]))
   })
 })

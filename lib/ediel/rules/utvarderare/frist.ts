@@ -1,0 +1,89 @@
+// Utvärderaren `frist`: räknar en frist från en tidpunkt och avgör om en
+// åtgärd gjordes i tid. Betrodd infrastruktur; regler väljer den som data:
+//
+//   utvardering: {
+//     typ: 'frist',
+//     utford: '<faktafält med tidpunkten då åtgärden gjordes>',
+//     kontroll: '<faktafält med tidpunkten för kontrollen>',
+//     villkor: [{ falt, iParam } | { falt, lika }],  // annars not_applicable
+//   }
+//   params per period: { langd, enhet, ... }
+//
+// Ren: ingen klocka och ingen I/O. Fakta är kopierade och frysta av registret.
+
+import { addCalendarDays, stockholmDayEndUtc } from '@/lib/time/stockholm'
+import { addBusinessDays, shiftToBusinessDay } from '../calendar/sfs1930_173'
+import type { Data, Helgflytt, Period, Regel, Utfall } from '../defineRule'
+import { assertInstant, instant, stockholmDatum, toInstant, type Instant } from '../tid'
+
+export type FristEnhet = 'minuter' | 'timmar' | 'kalenderdagar' | 'arbetsdagar'
+const ENHETER: readonly string[] = Object.freeze(['minuter', 'timmar', 'kalenderdagar', 'arbetsdagar'])
+
+type Villkor = { readonly falt: string; readonly iParam?: string; readonly lika?: Data }
+
+/**
+ * Fristens sista tidpunkt (inklusive). Minuter och timmar är löpande tid utan
+ * helguppehåll. Dagsfrister slutar vid dygnets slut i Stockholm och flyttas
+ * enligt SFS 1930:173 när regeln anger det.
+ */
+export function beraknaFrist(ankare: unknown, langd: number, enhet: FristEnhet, helgflytt: Helgflytt): Instant {
+  if (!Number.isInteger(langd) || langd < 0) throw new Error(`ediel_rule_invalid_deadline_length:${langd}`)
+  const start = toInstant(ankare)
+  if (enhet === 'minuter') return instant(new Date(start.getTime() + langd * 60_000))
+  if (enhet === 'timmar') return instant(new Date(start.getTime() + langd * 3_600_000))
+  const datum = stockholmDatum(start)
+  if (enhet === 'arbetsdagar') return instant(stockholmDayEndUtc(addBusinessDays(datum, langd)))
+  const sista = addCalendarDays(datum, langd)
+  return instant(stockholmDayEndUtc(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista))
+}
+
+const satt = (value: unknown) => value !== null && value !== undefined
+
+/** pass om åtgärden gjordes i tid, fail om för sent eller saknas efter fristen, annars pending. */
+export function fristUtfall(fristTill: Instant, utfordAt: unknown, kontrolleradAt: unknown): Utfall {
+  const frist = assertInstant(fristTill)
+  const detalj = Object.freeze({ fristTill: frist.iso })
+  if (satt(utfordAt)) return { status: instant(utfordAt).epochMs <= frist.epochMs ? 'pass' : 'fail', detalj }
+  if (satt(kontrolleradAt) && instant(kontrolleradAt).epochMs > frist.epochMs) return { status: 'fail', detalj }
+  return { status: 'pending', detalj }
+}
+
+function villkorFor(rule: Regel): readonly Villkor[] {
+  return (rule.utvardering.villkor ?? []) as readonly Villkor[]
+}
+
+export function validera(rule: Regel): string[] {
+  const fel: string[] = []
+  const u = rule.utvardering
+  if (typeof u.utford !== 'string' || typeof u.kontroll !== 'string') fel.push('frist kräver utford och kontroll')
+  const villkor = u.villkor ?? []
+  if (!Array.isArray(villkor)) fel.push('frist: villkor ska vara en lista')
+  for (const v of Array.isArray(villkor) ? (villkor as readonly Villkor[]) : []) {
+    if (typeof v?.falt !== 'string' || (v.iParam === undefined) === (v.lika === undefined)) {
+      fel.push('frist: varje villkor ska ha falt och antingen iParam eller lika')
+    }
+  }
+  rule.perioder.forEach((period: Period, index) => {
+    const p = period.params
+    if (!Number.isInteger(p.langd) || (p.langd as number) < 0) fel.push(`period ${index + 1}: frist kräver heltalet langd`)
+    if (typeof p.enhet !== 'string' || !ENHETER.includes(p.enhet)) fel.push(`period ${index + 1}: okänd enhet ${String(p.enhet)}`)
+    for (const v of Array.isArray(villkor) ? (villkor as readonly Villkor[]) : []) {
+      if (v?.iParam !== undefined && !Array.isArray(p[v.iParam])) fel.push(`period ${index + 1}: param ${v.iParam} saknas`)
+    }
+  })
+  return fel
+}
+
+export function utvardera(rule: Regel, fakta: Readonly<Record<string, unknown>>, params: Period['params'], at: Instant): Utfall {
+  for (const v of villkorFor(rule)) {
+    const varde = fakta[v.falt]
+    if (v.iParam !== undefined) {
+      const tillatna = params[v.iParam]
+      if (!Array.isArray(tillatna) || !tillatna.includes(varde as Data)) return { status: 'not_applicable' }
+    } else if (varde !== v.lika) {
+      return { status: 'not_applicable' }
+    }
+  }
+  const fristTill = beraknaFrist(at, params.langd as number, params.enhet as FristEnhet, rule.helgflytt ?? 'ingen')
+  return fristUtfall(fristTill, fakta[rule.utvardering.utford as string], fakta[rule.utvardering.kontroll as string])
+}

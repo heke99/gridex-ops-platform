@@ -18,11 +18,13 @@ const ALLOWED_EXTERNAL = ['lib/time/stockholm.ts']
 const INFRA_FILES = new Set([
   'calendar/sfs1930_173.ts',
   'defineRule.ts',
-  'fristberakning.ts',
   'index.generated.ts',
   'registry.ts',
+  'tid.ts',
+  'utvarderare/frist.ts',
+  'utvarderare/index.ts',
 ])
-const RESERVED_DIRS = new Set(['calendar', 'generated'])
+const RESERVED_DIRS = new Set(['calendar', 'generated', 'utvarderare'])
 const RULE_FILE = /^([a-z]+)\/([A-Z0-9][A-Z0-9-]*)\.ts$/
 const REGISTRY_MODULES = new Set(['registry.ts', 'index.generated.ts'])
 const HASHED_EXTRA = [`${RULES_DIR}/registry.ts`]
@@ -82,7 +84,7 @@ function discoverRuleFiles(root) {
  * index.generated.ts, vilket stoppar cirkulära importer från regelfiler.
  * `sources` samlar texten för varje laddad fil (för utgåvans hash).
  */
-function createLoader(root, { allowRegistry = false } = {}) {
+function createLoader(root, { allowRegistry = false, transpiled = new Map() } = {}) {
   const rulesRoot = path.join(root, RULES_DIR) + path.sep
   const external = new Set(ALLOWED_EXTERNAL.map((file) => path.join(root, file)))
   const cache = new Map()
@@ -101,9 +103,16 @@ function createLoader(root, { allowRegistry = false } = {}) {
     cache.set(absolute, module)
     const text = fs.readFileSync(absolute, 'utf8')
     sources.set(relative, sha256(text.replace(/\r\n/g, '\n')))
-    const output = ts.transpileModule(text, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-    }).outputText
+    // `transpiled` kan delas mellan laddare, så att en andra laddning inte kör TypeScript-kompilatorn.
+    if (!transpiled.has(absolute)) {
+      transpiled.set(
+        absolute,
+        ts.transpileModule(text, {
+          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+        }).outputText,
+      )
+    }
+    const output = transpiled.get(absolute)
     const localRequire = (name) => {
       if (name.startsWith('@/')) return load(path.join(root, name.slice(2)))
       if (name.startsWith('.')) return load(path.resolve(path.dirname(absolute), name))
