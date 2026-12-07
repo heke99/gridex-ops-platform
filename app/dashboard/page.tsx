@@ -27,7 +27,7 @@ function DashboardCard({
       }`}
     >
       <h2 className="text-lg font-semibold">{title}</h2>
-      <p className={`mt-3 text-sm leading-6 ${tone === 'primary' ? 'text-emerald-50/85' : 'text-slate-600'}`}>
+      <p className={`mt-3 text-sm leading-6 ${tone === 'primary' ? 'text-emerald-50' : 'text-slate-600'}`}>
         {description}
       </p>
       <div className="mt-6">

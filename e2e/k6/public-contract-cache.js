@@ -1,6 +1,7 @@
 import http from 'k6/http'
 import { check, group, sleep } from 'k6'
 import { Rate, Trend } from 'k6/metrics'
+import { isEmptyResponseBody } from './response-body.js'
 
 const baseUrl = String(__ENV.GRIDEX_E2E_BASE_URL || '').replace(/\/$/, '')
 if (!baseUrl) throw new Error('GRIDEX_E2E_BASE_URL is required.')
@@ -78,7 +79,7 @@ export default function () {
     notModifiedDuration.add(conditionalResponse.timings.duration)
     const isNotModified = check(conditionalResponse, {
       'matching ETag returns 304': (response) => response.status === 304,
-      '304 response has an empty body': (response) => response.body.length === 0,
+      '304 response has an empty body': (response) => isEmptyResponseBody(response.body),
     })
     conditionalMiss.add(!isNotModified)
   })

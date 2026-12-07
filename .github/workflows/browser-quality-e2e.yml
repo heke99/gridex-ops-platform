@@ -333,6 +333,8 @@ jobs:
           target: ${{ env.GRIDEX_E2E_ZAP_TARGET }}
           allow_issue_writing: false
           fail_action: true
+          # Informational/false-positive rule levels, each with a one-line justification.
+          rules_file_name: '.zap/rules.tsv'
           cmd_options: '-a'
           artifact_name: gridex-zap-staging-${{ github.run_id }}
 

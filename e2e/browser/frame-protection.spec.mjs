@@ -1,9 +1,9 @@
 import { createServer } from 'node:http'
 import { test, expect } from '@playwright/test'
 
-// Clickjacking: OPS, portal and login pages must refuse to render inside a frame
-// of another origin (CSP frame-ancestors 'none' + X-Frame-Options: DENY), while a
-// normal top-level visit to /login keeps working. The attacker page is a local
+// Clickjacking: every page (OPS, portal, login and the public landing page) must
+// refuse to render inside a frame of another origin (CSP frame-ancestors 'none' +
+// X-Frame-Options: DENY), while a normal top-level visit to /login keeps working. The attacker page is a local
 // HTTP server on another port (another origin, same loopback host), so the check
 // runs offline and Chromium's local network rules do not interfere.
 
@@ -55,14 +55,20 @@ test('login page loads normally and sends the frame protection headers', async (
   await expect(page.getByRole('button', { name: 'Logga in' })).toBeEnabled()
 })
 
-// Control: an unprotected public page does render in the same cross-origin frame,
-// so 'blocked' below is caused by the headers, not by the network.
-test('control: the public landing page can be framed from the attacker origin', async ({ page, baseURL }) => {
-  await embed(page, baseURL, '/')
-  await expect.poll(() => childFrameState(page), { timeout: 30_000 }).toBe('rendered')
+// Control: a public API document (no frame protection; /api keeps its own
+// headers) does render in the same cross-origin frame, so 'blocked' below is
+// caused by the page headers, not by the network.
+test('control: a public API document can be framed from the attacker origin', async ({ page, baseURL }) => {
+  await embed(page, baseURL, '/api/v1/openapi/website-integration-v1.json')
+  await expect.poll(async () => {
+    const frame = page.frames().find((candidate) => candidate !== page.mainFrame())
+    if (!frame || !frame.url().startsWith('http')) return 'not-loaded'
+    const text = await frame.locator('body').innerText().catch(() => '')
+    return text.includes('"openapi"') ? 'rendered' : 'empty'
+  }, { timeout: 30_000 }).toBe('rendered')
 })
 
-for (const target of ['/login', '/portal', '/admin']) {
+for (const target of ['/', '/login', '/portal', '/admin']) {
   test(`${target} is not rendered inside an iframe of another origin`, async ({ page, baseURL }) => {
     await embed(page, baseURL, target)
     await expect.poll(() => childFrameState(page), { timeout: 30_000 }).toBe('blocked')
