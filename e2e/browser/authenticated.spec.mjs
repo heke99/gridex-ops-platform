@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { assertAuthenticatedPage } from '../helpers/authenticated-page-contract.mjs'
+import { ignoredRequestEvidence, isAbortedRscPrefetch } from '../helpers/browser-failure-signals.mjs'
 
 const baseUrl = String(process.env.GRIDEX_E2E_BROWSER_BASE_URL || '').trim()
 const email = String(process.env.GRIDEX_E2E_BROWSER_EMAIL || '').trim()
@@ -33,9 +34,15 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   )
 
   const browserFailures = []
+  // RSC router prefetches aborted by the next navigation are not failures
+  // (e2e/helpers/browser-failure-signals.mjs); they are kept as evidence.
+  const ignoredRequests = []
   page.on('pageerror', () => browserFailures.push('pageerror'))
   page.on('console', (message) => { if (message.type() === 'error') browserFailures.push('console_error') })
-  page.on('requestfailed', () => browserFailures.push('request_failed'))
+  page.on('requestfailed', (request) => {
+    if (isAbortedRscPrefetch(request, baseUrl)) ignoredRequests.push(ignoredRequestEvidence(request))
+    else browserFailures.push('request_failed')
+  })
 
   await page.goto('/login')
   await page.getByLabel('E-post').fill(email)
@@ -54,5 +61,9 @@ test('staging user logs in and traverses dashboard, operations and customers', a
 
   await expectApplicationPage(page, '/admin/customers')
 
+  await testInfo.attach('ignored-aborted-rsc-prefetches.json', {
+    body: Buffer.from(JSON.stringify(ignoredRequests, null, 2)),
+    contentType: 'application/json',
+  })
   expect(browserFailures, 'Browser errors or failed requests occurred during authenticated traversal').toEqual([])
 })

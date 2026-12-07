@@ -55,9 +55,10 @@ test('login page loads normally and sends the frame protection headers', async (
   await expect(page.getByRole('button', { name: 'Logga in' })).toBeEnabled()
 })
 
-// Control: a public API document (no frame protection; /api keeps its own
-// headers) does render in the same cross-origin frame, so 'blocked' below is
-// caused by the page headers, not by the network.
+// Control: a public OpenAPI document (intentionally frameable: no
+// X-Frame-Options and frame-ancestors *, lib/security/securityHeaders.ts) does
+// render in the same cross-origin frame, so 'blocked' below is caused by the
+// page headers, not by the network.
 test('control: a public API document can be framed from the attacker origin', async ({ page, baseURL }) => {
   await embed(page, baseURL, '/api/v1/openapi/website-integration-v1.json')
   await expect.poll(async () => {
