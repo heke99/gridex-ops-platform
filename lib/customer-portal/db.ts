@@ -30,6 +30,7 @@ import { displayNameFromCustomer } from '@/lib/customer-portal/status'
 import { readPortalCustomerStatus } from '@/lib/customer-portal/supplierSwitchStatus'
 import { PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
+import { withInvoiceCreditTotals } from '@/lib/customer-portal/invoiceCreditTotals'
 import { readInvoiceFileAvailability, readRetiredInvoiceDocuments, type InvoiceFileAvailability } from '@/lib/customer-portal/invoiceFileAvailability'
 
 type PortalAccountLookupRow = {
@@ -322,9 +323,10 @@ export async function getPortalInvoiceDetail(
     providerStatus = typeof item?.provider_status === 'string' ? item.provider_status : null
   }
 
+  const [credited] = await withInvoiceCreditTotals(context.companyId, [invoice as CustomerInvoiceRow])
   return {
     providerStatus,
-    invoice: (invoiceFileAvailability === 'retired' ? { ...invoice, pdf_url: null, pdf_path: null } : invoice) as CustomerInvoiceRow,
+    invoice: (invoiceFileAvailability === 'retired' ? { ...credited, pdf_url: null, pdf_path: null } : credited) as CustomerInvoiceRow,
     lines: (linesResult.data ?? []) as CustomerInvoiceLineRow[],
     documents,
     invoiceFileAvailability,

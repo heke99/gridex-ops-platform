@@ -163,6 +163,14 @@ beforeEach(() => {
         error: null,
       }
     }
+    // Company-scoped: the invoice ids come from the route's own company+customer read.
+    if (name === 'gridex_invoice_credit_totals_v1') {
+      const ids = args.p_invoice_ids as string[]
+      return { data: (m.tables.customer_invoices ?? [])
+        .filter(row => row.company_id === args.p_company_id && ids.includes(String(row.id)))
+        .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null })),
+        error: null }
+    }
     expect(args.p_customer_id ?? (args.p_command as Row)?.customer_id).toBe(CUSTOMER)
     if (name === 'gridex_resolve_customer_notification_references_v1') {
       const rows = m.tables.customer_notifications.filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id)
@@ -235,7 +243,10 @@ describe('finite synthetic mounted customer operation contract probes', () => {
     if (name === 'events') expect(body.data[0].event_type).toBe('customer.synthetic')
     if (name === 'invoices') {
       expect(body.data).toHaveLength(1)
-      expect(body.data[0]).toMatchObject({ amount_inc_vat: 125, currency: 'SEK' })
+      expect(body.data[0]).toMatchObject({ amount_inc_vat: 125, currency: 'SEK', credited_amount: 0, remaining_amount: 125 })
+      // finding: BILLNEG01.04 — one batched credit read for the page, bound to the route's company.
+      expect(m.rpc.mock.calls.filter(([name]) => name === 'gridex_invoice_credit_totals_v1'))
+        .toEqual([['gridex_invoice_credit_totals_v1', { p_company_id: COMPANY, p_invoice_ids: [RESOURCE] }]])
     }
     if (name === 'legal-acceptances') expect(body.data[0]).toMatchObject({ acceptance_type: 'terms', accepted_at: CREATED })
     if (name === 'me') expect(body.data).toMatchObject({ display_name: 'Synthetic customer', customer_number: 'synthetic-number', language_code: 'en' })

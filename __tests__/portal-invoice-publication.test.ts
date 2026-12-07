@@ -30,6 +30,12 @@ vi.mock('@/lib/supabase/service', async () => {
           const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
             status, headers: { 'content-type': 'application/json' },
           })
+          if (url.pathname.endsWith('/rpc/gridex_invoice_credit_totals_v1')) {
+            const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
+            return reply((io.tables.customer_invoices ?? [])
+              .filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(String(row.id)))
+              .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null })))
+          }
           if (url.pathname.includes('/rpc/')) {
             if (io.retentionError) return reply(io.retentionError, 500)
             if (!['ediel_require_portal_retention_access_v1', 'ediel_require_invoice_file_copy_available_v1'].includes(table)) {
@@ -187,7 +193,7 @@ describe('existing published invoice policy shared by web and API reads', () => 
         invoice(10, 'issued'), invoice(11, 'sent'), invoice(12, 'paid'),
         invoice(13, 'overdue'), invoice(14, 'cancelled'), invoice(15, 'credited'),
       ]
-      const rows = await Promise.all([10, 11, 12, 13, 14, 15].map(read))
+      const rows = await Promise.all([10, 11, 12, 13, 14, 15].map(id => read(id)))
       expect(rows.map(row => row?.status)).toEqual(['issued', 'sent', 'paid', 'overdue', 'cancelled', 'credited'])
       for (const row of rows) expect(row).toMatchObject({ amount_inc_vat: 1000, total_kwh: 120, currency: 'SEK' })
     })

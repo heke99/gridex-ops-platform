@@ -151,3 +151,104 @@ describe('customer data purge cron config and runner', () => {
       .toEqual({ enabled: true, dryRun: true, actorUserId: ACTOR })
   })
 })
+
+// finding: retention review 2a "Batchgräns" (20261208300000): appen loopar medan
+// more_remaining, med tak för antal batcher och en tidsbudget; loggar bara antal.
+describe('customer data purge batch loop', () => {
+  type Args = Record<string, unknown>
+  const storage = { remove: vi.fn(), exists: vi.fn() }
+  const batchReply = (n: number, more: boolean) => ({
+    data: {
+      mode: 'execute', limit: 2, more_remaining: more,
+      summary: [
+        { category: 'customer_monthly_metrics', purged: n, more_remaining: more },
+        { category: 'normalized_metering_values', purged: n, more_remaining: false },
+        { category: 'customer_case_attachments', queued: 0, more_remaining: false },
+      ],
+    },
+    error: null,
+  })
+  function scriptedRpc(replies: Record<string, ReturnType<typeof batchReply>[]>) {
+    const calls: [string, Args][] = []
+    const rpc = (async (fn: string, args: Args) => {
+      calls.push([fn, args])
+      if (fn === 'gridex_customer_data_purge_file_queue_v1') return { data: [], error: null }
+      const queue = replies[String(args.p_company_id)]
+      return queue.shift() ?? batchReply(0, false)
+    }) as unknown as Rpc
+    return { rpc, calls, purgeCalls: () => calls.filter(([fn]) => fn === 'gridex_purge_customer_derived_data_v1') }
+  }
+
+  it('calls again while more_remaining, passes the limit, sums counts and then runs the file job once', async () => {
+    const { rpc, calls, purgeCalls } = scriptedRpc({ [A]: [batchReply(2, true), batchReply(2, true), batchReply(1, false)] })
+    const events: [string, Record<string, unknown>][] = []
+    const out = await runCustomerDataPurgeForCompanies({
+      companyIds: [A], actorUserId: ACTOR, dryRun: false, rpc, storage,
+      log: (event, fields) => events.push([event, fields]), batch: { batchLimit: 2 },
+    })
+    expect(purgeCalls()).toHaveLength(3)
+    expect(purgeCalls().every(([, a]) => a.p_limit === 2 && a.p_company_id === A && a.p_dry_run === false)).toBe(true)
+    expect(calls.map(([fn]) => fn)).toEqual([
+      'gridex_purge_customer_derived_data_v1', 'gridex_purge_customer_derived_data_v1', 'gridex_purge_customer_derived_data_v1',
+      'gridex_customer_data_purge_file_queue_v1',
+    ])
+    expect(out[0]).toMatchObject({ ok: true, purge: { batches: 3, complete: true } })
+    expect(out[0].purge?.summary).toEqual([
+      { category: 'customer_monthly_metrics', purged: 5, more_remaining: false },
+      { category: 'normalized_metering_values', purged: 5, more_remaining: false },
+      { category: 'customer_case_attachments', queued: 0, more_remaining: false },
+    ])
+    // Logs carry aggregate counts only: no record ids or hashes.
+    expect(JSON.stringify(events)).not.toMatch(/record_id|records|sha256/)
+    expect(events.find(([e]) => e === 'company_completed')?.[1]).toMatchObject({ purgeBatches: 3, purgeComplete: true })
+  })
+
+  it('stops at the max-batches cap, reports incomplete, still runs the file job and continues with the next company', async () => {
+    const forever = Array.from({ length: 50 }, () => batchReply(2, true))
+    const { rpc, purgeCalls } = scriptedRpc({ [A]: forever, [B]: [batchReply(1, false)] })
+    const events: string[] = []
+    const out = await runCustomerDataPurgeForCompanies({
+      companyIds: [A, B], actorUserId: ACTOR, dryRun: false, rpc, storage,
+      log: event => events.push(event), batch: { batchLimit: 2, maxBatchesPerCompany: 4 },
+    })
+    expect(purgeCalls().filter(([, a]) => a.p_company_id === A)).toHaveLength(4)
+    expect(out[0]).toMatchObject({ companyId: A, ok: true, purge: { batches: 4, complete: false, stoppedBy: 'max_batches' } })
+    expect(out[1]).toMatchObject({ companyId: B, ok: true, purge: { batches: 1, complete: true } })
+    expect(events).toContain('purge_batch_limit_reached')
+  })
+
+  it('stops looping when the time budget is spent and fails remaining companies visibly without RPC', async () => {
+    let clock = 0
+    const { rpc, purgeCalls } = scriptedRpc({ [A]: Array.from({ length: 50 }, () => batchReply(2, true)), [B]: [batchReply(1, false)] })
+    const tick = (async (fn: string, args: Args) => { clock += 1000; return rpc(fn, args) }) as unknown as Rpc
+    const out = await runCustomerDataPurgeForCompanies({
+      companyIds: [A, B], actorUserId: ACTOR, dryRun: false, rpc: tick, storage,
+      batch: { batchLimit: 2, maxBatchesPerCompany: 100, timeBudgetMs: 3500, now: () => clock },
+    })
+    expect(purgeCalls().filter(([, a]) => a.p_company_id === A)).toHaveLength(4)
+    expect(out[0]).toMatchObject({ companyId: A, purge: { complete: false, stoppedBy: 'time_budget' } })
+    expect(out[1]).toEqual({ companyId: B, ok: false, errorCode: 'customer_data_purge_time_budget_exhausted' })
+    expect(purgeCalls().some(([, a]) => a.p_company_id === B)).toBe(false)
+  })
+
+  it('dry-run makes exactly one unlimited call per company', async () => {
+    const { rpc, purgeCalls } = scriptedRpc({ [A]: [batchReply(2, true)] })
+    const out = await runCustomerDataPurgeForCompanies({ companyIds: [A], actorUserId: null, dryRun: true, rpc, storage })
+    expect(purgeCalls()).toHaveLength(1)
+    expect(purgeCalls()[0][1]).not.toHaveProperty('p_limit')
+    expect(out[0].purge).toMatchObject({ batches: 1 })
+  })
+
+  it('an error in a later batch fails that company closed without the file job', async () => {
+    const calls: string[] = []
+    let n = 0
+    const rpc = (async (fn: string) => {
+      calls.push(fn)
+      if (fn !== 'gridex_purge_customer_derived_data_v1') return { data: [], error: null }
+      return ++n === 1 ? batchReply(2, true) : { data: null, error: { message: 'customer_data_purge_invalid_arguments' } }
+    }) as unknown as Rpc
+    const out = await runCustomerDataPurgeForCompanies({ companyIds: [A], actorUserId: ACTOR, dryRun: false, rpc, storage })
+    expect(out).toEqual([{ companyId: A, ok: false, errorCode: 'customer_data_purge_invalid_arguments' }])
+    expect(calls).not.toContain('gridex_customer_data_purge_file_queue_v1')
+  })
+})

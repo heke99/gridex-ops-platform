@@ -86,6 +86,12 @@ vi.mock('@/lib/supabase/service', async () => {
                 return { document_id: documentId, retired: io.retired.has(JSON.stringify(Object.values(check))) }
               }))
             }
+            if (resource === 'gridex_invoice_credit_totals_v1') {
+              const ids = args.p_invoice_ids as string[]
+              return reply((io.tables.customer_invoices ?? [])
+                .filter(row => row.company_id === args.p_company_id && ids.includes(String(row.id)))
+                .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: 0, remaining_amount_inc_vat: row.amount_inc_vat ?? null })))
+            }
             if (resource !== 'ediel_require_invoice_file_copy_available_v1') throw new Error(`Unexpected RPC: ${resource}`)
             io.fileChecks.push(args)
             if (io.fileError) return reply(io.fileError, 500)

@@ -22,6 +22,10 @@ const p4 = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4
 export const audit19PlanRequalHelperHash = '3b85cfa69337f011d232a97079179bd1adc5b9dee4114dd65c7fecac847fc7f6'
 const planRequal = readFileSync('supabase/migrations/20261207200200_audit19_requalify_erasure_plan_writer.sql', 'utf8')
 
+// #1319 (20261208300000) then swaps the purge function pin and signature on top of 3b85cfa6: 3b85cfa6 -> 68cfb03e.
+export const audit19PurgeBatchHelperHash = '68cfb03edd1fc9fb2e9fd4d4b08e801ac772a0cf217a9f3feaf354cded165b67'
+const purgeBatch = readFileSync('supabase/migrations/20261208300000_retention_purge_batch_limit.sql', 'utf8')
+
 function hash(value: string) { return createHash('sha256').update(value).digest('hex') }
 function body(sql: string) {
   const delimiter = /\bAS\s+(\$[^$]*\$)/i.exec(sql)
@@ -43,8 +47,20 @@ function reverse(source: string, pairs: Array<[string, string]>) {
   return restored
 }
 
+/** Returns the 3b85cfa6 helper if `captured` is the exact 68cfb03e post-image of 20261208300000. */
+export function beforeAudit19PurgeBatchForward(captured: string) {
+  if (hash(body(captured)) !== audit19PurgeBatchHelperHash) return captured
+  const restored = reverse(captured, [
+    [constant(purgeBatch, 'new_pin_0'), constant(purgeBatch, 'old_pin_0')],
+    [constant(purgeBatch, 'new_sig_0'), constant(purgeBatch, 'old_sig_0')],
+  ])
+  if (hash(body(restored)) !== audit19PlanRequalHelperHash) throw new Error('audit19 purge batch reversal is not 3b85cfa6')
+  return restored
+}
+
 /** Returns the 9954ae92 helper if `captured` is the exact 3b85cfa6 post-image of 20261207200200. */
-export function beforeAudit19PlanRequal(captured: string) {
+export function beforeAudit19PlanRequal(input: string) {
+  const captured = beforeAudit19PurgeBatchForward(input)
   if (hash(body(captured)) !== audit19PlanRequalHelperHash) return captured
   const restored = reverse(captured, [[constant(planRequal, 'new_pin_0'), constant(planRequal, 'old_pin_0')]])
   if (hash(body(restored)) !== audit19PortalHelperHash) throw new Error('audit19 erasure plan requalify reversal is not 9954ae92')

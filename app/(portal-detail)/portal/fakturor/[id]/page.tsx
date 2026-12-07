@@ -13,6 +13,7 @@ import {
   invoiceStatusLabel,
   invoiceStatusTone,
   isCancelledOrCreditedInvoice,
+  portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
@@ -35,6 +36,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const isPriceSeries = invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE
   const priceSeriesDocument = isPriceSeries ? await readPriceSeriesInvoiceDocument(context, invoice.id) : null
   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
+  const creditLine = portalInvoiceCreditLine(invoice)
 
   const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
   // Sent/overdue invoices with no recorded payment still owe the total, unless the provider
@@ -49,7 +51,14 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
     && typeof invoicedTotal === 'number'
     && Number.isFinite(invoicedTotal)
     && invoicedTotal > 0
-  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDue ? 'Att betala' : 'Fakturabelopp'
+  // After a partial credit the customer owes the remaining amount, not the original total.
+  const creditedAmount = invoice.credited_amount
+  const remainingAmount = invoice.remaining_amount
+  const partlyCredited = typeof creditedAmount === 'number' && Number.isFinite(creditedAmount) && creditedAmount > 0
+    && typeof remainingAmount === 'number' && Number.isFinite(remainingAmount)
+  const paymentDueAfterCredit = paymentDue && (!partlyCredited || remainingAmount > 0)
+  const headlineAmount = paymentDueAfterCredit && partlyCredited ? remainingAmount : invoice.amount_inc_vat
+  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? 'Att betala' : 'Fakturabelopp'
   const hasRetiredCopy = invoiceFileAvailability === 'retired'
     || documents.some((document) => document.fileAvailability === 'retired')
 
@@ -79,7 +88,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
 
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-right">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{amountLabel}</p>
-            <p className="mt-2 text-3xl font-bold text-slate-950">{invoiceMoney(invoice.amount_inc_vat)}</p>
+            <p className="mt-2 text-3xl font-bold text-slate-950">{invoiceMoney(headlineAmount)}</p>
             <p className="mt-1 text-sm text-slate-500">inkl. moms</p>
           </div>
         </div>
@@ -174,6 +183,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               <div className="flex justify-between gap-4"><span>Exkl. moms</span><strong>{invoiceMoney(invoice.amount_ex_vat)}</strong></div>
               <div className="flex justify-between gap-4"><span>Moms</span><strong>{invoiceMoney(invoice.vat_amount)}</strong></div>
               <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><span>Totalt</span><strong>{invoiceMoney(invoice.amount_inc_vat)}</strong></div>
+              {creditLine ? <p data-testid="invoice-credit-line" className="text-right text-slate-700">{creditLine}</p> : null}
               <div className="flex justify-between gap-4"><span>Utfärdad</span><strong>{formatDate(invoice.issued_at)}</strong></div>
               <div className="flex justify-between gap-4"><span>Betald</span><strong>{formatDate(invoice.paid_at)}</strong></div>
             </div>

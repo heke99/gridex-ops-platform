@@ -21,6 +21,17 @@ export function formatInvoiceMoney(value: number | null | undefined, currency: s
   return new Intl.NumberFormat('sv-SE', { style: 'currency', currency }).format(value)
 }
 
+/** One portal line for a credited invoice; null when nothing has been credited. */
+export function portalInvoiceCreditLine(invoice: {
+  credited_amount?: number | null
+  remaining_amount?: number | null
+  currency: string | null | undefined
+}): string | null {
+  const credited = invoice.credited_amount
+  if (typeof credited !== 'number' || !Number.isFinite(credited) || credited <= 0) return null
+  return `Krediterat: ${formatInvoiceMoney(credited, invoice.currency)} · Kvar att betala: ${formatInvoiceMoney(invoice.remaining_amount, invoice.currency)}`
+}
+
 export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =
   'Ett mätvärde sträcker sig över ett månadsskifte eller en leveransgräns. Finare mätvärden behövs för att beräkna summan.'
 
