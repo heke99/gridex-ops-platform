@@ -103,6 +103,11 @@ class FixturePage {
     expect(predicate(response), 'login action predicate').toBe(true)
     return response
   }
+  waitForEvent(name: string) {
+    // The synthetic login action never fails; this wait only loses the race.
+    expect(name).toBe('requestfailed')
+    return new Promise<never>(() => {})
+  }
   locator(selector: string) { return new FixtureLocator(this, selector) }
   getByRole(role: string, options: Options = {}) { return new FixtureLocator(this, `role:${role}`, options) }
   getByText(text: string, options: Options = {}) { return new FixtureLocator(this, 'text', { ...options, name: text }) }

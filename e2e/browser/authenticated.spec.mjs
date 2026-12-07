@@ -54,7 +54,15 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   await page.getByRole('button', { name: 'Logga in' }).click()
   const loginResponse = await loginAction
   expect(loginResponse.status(), 'login server action status').toBe(200)
-  expect(await loginResponse.finished(), 'login server action response did not complete').toBeNull()
+  // finished() resolves null on success and never settles on failure, so a
+  // failed or stalled action body ends the wait with an explicit error.
+  const loginBody = await Promise.race([
+    loginResponse.finished(),
+    page.waitForEvent('requestfailed', { predicate: (request) => request === loginResponse.request(), timeout: 30_000 })
+      .then((request) => new Error(request.failure()?.errorText ?? 'login server action request failed'))
+      .catch(() => new Error('login server action response did not finish within 30 s')),
+  ])
+  expect(loginBody, 'login server action response did not complete').toBeNull()
 
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 })
   await expectApplicationPage(page, '/dashboard')
