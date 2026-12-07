@@ -15,16 +15,21 @@ import type { PublicContractOffer } from './publicContracts.part-1'
  * Safety:
  * - The key is the fingerprint ETag (company, customer type, channel,
  *   contract profile, schema/representation revision and the database
- *   publication fingerprint, which is bumped in the same transaction by
- *   triggers on every catalogue dependency and changes with the Stockholm
- *   date) plus the explicit tenant and customer type. The route already
+ *   publication fingerprint, which revision triggers bump in the same
+ *   transaction when the catalogue tables they cover change, and which
+ *   changes with the Stockholm date) plus the explicit tenant and customer
+ *   type. The fingerprint does not move when a valid_from/valid_to instant
+ *   passes within the day, and dependencies without a revision trigger do
+ *   not move it either; for clients without If-None-Match the TTL below is
+ *   then the only bound on staleness (the 304 path already shares these
+ *   gaps for the whole day). The route already
  *   answers 304 on exactly this ETag, so serving the offers loaded for it is
  *   the representation the route declares unchanged.
  * - Authentication, rate limiting, the fingerprint read, the live company
  *   identity/status read, the revision read, per-offer DTO mapping,
  *   logging and usage events still run on every request.
  * - Only successful loads are retained; a rejected load is never reused.
- * - Entries expire after a short TTL as defence in depth and the map is
+ * - Entries expire after a short TTL (30 s), which bounds the staleness above, and the map is
  *   bounded, so it cannot grow without limit on a long-lived instance.
  */
 export type PublicContractOfferCacheResult = {
