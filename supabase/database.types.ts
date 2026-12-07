@@ -107909,6 +107909,14 @@ export type Database = {
         }
         Returns: boolean
       }
+      gridex_invoice_credit_totals_v1: {
+        Args: { p_company_id: string; p_invoice_ids: string[] }
+        Returns: {
+          credited_amount_inc_vat: number
+          invoice_id: string
+          remaining_amount_inc_vat: number
+        }[]
+      }
       gridex_invoice_due_day_deviation_v1: {
         Args: { p_company: string; p_customer: string; p_send_date: string }
         Returns: Json
@@ -109313,6 +109321,7 @@ export type Database = {
           p_categories: string[]
           p_company_id: string
           p_dry_run: boolean
+          p_limit?: number
         }
         Returns: Json
       }

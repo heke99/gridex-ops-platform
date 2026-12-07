@@ -96,8 +96,8 @@
       "sha256": "8c77bb880e8007a2fed8265dcc3dd391e687c5d2cb9661b8f47a42b13be83bb0"
     },
     "constraints": {
-      "count": 5550,
-      "sha256": "3e776d4366a863c5f544e5d7d291b74e90cf3297cd31bdd9c6794c0fd18dff81"
+      "count": 5551,
+      "sha256": "889746d3aeb3ae976aed371a448dc40298802e0a337942e57376264b2c47d281"
     },
     "enums": {
       "count": 4,
@@ -108,20 +108,20 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 4923,
-      "sha256": "fba5178b3d8b4520a369ec9673121c20f5050de66d1190e5b2e403c019dd7fed"
+      "count": 4925,
+      "sha256": "342f364c0eabefe602be78291e7fb2070cfc259b4b30ec77e974cfffd90d59fd"
     },
     "functions": {
-      "count": 2936,
-      "sha256": "bc76d68e4cb6a4a18e79e7b2989e9305f3e96b5c69d1dd11263e88866312ee35"
+      "count": 2937,
+      "sha256": "21b112e2731a48c0e0a946e9470b45215f5cbf57f4989c8452e618af628b5860"
     },
     "indexes": {
-      "count": 3349,
-      "sha256": "0091f4a160d4fb2231ed7b4b040e3b9ca59dea0cd9e0d88da90a516669540045"
+      "count": 3356,
+      "sha256": "1725e965c6fdbf57e5be327b0cbca1fc36f3c8af3a62b3b9e7c5fbdf951e40cd"
     },
     "policies": {
-      "count": 2675,
-      "sha256": "d1b19355a8fb0ca368a188763f4fee189f6470e0029aca58e56c8ef94b086244"
+      "count": 2689,
+      "sha256": "42245ccc90de72592bb64831d2acfa32e165c18e65a4a6da344f15982730345e"
     },
     "relation_grants": {
       "count": 18414,
@@ -144,5 +144,5 @@
       "sha256": "f44a86358bb61b239ee273d646fc3c13b52c50dd72cc95379c600f5cf347bd12"
     }
   },
-  "sha256": "654fa996b6a50b38c4a2f967adb47da95c2a33063fdba1d0e90c61e30a19d208"
+  "sha256": "18a73f7d0ecff51661af551d110d24012b211116f9403f5bb3df2170184acef4"
 }
