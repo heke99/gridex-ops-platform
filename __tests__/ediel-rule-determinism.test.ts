@@ -19,6 +19,7 @@ type Korning = {
   hash: string
   antal: number
   lyckade: number
+  felPerKod: Record<string, number>
   stubbar: boolean
   nondeterministic: boolean
   miljo: { tz: string; locale: string }
@@ -44,8 +45,10 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBeGreaterThan(200)
-      expect(korning.lyckade).toBeGreaterThan(200)
+      expect(korning.antal).toBe(294)
+      expect(korning.lyckade).toBe(255)
+      // Förväntade fel: tom tidpunkt i fakta, zonlös tid och datum utan giltig period.
+      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 12 })
     }
     expect(new Set(korningar.map((korning) => korning.miljo.locale)).size, 'språket ska slå igenom').toBe(2)
     expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([FACIT]))

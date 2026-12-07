@@ -17,7 +17,28 @@ import type { Data, Helgflytt, Period, Regel, Utfall } from '../defineRule'
 import { assertInstant, instant, stockholmDatum, toInstant, type Instant } from '../tid'
 
 export type FristEnhet = 'minuter' | 'timmar' | 'kalenderdagar' | 'arbetsdagar'
-const ENHETER: readonly string[] = Object.freeze(['minuter', 'timmar', 'kalenderdagar', 'arbetsdagar'])
+// Övre gräns för langd per enhet (ungefär 400 dagar). Större värden är fel i regeln.
+const MAX_LANGD: Readonly<Record<FristEnhet, number>> = Object.freeze({
+  minuter: 10_000,
+  timmar: 9_600,
+  kalenderdagar: 400,
+  arbetsdagar: 280,
+})
+const ENHETER: readonly string[] = Object.freeze(Object.keys(MAX_LANGD))
+
+function kontrolleraLangd(langd: unknown, enhet: unknown): string | null {
+  if (typeof enhet !== 'string' || !ENHETER.includes(enhet)) return `okänd enhet ${String(enhet)}`
+  const max = MAX_LANGD[enhet as FristEnhet]
+  if (!Number.isInteger(langd) || (langd as number) < 0 || (langd as number) > max) {
+    return `langd ska vara ett heltal mellan 0 och ${max} ${enhet}`
+  }
+  return null
+}
+
+/** Läser ett faktafält bara om det är fältets eget värde (aldrig via prototypen). */
+function faktum(fakta: Readonly<Record<string, unknown>>, falt: string): unknown {
+  return Object.hasOwn(fakta, falt) ? fakta[falt] : undefined
+}
 
 type Villkor = { readonly falt: string; readonly iParam?: string; readonly lika?: Data }
 
@@ -27,14 +48,18 @@ type Villkor = { readonly falt: string; readonly iParam?: string; readonly lika?
  * enligt SFS 1930:173 när regeln anger det.
  */
 export function beraknaFrist(ankare: unknown, langd: number, enhet: FristEnhet, helgflytt: Helgflytt): Instant {
-  if (!Number.isInteger(langd) || langd < 0) throw new Error(`ediel_rule_invalid_deadline_length:${langd}`)
+  const fel = kontrolleraLangd(langd, enhet)
+  if (fel) throw new Error(`ediel_rule_invalid_deadline:${fel}`)
   const start = toInstant(ankare)
   if (enhet === 'minuter') return instant(new Date(start.getTime() + langd * 60_000))
   if (enhet === 'timmar') return instant(new Date(start.getTime() + langd * 3_600_000))
   const datum = stockholmDatum(start)
   if (enhet === 'arbetsdagar') return instant(stockholmDayEndUtc(addBusinessDays(datum, langd)))
   const sista = addCalendarDays(datum, langd)
-  return instant(stockholmDayEndUtc(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista))
+  if (enhet === 'kalenderdagar') {
+    return instant(stockholmDayEndUtc(helgflytt === 'sfs1930_173' ? shiftToBusinessDay(sista) : sista))
+  }
+  throw new Error(`ediel_rule_invalid_deadline:okänd enhet ${String(enhet)}`)
 }
 
 const satt = (value: unknown) => value !== null && value !== undefined
@@ -65,8 +90,8 @@ export function validera(rule: Regel): string[] {
   }
   rule.perioder.forEach((period: Period, index) => {
     const p = period.params
-    if (!Number.isInteger(p.langd) || (p.langd as number) < 0) fel.push(`period ${index + 1}: frist kräver heltalet langd`)
-    if (typeof p.enhet !== 'string' || !ENHETER.includes(p.enhet)) fel.push(`period ${index + 1}: okänd enhet ${String(p.enhet)}`)
+    const langdFel = kontrolleraLangd(p.langd, p.enhet)
+    if (langdFel) fel.push(`period ${index + 1}: ${langdFel}`)
     for (const v of Array.isArray(villkor) ? (villkor as readonly Villkor[]) : []) {
       if (v?.iParam !== undefined && !Array.isArray(p[v.iParam])) fel.push(`period ${index + 1}: param ${v.iParam} saknas`)
     }
@@ -76,7 +101,7 @@ export function validera(rule: Regel): string[] {
 
 export function utvardera(rule: Regel, fakta: Readonly<Record<string, unknown>>, params: Period['params'], at: Instant): Utfall {
   for (const v of villkorFor(rule)) {
-    const varde = fakta[v.falt]
+    const varde = faktum(fakta, v.falt)
     if (v.iParam !== undefined) {
       const tillatna = params[v.iParam]
       if (!Array.isArray(tillatna) || !tillatna.includes(varde as Data)) return { status: 'not_applicable' }
@@ -85,5 +110,5 @@ export function utvardera(rule: Regel, fakta: Readonly<Record<string, unknown>>,
     }
   }
   const fristTill = beraknaFrist(at, params.langd as number, params.enhet as FristEnhet, rule.helgflytt ?? 'ingen')
-  return fristUtfall(fristTill, fakta[rule.utvardering.utford as string], fakta[rule.utvardering.kontroll as string])
+  return fristUtfall(fristTill, faktum(fakta, rule.utvardering.utford as string), faktum(fakta, rule.utvardering.kontroll as string))
 }

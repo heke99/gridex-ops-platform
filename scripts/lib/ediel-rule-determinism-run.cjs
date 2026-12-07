@@ -9,21 +9,17 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const ts = require('typescript')
-const { ALLOWED_EXTERNAL, RULES_DIR, createLoader, listRuleTree } = require('../generate-ediel-rule-index.cjs')
+const { ALLOWED_EXTERNAL, RULES_DIR, createLoader, scanRuleTree, transpile } = require('../generate-ediel-rule-index.cjs')
 
 const root = path.resolve(__dirname, '../..')
 
 // Transpilera i förväg, så att laddningen under stubbarna inte kör TypeScript-kompilatorn.
 const transpiled = new Map()
-for (const file of [...listRuleTree(root).map((f) => path.join(root, RULES_DIR, f)), ...ALLOWED_EXTERNAL.map((f) => path.join(root, f))]) {
-  transpiled.set(
-    file,
-    ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-    }).outputText,
-  )
-}
+const filer = [
+  ...scanRuleTree(root).files.map((file) => path.join(root, RULES_DIR, file)),
+  ...ALLOWED_EXTERNAL.map((file) => path.join(root, file)),
+]
+for (const file of filer) transpiled.set(file, transpile(fs.readFileSync(file, 'utf8')))
 
 // Tidpunkter runt periodbyten, helger, sommartid och tabellens gränser.
 const TIDER = [
@@ -151,12 +147,25 @@ for (const id of registry.allRuleIds()) {
   }
 }
 
+// Fel per kod. En zonlös tid räknas för sig, eftersom den är det vanligaste felet vid anrop.
+function felPerKod(rader) {
+  const antal = {}
+  for (const rad of rader) {
+    const fel = rad[rad.length - 1].fel
+    if (fel === undefined) continue
+    const kod = /^ediel_rule_invalid_instant:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(fel) ? 'zonlos' : fel.split(':')[0]
+    antal[kod] = (antal[kod] ?? 0) + 1
+  }
+  return antal
+}
+
 const text = JSON.stringify(utdata).replaceAll(registry.editionHash(), '<utgava>')
 process.stdout.write(
   JSON.stringify({
     hash: crypto.createHash('sha256').update(text).digest('hex'),
     antal: utdata.length,
     lyckade: utdata.filter((rad) => 'ok' in rad[rad.length - 1]).length,
+    felPerKod: felPerKod(utdata),
     stubbar: stubsActive(),
     nondeterministic: text.includes('ediel_nondeterministic:'),
     miljo,

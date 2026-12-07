@@ -44,10 +44,6 @@ const PER_STEG: ReadonlyMap<Steg, readonly Regel[]> = new Map(
   ]),
 )
 
-function datumFor(at: Tidpunkt): IsoDatum {
-  return stockholmDatum(at)
-}
-
 /** Utgåvans hash: sha256 över regler, perioder och regelkällkod. Sparas med varje beslut. */
 export function editionHash(): string {
   return EDIEL_RULE_EDITION_HASH
@@ -75,7 +71,7 @@ function periodFor(perioder: readonly Period[], datum: IsoDatum): Period | null 
 
 /** Perioden som gäller vid `at`. Fail closed: fel om ingen period gäller. */
 export function periodAt(id: RuleId, at: Tidpunkt): Period {
-  const datum = datumFor(at)
+  const datum = stockholmDatum(at)
   const period = periodFor((getRule(id) as Regel).perioder, datum)
   if (!period) throw new Error(`ediel_rule_not_valid:${id}:${datum}`)
   return period
@@ -100,7 +96,7 @@ function matchar(rule: Regel, scope: ScopeFilter): boolean {
 
 /** Regler för ett steg och scope som har en giltig period vid `at`, sorterade efter id. */
 export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): readonly Regel[] {
-  const datum = datumFor(at)
+  const datum = stockholmDatum(at)
   return (PER_STEG.get(steg) ?? []).filter((rule) => matchar(rule, scope) && periodFor(rule.perioder, datum) !== null)
 }
 
@@ -113,8 +109,11 @@ function kopieraFakta(value: unknown, id: string): unknown {
   if (isInstant(value)) return value
   if (Object.prototype.toString.call(value) === '[object Date]') return instant(value)
   if (Array.isArray(value)) return Object.freeze(value.map((item) => kopieraFakta(item, id)))
-  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
-    return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, kopieraFakta(item, id)])))
+  if (typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value)
+    if (proto === Object.prototype || proto === null) {
+      return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, item]) => [key, kopieraFakta(item, id)])))
+    }
   }
   throw new Error(`ediel_rule_invalid_facts:${id}`)
 }
@@ -132,7 +131,7 @@ export function evaluateRule(id: RuleId, fakta: Fakta, at: Tidpunkt): RegelResul
     ruleId: rule.id,
     editionHash: EDIEL_RULE_EDITION_HASH,
     at: tid.iso,
-    datum: datumFor(tid),
+    datum: stockholmDatum(tid),
     utfall,
     period: Object.freeze({
       giltigFran: period.giltigFran,
@@ -188,7 +187,7 @@ function helgflyttFor(rule: Regel, period: Period): string {
  */
 export function explainRule(id: RuleId, at: Tidpunkt): string {
   const rule = getRule(id) as Regel
-  const datum = datumFor(at)
+  const datum = stockholmDatum(at)
   const period = periodFor(rule.perioder, datum)
   const s = rule.scope
   const rader = [

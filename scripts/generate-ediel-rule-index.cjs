@@ -24,7 +24,7 @@ const INFRA_FILES = new Set([
   'utvarderare/frist.ts',
   'utvarderare/index.ts',
 ])
-const RESERVED_DIRS = new Set(['calendar', 'generated', 'utvarderare'])
+const RESERVED_DIRS = new Set(['calendar', 'utvarderare'])
 const RULE_FILE = /^([a-z]+)\/([A-Z0-9][A-Z0-9-]*)\.ts$/
 const REGISTRY_MODULES = new Set(['registry.ts', 'index.generated.ts'])
 const HASHED_EXTRA = [`${RULES_DIR}/registry.ts`]
@@ -36,12 +36,14 @@ function normalize(file) {
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex')
 
 /**
- * Alla filer under rules/, relativa till rules/, sorterade. Symlänkar följs inte
- * utan rapporteras, och filer som inte är .ts rapporteras (t.ex. .tsx, .js, .mts).
+ * Går igenom rules/ en gång. Ger alla .ts-filer (relativa till rules/), regelfilerna
+ * (<kategori>/<ID>.ts utanför reserverade kataloger) och fel för symlänkar,
+ * filer som inte är .ts och filer som varken är infrastruktur eller regelfiler.
  */
 function scanRuleTree(root) {
   const base = path.join(root, RULES_DIR)
   const files = []
+  const ruleFiles = []
   const violations = []
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -55,17 +57,7 @@ function scanRuleTree(root) {
     }
   }
   walk(base)
-  return { files: files.sort(), violations: violations.sort() }
-}
-
-function listRuleTree(root) {
-  return scanRuleTree(root).files
-}
-
-/** Delar trädet i regelfiler och otillåtna filer. Infrastrukturfiler hoppas över. */
-function discoverRuleFiles(root) {
-  const { files, violations } = scanRuleTree(root)
-  const ruleFiles = []
+  files.sort()
   for (const relative of files) {
     if (INFRA_FILES.has(relative)) continue
     const match = RULE_FILE.exec(relative)
@@ -75,7 +67,14 @@ function discoverRuleFiles(root) {
       ruleFiles.push(`${RULES_DIR}/${relative}`)
     }
   }
-  return { ruleFiles, violations }
+  return { files, ruleFiles, violations: violations.sort() }
+}
+
+/** Gemensam transpilering av TS till CommonJS för laddaren och determinismtestet. */
+function transpile(text) {
+  return ts.transpileModule(text, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText
 }
 
 /**
@@ -84,7 +83,8 @@ function discoverRuleFiles(root) {
  * index.generated.ts, vilket stoppar cirkulära importer från regelfiler.
  * `sources` samlar texten för varje laddad fil (för utgåvans hash).
  */
-function createLoader(root, { allowRegistry = false, transpiled = new Map() } = {}) {
+function createLoader(rootIn, { allowRegistry = false, transpiled = new Map() } = {}) {
+  const root = path.resolve(rootIn)
   const rulesRoot = path.join(root, RULES_DIR) + path.sep
   const external = new Set(ALLOWED_EXTERNAL.map((file) => path.join(root, file)))
   const cache = new Map()
@@ -104,14 +104,7 @@ function createLoader(root, { allowRegistry = false, transpiled = new Map() } = 
     const text = fs.readFileSync(absolute, 'utf8')
     sources.set(relative, sha256(text.replace(/\r\n/g, '\n')))
     // `transpiled` kan delas mellan laddare, så att en andra laddning inte kör TypeScript-kompilatorn.
-    if (!transpiled.has(absolute)) {
-      transpiled.set(
-        absolute,
-        ts.transpileModule(text, {
-          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-        }).outputText,
-      )
-    }
+    if (!transpiled.has(absolute)) transpiled.set(absolute, transpile(text))
     const output = transpiled.get(absolute)
     const localRequire = (name) => {
       if (name.startsWith('@/')) return load(path.join(root, name.slice(2)))
@@ -130,9 +123,9 @@ function createLoader(root, { allowRegistry = false, transpiled = new Map() } = 
  * Returnerar { entries: [{ file, rule }], sources, violations }.
  */
 function loadRules(root) {
-  const { ruleFiles, violations } = discoverRuleFiles(root)
+  const { ruleFiles, violations } = scanRuleTree(root)
   const load = createLoader(root)
-  const { KATEGORIER, isDefinedRule } = load(path.join(root, RULES_DIR, 'defineRule.ts'))
+  const { isDefinedRule } = load(path.join(root, RULES_DIR, 'defineRule.ts'))
   const entries = []
   for (const file of ruleFiles) {
     let rule
@@ -148,8 +141,8 @@ function loadRules(root) {
     }
     const [kategori, name] = file.slice(RULES_DIR.length + 1).replace(/\.ts$/, '').split('/')
     if (name !== rule.id) violations.push(`${file}: filnamnet ska vara lika med id ${rule.id}`)
-    if (!KATEGORIER.includes(kategori)) violations.push(`${file}: okänd kategori ${kategori}`)
-    else if (kategori !== rule.kategori) violations.push(`${file}: katalogen ska vara lika med kategori ${rule.kategori}`)
+    // validateRule kräver en känd kategori; katalogen ska vara lika med den.
+    if (kategori !== rule.kategori) violations.push(`${file}: katalogen ska vara lika med kategori ${rule.kategori}`)
     entries.push({ file, rule })
   }
   // registry.ts laddas inte av reglerna men styr periodval och utfall; den ingår i hashen.
@@ -177,9 +170,8 @@ function canonical(value) {
 
 /**
  * sha256 över alla regler och perioder i id-ordning (kanonisk JSON) och över
- * källtexten till varje fil som reglerna laddar: regelfilerna (evaluate),
- * fristberäkningen, helgdagstabellen, defineRule, lib/time/stockholm.ts och
- * registry.ts.
+ * källtexten till varje fil som reglerna laddar: regelfilerna, defineRule,
+ * utvärderarna, tid.ts, helgdagstabellen och lib/time/stockholm.ts, samt registry.ts.
  */
 function editionHashOf(rules, sources) {
   const sorted = [...rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -215,12 +207,11 @@ module.exports = {
   INDEX_FILE,
   RULES_DIR,
   createLoader,
-  discoverRuleFiles,
   editionHashOf,
-  listRuleTree,
   loadRules,
-  scanRuleTree,
   renderIndex,
+  scanRuleTree,
+  transpile,
 }
 
 if (require.main === module) {

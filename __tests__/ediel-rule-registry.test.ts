@@ -29,7 +29,7 @@ if (forhandskontroll.length) throw new Error(`Registerkontrollen är röd:\n${fo
 const { editionHash, evaluateRule, explainRule, getRule, param, rulesForStage } = await import('@/lib/ediel/rules/registry')
 const { ALL_RULES } = await import('@/lib/ediel/rules/index.generated')
 const { KATEGORIER, STEG } = await import('@/lib/ediel/rules/defineRule')
-const { fristUtfall } = await import('@/lib/ediel/rules/utvarderare/frist')
+const { beraknaFrist, fristUtfall, utvardera } = await import('@/lib/ediel/rules/utvarderare/frist')
 
 afterEach(() => {
   vi.useRealTimers()
@@ -74,7 +74,6 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
       write(root, `kvittens/nested/${ACK}.ts`, ack)
       write(root, 'ACK-I-ROTEN.ts', ack)
       write(root, 'calendar/HELG-REGEL.ts', ack)
-      write(root, 'generated/GEN-REGEL.ts', ack)
       write(root, 'utvarderare/EGEN.ts', ack)
       write(root, 'kvittens/hjalp.ts', ack)
     })
@@ -82,7 +81,6 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
       `kvittens/nested/${ACK}.ts`,
       'ACK-I-ROTEN.ts',
       'calendar/HELG-REGEL.ts',
-      'generated/GEN-REGEL.ts',
       'utvarderare/EGEN.ts',
       'kvittens/hjalp.ts',
     ]) {
@@ -149,7 +147,7 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
       expect(violations).toContain(`${RULES}/kvittens/${file}: bara .ts-filer är tillåtna`)
     }
     expect(violations).toContain(`${RULES}/kvittens/LANK.ts: symlänkar är inte tillåtna`)
-    expect(violations).toContain(`${RULES}/okand/${ACK}.ts: okänd kategori okand`)
+    expect(violations).toContain(`${RULES}/okand/${ACK}.ts: katalogen ska vara lika med kategori kvittens`)
   })
 
   it('godtar en ny regelfil som bara är data', () => {
@@ -225,7 +223,27 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     ['TVA-EXPORTER', `${IMPORT}export default defineRule({ id: 'X' })\nexport const y = 1\n`],
     ['INGEN-EXPORT', IMPORT],
     ['EXPORT-AV-VARIABEL', `${IMPORT}const r = defineRule({ id: 'X' })\nexport default r\n`],
+    ['IMPORTATTRIBUT', `import { defineRule } from '../defineRule' with { type: 'json' }\nexport default defineRule({ id: 'X' })\n`],
+    ['TVA-IMPORTER', `${IMPORT}${IMPORT}export default defineRule({ id: 'X' })\n`],
   ]
+
+  it('avvisar en regelfil med syntaxfel', () => {
+    const file = 'kvittens/SYNTAXFEL.ts'
+    const violations = withFixture((root) => write(root, file, `${IMPORT}export default defineRule({ id: 'X', x: [1, }) )\n`))
+    expect(violations.some((v) => v.startsWith(`${RULES}/${file}: regelfilen kan inte tolkas`))).toBe(true)
+  })
+
+  it.each([
+    ['helgflytt', "helgflytt: 'ingen'", "helgflytt: 'alltid'", 'okänd helgflytt alltid'],
+    ['säkerhet', "sakerhet: 'KÄLLA'", "sakerhet: 'GISSNING'", 'har okänd säkerhet GISSNING'],
+    ['läge', "lage: 'logg'", "lage: 'tyst'", 'har okänt läge tyst'],
+    ['riktning', "riktning: 'bada'", "riktning: 'runt'", 'okänd riktning runt'],
+    ['enhet', "enhet: 'minuter'", "enhet: 'veckor'", 'okänd enhet veckor'],
+    ['langd', 'langd: 30', 'langd: 10001', 'langd ska vara ett heltal mellan 0 och 10000 minuter'],
+  ])('validerar %s vid körning', (_namn, fran, till, fel) => {
+    const violations = withFixture((root, ack) => write(root, `kvittens/${ACK}.ts`, ack.replace(fran, till)))
+    expect(violations.join('\n')).toContain(fel)
+  })
 
   it.each(kringgaenden)('stoppar regelfilen %s', (namn, kod) => {
     const file = `kvittens/${namn}.ts`
@@ -254,6 +272,23 @@ describe('låst infrastruktur', () => {
     const fejk = { epochMs: 0, iso: '1970-01-01T00:00:00.000Z' } as never
     expect(() => fristUtfall(fejk, null, null)).toThrow('ediel_rule_invalid_instant')
     expect(fristUtfall(instant('2026-12-31T00:00:00Z'), '2026-12-30T23:00:00Z', null)).toMatchObject({ status: 'pass' })
+  })
+
+  it('frist kastar för okänd enhet och för lång frist', () => {
+    const at = instant('2026-12-31T00:00:00Z')
+    expect(() => beraknaFrist(at, 1, 'veckor' as never, 'ingen')).toThrow('ediel_rule_invalid_deadline:okänd enhet veckor')
+    expect(() => beraknaFrist(at, 401, 'kalenderdagar', 'ingen')).toThrow('ediel_rule_invalid_deadline:')
+    expect(() => beraknaFrist(at, 10_001, 'minuter', 'ingen')).toThrow('ediel_rule_invalid_deadline:')
+    expect(beraknaFrist(at, 10_000, 'minuter', 'ingen').iso).toBe('2027-01-06T22:40:00.000Z')
+  })
+
+  it('frist läser bara egna faktafält, aldrig via prototypen', () => {
+    const rule = getRule(ACK)
+    const at = instant('2026-12-31T09:00:00+01:00')
+    const arvd = Object.create({ kvitteradAt: '2026-12-31T08:10:00Z' }) as Record<string, unknown>
+    expect(utvardera(rule, arvd, rule.perioder[0].params, at).status).toBe('pending')
+    const utanPrototyp = Object.assign(Object.create(null) as Record<string, unknown>, { kvitteradAt: '2026-12-31T08:10:00Z' })
+    expect(evaluateRule(ACK, utanPrototyp, '2026-12-31T09:00:00+01:00').utfall.status).toBe('pass')
   })
 
   it('kopierar fakta: Date blir Instant, indata ändras inte och funktioner avvisas', () => {

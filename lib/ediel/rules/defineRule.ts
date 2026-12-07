@@ -11,12 +11,17 @@ import { utvarderare } from './utvarderare/index'
 
 export type { Instant, IsoDatum, Tidpunkt } from './tid'
 
-export type Sakerhet = 'KÄLLA' | 'HÄRLEDD' | 'BESLUT' | 'GRIDEX'
+// Tillåtna värden finns både som typer och som frysta listor för validering vid körning.
+export const SAKERHETER = Object.freeze(['KÄLLA', 'HÄRLEDD', 'BESLUT', 'GRIDEX'] as const)
+export type Sakerhet = (typeof SAKERHETER)[number]
 export type Roll = 'DDQ' | 'DGI' | 'OMBUD'
-export type Riktning = 'skickar' | 'tar_emot' | 'bada'
-export type Lage = 'logg' | 'aktiv' | 'manuell'
+export const RIKTNINGAR = Object.freeze(['skickar', 'tar_emot', 'bada'] as const)
+export type Riktning = (typeof RIKTNINGAR)[number]
+export const LAGEN = Object.freeze(['logg', 'aktiv', 'manuell'] as const)
+export type Lage = (typeof LAGEN)[number]
 export type VidFelTyp = 'ERC' | 'A903' | 'A904' | 'A905' | 'A902' | '531' | 'UCI' | 'IGNORE'
-export type Helgflytt = 'sfs1930_173' | 'ingen'
+export const HELGFLYTTAR = Object.freeze(['sfs1930_173', 'ingen'] as const)
+export type Helgflytt = (typeof HELGFLYTTAR)[number]
 export type Familj = 'PRODAT' | 'UTILTS' | 'UTILTS_ERR' | 'APERAK' | 'CONTRL'
 /** Kategori är också katalognamnet: lib/ediel/rules/<kategori>/<ID>.ts. */
 export const KATEGORIER = Object.freeze(['kvittens', 'frist', 'falt', 'version', 'process', 'kodlista'] as const)
@@ -115,6 +120,10 @@ export function isDefinedRule(value: unknown): value is Regel {
   return typeof value === 'object' && value !== null && DEFINIERADE.has(value)
 }
 
+function iLista(lista: readonly string[], value: unknown): boolean {
+  return typeof value === 'string' && lista.includes(value)
+}
+
 function tom(value: unknown): boolean {
   return typeof value !== 'string' || value.trim() === ''
 }
@@ -131,8 +140,10 @@ export function validateRule(rule: Regel): string[] {
   if (tom(rule.namn)) fel.push(`${id}: namn saknas`)
   if (tom(rule.beskrivning)) fel.push(`${id}: beskrivning saknas`)
   if (tom(rule.gor)) fel.push(`${id}: gor saknas`)
-  if (!(KATEGORIER as readonly string[]).includes(rule.kategori)) fel.push(`${id}: okänd kategori ${String(rule.kategori)}`)
-  if (!(STEG as readonly string[]).includes(rule.steg)) fel.push(`${id}: okänt steg ${String(rule.steg)}`)
+  if (!iLista(KATEGORIER, rule.kategori)) fel.push(`${id}: okänd kategori ${String(rule.kategori)}`)
+  if (!iLista(STEG, rule.steg)) fel.push(`${id}: okänt steg ${String(rule.steg)}`)
+  if (rule.helgflytt !== undefined && !iLista(HELGFLYTTAR, rule.helgflytt)) fel.push(`${id}: okänd helgflytt ${String(rule.helgflytt)}`)
+  if (rule.scope && !iLista(RIKTNINGAR, rule.scope.riktning)) fel.push(`${id}: okänd riktning ${String(rule.scope.riktning)}`)
   if (!rule.vidFel || tom(rule.vidFel.typ) || tom(rule.vidFel.beskrivning)) fel.push(`${id}: vidFel saknas`)
   if (!rule.scope?.familj?.length || !rule.scope.roller?.length || !rule.scope.meddelanden?.length) {
     fel.push(`${id}: scope saknar familj, meddelanden eller roller`)
@@ -146,9 +157,12 @@ export function validateRule(rule: Regel): string[] {
     const namn = `${id}: period ${index + 1}`
     const kallor = [period.kalla, ...(period.ovrigaKallor ?? []), ...(period.avvikelser ?? []).flatMap((a) => a.kallor)]
     if (kallor.some(kallaSaknas)) fel.push(`${namn} saknar källa`)
+    if (!iLista(SAKERHETER, period.sakerhet)) fel.push(`${namn} har okänd säkerhet ${String(period.sakerhet)}`)
+    if (!iLista(LAGEN, period.lage)) fel.push(`${namn} har okänt läge ${String(period.lage)}`)
     for (const avvikelse of period.avvikelser ?? []) {
       if (tom(avvikelse.vad) || tom(avvikelse.beslut) || tom(avvikelse.motivering)) fel.push(`${namn} har en ofullständig avvikelse`)
       if (!avvikelse.kallor?.length) fel.push(`${namn} har en avvikelse utan källor`)
+      if (!iLista(SAKERHETER, avvikelse.sakerhet)) fel.push(`${namn} har en avvikelse med okänd säkerhet`)
     }
     if (kallor.some((k) => k && !k.matrisId && tom(k.fil))) fel.push(`${namn} har en källa utan matrisId eller fil`)
     if (!period.matrisId?.length) fel.push(`${namn} saknar matrisId`)

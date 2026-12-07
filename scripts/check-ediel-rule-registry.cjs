@@ -12,7 +12,6 @@
 // - att regler är skapade med defineRule, med unikt id lika med filnamnet och
 //   en känd utvärderare;
 // - källa per period och perioder utan överlapp;
-// - att explainRule fungerar för varje regel;
 // - att indexet och utgåvans hash är aktuella.
 // Regelkod laddas bara när den statiska kontrollen är grön.
 
@@ -25,11 +24,9 @@ const {
   INDEX_FILE,
   RULES_DIR,
   createLoader,
-  discoverRuleFiles,
-  editionHashOf,
-  listRuleTree,
   loadRules,
   renderIndex,
+  scanRuleTree,
 } = require('./generate-ediel-rule-index.cjs')
 
 // Rena funktioner med uttrycklig tidpunkt eller datum som infrastrukturen får
@@ -82,11 +79,14 @@ function checkLiteral(node, report) {
 /** Regelfil: exakt importen av defineRule och export default defineRule(<objektliteral med literaler>). */
 function checkRuleFile(source, report) {
   let exports = 0
+  let imports = 0
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
+      imports += 1
       const clause = statement.importClause
       const named = clause?.namedBindings
       const ok =
+        !statement.attributes &&
         ts.isStringLiteral(statement.moduleSpecifier) &&
         statement.moduleSpecifier.text === '../defineRule' &&
         clause &&
@@ -118,7 +118,7 @@ function checkRuleFile(source, report) {
     }
     report(statement, REGEL_FEL)
   }
-  if (exports !== 1) report(source, REGEL_FEL)
+  if (exports !== 1 || imports !== 1) report(source, REGEL_FEL)
 }
 
 /**
@@ -134,13 +134,17 @@ function checkSources(root = path.resolve(__dirname, '..')) {
   const violations = []
   const rulesRoot = path.join(root, RULES_DIR)
   const external = new Set(ALLOWED_EXTERNAL.map((file) => path.join(root, file)))
-  for (const relativeToRules of listRuleTree(root)) {
+  for (const relativeToRules of scanRuleTree(root).files) {
     const absolute = path.join(rulesRoot, relativeToRules)
     const relative = `${RULES_DIR}/${relativeToRules}`
     const source = ts.createSourceFile(absolute, fs.readFileSync(absolute, 'utf8'), ts.ScriptTarget.Latest, true)
     const report = (node, text) => {
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
       violations.push(`${relative}:${line}: ${text}`)
+    }
+    if (!INFRA_FILES.has(relativeToRules) && source.parseDiagnostics.length > 0) {
+      violations.push(`${relative}: regelfilen kan inte tolkas (${source.parseDiagnostics.length} syntaxfel)`)
+      continue
     }
     if (!INFRA_FILES.has(relativeToRules)) {
       checkRuleFile(source, report)
@@ -199,7 +203,7 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
   // Kod som inte klarar den statiska kontrollen körs aldrig: regler laddas
   // bara när AST-kontrollen är grön (laddning kör modulens toppnivå).
   const sourceViolations = checkSources(root)
-  if (sourceViolations.length) return [...sourceViolations, ...discoverRuleFiles(root).violations]
+  if (sourceViolations.length) return [...sourceViolations, ...scanRuleTree(root).violations]
   const violations = []
   let loaded
   try {
@@ -225,28 +229,6 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
     return violations
   }
 
-  let registry
-  try {
-    registry = createLoader(root, { allowRegistry: true })(path.join(root, RULES_DIR, 'registry.ts'))
-  } catch (error) {
-    return [...violations, `registret kunde inte laddas: ${error.message}`]
-  }
-  if (registry.editionHash() !== editionHashOf(entries.map((entry) => entry.rule), sources)) {
-    violations.push(`${INDEX_FILE}: editionHash stämmer inte med reglerna`)
-  }
-  for (const { file, rule } of entries) {
-    const dates = rule.perioder.map((period) => period.giltigFran ?? period.giltigTill ?? '2026-01-01')
-    for (const datum of dates) {
-      try {
-        const text = registry.explainRule(rule.id, `${datum}T12:00:00+01:00`)
-        if (!text.includes(rule.id) || !text.includes('Källa:') || !text.includes('Vid fel:')) {
-          violations.push(`${file}: explainRule saknar id, källa eller vid fel för ${datum}`)
-        }
-      } catch (error) {
-        violations.push(`${file}: explainRule kastar för ${datum}: ${error.message}`)
-      }
-    }
-  }
   return violations
 }
 
