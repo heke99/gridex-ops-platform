@@ -110,6 +110,13 @@ describe('documentation releases preserve the business wire revision', () => {
           expect(data.properties.pagination).toEqual({ oneOf: [{ $ref: '#/components/schemas/StaffCustomerPagination' }, { $ref: '#/components/schemas/StaffCustomerLightPagination' }] })
           data.properties.pagination = { $ref: '#/components/schemas/StaffCustomerPagination' }
         }
+        // BILLNEG01.04 (2026-12-07.1): additive optional credit fields on every invoice; required is unchanged.
+        if (name === 'customer-portal-v1' && schema === 'CustomerInvoice') {
+          for (const field of ['credited_amount', 'remaining_amount']) {
+            expect(withoutDescriptions(actual.properties![field])).toEqual({ type: ['number', 'null'] })
+            delete actual.properties![field]
+          }
+        }
         // API-178 variant: the mounted route always rejected null elements with 422; 2026-12-01.2 documents it.
         if (name === 'customer-portal-v1' && schema === 'CustomerNotificationReadRequest') {
           const items = (actual.properties!.notification_references as { items: { type: unknown } }).items
