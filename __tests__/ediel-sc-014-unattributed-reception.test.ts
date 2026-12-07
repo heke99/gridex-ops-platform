@@ -263,6 +263,8 @@ $$;`)
   const custodyTables = ['gridex_ediel_ack_replay.creation_receipts', 'gridex_ediel_outbound_owner.witnesses', 'gridex_ediel_outbound_owner.consumptions',
     'gridex_ediel_common_header.sources', 'gridex_ediel_common_header.negative_witnesses', 'gridex_ediel_common_header.negative_consumptions',
     'gridex_ediel_duplicate_responses.intents', 'gridex_ediel_duplicate_responses.consumptions', 'gridex_ediel_wire_namespace.reservations', 'gridex_ediel_wire_namespace.coverage',
+    // S1-C (20261208530000): reserve() reads the inspected legacy ledger instead of scanning ediel_messages.
+    'gridex_ediel_wire_namespace.legacy_ledger', 'gridex_ediel_wire_namespace.legacy_sources', 'gridex_ediel_wire_namespace.legacy_keys',
     'gridex_ediel_ack_guide.established_prodat_acks', 'gridex_received_sources.prodat_mixed_object_receipts', 'gridex_ediel_source_rules.receipts', 'public.ediel_message_events']
   for (const table of new Set([...lockTables, ...custodyTables])) {
     if ((await db.query<{ present: boolean }>('select to_regclass($1) is not null present', [table])).rows[0].present) continue
@@ -270,7 +272,8 @@ $$;`)
   }
   // Namespace allocation's real conflict key and private immutable custody
   // rows retain their actual primary/unique constraints from current schema.
-  for (const table of ['gridex_ediel_wire_namespace.reservations', 'gridex_ediel_wire_namespace.coverage', 'gridex_ediel_ack_replay.creation_receipts']) {
+  for (const table of ['gridex_ediel_wire_namespace.reservations', 'gridex_ediel_wire_namespace.coverage', 'gridex_ediel_ack_replay.creation_receipts',
+    'gridex_ediel_wire_namespace.legacy_ledger', 'gridex_ediel_wire_namespace.legacy_sources', 'gridex_ediel_wire_namespace.legacy_keys']) {
     for (const match of schema.matchAll(new RegExp(`ALTER TABLE ONLY ${table.replaceAll('.', '\\.') }\\n[\\s\\S]*?;`, 'g'))) if (/ADD CONSTRAINT .* (PRIMARY KEY|UNIQUE) \(/.test(match[0])) await db.exec(match[0])
   }
   for (const name of [...locks, 'gridex_prodat_object_batch.require_service_v1', 'gridex_ack_authority.wire_v1', 'gridex_ediel_duplicate_responses.is_duplicate_ack_v1', 'gridex_ediel_duplicate_responses.allows_message_v1',
@@ -280,7 +283,8 @@ $$;`)
     'gridex_ediel_ack_guide.qualify_err_reason_projection_v1', 'gridex_ediel_ack_guide.require_before_mixed_object_results_v1', 'gridex_ediel_ack_guide.require_before_prodat_scope_v1',
     'gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2', 'gridex_ediel_ack_replay.require_readonly_guide_v2', 'gridex_ediel_duplicate_responses.read_business_original_v1',
     'gridex_ediel_duplicate_responses.matches_business_sequence_v1', 'gridex_ediel_ack_replay.read_v1', 'gridex_ediel_ack_replay.create_v1',
-    'gridex_ediel_wire_namespace.keys', 'gridex_ediel_wire_namespace.reserve', 'gridex_ediel_wire_namespace.before_message_write',
+    'gridex_ediel_wire_namespace.keys', 'gridex_ediel_wire_namespace.keys_fingerprint_v1', 'gridex_ediel_wire_namespace.inspect_legacy_v1',
+    'gridex_ediel_wire_namespace.reserve', 'gridex_ediel_wire_namespace.before_message_write',
     'public.gridex_require_outbound_reply_basis_v1', 'public.gridex_capture_ediel_rule_pack_snapshot', 'public.ediel_require_source_bytes_available_v1',
     'public.gridex_read_outbound_acks_for_source_v2', 'public.ediel_read_outbound_ack_replay_v1', 'public.ediel_require_technical_syntax_ack_basis_v2', 'public.ediel_create_outbound_ack_atomic_v1',
     'gridex_ediel_technical_ack.read_persisted_contrl_v2', 'public.ediel_read_persisted_technical_contrl_basis_v2']) await db.exec(definition('FUNCTION', `${name}(`))
@@ -294,6 +298,8 @@ $$;`)
     if (start < 0 || end < 0) throw Error(`Missing actual trigger ${trigger}`)
     await db.exec(schema.slice(start, end + 1))
   }
+  // The migration ends with this inspection; reserve() fails closed on a stale or missing ledger.
+  await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
 }
 beforeEach(async () => {
   port.queries = []; port.errors = []; port.attemptedTables = []; port.rpcs = []
