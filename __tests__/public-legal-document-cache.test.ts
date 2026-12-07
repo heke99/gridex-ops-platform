@@ -183,12 +183,14 @@ describe("loadCachedPublicLegalDocument", () => {
     expect(io.store.size).toBe(0);
   });
 
-  it("caches a clean not-found result for the revalidation window", async () => {
+  it("does not cache a clean not-found result, so a later publication shows at once", async () => {
     io.handlers.legal_text_versions = () => ({ data: null, error: null });
     await expect(loadCachedPublicLegalDocument("bolag", "privacy", V1)).resolves.toBeNull();
     const queries = io.queries.length;
     await expect(loadCachedPublicLegalDocument("bolag", "privacy", V1)).resolves.toBeNull();
-    expect(io.queries).toHaveLength(queries);
+    expect(io.queries.length).toBeGreaterThan(queries);
+    io.handlers.legal_text_versions = handler;
+    await expect(loadCachedPublicLegalDocument("bolag", "privacy", V1)).resolves.not.toBeNull();
   });
 
   it.each([

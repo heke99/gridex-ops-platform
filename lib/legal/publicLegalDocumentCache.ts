@@ -21,12 +21,16 @@ import {
 // cached function, so (slug, segment, versionId) is every input of the lookup.
 // Nothing request- or user-specific (cookies, headers, session) is read.
 //
-// Staleness bound: PUBLIC_LEGAL_DOCUMENT_REVALIDATE_SECONDS (300 s, the former
-// page-level `revalidate = 300`). A company deactivation, a document status
-// change or a newly published version that was requested (404) just before
-// publication becomes visible within at most this bound, or immediately after
-// revalidateTag(PUBLIC_LEGAL_DOCUMENT_CACHE_TAG). The lookup has no clock-based
-// validity window: effective_from is only displayed, never compared to now.
+// Staleness: PUBLIC_LEGAL_DOCUMENT_REVALIDATE_SECONDS (300 s, the former
+// page-level `revalidate = 300`) with unstable_cache's stale-while-revalidate
+// semantics: the first request after the window may still get the old entry
+// while it is refreshed, and if the refresh fails (query error) the old entry
+// keeps being served until a refresh succeeds. A company deactivation or a
+// document status change therefore shows after ~300 s in normal operation.
+// Only found documents are cached; a not-found result is never stored, so a
+// newly published version is visible immediately and URLs with random valid
+// UUIDs cannot fill the cache. The lookup has no clock-based validity window:
+// effective_from is only displayed, never compared to now.
 export const PUBLIC_LEGAL_DOCUMENT_CACHE_KEY = "public-legal-document-v1";
 export const PUBLIC_LEGAL_DOCUMENT_CACHE_TAG = "public-legal-documents";
 export const PUBLIC_LEGAL_DOCUMENT_REVALIDATE_SECONDS = 300;
@@ -104,7 +108,7 @@ export function toPublicLegalDocumentView(result: {
 // would have produced.
 class UncacheableLegalLookup extends Error {
   constructor(readonly view: PublicLegalDocumentView | null) {
-    super("public legal lookup had a query error; not cached");
+    super("public legal lookup had a query error or no document; not cached");
   }
 }
 
@@ -124,6 +128,9 @@ export async function lookupPublicLegalDocumentView(
   // A failed query can hide a higher-priority document or turn a published
   // one into a 404; neither may be pinned for the revalidation window.
   if (probe.failed) throw new UncacheableLegalLookup(view);
+  // Not-found is not cached: it would pin a 404 for a version published right
+  // after, and random valid UUIDs would each create a cache entry.
+  if (!view) throw new UncacheableLegalLookup(null);
   return view;
 }
 
@@ -139,7 +146,8 @@ const cachedLookup = unstable_cache(
 /**
  * Cached public legal document lookup for the public page. Inputs that can
  * never match (invalid slug, unknown type, non-UUID id) return null without a
- * database query or a cache entry, so random URLs cannot fill the cache.
+ * database query or a cache entry; valid-format lookups that find nothing
+ * are not cached either, so random URLs cannot fill the cache.
  */
 export async function loadCachedPublicLegalDocument(
   slug: string,
