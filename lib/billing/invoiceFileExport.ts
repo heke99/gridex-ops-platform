@@ -246,7 +246,8 @@ export function buildInvoiceFileRow(input: {
   const identity = approvedCustomerIdentity(input.item, input.invoice, input.customer)
   return {
     invoice_export_item_id: itemId,
-    invoice_number: input.provider ? invoiceNumber : invoiceNumber ?? `GX-${input.billingMonth.replace('-', '')}-${itemId.slice(0, 8).toUpperCase()}`,
+    // OPS-1811-11: no file-local reserve number; the row carries only the invoice's own stored number.
+    invoice_number: invoiceNumber,
     ...(neutral ? { invoice_reference: invoiceReference } : {}),
     customer_number: identity.number,
     customer_name: identity.name,

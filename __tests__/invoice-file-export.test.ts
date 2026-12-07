@@ -32,7 +32,8 @@ function row(overrides: Partial<InvoiceFileRow> = {}): InvoiceFileRow {
 describe('invoice file export', () => {
   it('builds one row per invoice from the invoice, customer card and delivery snapshot', () => {
     const r = row()
-    expect(r.invoice_number).toBe('GX-202609-11111111')
+    // OPS-1811-11: an unnumbered invoice gets no file-local reserve number.
+    expect(r.invoice_number).toBeNull()
     expect(r.identity_number).toBe('19121212-1212')
     expect(r.email).toBe('faktura@example.test')
     expect(r.amount_inc_vat).toBe(1000)
