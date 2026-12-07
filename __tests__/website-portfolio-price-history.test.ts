@@ -21,7 +21,8 @@ vi.mock('@/lib/supabase/service', async () => ({
         io.queries.push(url)
         const table = url.pathname.split('/').at(-1)!
         if (!(table in io.rows)) throw new Error(`Unexpected fixture query ${table}`)
-        const filters = [...url.searchParams].filter(([key]) => !['select', 'order', 'limit', 'or'].includes(key))
+        // `<embed>.<column>` parameters scope an embedded resource, not the parent rows.
+        const filters = [...url.searchParams].filter(([key]) => !['select', 'order', 'limit', 'or'].includes(key) && !key.includes('.'))
         const cursor = url.searchParams.get('or')?.match(/^\(delivery_month\.lt\.([^,]+),and\(delivery_month\.eq\.[^,]+,price_area_code\.gt\.([^)]+)\),and\(delivery_month\.eq\.[^,]+,price_area_code\.eq\.[^,]+,id\.gt\.([^)]+)\)\)$/)
         if (url.searchParams.has('or') && !cursor) throw new Error('Unexpected fixture or filter')
         const rows = io.rows[table].filter(row => filters.every(([key, filter]) => {
@@ -44,7 +45,20 @@ vi.mock('@/lib/supabase/service', async () => ({
           return 0
         })
         const limit = Number(url.searchParams.get('limit') ?? rows.length)
-        return Response.json(rows.slice(0, limit))
+        const embed = 'contract_price_option_area_prices'
+        const embedded = new RegExp(`${embed}!contract_area_prices_company_option_fk\\(([^)]*)\\)`).exec(url.searchParams.get('select') ?? '')
+        if (!embedded) return Response.json(rows.slice(0, limit))
+        // Composite tenant FK (company_id, contract_price_option_id) -> contract_price_options(company_id, id).
+        const embedFilters = [...url.searchParams].filter(([key]) => key.startsWith(`${embed}.`) && key !== `${embed}.order`)
+        const [orderKey, orderDirection] = (url.searchParams.get(`${embed}.order`) ?? '').split('.')
+        return Response.json(rows.slice(0, limit).map(row => ({
+          ...row,
+          [embed]: (io.rows[embed] ?? [])
+            .filter(item => item.company_id === row.company_id && item.contract_price_option_id === row.id)
+            .filter(item => embedFilters.every(([key, filter]) => filter === `eq.${String(item[key.slice(embed.length + 1)])}`))
+            .sort((first, second) => (orderKey ? String(first[orderKey]).localeCompare(String(second[orderKey])) : 0) * (orderDirection === 'desc' ? -1 : 1))
+            .map(item => Object.fromEntries(embedded[1].split(',').map(column => [column, item[column] ?? null]))),
+        })))
       },
     },
   }),
