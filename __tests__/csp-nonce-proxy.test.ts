@@ -124,14 +124,25 @@ describe('proxy matcher', () => {
   )
 
   it('skips router prefetches of public pages but keeps them for the original auth paths', () => {
-    for (const headers of [{ 'next-router-prefetch': '1' }, { purpose: 'prefetch' }]) {
-      expect(proxyMatches('/developers', headers)).toBe(false)
-      expect(proxyMatches('/', headers)).toBe(false)
-      for (const path of ['/admin/users', '/dashboard', '/portal/fakturor', '/login']) {
-        expect(proxyMatches(path, headers)).toBe(true)
-      }
+    const headers = { 'next-router-prefetch': '1' }
+    expect(proxyMatches('/developers', headers)).toBe(false)
+    expect(proxyMatches('/', headers)).toBe(false)
+    for (const path of ['/admin/users', '/dashboard', '/portal/fakturor', '/login']) {
+      expect(proxyMatches(path, headers)).toBe(true)
     }
   })
+
+  it.each(['/', '/sign/contract/tok', '/login/forgot-password', '/legal/a/terms/v1', '/developers'])(
+    'gives a browser document prefetch of %s exactly one nonce CSP', async (path) => {
+      expect(proxyMatches(path, { purpose: 'prefetch' })).toBe(true)
+      const response = await proxy(request(path, { purpose: 'prefetch' }))
+      const csp = response.headers.get('content-security-policy') ?? ''
+      const scriptSrc = csp.split(';').map((d) => d.trim()).filter((d) => d.startsWith('script-src '))
+      expect(scriptSrc).toHaveLength(1)
+      expect(scriptSrc[0]).toMatch(/^script-src 'self' 'nonce-[A-Za-z0-9+/=_-]+' 'strict-dynamic'/)
+      expect(scriptSrc[0]).not.toContain("'unsafe-inline'")
+    },
+  )
 
   it.each([
     '/admin', '/admin/', '/admin/users', '/admin/users/1/edit', '/administrator', '/adminx/y',

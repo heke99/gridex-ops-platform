@@ -275,13 +275,13 @@ export const config = {
     '/portal/:path*',
     '/login',
     // Every other page for the CSP nonce, except /api (own API policy in
-    // next.config.ts), Next's static/image assets, the favicon and prefetches.
+    // next.config.ts), Next's static/image assets, the favicon and Next's own
+    // RSC router prefetches. Browser document prefetches (`Purpose: prefetch`)
+    // are HTML that may be reused for navigation, so they keep the proxy and
+    // receive the nonce CSP like any other document.
     {
       source: '/((?!api(?:/|$)|_next/static|_next/image|favicon\\.ico).*)',
-      missing: [
-        { type: 'header', key: 'next-router-prefetch' },
-        { type: 'header', key: 'purpose', value: 'prefetch' },
-      ],
+      missing: [{ type: 'header', key: 'next-router-prefetch' }],
     },
   ],
 }
