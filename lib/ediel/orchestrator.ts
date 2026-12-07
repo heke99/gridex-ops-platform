@@ -24,37 +24,16 @@ import {repairAcceptedEdielMessageProjection} from '@/lib/ediel/transport/accept
 import {projectSentEdielSourceState} from '@/lib/ediel/outbox/projectSentSources'
 // lib/ediel/orchestrator.ts
 
-import type { CreateEdielMessageInput, EdielMessageRow } from '@/lib/ediel/types'
-import {
-  buildAckDraftForSource,
-  buildAperakDraft,
-  buildContrlDraft,
-  buildUtiltsErrDraft,
-  type EdielAperakApplicationError,
-  type EdielAckScope,
-} from '@/lib/ediel/ack'
+import type { EdielMessageRow } from '@/lib/ediel/types'
+import type { EdielAperakApplicationError, EdielAckScope } from '@/lib/ediel/ack'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
-import {
-  createCanonicalAckMessage,
-  resolveCanonicalOutboundContext,
-} from '@/lib/ediel/core/kernel'
-import type {
-  AckFamily,
-  AckOutcome,
-  AckPolicy,
-  EdielCanonicalAckState,
-} from '@/lib/ediel/core/ackPolicy'
-import {
-  findExistingAckForSource,
-  getAutomaticAckPolicy,
-  getCanonicalAckState,
-} from '@/lib/ediel/core/ackPolicy'
+import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
+import type { AckFamily, AckOutcome } from '@/lib/ediel/core/ackPolicy'
 import {
   createNegativeUtiltsResponse,
   pollAndIngestEdielMailbox,
 } from '@/lib/ediel/flows/inboundProcessing'
 import { prepareAndQueueAiList } from '@/lib/ediel/flows/aiListFlow'
-export { prepareAndQueueProductionContractZ09 } from '@/lib/ediel/flows/prodatProductionContract'
 import {
   prepareAndQueueEdielZ03,
   prepareAndQueueEdielZ04,
@@ -80,13 +59,6 @@ import { recordEdielExchangeLog } from '@/lib/ediel/operations/exchangeLog'
 import { assertEdielSendContextConsistency } from '@/lib/ediel/sendContextConsistency'
 import { supabaseService } from '@/lib/supabase/service'
 
-export type {
-  AckFamily,
-  AckOutcome,
-  AckPolicy,
-  EdielCanonicalAckState,
-}
-
 export {
   prepareAndQueueEdielZ03,
   prepareAndQueueEdielZ04,
@@ -103,20 +75,13 @@ export {
   prepareAndQueueAiList,
   pollAndIngestEdielMailbox,
   createNegativeUtiltsResponse,
-  getAutomaticAckPolicy,
-  findExistingAckForSource,
-  getCanonicalAckState,
-  buildContrlDraft,
-  buildAperakDraft,
-  buildUtiltsErrDraft,
-  buildAckDraftForSource,
 }
 
 function ensureActorUserId(value?: string | null): string {
   return value && value.trim() ? value.trim() : 'system'
 }
 
-export async function createAckForSourceMessage(params: {
+async function createAckForSourceMessage(params: {
   actorUserId?: string | null
   sourceMessage: EdielMessageRow
   ackFamily: AckFamily
@@ -164,69 +129,6 @@ export async function createAckDraftForMessage(params: {
     applicationErrors: params.applicationErrors ?? null,
     ackScope: params.ackScope ?? null,
     relatedTransactionReference: params.relatedTransactionReference ?? null,
-  })
-}
-
-export async function createAutomaticAcksForInboundMessage(params: {
-  actorUserId?: string | null
-  sourceMessage: EdielMessageRow
-}) {
-  const policy = await getAutomaticAckPolicy(params.sourceMessage)
-  const created: EdielMessageRow[] = []
-
-  if (policy.shouldSendContrl) {
-    const contrl = await createAckForSourceMessage({
-      actorUserId: params.actorUserId,
-      sourceMessage: params.sourceMessage,
-      ackFamily: 'CONTRL',
-      outcome: 'positive',
-    })
-    created.push(contrl)
-  }
-
-  if (policy.shouldSendPositiveAperak) {
-    const aperak = await createAckForSourceMessage({
-      actorUserId: params.actorUserId,
-      sourceMessage: params.sourceMessage,
-      ackFamily: 'APERAK',
-      outcome: 'positive',
-    })
-    created.push(aperak)
-  }
-
-  return {
-    policy,
-    created,
-  }
-}
-
-export async function createNegativeApplicationAck(params: {
-  actorUserId?: string | null
-  sourceMessage: EdielMessageRow
-  messageText?: string | null
-  applicationErrors?: readonly EdielAperakApplicationError[] | null
-}) {
-  return createAckForSourceMessage({
-    actorUserId: params.actorUserId,
-    sourceMessage: params.sourceMessage,
-    ackFamily: 'APERAK',
-    outcome: 'negative',
-    messageText: params.messageText ?? null,
-    applicationErrors: params.applicationErrors ?? null,
-  })
-}
-
-export async function createUtiltsErrAck(params: {
-  actorUserId?: string | null
-  sourceMessage: EdielMessageRow
-  messageText?: string | null
-}) {
-  return createAckForSourceMessage({
-    actorUserId: params.actorUserId,
-    sourceMessage: params.sourceMessage,
-    ackFamily: 'UTILTS_ERR',
-    outcome: 'negative',
-    messageText: params.messageText ?? null,
   })
 }
 
@@ -550,122 +452,6 @@ export async function sendQueuedEdielMessage(params: {
   return refreshed
 }
 
-export async function prepareManualProdatMessage(params: {
-  actorUserId: string
-  switchRequestId: string
-  messageCode: 'Z03' | 'Z04' | 'Z05' | 'Z06' | 'Z09' | 'Z10'
-  communicationRouteId?: string | null
-}) {
-  if (params.messageCode === 'Z03') {
-    return prepareAndQueueEdielZ03({
-      actorUserId: params.actorUserId,
-      switchRequestId: params.switchRequestId,
-      communicationRouteId: params.communicationRouteId ?? null,
-    })
-  }
-
-  if (params.messageCode === 'Z04') {
-    return prepareAndQueueEdielZ04({
-      actorUserId: params.actorUserId,
-      switchRequestId: params.switchRequestId,
-      communicationRouteId: params.communicationRouteId ?? null,
-    })
-  }
-
-  if (params.messageCode === 'Z05') {
-    return prepareAndQueueEdielZ05({
-      actorUserId: params.actorUserId,
-      switchRequestId: params.switchRequestId,
-      communicationRouteId: params.communicationRouteId ?? null,
-    })
-  }
-
-  if (params.messageCode === 'Z06') {
-    return prepareAndQueueEdielZ06({
-      actorUserId: params.actorUserId,
-      switchRequestId: params.switchRequestId,
-      communicationRouteId: params.communicationRouteId ?? null,
-    })
-  }
-
-  if (params.messageCode === 'Z09') {
-    return prepareAndQueueEdielZ09({
-      actorUserId: params.actorUserId,
-      switchRequestId: params.switchRequestId,
-      communicationRouteId: params.communicationRouteId ?? null,
-    })
-  }
-
-  return prepareAndQueueEdielZ10({
-    actorUserId: params.actorUserId,
-    switchRequestId: params.switchRequestId,
-    communicationRouteId: params.communicationRouteId ?? null,
-  })
-}
-
-export async function prepareManualUtiltsMessage(params: {
-  actorUserId: string
-  gridOwnerDataRequestId: string
-  messageCode: 'E66' | 'E73'
-  communicationRouteId?: string | null
-}) {
-  if (params.messageCode === 'E66') {
-    return prepareAndQueueUtiltsE66({
-      actorUserId: params.actorUserId,
-      gridOwnerDataRequestId: params.gridOwnerDataRequestId,
-      communicationRouteId: params.communicationRouteId ?? null,
-    })
-  }
-
-  return prepareAndQueueUtiltsE73({
-    actorUserId: params.actorUserId,
-    gridOwnerDataRequestId: params.gridOwnerDataRequestId,
-    communicationRouteId: params.communicationRouteId ?? null,
-  })
-}
-
-export async function inspectManualRouteRuntime(params: {
-  requestType: 'supplier_switch' | 'customer_masterdata' | 'meter_values' | 'billing_underlay'
-  gridOwner?: { id?: string | null; name?: string | null; ediel_id?: string | null } | null
-  preferredRouteId?: string | null
-  companyId: string
-}) {
-  return resolveCanonicalOutboundContext({
-    requestType: params.requestType,
-    gridOwner: params.gridOwner ?? null,
-    preferredRouteId: params.preferredRouteId ?? null,
-    companyId: params.companyId,
-    environment: 'test',
-    messageStandard: 'edifact',
-  })
-}
-
-export async function createAckDraftAndPersist(params: {
-  actorUserId?: string | null
-  sourceMessage: EdielMessageRow
-  ackFamily: AckFamily
-  outcome?: AckOutcome
-  messageText?: string | null
-}) {
-  return createAckForSourceMessage(params)
-}
-
-export function buildAckDraft(params: {
-  actorUserId?: string | null
-  sourceMessage: EdielMessageRow
-  ackFamily: AckFamily
-  outcome?: AckOutcome
-  messageText?: string | null
-}): CreateEdielMessageInput {
-  return buildAckDraftForSource(params)
-}
-export { runInboundEdielOrchestrator, inspectInboundEdielAutomation } from '@/lib/ediel/orchestrator/inboundOrchestrator'
-export { analyzeEdielProcessingPipeline, recordDecisionTrace } from '@/lib/ediel/orchestrator/edielProcessingPipeline'
-export { runAutoAckOrchestratorForInboundMessage } from '@/lib/ediel/orchestrator/autoAckOrchestrator'
-export { processEdielOutbox, sendOutboxItem, createOutboxItem, supersedeWrongDraftsForDecision } from '@/lib/ediel/orchestrator/outboxProcessor'
-export { createAckTimersForMessage, buildAckTimerPlan } from '@/lib/ediel/sla/createAckTimers'
-export { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
-export { parsePortalValidationReport, portalValidationReportStorageRows } from '@/lib/ediel/portal/parsePortalValidationReport'
 
 // masterplan: OPS-04, AT-OPS-04
 export type ControlledLiveExecution = {

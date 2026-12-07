@@ -1,21 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAutomaticAckPolicy } from '@/lib/ediel/core/ackPolicy'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
-import { createAutomaticAcksForInboundMessage } from '@/lib/ediel/orchestrator'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 const ports = vi.hoisted(() => ({
-  prepare: vi.fn(),
-  create: vi.fn(),
   rpc: vi.fn(() => { throw new Error('Unexpected storage operation in local policy fixture') }),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }))
-vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', () => ({ prepareSourceAckDraft: ports.prepare }))
-vi.mock('@/lib/ediel/core/kernel', () => ({ createCanonicalAckMessage: ports.create }))
-vi.mock('@/lib/ediel/transport', () => ({
-  sendEdielMessageViaSmtp: vi.fn(() => { throw new Error('Unexpected transport in local policy fixture') }),
-}))
 
 const raw = [
   'UNB+UNOC:3+54321:14+12345:14+260331:2300+I++23-DDQ-PRODAT',
@@ -23,7 +15,6 @@ const raw = [
   'LIN+1++735123456789012345::9', 'CCI++Z13', 'CAV+Z22', 'UNT+7+M', 'UNZ+1+I',
 ].join("'") + "'"
 const positivePolicy = { shouldSendContrl: true, shouldSendPositiveAperak: true }
-const actorUserId = 'synthetic-operator'
 
 function source(receivedAt: string | null, createdAt = receivedAt ?? ''): EdielMessageRow {
   return {
@@ -89,35 +80,5 @@ describe('automatic PRODAT ACK guide selection around 26-A admission', () => {
       ...original,
       validation_report: { canonicalPolicy: { ackRule: resolved.ackRule } },
     })).resolves.toMatchObject(positivePolicy)
-  })
-
-  it('reaches normal ACK draft and creation ports from the automatic entry at Swedish midnight', async () => {
-    const original = source('2026-03-31T22:00:00.000Z')
-    ports.prepare.mockImplementation(async ({ ackFamily }: { ackFamily: string }) => ({ kind: 'new', draft: { family: ackFamily } }))
-    ports.create.mockImplementation(async ({ ackFamily }: { ackFamily: string }) => ({ id: ackFamily, message_family: ackFamily }))
-    const result = await createAutomaticAcksForInboundMessage({ actorUserId, sourceMessage: original })
-    expect(result).toMatchObject({
-      policy: positivePolicy,
-      created: [{ message_family: 'CONTRL' }, { message_family: 'APERAK' }],
-    })
-    for (const [index, family] of ['CONTRL', 'APERAK'].entries()) {
-      expect(ports.prepare).toHaveBeenNthCalledWith(index + 1, {
-        actorUserId, sourceMessage: original, ackFamily: family, outcome: 'positive',
-      })
-      expect(ports.create).toHaveBeenNthCalledWith(index + 1, {
-        actorUserId, sourceMessage: original, ackFamily: family, outcome: 'positive', draft: { family },
-      })
-    }
-    expect(ports.rpc).not.toHaveBeenCalled()
-  })
-
-  it('stops before draft or ACK effects when the guide is not yet effective', async () => {
-    const original = source('2026-03-31T21:59:59.999Z')
-    await expect(createAutomaticAcksForInboundMessage({ actorUserId, sourceMessage: original })).rejects.toThrow(
-      /ediel_guide_resolution_missing:PRODAT:2026-03-31/,
-    )
-    expect(ports.prepare).not.toHaveBeenCalled()
-    expect(ports.create).not.toHaveBeenCalled()
-    expect(ports.rpc).not.toHaveBeenCalled()
   })
 })
