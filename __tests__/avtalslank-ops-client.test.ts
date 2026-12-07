@@ -15,7 +15,17 @@ const snapshotHash='c'.repeat(64)
 const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex')
 const signedContract=Buffer.from('%PDF-1.7\nSynthetic agreement')
 const signedPoa=Buffer.from('%PDF-1.7\nSynthetic power')
-const evidence=Buffer.concat([Buffer.from([0x50,0x4b,0x03,0x04]),Buffer.from('synthetic evidence')])
+const decision=Buffer.from(JSON.stringify({snapshotHash,decisions:[{recipientId:recipient,consumedAt:'2026-12-07T08:00:00Z',
+  decision:{intent:'approve',consent:true,consentVersion:'email-approval-v1',documentSetHash:snapshotHash},
+  evidence:{schema:'avtalslank.signer-evidence.v1',method:'email_approval',identityAssurance:'self_declared',ipSource:'trusted_edge',
+    ip:'203.0.113.15',ipObservedAt:'2026-12-07T07:59:59Z',signedAt:'2026-12-07T08:00:00Z',signingHash:'a'.repeat(64),
+    documentSetHash:snapshotHash,recipientId:recipient}}]}))
+const zipName=Buffer.from('decisions.json')
+const zipHead=Buffer.alloc(30)
+zipHead.writeUInt32LE(0x04034b50);zipHead.writeUInt16LE(0x800,6)
+zipHead.writeUInt32LE(decision.byteLength,18);zipHead.writeUInt32LE(decision.byteLength,22)
+zipHead.writeUInt16LE(zipName.byteLength,26)
+const evidence=Buffer.concat([zipHead,zipName,decision,Buffer.from([0x50,0x4b,0x01,0x02])])
 const now=Date.parse('2026-12-07T08:00:00Z')
 const config={apiBase:'https://test.example.invalid/functions/v1/signing/',signingOrigin:'https://sign.example.invalid',
   apiKey:'al_live_synthetic',organizationId:org}
@@ -24,13 +34,13 @@ const binding:PreparedAvtalslankBinding={organizationId:org,envelopeId:envelope,
 const manifest=()=>({
   envelopeId:envelope,publishedAt:'2026-12-07T08:00:00Z',
   files:[{documentId:contract,sha256:sha(signedContract)},{documentId:poa,sha256:sha(signedPoa)},{documentId:'evidence',sha256:sha(evidence)}],
-  manifest:{schema:'avtalslank.evidence-package.v1',signatureCaseId:envelope,metadata:{snapshotHash},entries:[
+  manifest:{schema:'avtalslank.evidence-package.v1',signatureCaseId:envelope,metadata:{snapshotHash,receiptProfile:'minimal_v1'},entries:[
     {path:`original/${contract}.pdf`,sha256:binding.contract.sha256,bytes:15},
     {path:`original/${poa}.pdf`,sha256:binding.powerOfAttorney!.sha256,bytes:15},
     {path:`final/${contract}.pdf`,sha256:sha(signedContract),bytes:signedContract.length},
     {path:`final/${poa}.pdf`,sha256:sha(signedPoa),bytes:signedPoa.length},
     {path:'snapshot.json',sha256:'a'.repeat(64),bytes:10},
-    {path:'decisions.json',sha256:'a'.repeat(64),bytes:11},
+    {path:'decisions.json',sha256:sha(decision),bytes:decision.length},
   ]},
 })
 const bytes=(value:Buffer)=>new Response(new Uint8Array(value),{headers:{'X-Content-SHA256':sha(value)}})
@@ -74,6 +84,7 @@ describe('OPS Avtalslänk adapter',()=>{
     expect(result.contract.bytes).toEqual(signedContract)
     expect(result.powerOfAttorney?.bytes).toEqual(signedPoa)
     expect(result.evidence.bytes).toEqual(evidence)
+    expect(result.proof.state).toBe('held_identity_assurance')
     good.manifest.entries[0]!.sha256='9'.repeat(64)
     await expect(api.getCompletedArtifacts(frozen)).rejects.toThrow('completion_scope_mismatch')
     good.manifest.entries[0]!.sha256=binding.contract.sha256
@@ -95,5 +106,41 @@ describe('OPS Avtalslänk adapter',()=>{
     expect(()=>readAvtalslankEvent(raw,headers,secret,poa,now)).toThrow('webhook_scope_mismatch')
     headers.set('x-avtalslank-event-id',recipient)
     expect(()=>readAvtalslankEvent(raw,headers,secret,org,now)).toThrow('webhook_scope_mismatch')
+  })
+})
+
+describe('OPS prepares explicit signing drafts before any invitation',()=>{
+  it('replays the same keys, waits for scan and returns a reviewed quote but never emails',async()=>{
+    const r={id:recipient,name:'Test Person',email:'test@example.invalid',method:'email_approval'}
+    const source={commandId:command,title:'Fryst elavtal',expiresDays:3,recipient:r,
+      contract:{id:contract,bytes:signedContract},powerOfAttorney:{id:poa,bytes:signedPoa}}
+    let ready=false
+    const requests:string[]=[]
+    const fetcher=vi.fn<typeof fetch>(async(input,init)=>{
+      const url=new URL(String(input)), path=url.pathname
+      if(init?.method==='POST') requests.push(new Headers(init.headers).get('idempotency-key')??'')
+      if(path.endsWith('/recipients'))return json({id:recipient})
+      if(path.endsWith('/documents')){
+        const doc=url.searchParams.get('documentId')
+        return json({id:doc,sha256:sha(doc===contract?signedContract:signedPoa)})
+      }
+      if(path.endsWith('/prepare'))return json({envelope:{id:envelope,generation:3,title:source.title,message:'',sequential:false,fields:[]},
+        documents:[
+          {id:contract,name:'elavtal.pdf',sha256:sha(signedContract),status:ready?'ready':'pending_scan'},
+          {id:poa,name:'fullmakt.pdf',sha256:sha(signedPoa),status:ready?'ready':'pending_scan'}],recipients:[r]})
+      if(path.endsWith('/quote'))return json({generation:3,hash:binding.priceHash,totalOre:500,currency:'SEK',
+        review:{documents:[{id:contract,name:'elavtal.pdf'},{id:poa,name:'fullmakt.pdf'}],recipients:[r]}})
+      expect(path).toMatch(/\/envelopes$/)
+      return json({id:envelope})
+    })
+    const api=createAvtalslankOpsClient(config,fetcher)
+    expect(await api.prepareCase(source)).toEqual({status:'awaiting_scan',envelopeId:envelope})
+    ready=true
+    const quoted=await api.prepareCase(source)
+    expect(quoted).toMatchObject({status:'review_required',totalOre:500,binding:{recipientId:recipient,generation:3,
+      contract:{id:contract,sha256:sha(signedContract)},powerOfAttorney:{id:poa,sha256:sha(signedPoa)}}})
+    expect(requests.slice(0,4)).toEqual(requests.slice(4))
+    expect(await api.prepareCase({...source,powerOfAttorney:source.contract}).catch(e=>e.message)).toBe('avtalslank_duplicate_document')
+    expect(fetcher.mock.calls.every(c=>!String(c[0]).endsWith('/external-delivery'))).toBe(true)
   })
 })

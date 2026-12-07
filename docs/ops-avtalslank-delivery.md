@@ -48,3 +48,16 @@ tenant isolation. The provider's existing email approval remains
 self-declared; the adapter never promotes forwarded headers or acquisition
 of a PDF to identity evidence. No packages, API entitlement or production
 configuration are provisioned by this change.
+
+### Review candidate follow-up
+
+`prepareCase()` wires the paid API draft, recipient and PDF upload endpoints
+under stable command keys. It stops while scanning, validates the exact draft,
+then exposes the price and frozen quote for approval rather than sending or
+charging automatically. On retrieval, the adapter also verifies the separately
+hashed signer's decision inside the evidence ZIP and requires the provider's
+trusted network observation for the same recipient and snapshot. It returns
+`held_identity_assurance` for the currently supported self-declared e-mail
+method. The OPS canonical mutation must never translate that state to
+signed, fullmakt-authorized or active. The contract-only path can omit the
+power-of-attorney draft altogether.
