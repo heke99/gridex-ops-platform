@@ -172,7 +172,8 @@ def main():
         skriv_alla(tmp, args, ut, utanfor, utanfor_nya, logg, indata, kontroller, alla_ok, fore_status, fore_utanfor,
                    nyckelordning, N, N16_2027, N16_EJ, n01_extra, variant_n01, utan_motsvarighet, diag_26a, kalla_kategori,
                    endast_grund, flytt_skal, behallna, hanvisande, e2se6a_daterade, luckrader, kluster_27a, n07_delade,
-                   jamforda, a904_enhetliga, e2se6a_delade, sistahand_daterade, profil_rattade)
+                   jamforda, a904_enhetliga, e2se6a_delade, sistahand_daterade, profil_rattade,
+                   ALLA.get('sistahand_bredare') or [])
         for namn in sorted(os.listdir(tmp)):
             os.replace(os.path.join(tmp, namn), os.path.join(ut_katalog, namn))
     finally:
@@ -197,7 +198,7 @@ def tsv(v):
 def skriv_alla(tmp, args, ut, utanfor, utanfor_nya, logg, indata, kontroller, alla_ok, fore_status, fore_utanfor,
                nyckelordning, N, N16_2027, N16_EJ, n01_extra, variant_n01, utan_motsvarighet, diag_26a, kalla_kategori,
                endast_grund, flytt_skal, behallna, hanvisande, e2se6a_daterade, luckrader, kluster_27a, n07_delade,
-                   jamforda, a904_enhetliga, e2se6a_delade, sistahand_daterade, profil_rattade):
+                   jamforda, a904_enhetliga, e2se6a_delade, sistahand_daterade, profil_rattade, sistahand_bredare):
     skriv_jsonl_gz(os.path.join(tmp, 'regler_v55.jsonl.gz'), ut)
     skriv_jsonl_gz(os.path.join(tmp, 'regler_v55_utanfor.jsonl.gz'), utanfor)
 
@@ -282,6 +283,11 @@ def skriv_alla(tmp, args, ut, utanfor, utanfor_nya, logg, indata, kontroller, al
          '%d luckrad kvar (energidelning)' % (len(jamforda), len(luckrader))),
         ('Slutgranskning: sistahand före 2027-07-01', '%d rader daterade från 2027-07-01 (med familj); meningen i FK-P27-PF-Z04A-260 '
          'tidsbestämd' % len(sistahand_daterade)),
+        ('Sista kontrollen: bredare sistahandskontroll', 'fristående "avvisa/avvisas/avvisar" och PROV ingår; %s tidsbestämda; '
+         'FK-P27-PF-Z04A-260 TF2 och Felkod gäller okänt eller ogiltigt områdes-id från 2027-04-01'
+         % ', '.join(sistahand_bredare)),
+        ('Sista kontrollen: övergångsundantaget', '"Direkt S19-exempel: False" ger inget undantag; syskonraderna behandlas lika'),
+        ('Sista kontrollen: V29-AGT-N9–N12', 'flyttade som AT-N9–N12 (elnätsföretaget är aktör under test)'),
         ('Slutgranskning: profil E2SE6A efter övergången', '%d rader anger båda utgåvorna' % len(profil_rattade)),
         ('E2SE6A per riktning och period', '%d rader delade i sändning/mottagning t.o.m. 2027-03-31 och mottagning 2027-04-01–04-14'
          % len(e2se6a_delade)),

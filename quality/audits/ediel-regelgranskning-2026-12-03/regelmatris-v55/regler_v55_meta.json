@@ -49,9 +49,9 @@
  "sakerhet": {
   "BESLUT": 74,
   "GRIDEX": 962,
-  "HÄRLEDD": 7594,
+  "HÄRLEDD": 7590,
   "INFO": 4406,
-  "KÄLLA": 31717,
+  "KÄLLA": 31721,
   "LUCKA": 8,
   "PROV": 5156
  },
@@ -65,10 +65,10 @@
   "PROV": 5128
  },
  "utanfor": {
-  "antal": 3976,
+  "antal": 3980,
   "fil": "regler_v55_utanfor.jsonl.gz",
-  "antal_omg20": 498
+  "antal_omg20": 502
  },
  "giltighet": "Tomt betyder att raden inte anger datum. PRODAT 26.A r4 gäller till och med 2027-03-31 och 27.A r1 från 2027-04-01. Mottagning av närmast föregående version till och med 2027-04-14 styrs av BD-01, N27-11 och V55-D35-KVITTENS-MOTTAG; rader som bara kräver E2SE6A och gäller både sändning och mottagning har giltig_till 2027-04-14 och anger sändningens slut i regeltexten.",
- "andringsposter": 32199
+ "andringsposter": 32215
 }

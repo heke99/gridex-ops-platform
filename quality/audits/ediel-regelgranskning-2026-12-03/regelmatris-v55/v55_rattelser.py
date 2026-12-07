@@ -655,6 +655,40 @@ def kor(S):
                     'Från 2027-07-01 anger §2.1 att Z04A för sistahandsleverantör bör avvisas vid ouppfyllda förutsättningar', 'N14',
                     'N14: fältkatalogens 27.A-rad gäller från 2027-04-01; meningen om sistahandsavvisning gäller från 2027-07-01.', 'BIL4_260')
     kräv(n > 0, 'sistahand: mönstret saknas i FK-P27-PF-Z04A-260')
+    # Fältkatalograden: från 2027-04-01 prövas bara okänt eller ogiltigt områdes-id; rollbrist först från 2027-07-01.
+    motiv_fk = ('N14 (sista kontrollen av PR #1338): fältkatalogens 27.A-rad gäller från 2027-04-01. Felkoden ERC 42 med A904 260 '
+                'gäller där okänt eller ogiltigt områdes-id. Att mottagaren saknar rollen (anvisad leverantör eller sistahandsleverantör '
+                'i området) prövas först från 2027-07-01 (SFS 2026:1282 1 §).')
+    n = logg.ersatt(p, r'TF2 indata: PRODAT Z04A med otillåtet värde i fält 260;',
+                    'TF2 indata: PRODAT Z04A från 2027-04-01 med okänt eller ogiltigt områdes-id i fält 260 (inte rollbrist, som '
+                    'prövas först från 2027-07-01);', 'N14', motiv_fk, 'BIL4_260')
+    kräv(n > 0, 'sistahand: TF2 saknas i FK-P27-PF-Z04A-260')
+    n = logg.ersatt(p, r'Fel innehåll: ERC 42, A904 260,', 'Fel innehåll (okänt eller ogiltigt områdes-id, från 2027-04-01): ERC 42, '
+                    'A904 260,', 'N14', motiv_fk, 'BIL4_260', falt=['kolumner.Felkod'])
+    kräv(n == 1, 'sistahand: Felkod saknas i FK-P27-PF-Z04A-260')
+    logg.andra(p, 'kolumner.Felkod', p['kolumner']['Felkod'].rstrip() + ' Rollbrist (mottagaren har inte rollen i området) prövas '
+               'först från 2027-07-01.', 'N14', motiv_fk, 'BIL4_260')
+
+    # Bredare sistahandskontroll (fristående "avvisa"/"avvisas"): rader som kräver avvisning före 2027-07-01.
+    p = rader['Z04A-BILAT-CLARIFICATION']
+    n = logg.ersatt(p, r'och ett Z04A avvisas när förutsättningarna saknas',
+                    'och från 2027-07-01 avvisas ett Z04A när förutsättningarna saknas', 'N14',
+                    'N14 (sista kontrollen av PR #1338): beslutsraden saknar datum men kräver avvisning av Z04A. Avvisningen enligt '
+                    'P 27.A §2.1 ("bör avvisas") gäller sistahandsleverantören, som finns från 2027-07-01 (SFS 2026:1282 1 §). '
+                    'Satsen tidsbestäms; ägarbeslutet i övrigt är oförändrat.', 'SISTAHAND')
+    kräv(n > 0, 'sistahand: mönstret saknas i Z04A-BILAT-CLARIFICATION')
+    p = rader['Z04A-F-223']
+    n = logg.ersatt(p, r"27\.A:s bör-avvisa-mening gäller när", 'Från 2027-07-01 gäller 27.A:s bör-avvisa-mening när', 'N14',
+                    'N14 (sista kontrollen av PR #1338): raden saknar datum men hänvisar till 27.A:s krav att avvisa Z04A för '
+                    'sistahandsleverantör, som gäller från 2027-07-01 (SFS 2026:1282 1 §). Satsen tidsbestäms.', 'SISTAHAND')
+    kräv(n > 0, 'sistahand: mönstret saknas i Z04A-F-223')
+    p = rader['V32-GRÄNS-15']
+    kräv(p['giltig_fran'] == '' and p['kolumner'].get('Scenario', '').startswith('Från 1 juli'), 'sistahand: oväntad text i V32-GRÄNS-15')
+    logg.andra(p, 'giltig_fran', '2027-07-01', 'N14',
+               'N14 (sista kontrollen av PR #1338): provet förväntar att mottagaren avvisar en Z04A som påstår sistahandsroll, och '
+               'scenariot gäller "Från 1 juli". Datumfältet var tomt; sistahandsrollen gäller från 2027-07-01 (SFS 2026:1282 1 §).',
+               'SISTAHAND')
+    sistahand_bredare = ['Z04A-BILAT-CLARIFICATION', 'Z04A-F-223', 'V32-GRÄNS-15']
 
     # Enhetlig felkod för kontrollen av fält 260: Svk5 och beslutsraderna anger ERC 42 med A904 260 (Bilaga 4 s. 125).
     # Det tidigare tillfälliga valet A904 223 (härledd, ej uttrycklig) med handläggning saknar stöd i källan och ersätts överallt.
@@ -887,6 +921,21 @@ def kor(S):
     for i in ('V49-U06-LUCKA', 'V49-U06-SVAR', 'V49-OBJ-F-L1-GRIDEX', 'V49-OBJ-F-D-LUCKA', 'V44-I04', 'V44-I08',
               'V49-OBJ-F-L2', 'V49-OBJ-F-K3', 'V48-AV-R07'):
         kräv(i not in flyttas, 'roll: %s ska behållas enligt omgranskningen' % i)
+    # AGT-fall i v29 där elnätsföretaget är aktör under test (portalen är motpart). Alla steg gäller testaktören, som i
+    # AT-fallen N9–N12 (R-PRODAT-X-090–093), som redan ligger i UTANFÖR. Fallen flyttas som helhet (granskningen av PR #1338).
+    V29_AGT_NAT = OrderedDict([('V29-AGT-N9', 'R-PRODAT-X-090'), ('V29-AGT-N10', 'R-PRODAT-X-091'),
+                               ('V29-AGT-N11', 'R-PRODAT-X-092'), ('V29-AGT-N12', 'R-PRODAT-X-093')])
+    v54_utanfor_id = {u['id'] for u in v54_utanfor}
+    for i, at in V29_AGT_NAT.items():
+        p = rader[i]
+        kräv(i not in flyttas and p['sakerhet'] not in SKYDDAD_NIVA and 'Aktör under test: elnätsföretag' in p['regel']
+             and (p['kolumner'] or {}).get('Prov-ID') == i, 'roll: oväntad rad ' + i)
+        kräv(at in v54_utanfor_id, 'roll: %s ligger inte i UTANFÖR' % at)
+        skal = ('AGT-fall där elnätsföretaget är aktör under test; alla steg gäller testaktören, som i AT-fallen N9–N12 '
+                '(R-PRODAT-X-090–093) som redan ligger i UTANFÖR')
+        flyttas[i] = (['M11'], skal, 'AVGRANSNING')
+        flytt_skal[i] = ('M11', skal)
+        annan_roll_provfall.add(i)
 
     # ---------------- D35: kvittensens version under övergången ----------------
     d35_mall = OrderedDict((k, '') for k in v54[0].keys())
@@ -1008,14 +1057,20 @@ def kor(S):
 
     # ---------------- E2SE6A och S17 utan slutdatum (rader utan 26.A-ID) ----------------
     UNDANTAG_OVERGANG = re.compile(r'E2SE7A|\bS19\b|27\.A|27-A|övergång|2027-04|april 2027|1 april', re.I)
+    # Flaggan "Direkt S19-exempel: False" säger att raden INTE är ett S19-exempel. Den ger inget undantag, så att syskonraderna
+    # (R-Z15V-327-001/R-Z15V-X-002, R-Z18V-327-001/R-Z18V-X-002 m.fl.) behandlas lika (granskningen av PR #1338).
+    EJ_S19_FLAGGA = re.compile(r'Direkt S19-exempel: False')
+
+    def undantas_overgang(t):
+        return bool(UNDANTAG_OVERGANG.search(EJ_S19_FLAGGA.sub('', t)))
 
     def kraver_e2se6a(p):
         return (p['sakerhet'] != 'INFO' and p['utgava'] != '26.A r4 + 27.A r1' and 'E2SE6A' in p['regel']
-                and not UNDANTAG_OVERGANG.search(p['regel']))
+                and not undantas_overgang(p['regel']))
 
     def kraver_s17_energidelning(p):
         return (p['sakerhet'] != 'INFO' and re.search(r'\bS17\b', p['regel']) and re.search(r'energidelning', p['regel'], re.I)
-                and not UNDANTAG_OVERGANG.search(p['regel']) and not re.search(r'\bS17\b[^.]{0,40}\b(används ej|inte)\b', p['regel']))
+                and not undantas_overgang(p['regel']) and not re.search(r'\bS17\b[^.]{0,40}\b(används ej|inte)\b', p['regel']))
 
     e2se6a_daterade = []
     e2se6a_delade = []

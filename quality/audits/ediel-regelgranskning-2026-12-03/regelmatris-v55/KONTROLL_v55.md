@@ -29,11 +29,12 @@ Indata är incheckade i commit `a8d40108269f51f084ebc171194bb00995527540`. Skrip
 | `inga_utanfor_i_exporten` | rad med sakerhet UTANFÖR i regler_v55 | 0 | OK |
 | `varje_andring_har_post` | rad med andringar_v55 men utan ändringspost | 0 | OK |
 | `varje_post_har_kalla_och_fynd` | ändringspost utan källa, citat, motiv eller fynd-id | 0 | OK |
-| `sistahand_fore_2027_07_01` | regelrad om sistahand där någon mening kräver avvisning ("bör/ska avvisas") utan att avvisningen är negerad eller daterad från 2027-07-01, och raden gäller före 2027-07-01 | 0 | OK |
+| `sistahand_fore_2027_07_01` | rad om sistahand (INFO undantagen) där någon mening kräver avvisning ("bör/ska avvisa", "avvisa", "avvisas", "avvisar") utan att avvisningen är negerad, daterad från 2027-07-01 eller gäller sekvensfel, och raden gäller före 2027-07-01 | 0 | OK |
 | `s19_fore_2027_04_01` | regelrad som kräver S19 (i någon text) och gäller före 2027-04-01 | 0 | OK |
 | `hanvisning_till_flyttad_rad` | rad hänvisar till en rad i UTANFÖR utan att hänvisningen är märkt, eller prov kopplat till en sådan rad | 0 | OK |
 | `n07_en_period_per_rad` | en delad N07-rad, Svk5 eller en N14-rad från 2027-07-01 beskriver den andra perioden i något fält, eller utfallskolumnerna (ERC, guideutgåva) motsäger texten (källhänvisningar undantagna) | 0 | OK |
 | `profil_e2se6a_efter_overgang` | rad som gäller efter 2027-04-14 men anger bara profilen E2SE6A (kolumnen Profil eller "Profil: E2SE6A") | 0 | OK |
+| `p26_exempel_e2se6a_slutar` | regelrad (INFO undantagen) med Exempel-ID ur 26.A och E2SE6A i regeltexten som saknar slutdatum eller gäller efter 2027-04-14 | 0 | OK |
 | `a904_260_enhetlig` | rad med det tillfälliga valet A904 223 för kontrollen av fält 260 (ska vara A904 260 enligt Svk5) | 0 | OK |
 | `flytt_skydd` | rad flyttad i omgång 20 trots skyddad nivå (GRIDEX, BESLUT, LUCKA), skyddsterm (tillstånd, Z15, Z18, F327, DGI; inte i provfall som helt gäller nätägaren eller BRP) eller en behållen rad i samma familj (huvudrad och delrader, eller samma Prov-ID) | 0 | OK |
 | `tackning_fran_2027_04_01` | regelrad ur 26.A (slutdatum 2027-03-31) utan 27.A-motsvarighet och utan täckningslucka L-V55-27A-* | 0 | OK |
@@ -46,10 +47,10 @@ Samlat utfall: **alla kontroller OK**.
 |---|---|---|
 | BESLUT | beslut | 74 |
 | GRIDEX | gridex | 962 |
-| HÄRLEDD | extern | 7594 |
+| HÄRLEDD | extern | 7590 |
 | INFO | extern | 8 |
 | INFO | gridex | 4398 |
-| KÄLLA | extern | 31717 |
+| KÄLLA | extern | 31721 |
 | LUCKA | lucka | 8 |
 | PROV | extern | 39 |
 | PROV | gridex | 5117 |
@@ -62,13 +63,13 @@ Kategorin står i fältet `kallkategori` per rad. Regelrader (inte INFO eller PR
 |---|---|---|---|
 | BESLUT | 71 | 74 | +3 |
 | GRIDEX | 960 | 962 | +2 |
-| HÄRLEDD | 7673 | 7594 | -79 |
+| HÄRLEDD | 7673 | 7590 | -83 |
 | INFO | 4522 | 4406 | -116 |
-| KÄLLA | 31934 | 31717 | -217 |
+| KÄLLA | 31934 | 31721 | -213 |
 | LUCKA | 7 | 8 | +1 |
 | PROV | 5128 | 5156 | +28 |
 | **Summa** | **50295** | **49917** | **-378** |
-| UTANFÖR (arkivet) | 3478 | 3976 | +498 |
+| UTANFÖR (arkivet) | 3478 | 3980 | +502 |
 
 ## Ändrade rader per fynd
 
@@ -86,7 +87,7 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | M8 | 38 | 83 |
 | M9 | 42 | 44 |
 | M10 | 0 | 0 |
-| M11 | 409 | 482 |
+| M11 | 413 | 486 |
 | N01 | 721 | 1420 |
 | N02 | 22 | 72 |
 | N03 | 18 | 36 |
@@ -98,9 +99,9 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | N09 | 8 | 8 |
 | N10 | 38 | 76 |
 | N11 | 30 | 58 |
-| N12 | 10929 | 27850 |
+| N12 | 10933 | 27854 |
 | N13 | 10 | 13 |
-| N14 | 14 | 29 |
+| N14 | 17 | 37 |
 | N15 | 9 | 9 |
 | N16 | 45 | 45 |
 | N17 | 29 | 57 |
@@ -111,7 +112,7 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | N22 | 3 | 3 |
 | D35 | 4 | 5 |
 | BESLUT-2026-12-07 | 6 | 8 |
-| **Unika rader** | **13434** | **32199** |
+| **Unika rader** | **13445** | **32215** |
 
 ## Granskningen av PR #1338
 
@@ -120,19 +121,22 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | 1 N07, delning per period i alla fält | 15 rader (7 delade par, 1 rad bara från 2027-07-01) |
 | 2 M1, alla fält | 70 rader |
 | 3 S17-fönstret 2027-01-01–2027-03-31 | 597 rader har radens eget fönster |
-| 4 Rollfynd prövade radvis | flyttade 498; behållna med märkning 122; behållna som Gridex roll 23 |
-| 5 E2SE6A och S17 utan 26.A-ID | 132 rader fick slutdatum |
+| 4 Rollfynd prövade radvis | flyttade 502; behållna med märkning 122; behållna som Gridex roll 23 |
+| 5 E2SE6A och S17 utan 26.A-ID | 136 rader fick slutdatum |
 | N27-11 | 1 rad |
 | Täckning från 2027-04-01 | 1 luckrader, 564 26.A-rader märkta med lucka |
 | Hänvisningar till flyttade rader | 17 rader märkta |
 | Z04L helgflytt | 3 rader |
-| Sistahand och S19 utanför listorna | 10 och 7 rader |
+| Sistahand och S19 utanför listorna | 11 och 7 rader |
 | Omgranskning 1: N07, utfallskolumner och Svk5 | ERC/guideutgåva delade per period; Svk5 delad; A904 260 enhetligt i 1 rader utanför N07 |
-| Omgranskning 2: skydd mot flytt | flyttade 498; behållna 145 (nivå 23, skyddsterm eller familj 122) |
+| Omgranskning 2: skydd mot flytt | flyttade 502; behållna 145 (nivå 23, skyddsterm eller familj 122) |
 | Omgranskning 3: jämförelse mot P 27.A r1 | 1790 rader i oförändrade avsnitt har utgåvan 26.A r4 + 27.A r1 utan slutdatum; 1 luckrad kvar (energidelning) |
 | Slutgranskning: sistahand före 2027-07-01 | 6 rader daterade från 2027-07-01 (med familj); meningen i FK-P27-PF-Z04A-260 tidsbestämd |
-| Slutgranskning: profil E2SE6A efter övergången | 185 rader anger båda utgåvorna |
-| E2SE6A per riktning och period | 106 rader delade i sändning/mottagning t.o.m. 2027-03-31 och mottagning 2027-04-01–04-14 |
+| Sista kontrollen: bredare sistahandskontroll | fristående "avvisa/avvisas/avvisar" och PROV ingår; Z04A-BILAT-CLARIFICATION, Z04A-F-223, V32-GRÄNS-15 tidsbestämda; FK-P27-PF-Z04A-260 TF2 och Felkod gäller okänt eller ogiltigt områdes-id från 2027-04-01 |
+| Sista kontrollen: övergångsundantaget | "Direkt S19-exempel: False" ger inget undantag; syskonraderna behandlas lika |
+| Sista kontrollen: V29-AGT-N9–N12 | flyttade som AT-N9–N12 (elnätsföretaget är aktör under test) |
+| Slutgranskning: profil E2SE6A efter övergången | 181 rader anger båda utgåvorna |
+| E2SE6A per riktning och period | 110 rader delade i sändning/mottagning t.o.m. 2027-03-31 och mottagning 2027-04-01–04-14 |
 
 ## Diagnostik (inte krav)
 

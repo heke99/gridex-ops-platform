@@ -2,16 +2,16 @@
 
 Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av PR #1338 är införda. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v55-omg20-4f953ebd3909`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
+Versions-id: `regelmatris-v55-omg20-c1573cff2caa`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
 
 ## Filer
 
 | Fil | Innehåll |
 |---|---|
 | `regler_v55.jsonl.gz` | Matrisen, en post per rad (49917 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
-| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3976 rader, varav 498 flyttade i omgång 20). |
+| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3980 rader, varav 502 flyttade i omgång 20). |
 | `regler_v55_meta.json` | Metadata och fältbeskrivning. |
-| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32199 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
+| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32215 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
 | `KONTROLL_v55.md` | De automatiska kontrollerna och räknetalen. |
 | `EXPORT_v55.json` | Export med versions-id, källa och sha256 per fil. Facit för generatorn i steg 6. |
 | `bygg_v55.py` | Bygget: läser indata, anropar modulerna och skriver utdata. Samma indata ger samma utdata och sha256. |
@@ -41,13 +41,13 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 |---|---|---|---|
 | BESLUT | 71 | 74 | +3 |
 | GRIDEX | 960 | 962 | +2 |
-| HÄRLEDD | 7673 | 7594 | -79 |
+| HÄRLEDD | 7673 | 7590 | -83 |
 | INFO | 4522 | 4406 | -116 |
-| KÄLLA | 31934 | 31717 | -217 |
+| KÄLLA | 31934 | 31721 | -213 |
 | LUCKA | 7 | 8 | +1 |
 | PROV | 5128 | 5156 | +28 |
 | **Summa** | **50295** | **49917** | **-378** |
-| UTANFÖR (arkivet) | 3478 | 3976 | +498 |
+| UTANFÖR (arkivet) | 3478 | 3980 | +502 |
 
 ## Ändrade rader per fynd
 
@@ -63,7 +63,7 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | M8 | 38 | Nätets frist skild från Gridex bevakning; helgflytt i tredagarsfristerna. |
 | M9 | 42 | Prövade radvis med skydden; rader utan skydd flyttade till UTANFÖR. |
 | M10 | 0 | Ingen matrisändring (namnrymd `mp:` i registret, steg 6). |
-| M11 | 409 | Prövade radvis: rader utan Gridex del flyttade, övriga behållna. |
+| M11 | 413 | Prövade radvis: rader utan Gridex del flyttade, övriga behållna. |
 | N01 | 721 | Kontroll frivillig i fältkatalogen; båda utfallen tillåtna (inklusive samma mönster i sändrader). |
 | N02 | 22 | Som M2. |
 | N03 | 18 | Grå O-fält: saknat ger aldrig avvisning, felaktigt får ge 42. |
@@ -75,9 +75,9 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | N09 | 8 | null blev tom sträng. |
 | N10 | 38 | 2026-04-01–2027-03-31. |
 | N11 | 30 | Slutdatum 2027-03-31 för E2SE6A (radens eget fönster för S17). |
-| N12 | 10929 | 26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; oförändrade avsnitt gäller i båda utgåvorna; lucka för energidelning. |
+| N12 | 10933 | 26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; oförändrade avsnitt gäller i båda utgåvorna; lucka för energidelning. |
 | N13 | 10 | S17 januari–mars, S19 från 2027-04-01. |
-| N14 | 14 | Sistahand från 2027-07-01; felkoden för fält 260 enhetlig (ERC 42, A904 260). |
+| N14 | 17 | Sistahand från 2027-07-01; felkoden för fält 260 enhetlig (ERC 42, A904 260). |
 | N15 | 9 | Lagdatum satta. |
 | N16 | 45 | Lagdatum 2027-01-01 efter radvis kontroll (45 av 59). |
 | N17 | 29 | Prövade radvis: nätets mottagningsrelevanta skyldigheter behållna och märkta. |
@@ -185,6 +185,7 @@ Rader där Gridex är aktör eller som har skyddad nivå behålls utan märkning
 | N17 | ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning | 1 |
 | N20 | eSetts och BRP:s registrering utan Gridex del | 2 |
 | N20 | Gasmarknaden ligger utanför första etappen | 1 |
+| M11 | AGT-fall där elnätsföretaget är aktör under test; alla steg gäller testaktören, som i AT-fallen N9–N12 (R-PRODAT-X-090–093) som redan ligger i UTANFÖR | 4 |
 
 <details><summary>M4: Allmän APERAK 05.B för DELFOR/MSCONS ligger utanför rollerna DDQ och DGI; prövad: ingen skyddad nivå eller skyddsterm (122)</summary>
 
@@ -681,6 +682,12 @@ Rader där Gridex är aktör eller som har skyddad nivå behålls utan märkning
 <details><summary>N20: Gasmarknaden ligger utanför första etappen (1)</summary>
 
 `V32-BESLUT-13`
+
+</details>
+
+<details><summary>M11: AGT-fall där elnätsföretaget är aktör under test; alla steg gäller testaktören, som i AT-fallen N9–N12 (R-PRODAT-X-090–093) som redan ligger i UTANFÖR (4)</summary>
+
+`V29-AGT-N9`, `V29-AGT-N10`, `V29-AGT-N11`, `V29-AGT-N12`
 
 </details>
 

@@ -135,7 +135,10 @@ def kor(R):
     # Sistahand och S19: alla regelrader (INFO och PROV undantagna, prov använder medvetet fel kod) och all text utom källhänvisningar.
     ID_ELLER_KALLA = re.compile(r'^(Käll|Officiell|Kompletterande|Återanvänd|Saknas|.*-ID$|.*ID$)', re.I)
     NEG = re.compile(r'\b(ingen|inte|ej|aldrig|utan|fel)\b', re.I)
-    SH_KRAV = re.compile(r'\b(?:bör|ska|skall)\s+(?:\w+\s+){0,2}avvisa\w*|\bbör avvisas\b', re.I)
+    # Krav på avvisning: "bör/ska avvisa" och också fristående "avvisa", "avvisas" och "avvisar" (granskningen av PR #1338).
+    SH_KRAV = re.compile(r'\b(?:bör|ska|skall)\s+(?:\w+\s+){0,2}avvisa\w*|\bavvisa[sr]?\b', re.I)
+    # Avvisning av annat skäl än sistahandsrollen (sekvensfel i fält 314 avvisar hela meddelandet) räknas inte.
+    SH_ANNAT_SKAL = re.compile(r'sekvensfel', re.I)
     AVV_NEG = re.compile(r'\b(?:ingen|inte|ej|aldrig)\s+(?:\w+\s+){0,2}avvis\w*|\bavvis\w*\s+(?:\w+\s+)?(?:inte|ej|aldrig)\b'
                          r'|utan avvisning', re.I)
     SH_DATUM = re.compile(r'2027-07-01|1 juli|juli 2027|efter juni|från juli', re.I)
@@ -156,15 +159,18 @@ def kor(R):
         return any(krav.search(s) and not datum.search(s) and not NEG.search(s) for s in satser(p))
 
     def bryter_sistahand(p):
-        if p['sakerhet'] in ('INFO', 'PROV') or (p['giltig_fran'] and p['giltig_fran'] >= '2027-07-01'):
+        # PROV ingår: ett prov som förväntar sistahandsavvisning före 2027-07-01 prövar fel period. INFO undantas.
+        if p['sakerhet'] == 'INFO' or (p['giltig_fran'] and p['giltig_fran'] >= '2027-07-01'):
             return False
         ss = list(satser(p))
         if not any(re.search('sistahand', x, re.I) for x in ss):
             return False
-        return any(SH_KRAV.search(x) and not SH_DATUM.search(x) and not AVV_NEG.search(x) for x in ss)
+        return any(SH_KRAV.search(x) and not SH_DATUM.search(x) and not AVV_NEG.search(x) and not SH_ANNAT_SKAL.search(x)
+                   for x in ss)
 
-    kontroll('sistahand_fore_2027_07_01', 'regelrad om sistahand där någon mening kräver avvisning ("bör/ska avvisas") utan att avvisningen '
-             'är negerad eller daterad från 2027-07-01, och raden gäller före 2027-07-01',
+    kontroll('sistahand_fore_2027_07_01', 'rad om sistahand (INFO undantagen) där någon mening kräver avvisning ("bör/ska avvisa", '
+             '"avvisa", "avvisas", "avvisar") utan att avvisningen är negerad, daterad från 2027-07-01 eller gäller sekvensfel, och '
+             'raden gäller före 2027-07-01',
              [p['id'] for p in ut if bryter_sistahand(p)])
     kontroll('s19_fore_2027_04_01', 'regelrad som kräver S19 (i någon text) och gäller före 2027-04-01',
              [p['id'] for p in ut if bryter(p, S19_KRAV, S19_DATUM, '2027-04-01')])
@@ -218,6 +224,11 @@ def kor(R):
     kontroll('profil_e2se6a_efter_overgang', 'rad som gäller efter 2027-04-14 men anger bara profilen E2SE6A (kolumnen Profil eller "Profil: E2SE6A")',
              [p['id'] for p in ut if not (p['giltig_till'] and p['giltig_till'] <= '2027-04-14')
               and (p['kolumner'].get('Profil') == 'E2SE6A' or any(re.search(r'Profil: E2SE6A(?! till)', p[f]) for f in TEXTFALT))])
+    # Oberoende av övergångsundantaget i rättelserna: ett guideexempel ur 26.A med E2SE6A slutar senast 2027-04-14.
+    kontroll('p26_exempel_e2se6a_slutar', 'regelrad (INFO undantagen) med Exempel-ID ur 26.A och E2SE6A i regeltexten som saknar '
+             'slutdatum eller gäller efter 2027-04-14',
+             [p['id'] for p in ut if p['sakerhet'] != 'INFO' and str(p['kolumner'].get('Exempel-ID', '')).startswith('P26')
+              and 'E2SE6A' in p['regel'] and not (p['giltig_till'] and p['giltig_till'] <= '2027-04-14')])
     kontroll('a904_260_enhetlig', 'rad med det tillfälliga valet A904 223 för kontrollen av fält 260 (ska vara A904 260 enligt Svk5)',
              [p['id'] for p in ut if 'A904 223 (härledd' in json.dumps(p, ensure_ascii=False)])
     kvar_familj = {grupp_id(p['id']) for p in ut if p['id'] in rader}
