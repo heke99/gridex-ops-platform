@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import type { LinkedPortalIdentity } from '@/lib/customer-portal/externalApi'
 import { parseTenantCustomerSyncPayload } from '@/lib/customer-portal/customerSyncContract'
-import { syncTenantCustomerRecords, type TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
+import { meteringPointOwnerConflictTaskId, syncTenantCustomerRecords, type TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
 
 type Row = Record<string, unknown>
 const database = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, events: [] as Row[] }))
@@ -85,6 +85,8 @@ const CUSTOMER = '00000000-0000-4000-8000-0000000000a2'
 const PREVIOUS_CUSTOMER = '00000000-0000-4000-8000-0000000000a3'
 const SITE = '00000000-0000-4000-8000-0000000000a4'
 const PREVIOUS_SITE = '00000000-0000-4000-8000-0000000000a5'
+const THIRD_CUSTOMER = '00000000-0000-4000-8000-0000000000a6'
+const OTHER_COMPANY = '00000000-0000-4000-8000-0000000000a7'
 const POINT = '735999000000000017'
 const client = { id: 'synthetic-client', company_id: COMPANY } as IntegrationApiClient
 const identity = {
@@ -139,6 +141,32 @@ describe('tenant sync of a point another customer in the company already holds',
     await Promise.all([1, 2, 3].map(() => syncTenantCustomerRecords({ client, identity, payload: payload() })))
     expect(database.tables.customer_operation_tasks).toHaveLength(1)
     expect(database.tables.customer_operation_tasks[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
+
+  it('binds the task id to the company, the claiming customer, the point and the current holder', () => {
+    const id = meteringPointOwnerConflictTaskId(COMPANY, CUSTOMER, 'point-1', PREVIOUS_CUSTOMER)
+    expect(meteringPointOwnerConflictTaskId(COMPANY, CUSTOMER, 'point-1', PREVIOUS_CUSTOMER)).toBe(id)
+    expect(meteringPointOwnerConflictTaskId(OTHER_COMPANY, CUSTOMER, 'point-1', PREVIOUS_CUSTOMER)).not.toBe(id)
+    expect(meteringPointOwnerConflictTaskId(COMPANY, PREVIOUS_CUSTOMER, 'point-1', PREVIOUS_CUSTOMER)).not.toBe(id)
+    expect(meteringPointOwnerConflictTaskId(COMPANY, CUSTOMER, 'point-2', PREVIOUS_CUSTOMER)).not.toBe(id)
+    expect(meteringPointOwnerConflictTaskId(COMPANY, CUSTOMER, 'point-1', THIRD_CUSTOMER)).not.toBe(id)
+  })
+
+  it('opens a new task when another customer holds the point after the old task was closed', async () => {
+    await syncTenantCustomerRecords({ client, identity, payload: payload() })
+    const [first] = database.tables.customer_operation_tasks
+    first.status = 'done'
+    // The same holder again: the closed task stays closed.
+    await syncTenantCustomerRecords({ client, identity, payload: payload() })
+    expect(database.tables.customer_operation_tasks).toEqual([expect.objectContaining({ id: first.id, status: 'done' })])
+    // The point has moved on to a third customer: that is a new conflict to verify.
+    database.tables.metering_points[0].customer_id = THIRD_CUSTOMER
+    await syncTenantCustomerRecords({ client, identity, payload: payload() })
+    expect(database.tables.customer_operation_tasks).toHaveLength(2)
+    expect(database.tables.customer_operation_tasks[1]).toMatchObject({
+      status: 'open', customer_id: CUSTOMER, metadata: expect.objectContaining({ existing_customer_id: THIRD_CUSTOMER }),
+    })
+    expect(database.tables.customer_operation_tasks[1].id).not.toBe(first.id)
   })
 
   it('finds the holder through the normalized point id', async () => {

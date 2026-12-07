@@ -8,7 +8,8 @@ import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity 
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { receivedUtiltsHasCanonicalMeteringWriter } from '@/lib/ediel/utilts/inboundBusinessOutcome'
-import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveAssignedSupplyBirthProfile } from '@/lib/inbound-mail/assignedSupplyBirthProfile'
@@ -881,6 +882,20 @@ async function updateMeteringPermissionFromZ14(input: {
   }
 }
 
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
+/** The canonical processor resolves a received message's policy on its admission date: the
+ * Europe/Stockholm date of the stored reception time. Null when that time cannot be read. */
+async function receivedAdmissionDate(companyId: string, edielMessageId: string | null | undefined): Promise<string | null> {
+  if (!edielMessageId) return null
+  const { data, error } = await (tenantDb(companyId).from('ediel_messages').select('message_received_at') as ScopedSelect)
+    .eq('id', edielMessageId)
+    .maybeSingle()
+  const receivedAt = (data as { message_received_at?: unknown } | null)?.message_received_at
+  if (error || typeof receivedAt !== 'string' || !Number.isFinite(Date.parse(receivedAt))) return null
+  return stockholmBusinessDate(new Date(receivedAt))
+}
+
 /** The mail stage never writes metering values. E30/E66 values have one writer, the canonical
  * processor after storage (flows/utiltsDataRequest -> gridex_persist_utilts_consumption_v1), which
  * binds each series to its own period and resolution. A matched UTILTS without a canonical metering
@@ -896,10 +911,12 @@ async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
 }) {
   if (input.parsed.messageFamily !== 'UTILTS') return
   const messageCode = parsedMessageCode(input.parsed)
-  if (receivedUtiltsHasCanonicalMeteringWriter({
+  // Fails closed: without a readable admission date there is no proven writer.
+  const admissionDate = await receivedAdmissionDate(input.companyId, input.inboundEdielMessageId)
+  if (admissionDate && receivedUtiltsHasCanonicalMeteringWriter({
     messageCode,
     applicationReference: input.parsed.applicationReference ?? null,
-    referenceDate: currentStockholmCalendarDate(),
+    referenceDate: admissionDate,
   })) return
 
   const context = matchedContext({ outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch })

@@ -57,9 +57,11 @@ const legacyValues: Row[] = [
 
 function project(rows: Row[], url: URL): Row[] {
   const columns = url.searchParams.get('select')?.split(',') ?? []
-  return rows.filter(row => [...url.searchParams].every(([field, filter]) => {
+  return rows.filter(row => [...url.searchParams.entries()].every(([field, filter]) => {
     if (['select', 'order', 'limit'].includes(field)) return true
     if (filter.startsWith('in.(')) return filter.slice(4, -1).split(',').includes(String(row[field]))
+    if (filter.startsWith('gte.')) return row[field] != null && Date.parse(String(row[field])) >= Date.parse(filter.slice(4))
+    if (filter.startsWith('lt.')) return row[field] != null && Date.parse(String(row[field])) < Date.parse(filter.slice(3))
     if (!filter.startsWith('eq.')) throw new Error(`Unsupported synthetic filter ${field}=${filter}`)
     return String(row[field]) === filter.slice(3)
   })).map(row => Object.fromEntries(columns.filter(column => column in row).map(column => [column, row[column]])))
@@ -125,6 +127,7 @@ vi.mock('@/lib/supabase/service', () => ({
 import { GET as getPortalBundle } from '@/app/api/v1/customer/portal-bundle/route'
 import { GET as getMeteringValues } from '@/app/api/v1/customer/metering-values/route'
 import { listPortalMeteringValues as listPortalDetailValues } from '@/lib/customer-portal/db'
+import { consumptionWindows, meterValueWithinSupply, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 
 beforeEach(() => {
   io.rpc = []
@@ -213,5 +216,68 @@ describe('other customer-facing metering reads and supply windows', () => {
   it('the portal detail list shows only legacy values inside the deliveries', async () => {
     const rows = await listPortalDetailValues({ companyId, customerIds: [customerId] } as never, { limit: 250 })
     expect(rows.map(row => row.value_kwh)).toEqual([4])
+  })
+})
+
+describe('one inconsistent supply period and the row limit', () => {
+  const original = periods.map(period => ({ ...period }))
+  afterEach(() => { periods.splice(0, periods.length, ...original.map(period => ({ ...period }))) })
+
+  it('excludes only an inconsistent period and logs its id without customer data', async () => {
+    // The first period is active without a market start: it cannot be interpreted.
+    Object.assign(periods[0], { status: 'active', actual_end_date: null, market_start_at: null })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const response = await getPortalBundle(new NextRequest('https://ops.example.test/api/v1/customer/portal-bundle?include=metering_values'))
+    const { data } = await response.json()
+    expect(data.bundle_status.status).toBe('complete')
+    expect(data.metering_values.map((row: Row) => row.quantity_kwh)).toEqual([40])
+    expect(warn).toHaveBeenCalledWith('[customer-portal] supply period excluded from metering windows',
+      { periodId: periods[0].id, reason: 'Confirmed supply authority unavailable' })
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(new RegExp([customerId, companyId, siteId, pointId].join('|')))
+  })
+
+  it('fills the limited list with the customer\'s own values when its latest values lie after its supply ended', async () => {
+    // Only the ended January-March delivery remains; the newest stored values (April, June) lie after it.
+    periods[1].status = 'planned'
+    const response = await getPortalBundle(new NextRequest('https://ops.example.test/api/v1/customer/portal-bundle?include=metering_values&metering_values_limit=1'))
+    const { data } = await response.json()
+    expect(data.metering_values.map((row: Row) => [row.period_start, row.quantity_kwh])).toEqual([['2026-02-10T10:00:00+00:00', 20]])
+    // The coarse bound in the query: from the earliest start, before the latest end.
+    expect(io.valueQueries.at(-1)?.searchParams.getAll('period_start')).toEqual(['gte.2025-12-31T23:00:00.000Z', 'lt.2026-03-31T22:00:00.000Z'])
+    expect(io.valueQueries.at(-1)?.searchParams.get('limit')).toBe('1')
+  })
+
+  it('GET /customer/metering-values fills its page the same way', async () => {
+    periods[1].status = 'planned'
+    const response = await getMeteringValues(new NextRequest('https://ops.example.test/api/v1/customer/metering-values?limit=1'))
+    const body = await response.json()
+    expect(body.data.map((row: Row) => row.quantity_kwh)).toEqual([20])
+  })
+})
+
+describe('supply window boundaries are half-open', () => {
+  const scope = { companyId, customerId }
+  // January-March 2026 in Stockholm time: [2025-12-31T23:00Z, 2026-03-31T22:00Z).
+  const windows = () => consumptionWindows(scope, [site], [point], [periods[0]])
+  const interval = (start: string, end: string) => ({ company_id: companyId, customer_id: customerId, metering_point_id: pointId, period_start: start, period_end: end })
+
+  it.each([
+    ['starts exactly at the supply start', '2025-12-31T23:00:00Z', '2026-01-01T00:00:00Z', true],
+    ['ends exactly at the exclusive supply end', '2026-03-31T21:00:00Z', '2026-03-31T22:00:00Z', true],
+    ['ends exactly at the supply start', '2025-12-31T22:00:00Z', '2025-12-31T23:00:00Z', false],
+    ['starts exactly at the exclusive supply end', '2026-03-31T22:00:00Z', '2026-03-31T23:00:00Z', false],
+    ['crosses the supply start', '2025-12-31T22:30:00Z', '2025-12-31T23:30:00Z', false],
+    ['crosses the supply end', '2026-03-31T21:30:00Z', '2026-03-31T22:30:00Z', false],
+  ])('a value that %s is %s', (_case, start, end, inside) => {
+    expect(windows()).toEqual([expect.objectContaining({ from: '2025-12-31T23:00:00.000Z', to: '2026-03-31T22:00:00.000Z' })])
+    expect(meterValueWithinSupply(scope, interval(start, end), windows())).toBe(inside)
+  })
+
+  it('the coarse query bound covers every window and stays open while any window is open', () => {
+    const ended = windows()
+    const all = consumptionWindows(scope, [site], [point], periods)
+    expect(supplyWindowBounds(ended)).toEqual({ from: '2025-12-31T23:00:00.000Z', to: '2026-03-31T22:00:00.000Z' })
+    expect(supplyWindowBounds(all)).toEqual({ from: '2025-12-31T23:00:00.000Z', to: null })
+    expect(supplyWindowBounds([])).toBeNull()
   })
 })

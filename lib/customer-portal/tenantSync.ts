@@ -1277,11 +1277,12 @@ function normalizedMeteringPointId(value: string): string | null {
   return value.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null
 }
 
-/** One task per company, customer and held point. The deterministic primary key makes
- * concurrent syncs create a single task without a new constraint; a closed task stays closed. */
-function meteringPointOwnerConflictTaskId(companyId: string, customerId: string, pointId: string): string {
+/** One task per company, claiming customer, held point and current holder. The deterministic
+ * primary key makes concurrent syncs create a single task without a new constraint. A closed
+ * task stays closed for the same holder; a new holder of the point is a new conflict. */
+export function meteringPointOwnerConflictTaskId(companyId: string, customerId: string, pointId: string, holderCustomerId: string): string {
   const hex = createHash('sha256')
-    .update(`gridex:metering-point-owner-conflict:v1:${companyId}:${customerId}:${pointId}`)
+    .update(`gridex:metering-point-owner-conflict:v2:${companyId}:${customerId}:${pointId}:${holderCustomerId}`)
     .digest('hex')
   const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
@@ -1312,7 +1313,7 @@ async function openMeteringPointOwnerConflictTask(input: {
   if (!point?.id || !holderCustomerId || holderCustomerId === input.customerId) return false
 
   const task = await (db.from('customer_operation_tasks').upsert({
-    id: meteringPointOwnerConflictTaskId(input.companyId, input.customerId, String(point.id)),
+    id: meteringPointOwnerConflictTaskId(input.companyId, input.customerId, String(point.id), holderCustomerId),
     customer_id: input.customerId,
     site_id: input.siteId,
     task_type: METERING_POINT_OWNER_CONFLICT_TASK,

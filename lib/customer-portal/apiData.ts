@@ -1,6 +1,6 @@
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
-import { meterValueWithinSupply, readCustomerSupplyWindows } from '@/lib/customer-portal/consumptionAccess'
+import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerRecordClasses'
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
@@ -372,19 +372,23 @@ export async function listPortalMeteringValues(context: PortalCustomerContext, r
   const projections = [METERING_VALUES_SELECT, METERING_VALUES_LEGACY_SELECT, METERING_VALUES_MINIMAL_SELECT]
   const scope = { companyId: context.companyId, customerId: context.customerId }
   // A value is stored under the point's owner; the customer sees it only within its own deliveries.
-  const [rows, windows] = await Promise.all([
-    listWithSchemaFallback(projections.map(columns => async () =>
-      await supabaseService
-        .from('normalized_metering_values')
-        .select(columns)
-        .eq('company_id', context.companyId)
-        .eq('customer_id', context.customerId)
-        .eq('revision_status', 'current')
-        .order('period_start', { ascending: false })
-        .limit(rowLimit) as ListResult,
-    )),
-    readCustomerSupplyWindows(scope),
-  ])
+  // The windows bound the query first, so the row limit is spent on the customer's own candidates.
+  const windows = await readCustomerSupplyWindows(scope)
+  const bounds = supplyWindowBounds(windows)
+  if (!bounds) return []
+  const rows = await listWithSchemaFallback(projections.map(columns => async () => {
+    let query = supabaseService
+      .from('normalized_metering_values')
+      .select(columns)
+      .eq('company_id', context.companyId)
+      .eq('customer_id', context.customerId)
+      .eq('revision_status', 'current')
+      .gte('period_start', bounds.from)
+    if (bounds.to) query = query.lt('period_start', bounds.to)
+    return await query
+      .order('period_start', { ascending: false })
+      .limit(rowLimit) as ListResult
+  }))
   return rows.filter(row => meterValueWithinSupply(scope, row, windows))
 }
 

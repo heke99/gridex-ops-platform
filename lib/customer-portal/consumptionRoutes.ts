@@ -8,7 +8,7 @@ import { publicPageInput, publicPortalMeteringPoint, publicPortalMeteringValue, 
 import { buildPortalDatabasePage, decodePortalCursor, portalPageLimit, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
 import { strictIsoDate } from '@/lib/time/stockholm'
-import { CONSUMPTION_VERSION, meterValueWithinSupply, readConsumptionAuthority, readConsumptionQuery, type ConsumptionRow, type ConsumptionScope } from './consumptionAccess'
+import { CONSUMPTION_VERSION, meterValueWithinSupply, readConsumptionAuthority, readConsumptionQuery, supplyWindowBounds, type ConsumptionRow, type ConsumptionScope } from './consumptionAccess'
 
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 function select(scope: ConsumptionScope, table: string, columns: string, options?: { count: 'exact' }): ScopedSelect {
@@ -100,9 +100,16 @@ async function valuesHandler(request: NextRequest) {
       request.signal.throwIfAborted()
       return respond(cached.body)
     }
-    let query = select(scope, 'normalized_metering_values', 'id,company_id,customer_id,metering_point_id,period_start,period_end,resolution,quantity_kwh,quality_status,status,created_at,revision_status,direction,unit').eq('customer_id', scope.customerId).eq('facility_id', facility).eq('direction', 'consumption').eq('unit', 'kWh').gte('period_start', from).lte('period_end', to).order('period_start', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
-    if (cursor) query = query.or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
-    const result = await readConsumptionQuery(query, request.signal)
+    // The supply windows bound the query, so the page is spent on the customer's own candidates.
+    // Without a window nothing is read.
+    const bounds = supplyWindowBounds(access.windows)
+    const readValues = (window: { from: string; to: string | null }) => {
+      let query = select(scope, 'normalized_metering_values', 'id,company_id,customer_id,metering_point_id,period_start,period_end,resolution,quantity_kwh,quality_status,status,created_at,revision_status,direction,unit').eq('customer_id', scope.customerId).eq('facility_id', facility).eq('direction', 'consumption').eq('unit', 'kWh').gte('period_start', from).lte('period_end', to).gte('period_start', window.from).order('period_start', { ascending: false }).order('id', { ascending: false }).limit(limit + 1)
+      if (window.to) query = query.lt('period_start', window.to)
+      if (cursor) query = query.or(`period_start.lt.${cursor.orderValue},and(period_start.eq.${cursor.orderValue},id.lt.${cursor.id})`)
+      return readConsumptionQuery(query, request.signal)
+    }
+    const result = bounds ? await readValues(bounds) : { data: [], error: null }
     if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Consumption values are unavailable.')
     const page = buildPortalDatabasePage(result.data as ConsumptionRow[], { ...scope, resource, limit, orderColumn: 'period_start' })
     // Keep the cursor of the scanned page, even when every row is outside actual supply.

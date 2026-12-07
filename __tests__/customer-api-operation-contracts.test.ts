@@ -67,6 +67,7 @@ function query(table: string) {
     },
     lt: (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) < value); return q },
     lte: (key: string, value: string) => { predicates.push(row => row[key] != null && String(row[key]) <= value); return q },
+    gte: (key: string, value: string) => { predicates.push(row => row[key] != null && Date.parse(String(row[key])) >= Date.parse(value)); return q },
     in: (key: string, value: unknown[]) => { predicates.push((row) => value.includes(field(row, key))); return q },
     or: (expression: string) => {
       const clauses = [...expression.matchAll(/(\w+)\.in\.\(([^)]+)\)/g)]

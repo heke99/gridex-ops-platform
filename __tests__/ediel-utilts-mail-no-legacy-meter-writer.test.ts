@@ -41,10 +41,16 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 vi.mock('@/lib/ediel/services/authorization', () => ({ assertEdielTenantActor: async () => undefined }))
 vi.mock('@/lib/ediel/inbound/receptions', () => ({ recordInboundReception: async () => ({ first: true }), requireFirstReception: () => undefined }))
 vi.mock('@/lib/ediel/core/dedupe', async orig => ({ ...(await orig<object>()), findInboundDuplicateByCanonicalIdentity: async () => null }))
+// The real decision, observed: which admission date the policy is resolved on.
+vi.mock('@/lib/ediel/utilts/inboundBusinessOutcome', async orig => {
+  const actual = await orig<typeof import('@/lib/ediel/utilts/inboundBusinessOutcome')>()
+  return { ...actual, receivedUtiltsHasCanonicalMeteringWriter: vi.fn(actual.receivedUtiltsHasCanonicalMeteringWriter) }
+})
 
 import { applySafeInboundStatusUpdate } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { s02PlanningFixture } from './helpers/utiltsS02PlanningFixture'
+import { receivedUtiltsHasCanonicalMeteringWriter } from '@/lib/ediel/utilts/inboundBusinessOutcome'
 
 const COMPANY = '00000000-0000-4000-8000-0000000000e1'
 const CUSTOMER = '00000000-0000-4000-8000-0000000000e2'
@@ -124,4 +130,16 @@ it('fails closed: an E30 whose canonical policy cannot be resolved is held', asy
   expect(db.rows.customer_operation_tasks).toEqual([expect.objectContaining({
     task_type: 'ediel_utilts_meter_value_review', metadata: expect.objectContaining({ messageCode: 'E30', holdReason: 'utilts_no_canonical_metering_writer' }),
   })])
+})
+
+it('resolves the policy on the reception date in Stockholm, as the canonical processor does', async () => {
+  // Received 00:30 Stockholm time on 2 October; today's date is irrelevant.
+  db.rows.inbound_email_messages[0].received_at = '2026-10-01T22:30:00Z'
+  vi.mocked(receivedUtiltsHasCanonicalMeteringWriter).mockClear()
+  await applySafeInboundStatusUpdate(input(e30Wire))
+
+  expect(vi.mocked(receivedUtiltsHasCanonicalMeteringWriter)).toHaveBeenCalledWith({
+    messageCode: 'E30', applicationReference: '23-MDR-E30-S', referenceDate: '2026-10-02',
+  })
+  expect(db.rows.customer_operation_tasks).toEqual([])
 })

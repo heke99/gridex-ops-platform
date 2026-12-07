@@ -195,8 +195,9 @@ describe('latest revisions in Customer metering responses', () => {
     const second = await (await getMeteringValues(new NextRequest(`${path}?${params}`))).json()
     expect([...first.data, ...second.data].map((row: Row) => row.quantity_kwh)).toEqual([2.25, 1.75])
     for (const query of io.queries) expect(query.searchParams.get('order')).toBe('period_start.desc,id.desc')
-    expect(io.queries[0].searchParams.getAll('period_start')).toEqual([])
-    expect(io.queries[1].searchParams.getAll('period_start')).toEqual([`lte.${latest}`])
+    // The coarse bound of the customer's supply (active since 2026-10-01) precedes the cursor bound.
+    expect(io.queries[0].searchParams.getAll('period_start')).toEqual(['gte.2026-09-30T22:00:00.000Z'])
+    expect(io.queries[1].searchParams.getAll('period_start')).toEqual(['gte.2026-09-30T22:00:00.000Z', `lte.${latest}`])
   })
 
   it.each([0, 1, 2])('filters before the Portal Bundle limit through %i schema fallbacks', async fallbacks => {

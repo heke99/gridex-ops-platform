@@ -43,8 +43,17 @@ export function needsVerifiedSupplyEnd(period: ConsumptionRow): boolean {
   return precedes(midnight(period.end_date, true), preciseTimestamp(period.market_end_at))
 }
 
+/** An inconsistent historical period cannot ask for a verified end; it is excluded later. */
+function needsVerifiedEnd(period: ConsumptionRow): boolean {
+  try {
+    return needsVerifiedSupplyEnd(period)
+  } catch {
+    return false
+  }
+}
+
 function verifiedEnds(periods: ConsumptionRow[], projection: ConsumptionRow[]) {
-  const expected = new Map(periods.filter(needsVerifiedSupplyEnd).map(period => [period.id, period]))
+  const expected = new Map(periods.filter(needsVerifiedEnd).map(period => [period.id, period]))
   const ends = new Map<unknown, string>()
   for (const row of projection) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('Invalid verified supply end')
@@ -59,10 +68,39 @@ function verifiedEnds(periods: ConsumptionRow[], projection: ConsumptionRow[]) {
   return ends
 }
 
+/** The window of one confirmed period, or null while it awaits activation. Throws when
+ * the period itself cannot be interpreted. */
+function periodWindow(scope: ConsumptionScope, period: ConsumptionRow, point: ConsumptionRow, site: ConsumptionRow, effectiveEnd: string | undefined): ConsumptionWindow | null {
+  const awaitingActivation = period.status === 'confirmed_by_grid_owner' && period.actual_start_date === null
+  if (!period.market_start_at || (!awaitingActivation && !period.actual_start_date)) throw new Error('Confirmed supply authority unavailable')
+  // A grid-owner confirmation sets the planned market instant; only activation records the actual start.
+  if (awaitingActivation) { preciseTimestamp(period.market_start_at); return null }
+  if (period.status === 'ended' && !period.actual_end_date && !effectiveEnd) throw new Error('Unverified supply end')
+  let from = midnight(period.actual_start_date)
+  let to = effectiveEnd ?? (period.actual_end_date ? midnight(period.actual_end_date, true) : null)
+  // The verified date and instant describe one source end. The date is not
+  // a second ceiling when that precise exclusive instant has been proved.
+  if (!effectiveEnd && period.end_date) {
+    const planned = midnight(period.end_date, true)
+    if (!to || precedes(planned, to)) to = planned
+  }
+  if (period.market_start_at) { const start = preciseTimestamp(period.market_start_at); if (precedes(from, start)) from = start }
+  if (period.market_end_at) { const end = preciseTimestamp(period.market_end_at); if (!to || precedes(end, to)) to = end }
+  if (to && !precedes(from, to)) throw new Error('Invalid confirmed supply range')
+  const facilityReference = typeof site.facility_reference === 'string' && site.facility_reference ? site.facility_reference : publicReference('facility', scope.companyId, site.id)
+  const pointReference = publicReference('metering_point', scope.companyId, point.id)
+  if (!facilityReference || !pointReference) throw new Error('Invalid supply reference')
+  return { facility_reference: facilityReference, metering_point_reference: pointReference, from, to }
+}
+
 /** Access starts with a confirmed delivery. Legacy end dates include the Swedish
  * calendar day. A verified market closure uses its exact exclusive instant.
  * A separately recorded actual end keeps its ceiling. Without source proof,
- * planned and market bounds can only narrow the half-open UTC window. */
+ * planned and market bounds can only narrow the half-open UTC window.
+ * A foreign period or point fails the whole read. One inconsistent period (for
+ * example active without a market start, or ended without an end) fails closed on
+ * its own: it gives no window, so none of its values are shown, and the customer's
+ * other periods still do. */
 export function consumptionWindows(scope: ConsumptionScope, sites: ConsumptionRow[], points: ConsumptionRow[], periods: ConsumptionRow[], projection: ConsumptionRow[] = []): ConsumptionWindow[] {
   const effectiveEnds = verifiedEnds(periods, projection)
   const siteMap = new Map(sites.map(site => [site.id, site]))
@@ -71,32 +109,37 @@ export function consumptionWindows(scope: ConsumptionScope, sites: ConsumptionRo
   for (const period of periods) {
     if (period.company_id !== scope.companyId || period.customer_id !== scope.customerId) throw new Error('Foreign supply period')
     if (!['active', 'confirmed_by_grid_owner', 'ending', 'ended'].includes(String(period.status))) continue
-    const awaitingActivation = period.status === 'confirmed_by_grid_owner' && period.actual_start_date === null
-    if (!period.market_start_at || (!awaitingActivation && !period.actual_start_date)) throw new Error('Confirmed supply authority unavailable')
     const point = pointMap.get(period.metering_point_id)
     const site = point && siteMap.get(point.customer_site_id ?? point.site_id)
     if (!point || !site || point.company_id !== scope.companyId || site.company_id !== scope.companyId || site.customer_id !== scope.customerId) throw new Error('Unverified supply ownership')
-    // A grid-owner confirmation sets the planned market instant; only activation records the actual start.
-    if (awaitingActivation) { preciseTimestamp(period.market_start_at); continue }
-    const effectiveEnd = effectiveEnds.get(period.id)
-    if (period.status === 'ended' && !period.actual_end_date && !effectiveEnd) throw new Error('Unverified supply end')
-    let from = midnight(period.actual_start_date)
-    let to = effectiveEnd ?? (period.actual_end_date ? midnight(period.actual_end_date, true) : null)
-    // The verified date and instant describe one source end. The date is not
-    // a second ceiling when that precise exclusive instant has been proved.
-    if (!effectiveEnd && period.end_date) {
-      const planned = midnight(period.end_date, true)
-      if (!to || precedes(planned, to)) to = planned
+    let window: ConsumptionWindow | null
+    try {
+      window = periodWindow(scope, period, point, site, effectiveEnds.get(period.id))
+    } catch (error) {
+      // Internal ids and the failed rule only: no customer data in the log.
+      console.warn('[customer-portal] supply period excluded from metering windows', {
+        periodId: typeof period.id === 'string' ? period.id : null,
+        reason: error instanceof Error ? error.message : 'invalid_supply_period',
+      })
+      continue
     }
-    if (period.market_start_at) { const start = preciseTimestamp(period.market_start_at); if (precedes(from, start)) from = start }
-    if (period.market_end_at) { const end = preciseTimestamp(period.market_end_at); if (!to || precedes(end, to)) to = end }
-    if (to && !precedes(from, to)) throw new Error('Invalid confirmed supply range')
-    const facilityReference = typeof site.facility_reference === 'string' && site.facility_reference ? site.facility_reference : publicReference('facility', scope.companyId, site.id)
-    const pointReference = publicReference('metering_point', scope.companyId, point.id)
-    if (!facilityReference || !pointReference) throw new Error('Invalid supply reference')
-    result.push({ facility_reference: facilityReference, metering_point_reference: pointReference, from, to })
+    if (window) result.push(window)
   }
   return result
+}
+
+/** Coarse query bounds that cover every window, so a row limit is spent on candidates:
+ * a value inside a window starts at or after `from` and, when every window has an end,
+ * before `to`. Null without windows. The exact cut remains meterValueWithinSupply. */
+export function supplyWindowBounds(windows: ConsumptionWindow[]): { from: string; to: string | null } | null {
+  if (!windows.length) return null
+  let from = windows[0].from
+  let to: string | null = windows[0].to
+  for (const window of windows.slice(1)) {
+    if (precedes(window.from, from)) from = window.from
+    to = to === null || window.to === null ? null : precedes(to, window.to) ? window.to : to
+  }
+  return { from, to }
 }
 
 /** A value is shown only when its whole interval lies inside a confirmed supply window of its
@@ -170,7 +213,7 @@ export async function readConsumptionAuthority(scope: ConsumptionScope, sites: C
   }
 
   const periodIds = new Set<string>()
-  for (const period of periods.filter(needsVerifiedSupplyEnd)) {
+  for (const period of periods.filter(needsVerifiedEnd)) {
     if (period.company_id !== scope.companyId || period.customer_id !== scope.customerId
       || typeof period.metering_point_id !== 'string' || !pointIds.has(period.metering_point_id) || typeof period.id !== 'string' || periodIds.has(period.id)) {
       throw new PlatformSchemaNotReadyError('Invalid supply-end scope.')

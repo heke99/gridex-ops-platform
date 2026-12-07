@@ -89,6 +89,8 @@ vi.mock('@/lib/supabase/service', async () => {
               if (row[field] == null) return false
               if (operator === 'eq') return String(row[field]) === value
               if (operator === 'in') return value.slice(1, -1).split(',').includes(String(row[field]))
+              if (operator === 'gte') return Date.parse(String(row[field])) >= Date.parse(value)
+              if (operator === 'lt') return Date.parse(String(row[field])) < Date.parse(value)
               throw new Error(`Unexpected query operator: ${operator}`)
             })
           }

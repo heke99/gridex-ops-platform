@@ -125,9 +125,11 @@ describe('customer metering filters', () => {
     expect(ports.queries).toHaveLength(1)
     expect(Object.fromEntries(ports.queries[0].searchParams)).toMatchObject({
       company_id: 'eq.' + ports.company, customer_id: 'eq.' + ports.customer,
-      facility_id: 'eq.735999000000001234', period_start: 'gte.' + from, period_end: 'lte.' + to,
+      facility_id: 'eq.735999000000001234', period_end: 'lte.' + to,
       revision_status: 'eq.current', order: 'period_start.desc,id.desc',
     })
+    // The requested bound first, then the coarse bound of the customer's supply (active since 2026-09-01).
+    expect(ports.queries[0].searchParams.getAll('period_start')).toEqual(['gte.' + from, 'gte.2026-08-31T22:00:00.000Z'])
     expect(ports.audit).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, metadata: expect.objectContaining({ result_count: 0 }) }))
   })
 
@@ -189,9 +191,11 @@ describe('customer metering filters', () => {
   it('leaves omitted filters absent on the authorized customer feed', async () => {
     expect((await read({ to: '' })).status).toBe(200)
     expect(ports.queries).toHaveLength(1)
-    for (const field of ['period_start', 'period_end', 'facility_id']) {
+    for (const field of ['period_end', 'facility_id']) {
       expect(ports.queries[0].searchParams.has(field)).toBe(false)
     }
+    // Only the coarse bound of the customer's supply (active since 2026-09-01).
+    expect(ports.queries[0].searchParams.getAll('period_start')).toEqual(['gte.2026-08-31T22:00:00.000Z'])
   })
 
   it.each(['consumption', 'production', 'net_consumption', 'net_production'])('API-172 filters on the requested %s direction', async (direction) => {

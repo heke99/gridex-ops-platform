@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const call = { table, filters: [] as Array<[string, unknown]> }; state.calls.push(call)
     const methods: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'in', 'or', 'gte', 'lte', 'order', 'limit']) methods[method] = (...args: unknown[]) => { call.filters.push([method, args]); return methods }
+    for (const method of ['select', 'eq', 'in', 'or', 'gte', 'lte', 'lt', 'order', 'limit']) methods[method] = (...args: unknown[]) => { call.filters.push([method, args]); return methods }
     methods.maybeSingle = () => ({ ...methods, then: (resolve: (r: unknown) => unknown) => resolve({ data: null, error: null }) })
     methods.then = (resolve: (r: unknown) => unknown) => resolve(state.result.shift() ?? { data: [], count: 0, error: null })
     return methods
@@ -83,10 +83,13 @@ describe('SITE01.03 old ended site keeps its history next to the new active site
     expect(values.filters).toContainEqual(['eq', ['facility_id', 'FAC-OLD']])
   })
 
-  it('still fails closed (503, no values read) when the ended period has no source-verified end', async () => {
+  it('still fails closed (no values shown or read) when the ended period has no source-verified end', async () => {
+    // That period alone cannot be interpreted; it grants no window, so nothing is read for it.
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     state.result = [ok([oldSite]), authority([oldPoint], [ended]), ok([])]
     const response = await customerConsumptionMeteringValues(req(oldHistory))
-    expect(response.status).toBe(503)
+    expect(response.status).toBe(200)
+    expect((await response.json()).data).toEqual([])
     expect(state.calls.some(call => call.table === 'normalized_metering_values')).toBe(false)
   })
 

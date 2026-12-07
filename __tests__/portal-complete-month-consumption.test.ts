@@ -59,7 +59,7 @@ vi.mock('@/lib/supabase/service', () => ({
       }
       state.detailRelations.push(relation)
       const builder: Record<string, unknown> = {
-        select: () => builder, eq: () => builder, in: () => builder, order: () => builder,
+        select: () => builder, eq: () => builder, in: () => builder, order: () => builder, gte: () => builder, lt: () => builder,
         limit: (n: number) => { cap = n; return builder },
         then: (resolve: (value: unknown) => unknown) => resolve({ data: state.detailRows.slice(0, cap), error: null }),
       }

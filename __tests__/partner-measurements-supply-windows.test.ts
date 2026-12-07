@@ -96,6 +96,7 @@ beforeEach(() => {
       reading(PREVIOUS, '2026-01-15T10:00:00.000Z', 15), // the previous customer's row left on the site
       reading(CURRENT, '2026-01-20T10:00:00.000Z', 20), // the previous customer's consumption attributed to the new owner
       reading(CURRENT, '2026-02-10T10:00:00.000Z', 210), // the current customer's own delivery
+      reading(PREVIOUS, '2026-02-10T12:00:00.000Z', 99), // a stale row of the previous customer inside the new delivery
       reading(CURRENT, '2026-02-11T10:00:00.000Z', 211),
     ],
   }
@@ -137,8 +138,9 @@ describe('Partner measurements of two customers in sequence on one point', () =>
       cursor = body.next_cursor
       if (!cursor) break
     }
-    // Four scanned rows give four continuations and a final empty page, even where a scanned row was removed.
-    expect(continuations.map(Boolean)).toEqual([true, true, true, true, false])
+    // The supply bound keeps January out of the read. The three scanned February rows give three
+    // continuations and a final empty page, also where the scanned row of the previous customer was removed.
+    expect(continuations.map(Boolean)).toEqual([true, true, true, false])
     expect(seen.map(row => row.value)).toEqual([210, 211])
   })
 

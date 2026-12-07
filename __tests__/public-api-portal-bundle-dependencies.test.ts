@@ -53,12 +53,18 @@ function authenticatedCustomer() {
 
 async function readFixture(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input))
+  // The metering section first reads the customer's supply: one active delivery on its point.
+  if (url.pathname === '/rest/v1/rpc/gridex_portal_consumption_authority_v1' && init?.method === 'POST') {
+    const { activeSupplyAuthority } = await import('./helpers/supplyAuthorityFixture')
+    return Response.json(activeSupplyAuthority({ companyId, customerId, siteId, pointIds: [meteringPointId] }))
+  }
   if (url.origin !== 'https://synthetic.example.test' || !url.pathname.startsWith('/rest/v1/') || init?.method !== 'GET') {
     throw new Error('Unexpected synthetic transport request')
   }
   const table = url.pathname.slice('/rest/v1/'.length)
-  // The metering section's supply-window read: this customer has no confirmed delivery (and no values).
-  if (table === 'customer_sites' && url.searchParams.get('select') === 'id,company_id,customer_id') return Response.json([])
+  if (table === 'customer_sites' && url.searchParams.get('select') === 'id,company_id,customer_id') {
+    return Response.json([{ id: siteId, company_id: companyId, customer_id: customerId }])
+  }
   io.reads.push({ table, query: url.searchParams })
   await io.gates.get(table)
 
