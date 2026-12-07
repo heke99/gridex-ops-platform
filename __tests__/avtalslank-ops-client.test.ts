@@ -53,6 +53,7 @@ describe('OPS Avtalslänk adapter',()=>{
     const api=createAvtalslankOpsClient(config,fetcher)
     const result=await api.openDelivery(binding,command,now)
     expect(result.signingUrl).toContain('/s/#token=')
+    expect(result.expiresAt).toBe('2026-12-07T09:00:00Z')
     expect(fetcher.mock.calls[0]?.[0]).toBe(`${config.apiBase}v1/envelopes/${envelope}/external-delivery`)
     expect(fetcher.mock.calls[0]?.[1]).toMatchObject({method:'POST',redirect:'error',cache:'no-store',
       headers:{'Idempotency-Key':`ops-${command}`},body:JSON.stringify({generation:3,priceHash:binding.priceHash})})
@@ -68,6 +69,22 @@ describe('OPS Avtalslänk adapter',()=>{
       fetcher.mockImplementationOnce(async()=>json({...base,...change}))
       await expect(api.openDelivery(binding,command,now)).rejects.toThrow()
     }
+  })
+  it('acknowledges cancellation only for the bound provider case and never treats signing as cancelled',async()=>{
+    const frozen={...binding,snapshotHash}
+    const fetcher=vi.fn<typeof fetch>()
+    const api=createAvtalslankOpsClient(config,fetcher)
+    await expect(api.cancelDelivery({...frozen,organizationId:poa})).rejects.toThrow('organization_mismatch')
+    expect(fetcher).not.toHaveBeenCalled()
+    fetcher.mockImplementationOnce(async()=>json({id:poa,status:'cancelled'}))
+      .mockImplementationOnce(async()=>new Response(null,{status:409}))
+      .mockImplementation(async()=>json({id:envelope,status:'cancelled'}))
+    await expect(api.cancelDelivery(frozen)).rejects.toThrow('delivery_scope_mismatch')
+    await expect(api.cancelDelivery(frozen)).rejects.toMatchObject({status:409})
+    await expect(api.cancelDelivery(frozen)).resolves.toEqual({status:'cancelled',envelopeId:envelope})
+    await expect(api.cancelDelivery(frozen)).resolves.toEqual({status:'cancelled',envelopeId:envelope})
+    expect(fetcher.mock.calls.every(([url,init])=>String(url).endsWith(`/v1/envelopes/${envelope}/cancel`) &&
+      init?.method==='POST')).toBe(true)
   })
   it('returns byte-identical complete copies and refuses a different frozen original or modified final bytes',async()=>{
     const good=manifest()
@@ -115,6 +132,9 @@ describe('OPS prepares explicit signing drafts before any invitation',()=>{
     const source={commandId:command,title:'Fryst elavtal',expiresDays:3,recipient:r,
       contract:{id:contract,bytes:signedContract},powerOfAttorney:{id:poa,bytes:signedPoa}}
     let ready=false
+    const baseReview={title:source.title,message:'',sequential:false,expiresDays:3,fields:[],
+      documents:[{id:contract,name:'elavtal.pdf'},{id:poa,name:'fullmakt.pdf'}],recipients:[r]}
+    let review:unknown=baseReview
     const requests:string[]=[]
     const fetcher=vi.fn<typeof fetch>(async(input,init)=>{
       const url=new URL(String(input)), path=url.pathname
@@ -129,7 +149,7 @@ describe('OPS prepares explicit signing drafts before any invitation',()=>{
           {id:contract,name:'elavtal.pdf',sha256:sha(signedContract),status:ready?'ready':'pending_scan'},
           {id:poa,name:'fullmakt.pdf',sha256:sha(signedPoa),status:ready?'ready':'pending_scan'}],recipients:[r]})
       if(path.endsWith('/quote'))return json({generation:3,hash:binding.priceHash,totalOre:500,currency:'SEK',
-        review:{documents:[{id:contract,name:'elavtal.pdf'},{id:poa,name:'fullmakt.pdf'}],recipients:[r]}})
+        review})
       expect(path).toMatch(/\/envelopes$/)
       return json({id:envelope})
     })
@@ -140,6 +160,11 @@ describe('OPS prepares explicit signing drafts before any invitation',()=>{
     expect(quoted).toMatchObject({status:'review_required',totalOre:500,binding:{recipientId:recipient,generation:3,
       contract:{id:contract,sha256:sha(signedContract)},powerOfAttorney:{id:poa,sha256:sha(signedPoa)}}})
     expect(requests.slice(0,4)).toEqual(requests.slice(4))
+    for (const change of [{expiresDays:14},{title:'Annat avtal'},{message:'Nya villkor'},
+      {fields:[{id:'unexpected'}]},{sequential:true}]) {
+      review={...baseReview,...change}
+      await expect(api.prepareCase(source)).rejects.toThrow('avtalslank_quote_scope_mismatch')
+    }
     expect(await api.prepareCase({...source,powerOfAttorney:source.contract}).catch(e=>e.message)).toBe('avtalslank_duplicate_document')
     expect(fetcher.mock.calls.every(c=>!String(c[0]).endsWith('/external-delivery'))).toBe(true)
   })

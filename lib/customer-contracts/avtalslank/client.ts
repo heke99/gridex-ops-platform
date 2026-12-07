@@ -27,6 +27,7 @@ const bindingShape = z.strictObject({
 export type PreparedAvtalslankBinding = z.infer<typeof bindingShape>
 export type SentAvtalslankBinding = PreparedAvtalslankBinding & { snapshotHash: string }
 
+const cancelledShape = z.object({id:uuid,status:z.literal('cancelled')})
 const handoffShape = z.object({
   id: uuid, status: z.string(), recipientId: uuid, snapshotHash: sha,
   expiresAt: timestamp, signingUrl: z.string().nullable(),
@@ -48,7 +49,8 @@ const preparation=z.object({
   recipients:z.tuple([z.object({id:uuid,email:z.email(),name:z.string(),method:z.literal('email_approval')})]),
 })
 const reviewedQuote=z.object({generation:version,hash:sha,totalOre:z.number().int().nonnegative(),
-  currency:z.literal('SEK'),review:z.object({documents:z.array(z.object({id:uuid,name:z.string()})).max(2),
+  currency:z.literal('SEK'),review:z.object({title:z.string(),message:z.string(),sequential:z.boolean(),
+    expiresDays:z.number().int().positive(),fields:z.array(z.unknown()),documents:z.array(z.object({id:uuid,name:z.string()})).max(2),
     recipients:z.tuple([z.object({id:uuid,email:z.email(),name:z.string(),method:z.literal('email_approval')})])})})
 type SourcePdf = {id:string;bytes:Buffer}
 const eventShape = z.object({
@@ -190,7 +192,9 @@ export function createAvtalslankOpsClient(config: {
       if(snapshot.documents.some(d=>d.status==='rejected'))throw Error('avtalslank_source_pdf_rejected')
       if(snapshot.documents.some(d=>d.status!=='ready'))return {status:'awaiting_scan' as const,envelopeId}
       const quote=reviewedQuote.parse(await json(path+'/quote'))
-      if(quote.generation!==snapshot.envelope.generation || !matchesRecipient(quote.review.recipients[0])
+      if(quote.generation!==snapshot.envelope.generation || quote.review.title!==title ||
+        quote.review.message!=='' || quote.review.sequential || quote.review.expiresDays!==expiresDays ||
+        quote.review.fields.length!==0 || !matchesRecipient(quote.review.recipients[0])
         || quote.review.documents.length!==documents.length || documents.some(doc=>
           !quote.review.documents.some(r=>r.id===doc.id && r.name===doc.name)))
         throw Error('avtalslank_quote_scope_mismatch')
@@ -210,12 +214,28 @@ export function createAvtalslankOpsClient(config: {
       }))
       if (received.id !== b.envelopeId || received.recipientId !== b.recipientId)
         throw Error('avtalslank_delivery_scope_mismatch')
-      if (!received.signingUrl) return {status:received.status,snapshotHash:received.snapshotHash,signingUrl:null}
+      if (!received.signingUrl) return {status:received.status,snapshotHash:received.snapshotHash,expiresAt:received.expiresAt,signingUrl:null}
       const url = secureUrl(received.signingUrl)
       if (!['sent','in_progress'].includes(received.status) || Date.parse(received.expiresAt)<=now ||
         url.origin !== signing.origin || url.pathname !== '/s/' || url.search ||
         !/^#token=[0-9a-f]{64}$/.test(url.hash)) throw Error('avtalslank_invalid_signing_link')
-      return {status:received.status,snapshotHash:received.snapshotHash,signingUrl:url.href}
+      return {status:received.status,snapshotHash:received.snapshotHash,expiresAt:received.expiresAt,signingUrl:url.href}
+    },
+
+    /**
+     * Revoke the provider link before confirming cancellation in OPS.
+     * The provider serializes cancellation against the signer's decision.
+     * An already signed/finalizing case rejects; do not mark it cancelled.
+     */
+    async cancelDelivery(binding: SentAvtalslankBinding) {
+      const {snapshotHash,...prepared}=binding
+      sha.parse(snapshotHash)
+      const b=scoped(prepared)
+      const receipt=cancelledShape.parse(await json(`/v1/envelopes/${b.envelopeId}/cancel`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:'{}',
+      }))
+      if (receipt.id!==b.envelopeId) throw Error('avtalslank_delivery_scope_mismatch')
+      return {status:receipt.status,envelopeId:receipt.id}
     },
 
     /** Webhook is a hint only; the paid, authenticated final API is the authority for artifacts. */

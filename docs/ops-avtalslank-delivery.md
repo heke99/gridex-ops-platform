@@ -61,3 +61,16 @@ trusted network observation for the same recipient and snapshot. It returns
 method. The OPS canonical mutation must never translate that state to
 signed, fullmakt-authorized or active. The contract-only path can omit the
 power-of-attorney draft altogether.
+
+### Price review and withdrawal
+The OPS adapter verifies the quote's title, message, signing order, duration and
+field set as well as the intended parties and documents. The outbox caller
+must persist the returned `expiresAt` and check it again before any handoff to
+the mail provider; a valid link at API time may expire in the queue.
+
+On withdrawal, fence pending OPS mail first, then use `cancelDelivery` with
+the durably saved binding. Only a matching Avtalslänk cancellation receipt
+permits OPS to close the external request as cancelled. An in-flight mailing
+can still arrive; its revoked link must not allow signing. If approval won
+the race, reconcile the authoritative state instead of claiming cancellation.
+These requirements are not yet wired into the live OPS customer workflow.
