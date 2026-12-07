@@ -49,7 +49,8 @@ def job(outdir, sha, label):
         })
     receipt['suites'].sort(key=lambda s: s['file'])
     json.dump(receipt, open(os.path.join(outdir, 'receipt.json'), 'w'), indent=2)
-    bad = 'error' in receipt or any(s['status'] == 'failed' for s in receipt['suites'])
+    # A non-zero vitest exit (e.g. unhandled errors after all assertions passed, timeout, cancel) is never green.
+    bad = 'error' in receipt or receipt['vitest_exit'] != '0' or any(s['status'] == 'failed' for s in receipt['suites'])
     return 1 if bad else 0
 
 
@@ -81,7 +82,8 @@ def merge(artifacts, sha, out):
             w.write(f'## Native proofs @ {sha}\n\n{counts}\n\n| suite | status | pass | fail | skip | job / reason |\n|---|---|---|---|---|---|\n')
             for s in ordered:
                 w.write(f"| {s['file']} | {s['status']} | {s.get('passed', '')} | {s.get('failed', '')} | {s.get('skipped', '')} | {s.get('job') or s.get('reason', '')} |\n")
-    bad = any(s['status'] in ('failed', 'missing') for s in ordered) or any(j.get('error') for j in jobs)
+    bad = (any(s['status'] in ('failed', 'missing') for s in ordered) or any(j.get('error') for j in jobs)
+           or any(j.get('vitest_exit') != '0' for j in jobs))
     return 1 if bad else 0
 
 

@@ -102,7 +102,7 @@ jobs:
           code=0; python3 scripts/native-proofs-ci-receipt.py job native-proofs-working "$PROOF_SHA" "$LABEL" || code=$?
           if [[ -f "$RUNNER_TEMP/native-proofs-status.json" ]]; then
             python3 scripts/gridex-redact-native-evidence.py \
-              --local-secrets "$RUNNER_TEMP/native-proofs-status.json" --root native-proofs-working
+              --local-secrets "$RUNNER_TEMP/native-proofs-status.json" --root native-proofs-working || code=1
           fi
           rm -f "$RUNNER_TEMP/native-proofs-status.json"
           mv native-proofs-working "native-proofs-$LABEL"

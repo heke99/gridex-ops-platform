@@ -240,7 +240,9 @@ describe.sequential('invoice chain on the owned native stack', () => {
     // pre-T3-017 persist_series_v2 after 20261202060700 (scripts/ediel-utilts-series-current-readers-native.test.ts,
     // R1/SC046 in scripts/ediel-utilts-err-gateway-native.test.ts). The equal-time version is stored as the series
     // head and the canonical consumer refuses it, because the stored business row collides (the re-send differs in
-    // more than the quantity). Only a strictly NEWER revision corrects (see the 12 -> 18 kWh case below).
+    // more than the quantity: the fixture creates a new grid_owner_data_requests row per re-send, so source_request_id
+    // differs, and 20261124152320 raises existing_metering_conflict for any non-exempt payload difference before the
+    // not_newer check). Only a strictly NEWER revision corrects (see the 12 -> 18 kWh case below).
     expect(corrected).toEqual({ error: 'utilts_consumption_existing_metering_conflict', returned: null })
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_billing_source.correction_journal WHERE company_id=${literal(f.companyId)}`)).toBe(0)
     // Not lost: the re-sent source is retained as the later series version of the same period; no value moved.
