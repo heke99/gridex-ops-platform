@@ -4,7 +4,7 @@
 // A-NAMNRYMD-TRIGGER: gridex_ediel_wire_namespace.reserve() ran on every
 // outbound ediel_messages write (ACKs included). For a row without coverage it
 // scanned every outbound row of the environment, hashed each payload and
-// SQL-tokenized every row without coverage. 20261207530000 inspects those
+// SQL-tokenized every row without coverage. 20261208530000 inspects those
 // legacy rows once and turns the check into one index lookup per key. The
 // result must stay the same, so every case runs once with the predecessor body
 // from 20260930171116 ("before") and once with the fix ("after") and the
@@ -19,7 +19,7 @@
 // which is exactly the shape of a row written before 20260930171116 (no
 // coverage). The namespace owner (reserve and the public RPC) runs unmocked. A
 // new outbound row is admitted in its BEFORE INSERT trigger order: reserve(NEW),
-// then the row is stored. "after" re-applies 20261207530000 inside the
+// then the row is stored. "after" re-applies 20261208530000 inside the
 // transaction, which also shows that the backfill is idempotent on a stack that
 // already ran it. Synthetic references only; no personal data.
 import {execFileSync} from 'node:child_process'
@@ -30,7 +30,7 @@ import {describe,expect,it} from 'vitest'
 
 const DB='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 const MIGRATIONS=join(__dirname,'..','supabase','migrations')
-const FIX='20261207530000_ediel_wire_namespace_index_lookup.sql'
+const FIX='20261208530000_ediel_wire_namespace_index_lookup.sql'
 const PREDECESSOR='20260930171116_ediel_wire_reference_namespace.sql'
 const PREDECESSOR_RESERVE_SHA256='7ac69889ebbdcece738eaa5f344d38bef185dd135bcf0363206f160cf188d015'
 const lit=(value:unknown)=>"'"+String(value).replaceAll("'","''")+"'"

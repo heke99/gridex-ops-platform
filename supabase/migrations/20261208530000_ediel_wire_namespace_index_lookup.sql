@@ -50,7 +50,7 @@ BEGIN
   WHERE oid=to_regprocedure('gridex_ediel_wire_namespace.reserve(public.ediel_messages)');
  -- 20260930171116 (predecessor) or this migration (idempotent re-run).
  IF body_sha IS NULL OR body_sha NOT IN('7ac69889ebbdcece738eaa5f344d38bef185dd135bcf0363206f160cf188d015',
-   '41a708f791942ec4a837e9685c7aee3e4eb35d37d13f6eec71bbca975d77766b') THEN
+   '8010a576457dbff4408c28c2a17935ff3d86bb87ef0c6c2cba948185b2d80d10') THEN
   RAISE EXCEPTION 'wire_namespace_reserve_predecessor_required: %',coalesce(body_sha,'missing');
  END IF;
  IF to_regprocedure('gridex_ediel_wire_namespace.keys(text)') IS NULL THEN
@@ -133,7 +133,7 @@ BEGIN
   IF EXISTS(SELECT FROM jsonb_array_elements(keys) k WHERE NOT EXISTS(SELECT FROM gridex_ediel_wire_namespace.reservations r WHERE r.environment=m.environment AND r.sender_namespace=k->>'sender' AND r.application_namespace=k->>'application' AND r.reference_kind=k->>'kind' AND r.wire_reference=k->>'value' AND r.source_message_id=m.id AND r.company_id=m.company_id)) THEN RAISE EXCEPTION 'ediel_wire_reference_reservation_missing'; END IF;
   RETURN;
  END IF;
- -- Retained legacy rows were inspected once (20261207530000). A ledger row
+ -- Retained legacy rows were inspected once (20261208530000). A ledger row
  -- counts like a row of the former scan: still outbound in this environment,
  -- with the inspected bytes and without coverage for them. An unqualified one
  -- is tokenized again, exactly as the former scan did.
@@ -175,7 +175,7 @@ BEGIN
  SELECT p.prosecdef,p.proconfig,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') body_sha INTO STRICT f FROM pg_proc p
   WHERE p.oid='gridex_ediel_wire_namespace.reserve(public.ediel_messages)'::regprocedure;
  IF NOT f.prosecdef OR f.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, public, extensions']
-  OR f.body_sha<>'41a708f791942ec4a837e9685c7aee3e4eb35d37d13f6eec71bbca975d77766b' THEN
+  OR f.body_sha<>'8010a576457dbff4408c28c2a17935ff3d86bb87ef0c6c2cba948185b2d80d10' THEN
   RAISE EXCEPTION 'wire_namespace_reserve_definition_changed: %',f.body_sha;
  END IF;
  IF EXISTS(SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE
