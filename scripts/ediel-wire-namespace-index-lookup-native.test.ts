@@ -13,8 +13,8 @@
 // stops reservations until inspect_legacy_v1() rebuilds it.
 //
 // A-KVITTENSUPPSLAG-INDEX: the ACK lookups by reference had no index that
-// starts with the reference. 20261208530100-20261208531100 add them, one
-// CREATE INDEX CONCURRENTLY per file. EXPLAIN must show them, also for the
+// starts with the reference. 20261208530100-20261208531100 add them, one index
+// and one table per file and transaction. EXPLAIN must show them, also for the
 // generic plan that PostgREST's bound parameters can get.
 //
 // Disposable local Supabase only. Each case runs in ONE psql transaction that

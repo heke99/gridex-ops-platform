@@ -1,6 +1,8 @@
 -- Ediel-rättningsplan steg 1 (S1-C): namnrymdstriggern. Fel-ID A-NAMNRYMD-TRIGGER
 -- (underlag A §4). Kvittensindexen (A-KVITTENSUPPSLAG-INDEX) ligger i
--- 20261208530100-20261208531100, en CREATE INDEX CONCURRENTLY per fil.
+-- 20261208530100-20261208531100, ett index och en tabell per fil och transaktion.
+-- scripts/check-wire-namespace-ledger-rebuild.cjs (CI) kräver att senare
+-- migreringar som omdefinierar keys-kropparna anropar inspect_legacy_v1().
 --
 -- gridex_ediel_wire_namespace.reserve (20260930171116, aldrig omdefinierad)
 -- körs vid varje utgående skrivning i ediel_messages, kvittenser inräknade, och
