@@ -74,3 +74,28 @@ permits OPS to close the external request as cancelled. An in-flight mailing
 can still arrive; its revoked link must not allow signing. If approval won
 the race, reconcile the authoritative state instead of claiming cancellation.
 These requirements are not yet wired into the live OPS customer workflow.
+
+### Durable OPS preparation, no outbound effect
+
+`prepareOpsAvtalslankCase` now reserves the provider command and document IDs
+in a service-only ledger **before** creating a draft. The SQL compares the
+company, customer, exact updated revision and all three existing frozen
+references (publication, price snapshot and legal bundle); a current native
+signing link blocks preparation. It holds a four-minute lease and only allows
+the current worker to attach the vendor's exact envelope and quote. A lost
+response is retried using the same stable IDs; a second browser request cannot
+run a competing preparation. The ledger contains no link, recipient details,
+PDF bytes or e-mail content. It follows hard deletion of its parent contract.
+No existing workflow calls the new RPC and there is no configuration or
+automatic activation. The migration requires the ordinary canonical clean
+schema capture and its generated outputs before review for release.
+
+A ledger result is **quote available**, not an invitation, acceptance or
+completed signature. The future caller must obtain and authorize the frozen
+originals using the existing canonical contract/publication readers, resolve
+the correct tenant key, and arbitrate the one active provider under the same
+contract lock before opening delivery. If a normal OPS request claims the
+contract while a draft is prepared, no link exists for the external draft;
+the normal signing path remains unchanged. Do not reconnect a stale paid
+quote without explicit review. Signed evidence import, deployment qualification,
+and customer-card/queue wiring are not part of this migration.
