@@ -67,18 +67,17 @@ function routeMatchesEnvironment(route: CommunicationRouteRow, environment: Edie
 
 async function getCommunicationRouteById(
   id: string,
-  companyId?: string | null
+  companyId: string
 ): Promise<CommunicationRouteRow | null> {
+  const scopedCompanyId = trimOrNull(companyId)
+  if (!scopedCompanyId) throw new Error('canonical_route_company_required')
   const { supabaseService } = await import('@/lib/supabase/service')
-  let query = supabaseService
+  const { data, error } = await supabaseService
     .from('communication_routes')
     .select('*')
     .eq('id', id)
-
-  const scopedCompanyId = trimOrNull(companyId)
-  if (scopedCompanyId) query = query.eq('company_id', scopedCompanyId)
-
-  const { data, error } = await query.maybeSingle()
+    .eq('company_id', scopedCompanyId)
+    .maybeSingle()
   if (error) throw error
   return (data as CommunicationRouteRow | null) ?? null
 }
@@ -87,7 +86,7 @@ async function resolveCommunicationRoute(params: {
   requestType: CanonicalRouteRequestType
   gridOwnerId?: string | null
   preferredRouteId?: string | null
-  companyId?: string | null
+  companyId: string
   environment: EdielEnvironment
 }): Promise<{
   route: CommunicationRouteRow | null
@@ -105,7 +104,7 @@ async function resolveCommunicationRoute(params: {
 
   return {
     route: await findBestCommunicationRoute({
-      companyId: params.companyId ?? null,
+      companyId: params.companyId,
       requestType: params.requestType,
       gridOwnerId: params.gridOwnerId ?? null,
       environment: params.environment,

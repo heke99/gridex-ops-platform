@@ -1452,12 +1452,15 @@ export async function pollAndIngestEdielMailbox(params: {
   createDiagnosticMessagesForUnresolved?: boolean;
 }) {
   const actorUserId = ensureActorUserId(params.actorUserId);
+  // A route id never selects the tenant; the caller supplies the company.
+  const routeCompanyId = params.companyId?.trim() ?? "";
+  if (params.communicationRouteId && !routeCompanyId) {
+    throw new Error("ediel_mailbox_route_company_required");
+  }
   const routeProfile = params.communicationRouteId
     ? await getEdielRouteProfileByCommunicationRouteId(
         params.communicationRouteId,
-        {
-          companyId: params.companyId ?? null,
-        },
+        { companyId: routeCompanyId },
       )
     : null;
   const legacyMailboxAsId =

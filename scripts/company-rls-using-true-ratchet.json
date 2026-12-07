@@ -1,0 +1,365 @@
+{
+  "description": "Permissive USING (true) reads for authenticated/anon/PUBLIC on tables with company_id, checked against supabase/schema.sql by scripts/check-company-rls-using-true.cjs. The list may only shrink: replace an entry with a company-scoped policy, then remove it (--prune). Never add an entry.",
+  "reasons": {
+    "restrictive_company_guard": "Permissive TRUE branch from the RLS read-performance rewrite (20260826093000). The effective read equals the restrictive tenant_lifecycle_select_guard (session allowed AND platform admin OR company member); the check requires that guard for every client role of the policy. Replace with a company-scoped permissive policy to remove the dependency on the guard alone.",
+    "pending_schema_capture": "Removed by the named migration; supabase/schema.sql still shows it until the next schema capture. Remove the entry with --prune when the capture is adopted."
+  },
+  "exceptions": [
+    {
+      "table": "public.base_price_components",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.billing_export_run_items",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.billing_export_runs",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.billing_import_batches",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.billing_import_rows",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.billing_underlay_items",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.billing_underlays",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.campaign_versions",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.campaigns",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.communication_log_events",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.company_capabilities",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.company_email_dns_records",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.company_email_settings",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.company_email_templates",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.company_market_party_routes",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.company_memberships",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.contract_price_snapshots",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_cases",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_contracts",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_correction_requests",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_data_tasks",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_import_batches",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_import_rows",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_info_requests",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_portal_api_access_logs",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_portal_completions",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_portal_identities",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_site_resolution",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customer_sites",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.customers",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_ai_list_imports",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_ai_list_runs",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_brp_settings",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "pending_schema_capture",
+      "migration": "20261208510000_ediel_brp_settings_company_select_policy.sql"
+    },
+    {
+      "table": "public.ediel_business_errors",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_counterparties",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_error_rules",
+      "policy": "ediel_error_rules_authenticated_read",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_masterdata_reconciliation_items",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_message_events",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_message_splits",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_messages",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_permission_cases",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_route_history",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_routing_decisions",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_system_test_settings",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.ediel_transport_profiles",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.email_event_rules",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.external_contract_intakes",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.facility_data_quality_issues",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.grid_owner_contact_routes",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.grid_owner_information_requests",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.grid_owners",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.integration_api_clients",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.integration_api_rate_limit_events",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.integration_api_requests",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.metering_period_gaps",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.metering_points",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.metering_values",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.normalized_metering_values",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.operations_automation_runs",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.platform_data_quality_issues",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.powers_of_attorney",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.price_components",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.price_plan_versions",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.price_plans",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.pricing_preview_lines",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.pricing_runs",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.production_route_wizard_runs",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.supplier_switch_events",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.supplier_switch_requests",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.user_permission_overrides",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.webhook_subscriptions",
+      "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    }
+  ]
+}
