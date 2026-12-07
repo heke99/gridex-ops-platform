@@ -277,8 +277,8 @@ export default function CustomerOperationsCard({
  {String(latestPowerOfAttorney?.status) === 'pending_verification' ? (
  <option value="pending_verification">Väntar på verifiering</option>
  ) : null}
- <option value="draft">Förbereds</option>
- <option value="sent">Skickad</option>
+ <option value="draft" disabled={String(latestPowerOfAttorney?.status) === 'pending_verification'}>Förbereds</option>
+ <option value="sent" disabled={String(latestPowerOfAttorney?.status) === 'pending_verification'}>Skickad</option>
  <option value="signed" disabled={String(latestPowerOfAttorney?.status) === 'pending_verification'}>Signerad</option>
  <option value="expired">Expired</option>
  <option value="revoked">Revoked</option>

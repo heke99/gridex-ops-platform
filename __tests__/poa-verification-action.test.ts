@@ -1,8 +1,8 @@
 // ediel-defect: D2-FULLMAKT-WEBBPASTAENDE
 // The real "Verifiera" action (verifyCustomerAuthorizationDocumentAndRequestDataAction)
 // on a website fullmakt stored as pending_verification:
-//  - records the decision (metadata, then audit entry) before the fullmakt becomes signed,
-//    so a failure in between never leaves it signed without an audit entry;
+//  - signs it only through the verification RPC gridex_verify_power_of_attorney_v1, which records
+//    the decision, metadata, status and audit entry in one transaction (no separate writes);
 //  - turns the document's draft authorization scope active instead of inserting a second row;
 //  - requeues the website application continuation held for this verification
 //    (needs_review -> queued, company scoped), after which the continuation passes its
@@ -18,10 +18,19 @@ const state = vi.hoisted(() => ({
   scopeRows: [] as Array<Record<string, unknown>>,
   requeuedJobs: [] as Array<{ id: string }>,
   auditError: null as Error | null,
+  rpcCalls: [] as Array<{ client: string; fn: string; args: Record<string, unknown> }>,
+  rpcError: null as Error | null,
 }))
 
 function recordingClient(client: 'server' | 'service') {
   return {
+    rpc(fn: string, args: Record<string, unknown>) {
+      state.rpcCalls.push({ client, fn, args })
+      state.order.push(`rpc:${fn}`)
+      return Promise.resolve(state.rpcError
+        ? { data: null, error: state.rpcError }
+        : { data: { power_of_attorney_id: args.p_power_of_attorney_id, status: 'signed' }, error: null })
+    },
     from(table: string) {
       const call: Call = { client, table, op: 'select', filters: [] }
       state.calls.push(call)
@@ -142,10 +151,13 @@ beforeEach(() => {
   state.calls = []
   state.order = []
   state.auditError = null
+  state.rpcCalls = []
+  state.rpcError = null
   state.scopeRows = [{ id: 'scope-draft', status: 'draft', signed_scope_snapshot: ['supplier_switch'], metadata: {} }]
   state.requeuedJobs = [{ id: 'job-continuation-1' }]
   db.getCustomerAuthorizationDocumentById.mockResolvedValue(DOCUMENT)
-  db.getPowerOfAttorneyById.mockResolvedValue(pendingPoa(['signature_not_verified']))
+  db.getPowerOfAttorneyById.mockResolvedValueOnce(pendingPoa(['signature_not_verified']))
+    .mockResolvedValue({ ...pendingPoa(['signature_not_verified']), status: 'signed', signed_at: '2026-12-07T10:00:00Z' })
   db.savePowerOfAttorney.mockImplementation(async (_client: unknown, input: Record<string, unknown>) => {
     state.order.push(`save:${String(input.status)}`)
     return { ...pendingPoa([]), status: input.status, signed_at: input.signed_at }
@@ -157,30 +169,41 @@ beforeEach(() => {
 })
 
 describe('verifying a website fullmakt on the customer card', () => {
-  it('records metadata and the audit entry before the fullmakt becomes signed', async () => {
+  it('signs only through the verification RPC, without separate metadata or audit writes', async () => {
     await verifyCustomerAuthorizationDocumentAndRequestDataAction(form())
-    expect(state.order.slice(0, 3)).toEqual(['metadata', 'audit:power_of_attorney.verified', 'save:signed'])
-    const metadataUpdate = callsTo('powers_of_attorney', 'update')[0]
-    expect(metadataUpdate.client).toBe('server')
-    expect(metadataUpdate.filters).toEqual(expect.arrayContaining([
-      ['eq', ['company_id', COMPANY]], ['eq', ['id', POA]], ['eq', ['status', 'pending_verification']],
-    ]))
-    expect(metadataUpdate.values).toMatchObject({ metadata: { poa_verification: { status: 'verified', verified_by: 'admin-1' } } })
+    expect(state.rpcCalls).toEqual([{ client: 'server', fn: 'gridex_verify_power_of_attorney_v1',
+      args: { p_power_of_attorney_id: POA, p_decision_reason: null } }])
+    expect(callsTo('powers_of_attorney', 'update')).toEqual([])
+    const actions = db.createAuditLogEntry.mock.calls.map(([, input]) => (input as { action: string }).action)
+    expect(actions.filter((action) => action.startsWith('power_of_attorney.'))).toEqual([])
+    // The follow-up save keeps the already signed row signed (no status transition).
+    expect(state.order.slice(0, 2)).toEqual(['rpc:gridex_verify_power_of_attorney_v1', 'save:signed'])
   })
 
-  it('never signs the fullmakt when the audit entry fails', async () => {
-    state.auditError = new Error('audit_log_unavailable')
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow('audit_log_unavailable')
+  it('never continues when the verification RPC refuses', async () => {
+    state.rpcError = new Error('power_of_attorney_verification_forbidden')
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow('power_of_attorney_verification_forbidden')
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(callsTo('customer_operation_jobs', 'update')).toEqual([])
   })
 
-  it('requires a reasoned decision for a signer mismatch before anything is written', async () => {
-    db.getPowerOfAttorneyById.mockResolvedValue(pendingPoa(['signature_not_verified', 'signer_identity_mismatch']))
+  it('requires a reasoned decision for a signer mismatch before calling the RPC, and passes it on', async () => {
+    db.getPowerOfAttorneyById.mockReset()
+    db.getPowerOfAttorneyById.mockResolvedValueOnce(pendingPoa(['signature_not_verified', 'signer_identity_mismatch']))
     await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/motiverat beslut/)
-    expect(state.order).toEqual([])
+    expect(state.rpcCalls).toEqual([])
+    db.getPowerOfAttorneyById.mockResolvedValueOnce(pendingPoa(['signature_not_verified', 'signer_identity_mismatch']))
+      .mockResolvedValue({ ...pendingPoa([]), status: 'signed' })
     await verifyCustomerAuthorizationDocumentAndRequestDataAction(form({ verification_override_reason: 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.' }))
-    expect(state.order.slice(0, 3)).toEqual(['metadata', 'audit:power_of_attorney.verification_override', 'save:signed'])
+    expect(state.rpcCalls[0].args).toEqual({ p_power_of_attorney_id: POA, p_decision_reason: 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.' })
+  })
+
+  it('refuses to sign a revoked fullmakt whose website claim was never verified', async () => {
+    db.getPowerOfAttorneyById.mockReset()
+    db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), status: 'revoked' })
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/väntar på verifiering/)
+    expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
+    expect(state.rpcCalls).toEqual([])
   })
 
   it("turns the document's draft authorization scope active instead of inserting a second row", async () => {

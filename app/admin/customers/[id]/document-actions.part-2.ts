@@ -14,7 +14,7 @@ import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutoma
 
 import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
-import { requirePoaVerificationDecision, reviewPoaVerification, verifiedPoaVerificationMetadata } from '@/lib/customers/poaVerificationReview'
+import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -638,32 +638,28 @@ Verifierad manuellt från kundkortet.`
       throw new Error('Fullmaktens signerade scope saknas och får inte antas vid verifiering.')
     }
     // A website claim awaiting verification: a signer who is not shown to be
-    // the customer needs an explicit, reasoned decision recorded in the audit log.
+    // the customer needs an explicit, reasoned decision. The verification RPC
+    // reads the reasons from the stored row, records metadata.poa_verification,
+    // sets status signed and writes the audit entry in one transaction; no
+    // other path can sign it (trigger powers_of_attorney_verified_before_signed_tg).
     const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
     const verificationReview = reviewPoaVerification(pendingRow)
     const overrideReason = requirePoaVerificationDecision(verificationReview, formValue(formData, 'verification_override_reason'))
     if (verificationReview.pending) {
-      // The decision is recorded before the fullmakt becomes signed: metadata
-      // and audit entry first, status last. A failure in between leaves the
-      // fullmakt pending (and the action can be repeated), never signed
-      // without an audit entry.
-      const { error: verificationError } = await supabase
-        .from('powers_of_attorney')
-        .update({ metadata: verifiedPoaVerificationMetadata(pendingRow, { actorUserId: actor.id, verifiedAt: new Date().toISOString(), overrideReason }) })
-        .eq('company_id', actionContext.companyId)
-        .eq('id', linkedPowerOfAttorney.id)
-        .eq('status', 'pending_verification')
+      const { data: verification, error: verificationError } = await (supabase.rpc as unknown as (
+        fn: string, args: Record<string, unknown>) => Promise<{ data: { power_of_attorney_id?: string; status?: string } | null; error: Error | null }>)(
+        'gridex_verify_power_of_attorney_v1',
+        { p_power_of_attorney_id: linkedPowerOfAttorney.id, p_decision_reason: overrideReason },
+      )
       if (verificationError) throw verificationError
-      await createAuditLogEntry(supabase, {
-        companyId: actionContext.companyId,
-        actorUserId: actor.id,
-        entityType: 'power_of_attorney',
-        entityId: linkedPowerOfAttorney.id,
-        action: overrideReason ? 'power_of_attorney.verification_override' : 'power_of_attorney.verified',
-        oldValues: { status: 'pending_verification' },
-        newValues: { status: 'signed' },
-        metadata: { customer_id: customerId, document_id: existingDocument.id, reasons: verificationReview.reasons, override_reason: overrideReason },
-      })
+      if (verification?.power_of_attorney_id !== linkedPowerOfAttorney.id || verification.status !== 'signed') {
+        throw new Error('Fullmakten kunde inte verifieras.')
+      }
+      const verified = await getPowerOfAttorneyById(supabase, linkedPowerOfAttorney.id)
+      if (!verified || verified.status !== 'signed') throw new Error('Fullmakten kunde inte verifieras.')
+      linkedPowerOfAttorney = verified
+    } else {
+      assertPoaStatusChangeAllowed(pendingRow, 'signed')
     }
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       id: linkedPowerOfAttorney.id,
@@ -676,11 +672,14 @@ Verifierad manuellt från kundkortet.`
       valid_to: linkedPowerOfAttorney.valid_to,
       document_path: linkedPowerOfAttorney.document_path ?? existingDocument.file_path,
       reference: linkedPowerOfAttorney.reference ?? existingDocument.reference,
-      notes: linkedPowerOfAttorney.notes
-        ? `${linkedPowerOfAttorney.notes}
+      // The RPC has already noted the verification.
+      notes: verificationReview.pending
+        ? linkedPowerOfAttorney.notes
+        : linkedPowerOfAttorney.notes
+          ? `${linkedPowerOfAttorney.notes}
 
 Verifierad manuellt från kundkortet.`
-        : 'Verifierad manuellt från kundkortet.',
+          : 'Verifierad manuellt från kundkortet.',
       scopeSummary: linkedPowerOfAttorney.scope_summary ?? { scopes: immutableScopes },
       signedScopes: immutableScopes,
       companyId: actionContext.companyId,

@@ -148,6 +148,19 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       await db.exec('rollback')
     }
   }
+  // An authenticated user with a company membership; auth.uid() reads request.jwt.claims.
+  const operationsUser = async (role = 'operations') => {
+    const userId = uuid()
+    await db.exec('set local session_replication_role = replica')
+    await seed(db, 'auth.users', { id: userId })
+    await db.query(`update public.companies set status = 'active' where id = $1`, [COMPANY])
+    await seed(db, 'public.company_memberships', { company_id: COMPANY, user_id: userId, membership_role: role, status: 'active', is_active: true })
+    await db.exec('set local session_replication_role = origin')
+    return userId
+  }
+  const actAs = async (userId: string) => {
+    await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: userId, role: 'authenticated' })])
+  }
   const commit = (poaId: string) => db.query<{ state: string; workflow_id: string; continuation_job_id: string }>(
     `select * from public.gridex_commit_customer_application_provisioning($1, $2, $3, $4, $5, $6, $7, $8, 'pending_review', '{}'::jsonb)`,
     [COMPANY, APPLICATION, CUSTOMER, SITE, POINT, CONTRACT, poaId, uuid()])
@@ -368,7 +381,8 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
 
     it('activates the draft scope once the fullmakt is verified and signed', async () => {
       const poaId = uuid(), documentId = uuid(), scopeId = uuid()
-      const result = await withGraph({ id: poaId, status: 'pending_verification' }, async () => {
+      const result = await withGraph({ id: poaId, status: 'pending_verification',
+        metadata: { poa_verification: { status: 'pending_verification', reasons: ['signature_not_verified'] } } }, async () => {
         await db.exec('set local session_replication_role = replica')
         await seed(db, 'public.customer_authorization_documents', { id: documentId, company_id: COMPANY, customer_id: CUSTOMER,
           site_id: SITE, power_of_attorney_id: poaId, document_type: 'power_of_attorney', status: 'uploaded' })
@@ -376,8 +390,8 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
         await seed(db, 'public.authorization_scopes', { id: scopeId, company_id: COMPANY, customer_id: CUSTOMER,
           authorization_document_id: documentId, scope_type: 'signed_customer_authorization', status: 'active' })
         const pending = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
-        await db.query(`update public.powers_of_attorney set metadata = $1::jsonb, status = 'signed', signed_at = now() where id = $2`,
-          [JSON.stringify({ poa_verification: { status: 'verified', reasons: ['signature_not_verified'] } }), poaId])
+        await actAs(await operationsUser())
+        await db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [poaId])
         await db.query(`update public.authorization_scopes set status = 'active' where id = $1`, [scopeId])
         const verified = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
         return { pending, verified }
@@ -385,38 +399,95 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       expect(result).toEqual({ pending: 'draft', verified: 'active' })
     })
 
-    describe('signing a fullmakt awaiting verification requires the recorded decision', () => {
-      const sign = (reasons: string[], verification: Record<string, unknown> | null, status = 'signed') => {
+    describe('a fullmakt awaiting verification is signed only by gridex_verify_power_of_attorney_v1', () => {
+      const claim = (reasons: string[]) => ({ poa_verification: { status: 'pending_verification', reasons } })
+      // Runs the statements on a pending fullmakt; the result is its status or the refusal.
+      const attempt = (statements: Array<(poaId: string) => [string, unknown[]]>, reasons = ['signer_identity_mismatch'], status = 'pending_verification') => {
         const poaId = uuid()
-        return withGraph({ id: poaId, status: 'pending_verification',
-          metadata: { poa_verification: { status: 'pending_verification', reasons } } }, async () => {
-          const metadata = verification ? { poa_verification: { reasons, ...verification } } : { poa_verification: { status: 'pending_verification', reasons } }
-          await db.query(`update public.powers_of_attorney set metadata = $1::jsonb, status = $2, signed_at = now() where id = $3`,
-            [JSON.stringify(metadata), status, poaId])
+        return withGraph({ id: poaId, status, metadata: claim(reasons) }, async () => {
+          for (const statement of statements) {
+            const [text, params] = statement(poaId)
+            await db.query(text, params)
+          }
           return (await db.query<{ status: string }>(`select status from public.powers_of_attorney where id = $1`, [poaId])).rows[0].status
         }).catch((error: Error) => error.message)
       }
+      const setStatus = (status: string) => (poaId: string): [string, unknown[]] =>
+        [`update public.powers_of_attorney set status = $1, signed_at = now() where id = $2`, [status, poaId]]
 
-      it('refuses the status form or a direct update without the verification', async () => {
-        expect(await sign(['signature_not_verified'], null)).toBe('power_of_attorney_verification_required')
-        expect(await sign(['signature_not_verified'], null, 'active')).toBe('power_of_attorney_verification_required')
+      it('refuses the reviewer probe: direct, via draft and with self-asserted metadata in the same UPDATE', async () => {
+        expect(await attempt([setStatus('signed')])).toBe('power_of_attorney_verification_required')
+        expect(await attempt([setStatus('draft'), setStatus('signed')])).toBe('power_of_attorney_verification_required')
+        expect(await attempt([(poaId) => [`update public.powers_of_attorney set status = 'signed', metadata = jsonb_set(metadata, '{poa_verification}',
+          '{"status":"verified","reasons":[],"override_reason":null}') where id = $1`, [poaId]]])).toBe('power_of_attorney_verification_metadata_protected')
       })
 
-      it('signs after the verification is recorded', async () => {
-        expect(await sign(['signature_not_verified'], { status: 'verified', override_reason: null })).toBe('signed')
+      it('refuses a user who writes poa_verification without changing the status', async () => {
+        expect(await attempt([(poaId) => [`update public.powers_of_attorney set metadata = jsonb_set(metadata, '{poa_verification,status}', '"verified"') where id = $1`, [poaId]]]))
+          .toBe('power_of_attorney_verification_metadata_protected')
+        expect(await attempt([(poaId) => [`update public.powers_of_attorney set metadata = metadata - 'poa_verification' where id = $1`, [poaId]]]))
+          .toBe('power_of_attorney_verification_metadata_protected')
       })
 
-      it.each(['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified'])(
-        'requires a reasoned decision of at least 20 characters for %s', async (reason) => {
-          expect(await sign(['signature_not_verified', reason], { status: 'verified', override_reason: 'kort' }))
-            .toBe('power_of_attorney_verification_override_required')
-          expect(await sign(['signature_not_verified', reason], { status: 'verified', override_reason: 'Kontrollerat mot fullmaktsoriginalet.' }))
-            .toBe('signed')
+      it('refuses signing an unverified claim from any status, and an insert that asserts verification', async () => {
+        expect(await attempt([setStatus('revoked'), setStatus('signed')])).toBe('power_of_attorney_verification_required')
+        expect(await attempt([setStatus('active')], ['signature_not_verified'], 'draft')).toBe('power_of_attorney_verification_required')
+        const inserted = (metadata: Record<string, unknown>, status: string) => withGraph({ id: uuid(), status: 'draft' }, async () => {
+          await seed(db, 'public.powers_of_attorney', { company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE,
+            contract_id: CONTRACT, scope: 'supplier_switch', source: 'website_api', accepted_at: '2026-12-01T10:00:00Z', valid_from: '2026-12-01',
+            signed_at: status === 'signed' ? '2026-12-01T10:00:00Z' : null, status, metadata })
+          return 'inserted'
+        }).catch((error: Error) => error.message)
+        expect(await inserted({ poa_verification: { status: 'verified', reasons: [] } }, 'signed')).toBe('power_of_attorney_verification_metadata_protected')
+        expect(await inserted(claim(['signature_not_verified']), 'signed')).toBe('power_of_attorney_verification_required')
+        expect(await inserted(claim(['signature_not_verified']), 'pending_verification')).toBe('inserted')
+      })
+
+      it('still lets a pending fullmakt be revoked, expired or rejected, and leaves rows without a claim alone', async () => {
+        for (const status of ['revoked', 'expired']) expect(await attempt([setStatus(status)])).toBe(status)
+        const plainId = uuid()
+        const plain = await withGraph({ id: plainId, status: 'draft' }, async () => {
+          await db.query(`update public.powers_of_attorney set status = 'signed', signed_at = now() where id = $1`, [plainId])
+          return (await db.query<{ status: string }>(`select status from public.powers_of_attorney where id = $1`, [plainId])).rows[0].status
         })
-
-      it('still lets a pending fullmakt be revoked', async () => {
-        expect(await sign(['signer_identity_mismatch'], null, 'revoked')).toBe('revoked')
+        expect(plain).toBe('signed')
       })
+
+      it('signs through the RPC with the stored reasons, the decision and the audit entry', async () => {
+        const poaId = uuid()
+        const result = await withGraph({ id: poaId, status: 'pending_verification', metadata: claim(['signature_not_verified', 'signer_identity_mismatch']) }, async () => {
+          const user = await operationsUser()
+          await actAs(user)
+          await db.exec('savepoint before_short')
+          const short = await db.query(`select public.gridex_verify_power_of_attorney_v1($1, 'kort')`, [poaId]).then(() => 'signed', (error: Error) => error.message)
+          await db.exec('rollback to savepoint before_short')
+          const rpc = (await db.query<{ v: Record<string, unknown> }>(`select public.gridex_verify_power_of_attorney_v1($1, $2) as v`,
+            [poaId, 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.'])).rows[0].v
+          const row = (await db.query<{ status: string; verification: Record<string, unknown> }>(
+            `select status, metadata->'poa_verification' as verification from public.powers_of_attorney where id = $1`, [poaId])).rows[0]
+          const audit = (await db.query<{ action: string; actor: string }>(
+            `select action, actor_user_id::text as actor from public.audit_logs where entity_type = 'power_of_attorney' and entity_id = $1`, [poaId])).rows
+          const again = await db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [poaId]).then(() => 'signed', (error: Error) => error.message)
+          return { short, rpc, row, audit, again, user }
+        })
+        expect(result.short).toBe('power_of_attorney_verification_override_required')
+        expect(result.rpc).toMatchObject({ power_of_attorney_id: poaId, status: 'signed', override: true })
+        expect(result.row.status).toBe('signed')
+        expect(result.row.verification).toMatchObject({ status: 'verified', verified_by: result.user,
+          decision_reason: 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.', reasons: ['signature_not_verified', 'signer_identity_mismatch'] })
+        expect(result.audit).toEqual([{ action: 'power_of_attorney.verification_override', actor: result.user }])
+        expect(result.again).toBe('power_of_attorney_not_pending_verification')
+      })
+
+      it('refuses the RPC for a user without write access to the company', async () => {
+        const poaId = uuid()
+        const refused = await withGraph({ id: poaId, status: 'pending_verification', metadata: claim(['signature_not_verified']) }, async () => {
+          await actAs(await operationsUser('viewer'))
+          return db.query(`select public.gridex_verify_power_of_attorney_v1($1, null)`, [poaId]).then(() => 'signed', (error: Error) => error.message)
+        })
+        expect(refused).toBe('power_of_attorney_verification_forbidden')
+      })
+
     })
   })
 })

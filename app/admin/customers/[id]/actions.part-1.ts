@@ -1006,7 +1006,7 @@ export async function createPowerOfAttorneyAction(
   // metadata and audit entry); this form cannot bypass it.
   if (powerOfAttorneyId) {
     const existing = await getPowerOfAttorneyById(supabase, powerOfAttorneyId);
-    assertPoaStatusChangeAllowed(existing?.status, formValue(formData, "status"));
+    assertPoaStatusChangeAllowed(existing as unknown as Record<string, unknown> | null, formValue(formData, "status"));
   }
 
   const saved = await savePowerOfAttorney(supabase, {

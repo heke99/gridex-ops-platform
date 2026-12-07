@@ -24,15 +24,29 @@ const OVERRIDE_REASONS = new Set(POA_VERIFICATION_OVERRIDE_REASONS)
 /** Statuses that make a fullmakt usable (Z03 and other fullmakt-gated steps). */
 const UNLOCKING_STATUSES = new Set(['signed', 'accepted', 'active', 'completed'])
 
+/** Statuses a fullmakt awaiting verification may move to outside the verification. */
+const PENDING_EXIT_STATUSES = new Set(['revoked', 'expired', 'rejected'])
+
+const VERIFICATION_REQUIRED_MESSAGE = 'Fullmakten väntar på verifiering. Verifiera den med "Verifiera" på fullmaktsdokumentet, där skälen visas och ett motiverat beslut kan krävas.'
+
 /**
- * A fullmakt awaiting verification is signed only through the verification
- * ("Verifiera" on the document), which records the decision and the audit
- * entry. Any other form that would set an unlocking status is refused; the
- * database trigger refuses it as well.
+ * The same rules as the trigger gridex_power_of_attorney_verified_before_signed_v1,
+ * for every path except the verification RPC (gridex_verify_power_of_attorney_v1):
+ * a fullmakt awaiting verification leaves that status only to revoked, expired
+ * or rejected, and a fullmakt whose website claim is not verified
+ * (metadata.poa_verification.status set and not 'verified') never gets an
+ * unlocking status, whatever its current status.
  */
-export function assertPoaStatusChangeAllowed(currentStatus: string | null | undefined, requestedStatus: string | null | undefined): void {
-  if (currentStatus === 'pending_verification' && UNLOCKING_STATUSES.has(String(requestedStatus ?? ''))) {
-    throw new Error('Fullmakten väntar på verifiering. Verifiera den med "Verifiera" på fullmaktsdokumentet, där skälen visas och ett motiverat beslut kan krävas.')
+export function assertPoaStatusChangeAllowed(current: Row | null | undefined, requestedStatus: string | null | undefined): void {
+  const status = String(current?.status ?? '')
+  const requested = String(requestedStatus ?? '')
+  if (!current || requested === status) return
+  if (status === 'pending_verification' && !PENDING_EXIT_STATUSES.has(requested)) {
+    throw new Error(VERIFICATION_REQUIRED_MESSAGE)
+  }
+  const verificationStatus = record(record(current.metadata).poa_verification).status
+  if (UNLOCKING_STATUSES.has(requested) && typeof verificationStatus === 'string' && verificationStatus !== 'verified') {
+    throw new Error(VERIFICATION_REQUIRED_MESSAGE)
   }
 }
 
@@ -73,19 +87,4 @@ export function requirePoaVerificationDecision(review: PoaVerificationReview, ov
     throw new Error(`Undertecknaren kan inte visas vara kunden. Ange ett motiverat beslut (minst ${POA_VERIFICATION_OVERRIDE_MIN_LENGTH} tecken) för att verifiera fullmakten ändå.`)
   }
   return reason
-}
-
-/** metadata.poa_verification after a manual verification. */
-export function verifiedPoaVerificationMetadata(poa: Row, input: { actorUserId: string; verifiedAt: string; overrideReason: string | null }): Row {
-  const metadata = record(poa.metadata)
-  return {
-    ...metadata,
-    poa_verification: {
-      ...record(metadata.poa_verification),
-      status: 'verified',
-      verified_at: input.verifiedAt,
-      verified_by: input.actorUserId,
-      override_reason: input.overrideReason,
-    },
-  }
 }

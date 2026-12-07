@@ -19,7 +19,6 @@ import {
   POA_VERIFICATION_OVERRIDE_MIN_LENGTH,
   requirePoaVerificationDecision,
   reviewPoaVerification,
-  verifiedPoaVerificationMetadata,
 } from '@/lib/customers/poaVerificationReview'
 import DocumentHistoryList from '@/components/admin/customers/document-card/DocumentHistoryList'
 import type { CustomerAuthorizationDocumentRow, PowerOfAttorneyRow } from '@/lib/operations/types'
@@ -29,7 +28,7 @@ const pending = (reasons: string[]) => ({ id: 'poa-1', status: 'pending_verifica
 
 describe('reviewPoaVerification and the verification decision', () => {
   it('requires a reasoned override for a signer who is not shown to be the customer', () => {
-    for (const reason of ['signer_identity_mismatch', 'signer_identity_invalid']) {
+    for (const reason of ['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified']) {
       const review = reviewPoaVerification(pending(['signature_not_verified', reason]))
       expect(review).toMatchObject({ pending: true, requiresOverride: true })
       expect(() => requirePoaVerificationDecision(review, null)).toThrow(/motiverat beslut/)
@@ -48,15 +47,6 @@ describe('reviewPoaVerification and the verification decision', () => {
   it('ignores stale reasons on a fullmakt that is no longer pending', () => {
     expect(reviewPoaVerification({ ...pending(['signer_identity_mismatch']), status: 'signed' }))
       .toEqual({ pending: false, reasons: [], labels: [], requiresOverride: false })
-  })
-
-  it('records who verified it and the override in metadata', () => {
-    expect(verifiedPoaVerificationMetadata(pending(['signer_identity_mismatch']), { actorUserId: 'admin-1', verifiedAt: '2026-12-07T10:00:00Z',
-      overrideReason: 'Kontrollerat mot fullmaktsoriginal och firmatecknare.' })).toEqual({
-      source: 'website_customer_applications',
-      poa_verification: { status: 'verified', reasons: ['signer_identity_mismatch'], verified_at: '2026-12-07T10:00:00Z',
-        verified_by: 'admin-1', override_reason: 'Kontrollerat mot fullmaktsoriginal och firmatecknare.' },
-    })
   })
 })
 

@@ -19,6 +19,8 @@ const ASSERT = 'public.gridex_assert_supplier_switch_ready(uuid,uuid)'
 const id = (n: number) => `5e000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const COMPANY = id(1), OTHER_COMPANY = id(2), CUSTOMER = id(3), OTHER_CUSTOMER = id(4)
 const SITE = id(5), OTHER_SITE = id(6), POINT_A = id(7), POINT_B = id(8), FOREIGN_POINT = id(9), CONTRACT = id(10)
+// A point at the site without a customer, and one linked to the site only by customer_site_id.
+const CUSTOMERLESS_POINT = id(11), CUSTOMER_SITE_POINT = id(12)
 const AT = '2026-12-07T10:00:00Z'
 
 let seq = 1000
@@ -133,6 +135,8 @@ describe('20261208550000 supplier switch fullmakt send gate', () => {
     await seed(db, 'public.metering_points', { id: POINT_A, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE })
     await seed(db, 'public.metering_points', { id: POINT_B, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE, customer_site_id: SITE })
     await seed(db, 'public.metering_points', { id: FOREIGN_POINT, company_id: OTHER_COMPANY, customer_id: OTHER_CUSTOMER, site_id: SITE, customer_site_id: SITE })
+    await seed(db, 'public.metering_points', { id: CUSTOMERLESS_POINT, company_id: COMPANY, customer_id: null, site_id: SITE, customer_site_id: SITE })
+    await seed(db, 'public.metering_points', { id: CUSTOMER_SITE_POINT, company_id: COMPANY, customer_id: CUSTOMER, site_id: null, customer_site_id: SITE })
     await seed(db, 'public.customer_contracts', { id: CONTRACT, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE,
       customer_site_id: SITE, metering_point_id: POINT_A, status: 'signed' })
     await db.exec(`set session_replication_role = origin`)
@@ -188,6 +192,37 @@ describe('20261208550000 supplier switch fullmakt send gate', () => {
     for (const result of results) expect(result.ts, JSON.stringify(result.extra)).toBe(result.sql)
     // Supplier_Switch is not supplier_switch in either.
     expect(results.find((result) => JSON.stringify(result.extra).includes('Supplier_Switch'))).toMatchObject({ sql: null, ts: null })
+  })
+
+  it("applies the same metering point rule as TypeScript: the customer's point, linked by site_id or customer_site_id", async () => {
+    const site = { id: SITE, company_id: COMPANY, customer_id: CUSTOMER } as unknown as CustomerSiteRow
+    const point = (pointId: string, customerId: string | null, siteId: string | null, customerSiteId: string | null, companyId = COMPANY) =>
+      ({ id: pointId, company_id: companyId, customer_id: customerId, site_id: siteId, customer_site_id: customerSiteId, status: 'active' })
+    // As switchReadiness loads them: the site's points by site_id, and the points linked by either column.
+    const listed = [point(POINT_A, CUSTOMER, SITE, SITE), point(POINT_B, CUSTOMER, SITE, SITE), point(CUSTOMERLESS_POINT, null, SITE, SITE),
+      point(FOREIGN_POINT, OTHER_CUSTOMER, SITE, SITE, OTHER_COMPANY)] as unknown as MeteringPointRow[]
+    const linked = [...listed, point(CUSTOMER_SITE_POINT, CUSTOMER, null, SITE)] as unknown as MeteringPointRow[]
+    const results = []
+    for (const pointId of [POINT_A, CUSTOMERLESS_POINT, CUSTOMER_SITE_POINT, FOREIGN_POINT]) {
+      const row = fullmakt({ metering_point_id: pointId })
+      // A contract without a point: the point rule alone decides.
+      const sql = await inCase([row], async () => {
+        await db.exec('set local session_replication_role = replica')
+        await db.query(`update public.customer_contracts set metering_point_id = null where id = $1`, [CONTRACT])
+        await db.exec('set local session_replication_role = origin')
+        return governing()
+      })
+      const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints: listed, poaMeteringPoints: linked,
+        powersOfAttorney: [row as unknown as PowerOfAttorneyRow], meteringPointId: null, contractId: CONTRACT, now: new Date(AT) })
+      const ts = readiness.issues.some((issue) => issue.code.startsWith('power_of_attorney')) ? null : readiness.latestPowerOfAttorneyId
+      results.push({ pointId, sql: sql === row.id, ts: ts === row.id })
+    }
+    expect(results).toEqual([
+      { pointId: POINT_A, sql: true, ts: true },
+      { pointId: CUSTOMERLESS_POINT, sql: false, ts: false },
+      { pointId: CUSTOMER_SITE_POINT, sql: true, ts: true },
+      { pointId: FOREIGN_POINT, sql: false, ts: false },
+    ])
   })
 
   it('lets the newest matching fullmakt govern so a later revocation or pending claim is not bypassed', async () => {

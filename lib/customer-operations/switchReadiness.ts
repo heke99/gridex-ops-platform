@@ -251,6 +251,16 @@ export async function checkSupplierSwitchReadiness(
   const powersOfAttorney = await listPowersOfAttorneyByCustomerId(supabaseService, input.customerId, {
     companyId: input.companyId,
   })
+  // The fullmakt's point may be linked to the site by customer_site_id only,
+  // which the SQL gate accepts; a failed read only narrows the accepted points.
+  let poaMeteringPoints: MeteringPointRow[] = []
+  try {
+    const linked = await tenantSelect(input.companyId, 'metering_points', 'id,company_id,customer_id,site_id,customer_site_id')
+      .or(`site_id.eq.${site.id},customer_site_id.eq.${site.id}`)
+    if (!linked.error && Array.isArray(linked.data)) poaMeteringPoints = linked.data as unknown as MeteringPointRow[]
+  } catch {
+    poaMeteringPoints = []
+  }
 
   // The POA must cover the contract and its metering point at evaluation time.
   const siteReadiness = evaluateSiteSwitchReadiness({
@@ -259,6 +269,7 @@ export async function checkSupplierSwitchReadiness(
     powersOfAttorney,
     meteringPointId: targetMeteringPointId,
     contractId: effectiveContractId ?? undefined,
+    poaMeteringPoints,
     now: input.now,
   })
 

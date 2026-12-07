@@ -64,7 +64,7 @@ beforeEach(() => {
 })
 
 describe('the status form cannot sign a fullmakt awaiting verification', () => {
-  it.each(['signed', 'active', 'accepted', 'completed'])('refuses %s without saving', async (status) => {
+  it.each(['signed', 'active', 'accepted', 'completed', 'draft', 'sent'])('refuses %s without saving', async (status) => {
     await expect(createPowerOfAttorneyAction(form(status))).rejects.toThrow(/väntar på verifiering/)
     expect(mocks.savePowerOfAttorney).not.toHaveBeenCalled()
   })
@@ -78,9 +78,21 @@ describe('the status form cannot sign a fullmakt awaiting verification', () => {
     mocks.getPowerOfAttorneyById.mockResolvedValue({ id: 'poa-1', status: 'draft' })
     await createPowerOfAttorneyAction(form('sent'))
     expect(mocks.savePowerOfAttorney).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: 'sent' }))
-    expect(() => assertPoaStatusChangeAllowed('draft', 'signed')).not.toThrow()
-    expect(() => assertPoaStatusChangeAllowed('sent', 'signed')).not.toThrow()
-    expect(() => assertPoaStatusChangeAllowed('pending_verification', 'signed')).toThrow(/väntar på verifiering/)
+    expect(() => assertPoaStatusChangeAllowed({ status: 'draft' }, 'signed')).not.toThrow()
+    expect(() => assertPoaStatusChangeAllowed({ status: 'sent', metadata: {} }, 'signed')).not.toThrow()
+  })
+
+  it('follows the trigger rules: no detour via draft, no signing of an unverified claim from any status', () => {
+    const claim = (status: string, verification: string) => ({ status, metadata: { poa_verification: { status: verification } } })
+    expect(() => assertPoaStatusChangeAllowed(claim('pending_verification', 'pending_verification'), 'draft')).toThrow(/väntar på verifiering/)
+    expect(() => assertPoaStatusChangeAllowed(claim('pending_verification', 'pending_verification'), 'signed')).toThrow(/väntar på verifiering/)
+    for (const status of ['draft', 'sent', 'revoked', 'expired']) {
+      expect(() => assertPoaStatusChangeAllowed(claim(status, 'pending_verification'), 'signed')).toThrow(/väntar på verifiering/)
+    }
+    for (const exit of ['revoked', 'expired', 'rejected']) {
+      expect(() => assertPoaStatusChangeAllowed(claim('pending_verification', 'pending_verification'), exit)).not.toThrow()
+    }
+    expect(() => assertPoaStatusChangeAllowed(claim('revoked', 'verified'), 'signed')).not.toThrow()
   })
 
   it('requires a reasoned decision when the customer identity cannot be verified', () => {

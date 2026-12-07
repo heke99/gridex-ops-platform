@@ -49,12 +49,21 @@
 --    pending_verification. The manual verification on the customer card first
 --    signs the fullmakt and then turns this same draft row active
 --    (ensureAuthorizationScopeFromPowerOfAttorney); no second row is created.
--- 6. A fullmakt awaiting verification becomes usable (signed, accepted,
---    active, completed) only with a recorded verification decision:
---    metadata.poa_verification.status = 'verified', and an override reason of
---    at least 20 characters when its reasons include signer_identity_mismatch,
---    signer_identity_invalid or customer_identity_unverified. Every other path
---    (the status form on the customer card, a direct update) is refused.
+-- 6. A fullmakt awaiting verification is signed only by the verification RPC
+--    gridex_verify_power_of_attorney_v1 (SECURITY DEFINER): it checks
+--    gridex_can_write_company for the fullmakt's company, reads the reasons
+--    from the stored row, requires a reasoned decision of at least 20
+--    characters when they include signer_identity_mismatch,
+--    signer_identity_invalid or customer_identity_unverified, and in one
+--    transaction records metadata.poa_verification (verified, by, at,
+--    decision, reasons), sets status 'signed' and writes the audit entry.
+--    The trigger powers_of_attorney_verified_before_signed_tg (insert and
+--    update) refuses, outside that RPC: a change of metadata.poa_verification
+--    (an insert may record a pending assessment, never 'verified'); any
+--    transition to signed, accepted, active or completed of a row whose
+--    poa_verification status is set and is not 'verified', whatever its
+--    current status; and leaving pending_verification other than to revoked,
+--    expired or rejected. Rows without poa_verification are not affected.
 -- No stored data is changed.
 
 create or replace function public.gridex_normalize_swedish_identity(p_value text, p_kind text, p_today date)
@@ -233,36 +242,115 @@ language plpgsql
 set search_path to 'pg_catalog', 'pg_temp'
 as $$
 declare
-  v_verification jsonb := coalesce(new.metadata -> 'poa_verification', '{}'::jsonb);
-  v_reasons jsonb := case when jsonb_typeof(v_verification -> 'reasons') = 'array' then v_verification -> 'reasons' else '[]'::jsonb end;
+  v_rpc boolean := coalesce(current_setting('gridex.poa_verification_rpc', true), '') = 'on';
+  v_source jsonb;
+  v_source_status text;
 begin
-  if old.status is distinct from 'pending_verification'
-     or new.status not in ('signed', 'accepted', 'active', 'completed') then
+  if v_rpc then
     return new;
   end if;
-  if v_verification ->> 'status' is distinct from 'verified' then
-    raise exception using errcode = '23514', message = 'power_of_attorney_verification_required',
-      detail = 'A fullmakt awaiting verification is signed only through the recorded verification decision.';
+  if tg_op = 'INSERT' then
+    v_source := new.metadata -> 'poa_verification';
+    -- A new row may record a pending assessment, never a verification.
+    if v_source ->> 'status' = 'verified' then
+      raise exception using errcode = '42501', message = 'power_of_attorney_verification_metadata_protected',
+        detail = 'metadata.poa_verification is recorded only by gridex_verify_power_of_attorney_v1.';
+    end if;
+  else
+    if (new.metadata -> 'poa_verification') is distinct from (old.metadata -> 'poa_verification') then
+      raise exception using errcode = '42501', message = 'power_of_attorney_verification_metadata_protected',
+        detail = 'metadata.poa_verification is recorded only by gridex_verify_power_of_attorney_v1.';
+    end if;
+    v_source := old.metadata -> 'poa_verification';
+    if old.status = 'pending_verification' and new.status is distinct from old.status
+       and new.status not in ('revoked', 'expired', 'rejected') then
+      raise exception using errcode = '23514', message = 'power_of_attorney_verification_required',
+        detail = 'A fullmakt awaiting verification leaves that status only through gridex_verify_power_of_attorney_v1, or by being revoked, expired or rejected.';
+    end if;
   end if;
-  -- The same reasons as POA_VERIFICATION_OVERRIDE_REASONS in lib/customers/poaVerificationReview.ts.
-  if v_reasons ?| array['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified']
-     and length(btrim(coalesce(v_verification ->> 'override_reason', ''))) < 20 then
-    raise exception using errcode = '23514', message = 'power_of_attorney_verification_override_required',
-      detail = 'The signer is not shown to be the customer; a reasoned decision of at least 20 characters is required.';
+  v_source_status := v_source ->> 'status';
+  if new.status in ('signed', 'accepted', 'active', 'completed')
+     and (tg_op = 'INSERT' or new.status is distinct from old.status)
+     and v_source_status is not null and v_source_status <> 'verified' then
+    raise exception using errcode = '23514', message = 'power_of_attorney_verification_required',
+      detail = 'A fullmakt with an unverified website claim is signed only through gridex_verify_power_of_attorney_v1.';
   end if;
   return new;
 end;
 $$;
 
 comment on function public.gridex_power_of_attorney_verified_before_signed_v1() is
-  'Refuses pending_verification -> signed/accepted/active/completed unless metadata.poa_verification.status is verified, with an override reason (>= 20 characters) when the reasons require one.';
+  'Outside gridex_verify_power_of_attorney_v1: refuses changes of metadata.poa_verification (an insert may not record verified), any transition to signed/accepted/active/completed of a row whose poa_verification status is set and not verified, and leaving pending_verification other than to revoked/expired/rejected. Rows without poa_verification are not affected.';
 
 revoke all on function public.gridex_power_of_attorney_verified_before_signed_v1() from public, anon, authenticated;
 
 drop trigger if exists powers_of_attorney_verified_before_signed_tg on public.powers_of_attorney;
 create trigger powers_of_attorney_verified_before_signed_tg
-  before update of status on public.powers_of_attorney
+  before insert or update on public.powers_of_attorney
   for each row execute function public.gridex_power_of_attorney_verified_before_signed_v1();
+
+create or replace function public.gridex_verify_power_of_attorney_v1(p_power_of_attorney_id uuid, p_decision_reason text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'pg_catalog', 'pg_temp'
+as $$
+declare
+  v_poa public.powers_of_attorney%rowtype;
+  v_actor uuid := auth.uid();
+  v_reasons jsonb;
+  v_decision text := nullif(btrim(coalesce(p_decision_reason, '')), '');
+  v_override boolean;
+  v_verification jsonb;
+begin
+  select * into v_poa from public.powers_of_attorney where id = p_power_of_attorney_id for update;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'power_of_attorney_not_found';
+  end if;
+  if v_actor is null or public.gridex_can_write_company(v_poa.company_id) is not true then
+    raise exception using errcode = '42501', message = 'power_of_attorney_verification_forbidden';
+  end if;
+  if v_poa.status is distinct from 'pending_verification' then
+    raise exception using errcode = '23514', message = 'power_of_attorney_not_pending_verification';
+  end if;
+  -- The reasons come from the stored assessment, never from the caller.
+  v_reasons := case when jsonb_typeof(v_poa.metadata #> '{poa_verification,reasons}') = 'array'
+                    then v_poa.metadata #> '{poa_verification,reasons}' else '[]'::jsonb end;
+  v_override := v_reasons ?| array['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified'];
+  if v_override and length(coalesce(v_decision, '')) < 20 then
+    raise exception using errcode = '23514', message = 'power_of_attorney_verification_override_required',
+      detail = 'The signer is not shown to be the customer; a reasoned decision of at least 20 characters is required.';
+  end if;
+  v_verification := coalesce(v_poa.metadata -> 'poa_verification', '{}'::jsonb) || jsonb_build_object(
+    'status', 'verified', 'verified_by', v_actor, 'verified_at', now(), 'decision_reason', v_decision, 'reasons', v_reasons);
+
+  perform set_config('gridex.poa_verification_rpc', 'on', true);
+  update public.powers_of_attorney
+     set status = 'signed',
+         signed_at = coalesce(signed_at, now()),
+         metadata = jsonb_set(coalesce(metadata, '{}'::jsonb), '{poa_verification}', v_verification),
+         notes = case when nullif(btrim(coalesce(notes, '')), '') is null then 'Verifierad manuellt från kundkortet.'
+                      else notes || E'\n\nVerifierad manuellt från kundkortet.' end,
+         updated_by = v_actor
+   where id = v_poa.id and company_id = v_poa.company_id;
+  perform set_config('gridex.poa_verification_rpc', '', true);
+
+  insert into public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, old_values, new_values, metadata)
+  values (v_poa.company_id, v_actor, 'power_of_attorney', v_poa.id::text,
+          case when v_override then 'power_of_attorney.verification_override' else 'power_of_attorney.verified' end,
+          jsonb_build_object('status', 'pending_verification'), jsonb_build_object('status', 'signed'),
+          jsonb_build_object('customer_id', v_poa.customer_id, 'reasons', v_reasons, 'decision_reason', v_decision));
+
+  return jsonb_build_object('power_of_attorney_id', v_poa.id, 'status', 'signed', 'reasons', v_reasons,
+                            'override', v_override, 'decision_reason', v_decision);
+end;
+$$;
+
+comment on function public.gridex_verify_power_of_attorney_v1(uuid, text) is
+  'The only way to sign a fullmakt awaiting verification: company write access, reasons from the stored row, a reasoned decision (>= 20 characters) when they require one, metadata.poa_verification, status signed and the audit entry in one transaction.';
+
+revoke all on function public.gridex_verify_power_of_attorney_v1(uuid, text) from public, anon;
+grant execute on function public.gridex_verify_power_of_attorney_v1(uuid, text) to authenticated, service_role;
 
 -- public.gridex_commit_customer_application_provisioning: a website fullmakt awaiting verification binds the application workflow
 CREATE OR REPLACE FUNCTION public.gridex_commit_customer_application_provisioning(p_company_id uuid, p_customer_application_id uuid, p_customer_id uuid, p_customer_site_id uuid, p_metering_point_id uuid, p_contract_id uuid, p_power_of_attorney_id uuid, p_operation_id uuid, p_state text, p_snapshot jsonb DEFAULT '{}'::jsonb) RETURNS TABLE(operation_id uuid, state text, workflow_id uuid, continuation_job_id uuid)

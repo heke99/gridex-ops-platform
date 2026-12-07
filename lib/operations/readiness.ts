@@ -106,6 +106,9 @@ export function evaluateSiteSwitchReadiness(params: {
   meteringPointId?: string | null
   /** The contract the Z03 is for. When given, the fullmakt must be bound to it. */
   contractId?: string
+  /** Further metering points of the site, also those linked only by
+   * customer_site_id, for the fullmakt's point rule. */
+  poaMeteringPoints?: MeteringPointRow[]
   now?: Date
 }): SwitchReadinessResult {
   const { site, meteringPoints, powersOfAttorney } = params
@@ -116,7 +119,15 @@ export function evaluateSiteSwitchReadiness(params: {
     && (!site.company_id || point.company_id === site.company_id)
     && (!point.customer_id || point.customer_id === site.customer_id))
   const candidateMeteringPoint = selectCandidateMeteringPoint(sitePoints)
-  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, new Set(sitePoints.map(point => point.id)),
+  // The fullmakt's point, exactly as gridex_supplier_switch_power_of_attorney_v1:
+  // same company, the customer's point (a NULL customer_id does not qualify),
+  // linked to the site by site_id or customer_site_id.
+  const poaPointIds = new Set([...meteringPoints, ...(params.poaMeteringPoints ?? [])]
+    .filter(point => (!site.company_id || point.company_id === site.company_id)
+      && point.customer_id === site.customer_id
+      && (point.site_id === site.id || point.customer_site_id === site.id))
+    .map(point => point.id))
+  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, poaPointIds,
     params.meteringPointId !== undefined ? params.meteringPointId : candidateMeteringPoint?.id ?? null,
     params.contractId, powersOfAttorney)
 
