@@ -347,9 +347,9 @@ export async function freezeUnderlayBillingConfiguration(input: {
   // Lost the conditional UPDATE: another preparation committed a snapshot first (BILLNEG01.01). The identical
   // configuration is the same immutable freeze, so this run continues on it; any other stored configuration
   // is the existing "changed after snapshot" refusal. Nothing is overwritten either way.
-  const stored = await tenantDb(input.companyId)
+  const stored = await (tenantDb(input.companyId)
     .from('billing_underlays')
-    .select('id,billing_configuration_snapshot_sha256')
+    .select('id,billing_configuration_snapshot_sha256') as ReturnType<ReturnType<typeof supabaseService.from>['select']>)
     .eq('id', input.underlayId)
   if (stored.error) throw stored.error
   const rows = (stored.data ?? []) as Array<{ billing_configuration_snapshot_sha256?: unknown }>
