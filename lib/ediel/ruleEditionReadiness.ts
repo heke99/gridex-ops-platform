@@ -1,5 +1,5 @@
 // Beredskap: databasens gällande regelutgåva ska ha kodens datahash
-// (editionDataHash: regel-id, utvärderingstyp, perioder och parametrar).
+// (editionDataHash: regeldata som påverkar beteendet, perioder och parametrar).
 // Kommentarer och formatering i regelfilerna påverkar inte datahashen.
 // Utgåvan publiceras med en genererad migrering (scripts/generate-ediel-rule-edition-sql.cjs).
 import { editionDataHash, editionHash } from '@/lib/ediel/rules/registry'

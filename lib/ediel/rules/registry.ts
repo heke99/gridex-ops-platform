@@ -50,7 +50,8 @@ export function editionHash(): string {
 }
 
 /**
- * Datahash: sha256 över det som publiceras till SQL (regel-id, utvärderingstyp,
+ * Datahash: sha256 över det som publiceras till SQL (regel-id, kategori, steg, scope,
+ * helgflytt, utvardering, vidFel, kraverBilateral,
  * perioder och parametrar). Beredskapen jämför den med databasens utgåva.
  */
 export function editionDataHash(): string {

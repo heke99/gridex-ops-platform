@@ -12,6 +12,7 @@ const io = vi.hoisted(() => ({
   lt: [] as Array<[string, string]>,
   ackRows: [] as Array<Record<string, unknown>>,
   registered: [] as Array<Record<string, unknown>>,
+  perioder: null as null | Array<{ params: { langd: number; enhet: string } }>,
 }))
 
 vi.mock('@/lib/ediel/rules/registry', async (importOriginal) => {
@@ -23,7 +24,11 @@ vi.mock('@/lib/ediel/rules/registry', async (importOriginal) => {
     if (id === 'ACK-FRIST-30MIN' && key === 'langd') return stockholmDateForInstant(iso) >= '2026-12-31' ? 20 : 45
     return (actual.param as (i: string, k: string, a: Date | string) => unknown)(id, key, at)
   }) as typeof actual.param
-  return { ...actual, param }
+  const getRule = ((id: string) => {
+    const rule = (actual.getRule as (i: string) => Record<string, unknown>)(id)
+    return io.perioder && id === 'ACK-FRIST-30MIN' ? { ...rule, perioder: io.perioder } : rule
+  }) as typeof actual.getRule
+  return { ...actual, param, getRule }
 })
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -62,6 +67,7 @@ import { EDIEL_TECHNICAL_ACK_EXPECTATION_CONSTRAINTS, prepareEdielTechnicalExpec
 import { buildAckPolicy } from '@/lib/routes/routeReadiness'
 import { createInboundOverdueTasks } from '@/lib/inbound-mail/inboundOverdueMonitor'
 import { registerEdielFile } from '@/lib/ediel/fileEngine'
+import { edielAckDeadlineShortestMinutes } from '@/lib/ediel/ackDeadline'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 
@@ -76,6 +82,7 @@ beforeEach(() => {
   io.lt.length = 0
   io.registered.length = 0
   io.ackRows = []
+  io.perioder = null
   io.rpc.mockReset()
   io.rpc.mockResolvedValue({ data: true, error: null })
 })
@@ -167,5 +174,15 @@ describe('kvittensfristen läses ur registret', () => {
     expect(langdAnrop().map((call) => call.at)).toEqual(
       expect.arrayContaining(['2026-12-30T10:00:00.000Z', '2027-01-01T12:30:00.000Z', '2027-01-01T12:45:00.000Z']),
     )
+  })
+
+  it('förfiltreringens kortaste frist räknas om till minuter och kastar för okänd enhet', () => {
+    expect(edielAckDeadlineShortestMinutes()).toBe(30)
+    io.perioder = [{ params: { langd: 1, enhet: 'timmar' } }, { params: { langd: 45, enhet: 'minuter' } }]
+    expect(edielAckDeadlineShortestMinutes()).toBe(45)
+    io.perioder = [{ params: { langd: 2, enhet: 'timmar' } }, { params: { langd: 150, enhet: 'minuter' } }]
+    expect(edielAckDeadlineShortestMinutes()).toBe(120)
+    io.perioder = [{ params: { langd: 1, enhet: 'kalenderdagar' } }]
+    expect(() => edielAckDeadlineShortestMinutes()).toThrow('ediel_ack_deadline_unit_unsupported:kalenderdagar')
   })
 })

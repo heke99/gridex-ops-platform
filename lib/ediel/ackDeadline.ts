@@ -35,7 +35,22 @@ export function edielAckDeadlineMinutesOnDate(date: string): number {
   return edielAckDeadlineMinutesAt(`${date}T12:00:00Z`)
 }
 
-/** Den kortaste fristen i någon period: en säker förfiltrering innan fristen räknas per ankare. */
+const MINUTER_PER_ENHET: ReadonlyMap<string, number> = new Map([
+  ['minuter', 1],
+  ['timmar', 60],
+])
+
+/**
+ * Den kortaste fristen i minuter i någon period: en säker förfiltrering innan
+ * fristen räknas per ankare. Kastar för en enhet som inte kan räknas om till minuter.
+ */
 export function edielAckDeadlineShortestMinutes(): number {
-  return Math.min(...getRule(EDIEL_ACK_DEADLINE_RULE_ID).perioder.map((period) => period.params.langd))
+  return Math.min(
+    ...getRule(EDIEL_ACK_DEADLINE_RULE_ID).perioder.map((period) => {
+      const enhet: string = period.params.enhet
+      const faktor = MINUTER_PER_ENHET.get(enhet)
+      if (faktor === undefined) throw new Error(`ediel_ack_deadline_unit_unsupported:${enhet}`)
+      return period.params.langd * faktor
+    }),
+  )
 }

@@ -6,7 +6,8 @@
 // migrering skrivs aldrig om; en ändrad utgåva kräver en ny migrering.
 //
 // Utgåvan identifieras av datahashen (editionDataHash): sha256 över det som
-// publiceras (regel-id, utvärderingstyp, perioder och parametrar). En ändrad
+// publiceras (regel-id, kategori, steg, scope, helgflytt, utvardering, vidFel,
+// kraverBilateral, perioder och parametrar). En ändrad
 // kommentar eller formatering ger ingen ny utgåva. Källhashen (editionHash)
 // följer med för spårbarhet.
 //

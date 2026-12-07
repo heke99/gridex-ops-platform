@@ -131,6 +131,34 @@ describe('utgåvan i migreringarna', () => {
     const nyTyp = rules.map((rule) => ({ ...rule, utvardering: { typ: 'annan' } }))
     expect(editionDataHashOf(nyTyp)).not.toBe(editionDataHash())
   })
+
+  it('datahashen ändras när ett fält som påverkar beteendet ändras', () => {
+    const { editionDataHashOf, loadRules } = require('../scripts/generate-ediel-rule-index.cjs') as {
+      editionDataHashOf: (rules: unknown[]) => string
+      loadRules: (root: string) => { entries: Array<{ rule: Record<string, unknown> }> }
+    }
+    const rules = loadRules(root).entries.map((entry) => entry.rule)
+    expect(editionDataHashOf(rules)).toBe(editionDataHash())
+    type Regel = Record<string, unknown> & { utvardering: Record<string, unknown>; scope: Record<string, unknown>; vidFel: Record<string, unknown> }
+    const andringar: Record<string, (rule: Regel) => Regel> = {
+      helgflytt: (r) => ({ ...r, helgflytt: r.helgflytt === 'ingen' ? 'sfs1930_173' : 'ingen' }),
+      'utvardering.utford': (r) => ({ ...r, utvardering: { ...r.utvardering, utford: 'annat' } }),
+      'utvardering.kontroll': (r) => ({ ...r, utvardering: { ...r.utvardering, kontroll: 'annat' } }),
+      'utvardering.villkor': (r) => ({ ...r, utvardering: { ...r.utvardering, villkor: [{ falt: 'x', lika: 'y' }] } }),
+      'scope.riktning': (r) => ({ ...r, scope: { ...r.scope, riktning: r.scope.riktning === 'skickar' ? 'tar_emot' : 'skickar' } }),
+      'scope.roller': (r) => ({ ...r, scope: { ...r.scope, roller: ['DGI'] } }),
+      'vidFel.typ': (r) => ({ ...r, vidFel: { ...r.vidFel, typ: 'ERC', kod: '41' } }),
+      steg: (r) => ({ ...r, steg: r.steg === 'validering' ? 'kvittens' : 'validering' }),
+      kraverBilateral: (r) => ({ ...r, kraverBilateral: !r.kraverBilateral }),
+      kategori: (r) => ({ ...r, kategori: r.kategori === 'process' ? 'frist' : 'process' }),
+    }
+    for (const id of ['ACK-FRIST-30MIN', 'Z04L-FRIST']) {
+      for (const [falt, andra] of Object.entries(andringar)) {
+        const andrade = rules.map((rule) => (rule.id === id ? andra(rule as Regel) : rule))
+        expect(editionDataHashOf(andrade), `${id}: ${falt}`).not.toBe(editionDataHash())
+      }
+    }
+  })
 })
 
 describe('TS och SQL ger samma parametrar runt periodgränser', () => {

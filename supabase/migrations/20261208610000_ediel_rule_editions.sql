@@ -12,7 +12,7 @@ GRANT USAGE ON SCHEMA gridex_ediel_rules TO service_role;
 
 CREATE TABLE gridex_ediel_rules.editions (
   ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Datahash: det som publiceras (regel-id, utvärderingstyp, perioder, parametrar).
+  -- Datahash: det som publiceras (regeldata som påverkar beteendet, perioder, parametrar).
   -- Beredskapen jämför den med koden.
   edition_data_hash text NOT NULL CHECK (edition_data_hash ~ '^[0-9a-f]{64}$'),
   -- Källhash (EDIEL_RULE_EDITION_HASH) för spårbarhet till koden.
