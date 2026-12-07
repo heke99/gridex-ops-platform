@@ -51,7 +51,14 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
     && typeof invoicedTotal === 'number'
     && Number.isFinite(invoicedTotal)
     && invoicedTotal > 0
-  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDue ? 'Att betala' : 'Fakturabelopp'
+  // After a partial credit the customer owes the remaining amount, not the original total.
+  const creditedAmount = invoice.credited_amount
+  const remainingAmount = invoice.remaining_amount
+  const partlyCredited = typeof creditedAmount === 'number' && Number.isFinite(creditedAmount) && creditedAmount > 0
+    && typeof remainingAmount === 'number' && Number.isFinite(remainingAmount)
+  const paymentDueAfterCredit = paymentDue && (!partlyCredited || remainingAmount > 0)
+  const headlineAmount = paymentDueAfterCredit && partlyCredited ? remainingAmount : invoice.amount_inc_vat
+  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? 'Att betala' : 'Fakturabelopp'
   const hasRetiredCopy = invoiceFileAvailability === 'retired'
     || documents.some((document) => document.fileAvailability === 'retired')
 
@@ -81,7 +88,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
 
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-right">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{amountLabel}</p>
-            <p className="mt-2 text-3xl font-bold text-slate-950">{invoiceMoney(invoice.amount_inc_vat)}</p>
+            <p className="mt-2 text-3xl font-bold text-slate-950">{invoiceMoney(headlineAmount)}</p>
             <p className="mt-1 text-sm text-slate-500">inkl. moms</p>
           </div>
         </div>

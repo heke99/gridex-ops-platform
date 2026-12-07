@@ -80,4 +80,17 @@ describe('portal invoice credit line', () => {
   it.each([[0, 950], [null, null]])('shows no credit line when credited_amount is %s', async (credited, remaining) => {
     expect(await renderCredited(credited, remaining)).not.toContain('Krediterat:')
   })
+
+  it('shows the remaining amount as amount due after a partial credit (BILLNEG01.04)', async () => {
+    Object.assign(fixture, { status: 'sent', amount: 1250, paidAt: null, providerStatus: null, credited: 500, remaining: 750 })
+    const html = renderToStaticMarkup(await InvoicePage({ params: Promise.resolve({ id: 'test-invoice' }) }))
+    expect(html).toContain('>Att betala<')
+    expect(html).toMatch(/text-3xl font-bold text-slate-950">750,00\u00a0kr</)
+  })
+  it('keeps the neutral label when a credit leaves nothing to pay', async () => {
+    Object.assign(fixture, { status: 'sent', amount: 1250, paidAt: null, providerStatus: null, credited: 1250, remaining: 0 })
+    const html = renderToStaticMarkup(await InvoicePage({ params: Promise.resolve({ id: 'test-invoice' }) }))
+    expect(html).not.toContain('>Att betala<')
+    expect(html).toContain('>Fakturabelopp<')
+  })
 })
