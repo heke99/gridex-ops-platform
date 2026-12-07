@@ -5,13 +5,16 @@
 // outbound ediel_messages write (ACKs included). For a row without coverage it
 // scanned every outbound row of the environment, hashed each payload and
 // SQL-tokenized every row without coverage. 20261208530000 inspects those
-// legacy rows once and turns the check into one index lookup per key. The
-// result must stay the same, so every case runs once with the predecessor body
-// from 20260930171116 ("before") and once with the fix ("after") and the
-// outcomes and namespace rows must be identical.
+// legacy rows into a ledger and turns the check into one index lookup per key.
+// The result must stay the same, so every case runs once with the predecessor
+// body from 20260930171116 ("before") and once with the fix ("after") and the
+// outcomes and namespace rows must be identical. Where they deliberately
+// differ, the fix fails closed: a ledger built with other key-deciding bodies
+// stops reservations until inspect_legacy_v1() rebuilds it.
 //
 // A-KVITTENSUPPSLAG-INDEX: the ACK lookups by reference had no index that
-// starts with the reference. EXPLAIN must show the new indexes, also for the
+// starts with the reference. 20261208530100-20261208531100 add them, one
+// CREATE INDEX CONCURRENTLY per file. EXPLAIN must show them, also for the
 // generic plan that PostgREST's bound parameters can get.
 //
 // Disposable local Supabase only. Each case runs in ONE psql transaction that
@@ -19,9 +22,10 @@
 // which is exactly the shape of a row written before 20260930171116 (no
 // coverage). The namespace owner (reserve and the public RPC) runs unmocked. A
 // new outbound row is admitted in its BEFORE INSERT trigger order: reserve(NEW),
-// then the row is stored. "after" re-applies 20261208530000 inside the
-// transaction, which also shows that the backfill is idempotent on a stack that
-// already ran it. Synthetic references only; no personal data.
+// then the row is stored. "after" re-applies 20261208530000 (the only
+// transactional file) inside the transaction, which also shows that the
+// backfill is idempotent on a stack that already ran it. Synthetic references
+// only; no personal data.
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
@@ -30,7 +34,7 @@ import {describe,expect,it} from 'vitest'
 
 const DB='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 const MIGRATIONS=join(__dirname,'..','supabase','migrations')
-const FIX='20261208530000_ediel_wire_namespace_index_lookup.sql'
+const FIX='20261208530000_ediel_wire_namespace_legacy_ledger.sql'
 const PREDECESSOR='20260930171116_ediel_wire_reference_namespace.sql'
 const PREDECESSOR_RESERVE_SHA256='7ac69889ebbdcece738eaa5f344d38bef185dd135bcf0363206f160cf188d015'
 const lit=(value:unknown)=>"'"+String(value).replaceAll("'","''")+"'"
@@ -91,6 +95,20 @@ BEGIN
  UPDATE public.ediel_messages SET direction='inbound' WHERE id=p_id;
  PERFORM set_config('session_replication_role','origin',true);
 END $f$;
+-- A write with the trigger switched off (no reserve()).
+CREATE FUNCTION pg_temp.bypass_rewrite(p_id uuid,p_raw text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+ PERFORM set_config('session_replication_role','replica',true);
+ UPDATE public.ediel_messages SET raw_payload=p_raw WHERE id=p_id;
+ PERFORM set_config('session_replication_role','origin',true);
+END $f$;
+-- The documented follow-up after such writes; a no-op on a stack without the fix.
+CREATE FUNCTION pg_temp.rebuild() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+ IF to_regprocedure('gridex_ediel_wire_namespace.inspect_legacy_v1()') IS NOT NULL THEN
+  EXECUTE 'SELECT gridex_ediel_wire_namespace.inspect_legacy_v1()';
+ END IF;
+END $f$;
 CREATE FUNCTION pg_temp.remove(p_id uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
  PERFORM set_config('session_replication_role','replica',true);
@@ -116,7 +134,7 @@ CREATE FUNCTION pg_temp.ledger(p_ids uuid[]) RETURNS bigint LANGUAGE plpgsql AS 
 DECLARE n bigint;
 BEGIN
  IF to_regclass('gridex_ediel_wire_namespace.legacy_sources') IS NULL THEN RETURN NULL; END IF;
- EXECUTE 'SELECT count(*) FROM gridex_ediel_wire_namespace.legacy_sources WHERE source_message_id=ANY($1)' INTO n USING p_ids;
+ EXECUTE 'SELECT count(DISTINCT source_message_id) FROM gridex_ediel_wire_namespace.legacy_sources WHERE source_message_id=ANY($1)' INTO n USING p_ids;
  RETURN n;
 END $f$;
 CREATE FUNCTION pg_temp.plan(p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $f$
@@ -149,8 +167,11 @@ const rpc=(company:string,id:string)=>`SELECT public.ediel_reserve_wire_referenc
 const rewrite=(id:string,raw:string)=>`SELECT pg_temp.rewrite(${lit(id)},${lit(raw)})`
 const inbound=(id:string)=>`SELECT pg_temp.turn_inbound(${lit(id)})`
 const remove=(id:string)=>`SELECT pg_temp.remove(${lit(id)})`
+const bypassRewrite=(id:string,raw:string)=>`SELECT pg_temp.bypass_rewrite(${lit(id)},${lit(raw)})`
+const bypassInsert=(r:Row)=>`SELECT pg_temp.store(${args(r)})`
+const REBUILD='SELECT pg_temp.rebuild()'
 
-type Case={name:string;legacy:Row[];steps:string[];ids:string[];expected:string[]}
+type Case={name:string;legacy:Row[];steps:string[];ids:string[];expected:string[];ledger?:number}
 type Outcome={steps:string[];state:unknown;ledger:number|null}
 function runCase(mode:Mode,c:Case):Outcome{
  const steps=c.steps.map((step,n)=>`INSERT INTO pg_temp.steps VALUES(${n},pg_temp.attempt($step$${step}$step$));`).join('\n')
@@ -234,6 +255,17 @@ function cases():Case[]{
    steps:[rewrite(old.id,replaced),admit(formerKeys),admit(newUnb)],ids:[old.id,formerKeys.id,newUnb.id],expected:['ok','ok',COLLISION]})
  }
  {
+  const sender=s(),before={interchange:i(),document:d(),ide:t()},changed={interchange:i(),document:d(),ide:t()},added={interchange:i(),document:d(),ide:t()}
+  const old=row(a,'test',utilts({sender,env:'test',...before}))
+  const late=row(a,'test',utilts({sender,env:'test',...added}))
+  const formerKeys=row(b,'test',utilts({sender,env:'test',...before}))
+  const changedKeys=row(b,'test',utilts({sender,env:'test',...changed}))
+  const addedKeys=row(b,'test',utilts({sender,env:'test',...added}))
+  list.push({name:'rows changed or added with the trigger off count once the ledger is rebuilt',legacy:[old],
+   steps:[bypassRewrite(old.id,utilts({sender,env:'test',...changed})),bypassInsert(late),REBUILD,admit(formerKeys),admit(changedKeys),admit(addedKeys)],
+   ids:[old.id,late.id,formerKeys.id,changedKeys.id,addedKeys.id],expected:['ok','ok','ok','ok',COLLISION,COLLISION],ledger:2})
+ }
+ {
   const sender=s()
   const fresh=row(a,'test',utilts({sender,env:'test',interchange:i(),document:d(),ide:t()}))
   const copy={...fresh,id:randomUUID(),company:b}
@@ -249,8 +281,46 @@ describe('wire-namespace reservation without the full legacy scan (A-NAMNRYMD-TR
   expect(before.steps).toEqual(c.expected)
   expect(after.steps).toEqual(before.steps)
   expect(after.state).toEqual(before.state)
-  // Every seeded legacy row was inspected into the ledger exactly once.
-  expect(after.ledger).toBe(c.legacy.length)
+  // Every legacy row was inspected into the ledger.
+  expect(after.ledger).toBe(c.ledger??c.legacy.length)
+ },180000)
+
+ it('fails closed when a key-deciding body changes, until the ledger is rebuilt',()=>{
+  const a=randomUUID(),b=randomUUID(),sender='S'+tag()
+  const refs=()=>({interchange:'I'+tag(),document:'D'+tag(),ide:'T'+tag()})
+  const old=row(a,'test',utilts({sender,env:'test',...refs()}))
+  const covered=row(a,'test',utilts({sender,env:'test',...refs()}))
+  const fresh=row(b,'test',utilts({sender,env:'test',...refs()}))
+  const fresh2=row(b,'test',utilts({sender,env:'test',...refs()}))
+  const copy={...old,id:randomUUID(),company:b}
+  // What a later migration does: replace the body (here: append a comment).
+  const redefine=(fn:string)=>`DO $r$DECLARE f record;BEGIN
+ SELECT p.prosrc,pg_get_functiondef(p.oid) d INTO STRICT f FROM pg_proc p WHERE p.oid=${lit(fn)}::regprocedure;
+ EXECUTE replace(f.d,f.prosrc,f.prosrc||E'\\n-- redefined by a later migration\\n');END$r$;`
+  const step=(n:number,sql:string)=>`INSERT INTO pg_temp.steps VALUES(${n},pg_temp.attempt($step$${sql}$step$));`
+  const out=psql<{steps:string[];fingerprints:number}>(`BEGIN;
+${PRELUDE}
+${legacy(old)}
+${install('after')}
+${step(0,admit(covered))}
+${redefine('gridex_ediel_wire_namespace.keys(text)')}
+${step(1,admit(fresh))}
+${step(2,rpc(a,covered.id))}
+${step(3,admit(copy))}
+${step(4,REBUILD)}
+${step(5,admit(fresh))}
+${step(6,admit(copy))}
+${redefine('gridex_utilts_binding.wire_tokens_v1(text)')}
+${step(7,admit(fresh2))}
+${step(8,REBUILD)}
+${step(9,admit(fresh2))}
+SELECT jsonb_build_object('steps',(SELECT jsonb_agg(outcome ORDER BY n) FROM pg_temp.steps),
+ 'fingerprints',(SELECT count(DISTINCT keys_fingerprint) FROM gridex_ediel_wire_namespace.legacy_sources WHERE source_message_id=${lit(old.id)}::uuid));
+ROLLBACK;`)
+  const STALE='ediel_wire_reference_legacy_ledger_stale'
+  expect(out.steps).toEqual(['ok',STALE,'ok',STALE,'ok','ok',COLLISION,STALE,'ok','ok'])
+  // The legacy row was re-inspected under each of the three fingerprints.
+  expect(out.fingerprints).toBe(3)
  },180000)
 
  it('a reservation does one index lookup per key instead of tokenizing every legacy row',()=>{
@@ -259,15 +329,14 @@ describe('wire-namespace reservation without the full legacy scan (A-NAMNRYMD-TR
   const fresh=row(other,'test',utilts({sender,env:'test',interchange:'F'+tag(),document:'FD'+tag(),ide:'FT'+tag()}))
   const colliding=row(other,'test',utilts({sender,env:'test',interchange:'C'+tag(),document:'CD'+tag(),ide:`LT${probe}`}))
   // The per-key statement of the new reserve() body, with its PL/pgSQL values as parameters.
-  const lookup=`SELECT EXISTS(WITH hit AS MATERIALIZED(SELECT l.source_message_id FROM gridex_ediel_wire_namespace.legacy_keys l
+  const lookup=`SELECT EXISTS(WITH hit AS MATERIALIZED(SELECT l.source_message_id,l.payload_sha256 FROM gridex_ediel_wire_namespace.legacy_keys l
   WHERE l.environment=$1 AND l.sender_namespace=$2 AND l.application_namespace=$3 AND l.reference_kind=$4 AND l.wire_reference=$5
-   AND l.source_message_id<>$6)
- SELECT FROM hit JOIN gridex_ediel_wire_namespace.legacy_sources s ON s.source_message_id=hit.source_message_id
-  JOIN public.ediel_messages e ON e.id=hit.source_message_id
+   AND l.keys_fingerprint=$6 AND l.source_message_id<>$7)
+ SELECT FROM hit JOIN public.ediel_messages e ON e.id=hit.source_message_id
  WHERE e.direction='outbound' AND e.environment=$1 AND left(e.raw_payload,3) IN('UNA','UNB')
-  AND encode(sha256(convert_to(e.raw_payload,'UTF8')),'hex')=s.payload_sha256
-  AND NOT EXISTS(SELECT FROM gridex_ediel_wire_namespace.coverage c WHERE c.source_message_id=e.id AND c.payload_sha256=s.payload_sha256))`
-  const execute=`EXECUTE legacy_lookup('test',${lit(sender)},'23-DDQ-E66-T','IDE','LT${probe}','${randomUUID()}')`
+  AND encode(sha256(convert_to(e.raw_payload,'UTF8')),'hex')=hit.payload_sha256
+  AND NOT EXISTS(SELECT FROM gridex_ediel_wire_namespace.coverage c WHERE c.source_message_id=e.id AND c.payload_sha256=hit.payload_sha256))`
+  const execute=`EXECUTE legacy_lookup('test',${lit(sender)},'23-DDQ-E66-T','IDE','LT${probe}',gridex_ediel_wire_namespace.keys_fingerprint_v1(),'${randomUUID()}')`
   type Measure={steps:string[];before:Counters;after:Counters;ms:number;custom?:Plan;generic?:Plan}
   type Counters={keys:number;tokens:number;tables:Record<string,{seq:number;idx:number}>}
   type Plan={Plan:PlanNode}
@@ -281,7 +350,7 @@ CREATE TEMP TABLE probe AS SELECT pg_temp.counters() c,clock_timestamp() t;
 INSERT INTO pg_temp.steps VALUES(0,pg_temp.attempt($step$${admit(fresh)}$step$));
 CREATE TEMP TABLE probe_after AS SELECT pg_temp.counters() c,clock_timestamp() t;
 INSERT INTO pg_temp.steps VALUES(1,pg_temp.attempt($step$${admit(colliding)}$step$));
-${mode==='after'?`PREPARE legacy_lookup(text,text,text,text,text,uuid) AS ${lookup};
+${mode==='after'?`PREPARE legacy_lookup(text,text,text,text,text,text,uuid) AS ${lookup};
 CREATE TEMP TABLE plan_custom AS SELECT pg_temp.plan(${lit(execute)}) p;
 SET LOCAL plan_cache_mode=force_generic_plan;
 CREATE TEMP TABLE plan_generic AS SELECT pg_temp.plan(${lit(execute)}) p;`:''}
