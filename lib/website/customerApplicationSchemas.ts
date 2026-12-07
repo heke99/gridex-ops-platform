@@ -8,6 +8,7 @@ import {
   canonicalSwedishOrganizationNumber,
   canonicalSwedishPersonalNumber,
   normalizeSwedishIdentityNumber,
+  type NormalizedSwedishIdentity,
   type SwedishIdentityKind,
 } from "@/lib/validation/customerFields";
 
@@ -398,12 +399,15 @@ export function assessWebsitePoaVerification(input: {
   today?: Date;
 }): WebsitePoaVerification {
   const reasons: WebsitePoaVerificationReason[] = ["signature_not_verified"];
-  const signer = normalizeSwedishIdentityNumber(input.signerIdentityNumber, "person", input.today);
+  // A claim is only matched on a complete identity: a wrong check digit counts
+  // as invalid here (the reasons guide staff; the status is pending either way).
+  const verified = (identity: NormalizedSwedishIdentity | null) => (identity?.checksumValid ? identity : null);
+  const signer = verified(normalizeSwedishIdentityNumber(input.signerIdentityNumber, "person", input.today));
   if (!signer) reasons.push("signer_identity_invalid");
   const business = input.customer?.customer_type === "business";
-  const customer = business
+  const customer = verified(business
     ? normalizeSwedishIdentityNumber(input.customer?.org_number, "organization", input.today)
-    : normalizeSwedishIdentityNumber(input.customer?.personal_number, "person", input.today);
+    : normalizeSwedishIdentityNumber(input.customer?.personal_number, "person", input.today));
   // A sole trader's organisation number is the owner's personnummer as 10 digits.
   const signerMatchesCustomer = Boolean(
     signer && customer && customer.kind !== "organization_number" &&

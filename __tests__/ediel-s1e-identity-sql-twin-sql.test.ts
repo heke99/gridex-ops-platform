@@ -2,7 +2,8 @@
 // Behaviour tests for supabase/migrations/20261208560000_swedish_identity_normalisation_and_web_poa_provisioning.sql
 // against the complete GEN export. The migration text runs verbatim.
 //  - gridex_normalize_swedish_identity returns exactly what normalizeSwedishIdentityNumber returns
-//    for the same input and Stockholm date (one table, both implementations).
+//    for the same input and Stockholm date (one table, both implementations). Both are format
+//    only: a wrong check digit is normalised, and TypeScript reports it as checksumValid false.
 //  - Each replaced Ediel function differs from the GEN capture only in its identity expression.
 //  - gridex_commit_customer_application_provisioning accepts a website fullmakt awaiting
 //    verification, and an authorization scope of such a fullmakt stays draft.
@@ -66,14 +67,24 @@ const NORMALISED = (alias: string) =>
   `public.gridex_swedish_legal_identity_v1(${alias}.org_number,${alias}.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date)`
 
 const DATES = ['2026-12-07', '2026-12-08', '2000-03-01', '2099-06-15']
+// Valid format and date, wrong check digit: normalised, checksumValid false. 199001011234 is the
+// identity of the locked native fixtures.
+const WRONG_CHECK_DIGIT: Array<[string, 'person' | 'organization', string]> = [
+  ['811218-9875', 'person', '198112189875'], ['198112189875', 'person', '198112189875'],
+  ['199001011234', 'person', '199001011234'], ['19900101-1234', 'person', '199001011234'],
+  ['900101+1234', 'person', '189001011234'], ['701063-2392', 'person', '197010632392'],
+  ['556036-0794', 'organization', '5560360794'], ['16556036-0794', 'organization', '5560360794'],
+  ['19900101-1234', 'organization', '9001011234'],
+]
 const VALUES = [
   '8112189876', '811218-9876', '811218+9876', '198112189876', '19811218-9876', ' 811218 9876 ', ' 811218-9876 ',
-  '811218-9875', '811318-9876', '208112189876', '168112189876', '188112189876',
+  '811318-9876', '810230-9876', '811200-9876', '810018-9876', '208112189876', '168112189876', '188112189876',
   '261231-1239', '261231+1239', '261201-1235', '261201+1235', '261208-1238', '202612081238', '202612071239',
   '000229-1235', '000229+1235', '190002291235', '200002291235',
   '701063-2391', '197010632391', '0101012383', '010101-2383',
   '5560360793', '556036-0793', '165560360793', '16556036-0793', '556036-0794', '175560360793',
   'abc8112189876', 'synthetic-identity', '12345', '', '   ', '+',
+  ...WRONG_CHECK_DIGIT.map(([value]) => value),
 ]
 
 describe('20261208560000 Swedish identity normalisation and website POA provisioning', () => {
@@ -153,12 +164,23 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
     expect(await sqlNormalise('19811218-9876', 'organization', '2026-12-07')).toBe('8112189876')
     expect(await sqlNormalise('16556036-0793', 'organization', '2026-12-07')).toBe('5560360793')
     expect(await sqlNormalise('208112189876', 'person', '2026-12-07')).toBeNull()
+    expect(await sqlNormalise('810230-9876', 'person', '2026-12-07')).toBeNull()
+  })
+
+  it('normalises a valid format with a wrong check digit in both, and TypeScript reports the check digit', async () => {
+    for (const [value, kind, expected] of WRONG_CHECK_DIGIT) {
+      const ts = normalizeSwedishIdentityNumber(value, kind, new Date('2026-12-07T12:00:00Z'))
+      expect({ value, kind, ts }).toEqual({ value, kind, ts: expect.objectContaining({ value: expected, checksumValid: false }) })
+      expect({ value, kind, sql: await sqlNormalise(value, kind, '2026-12-07') }).toEqual({ value, kind, sql: expected })
+    }
+    expect(normalizeSwedishIdentityNumber('811218-9876', 'person', new Date('2026-12-07T12:00:00Z'))?.checksumValid).toBe(true)
   })
 
   it('applies the PRODAT qualifier rule like resolveSwedishProdatCustomerIdentity', async () => {
     const cases: Array<[string | null, string | null]> = [
       ['556036-0793', '811218-9876'], [null, '811218-9876'], ['', '19811218-9876'], ['19811218-9876', null],
-      ['556036-0794', '811218-9876'], [null, '811218-9875'], [null, null],
+      ['556036-0794', '811218-9876'], [null, '811218-9875'], [null, '199001011234'], ['556036-07940', '811218-9876'],
+      [null, '811318-9876'], [null, null],
     ]
     for (const [org, personal] of cases) {
       const sql = (await db.query<{ v: string | null }>(`select public.gridex_swedish_legal_identity_v1($1, $2, $3::date) as v`,

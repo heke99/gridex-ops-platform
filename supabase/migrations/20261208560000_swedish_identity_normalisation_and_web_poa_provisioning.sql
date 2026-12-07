@@ -4,9 +4,13 @@
 --    normalizeSwedishIdentityNumber in lib/validation/customerFields.ts and
 --    returns the same value for the same input and Europe/Stockholm date:
 --    personnummer and samordningsnummer as 12 digits, organisationsnummer
---    (also a sole trader's) as 10 digits, NULL when invalid. The date is a
---    parameter because the century of a 10-digit personnummer depends on it
---    and an IMMUTABLE function cannot read the clock.
+--    (also a sole trader's) as 10 digits, NULL for an invalid format or date.
+--    The normalisation is format only: a wrong check digit is still
+--    normalised, so stored identities are sent and compared as before until
+--    the identity backfill (the TypeScript side reports the check digit as a
+--    readiness warning). The date is a parameter because the century of a
+--    10-digit personnummer depends on it and an IMMUTABLE function cannot
+--    read the clock.
 --    gridex_swedish_legal_identity_v1(org, personal, today) applies it with
 --    the PRODAT qualifier rule: SE1 when an organisation number is stored.
 -- 2. Every function below that compares a received or bound NAD+UD identity
@@ -46,7 +50,6 @@ declare
   v_raw text := btrim(coalesce(p_value, ''), v_trim);
   v_digits text := regexp_replace(v_raw, '[^0-9]', '', 'g');
   v_ten text;
-  v_checksum integer;
   v_month integer;
   v_day integer;
   v_year integer;
@@ -60,11 +63,7 @@ begin
   if p_kind = 'organization' then
     v_ten := case when length(v_digits) = 12 and left(v_digits, 2) = '16' then substr(v_digits, 3) else v_digits end;
     if v_ten ~ '^[0-9]{10}$' and substr(v_ten, 3, 1)::integer >= 2 then
-      select sum(case when d > 9 then d - 9 else d end) into v_checksum
-        from (select substr(v_ten, i, 1)::integer * (2 - ((i - 1) % 2)) as d from generate_series(1, 10) as i) as digits;
-      if v_checksum % 10 = 0 then
-        return v_ten;
-      end if;
+      return v_ten;
     end if;
     -- A sole trader's organisation number is the owner's personnummer: 10 digits.
     v_person := public.gridex_normalize_swedish_identity(v_raw, 'person', p_today);
@@ -73,11 +72,6 @@ begin
 
   v_ten := case when length(v_digits) = 12 then substr(v_digits, 3) else v_digits end;
   if v_ten !~ '^[0-9]{10}$' then
-    return null;
-  end if;
-  select sum(case when d > 9 then d - 9 else d end) into v_checksum
-    from (select substr(v_ten, i, 1)::integer * (2 - ((i - 1) % 2)) as d from generate_series(1, 10) as i) as digits;
-  if v_checksum % 10 <> 0 then
     return null;
   end if;
   v_month := substr(v_ten, 3, 2)::integer;
@@ -128,7 +122,7 @@ end;
 $$;
 
 comment on function public.gridex_normalize_swedish_identity(text, text, date) is
-  'SQL twin of normalizeSwedishIdentityNumber (lib/validation/customerFields.ts). kind person: personnummer/samordningsnummer as 12 digits; kind organization: organisationsnummer (or a sole trader''s personnummer) as 10 digits. p_today is the Europe/Stockholm date. NULL when invalid.';
+  'SQL twin of normalizeSwedishIdentityNumber (lib/validation/customerFields.ts). kind person: personnummer/samordningsnummer as 12 digits; kind organization: organisationsnummer (or a sole trader''s personnummer) as 10 digits. p_today is the Europe/Stockholm date. Format only: NULL for an invalid format or date; the check digit is not checked.';
 
 create or replace function public.gridex_swedish_legal_identity_v1(p_org_number text, p_personal_number text, p_today date)
 returns text
@@ -148,7 +142,7 @@ as $$
 $$;
 
 comment on function public.gridex_swedish_legal_identity_v1(text, text, date) is
-  'The normalised PRODAT end-user identity of a stored customer: SE1 (10 digits) when an organisation number is stored, else SE2 (12 digits). NULL when the deciding value is invalid.';
+  'The normalised PRODAT end-user identity of a stored customer: SE1 (10 digits) when an organisation number is stored, else SE2 (12 digits). NULL when the deciding value has an invalid format or date.';
 
 revoke all on function public.gridex_normalize_swedish_identity(text, text, date) from public, anon, authenticated;
 revoke all on function public.gridex_swedish_legal_identity_v1(text, text, date) from public, anon, authenticated;

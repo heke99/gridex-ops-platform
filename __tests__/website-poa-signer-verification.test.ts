@@ -111,8 +111,11 @@ describe('assessWebsitePoaVerification', () => {
     }
   })
   it('records a customer without a valid identity', () => {
+    // The normalisation is format only; a claim is matched only on a complete identity.
     expect(assess(PERSON, { customer_type: 'private', personal_number: '811218-9875' }))
       .toMatchObject({ reasons: ['signature_not_verified', 'customer_identity_unverified'] })
+    expect(assess(PERSON, { customer_type: 'business', org_number: '556036-0794' }))
+      .toMatchObject({ reasons: ['signature_not_verified', 'customer_identity_unverified'], customerIdentityKind: null })
   })
   it('flags a business signer for manual authority review', () => {
     expect(assess(PERSON, { customer_type: 'business', org_number: '556036-0793' }))

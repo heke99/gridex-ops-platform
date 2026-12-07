@@ -27,12 +27,32 @@ function field(customer: CustomerIdentitySource, key: string): string | null {
  * century (P 26.A r4 §2.6, Bil. 4 s. 126). A sole trader's organisation number
  * is the owner's personnummer, sent as 10 digits under SE1. The database
  * compares received and bound identities with the same normalisation
- * (gridex_swedish_legal_identity_v1). An invalid value stops the build instead
- * of reaching the grid owner as 42/227. */
+ * (gridex_swedish_legal_identity_v1). An invalid format or date stops the build
+ * instead of reaching the grid owner as 42/227. A wrong check digit does not:
+ * stored identities are corrected by the identity backfill, and readiness
+ * warns until then (customerIdentityChecksumValid). */
 function legalIdentityValue(value: string, qualifier: SwedishProdatEndUserQualifier): string {
   const normalized = normalizeSwedishIdentityNumber(value, qualifier === 'SE1' ? 'organization' : 'person')
   if (!normalized) throw new Error('prodat_customer_identity_invalid')
   return normalized.value
+}
+
+/** Check digit of the legal identity PRODAT sends for this customer (the same
+ * source field and qualifier as resolveSwedishProdatCustomerIdentity). null
+ * when there is no identity or its format is invalid; the build reports the
+ * latter. Only false means a sendable identity with a wrong check digit. */
+export function customerIdentityChecksumValid(customer: CustomerIdentitySource, today?: Date): boolean | null {
+  let organisationNumber: string | null
+  let personalNumber: string | null
+  try {
+    organisationNumber = field(customer, 'org_number')
+    personalNumber = field(customer, 'personal_number')
+  } catch {
+    return null
+  }
+  const stored = organisationNumber ?? personalNumber
+  if (!stored) return null
+  return normalizeSwedishIdentityNumber(stored, organisationNumber ? 'organization' : 'person', today)?.checksumValid ?? null
 }
 
 /**

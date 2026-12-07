@@ -13,6 +13,9 @@ const dbMocks = vi.hoisted(() => ({
   findOpenSupplierSwitchRequestForSite: vi.fn(),
 }))
 
+// The customer row read for the identity check-digit warning (null: none stored).
+const customerRow = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }))
+
 const collaboratorMocks = vi.hoisted(() => ({
   evaluateSupplierSwitchSchedule: vi.fn(),
   findActiveSwitchLifecycleBlock: vi.fn(),
@@ -48,7 +51,9 @@ vi.mock('@/lib/supabase/service', () => ({
                   request_type: 'switch', prodat_variant: 'L', prodat_reason: 'Z22',
                   requested_start_date: '2026-06-15',
                 }, error: null, count: 1 }
-              : { data: null, error: null, count: 1 }
+              : table === 'customers'
+                ? { data: customerRow.current, error: null, count: 1 }
+                : { data: null, error: null, count: 1 }
       const builder = {
         select: () => builder,
         eq: () => builder,
@@ -311,6 +316,7 @@ const BASE_INPUT = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  customerRow.current = null
   primeHappyPath()
 })
 
@@ -507,5 +513,43 @@ describe('checkSupplierSwitchReadiness binds the fullmakt to the switch contract
     const result = await checkSupplierSwitchReadiness(BASE_INPUT)
     expect(result.ready).toBe(false)
     expect(poaCodes(result)).toEqual(['power_of_attorney_not_signed'])
+  })
+})
+
+// ediel-defect: D4-ID-FORMAT
+// The normalisation is format only, so a stored identity with a wrong check
+// digit is still sent (until the identity backfill). Readiness warns without
+// blocking; 199001011234 is the identity of the locked native fixtures.
+describe('checkSupplierSwitchReadiness warns about an identity with a wrong check digit', () => {
+  const identityWarnings = (result: Awaited<ReturnType<typeof checkSupplierSwitchReadiness>>) =>
+    result.warnings.filter((warning) => warning.code === 'customer_identity_checksum_invalid')
+
+  it.each([
+    [{ personal_number: '199001011234' }],
+    [{ personal_number: '811218-9875' }],
+    [{ org_number: '556036-0794', personal_number: '811218-9876' }],
+  ])('warns but stays ready for %j', async (customer) => {
+    customerRow.current = customer
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(true)
+    expect(result.blockers).toEqual([])
+    expect(identityWarnings(result)).toEqual([{
+      code: 'customer_identity_checksum_invalid',
+      message: expect.stringContaining('fel kontrollsiffra'),
+      source: 'legal',
+    }])
+    expect(result.readinessSnapshot.warnings).toEqual(result.warnings)
+  })
+
+  it.each([
+    [{ personal_number: '811218-9876' }],
+    [{ org_number: '556036-0793', personal_number: '811218-9875' }],
+    [{ personal_number: null, org_number: null }],
+    [null],
+  ])('does not warn for %j', async (customer) => {
+    customerRow.current = customer
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(true)
+    expect(identityWarnings(result)).toEqual([])
   })
 })

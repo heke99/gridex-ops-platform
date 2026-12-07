@@ -16,6 +16,8 @@ import type { SupplierSwitchRequestRow, SwitchReadinessResult } from '@/lib/oper
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { isUuid } from '@/lib/validation/uuid'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { customerIdentityChecksumValid } from '@/lib/ediel/prodat/customerIdentity'
 
 /**
  * Unified supplier switch readiness.
@@ -304,6 +306,25 @@ export async function checkSupplierSwitchReadiness(
         source: 'legal',
       })
     }
+  }
+
+  // 1c. Customer legal identity. PRODAT sends the stored identity whenever its
+  // format is valid; a wrong check digit is a warning, not a blocker, until the
+  // identity backfill corrects stored data. The read is advisory: on failure no
+  // warning is added and the PRODAT build still enforces the format.
+  try {
+    const { data: customerIdentity } = await tenantSelect(input.companyId, 'customers', 'org_number,personal_number')
+      .eq('id', input.customerId)
+      .maybeSingle()
+    if (customerIdentityChecksumValid(customerIdentity as Record<string, unknown> | null, input.now) === false) {
+      warnings.push({
+        code: 'customer_identity_checksum_invalid',
+        message: 'Kundens person- eller organisationsnummer har fel kontrollsiffra. Kontrollera identiteten mot kundens underlag; bytet skickas med det lagrade numret.',
+        source: 'legal',
+      })
+    }
+  } catch {
+    // Advisory only; see above.
   }
 
   // 2. Exact agreement chain. Missing schema is fail-closed: neither service
