@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { attemptWebhookFanoutFastPath, emitDomainEvent, replayScopedDomainEvent } from '@/lib/events/domainEvents'
 import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addressIntake'
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
@@ -1277,9 +1277,19 @@ function normalizedMeteringPointId(value: string): string | null {
   return value.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null
 }
 
+/** One task per company, customer and held point. The deterministic primary key makes
+ * concurrent syncs create a single task without a new constraint; a closed task stays closed. */
+function meteringPointOwnerConflictTaskId(companyId: string, customerId: string, pointId: string): string {
+  const hex = createHash('sha256')
+    .update(`gridex:metering-point-owner-conflict:v1:${companyId}:${customerId}:${pointId}`)
+    .digest('hex')
+  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
 /** metering_points has one row per company and point, and a supply period needs the point's
- * customer. A point another customer of the company holds therefore needs a move or a supplier
- * change before it can be linked: it becomes one open operator task, never a silent drop.
+ * customer. A point another customer of the company holds therefore needs a verified move or
+ * supplier change before it can be linked: it becomes one operator task, never a silent drop.
  * Time-bound customers per metering point belong to step 9 of the Ediel correction plan.
  * Returns false when the unique violation is not another customer's point. */
 async function openMeteringPointOwnerConflictTask(input: {
@@ -1287,6 +1297,7 @@ async function openMeteringPointOwnerConflictTask(input: {
   customerId: string
   siteId: string
   meteringPointId: string
+  apiClientId: string
 }): Promise<boolean> {
   const normalized = normalizedMeteringPointId(input.meteringPointId)
   if (!normalized) return false
@@ -1300,34 +1311,25 @@ async function openMeteringPointOwnerConflictTask(input: {
   const holderCustomerId = clean(point?.customer_id)
   if (!point?.id || !holderCustomerId || holderCustomerId === input.customerId) return false
 
-  const sourceId = `metering-point-owner-conflict:${String(point.id)}`
-  const open = await (db.from('customer_operation_tasks').select('id') as ScopedQuery)
-    .eq('customer_id', input.customerId)
-    .eq('task_type', METERING_POINT_OWNER_CONFLICT_TASK)
-    .eq('status', 'open')
-    .contains('metadata', { sourceId })
-    .limit(1)
-  if (open.error) throw open.error
-  if ((open.data ?? []).length > 0) return true
-
-  const task = await (db.from('customer_operation_tasks').insert({
+  const task = await (db.from('customer_operation_tasks').upsert({
+    id: meteringPointOwnerConflictTaskId(input.companyId, input.customerId, String(point.id)),
     customer_id: input.customerId,
     site_id: input.siteId,
     task_type: METERING_POINT_OWNER_CONFLICT_TASK,
     status: 'open',
     priority: 'high',
     title: 'Mätpunkten finns redan hos annan kund i bolaget',
-    description: `Mätpunkt ${input.meteringPointId} finns redan hos en annan kund i bolaget och kräver flytt eller byte innan den kan kopplas till den här kunden.`,
+    description: `Verifiera anspråket. Mätpunkten ${input.meteringPointId} finns redan hos annan kund i bolaget; vid bekräftat byte eller flytt måste mätpunkten föras över till den här kunden innan leveransen kan starta.`,
     metadata: {
       source: 'tenant_api',
-      sourceId,
+      api_client_id: input.apiClientId,
       reason: 'metering_point_owned_by_other_customer',
       metering_point_external_id: input.meteringPointId,
       existing_metering_point_id: point.id,
       existing_customer_id: holderCustomerId,
       existing_site_id: clean(point.customer_site_id) ?? clean(point.site_id),
     },
-  }) as PromiseLike<{ error: unknown }>)
+  }, { onConflict: 'id', ignoreDuplicates: true }) as PromiseLike<{ error: unknown }>)
   if (task.error) throw task.error
   return true
 }
@@ -1466,6 +1468,7 @@ async function syncFacilityData(input: {
     const ownerConflict = !existing.data?.id && (write.error as { code?: unknown } | null)?.code === '23505'
       && await openMeteringPointOwnerConflictTask({
         companyId: input.client.company_id, customerId: input.identity.customer_id, siteId, meteringPointId,
+        apiClientId: input.client.id,
       })
     if (write.error && !ownerConflict && !isMissingPortalSchemaError(write.error)) throw write.error
     created = Boolean(!ownerConflict && !existing.data?.id && (write.data as { id?: string } | null)?.id)

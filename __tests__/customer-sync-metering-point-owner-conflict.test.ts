@@ -33,6 +33,13 @@ function query(table: string) {
     order: () => port,
     limit: (value: number) => { maximum = value; return port },
     update: (value: Row) => { patch = value; return port },
+    upsert: (value: Row, options: { onConflict: string; ignoreDuplicates?: boolean }) => {
+      // ON CONFLICT (id) DO NOTHING: the primary key decides one row per deterministic id.
+      expect(options).toEqual({ onConflict: 'id', ignoreDuplicates: true })
+      if (!database.tables[table].some(other => other.id === value.id)) database.tables[table].push({ ...value })
+      inserted = value
+      return port
+    },
     insert: (value: Row) => {
       const row: Row = { id: `${table}-${database.tables[table].length + 1}`, ...value }
       if (table === 'metering_points') {
@@ -115,16 +122,23 @@ describe('tenant sync of a point another customer in the company already holds',
       task_type: 'metering_point_owner_conflict',
       title: 'Mätpunkten finns redan hos annan kund i bolaget',
       metadata: expect.objectContaining({
-        reason: 'metering_point_owned_by_other_customer', metering_point_external_id: POINT,
+        api_client_id: client.id, reason: 'metering_point_owned_by_other_customer', metering_point_external_id: POINT,
         existing_metering_point_id: 'point-of-previous-customer', existing_customer_id: PREVIOUS_CUSTOMER,
       }),
     })])
-    expect(String(database.tables.customer_operation_tasks[0].description)).toContain('kräver flytt eller byte')
+    expect(String(database.tables.customer_operation_tasks[0].description))
+      .toMatch(/^Verifiera anspråket\. Mätpunkten 735999000000000017 finns redan hos annan kund i bolaget; vid bekräftat byte eller flytt /)
     expect(database.events.map(event => event.eventType)).toEqual(['facility_data.received'])
 
-    // A retried sync keeps the one open task.
+    // A retried sync keeps the one task.
     await syncTenantCustomerRecords({ client, identity, payload: payload() })
     expect(database.tables.customer_operation_tasks).toHaveLength(1)
+  })
+
+  it('creates one task for concurrent syncs of the same claim', async () => {
+    await Promise.all([1, 2, 3].map(() => syncTenantCustomerRecords({ client, identity, payload: payload() })))
+    expect(database.tables.customer_operation_tasks).toHaveLength(1)
+    expect(database.tables.customer_operation_tasks[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   })
 
   it('finds the holder through the normalized point id', async () => {

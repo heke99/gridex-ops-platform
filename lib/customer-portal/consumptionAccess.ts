@@ -1,4 +1,7 @@
 import { publicReference } from '@/lib/integrations/publicReferences'
+import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
+import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { strictIsoDate, stockholmLocalToUtc } from '@/lib/time/stockholm'
 
 export const CONSUMPTION_VERSION = '2026-11-13.1'
@@ -96,11 +99,121 @@ export function consumptionWindows(scope: ConsumptionScope, sites: ConsumptionRo
   return result
 }
 
-export function meterValueWithinSupply(scope: ConsumptionScope, row: ConsumptionRow, windows: ConsumptionWindow[]): boolean {
+/** A value is shown only when its whole interval lies inside a confirmed supply window of its
+ * point. A foreign row always throws. An invalid interval throws unless the caller reads legacy
+ * rows (`invalidInterval: 'outside'`), where it is simply not inside any window. */
+export function meterValueWithinSupply(scope: ConsumptionScope, row: ConsumptionRow, windows: ConsumptionWindow[], options: { invalidInterval?: 'throw' | 'outside' } = {}): boolean {
   if (row.company_id !== scope.companyId || row.customer_id !== scope.customerId) throw new Error('Foreign meter value')
-  const from = preciseTimestamp(row.period_start), to = preciseTimestamp(row.period_end)
-  if (!precedes(from, to)) throw new Error('Invalid meter interval')
+  let from: string, to: string
+  try {
+    from = preciseTimestamp(row.period_start)
+    to = preciseTimestamp(row.period_end)
+    if (!precedes(from, to)) throw new Error('Invalid meter interval')
+  } catch (error) {
+    if (options.invalidInterval === 'outside') return false
+    throw error
+  }
   const point = publicReference('metering_point', scope.companyId, row.metering_point_id)
   return windows.some(window => window.metering_point_reference === point && !precedes(from, window.from)
     && (window.to === null || !precedes(window.to, to)))
+}
+
+export async function readConsumptionQuery<T>(query: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted()
+  const cancellable = query as PromiseLike<T> & { abortSignal?: (signal: AbortSignal) => PromiseLike<T> }
+  const result = await (signal && typeof cancellable.abortSignal === 'function' ? cancellable.abortSignal(signal) : query)
+  signal?.throwIfAborted()
+  return result
+}
+
+function authorityRows(data: unknown, count: unknown): ConsumptionRow[] {
+  if (!Array.isArray(data) || data.length > 1000 || count !== data.length
+    || data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+    throw new PlatformSchemaNotReadyError('Consumption authority is unavailable or incomplete.')
+  }
+  return data
+}
+
+/** Confirmed supply windows for at most 100 of the customer's sites (one RPC snapshot). */
+export async function readConsumptionAuthority(scope: ConsumptionScope, sites: ConsumptionRow[], signal?: AbortSignal) {
+  if (!sites.length) return { points: [], windows: [] }
+  const siteIds = new Set<string>()
+  for (const site of sites) {
+    if (site.company_id !== scope.companyId || site.customer_id !== scope.customerId
+      || typeof site.id !== 'string' || siteIds.has(site.id)) {
+      throw new PlatformSchemaNotReadyError('Invalid consumption site scope.')
+    }
+    siteIds.add(site.id)
+  }
+
+  type AuthorityRpc = (name: 'gridex_portal_consumption_authority_v1', params: {
+    p_company_id: string; p_customer_id: string; p_site_ids: string[]
+  }) => PromiseLike<{ data: unknown; error: unknown }>
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as AuthorityRpc
+  const { data, error } = await readConsumptionQuery(rpc('gridex_portal_consumption_authority_v1', {
+    p_company_id: scope.companyId, p_customer_id: scope.customerId, p_site_ids: [...siteIds],
+  }), signal)
+  if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new PlatformSchemaNotReadyError('Consumption authority is unavailable or incomplete.')
+  }
+  const snapshot = data as Record<string, unknown>
+  const points = authorityRows(snapshot.points, snapshot.point_count)
+  const periods = authorityRows(snapshot.periods, snapshot.period_count)
+  const pointIds = new Set<string>()
+  for (const point of points) {
+    const siteId = point.customer_site_id ?? point.site_id
+    if (point.company_id !== scope.companyId || (point.customer_id != null && point.customer_id !== scope.customerId)
+      || typeof siteId !== 'string' || !siteIds.has(siteId) || typeof point.id !== 'string' || pointIds.has(point.id)) {
+      throw new PlatformSchemaNotReadyError('Invalid consumption point scope.')
+    }
+    pointIds.add(point.id)
+  }
+
+  const periodIds = new Set<string>()
+  for (const period of periods.filter(needsVerifiedSupplyEnd)) {
+    if (period.company_id !== scope.companyId || period.customer_id !== scope.customerId
+      || typeof period.metering_point_id !== 'string' || !pointIds.has(period.metering_point_id) || typeof period.id !== 'string' || periodIds.has(period.id)) {
+      throw new PlatformSchemaNotReadyError('Invalid supply-end scope.')
+    }
+    periodIds.add(period.id)
+  }
+
+  let projection: ConsumptionRow[] = []
+  if (periodIds.size) {
+    type VerifiedEndRpc = (name: 'gridex_portal_verified_supply_ends_v1', params: {
+      p_company_id: string; p_customer_id: string; p_period_ids: string[]
+    }) => PromiseLike<{ data: unknown; error: unknown }>
+    const rpc = supabaseService.rpc.bind(supabaseService) as unknown as VerifiedEndRpc
+    const result = await readConsumptionQuery(rpc('gridex_portal_verified_supply_ends_v1', {
+      p_company_id: scope.companyId, p_customer_id: scope.customerId, p_period_ids: [...periodIds],
+    }), signal)
+    if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Verified supply end is unavailable.')
+    projection = result.data
+  }
+  return { points, windows: consumptionWindows(scope, sites, points, periods, projection) }
+}
+
+// The supply authority RPC reads at most 100 sites per snapshot.
+const SUPPLY_AUTHORITY_SITES_PER_READ = 100
+const SUPPLY_AUTHORITY_MAX_SITES = 1000
+type SiteSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
+/** All confirmed supply windows of the customer. Customer-facing reads of metering values
+ * (Portal Bundle, metering-values, portal detail) cut their rows with these windows. */
+export async function readCustomerSupplyWindows(scope: ConsumptionScope, signal?: AbortSignal): Promise<ConsumptionWindow[]> {
+  const { data, error } = await readConsumptionQuery((tenantDb(scope.companyId).from('customer_sites').select('id,company_id,customer_id') as SiteSelect)
+    .eq('customer_id', scope.customerId)
+    .order('id', { ascending: true })
+    .limit(SUPPLY_AUTHORITY_MAX_SITES + 1), signal)
+  if (error) throw error
+  const sites = (data ?? []) as unknown as ConsumptionRow[]
+  if (sites.length > SUPPLY_AUTHORITY_MAX_SITES) {
+    throw new PlatformSchemaNotReadyError('Kundens leveransfönster kunde inte läsas fullständigt.')
+  }
+  const chunks: ConsumptionRow[][] = []
+  for (let index = 0; index < sites.length; index += SUPPLY_AUTHORITY_SITES_PER_READ) {
+    chunks.push(sites.slice(index, index + SUPPLY_AUTHORITY_SITES_PER_READ))
+  }
+  const snapshots = await Promise.all(chunks.map(chunk => readConsumptionAuthority(scope, chunk, signal)))
+  return snapshots.flatMap(snapshot => snapshot.windows)
 }

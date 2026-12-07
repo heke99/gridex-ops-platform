@@ -8,19 +8,11 @@ import { publicPageInput, publicPortalMeteringPoint, publicPortalMeteringValue, 
 import { buildPortalDatabasePage, decodePortalCursor, portalPageLimit, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
 import { strictIsoDate } from '@/lib/time/stockholm'
-import { CONSUMPTION_VERSION, consumptionWindows, meterValueWithinSupply, needsVerifiedSupplyEnd, type ConsumptionRow, type ConsumptionScope } from './consumptionAccess'
+import { CONSUMPTION_VERSION, meterValueWithinSupply, readConsumptionAuthority, readConsumptionQuery, type ConsumptionRow, type ConsumptionScope } from './consumptionAccess'
 
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 function select(scope: ConsumptionScope, table: string, columns: string, options?: { count: 'exact' }): ScopedSelect {
   return tenantDb(scope.companyId).from(table).select(columns, options) as ScopedSelect
-}
-
-async function readConsumptionQuery<T>(query: PromiseLike<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted()
-  const cancellable = query as PromiseLike<T> & { abortSignal?: (signal: AbortSignal) => PromiseLike<T> }
-  const result = await (typeof cancellable.abortSignal === 'function' ? cancellable.abortSignal(signal) : query)
-  signal.throwIfAborted()
-  return result
 }
 
 const METER_CACHE_TTL_MS = 15_000
@@ -40,72 +32,6 @@ function validateQuery(request: NextRequest, allowed: string[]) {
   if (limit !== null && (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 100)) throw new ApiInputError('limit ska vara 1–100.', 'invalid_limit', 400)
   const cursor = request.nextUrl.searchParams.get('cursor')
   if (cursor !== null && (!cursor || cursor.length > 2048)) throw new ApiInputError('Ogiltig sidmarkör.', 'invalid_cursor', 400)
-}
-function authorityRows(data: unknown, count: unknown): ConsumptionRow[] {
-  if (!Array.isArray(data) || data.length > 1000 || count !== data.length
-    || data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
-    throw new PlatformSchemaNotReadyError('Consumption authority is unavailable or incomplete.')
-  }
-  return data
-}
-/** Confirmed supply windows for at most 100 of the customer's sites (one RPC snapshot).
- * consumption-v1 and the Portal Bundle metering section share this authority. */
-export async function readConsumptionAuthority(scope: ConsumptionScope, sites: ConsumptionRow[], signal: AbortSignal) {
-  if (!sites.length) return { points: [], windows: [] }
-  const siteIds = new Set<string>()
-  for (const site of sites) {
-    if (site.company_id !== scope.companyId || site.customer_id !== scope.customerId
-      || typeof site.id !== 'string' || siteIds.has(site.id)) {
-      throw new PlatformSchemaNotReadyError('Invalid consumption site scope.')
-    }
-    siteIds.add(site.id)
-  }
-
-  type AuthorityRpc = (name: 'gridex_portal_consumption_authority_v1', params: {
-    p_company_id: string; p_customer_id: string; p_site_ids: string[]
-  }) => PromiseLike<{ data: unknown; error: unknown }>
-  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as AuthorityRpc
-  const { data, error } = await readConsumptionQuery(rpc('gridex_portal_consumption_authority_v1', {
-    p_company_id: scope.companyId, p_customer_id: scope.customerId, p_site_ids: [...siteIds],
-  }), signal)
-  if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new PlatformSchemaNotReadyError('Consumption authority is unavailable or incomplete.')
-  }
-  const snapshot = data as Record<string, unknown>
-  const points = authorityRows(snapshot.points, snapshot.point_count)
-  const periods = authorityRows(snapshot.periods, snapshot.period_count)
-  const pointIds = new Set<string>()
-  for (const point of points) {
-    const siteId = point.customer_site_id ?? point.site_id
-    if (point.company_id !== scope.companyId || (point.customer_id != null && point.customer_id !== scope.customerId)
-      || typeof siteId !== 'string' || !siteIds.has(siteId) || typeof point.id !== 'string' || pointIds.has(point.id)) {
-      throw new PlatformSchemaNotReadyError('Invalid consumption point scope.')
-    }
-    pointIds.add(point.id)
-  }
-
-  const periodIds = new Set<string>()
-  for (const period of periods.filter(needsVerifiedSupplyEnd)) {
-    if (period.company_id !== scope.companyId || period.customer_id !== scope.customerId
-      || typeof period.metering_point_id !== 'string' || !pointIds.has(period.metering_point_id) || typeof period.id !== 'string' || periodIds.has(period.id)) {
-      throw new PlatformSchemaNotReadyError('Invalid supply-end scope.')
-    }
-    periodIds.add(period.id)
-  }
-
-  let projection: ConsumptionRow[] = []
-  if (periodIds.size) {
-    type VerifiedEndRpc = (name: 'gridex_portal_verified_supply_ends_v1', params: {
-      p_company_id: string; p_customer_id: string; p_period_ids: string[]
-    }) => PromiseLike<{ data: unknown; error: unknown }>
-    const rpc = supabaseService.rpc.bind(supabaseService) as unknown as VerifiedEndRpc
-    const result = await readConsumptionQuery(rpc('gridex_portal_verified_supply_ends_v1', {
-      p_company_id: scope.companyId, p_customer_id: scope.customerId, p_period_ids: [...periodIds],
-    }), signal)
-    if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Verified supply end is unavailable.')
-    projection = result.data
-  }
-  return { points, windows: consumptionWindows(scope, sites, points, periods, projection) }
 }
 function respond(body: Record<string, unknown>) {
   return customerPortalJson(body, { headers: { 'Cache-Control': 'private, no-store', 'X-Gridex-Consumption-Version': CONSUMPTION_VERSION } })

@@ -1,8 +1,6 @@
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
-import { tenantDb } from '@/lib/supabase/tenantDb'
-import { meterValueWithinSupply, type ConsumptionRow, type ConsumptionWindow } from '@/lib/customer-portal/consumptionAccess'
-import { readConsumptionAuthority } from '@/lib/customer-portal/consumptionRoutes'
+import { meterValueWithinSupply, readCustomerSupplyWindows } from '@/lib/customer-portal/consumptionAccess'
 import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerRecordClasses'
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
@@ -368,51 +366,25 @@ const METERING_VALUES_SELECT = 'id,company_id,customer_id,customer_site_id,site_
 const METERING_VALUES_LEGACY_SELECT = 'id,company_id,customer_id,metering_point_id,customer_site_id,facility_id,price_area,period_start,period_end,quantity_kwh,resolution,status,created_at'
 const METERING_VALUES_MINIMAL_SELECT = 'id,company_id,customer_id,metering_point_id,period_start,period_end,quantity_kwh,status,created_at'
 
-// The supply authority RPC reads at most 100 sites per snapshot.
-const SUPPLY_AUTHORITY_SITES_PER_READ = 100
-const SUPPLY_AUTHORITY_MAX_SITES = 1000
-type SiteSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
-
-/** The customer's confirmed supply windows, from the same authority as consumption-v1. */
-async function portalSupplyWindows(context: PortalCustomerContext): Promise<ConsumptionWindow[]> {
-  const scope = { companyId: context.companyId, customerId: context.customerId }
-  const { data, error } = await (tenantDb(scope.companyId).from('customer_sites').select('id,company_id,customer_id') as SiteSelect)
-    .eq('customer_id', scope.customerId)
-    .order('id', { ascending: true })
-    .limit(SUPPLY_AUTHORITY_MAX_SITES + 1)
-  if (error) throw error
-  const sites = (data ?? []) as unknown as ConsumptionRow[]
-  if (sites.length > SUPPLY_AUTHORITY_MAX_SITES) {
-    throw new PlatformSchemaNotReadyError('Kundens leveransfönster kunde inte läsas fullständigt.')
-  }
-  const chunks: ConsumptionRow[][] = []
-  for (let index = 0; index < sites.length; index += SUPPLY_AUTHORITY_SITES_PER_READ) {
-    chunks.push(sites.slice(index, index + SUPPLY_AUTHORITY_SITES_PER_READ))
-  }
-  // The Bundle read has no request signal; the section fails closed on any authority error.
-  const signal = new AbortController().signal
-  const snapshots = await Promise.all(chunks.map(chunk => readConsumptionAuthority(scope, chunk, signal)))
-  return snapshots.flatMap(snapshot => snapshot.windows)
-}
-
 export async function listPortalMeteringValues(context: PortalCustomerContext, route = '/api/v1/customer/metering-values', limit?: number | null) {
   await logPortalAccess({ context, route, action: 'read_metering_values' })
   const rowLimit = clampSectionLimit(limit, 500)
   const projections = [METERING_VALUES_SELECT, METERING_VALUES_LEGACY_SELECT, METERING_VALUES_MINIMAL_SELECT]
-  const rows = await listWithSchemaFallback(projections.map(columns => async () =>
-    await supabaseService
-      .from('normalized_metering_values')
-      .select(columns)
-      .eq('company_id', context.companyId)
-      .eq('customer_id', context.customerId)
-      .eq('revision_status', 'current')
-      .order('period_start', { ascending: false })
-      .limit(rowLimit) as ListResult,
-  ))
-  if (rows.length === 0) return rows
-  // A value is stored under the point's owner; the customer sees it only within its own deliveries.
-  const windows = await portalSupplyWindows(context)
   const scope = { companyId: context.companyId, customerId: context.customerId }
+  // A value is stored under the point's owner; the customer sees it only within its own deliveries.
+  const [rows, windows] = await Promise.all([
+    listWithSchemaFallback(projections.map(columns => async () =>
+      await supabaseService
+        .from('normalized_metering_values')
+        .select(columns)
+        .eq('company_id', context.companyId)
+        .eq('customer_id', context.customerId)
+        .eq('revision_status', 'current')
+        .order('period_start', { ascending: false })
+        .limit(rowLimit) as ListResult,
+    )),
+    readCustomerSupplyWindows(scope),
+  ])
   return rows.filter(row => meterValueWithinSupply(scope, row, windows))
 }
 

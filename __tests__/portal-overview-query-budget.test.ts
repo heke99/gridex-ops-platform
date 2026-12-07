@@ -51,6 +51,16 @@ vi.mock('@/lib/supabase/service', async () => {
               expect(read.args).toEqual({ p_company_id: company, p_customer_id: customer })
               return reply(null)
             }
+            if (resource === 'gridex_portal_consumption_authority_v1') {
+              // Detail values are shown inside the customer's confirmed delivery on its point.
+              expect(read.args).toEqual({ p_company_id: company, p_customer_id: customer, p_site_ids: [site] })
+              return reply({
+                points: [{ id: point, company_id: company, customer_id: customer, site_id: site, customer_site_id: site }], point_count: 1,
+                periods: [{ id: uuid(50), company_id: company, customer_id: customer, metering_point_id: point, status: 'active',
+                  actual_start_date: '2026-09-01', actual_end_date: null, end_date: null, market_start_at: '2026-08-31T22:00:00.000Z', market_end_at: null }],
+                period_count: 1,
+              })
+            }
             if (read.args.p_company_id !== company || JSON.stringify(read.args.p_customer_ids) !== JSON.stringify([customer])) {
               return reply({ code: '42501', message: 'Synthetic consumption scope refused' }, 403)
             }

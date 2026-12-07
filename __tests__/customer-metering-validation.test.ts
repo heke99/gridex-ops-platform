@@ -8,6 +8,8 @@ const ports = vi.hoisted(() => ({
   company: '00000000-0000-4000-8000-000000000001',
   customer: '00000000-0000-4000-8000-000000000002',
   rows: [] as Array<Record<string, unknown>>,
+  site: '00000000-0000-4000-8000-000000000021',
+  point: '00000000-0000-4000-8000-000000000020',
 }))
 
 vi.mock('server-only', () => ({}))
@@ -40,6 +42,21 @@ vi.mock('@/lib/supabase/service', async () => {
         fetch: async input => {
           const query = new URL(input instanceof Request ? input.url : String(input))
           expect(query.origin).toBe('https://synthetic.example.test')
+          // The customer's confirmed supply: one site whose point has an active delivery since September.
+          if (query.pathname === '/rest/v1/customer_sites') {
+            expect(query.searchParams.get('company_id')).toBe(`eq.${ports.company}`)
+            expect(query.searchParams.get('customer_id')).toBe(`eq.${ports.customer}`)
+            return Response.json([{ id: ports.site, company_id: ports.company, customer_id: ports.customer }])
+          }
+          if (query.pathname === '/rest/v1/rpc/gridex_portal_consumption_authority_v1') {
+            return Response.json({
+              points: [{ id: ports.point, company_id: ports.company, customer_id: ports.customer, site_id: ports.site, customer_site_id: ports.site }],
+              point_count: 1,
+              periods: [{ id: '00000000-0000-4000-8000-000000000022', company_id: ports.company, customer_id: ports.customer, metering_point_id: ports.point,
+                status: 'active', actual_start_date: '2026-09-01', actual_end_date: null, end_date: null, market_start_at: '2026-08-31T22:00:00Z', market_end_at: null }],
+              period_count: 1,
+            })
+          }
           expect(query.pathname).toBe('/rest/v1/normalized_metering_values')
           ports.queries.push(query)
           if (query.searchParams.get('period_start') === 'gte.not-a-date') {
@@ -185,7 +202,7 @@ describe('customer metering filters', () => {
 
   it('API-172 returns the stored direction on every metering value', async () => {
     ports.rows = ['consumption', 'production'].map((direction, index) => ({
-      id: `00000000-0000-4000-8000-00000000001${index}`, metering_point_id: '00000000-0000-4000-8000-000000000020',
+      id: `00000000-0000-4000-8000-00000000001${index}`, company_id: ports.company, customer_id: ports.customer, metering_point_id: ports.point,
       period_start: '2026-10-01T00:00:00Z', period_end: '2026-10-01T01:00:00Z', quantity_kwh: 1, direction,
     }))
     const response = await read()

@@ -70,6 +70,8 @@ async function readFixture(input: RequestInfo | URL, init?: RequestInit) {
   expect(table).toBe('customer_sites')
 
   const query = url.searchParams
+  // The metering section's supply-window read: this customer has no confirmed delivery (and no values).
+  if (query.get('select') === 'id,company_id,customer_id') return Response.json([])
   fixture.reads.push(query)
   const columns = query.get('select')?.split(',') ?? []
   const firstMissing = columns.find(column => fixture.missing.has(column))

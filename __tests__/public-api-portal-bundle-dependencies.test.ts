@@ -57,6 +57,8 @@ async function readFixture(input: RequestInfo | URL, init?: RequestInit): Promis
     throw new Error('Unexpected synthetic transport request')
   }
   const table = url.pathname.slice('/rest/v1/'.length)
+  // The metering section's supply-window read: this customer has no confirmed delivery (and no values).
+  if (table === 'customer_sites' && url.searchParams.get('select') === 'id,company_id,customer_id') return Response.json([])
   io.reads.push({ table, query: url.searchParams })
   await io.gates.get(table)
 

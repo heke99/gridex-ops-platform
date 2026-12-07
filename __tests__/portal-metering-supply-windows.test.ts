@@ -1,20 +1,26 @@
 // ediel-defect: D-1-PORTAL-BUNDLE
-// Portal Bundle lists metering values only inside the customer's confirmed
-// supply windows, the same rule as consumption-v1. Values that are stored under
-// the customer but fall before, between or outside its deliveries are not shown.
+// Customer-facing metering reads (Portal Bundle, GET /customer/metering-values and
+// the portal detail list) show values only inside the customer's confirmed supply
+// windows, the same rule as consumption-v1. Values that are stored under the
+// customer but fall before, between or outside its deliveries are not shown.
 // Declared ports: the Supabase REST/RPC boundary and the retention check.
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest } from 'next/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ rpc: [] as Array<{ name: string; body: Row }>, valueQueries: [] as URL[] }))
+const io = vi.hoisted(() => ({
+  rpc: [] as Array<{ name: string; body: Row }>, valueQueries: [] as URL[],
+  authority: 'ok' as 'ok' | 'error' | 'foreign_point', foreignRow: false,
+}))
 
 const companyId = '00000000-0000-4000-8000-0000000000c1'
 const customerId = '00000000-0000-4000-8000-0000000000c2'
 const siteId = '00000000-0000-4000-8000-0000000000c3'
 const pointId = '00000000-0000-4000-8000-0000000000c4'
 const otherPointId = '00000000-0000-4000-8000-0000000000c5'
+const otherCompanyId = '00000000-0000-4000-8000-0000000000c6'
+const otherCustomerId = '00000000-0000-4000-8000-0000000000c7'
 
 const site = { id: siteId, company_id: companyId, customer_id: customerId, facility_id: '735999000000000017', created_at: '2026-01-01T00:00:00+00:00' }
 const point = { id: pointId, company_id: companyId, customer_id: customerId, site_id: siteId, customer_site_id: siteId, metering_point_id: '735999000000000017', site_facility_id: '735999000000000017', status: 'active' }
@@ -41,16 +47,26 @@ const values = [
   value(1, '2025-12-15T10:00:00+00:00', '2025-12-15T11:00:00+00:00', 10), // before the first delivery
 ]
 
+// The legacy table read by the portal detail list, including rows of the removed mail writer.
+const legacyValues: Row[] = [
+  { ...value(14, '2026-06-10T10:00:00+00:00', '2026-06-10T11:00:00+00:00', 0), value_kwh: 4 }, // inside the second delivery
+  { ...value(13, '2026-06-10T10:00:20+00:00', '2026-06-10T10:00:20+00:00', 0), value_kwh: 3 }, // zero-length mail-writer row
+  { ...value(12, '2026-04-15T10:00:00+00:00', '2026-04-15T11:00:00+00:00', 0), value_kwh: 2 }, // between the deliveries
+  { ...value(11, '2026-02-10T10:00:00+00:00', '2026-02-10T11:00:00+00:00', 0), value_kwh: 1, period_start: null }, // no period
+]
+
 function project(rows: Row[], url: URL): Row[] {
   const columns = url.searchParams.get('select')?.split(',') ?? []
   return rows.filter(row => [...url.searchParams].every(([field, filter]) => {
     if (['select', 'order', 'limit'].includes(field)) return true
+    if (filter.startsWith('in.(')) return filter.slice(4, -1).split(',').includes(String(row[field]))
     if (!filter.startsWith('eq.')) throw new Error(`Unsupported synthetic filter ${field}=${filter}`)
     return String(row[field]) === filter.slice(3)
   })).map(row => Object.fromEntries(columns.filter(column => column in row).map(column => [column, row[column]])))
 }
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: vi.fn() }))
 vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requirePortalRetentionAccess: vi.fn() }))
 vi.mock('@/lib/integrations/apiAuth', async original => ({
   ...await original<typeof import('@/lib/integrations/apiAuth')>(),
@@ -83,13 +99,19 @@ vi.mock('@/lib/supabase/service', () => ({
           io.rpc.push({ name, body })
           if (name !== 'gridex_portal_consumption_authority_v1') throw new Error(`Unsupported synthetic RPC ${name}`)
           expect(body).toEqual({ p_company_id: companyId, p_customer_id: customerId, p_site_ids: [siteId] })
-          return Response.json({ points: [point], point_count: 1, periods, period_count: periods.length })
+          if (io.authority === 'error') return Response.json({ code: '57014', message: 'Synthetic authority timeout' }, { status: 500 })
+          const points = io.authority === 'foreign_point' ? [{ ...point, company_id: otherCompanyId }] : [point]
+          return Response.json({ points, point_count: 1, periods, period_count: periods.length })
         }
         if (name === 'normalized_metering_values') {
           io.valueQueries.push(url)
           const limit = Number(url.searchParams.get('limit') ?? values.length)
-          return Response.json(project(values.filter(row => row.revision_status === 'current'), url).slice(0, limit))
+          const rows = project(values.filter(row => row.revision_status === 'current'), url).slice(0, limit)
+          // A defective read that returns another customer's row must never be shown.
+          if (io.foreignRow) rows.push({ ...rows[0], id: '00000000-0000-4000-8000-0000000000c8', customer_id: otherCustomerId })
+          return Response.json(rows)
         }
+        if (name === 'metering_values') return Response.json(project(legacyValues, url))
         if (name === 'customer_sites') return Response.json(project([site], url))
         if (['customer_contracts', 'metering_points', 'customer_legal_acceptances', 'powers_of_attorney', 'website_customer_applications'].includes(name)) {
           return Response.json([])
@@ -101,11 +123,16 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 
 import { GET as getPortalBundle } from '@/app/api/v1/customer/portal-bundle/route'
+import { GET as getMeteringValues } from '@/app/api/v1/customer/metering-values/route'
+import { listPortalMeteringValues as listPortalDetailValues } from '@/lib/customer-portal/db'
 
 beforeEach(() => {
   io.rpc = []
   io.valueQueries = []
+  io.authority = 'ok'
+  io.foreignRow = false
 })
+afterEach(() => vi.restoreAllMocks())
 
 describe('Portal Bundle metering values and supply windows', () => {
   it('shows a customer with two deliveries only the values inside those deliveries', async () => {
@@ -137,5 +164,54 @@ describe('Portal Bundle metering values and supply windows', () => {
       periods[0].status = 'ended'
       periods[1].status = 'active'
     }
+  })
+
+  it.each([
+    ['the supply authority fails', () => { io.authority = 'error' }],
+    ['the authority returns a foreign point', () => { io.authority = 'foreign_point' }],
+    ['the value read returns a foreign row', () => { io.foreignRow = true }],
+  ])('fails the section closed when %s, without leaking internal ids', async (_case, arrange) => {
+    arrange()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const response = await getPortalBundle(new NextRequest('https://ops.example.test/api/v1/customer/portal-bundle?include=metering_values'))
+    expect(response.status).toBe(200)
+    const raw = await response.text()
+    const { data } = JSON.parse(raw)
+    expect(data.metering_values).toEqual([])
+    expect(data.bundle_status).toMatchObject({
+      status: 'partial', complete: true, unavailable_sections: ['metering_values'],
+      warnings: [expect.objectContaining({ section: 'metering_values', code: 'section_unavailable' })],
+    })
+    for (const internal of [companyId, customerId, siteId, pointId, otherPointId, otherCompanyId, otherCustomerId, ...values.map(row => String(row.id))]) {
+      expect(raw).not.toContain(internal)
+    }
+    expect(raw).not.toMatch(/Synthetic authority timeout|Foreign meter value|Invalid consumption point scope|Consumption authority/)
+  })
+})
+
+describe('other customer-facing metering reads and supply windows', () => {
+  it('GET /customer/metering-values returns only values inside the deliveries and keeps the scanned cursor', async () => {
+    const response = await getMeteringValues(new NextRequest('https://ops.example.test/api/v1/customer/metering-values?limit=10'))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.data.map((row: Row) => [row.period_start, row.quantity_kwh])).toEqual([
+      ['2026-06-10T10:00:00+00:00', 40],
+      ['2026-02-10T10:00:00+00:00', 20],
+    ])
+    expect(body.page).toMatchObject({ returned: 2, has_more: false })
+    expect(JSON.stringify(body)).not.toContain(pointId)
+  })
+
+  it('GET /customer/metering-values is unavailable rather than unfiltered when the authority fails', async () => {
+    io.authority = 'error'
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const response = await getMeteringValues(new NextRequest('https://ops.example.test/api/v1/customer/metering-values'))
+    expect(response.status).toBeGreaterThanOrEqual(500)
+    expect(await response.text()).not.toContain('quantity_kwh')
+  })
+
+  it('the portal detail list shows only legacy values inside the deliveries', async () => {
+    const rows = await listPortalDetailValues({ companyId, customerIds: [customerId] } as never, { limit: 250 })
+    expect(rows.map(row => row.value_kwh)).toEqual([4])
   })
 })

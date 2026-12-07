@@ -7,7 +7,8 @@ import {
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
-import { resolveCanonicalEdielBusinessSemantics } from '@/lib/ediel/rulebook/businessSemantics'
+import { receivedUtiltsHasCanonicalMeteringWriter } from '@/lib/ediel/utilts/inboundBusinessOutcome'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveAssignedSupplyBirthProfile } from '@/lib/inbound-mail/assignedSupplyBirthProfile'
@@ -880,18 +881,10 @@ async function updateMeteringPermissionFromZ14(input: {
   }
 }
 
-/** The canonical dispatcher's rule (utilts/inboundBusinessOutcome, actual_metering_values):
- * only delivered validated or collected values (E66, E30) have a canonical metering writer. */
-function hasCanonicalMeteringWriter(messageCode: string): boolean {
-  const semantics = resolveCanonicalEdielBusinessSemantics({ family: 'UTILTS', code: messageCode })
-  return semantics?.businessEffect === 'deliver_values'
-    && (semantics.domainObject === 'validated_metering_values' || semantics.domainObject === 'collected_metering_values')
-}
-
 /** The mail stage never writes metering values. E30/E66 values have one writer, the canonical
  * processor after storage (flows/utiltsDataRequest -> gridex_persist_utilts_consumption_v1), which
- * binds each series to its own period and resolution. A matched UTILTS of any other code has no
- * canonical metering writer, so it is held with an operator task instead of being written. */
+ * binds each series to its own period and resolution. A matched UTILTS without a canonical metering
+ * writer (decided by its canonical policy, failing closed) is held with an operator task instead. */
 async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
   companyId: string
   parsed: ParsedEdifactEnvelope
@@ -903,7 +896,11 @@ async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
 }) {
   if (input.parsed.messageFamily !== 'UTILTS') return
   const messageCode = parsedMessageCode(input.parsed)
-  if (hasCanonicalMeteringWriter(messageCode)) return
+  if (receivedUtiltsHasCanonicalMeteringWriter({
+    messageCode,
+    applicationReference: input.parsed.applicationReference ?? null,
+    referenceDate: currentStockholmCalendarDate(),
+  })) return
 
   const context = matchedContext({ outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch })
   await createInboundMailTask({

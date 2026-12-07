@@ -19,6 +19,16 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     // Bridges the real TypeScript caller to the real SQL function in PGlite.
     rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'gridex_portal_consumption_authority_v1') {
+        // The detail list is cut to the customer's confirmed delivery on POINT_1 (all of 2026).
+        return { data: {
+          points: [{ id: '11111111-1111-4111-8111-111111111111', company_id: args.p_company_id, customer_id: args.p_customer_id, customer_site_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }],
+          point_count: 1,
+          periods: [{ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', company_id: args.p_company_id, customer_id: args.p_customer_id, metering_point_id: '11111111-1111-4111-8111-111111111111',
+            status: 'active', actual_start_date: '2026-01-01', actual_end_date: null, end_date: null, market_start_at: '2025-12-31T23:00:00Z', market_end_at: null }],
+          period_count: 1,
+        }, error: null }
+      }
       if (name === 'gridex_portal_monthly_consumption_v2') {
         return { data: null, error: {
           code: 'PGRST202',
@@ -37,8 +47,17 @@ vi.mock('@/lib/supabase/service', () => ({
       }
     },
     from: (relation: string) => {
-      state.detailRelations.push(relation)
       let cap = Infinity
+      if (relation === 'customer_sites') {
+        let scope: Record<string, unknown> = {}
+        const sites: Record<string, unknown> = {
+          select: () => sites, order: () => sites, limit: () => sites,
+          eq: (field: string, value: unknown) => { scope = { ...scope, [field]: value }; return sites },
+          then: (resolve: (value: unknown) => unknown) => resolve({ data: [{ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', ...scope }], error: null }),
+        }
+        return sites
+      }
+      state.detailRelations.push(relation)
       const builder: Record<string, unknown> = {
         select: () => builder, eq: () => builder, in: () => builder, order: () => builder,
         limit: (n: number) => { cap = n; return builder },
@@ -122,7 +141,8 @@ describe('F15 complete-month portal consumption (native aggregation)', () => {
     const august = monthIntervals(2026, 8)
     expect(august).toHaveLength(744)
     await insert(august.map((start) => ({ start })))
-    state.detailRows = august.map((start, i) => ({ id: String(i), value_kwh: 1, period_start: start.toISOString() }))
+    state.detailRows = august.map((start, i) => ({ id: String(i), company_id: TENANT_A, customer_id: CUSTOMER_A, metering_point_id: POINT_1,
+      value_kwh: 1, period_start: start.toISOString(), period_end: new Date(start.getTime() + 3_600_000).toISOString() }))
     const ctx = { companyId: TENANT_A, customerIds: [CUSTOMER_A] } as never
 
     expect(await listPortalMeteringValues(ctx, { limit: 250 })).toHaveLength(250)
