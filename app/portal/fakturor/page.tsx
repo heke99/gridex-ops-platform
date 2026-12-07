@@ -13,6 +13,7 @@ import {
   invoiceStatusLabel,
   invoiceStatusTone,
   isCancelledOrCreditedInvoice,
+  portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
@@ -82,7 +83,12 @@ export default async function PortalInvoicesPage({
                 <div className="text-sm text-slate-600">
                   {isCancelledOrCreditedInvoice(invoice.status) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                 </div>
-                <div className="text-sm font-semibold text-slate-950">{formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}</div>
+                <div className="text-sm font-semibold text-slate-950">
+                  {formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}
+                  {portalInvoiceCreditLine(invoice) ? (
+                    <div className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceCreditLine(invoice)}</div>
+                  ) : null}
+                </div>
                 <div className="flex items-center gap-3">
                   <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${invoiceStatusTone(invoice.status)}`}>
                     {invoiceStatusLabel(invoice.status)}

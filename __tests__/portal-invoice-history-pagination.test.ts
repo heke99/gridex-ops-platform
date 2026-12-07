@@ -50,8 +50,17 @@ it('navigates from 100 published invoices to older linked-account invoices, pres
     { ...owned[102], id: id(205), status: 'draft', invoice_number: 'OSLÄPPT UNDERLAG' },
   ]
   const reads: URL[] = []
+  const creditCalls: Array<{ p_company_id: string; p_invoice_ids: string[] }> = []
   io.fetch.mockImplementation(async (target, init) => {
     const url = new URL(String(target))
+    // finding: BILLNEG01.04 — finite port of gridex_invoice_credit_totals_v1 (SQL in invoice-credit-totals-sql.test.ts).
+    if (url.pathname === '/rest/v1/rpc/gridex_invoice_credit_totals_v1') {
+      const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
+      creditCalls.push(args)
+      return Response.json(owned.filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(row.id))
+        .map(row => ({ invoice_id: row.id, credited_amount_inc_vat: row.id === id(102) ? '200.00' : '0.00',
+          remaining_amount_inc_vat: row.id === id(102) ? '1000.00' : '1200.00' })))
+    }
     expect(url.origin + url.pathname).toBe('https://portal-invoice-history.example.invalid/rest/v1/customer_invoices')
     expect(init?.method).toBe('GET')
     expect(url.searchParams.get('company_id')).toBe('eq.' + company)
@@ -92,6 +101,10 @@ it('navigates from 100 published invoices to older linked-account invoices, pres
   const ids = [...second.matchAll(/href="\/portal\/fakturor\/([a-f0-9-]+)"/g)].map(result => result[1])
   expect(ids).toEqual([id(102), id(101), id(100)])
   expect(second).toContain('Krediterad')
+  // One credit line, only on the partly credited invoice; one batched company-bound read per page.
+  expect(first).not.toContain('Krediterat:')
+  expect(second.match(/Krediterat: 200,00\s*kr · Kvar att betala: 1\s?000,00\s*kr/g) ?? []).toHaveLength(1)
+  expect(creditCalls.map(call => [call.p_company_id, call.p_invoice_ids.length])).toEqual([[company, 100], [company, 3]])
   expect(second).toContain('Visa senaste fakturor')
   expect(second).not.toContain('Visa äldre fakturor')
   expect(second).not.toMatch(/synthetic-pdf-present|FRÄMMANDE|OSLÄPPT/)

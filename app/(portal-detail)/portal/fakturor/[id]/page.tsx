@@ -13,6 +13,7 @@ import {
   invoiceStatusLabel,
   invoiceStatusTone,
   isCancelledOrCreditedInvoice,
+  portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
@@ -35,6 +36,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const isPriceSeries = invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE
   const priceSeriesDocument = isPriceSeries ? await readPriceSeriesInvoiceDocument(context, invoice.id) : null
   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
+  const creditLine = portalInvoiceCreditLine(invoice)
 
   const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
   // Sent/overdue invoices with no recorded payment still owe the total, unless the provider
@@ -174,6 +176,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               <div className="flex justify-between gap-4"><span>Exkl. moms</span><strong>{invoiceMoney(invoice.amount_ex_vat)}</strong></div>
               <div className="flex justify-between gap-4"><span>Moms</span><strong>{invoiceMoney(invoice.vat_amount)}</strong></div>
               <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><span>Totalt</span><strong>{invoiceMoney(invoice.amount_inc_vat)}</strong></div>
+              {creditLine ? <p data-testid="invoice-credit-line" className="text-right text-slate-700">{creditLine}</p> : null}
               <div className="flex justify-between gap-4"><span>Utfärdad</span><strong>{formatDate(invoice.issued_at)}</strong></div>
               <div className="flex justify-between gap-4"><span>Betald</span><strong>{formatDate(invoice.paid_at)}</strong></div>
             </div>

@@ -4,6 +4,7 @@ import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerReco
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
 import { PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
+import { withInvoiceCreditTotals } from '@/lib/customer-portal/invoiceCreditTotals'
 import {
   buildPortalDatabasePage,
   decodePortalCursor,
@@ -411,7 +412,7 @@ export async function listPortalInvoices(context: PortalCustomerContext, route =
       .limit(100) as ListResult,
   ])
 
-  return invoices
+  return withInvoiceCreditTotals(context.companyId, invoices)
 }
 
 export async function listPortalInvoicesPage(
@@ -420,13 +421,14 @@ export async function listPortalInvoicesPage(
   route = '/api/v1/customer/invoices',
 ) {
   await logPortalAccess({ context, route, action: 'read_invoices_page' })
-  return portalTablePage({
+  const result = await portalTablePage({
     context, page, resource: 'invoices', table: 'customer_invoices',
     selects: [CUSTOMER_INVOICE_PUBLIC_SELECT, CUSTOMER_INVOICE_PUBLIC_LEGACY_SELECT],
     orderColumn: 'created_at',
     orderColumnNotNull: true,
     statuses: PORTAL_PUBLISHED_INVOICE_STATUSES,
   })
+  return { ...result, items: await withInvoiceCreditTotals(context.companyId, result.items) }
 }
 
 export async function getPortalInvoiceByReference(
@@ -449,7 +451,10 @@ export async function getPortalInvoiceByReference(
     }
     throw result.error
   }
-  return (result.data ?? null) as Record<string, unknown> | null
+  const invoice = (result.data ?? null) as Record<string, unknown> | null
+  if (!invoice) return null
+  const [withCredit] = await withInvoiceCreditTotals(context.companyId, [invoice])
+  return withCredit
 }
 
 const CUSTOMER_INVOICE_SELECT = 'id,invoice_reference,customer_id,agreement_id,contract_id,customer_contract_id,billing_underlay_id,invoice_export_item_id,canonical_export_item_id,partner_export_id,partner_invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,due_date,issued_at,paid_at,status,pdf_url,source_system,metadata,created_at'

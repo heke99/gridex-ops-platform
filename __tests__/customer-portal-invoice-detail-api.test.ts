@@ -17,6 +17,10 @@ const io = vi.hoisted(() => ({
   readFailure: null as { table: string; offset: number; code: string } | null,
   rowLimit: 1000,
   contentRangeOverride: undefined as string | null | undefined,
+  creditTotalCalls: [] as { p_company_id: string; p_invoice_ids: string[] }[],
+  // Finite port of gridex_invoice_credit_totals_v1 (SQL proved in invoice-credit-totals-sql.test.ts).
+  credits: new Map<string, number>(),
+  creditFunctionMissing: false,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -68,6 +72,21 @@ async function invoiceTestTransport(input: RequestInfo | URL, init?: RequestInit
       return response({ code: '08006', message: 'Synthetic retention read unavailable' }, 500)
     }
     return response(ids.map(id => ({ document_id: id, retired: io.retiredCopies.has(id) })))
+  }
+  if (resource === 'gridex_invoice_credit_totals_v1') {
+    const args = JSON.parse(String(init?.body)) as { p_company_id: string; p_invoice_ids: string[] }
+    io.creditTotalCalls.push(args)
+    if (io.creditFunctionMissing) {
+      return response({ code: 'PGRST202', message: 'Could not find the function public.gridex_invoice_credit_totals_v1' }, 404)
+    }
+    return response((io.tables.customer_invoices ?? [])
+      .filter(row => row.company_id === args.p_company_id && args.p_invoice_ids.includes(String(row.id)))
+      .map(row => {
+        const credited = io.credits.get(String(row.id)) ?? 0
+        const total = row.amount_inc_vat as number | null
+        return { invoice_id: row.id, credited_amount_inc_vat: credited.toFixed(2),
+          remaining_amount_inc_vat: total === null ? null : Math.max(total - credited, 0).toFixed(2) }
+      }))
   }
   if (init?.method === 'POST') {
     if (resource === 'integration_api_requests') io.requestLog.push(JSON.parse(String(init.body)) as Row)
@@ -162,9 +181,55 @@ beforeEach(() => {
   io.readFailure = null
   io.rowLimit = 1000
   io.contentRangeOverride = undefined
+  io.creditTotalCalls = []
+  io.credits.clear()
+  io.creditFunctionMissing = false
 })
 
 describe('customer portal invoice detail API', () => {
+  // finding: BILLNEG01.04 (credited_amount / remaining_amount)
+  it('without credit notes: credited_amount 0 and remaining_amount equal to amount_inc_vat', async () => {
+    const result = await readInvoice()
+
+    expect(result.status).toBe(200)
+    expect((await result.json()).data.invoice).toMatchObject({ amount_inc_vat: 950, credited_amount: 0, remaining_amount: 950 })
+    // One batched read, bound to the route's own company and the invoice it already resolved.
+    expect(io.creditTotalCalls).toEqual([{ p_company_id: company, p_invoice_ids: [invoiceId] }])
+  })
+
+  it('partial credit: reports the credited sum and what remains', async () => {
+    io.credits.set(invoiceId, 200.5)
+
+    const invoice = (await (await readInvoice()).json()).data.invoice
+    expect(invoice).toMatchObject({ amount_inc_vat: 950, credited_amount: 200.5, remaining_amount: 749.5 })
+  })
+
+  it('full credit: remaining_amount is 0 and existing fields are unchanged', async () => {
+    io.credits.set(invoiceId, 950)
+
+    const invoice = (await (await readInvoice()).json()).data.invoice
+    expect(invoice).toMatchObject({ amount_inc_vat: 950, status: 'paid', credited_amount: 950, remaining_amount: 0 })
+  })
+
+  it('credits of another company invoice are not read or counted', async () => {
+    const foreignInvoice = '00000000-0000-4000-8000-0000000000f1'
+    io.tables.customer_invoices.push({ id: foreignInvoice, company_id: 'foreign-company', customer_id: customer,
+      invoice_reference: 'foreign-reference', status: 'paid', amount_inc_vat: 100, currency: 'SEK', created_at: timestamp })
+    io.credits.set(foreignInvoice, 100)
+
+    const invoice = (await (await readInvoice()).json()).data.invoice
+    expect(invoice).toMatchObject({ credited_amount: 0, remaining_amount: 950 })
+    expect(io.creditTotalCalls).toEqual([{ p_company_id: company, p_invoice_ids: [invoiceId] }])
+  })
+
+  it('reports null, never 0, while the credit read function is not deployed', async () => {
+    io.creditFunctionMissing = true
+
+    const result = await readInvoice()
+    expect(result.status).toBe(200)
+    expect((await result.json()).data.invoice).toMatchObject({ amount_inc_vat: 950, credited_amount: null, remaining_amount: null })
+  })
+
   it('audits the same 404 and error code that the route returns', async () => {
     const result = await readInvoice('missing-invoice')
 
