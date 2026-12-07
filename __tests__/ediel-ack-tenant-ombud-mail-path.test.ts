@@ -11,12 +11,15 @@ type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   reservations: [] as Row[],
-  ownerLookup: 'available' as 'available' | 'missing' | 'failing',
+  ownerLookup: 'available' as 'available' | 'missing' | 'failing' | 'timeout',
+  legalContextError: null as { message: string; code?: string } | null,
   rpcCalls: [] as Array<{ name: string; args: Row }>,
+  tableReads: [] as string[],
 }))
 
 vi.mock('@/lib/supabase/service', () => {
   function builder(table: string) {
+    db.tableReads.push(table)
     const filters: Array<(row: Row) => boolean> = []
     let exactCount = false
     const rows = () => (db.tables[table] ?? []).filter(row => filters.every(test => test(row)))
@@ -41,11 +44,18 @@ vi.mock('@/lib/supabase/service', () => {
     }
     return chain
   }
-  async function rpc(name: string, args: Row) {
+  // Like the SDK builder: awaitable directly or after .abortSignal().
+  function rpc(name: string, args: Row) {
+    const promise = rpcResult(name, args)
+    return Object.assign(promise, { abortSignal: () => promise })
+  }
+  async function rpcResult(name: string, args: Row) {
     db.rpcCalls.push({ name, args })
     if (name === 'ediel_lookup_wire_reference_owner_v1') {
       if (db.ownerLookup === 'missing') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }
       if (db.ownerLookup === 'failing') return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }
+      // postgrest-js reports an aborted fetch (AbortSignal.timeout) as an error object.
+      if (db.ownerLookup === 'timeout') return { data: null, error: { code: '', message: 'TimeoutError: The operation was aborted due to timeout' } }
       const data = db.reservations.filter(row => row.environment === args.p_environment && row.sender_namespace === args.p_sender_namespace
         && row.application_namespace === args.p_application_namespace && row.reference_kind === args.p_reference_kind
         && row.wire_reference === args.p_wire_reference)
@@ -55,6 +65,7 @@ vi.mock('@/lib/supabase/service', () => {
       return { data, error: null }
     }
     if (name === 'ediel_require_inbound_legal_context_v1') {
+      if (db.legalContextError) return { data: null, error: db.legalContextError }
       const message = (db.tables.ediel_messages ?? []).find(row => row.id === args.p_message_id && row.company_id === args.p_company_id)
       const legal = (db.tables.tenant_actor_identifiers ?? []).find(row => row.company_id === args.p_company_id)
       if (!message || !legal) return { data: null, error: { message: 'ediel_inbound_legal_context_required' } }
@@ -149,7 +160,9 @@ const resolve = (raw: string, input: { mailboxCompanyId?: string | null; existin
 
 beforeEach(() => {
   db.ownerLookup = 'available'
+  db.legalContextError = null
   db.rpcCalls = []
+  db.tableReads = []
   db.tables = {
     tenant_ediel_profiles: [GRIDEX, X, Y].map(company_id => ({ ...valid, id: `profile-${company_id}`, company_id, market: 'electricity', is_enabled: true })),
     tenant_actor_identifiers: [[GRIDEX, 'actor-g', OMBUD], [X, 'actor-x', LEGAL_X], [Y, 'actor-y', LEGAL_Y]].map(([company_id, actor_id, identifier_value]) =>
@@ -183,6 +196,11 @@ describe('G2-D-TENANT-ACK-OMBUD: mail-path ACK tenant behind the ombud 21660', (
     expect(tenant).toMatchObject({ status: 'resolved', companyId: Y, marketActorEdielId: LEGAL_Y, transportEdielId: OMBUD })
   })
 
+  it('reads business references only while the owner lookup is not deployed', async () => {
+    expect(await resolve(contrl(sentX.interchange))).toMatchObject({ status: 'resolved', companyId: X })
+    expect(db.tableReads).not.toContain('ediel_business_references')
+  })
+
   it('an ACK with an unknown reference stays unresolved and never falls back to Gridex EL AB', async () => {
     // CONTRL names no legal party; the APERAK's legal receiver is its NAD+DO, never the UNB receiver.
     for (const [raw, legalReceiver] of [[contrl('GXI9999'), null], [aperak({ legal: LEGAL_X, document: 'GXD9999', line: 'GXT9999' }), LEGAL_X]]) {
@@ -190,6 +208,7 @@ describe('G2-D-TENANT-ACK-OMBUD: mail-path ACK tenant behind the ombud 21660', (
       expect(tenant).toMatchObject({ status: 'unassigned', companyId: null, marketActorEdielId: legalReceiver, transportEdielId: OMBUD })
       expect(tenant.companyId).not.toBe(GRIDEX)
       expect(tenant.candidates).not.toContain(GRIDEX)
+      expect(tenant.reasons).toContain('Kvalificering: unresolved (ack_original_not_found).')
     }
   })
 
@@ -221,12 +240,29 @@ describe('G2-D-TENANT-ACK-OMBUD: mail-path ACK tenant behind the ombud 21660', (
 
   it('keeps the business-reference path while the owner lookup function is not yet deployed', async () => {
     db.ownerLookup = 'missing'
-    expect(await resolve(contrl(sentX.interchange))).toMatchObject({ status: 'resolved', companyId: X })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(await resolve(contrl(sentX.interchange))).toMatchObject({ status: 'resolved', companyId: X })
+      expect(db.tableReads).toContain('ediel_business_references')
+      expect(warn).toHaveBeenCalledOnce()
+    } finally { warn.mockRestore() }
   })
 
-  it('holds instead of guessing when the owner lookup fails', async () => {
+  it('holds with its reason instead of guessing when the owner lookup fails or times out', async () => {
     db.ownerLookup = 'failing'
-    await expect(resolve(contrl(sentX.interchange))).rejects.toMatchObject({ code: '57014' })
+    await expect(resolve(contrl(sentX.interchange))).rejects.toMatchObject({ message: 'ediel_ack_original_owner_lookup_failed', cause: { code: '57014' } })
+    db.ownerLookup = 'timeout'
+    await expect(resolve(contrl(sentX.interchange))).rejects.toThrow('ediel_ack_original_owner_lookup_timeout')
+    expect(db.tableReads).not.toContain('ediel_business_references')
+  })
+
+  it('a transient legal-context failure is rethrown so the ACK runs again; only the context refusal holds it', async () => {
+    db.legalContextError = { code: '08006', message: 'connection failure' }
+    await expect(resolve(contrl(sentX.interchange))).rejects.toMatchObject({ cause: { code: '08006' } })
+    db.legalContextError = { code: 'P0001', message: 'ediel_historical_identity_basis_unavailable' }
+    const held = await resolve(contrl(sentX.interchange))
+    expect(held).toMatchObject({ status: 'unassigned', companyId: null })
+    expect(held.reasons).toContain('Kvalificering: unverified (ediel_historical_identity_basis_unavailable).')
   })
 
   it('an APERAK whose NAD+DO does not mirror the original\'s legal sender is not bound to that original', async () => {

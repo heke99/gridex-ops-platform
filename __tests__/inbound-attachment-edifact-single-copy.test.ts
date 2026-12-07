@@ -90,10 +90,12 @@ describe('inbound e-mail with an EDIFACT attachment', () => {
     expect(io.linkedCompanies).toEqual(['tenant-a'])
   })
 
-  it('stops instead of re-attributing mail that already belongs to another tenant', async () => {
+  it('holds mail that already belongs to another tenant for review instead of re-attributing it', async () => {
     io.mailCompany = 'tenant-b'
     mocks.tenant.mockResolvedValue({ status: 'resolved', companyId: 'tenant-a', reasons: [], evidence: [], shared: null })
-    await expect(processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor-1' })).rejects.toThrow('inbound_email_tenant_attribution_conflict')
+    // G2-D-TENANT-ACK-OMBUD: held before any parse row; the other company is cleared, never replaced.
+    await expect(processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor-1' })).resolves.toMatchObject({ status: 'manual_review', companyId: null })
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ companyId: null, status: 'manual_review', matchStatus: 'tenant_attribution_conflict' }))
     expect(io.mailCompany).toBe('tenant-b')
     expect(io.linkedCompanies).toEqual([])
   })

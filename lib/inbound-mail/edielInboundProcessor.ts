@@ -441,6 +441,29 @@ export async function processInboundEmailMessage(input: {
     throw new Error('retained_smime_projection_tenant_mismatch')
   }
 
+  // Mail stored under another company (legacy S/MIME certificate attribution)
+  // than the verified tenant is held before any parse row is written, and its
+  // company is cleared so the other company cannot read this tenant's mail.
+  const storedCompanyId = text(row.company_id)
+  if (tenant.status === 'resolved' && tenant.companyId && storedCompanyId && storedCompanyId !== tenant.companyId) {
+    await updateInboundEmailProcessingStatus({
+      inboundEmailMessageId: input.inboundEmailMessageId,
+      companyId: null,
+      status: 'manual_review',
+      matchStatus: 'tenant_attribution_conflict',
+      errorMessage: 'Mailet var sparat under ett annat bolag än det verifierade EDIFACT-bolaget. Bolaget är nollställt; granska manuellt.',
+      matchPayload: { classification: 'tenant_attribution_conflict', storedCompanyId, resolvedCompanyId: tenant.companyId, authorizesBusinessEffect: false },
+    })
+    await createInboundMailTask({
+      companyId: null,
+      title: 'Inkommande Ediel-mail var sparat under fel bolag',
+      description: 'Mailet var förattribuerat till ett annat bolag än det EDIFACT-verifierade. Bolaget är nollställt och mailet hålls för granskning.',
+      metadata: { inboundEmailMessageId: input.inboundEmailMessageId },
+      actorUserId: input.actorUserId ?? null,
+    })
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
+
   const parseResultId = await createParseResult({
     inboundEmailMessageId: input.inboundEmailMessageId,
     companyId: tenant.companyId,

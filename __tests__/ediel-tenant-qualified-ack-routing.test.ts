@@ -32,8 +32,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
     then: (resolve: (value: ReturnType<typeof result>) => unknown) => Promise.resolve(result()).then(resolve) }
   return chain
 },
-// Wire-namespace owner port: no reservation, so business references decide.
-rpc: async () => ({ data: [], error: null }) } }))
+// Owner port not yet deployed: these cases exercise the business-reference fallback.
+rpc: () => ({ abortSignal: async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }) }) } }))
 function wire(reverse: boolean) {
   return EdifactEnvelopeCodec.encode({ sender: reverse ? 'B' : 'A', receiver: reverse ? 'A' : 'B', environment: 'test', applicationReference: '23-DDQ-E66-T', acknowledgementRequest: false, interchangeReference: reverse ? 'ACK-I' : 'SOURCE-I',
     messages: [{ messageReference: '1', messageTypeToken: reverse ? 'APERAK:D:04A:UN:E5SE5A' : 'UTILTS:D:02B:UN:E5SE5A', businessSegments: reverse

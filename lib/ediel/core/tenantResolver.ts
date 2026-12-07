@@ -20,6 +20,7 @@ import {
   inboundLegalReceiverEdielId,
   resolveInboundTenantFromIdentifiers,
   tenantResolutionForStorage,
+  type InboundTenantEvidence,
   type InboundTenantResolution,
 } from '@/lib/ediel/tenant/resolveInboundTenant'
 
@@ -121,7 +122,7 @@ export type AckTenantMessage = {
   message_family?: string | null
 }
 
-export type WireReferenceOwnerKey = {
+type WireReferenceOwnerKey = {
   senderNamespace: string
   applicationNamespace: string
   referenceKind: 'UNB' | 'BGM' | 'IDE'
@@ -135,6 +136,8 @@ export type AckOriginalReferenceResolution = {
   /** Physical qualification outcome; 'unverified' = a unique original whose
    * current legal/transport identity did not confirm it. */
   qualification: AckSourceQualification<AckCorrelationMessage>['status'] | 'unverified'
+  /** Why no original qualified (stable code), null when one did. */
+  reason: string | null
 }
 
 function ackCorrelationMessage(message: AckTenantMessage): AckCorrelationMessage {
@@ -169,22 +172,17 @@ function wireReferenceOwnerKeys(rawPayload: string, correlation: InboundAckSourc
   })
 }
 
-/** Reservation keys under which the original this ACK acknowledges reserved
- * its references. Empty for a message that is not a readable inbound ACK. */
-export function ackOriginalWireReferenceKeys(message: AckTenantMessage): WireReferenceOwnerKey[] {
-  const ackMessage = ackCorrelationMessage(message)
-  try { return wireReferenceOwnerKeys(ackMessage.raw_payload ?? '', readInboundAckSourceCorrelation(ackMessage)) } catch { return [] }
-}
-
-function ownerLookupNotDeployed(error: { code?: string | null }): boolean {
-  return error.code === 'PGRST202' || error.code === '42883'
+function isTimeout(error: { message?: string | null }): boolean {
+  return /^(AbortError|TimeoutError):/.test(error.message ?? '')
 }
 
 /** The wire namespace reservation is unique per environment, sender,
- * application, kind and reference across all companies, and covers retained
- * legacy sends. Its owner is therefore a deterministic source candidate. The
- * qualification below stays the only authority. */
-async function sourceIdsFromWireReferenceReservations(environment: string, keys: WireReferenceOwnerKey[]): Promise<string[]> {
+ * application, kind and reference across all companies. reserve() refuses a new
+ * key that collides with a retained legacy send (20260930171116:91-97), but the
+ * legacy sends themselves are not reserved. The owner is a deterministic source
+ * candidate; the qualification below stays the only authority. Returns null
+ * only while the read RPC is not deployed. */
+async function sourceIdsFromWireReferenceReservations(environment: string, keys: WireReferenceOwnerKey[]): Promise<string[] | null> {
   const sourceIds: string[] = []
   for (const key of keys) {
     const { data, error } = await supabaseService.rpc('ediel_lookup_wire_reference_owner_v1', {
@@ -193,12 +191,17 @@ async function sourceIdsFromWireReferenceReservations(environment: string, keys:
       p_application_namespace: key.applicationNamespace,
       p_reference_kind: key.referenceKind,
       p_wire_reference: key.wireReference,
-    })
+    }).abortSignal(AbortSignal.timeout(2000))
     if (error) {
-      // Until the read RPC is deployed the business-reference index alone
-      // supplies candidates, exactly as before. Any other failure holds.
-      if (ownerLookupNotDeployed(error)) return []
-      throw error
+      // TODO(G2-D-TENANT-ACK-OMBUD): remove this fallback once the schema
+      // capture with ediel_lookup_wire_reference_owner_v1 is adopted on main.
+      if (error.code === 'PGRST202') {
+        console.warn('[ediel] ediel_lookup_wire_reference_owner_v1 saknas; kvittensens original söks i ediel_business_references.', { code: error.code })
+        return null
+      }
+      // A timeout or any other failure holds the ACK with its reason and lets
+      // the job run again; it is never read as "no original".
+      throw new Error(isTimeout(error) ? 'ediel_ack_original_owner_lookup_timeout' : 'ediel_ack_original_owner_lookup_failed', { cause: error })
     }
     for (const row of (Array.isArray(data) ? data : []) as Array<{ source_message_id?: string | null }>) {
       if (row.source_message_id) sourceIds.push(row.source_message_id)
@@ -207,18 +210,11 @@ async function sourceIdsFromWireReferenceReservations(environment: string, keys:
   return sourceIds
 }
 
-async function evidenceFromOriginalReferences(
-  message: AckTenantMessage,
-): Promise<Pick<AckOriginalReferenceResolution, 'evidence' | 'qualification'>> {
-  const ackMessage = ackCorrelationMessage(message)
-  const none = (qualification: AckOriginalReferenceResolution['qualification']) => ({ evidence: [], qualification })
-  let correlation: ReturnType<typeof readInboundAckSourceCorrelation>
-  try { correlation = readInboundAckSourceCorrelation(ackMessage) } catch { return none('invalid') }
-  if (ackMessage.environment !== 'production' && ackMessage.environment !== 'test') return none('invalid')
-  const sourceIds = new Set<string>(await sourceIdsFromWireReferenceReservations(ackMessage.environment,
-    wireReferenceOwnerKeys(ackMessage.raw_payload ?? '', correlation)))
-  // Search globally before company filtering: a supplied company must not
-  // conceal a collision in a shared legal sender/application namespace.
+/** Pre-deployment fallback only (see sourceIdsFromWireReferenceReservations).
+ * Searches globally before company filtering: a supplied company must not
+ * conceal a collision in a shared legal sender/application namespace. */
+async function sourceIdsFromBusinessReferences(correlation: InboundAckSourceCorrelation): Promise<string[] | null> {
+  const sourceIds: string[] = []
   for (const reference of correlation.lookupReferences) {
     const { data, error, count } = await supabaseService
       .from('ediel_business_references')
@@ -228,43 +224,79 @@ async function evidenceFromOriginalReferences(
       .limit(8193)
       .abortSignal(AbortSignal.timeout(2000))
     if (error) throw error
-    if (count == null || count > 8192 || count !== (data ?? []).length) return none('unresolved')
+    if (count == null || count > 8192 || count !== (data ?? []).length) return null
     for (const row of (data ?? []) as Array<{ source_message_id?: string | null }>) {
-      if (row.source_message_id) sourceIds.add(row.source_message_id)
+      if (row.source_message_id) sourceIds.push(row.source_message_id)
     }
   }
-  if (!sourceIds.size || sourceIds.size > 8192) return none('unresolved')
+  return sourceIds
+}
+
+const LEGAL_CONTEXT_REFUSALS = ['ediel_inbound_legal_context_required', 'ediel_historical_identity_basis_unavailable']
+
+/** requireEdielInboundLegalContext keeps the database error as `cause`. Only
+ * the context function's own RAISE codes, or its refusal of an incomplete
+ * context (no cause), refuse the original; a transient failure is rethrown. */
+function legalContextRefusal(error: unknown): string | null {
+  if (!(error instanceof Error)) return null
+  const cause = (error as { cause?: unknown }).cause as { message?: unknown } | undefined
+  if (cause === undefined) return LEGAL_CONTEXT_REFUSALS.includes(error.message) ? error.message : null
+  return typeof cause?.message === 'string' ? LEGAL_CONTEXT_REFUSALS.find(code => (cause.message as string).includes(code)) ?? null : null
+}
+
+async function evidenceFromOriginalReferences(
+  message: AckTenantMessage,
+): Promise<Pick<AckOriginalReferenceResolution, 'evidence' | 'qualification' | 'reason'>> {
+  const ackMessage = ackCorrelationMessage(message)
+  const none = (qualification: AckOriginalReferenceResolution['qualification'], reason: string) => ({ evidence: [], qualification, reason })
+  let correlation: ReturnType<typeof readInboundAckSourceCorrelation>
+  try { correlation = readInboundAckSourceCorrelation(ackMessage) } catch (error) {
+    return none('invalid', error instanceof Error ? error.message : 'ack_correlation_invalid')
+  }
+  if (ackMessage.environment !== 'production' && ackMessage.environment !== 'test') return none('invalid', 'ack_environment_invalid')
+  const owners = await sourceIdsFromWireReferenceReservations(ackMessage.environment,
+    wireReferenceOwnerKeys(ackMessage.raw_payload ?? '', correlation))
+  const sourceIdList = owners ?? await sourceIdsFromBusinessReferences(correlation)
+  if (!sourceIdList) return none('unresolved', 'ack_original_reference_set_incomplete')
+  const sourceIds = new Set(sourceIdList)
+  if (!sourceIds.size) return none('unresolved', 'ack_original_not_found')
+  if (sourceIds.size > 8192) return none('unresolved', 'ack_original_reference_set_incomplete')
   const { data, error, count } = await supabaseService.from('ediel_messages')
     .select('*', { count: 'exact' }).in('id', [...sourceIds]).limit(8193)
     .abortSignal(AbortSignal.timeout(2000))
   if (error) throw error
-  if (count == null || count !== sourceIds.size || count !== (data ?? []).length) return none('unresolved')
+  if (count == null || count !== sourceIds.size || count !== (data ?? []).length) return none('unresolved', 'ack_original_rows_incomplete')
   const candidates = ((data ?? []) as EdielMessageRow[]).map(source => ({ ...source,
     company_id: source.company_id ?? null, environment: source.environment ?? null,
     raw_payload: source.raw_payload ?? null }))
   const qualified = qualifyInboundAckSourceCandidates({ ackMessage,
     candidates, expectedCompanyId: ackMessage.company_id })
-  if (qualified.status !== 'unique') return none(qualified.status)
-  if (!qualified.sourceMessage.company_id) return none('unverified')
+  if (qualified.status !== 'unique') return none(qualified.status, qualified.reason)
+  if (!qualified.sourceMessage.company_id) return none('unverified', 'ack_original_company_missing')
   const source = qualified.sourceMessage
   const companyId = source.company_id as string
-  try {
-    const identity = await requireEdielInboundLegalContext(companyId, source.id)
-    const wire = tokenizeEdifact(source.raw_payload ?? '')
-    const family = segmentComposite(wire.segments.find(segment => segment.tag === 'UNH'), 2, wire.una)[0]
-    const senderQualifier = family === 'PRODAT' ? 'FR' : family === 'UTILTS' ? 'MS' : null
-    const legalSenders = senderQualifier ? [...new Set(wire.segments
-      .filter(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, wire.una)[0] === senderQualifier)
-      .map(segment => segmentComposite(segment, 2, wire.una)[0]).filter(Boolean))] : []
-    const sourceSnapshot = snapshotFromMessage(source)
-    if (identity.transportEdielId !== sourceSnapshot.sender
-      || (senderQualifier && (legalSenders.length !== 1 || legalSenders[0] !== identity.legalEdielId))) return none('unverified')
-    return { qualification: 'unique', evidence: [{ companyId, source: 'ediel_business_references', score: 300,
-      details: { sourceMessageId: source.id, qualifiedPhysicalScope: qualified.correlation.scope,
-        acknowledgedReferences: qualified.correlation.acknowledgedReferences,
-        legalActorId: identity.legalActorId, legalEdielId: identity.legalEdielId,
-        transportEdielId: identity.transportEdielId } }] }
-  } catch { return none('unverified') }
+  let identity: Awaited<ReturnType<typeof requireEdielInboundLegalContext>>
+  try { identity = await requireEdielInboundLegalContext(companyId, source.id) } catch (error) {
+    const refusal = legalContextRefusal(error)
+    if (!refusal) throw error
+    return none('unverified', refusal)
+  }
+  const wire = tokenizeEdifact(source.raw_payload ?? '')
+  const family = segmentComposite(wire.segments.find(segment => segment.tag === 'UNH'), 2, wire.una)[0]
+  const senderQualifier = family === 'PRODAT' ? 'FR' : family === 'UTILTS' ? 'MS' : null
+  const legalSenders = senderQualifier ? [...new Set(wire.segments
+    .filter(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, wire.una)[0] === senderQualifier)
+    .map(segment => segmentComposite(segment, 2, wire.una)[0]).filter(Boolean))] : []
+  const sourceSnapshot = snapshotFromMessage(source)
+  if (identity.transportEdielId !== sourceSnapshot.sender
+    || (senderQualifier && (legalSenders.length !== 1 || legalSenders[0] !== identity.legalEdielId))) {
+    return none('unverified', 'ack_original_identity_mismatch')
+  }
+  return { qualification: 'unique', reason: null, evidence: [{ companyId, source: 'ediel_business_references', score: 300,
+    details: { sourceMessageId: source.id, qualifiedPhysicalScope: qualified.correlation.scope,
+      acknowledgedReferences: qualified.correlation.acknowledgedReferences,
+      legalActorId: identity.legalActorId, legalEdielId: identity.legalEdielId,
+      transportEdielId: identity.transportEdielId } }] }
 }
 
 /** TEN-06 for CONTRL, APERAK and UTILTS-ERR: only the qualified sent original
@@ -305,6 +337,16 @@ function evidenceFromSharedResolution(resolution: InboundTenantResolution): Tena
   }))
 }
 
+/** Reference evidence in the stored tenant-resolution shape. */
+export function inboundTenantEvidenceFromReference(evidence: TenantEvidence[]): InboundTenantEvidence[] {
+  return evidence.map((item) => ({
+    companyId: item.companyId,
+    source: item.source === 'ediel_business_references' ? 'ediel_business_references' : 'manual',
+    score: item.score,
+    details: item.details,
+  }))
+}
+
 export function tenantResolutionFromReferenceChoice(params: {
   rawPayload: string | null | undefined
   receiver: string | null
@@ -325,12 +367,7 @@ export function tenantResolutionFromReferenceChoice(params: {
     receiverSubaddress: params.receiverSubAddress,
     source: 'ediel_business_references',
     confidence: params.evidence[0]?.score ?? 160,
-    evidence: params.evidence.map((item) => ({
-      companyId: item.companyId,
-      source: item.source === 'ediel_business_references' ? 'ediel_business_references' : 'manual',
-      score: item.score,
-      details: item.details,
-    })),
+    evidence: inboundTenantEvidenceFromReference(params.evidence),
     reasons: ['Inbound tenant löstes via sparade Ediel business references.'],
     candidateCompanyIds: [...new Set(params.evidence.map((item) => item.companyId))],
     warnings: [],

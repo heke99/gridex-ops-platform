@@ -1,15 +1,56 @@
 // ediel-defect: G2-D-TENANT-ACK-OMBUD
 // Behaviour of supabase/migrations/20261208520000_ediel_wire_reference_owner_lookup.sql
 // on the complete GEN export. Reservations are written by the production
-// gridex_ediel_wire_namespace.reserve(); the lookup keys come from the
-// production TS derivation for the received ACK, so the TS/SQL key contract is
-// proven end to end for X and Y behind the ombud 21660.
+// gridex_ediel_wire_namespace.reserve(). The production ACK resolver
+// (resolveAckTenantFromOriginalReferences) derives the lookup keys and calls
+// this function and ediel_messages on the same PGlite database, so the TS/SQL
+// key contract is proven end to end for X and Y behind the ombud 21660. Only
+// the legal-context read is a declared substitute (no first-persistence receipt).
 import { readFileSync } from 'node:fs'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+
+const pg = vi.hoisted(() => ({ db: null as import('@electric-sql/pglite').PGlite | null,
+  lookups: [] as Array<{ args: Record<string, unknown>; rows: unknown[] }> }))
+vi.mock('@/lib/supabase/service', () => {
+  const awaitable = <T>(promise: Promise<T>) => Object.assign(promise, { abortSignal: () => promise })
+  return { supabaseService: {
+    rpc: (name: string, args: Record<string, unknown>) => awaitable((async () => {
+      if (name === 'ediel_lookup_wire_reference_owner_v1') {
+        const rows = (await pg.db!.query(`select source_message_id::text, company_id::text from public.ediel_lookup_wire_reference_owner_v1($1, $2, $3, $4, $5)`,
+          [args.p_environment, args.p_sender_namespace, args.p_application_namespace, args.p_reference_kind, args.p_wire_reference])).rows
+        pg.lookups.push({ args, rows })
+        return { data: rows, error: null }
+      }
+      if (name === 'ediel_require_inbound_legal_context_v1') {
+        const row = (await pg.db!.query<{ raw: string }>(`select raw_payload raw from public.ediel_messages where id = $1 and company_id = $2`,
+          [args.p_message_id, args.p_company_id])).rows[0]
+        const legal = /NAD\+FR\+(\d+):/.exec(row?.raw ?? '')?.[1]
+        return row && legal ? { data: { companyId: args.p_company_id, environment: 'test', direction: 'outbound', legalActorId: 'actor',
+          legalEdielId: legal, transportActorId: 'platform-ombud', transportEdielId: '21660', actorRole: 'electricity_supplier',
+          applicationReference: '23-DDQ-PRODAT', observedAt: '2026-12-01T09:00:00Z' }, error: null }
+          : { data: null, error: { message: 'ediel_inbound_legal_context_required' } }
+      }
+      throw new Error(`unexpected_rpc_${name}`)
+    })()),
+    from: (table: string) => {
+      if (table !== 'ediel_messages') throw new Error(`unexpected_table_${table}`)
+      let ids: unknown[] = []
+      const chain: Record<string, unknown> = {
+        select: () => chain, limit: () => chain, abortSignal: () => chain,
+        in: (_column: string, values: unknown[]) => { ids = values; return chain },
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => pg.db!
+          .query(`select * from public.ediel_messages where id = any($1::uuid[])`, [ids])
+          .then(result => ({ data: result.rows, count: result.rows.length, error: null })).then(resolve, reject),
+      }
+      return chain
+    },
+  } }
+})
+
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
-import { ackOriginalWireReferenceKeys } from '@/lib/ediel/core/tenantResolver'
+import { resolveAckTenantFromOriginalReferences } from '@/lib/ediel/core/tenantResolver'
 
 const MIGRATION = readFileSync('supabase/migrations/20261208520000_ediel_wire_reference_owner_lookup.sql', 'utf8')
 const FN = 'public.ediel_lookup_wire_reference_owner_v1(text,text,text,text,text)'
@@ -30,7 +71,11 @@ const aperak = (sent: typeof X) => EdifactEnvelopeCodec.encode({ sender: GRID_OW
   applicationReference: APP, acknowledgementRequest: false, interchangeReference: 'NOI0002', messages: [{ messageReference: '1',
     messageTypeToken: 'APERAK:D:96A:UN:E2SE6A', businessSegments: ['BGM+++34', `RFF+ACW:${sent.document}`, `NAD+FR+${GRID_OWNER}:160:SVK`,
       `NAD+DO+${sent.legal}:160:SVK`, 'ERC+100', `RFF+LI:${sent.line}`] }] })
-const keysFor = (raw: string) => ackOriginalWireReferenceKeys({ id: 'ack', direction: 'inbound', environment: 'test', raw_payload: raw })
+const resolveAck = async (raw: string) => {
+  pg.lookups = []
+  const resolution = await resolveAckTenantFromOriginalReferences({ id: 'ack', direction: 'inbound', environment: 'test', raw_payload: raw })
+  return { resolution, lookups: pg.lookups }
+}
 
 let counter = 0
 const uuid = () => `00000000-0000-4000-8000-${(++counter).toString().padStart(12, '0')}`
@@ -70,6 +115,7 @@ describe('20261208520000 ediel_lookup_wire_reference_owner_v1', () => {
 
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
+    pg.db = db
     await db.exec(MIGRATION)
     // Seed only the two sent originals; their reservations come from reserve().
     await db.exec('set session_replication_role = replica')
@@ -96,16 +142,24 @@ describe('20261208520000 ediel_lookup_wire_reference_owner_v1', () => {
     await db.exec('reset role')
   })
 
-  it('returns X as owner for the keys a CONTRL on X\'s original names', async () => {
-    const keys = keysFor(contrl(X))
-    expect(keys).toEqual([{ senderNamespace: OMBUD, applicationNamespace: '', referenceKind: 'UNB', wireReference: X.interchange }])
-    expect(await lookup(db, keys[0])).toEqual([{ source_message_id: X.id, company_id: X.company }])
+  it('the resolver binds a CONTRL on X\'s original to X through X\'s UNB reservation', async () => {
+    const { resolution, lookups } = await resolveAck(contrl(X))
+    expect(lookups).toEqual([{ args: { p_environment: 'test', p_sender_namespace: OMBUD, p_application_namespace: '',
+      p_reference_kind: 'UNB', p_wire_reference: X.interchange }, rows: [{ source_message_id: X.id, company_id: X.company }] }])
+    expect(resolution).toMatchObject({ status: 'tenant_resolved', companyId: X.company, qualification: 'unique' })
   })
 
-  it('returns Y as owner for the keys an APERAK on Y\'s original names (NAD+DO namespace)', async () => {
-    const keys = keysFor(aperak(Y))
-    expect(keys).toEqual([{ senderNamespace: Y.legal, applicationNamespace: APP, referenceKind: 'BGM', wireReference: Y.document }])
-    expect(await lookup(db, keys[0])).toEqual([{ source_message_id: Y.id, company_id: Y.company }])
+  it('the resolver binds an APERAK on Y\'s original to Y through the BGM reservation under its NAD+DO', async () => {
+    const { resolution, lookups } = await resolveAck(aperak(Y))
+    expect(lookups).toEqual([{ args: { p_environment: 'test', p_sender_namespace: Y.legal, p_application_namespace: APP,
+      p_reference_kind: 'BGM', p_wire_reference: Y.document }, rows: [{ source_message_id: Y.id, company_id: Y.company }] }])
+    expect(resolution).toMatchObject({ status: 'tenant_resolved', companyId: Y.company, qualification: 'unique' })
+  })
+
+  it('the resolver finds no owner for an ACK on an unknown original', async () => {
+    const { resolution, lookups } = await resolveAck(contrl({ ...X, interchange: 'GXI9999' }))
+    expect(lookups.map(lookup => lookup.rows)).toEqual([[]])
+    expect(resolution).toMatchObject({ status: 'tenant_not_found', companyId: null, reason: 'ack_original_not_found' })
   })
 
   it('returns no owner for an unknown reference or another legal namespace', async () => {
@@ -120,11 +174,12 @@ describe('20261208520000 ediel_lookup_wire_reference_owner_v1', () => {
     await db.exec('set session_replication_role = replica')
     await db.query(`update public.ediel_messages set company_id = $1 where id = $2`, [Y.company, X.id])
     await db.exec('set session_replication_role = origin')
-    expect(await lookup(db, keysFor(contrl(X))[0])).toEqual([])
+    const key = { senderNamespace: OMBUD, applicationNamespace: '', referenceKind: 'UNB', wireReference: X.interchange }
+    expect(await lookup(db, key)).toEqual([])
     await db.exec('set session_replication_role = replica')
     await db.query(`update public.ediel_messages set company_id = $1 where id = $2`, [X.company, X.id])
     await db.exec('set session_replication_role = origin')
-    expect(await lookup(db, keysFor(contrl(X))[0])).toEqual([{ source_message_id: X.id, company_id: X.company }])
+    expect(await lookup(db, key)).toEqual([{ source_message_id: X.id, company_id: X.company }])
   })
 
   it('refuses a partial or unsupported key instead of listing reservations', async () => {

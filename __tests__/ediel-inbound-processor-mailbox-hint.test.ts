@@ -6,7 +6,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ mailCompany: null as string | null, mailbox: null as Record<string, unknown> | null }))
-const mocks = vi.hoisted(() => ({ tenant: vi.fn() }))
+const mocks = vi.hoisted(() => ({ tenant: vi.fn(), status: vi.fn(), parse: vi.fn(async () => 'parse1'), task: vi.fn(), link: vi.fn() }))
 const raw = "UNA:+.? 'UNB+UNOC:3+99903:ZZ+21660:ZZ+261201:1000+NOI0001++23-DDQ-PRODAT++++1'UNH+1+CONTRL:2:2:UN'UCI+GXI0001+21660:ZZ+99903:ZZ+1'UNT+3+1'UNZ+1+NOI0001'"
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -25,10 +25,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async () => ({ data: null, error: null }),
 } }))
 vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
-  updateInboundEmailProcessingStatus: vi.fn(), createParseResult: vi.fn(async () => 'parse1'),
-  createInboundEdielMessage: vi.fn(), createUnresolvedInboundEdielMessage: vi.fn(), applySafeInboundStatusUpdate: vi.fn(),
+  updateInboundEmailProcessingStatus: mocks.status, createParseResult: mocks.parse,
+  createInboundEdielMessage: mocks.link, createUnresolvedInboundEdielMessage: vi.fn(), applySafeInboundStatusUpdate: vi.fn(),
 }))
-vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: vi.fn() }))
+vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: mocks.task }))
 vi.mock('@/lib/inbound-mail/inboundTenantResolver', () => ({ resolveTenantForInboundEdiel: mocks.tenant }))
 
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
@@ -54,4 +54,17 @@ it('a company-owned mailbox passes only its own company as a non-overriding hint
   io.mailbox = { id: 'mb-company', company_id: MAILBOX_COMPANY, environment: 'test', metadata: {} }
   await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
   expect(mocks.tenant.mock.calls[0][0]).toMatchObject({ mailboxCompanyId: MAILBOX_COMPANY })
+})
+
+it('mail stored under another company than the verified tenant is held unattributed before any parse row', async () => {
+  const VERIFIED = '00000000-0000-4000-8000-0000000000d1'
+  io.mailCompany = CERT_COMPANY
+  io.mailbox = { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } }
+  mocks.tenant.mockResolvedValue({ status: 'resolved', companyId: VERIFIED, reasons: [], candidates: [VERIFIED], evidence: [], shared: null })
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toEqual({ status: 'manual_review', companyId: null, parseResultId: null })
+  expect(mocks.parse).not.toHaveBeenCalled()
+  expect(mocks.link).not.toHaveBeenCalled()
+  expect(mocks.status).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ inboundEmailMessageId: 'mail1', companyId: null,
+    status: 'manual_review', matchStatus: 'tenant_attribution_conflict' }))
+  expect(mocks.task).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: null }))
 })
