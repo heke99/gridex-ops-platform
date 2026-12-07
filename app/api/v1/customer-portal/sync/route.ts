@@ -165,7 +165,9 @@ async function loadCandidates(companyId: string, payload: Required<Pick<SyncPayl
       .from('customers')
       .select('id,company_id,customer_number,email,personal_number,org_number,status,merged_into_customer_id')
       .eq('company_id', companyId)
-      .ilike('email', payload.email)
+      // Exact match on the generated lower(btrim(email)) column: ILIKE would treat "_"/"%"
+      // as wildcards and cannot use the (company_id, normalized_email) index.
+      .eq('normalized_email', payload.email)
       .limit(21)
     if (error) throw error
     addRows(data as CustomerCandidate[], 20)
