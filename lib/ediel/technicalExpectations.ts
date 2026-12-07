@@ -1,6 +1,7 @@
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import type {CanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {EDIEL_ACK_DEADLINE_MINUTES} from '@/lib/ediel/specRegistry'
+import {edielAckDeadlineMinutesAt} from '@/lib/ediel/ackDeadline'
 import {canonicalMessageCode} from '@/lib/ediel/core/messageIdentity'
 
 /** This internal sender watch does not assert the recipient's receipt time. */
@@ -17,6 +18,8 @@ export function prepareEdielTechnicalExpectationPlan(message:EdielMessageRow,pol
   if(message.direction!=='outbound' || policy.direction!=='outbound' || message.message_family!==policy.family
     || canonicalMessageCode(message.message_family,String(message.message_code))!==policy.code)throw new Error('ediel_technical_expectation_policy_source_mismatch')
   if(policy.ackRule.technicalAck!=='CONTRL')return null
-  return Object.freeze({...EDIEL_TECHNICAL_ACK_EXPECTATION_CONSTRAINTS,policy:Object.freeze({
+  // Fristen som gäller policyns referensdag (kl. 12 UTC ligger alltid på samma dag i Stockholm).
+  const offset=edielAckDeadlineMinutesAt(`${policy.referenceDate}T12:00:00Z`)
+  return Object.freeze({...EDIEL_TECHNICAL_ACK_EXPECTATION_CONSTRAINTS,offset,policy:Object.freeze({
     guideRevision:policy.guide.guideRevision,referenceDate:policy.referenceDate,profileKey:policy.profileKey,sourceTrace:policy.sourceTrace})})
 }

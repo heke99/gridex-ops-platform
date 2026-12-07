@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -38,11 +39,12 @@ export async function createInboundOverdueTasks(input: {
   unavailable: OverdueMonitor[]
   failedWrites: number
 }> {
-  const ackDeadline = input.ackDeadlineMinutes ?? 30
+  const now = nowIso()
+  // Kvittensfristen ur regelregistret (ACK-FRIST-30MIN) vid kontrolltiden.
+  const ackDeadline = input.ackDeadlineMinutes ?? edielAckDeadlineMinutesAt(now)
   const z04Deadline = input.z04DeadlineMinutes ?? 24 * 60
   const z14Deadline = input.z14DeadlineMinutes ?? 24 * 60
   const limit = input.limit ?? 100
-  const now = nowIso()
   const ackCutoff = new Date(Date.parse(now) - ackDeadline * 60_000).toISOString()
   const z04Cutoff = new Date(Date.parse(now) - z04Deadline * 60_000).toISOString()
   const z14Cutoff = new Date(Date.parse(now) - z14Deadline * 60_000).toISOString()

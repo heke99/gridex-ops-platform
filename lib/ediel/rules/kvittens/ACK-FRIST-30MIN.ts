@@ -1,4 +1,5 @@
-// Exempelregel för registret. Inte inkopplad i produktionskod (läge: logg).
+// Parametern `langd` styr kvittensfristen i TS (lib/ediel/ackDeadline.ts) och i SQL
+// (gridex_ediel_rules.param). Utvärderingen med evaluateRule styr inget (läge: logg).
 // Regeln är data; utvärderaren `frist` i utvarderare/frist.ts kör den.
 // Fakta: kvitteradAt (när kvittensen skickades) och kontrolleradAt (tidpunkt för kontrollen).
 import { defineRule } from '../defineRule'

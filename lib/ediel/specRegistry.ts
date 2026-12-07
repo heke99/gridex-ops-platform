@@ -8,6 +8,7 @@ import type {
 import { canonicalAckRequirements } from '@/lib/ediel/ack/canonicalAckEngine'
 import { PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
 import { UTILTS_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/utiltsRulebook'
+import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 
 export type EdielInstructionStatus =
   | 'runtime_ready'
@@ -46,7 +47,12 @@ export type EdielInstructionCoverage = {
   note: string
 }
 
-export const EDIEL_ACK_DEADLINE_MINUTES = 30
+/**
+ * Kvittensfristen för katalogens visning, läst ur regelregistret
+ * (ACK-FRIST-30MIN) när modulen laddas. Beslut om en frist använder
+ * edielAckDeadlineMinutesAt(ankare) från '@/lib/ediel/ackDeadline'.
+ */
+export const EDIEL_ACK_DEADLINE_MINUTES = edielAckDeadlineMinutesAt(new Date())
 
 function canonicalAckFields(family: string, code: string) {
   const ack = canonicalAckRequirements({ family, code })
