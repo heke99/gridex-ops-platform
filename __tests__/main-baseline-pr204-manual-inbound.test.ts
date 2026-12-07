@@ -13,14 +13,21 @@ const io = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>, deniedRequestUpdate: false,
   deniedWebsiteUpdate: false, revalidationError: null as Error | null,
   rpcError: null as { code: string; message: string } | null, rpcThrown: null as unknown,
-  meteringPointRecordId: null as string | null, intakeCalls: 0,
+  meteringPointRecordId: null as string | null, intakeCalls: 0, intakeOk: false,
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('next/cache', () => ({ revalidatePath: () => { if (io.revalidationError) throw io.revalidationError } }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => null }))
 vi.mock('@/lib/customer-notifications/notificationOrchestrator', () => ({ enqueueCustomerLifecycleNotification: async () => undefined }))
 vi.mock('@/lib/customer-operations/customerIntakeOrchestrator', () => ({
-  evaluateCustomerIntake: async () => { io.intakeCalls++; throw new Error('downstream intake unavailable') },
+  // EU 2026/855: the current-supplier inquiry no longer stops post-facility
+  // intake, so a successful ingestion now reaches this port; intakeOk models a
+  // quiet intake there, and the default models the failing downstream port.
+  evaluateCustomerIntake: async () => {
+    io.intakeCalls++
+    if (io.intakeOk) return { state: 'waiting_for_customer_data', nextAction: 'none', blockers: [] }
+    throw new Error('downstream intake unavailable')
+  },
 }))
 vi.mock('@/lib/customer-operations/customerProcessNextStepEngine', () => ({
   evaluateAndRunNextCustomerStep: async () => { throw new Error('unexpected downstream supplier-switch evaluation') },
@@ -153,7 +160,7 @@ const parserInput = () => ({ companyId: COMPANY, request: io.tables.grid_owner_i
 beforeEach(() => {
   io.from.mockReset(); io.rpc.mockReset(); io.completionOk = true; io.completionCount = 0; io.deniedRequestUpdate = false
   io.deniedWebsiteUpdate = false; io.revalidationError = null; io.rpcError = null; io.rpcThrown = null
-  io.meteringPointRecordId = null; io.intakeCalls = 0
+  io.meteringPointRecordId = null; io.intakeCalls = 0; io.intakeOk = false
   io.tables = {
     grid_owner_information_requests: [requestRow()],
     customer_sites: [{ id: SITE, company_id: COMPANY, customer_id: CUSTOMER, grid_owner_id: OWNER,
@@ -281,7 +288,7 @@ describe('manual facility response canonical completion', () => {
     expect(io.tables.customer_operation_events.map(row => row.event_code)).not.toContain('manual_facility_request.applied')
   })
   it('preserves the canonical completed request and matched ownership on a successful real ingestion', async () => {
-    verifiedContact()
+    verifiedContact(); io.intakeOk = true
     io.tables.customer_application_workflows.push(
       { company_id: COMPANY, customer_id: CUSTOMER, customer_site_id: SITE, customer_application_id: 'terminal-application', state: 'completed' },
       { company_id: COMPANY, customer_id: CUSTOMER, customer_site_id: SITE, customer_application_id: 'unknown-state-application', state: null },
@@ -298,7 +305,7 @@ describe('manual facility response canonical completion', () => {
     expect(io.tables.customer_application_workflows.map(row => row.state)).toEqual(['completed', null])
   })
   it('retains one canonical completion and the same request state on provider-message replay', async () => {
-    verifiedContact()
+    verifiedContact(); io.intakeOk = true
     await ingestManualInboundEmail(email())
     const replay = await ingestManualInboundEmail(email())
     expect(replay).toMatchObject({ resolutionStatus: 'matched', processingState: 'applied', requestId: REQUEST })

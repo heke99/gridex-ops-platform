@@ -10,6 +10,13 @@ import type { CustomerCaseEventRow, CustomerCaseListRow, CustomerCaseRow, Custom
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { queueTenantTemplateEmail, type TenantEmailTemplateKey } from '@/lib/tenant/emailTemplates'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
+import {
+  CANCELLATION_NOTICE_RULE_SOURCE,
+  cancellationValidationFailedReason,
+  customerReasonForNegativeAck,
+  customerWithdrawalNextAction,
+  extractAckReasonCodes,
+} from './customerCancellationNotice'
 
 type CustomerCaseInput = {
   companyId: string
@@ -262,6 +269,26 @@ function templateKeyForCase(row: CustomerCaseRow): TenantEmailTemplateKey | null
 }
 
 async function queueCaseEmail(row: CustomerCaseRow, actorUserId?: string | null) {
+  // Step 2.3: our own validation shows the switch cannot be stopped. The
+  // customer gets the explicit cancellation-closed notice with a plain reason
+  // instead of the withdrawal receipt.
+  if (row.case_type === 'withdrawal' && row.withdrawal_scenario === 'cannot_stop_switch') {
+    await enqueueCustomerLifecycleNotification({
+      companyId: row.company_id,
+      customerId: row.customer_id,
+      eventType: 'supplier_switch.cancellation_failed',
+      sourceEventId: `withdrawal_validation_failed:${row.id}`,
+      siteId: row.site_id,
+      meteringPointId: row.metering_point_id,
+      contractId: row.customer_contract_id,
+      payload: {
+        customer_case_id: row.id,
+        case_message: cancellationValidationFailedReason(row),
+        rule_source: CANCELLATION_NOTICE_RULE_SOURCE,
+      },
+    })
+    return
+  }
   const templateKey = templateKeyForCase(row)
   if (!templateKey) return
 
@@ -274,7 +301,8 @@ async function queueCaseEmail(row: CustomerCaseRow, actorUserId?: string | null)
     customerEmail: customer.email,
     caseTitle: row.title,
     caseTypeLabel: customerCaseTypeLabel(row.case_type),
-    nextAction: row.next_action,
+    // Never the internal staff instruction in row.next_action.
+    nextAction: customerWithdrawalNextAction(row),
     actorUserId,
   })
   const skipped = 'skipped' in result && result.skipped === true
@@ -528,9 +556,8 @@ export async function updateCustomerCaseStatus(input: {
  * 2026-12-31. One durable notification job per tenant and Z03C message; the
  * worker sends it through the tenant's ordinary customer mail pipeline.
  */
-async function notifyCustomerCancellationFailed(row: CustomerCaseRow, z03c: EdielMessageRow, failureReason: string | null) {
+async function notifyCustomerCancellationFailed(row: CustomerCaseRow, z03c: EdielMessageRow, ack: EdielMessageRow) {
   if (z03c.company_id !== row.company_id) return
-  const reason = failureReason?.trim()
   await enqueueCustomerLifecycleNotification({
     companyId: row.company_id,
     customerId: row.customer_id,
@@ -542,8 +569,9 @@ async function notifyCustomerCancellationFailed(row: CustomerCaseRow, z03c: Edie
     payload: {
       customer_case_id: row.id,
       cancellation_ediel_message_id: z03c.id,
-      case_message: reason ? `Nätägaren godkände inte annulleringen. Nätägarens besked: ${reason}` : 'Nätägaren godkände inte annulleringen.',
-      rule_source: 'EU 2026/855 bilaga tabell III.2 steg 2.3 och 2.10',
+      // Codes are mapped to plain Swedish; raw ERC/A9xx codes are never shown.
+      case_message: customerReasonForNegativeAck(extractAckReasonCodes(ack)),
+      rule_source: CANCELLATION_NOTICE_RULE_SOURCE,
     },
   })
 }
@@ -554,8 +582,6 @@ export async function syncCustomerCaseCancellationAck(params: {
   ackMessage: EdielMessageRow
   outcome: 'positive' | 'negative'
   finalAckReached: boolean
-  /** The counterparty's stated reason for a negative acknowledgement. */
-  failureReason?: string | null
 }) {
   if (!params.sourceMessage.company_id) return null
 
@@ -624,7 +650,7 @@ export async function syncCustomerCaseCancellationAck(params: {
     actorUserId: params.actorUserId,
   })
 
-  if (negative) await notifyCustomerCancellationFailed(row, params.sourceMessage, params.failureReason ?? null)
+  if (negative) await notifyCustomerCancellationFailed(row, params.sourceMessage, params.ackMessage)
 
   await logAudit({
     companyId: row.company_id,

@@ -78,6 +78,12 @@ beforeAll(async () => {
     -- Stubs for the separately owned proof helpers: verified terms, floor 2027-04-01.
     create function public.gridex_manual_supplier_terms_verified_v1(uuid,uuid,uuid,jsonb) returns boolean language sql as $$ select true $$;
     create function public.gridex_manual_supplier_start_floor_v1(uuid,uuid,uuid) returns date language sql as $$ select date '2027-04-01' $$;
+    -- Stand-in for the dropped request trigger: it raised the date to the
+    -- current supplier floor (binding period end), as the real one did.
+    create function public.synthetic_start_floor_raise() returns trigger language plpgsql as $$
+    begin new.requested_start_date:=greatest(new.requested_start_date,date '2027-04-01'); return new; end $$;
+    create trigger gridex_manual_supplier_start_floor_v1 before insert or update of requested_start_date on public.supplier_switch_requests
+      for each row execute function public.synthetic_start_floor_raise();
   `)
   await db.exec(originalGuardSql())
   await db.exec(fs.readFileSync(COLUMNS_SOURCE, 'utf8'))
@@ -117,7 +123,21 @@ const RELEASED: Array<[string, string, number]> = [
   ['termination_fee', 'termination_fee', 1250],
   ['a positive fee alone', 'free_to_switch', 1250],
   ['blocked', 'blocked', 0],
+  ['waiting_response', 'waiting_response', 0],
+  ['manual_review without a recorded reason', 'manual_review', 0],
 ]
+
+async function openInquiry() {
+  // No reply yet, so nothing can be verified.
+  await db.exec(`create or replace function public.gridex_manual_supplier_terms_verified_v1(uuid,uuid,uuid,jsonb) returns boolean language sql as $$ select false $$`)
+  await db.query(`insert into public.grid_owner_information_requests values ('77777777-7777-4777-8777-777777777777',$1,$2,$3,
+    'current_supplier_contract_information_request',jsonb_build_object('supplier_id',$4::text),'waiting_manual_response')`, [CO, CUSTOMER, SITE, SUPPLIER])
+}
+
+async function setReason(reason: string) {
+  await db.query(`update public.customer_sites set current_supplier_response_status='manual_review',
+    metadata=jsonb_build_object('current_supplier_review_reason',$1::text) where id=$2`, [reason, SITE])
+}
 
 describe('before 20261208590000: the current supplier holds the Z03 (the defect)', () => {
   beforeEach(async () => { await db.exec('begin') })
@@ -128,9 +148,25 @@ describe('before 20261208590000: the current supplier holds the Z03 (the defect)
     await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
     expect(await entered()).toBeNull()
   })
+
+  it('an open inquiry to the current supplier refuses first transport entry', async () => {
+    await openInquiry()
+    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
+  })
+
+  it('the current supplier floor refuses an earlier start', async () => {
+    await db.query(`update public.customer_sites set metadata='{"manual_supplier_terms":{"version":1}}' where id=$1`, [SITE])
+    await db.query(`update gridex_received_sources.switch_originals set original_object='{"reason":"Z22","start":"202703010000+0100"}'`)
+    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_start_before_floor' })
+  })
+
+  it('the request trigger raises an earlier date to the current supplier floor', async () => {
+    await db.query(`update public.supplier_switch_requests set requested_start_date='2027-03-01' where id=$1`, [SWITCH])
+    expect((await db.query<{ d: string }>(`select requested_start_date::text d from public.supplier_switch_requests where id=$1`, [SWITCH])).rows[0].d).toBe('2027-04-01')
+  })
 })
 
-describe('after 20261208590000: binding period, fee and objection do not hold the Z03', () => {
+describe('after 20261208590000: nothing from the current supplier holds or delays the Z03', () => {
   beforeAll(async () => { await db.exec(fs.readFileSync(FIX_SOURCE, 'utf8')) })
   beforeEach(async () => { await db.exec('begin') })
   afterEach(async () => { await db.exec('rollback') })
@@ -141,24 +177,44 @@ describe('after 20261208590000: binding period, fee and objection do not hold th
     expect(await entered()).toBeInstanceOf(Date)
   })
 
-  it.each(['termination_fee', 'binding_period', 'blocked'])('%s with verified manual terms enters at the verified floor', async status => {
-    await setSite(status, 900)
+  it('an open inquiry to the current supplier does not hold entry', async () => {
+    await openInquiry()
+    await enter()
+    expect(await entered()).toBeInstanceOf(Date)
+  })
+
+  it.each(['supplier_conversation_requires_review', 'supplier_terms_not_verified', 'supplier_identity_missing'])
+  ('manual_review for current-supplier reason %s does not hold entry', async reason => {
+    await setReason(reason)
+    await enter()
+    expect(await entered()).toBeInstanceOf(Date)
+  })
+
+  it.each(['supplier_customer_context_invalid', 'missing_automation_user'])('manual_review for Gridex own check %s still refuses entry', async reason => {
+    await setReason(reason)
+    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
+    expect(await entered()).toBeNull()
+  })
+
+  it('an unverified current-supplier reply does not hold entry', async () => {
+    await db.exec(`create or replace function public.gridex_manual_supplier_terms_verified_v1(uuid,uuid,uuid,jsonb) returns boolean language sql as $$ select false $$`)
+    await setSite('termination_fee', 900)
     await db.query(`update public.customer_sites set metadata='{"manual_supplier_terms":{"version":1}}' where id=$1`, [SITE])
     await enter()
     expect(await entered()).toBeInstanceOf(Date)
   })
 
-  it('still applies the verified start floor', async () => {
-    await setSite('termination_fee', 900)
+  it('the current supplier floor no longer refuses an earlier start', async () => {
     await db.query(`update public.customer_sites set metadata='{"manual_supplier_terms":{"version":1}}' where id=$1`, [SITE])
-    await db.query(`update public.supplier_switch_requests set requested_start_date='2027-03-01' where id=$1`, [SWITCH])
-    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_start_before_floor' })
+    await db.query(`update gridex_received_sources.switch_originals set original_object='{"reason":"Z22","start":"202703010000+0100"}'`)
+    await enter()
+    expect(await entered()).toBeInstanceOf(Date)
   })
 
-  it.each(['waiting_response', 'manual_review'])('keeps the separate %s hold', async status => {
-    await setSite(status)
-    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
-    expect(await entered()).toBeNull()
+  it('the request trigger no longer raises an earlier date', async () => {
+    await db.query(`update public.supplier_switch_requests set requested_start_date='2027-03-01' where id=$1`, [SWITCH])
+    expect((await db.query<{ d: string }>(`select requested_start_date::text d from public.supplier_switch_requests where id=$1`, [SWITCH])).rows[0].d).toBe('2027-03-01')
+    expect((await db.query(`select 1 from pg_trigger where tgname='gridex_manual_supplier_start_floor_v1'`)).rows).toHaveLength(0)
   })
 
   it('still refuses a message whose switch belongs to another tenant', async () => {

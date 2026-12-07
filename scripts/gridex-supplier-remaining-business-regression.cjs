@@ -99,7 +99,7 @@ const ackBusinessCalls = [
   ['outboundRequest', 'syncOutboundRequestFromInboundAck', 'actorUserId, sourceMessage, ackMessage, outcome, finalAckReached: sourcePatch.finalAckReached, failureReason: sourcePatch.failureReason'],
   ['switchResult', 'syncSwitchFromInboundAck', 'actorUserId, sourceMessage, ackMessage, outboundRequest, outcome, finalAckReached: sourcePatch.finalAckReached, failureReason: sourcePatch.failureReason'],
   ['gridOwnerDataRequest', 'syncGridOwnerDataRequestFromInboundAck', 'actorUserId, sourceMessage, ackMessage, outboundRequest, outcome, finalAckReached: sourcePatch.finalAckReached, failureReason: sourcePatch.failureReason'],
-  ['customerCase', 'syncCustomerCaseCancellationAck', 'actorUserId, sourceMessage: sourcePatch.updated, ackMessage, outcome, finalAckReached: sourcePatch.finalAckReached, failureReason: sourcePatch.failureReason'],
+  ['customerCase', 'syncCustomerCaseCancellationAck', 'actorUserId, sourceMessage: sourcePatch.updated, ackMessage, outcome, finalAckReached: sourcePatch.finalAckReached'],
 ]
 ok(
   /^import\s*\{\s*processInboundAckMessage\s*\}\s*from\s*"@\/lib\/ediel\/flows\/inboundAckProcessing";$/m.test(statementCode(inboundTree))

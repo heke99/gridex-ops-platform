@@ -1,5 +1,5 @@
--- EU 2026/855 (G2-BINDNINGSTID-SPARR): checks of the current supplier's
--- contract must not stop or delay a supplier switch.
+-- EU 2026/855 (G2-BINDNINGSTID-SPARR): nothing from or about the current
+-- supplier may stop or delay a supplier switch.
 --
 -- Source (regelmatris v54):
 --   V46-EU-R21, EU 2026/855 bilaga tabell III.1 steg 1.2: "Denna kontrollprocess,
@@ -7,20 +7,30 @@
 --   V46-EU-R23, tabell III.1 steg 1.4: "ger inte den nuvarande leverantören
 --   befogenhet att lägga in veto mot eller försena bytesprocessen".
 --
--- public.gridex_guard_manual_supplier_transport_entry_v1 (trigger on
--- gridex_ediel_transport.attempts first entry) refused a normal Z03 when the
--- site's current supplier status was binding_period, termination_fee or
--- blocked, or when current_supplier_termination_fee > 0. The function is
--- copied verbatim from supabase/schema.sql; only those conditions change:
---   * binding_period, termination_fee, blocked and a positive fee no longer
---     raise manual_supplier_transport_not_ready;
---   * with verified manual supplier terms those three statuses are accepted
---     like free_to_switch; the source proof and start floor still apply.
--- waiting_response, manual_review, an open contract inquiry and the verified
--- start floor are unchanged (outside this step, see PR text).
+-- 1. public.gridex_guard_manual_supplier_transport_entry_v1 (trigger on
+--    gridex_ediel_transport.attempts first entry) is copied verbatim from
+--    supabase/schema.sql. Changed only:
+--    * binding_period, termination_fee, blocked, a positive fee,
+--      waiting_response, an open current_supplier_contract_information_request,
+--      manual supplier terms and their source proof no longer refuse entry;
+--    * manual_review refuses entry only when customer_sites.metadata
+--      ->>'current_supplier_review_reason' is one of Gridex's own customer
+--      checks (supplier_customer_context_invalid, missing_automation_user),
+--      the same list as GRIDEX_OWN_REVIEW_REASONS in
+--      lib/customer-operations/manualSupplierReadiness.ts;
+--    * the start-floor check (manual_supplier_transport_start_before_floor)
+--      is removed. Its floor is gridex_manual_supplier_start_floor_v1 =
+--      max(terms.effectiveStartDate) of the current supplier's reply, and
+--      gridex_manual_reply_application_v2 computes effectiveStartDate as
+--      greatest(earliestStartDate, contractEndDate + 1): both are the current
+--      supplier's dates (binding period end), not Gridex's own.
+--    Lane selection and tenant/owner checks are unchanged.
+-- 2. The trigger gridex_manual_supplier_start_floor_v1 on
+--    public.supplier_switch_requests, which raised requested_start_date to that
+--    same floor, is dropped. Its function stays for history; nothing calls it.
+--    Gridex's own floors (market lead time, the customer's requested date and
+--    contract start, move-in date) are applied in the application and unchanged.
 --
--- The application shows the binding period and termination fee as an
--- information task per company instead (supplierSwitchOrchestration.ts).
 -- Not SECURITY DEFINER: the trigger runs as the invoking writer, as before.
 
 BEGIN;
@@ -34,11 +44,6 @@ declare
   ss public.supplier_switch_requests%rowtype;
   s public.customer_sites%rowtype;
   resolved_site uuid;
-  snapshot jsonb;
-  manual_workflow boolean;
-  source_verified boolean;
-  floor_date date;
-  original_start date;
   original_reason text;
 begin
   if new.entered_at is null or (tg_op='UPDATE' and old.entered_at is not null) then return new; end if;
@@ -52,11 +57,8 @@ begin
       and candidate.outbound_z03_message_id=m.id and candidate.request_type='switch')
       or exists(select 1 from public.customer_sites candidate where candidate.id=m.site_id and candidate.company_id=m.company_id
         and candidate.customer_id=m.customer_id and (
-          lower(coalesce(candidate.current_supplier_response_status,'')) in ('waiting_response','manual_review')
-          or coalesce(candidate.metadata,'{}'::jsonb) ? 'manual_supplier_terms'
-          or exists(select 1 from public.grid_owner_information_requests r where r.company_id=candidate.company_id and r.customer_id=candidate.customer_id
-            and r.customer_site_id=candidate.id and r.request_type='current_supplier_contract_information_request'
-            and r.metadata->>'supplier_id'=candidate.current_supplier_id::text and (r.status not in ('cancelled','closed') or r.metadata#>'{counterparty_reply,requires_review}'='true'::jsonb))))
+          lower(coalesce(candidate.current_supplier_response_status,''))='manual_review'
+          and coalesce(candidate.metadata->>'current_supplier_review_reason','') in ('supplier_customer_context_invalid','missing_automation_user')))
       then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
     return new; -- Unrelated legacy/native source admission remains its owner's job.
   end if;
@@ -88,31 +90,16 @@ begin
     or (ss.customer_site_id is not null and ss.customer_site_id<>s.id) or (ss.site_id is not null and ss.site_id<>s.id)
     or m.switch_request_id is distinct from ss.id or m.customer_id is distinct from s.customer_id or m.site_id is distinct from s.id
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
-  if lower(coalesce(s.current_supplier_response_status,'')) in ('waiting_response','manual_review')
+  -- Only Gridex's own review of the customer holds the Z03. Waiting for or
+  -- reviewing the current supplier, its terms and its dates do not.
+  if lower(coalesce(s.current_supplier_response_status,''))='manual_review'
+    and coalesce(s.metadata->>'current_supplier_review_reason','') in ('supplier_customer_context_invalid','missing_automation_user')
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
-  select exists(select 1 from public.grid_owner_information_requests r
-    where r.company_id=s.company_id and r.customer_id=s.customer_id and r.customer_site_id=s.id
-      and r.request_type='current_supplier_contract_information_request' and r.metadata->>'supplier_id'=s.current_supplier_id::text
-      and (r.status not in ('cancelled','closed') or r.metadata#>'{counterparty_reply,requires_review}'='true'::jsonb)) into manual_workflow;
-  snapshot:=s.metadata->'manual_supplier_terms';
-  if not manual_workflow and not (coalesce(s.metadata,'{}'::jsonb) ? 'manual_supplier_terms')
-    and not (coalesce(ss.metadata,'{}'::jsonb) ? 'manual_supplier_terms') then return new; end if;
-  -- This is a separate post-lock SPI statement. Under READ COMMITTED a
-  -- hold writer we waited for has committed before this proof snapshot starts.
-  select public.gridex_manual_supplier_terms_verified_v1(s.company_id,s.customer_id,s.id,snapshot) into source_verified;
-  if lower(coalesce(s.current_supplier_response_status,'')) not in ('free_to_switch','binding_period','termination_fee','blocked')
-    or source_verified is distinct from true
-    then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
-  floor_date:=public.gridex_manual_supplier_start_floor_v1(s.company_id,s.customer_id,s.id);
-  select gridex_received_sources.permission_date_v1(o.original_object->>'start') into original_start
-    from gridex_received_sources.switch_originals o where o.message_id=m.id and o.company_id=m.company_id and o.switch_id=ss.id
-      and o.original_object->>'reason' in ('Z22','Z25');
-  if floor_date is null or ss.requested_start_date is null or original_start is null
-    or ss.requested_start_date<floor_date or original_start<floor_date
-    then raise exception 'manual_supplier_transport_start_before_floor' using errcode='23514'; end if;
   return new;
 end $$;
 
 REVOKE ALL ON FUNCTION public.gridex_guard_manual_supplier_transport_entry_v1() FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS gridex_manual_supplier_start_floor_v1 ON public.supplier_switch_requests;
 
 COMMIT;

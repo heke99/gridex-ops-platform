@@ -78,13 +78,13 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_text: 'Hej {{customer_name}}, {{case_message}} Kontakta {{support_email}} eller öppna {{portal_url}} för att komplettera uppgifter.',
   },
   {
-    // EU 2026/855 bilaga tabell III.2 steg 2.10: "Om valideringen misslyckas
-    // informerar den nya leverantören slutkunden och anger tydligt skälen".
+    // EU 2026/855 bilaga tabell III.2 steg 2.3 och 2.10: kunden får skälet och
+    // beskedet att begäran om annullering har avslutats.
     template_key: 'switch.cancellation_failed',
     name: 'Annullering av leverantörsbyte inte genomförd',
     subject: 'Annulleringen av ditt leverantörsbyte kunde inte genomföras',
-    body_html: '<p>Hej {{customer_name}},</p><p>Vi har begärt att ditt leverantörsbyte till {{company_name}} ska annulleras, men annulleringen godkändes inte.</p><p>Skäl: {{case_message}}</p><p>Din begäran om annullering är därmed avslutad. Kontakta oss på {{support_email}} om du har frågor eller vill veta vad som händer nu.</p>',
-    body_text: 'Hej {{customer_name}}, vi har begärt att ditt leverantörsbyte till {{company_name}} ska annulleras, men annulleringen godkändes inte. Skäl: {{case_message}} Din begäran om annullering är därmed avslutad. Kontakta oss på {{support_email}} om du har frågor.',
+    body_html: '<p>Hej {{customer_name}},</p><p>Din begäran om att annullera leverantörsbytet till {{company_name}} kunde inte genomföras.</p><p>Skäl: {{case_message}}</p><p>Din begäran om annullering är därmed avslutad. Kontakta oss på {{support_email}} om du har frågor eller vill veta vad som händer nu.</p>',
+    body_text: 'Hej {{customer_name}}, din begäran om att annullera leverantörsbytet till {{company_name}} kunde inte genomföras. Skäl: {{case_message}} Din begäran om annullering är därmed avslutad. Kontakta oss på {{support_email}} om du har frågor.',
   },
   {
     template_key: 'contract.power_of_attorney_required',

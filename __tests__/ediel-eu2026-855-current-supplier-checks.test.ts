@@ -93,7 +93,15 @@ const NON_HOLDING: Array<[string, Row, string]> = [
   ['brytavgift som status', { current_supplier_response_status: 'termination_fee' }, 'current_supplier_termination_fee'],
   ['registrerad brytavgift', { current_supplier_termination_fee: 1250 }, 'current_supplier_termination_fee'],
   ['invändning från nuvarande leverantör', { current_supplier_response_status: 'blocked' }, 'current_supplier_blocked'],
+  ['väntan på svar från nuvarande leverantör', { current_supplier_response_status: 'waiting_response' }, 'current_supplier_waiting_response'],
+  ['granskning av svar från nuvarande leverantör', { current_supplier_response_status: 'manual_review',
+    metadata: { current_supplier_review_reason: 'supplier_conversation_requires_review' } }, 'current_supplier_manual_review'],
+  ['granskning utan registrerat skäl', { current_supplier_response_status: 'manual_review' }, 'current_supplier_manual_review'],
 ]
+
+// Gridex's own checks of the customer (identity, inactive customer, missing
+// automation actor) are not the current supplier's veto and still hold.
+const GRIDEX_OWN = ['supplier_customer_context_invalid', 'missing_automation_user']
 
 describe('EU 2026/855 III.1 1.2–1.4: the current supplier cannot hold the switch', () => {
   it.each(NON_HOLDING)('%s ger ingen spärr: bytet köas', async (_label, sitePatch, code) => {
@@ -129,12 +137,35 @@ describe('EU 2026/855 III.1 1.2–1.4: the current supplier cannot hold the swit
     expect(io.queue).toHaveBeenCalledOnce()
   })
 
-  it.each(['waiting_response', 'manual_review'])('keeps the separate %s hold (outside this rule change)', async status => {
-    seed({ current_supplier_response_status: status })
-    await reconcile()
-    expect(current()).toMatchObject({ status: 'manual_followup_required', lifecycle_blocked: true })
+  it.each(GRIDEX_OWN)('keeps the hold for Gridex own customer review %s, under its own code', async reason => {
+    seed({ current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: reason } })
+    const result = await reconcile()
+    expect(current()).toMatchObject({ status: 'manual_followup_required', lifecycle_blocked: true,
+      lifecycle_block_source: 'gridex_customer_review_required' })
+    expect(result.blockers).toEqual([expect.objectContaining({ code: 'gridex_customer_review_required' })])
     expect(io.queue).not.toHaveBeenCalled()
     expect(informationEvents()).toHaveLength(0)
+  })
+
+  it.each(['current_supplier_response_pending', 'current_supplier_manual_review', 'supplier_commercial_start_too_early'])
+  ('releases a %s hold written before the change without moving the date', async code => {
+    seed({ current_supplier_response_status: 'waiting_response' }, { status: 'manual_followup_required', lifecycle_blocked: true,
+      lifecycle_block_source: code, paused_at: '2026-12-20T12:00:00Z', pause_reason: 'Väntar',
+      metadata: { contract_id: CT, pending_review_reason: code, supplier_switch_blockers: [{ code }] } })
+    const result = await reconcile()
+    expect(result.blockers).toEqual([])
+    expect(current()).toMatchObject({ status: 'queued', lifecycle_blocked: false, requested_start_date: '2027-03-01' })
+    expect(io.queue).toHaveBeenCalledOnce()
+  })
+
+  it('does not raise the date to the current supplier floor (binding period end)', async () => {
+    const terms = { version: 1, companyId: CO, customerId: CU, siteId: SI, terms: { contractEndDate: '2027-03-31', effectiveStartDate: '2027-04-01' } }
+    seed({ metadata: { manual_supplier_terms: terms } })
+    io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_start_floor_v1' ? '2027-04-01' : true, error: null }))
+    const result = await reconcile()
+    expect(result.blockers).toEqual([])
+    expect(current()).toMatchObject({ status: 'queued', requested_start_date: '2027-03-01' })
+    expect(io.queue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ payloadContext: expect.objectContaining({ requested_start_date: '2027-03-01' }) }))
   })
 
   it('creates no information task when the current supplier reports nothing', async () => {
@@ -156,12 +187,22 @@ describe('manual commercial readiness reports the facts as information', () => {
     expect(result.information).toEqual([expect.objectContaining({ code, source: expect.stringContaining('EU 2026/855') })])
   })
 
-  it('still verifies the exact source and floor when manual terms exist', async () => {
+  it('records the verified current supplier date but does not hold an earlier start', async () => {
     const terms = { version: 1, companyId: CO, customerId: CU, siteId: SI, terms: { effectiveStartDate: '2027-04-01' } }
     io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_start_floor_v1' ? '2027-04-01' : true, error: null }))
     const result = await evaluateManualSupplierReadiness({ ...scope, requestType: 'switch', requestedStartDate: '2027-03-01',
       site: site({ current_supplier_response_status: 'termination_fee', current_supplier_termination_fee: 900, metadata: { manual_supplier_terms: terms } }) })
-    expect(result.blockers).toEqual([expect.objectContaining({ code: 'supplier_commercial_start_too_early' })])
+    expect(result.ready).toBe(true)
+    expect(result.blockers).toEqual([])
+    expect(result.snapshot).toMatchObject({ sourceVerified: true, earliestSupplierStartDate: '2027-04-01' })
     expect(result.information).toEqual([expect.objectContaining({ code: 'current_supplier_termination_fee' })])
+  })
+
+  it.each(GRIDEX_OWN)('blocks Gridex own customer review %s with a separate code', async reason => {
+    const result = await evaluateManualSupplierReadiness({ ...scope, requestType: 'switch', requestedStartDate: '2027-04-01',
+      site: site({ current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: reason } }) })
+    expect(result.ready).toBe(false)
+    expect(result.blockers).toEqual([expect.objectContaining({ code: 'gridex_customer_review_required' })])
+    expect(result.information).toEqual([])
   })
 })

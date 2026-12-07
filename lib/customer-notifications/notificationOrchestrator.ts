@@ -53,7 +53,7 @@ function lifecycleCaseMessage(eventType: string, payload: JsonRecord) {
     ?? (eventType === 'supplier_switch.rejected'
       ? 'Nätägaren kunde inte godkänna leverantörsbytet. Vi granskar svaret och återkommer om du behöver komplettera något.'
       : eventType === 'supplier_switch.cancellation_failed'
-        ? 'Nätägaren godkände inte annulleringen.'
+        ? 'Annulleringen kunde inte genomföras.'
         : 'Leverantörsbytet behöver granskas innan det kan fortsätta. Vi kontaktar dig om någon uppgift behöver kompletteras.')
 }
 

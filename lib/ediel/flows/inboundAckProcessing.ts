@@ -580,7 +580,6 @@ export async function processInboundAckMessage(params: {
     ackMessage,
     outcome,
     finalAckReached: sourcePatch.finalAckReached,
-    failureReason: sourcePatch.failureReason,
   }) : null;
 
   await updateEdielMessageStatus({

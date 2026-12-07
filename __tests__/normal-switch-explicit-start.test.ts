@@ -130,26 +130,31 @@ beforeEach(()=>{
 afterEach(()=>{
  vi.useRealTimers();vi.unstubAllGlobals()
 })
+// EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23): the
+// current supplier's verified earliest start is recorded but never moves the
+// customer's own requested start.
 describe('commercial reply to canonical normal switch - actual TS composition',()=>{
- it('raises an earlier customer requested normal start to verified commercial floor and enqueues one real adapter job',async()=>{
+ it('keeps an earlier customer requested normal start and records the verified commercial date',async()=>{
+  seed('2027-03-20')
   expect(await apply()).toMatchObject({outcome:'applied',nextStepDecision:'supplier_terms_complete'})
   expect(record(manualTerms().terms).effectiveStartDate).toBe('2027-04-01')
-  expectScopedJob('2027-04-01')
+  expectScopedJob('2027-03-20')
  })
  it('preserves a later customer requested normal start rather than replacing it by the commercial floor',async()=>{
   seed('2027-05-01');await apply();expectScopedJob('2027-05-01')
  })
  it('anchors exact 30 calendar days to original Stockholm receipt across DST and uses the resulting normal start',async()=>{
+  seed('2027-03-20')
   await apply({earliest:'om 30 dagar',text:'Kunden kan starta om 30 dagar\nBrytavgift: Ingen',receivedAt:'2027-02-28T23:30:00Z'})
   expect(record(manualTerms().terms).effectiveStartDate).toBe('2027-03-31')
-  expectScopedJob('2027-03-31')
+  expectScopedJob('2027-03-20')
  })
  it('replaying the same applied source adds no second canonical job, no site term rewrite and no external/AI call',async()=>{
-  await apply();const after=structuredClone(row('customer_sites'));const calls=io.rpcCalls.length
+  seed('2027-03-20');await apply();const after=structuredClone(row('customer_sites'));const calls=io.rpcCalls.length
   await apply()
   expect(row('customer_sites')).toEqual(after)
   expect(io.rpcCalls.slice(calls).map(r=>r.name)).toEqual(['gridex_apply_manual_commercial_reply_v1'])
-  expectScopedJob('2027-04-01')
+  expectScopedJob('2027-03-20')
  })
  it.each(['identity','authority','route','poa'] as const)('persists review and refuses automatic work when %s is missing',async kind=>{
   if(kind==='identity')Object.assign(row('customer_contract_lifecycle_readiness_v'),{switch_ready:false,blockers:['customer_identity_missing']})
@@ -167,7 +172,8 @@ describe('commercial reply to canonical normal switch - actual TS composition',(
   expect(jobs()).toHaveLength(0)
   expect(row('supplier_switch_requests').requested_start_date).toBe(requested)
   expect(continuation()).toMatchObject({ status: 'completed', reviewRequired: true })
-  expect(continuation().reviewReasons).toContain('current_supplier_start_date_missing')
+  // Gridex's own date gate, not the current supplier's floor, keeps it in review.
+  expect(continuation().reviewReasons).not.toContain('current_supplier_start_date_missing')
  })
  it('independently executes real canonical normal schedule date/policy gates with same persisted scope',async()=>{
   row('supplier_switch_requests').requested_start_date='2027-04-01'
@@ -209,12 +215,12 @@ describe('first normal switch after verified commercial reply',()=>{
   expect(row('supplier_switch_requests').requested_start_date).toBe('2027-04-01')
   expectScopedJob('2027-04-01')
  })
- it('raises the exact earliest_possible expected date to the later verified supplier floor',async()=>{
+ it('keeps the exact earliest_possible expected date before the later verified supplier date',async()=>{
   seedFirst({expected:'2027-03-16'})
   await apply()
   expect(creationCalls()).toHaveLength(1)
-  expect(row('supplier_switch_requests').requested_start_date).toBe('2027-04-01')
-  expectScopedJob('2027-04-01')
+  expect(row('supplier_switch_requests').requested_start_date).toBe('2027-03-16')
+  expectScopedJob('2027-03-16')
  })
  it.each(['earliest_possible','specific_date'])('preserves the later exact signed contract date for first %s request',async mode=>{
   seedFirst({mode,requested:'2027-05-01',expected:'2027-05-01'})
@@ -237,11 +243,11 @@ describe('first normal switch after verified commercial reply',()=>{
   expect(io.rpcCalls.slice(calls).map(call=>call.name)).toEqual(['gridex_apply_manual_commercial_reply_v1'])
   expectScopedJob('2027-04-01')
  })
- it('keeps an unverified commercial source in review before first dispatch',async()=>{
+ it('does not wait for an unverified commercial source before first dispatch',async()=>{
   seedFirst();io.proof=false
   await apply()
-  expectFirstReview()
-  expect(continuation().reviewReasons).toContain('supplier_commercial_source_unverified')
+  expect(creationCalls()).toHaveLength(1)
+  expectScopedJob('2027-04-01')
  })
  it.each([null,'2027-02-30'])('refuses absent or malformed specific-date intent even with another expected date (%s)',async requested=>{
   seedFirst({mode:'specific_date',requested,expected:'2027-04-01'})

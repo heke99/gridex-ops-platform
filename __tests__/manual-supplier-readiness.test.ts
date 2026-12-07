@@ -82,23 +82,15 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     expect(io.rpc).not.toHaveBeenCalled()
   })
 
-  it.each(['waiting_response', 'manual_review'])
-  ('hard-blocks supplier status %s even when normal issues are warnings', async (status) => {
+  // EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (G2-BINDNINGSTID-SPARR):
+  // nothing from or about the current supplier holds the switch.
+  it.each(['waiting_response', 'manual_review', 'binding_period', 'termination_fee', 'blocked'])
+  ('does not block on current-supplier status %s and reports it as information', async (status) => {
     io.site = site({ current_supplier_response_status: status, current_supplier_name: null })
-    const result = await dispatch()
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: `current_supplier_${status}` }))
-    expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'current_supplier_missing' }))
-  })
-
-  // EU 2026/855 bilaga tabell III.1 steg 1.2–1.4: binding period, fee and the
-  // current supplier's objection may not hold the switch (G2-BINDNINGSTID-SPARR).
-  it.each(['binding_period', 'termination_fee', 'blocked'])
-  ('does not block on supplier status %s', async (status) => {
-    io.site = site({ current_supplier_response_status: status })
     const result = await dispatch()
     expect(result.ready).toBe(true)
     expect(result.blockers).not.toContainEqual(expect.objectContaining({ code: `current_supplier_${status}` }))
+    expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'current_supplier_missing' }))
   })
 
   it('does not block on a positive termination fee', async () => {
@@ -108,21 +100,28 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     expect(result.blockers).not.toContainEqual(expect.objectContaining({ code: 'current_supplier_termination_fee' }))
   })
 
-  it('compares the exact selected request date with the proven supplier floor', async () => {
+  it.each(['supplier_customer_context_invalid', 'missing_automation_user'])
+  ('still blocks Gridex own customer review %s', async (reason) => {
+    io.site = site({ current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: reason } })
+    const result = await dispatch()
+    expect(result.ready).toBe(false)
+    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
+  })
+
+  it('does not hold a date earlier than the current supplier floor', async () => {
     io.site = site({ current_supplier_response_status: 'free_to_switch', metadata: { manual_supplier_terms: manualTerms } })
     io.selected.requested_start_date = '2027-03-31'
     const result = await dispatch()
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'supplier_commercial_start_too_early' }))
+    expect(result.ready).toBe(true)
     expect(result.readinessSnapshot.manual_supplier_commercial).toMatchObject({ sourceVerified: true, earliestSupplierStartDate: '2027-04-01', requestedStartDate: '2027-03-31' })
   })
 
-  it('requires a current verified source before dispatching a parsed commercial date', async () => {
+  it('does not make dispatch wait for an unverified supplier reply', async () => {
     io.site = site({ current_supplier_response_status: 'free_to_switch', metadata: { manual_supplier_terms: manualTerms } })
     io.rpc.mockResolvedValue({ data: null, error: null })
     const result = await dispatch()
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'supplier_commercial_source_unverified' }))
+    expect(result.ready).toBe(true)
+    expect(result.readinessSnapshot.manual_supplier_commercial).toMatchObject({ sourceVerified: false })
   })
 
   it('does not make a cancellation wait for supplier contract information', async () => {
@@ -135,13 +134,13 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
   })
 })
 
-describe('manual supplier commercial source and date proof', () => {
+describe('manual supplier commercial source as information', () => {
   function evaluate(patch: Row = {}, sitePatch: Row = {}) {
     return evaluateManualSupplierReadiness({ ...scope, site: site({ current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: manualTerms }, ...sitePatch }), requestType: 'switch', requestedStartDate: '2027-04-01', ...patch })
   }
 
-  it('uses both the exact source snapshot and independent date floor', async () => {
+  it('records the exact source proof and the current supplier date', async () => {
     const result = await evaluate()
     expect(result.ready).toBe(true)
     expect(result.snapshot).toMatchObject({ sourceVerified: true, earliestSupplierStartDate: '2027-04-01', requestedStartDate: '2027-04-01' })
@@ -151,41 +150,29 @@ describe('manual supplier commercial source and date proof', () => {
     ])
   })
 
-  it.each(['2027-04-01', '2027-05-01'])('allows proven start %s at or after the supplier floor', async (requestedStartDate) => {
+  it.each(['2027-03-01', '2027-04-01', '2027-05-01'])('allows start %s regardless of the current supplier date', async (requestedStartDate) => {
     expect((await evaluate({ requestedStartDate })).ready).toBe(true)
   })
 
-  it.each([null, '2027-02-29', '2027-4-01', {}, 'not-a-date'])('blocks a missing or malformed authoritative date: %j', async (floor) => {
-    io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_start_floor_v1' ? floor : true, error: null }))
-    const result = await evaluate()
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'supplier_commercial_source_unverified' }))
-  })
-
-  it.each([false, null, 'true', {}])('does not approve source proof %j', async (proof) => {
+  it.each([false, null, 'true', {}])('records but does not block on source proof %j', async (proof) => {
     io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_terms_verified_v1' ? proof : '2027-04-01', error: null }))
     const result = await evaluate()
-    expect(result.ready).toBe(false)
+    expect(result.ready).toBe(true)
+    expect(result.snapshot.sourceVerified).toBe(false)
+    expect(result.snapshot.earliestSupplierStartDate).toBeNull()
+  })
+
+  it('records a thrown transport error as unverified without blocking', async () => {
+    io.rpc.mockRejectedValue(new Error('synthetic transport outage'))
+    const result = await evaluate()
+    expect(result.ready).toBe(true)
     expect(result.snapshot.sourceVerified).toBe(false)
   })
 
-  it.each(['gridex_manual_supplier_start_floor_v1', 'gridex_manual_supplier_terms_verified_v1'])('fails closed on a returned error from %s', async (failingRpc) => {
-    io.rpc.mockImplementation(async (name: string) => name === failingRpc ? { data: null, error: { message: 'synthetic database outage' } }
-      : { data: name === 'gridex_manual_supplier_start_floor_v1' ? '2027-04-01' : true, error: null })
-    const result = await evaluate()
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'supplier_commercial_source_unverified' }))
-  })
-
-  it('fails closed on a thrown transport error', async () => {
-    io.rpc.mockRejectedValue(new Error('synthetic transport outage'))
-    expect((await evaluate()).blockers).toContainEqual(expect.objectContaining({ code: 'supplier_commercial_source_unverified' }))
-  })
-
-  it('does not use a forged metadata value as a date fallback', async () => {
+  it('does not read proof for a forged metadata value', async () => {
     const result = await evaluate({}, { metadata: { manual_supplier_terms: '2027-01-01' } })
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'supplier_commercial_source_unverified' }))
+    expect(result.ready).toBe(true)
+    expect(result.snapshot.sourceVerified).toBe(false)
     expect(io.rpc).not.toHaveBeenCalled()
   })
 
@@ -207,15 +194,7 @@ describe('manual supplier commercial source and date proof', () => {
     expect(io.rpc).not.toHaveBeenCalled()
   })
 
-  it('requires an actual dispatch date for a switch with commercial proof', async () => {
-    const result = await evaluate({ requestedStartDate: null })
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'current_supplier_start_date_missing' }))
-  })
-
-  it('allows a precreation check to leave the date to the canonical creation calculator', async () => {
-    const result = await evaluate({ requestedStartDate: null, requireRequestedStartDate: false })
-    expect(result.ready).toBe(true)
-    expect(result.snapshot.sourceVerified).toBe(true)
+  it('does not require a dispatch date for the current supplier floor', async () => {
+    expect((await evaluate({ requestedStartDate: null })).ready).toBe(true)
   })
 })
