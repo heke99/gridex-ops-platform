@@ -21,6 +21,7 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 import { approveAndSendReadyInvoicesForMonth as approveMonth } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { previewInvoiceFileSelection, createInvoiceFile } from '@/lib/billing/invoiceFileExport'
@@ -53,6 +54,8 @@ async function buildPricedChain(): Promise<Chain> {
   await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
   await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
   await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+  // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+  await seedCompanyBillingSettingsNative(f.companyId)
   const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
   must(generated.underlays === 1 && generated.readyForPricing === 1, `underlay:${JSON.stringify(generated)}`)
   const underlayId = String(generated.results[0].underlayId)
@@ -60,7 +63,7 @@ async function buildPricedChain(): Promise<Chain> {
   must(priced.pricingRunId && priced.errors.length === 0, `pricing:${JSON.stringify(priced.errors)}`)
   await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
   // Contract invoice channel: a confirmed invoice e-mail, so the approved draft freezes a deliverable channel (Nordfin file row).
-  sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+  sql(`UPDATE public.customer_contracts SET invoice_recipient='Synthetic Own Customer',invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
   const first = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
   const second = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])
   return { f, underlayId, pricingRunId: priced.pricingRunId, approvers: [first.id, second.id] }
@@ -222,7 +225,7 @@ describe.sequential('invoice chain on the owned native stack', () => {
     expect(items(f.companyId)[0].metadata.approval).toEqual(approval)
   })
 
-  it('BILLNEG01.04: a re-sent series with the same document time is older/equal history: no current value, no correction, approved invoice unchanged', async () => {
+  it('BILLNEG01.04: a re-sent series with the same document time is refused by the consumer: no current value, no correction, approved invoice unchanged', async () => {
     const { f } = chain
     const frozen = () => sql<unknown>(`SELECT jsonb_build_object(
       'items',(SELECT jsonb_agg(jsonb_build_object('id',id,'status',status,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat,'kwh',total_kwh,'approval',metadata->'approval') ORDER BY id) FROM public.invoice_export_items WHERE company_id=${literal(f.companyId)}),
@@ -233,12 +236,17 @@ describe.sequential('invoice chain on the owned native stack', () => {
     const kwhBefore = current()
     // The grid owner re-sends 28 October with 1 kWh per hour (a later revision of the same values).
     const corrected = await ingest(f, await receiveHourlyE66(f, 2026, 10, 28, () => '1'))
-    // Same planned document time as the original: classified late_older_history (Ediel version order), retained as
-    // source only. The original scenario's correction is a NEWER revision (see the 12 -> 18 kWh case below).
-    expect(corrected).toEqual({ error: null, returned: 0 })
+    // Same 532/512 version time as the original, different content. Deployed contract: 20261202230000 restored the
+    // pre-T3-017 persist_series_v2 after 20261202060700 (scripts/ediel-utilts-series-current-readers-native.test.ts,
+    // R1/SC046 in scripts/ediel-utilts-err-gateway-native.test.ts). The equal-time version is stored as the series
+    // head and the canonical consumer refuses it, because the stored business row collides (the re-send differs in
+    // more than the quantity: the fixture creates a new grid_owner_data_requests row per re-send, so source_request_id
+    // differs, and 20261124152320 raises existing_metering_conflict for any non-exempt payload difference before the
+    // not_newer check). Only a strictly NEWER revision corrects (see the 12 -> 18 kWh case below).
+    expect(corrected).toEqual({ error: 'utilts_consumption_existing_metering_conflict', returned: null })
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_billing_source.correction_journal WHERE company_id=${literal(f.companyId)}`)).toBe(0)
-    // Not lost: the re-sent series is stored as a non-current later version of the same period.
-    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_array(version_no,is_current) ORDER BY created_at) FROM public.meter_reading_series WHERE company_id=${literal(f.companyId)} AND period_start='2026-10-27T23:00:00Z'`)).toEqual([[1, true], [2, false]])
+    // Not lost: the re-sent source is retained as the later series version of the same period; no value moved.
+    expect(sql<unknown>(`SELECT jsonb_agg(jsonb_build_array(version_no,is_current) ORDER BY created_at) FROM public.meter_reading_series WHERE company_id=${literal(f.companyId)} AND period_start='2026-10-27T23:00:00Z'`)).toEqual([[1, false], [2, true]])
     expect(current()).toBe(kwhBefore)
     expect(frozen()).toEqual(before)
   })
@@ -327,6 +335,8 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
     await selectTenantInvoiceProvider({ companyId: f.companyId, provider: 'nordfin', environment: 'test', actorUserId: f.actorUserId })
     await saveNordfinClientId({ companyId: f.companyId, environment: 'test', clientId: '48', actorUserId: f.actorUserId })
     await setTenantInvoiceDispatchEnabled({ companyId: f.companyId, enabled: true, actorUserId: f.actorUserId })
+    // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+    await seedCompanyBillingSettingsNative(f.companyId)
     const generated = await generateBillingUnderlaysForMonth({ companyId: f.companyId, billingMonth: MONTH, createdBy: f.actorUserId })
     const ready = generated.results.find(result => result.status === 'ready_for_pricing')
     must(ready, `underlay:${JSON.stringify(generated)}`)
@@ -335,7 +345,7 @@ describe.sequential('owner rounding case through the product chain into Nordfin 
     await lockPricingPreview({ companyId: f.companyId, pricingRunId: priced.pricingRunId, actorUserId: f.actorUserId })
     const lines = sql<Array<{ type: string; ex: string; vat: string; inc: string }>>(`SELECT coalesce(json_agg(json_build_object('type',line_type,'ex',amount_ex_vat::text,'vat',vat_amount::text,'inc',amount_inc_vat::text) ORDER BY sort_order,id),'[]') FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(priced.pricingRunId)} AND amount_ex_vat<>0`)
     expect(lines.map(line => [minor(line.ex), minor(line.vat), minor(line.inc)])).toEqual([[BigInt(10002), BigInt(2501), BigInt(12503)], [BigInt(2), BigInt(0), BigInt(2)]])
-    sql(`UPDATE public.customer_contracts SET invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
+    sql(`UPDATE public.customer_contracts SET invoice_recipient='Synthetic Own Customer',invoice_email='invoice-'||customer_id||'@example.invalid' WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)}; SELECT to_jsonb(true)`)
     const prepared = await prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
     expect([prepared.created, prepared.errors]).toEqual([1, []])
     const approver = await nativeUser(f.companyId, ['billing_underlay.export', 'billing_underlay.read'])

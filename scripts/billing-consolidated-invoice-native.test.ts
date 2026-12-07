@@ -30,6 +30,7 @@ import { createCustomerGraph } from '@/app/admin/customers/actions.part-2'
 import { buildCreateCustomerParams } from '@/app/admin/customers/actions.part-1'
 import { CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE } from '@/lib/customers/consolidatedInvoiceDelivery'
 import { BillingSettingsSaveError, saveCompanyBillingSettings } from '@/lib/billing/billingSettings'
+import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 
 const MONTH = '2026-11', START = '2026-11-01'
 const SITE_KWH = ['1', '2'] as const
@@ -161,7 +162,7 @@ describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice
     expect(sql<string[]>(`SELECT jsonb_agg(DISTINCT billing_configuration_snapshot#>>'{invoice_profile,profileId}') FROM public.billing_underlays WHERE company_id=${literal(first.companyId)} AND underlay_month=11`))
       .toEqual([`ops:${first.companyId}:r1`])
     // A later change through the writer (revision 2): the frozen configuration is reused, the prepared invoice is unchanged.
-    expect(await saveCompanyBillingSettings({ companyId: first.companyId, actorUserId: manager.id, expectedRevision: 1, values: { ...settings, paymentTermsDueDays: 10, distributionMethod: 'email' } }))
+    expect(await saveCompanyBillingSettings({ companyId: first.companyId, actorUserId: manager.id, expectedRevision: 1, values: { ...settings, paymentTermsDueDays: 25, distributionMethod: 'email' } }))
       .toEqual({ revision: 2, changed: true, profileId: `ops:${first.companyId}:r2` })
     expect(audits()).toHaveLength(2)
     const replay = await prepare()
@@ -213,6 +214,8 @@ describe.sequential('OPS-1811B-16 / SITE01.05: saved consolidated-invoice choice
   it('control: the same two-site customer without the saved choice gets one draft per site and no group invoice', async () => {
     const { sites: [first, second], underlays } = await twoSiteCustomer(false)
     expect(sql<boolean[]>(`SELECT jsonb_agg(consolidated_invoice ORDER BY id) FROM public.customer_contracts WHERE company_id=${literal(first.companyId)}`)).toEqual([false, false])
+    // Owner payment terms and invoice profile through the OPS writer; preparation refuses a company without them.
+    await seedCompanyBillingSettingsNative(first.companyId)
     const prepared = await prepareInvoiceDraftsForReview({ companyId: first.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: first.actorUserId })
     expect([prepared.created, prepared.failed, prepared.errors], JSON.stringify(prepared)).toEqual([2, 0, []])
     expect(exportItems(first.companyId)).toEqual([...[[underlays[0], first.contractId], [underlays[1], second.contractId]]].sort((a, b) => a[0].localeCompare(b[0])).map(([underlay, contract]) => ({ underlay, contract })))

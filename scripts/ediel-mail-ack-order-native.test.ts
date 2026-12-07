@@ -111,12 +111,16 @@ describe('EDIEL02.04 / E21: later receipts are classified against the establishe
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)} AND task_type='ediel_negative_contrl' AND status='open'`)).toBe(1)
   })
 
-  it('a positive APERAK after a negative CONTRL opens a conflict task and does not flip the failed original to a positive outcome (F2)', async () => {
+  // Negative CONTRL marks the technical receipt rejected and the request rejected (rules U-19, TR-05;
+  // same request outcome as a rejecting APERAK above). The sent original keeps status 'sent'.
+  it('a positive APERAK after a negative CONTRL opens a conflict task and does not flip the rejected original to a positive outcome (F2)', async () => {
     const {f, receive} = await sentChain()
-    expect(await receive(receipt(f, 'CONTRL-'))).toMatchObject({orig: {status: 'failed', ack: 'negative'}, switch: 'failed'})
+    expect(await receive(receipt(f, 'CONTRL-'))).toMatchObject({orig: {status: 'sent', contrl: 'rejected', ack: 'negative'}, switch: 'rejected'})
     const end = await receive(receipt(f, 'APERAK+'))
     expect(end.orig.ack).toBe('negative')
-    expect(end.orig.status).toBe('failed')
+    expect(end.orig.contrl).toBe('rejected')
+    expect(end.orig.status).toBe('sent')
+    expect(end.switch).toBe('rejected')
     expect(end.conflictTasks).toBe(1)
   })
 })

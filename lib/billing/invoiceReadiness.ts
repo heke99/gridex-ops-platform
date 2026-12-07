@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { isCanonicalUtiltsDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal'
@@ -321,6 +322,44 @@ function hasFrozenTestSeriesConfiguration(row: JsonRecord, companyId: string) {
     typeof row.billing_configuration_snapshotted_at === 'string'
 }
 
+/** Writes the underlay's first billing configuration snapshot (immutable afterwards). */
+export async function freezeUnderlayBillingConfiguration(input: {
+  companyId: string
+  underlayId: string
+  snapshot: Record<string, unknown>
+  hash: string
+}): Promise<'frozen' | 'changed'> {
+  const snapshottedAt = new Date().toISOString()
+  const snapshotUpdate = await supabaseService
+    .from('billing_underlays')
+    .update({
+      billing_configuration_snapshot: input.snapshot,
+      billing_configuration_snapshot_sha256: input.hash,
+      billing_configuration_snapshotted_at: snapshottedAt,
+      updated_at: snapshottedAt,
+    })
+    .eq('company_id', input.companyId)
+    .eq('id', input.underlayId)
+    .is('billing_configuration_snapshot_sha256', null)
+    .select('id')
+  if (snapshotUpdate.error) throw snapshotUpdate.error
+  if ((snapshotUpdate.data ?? []).length === 1) return 'frozen'
+  // Lost the conditional UPDATE: another preparation committed a snapshot first (BILLNEG01.01). The identical
+  // configuration is the same immutable freeze, so this run continues on it; any other stored configuration
+  // is the existing "changed after snapshot" refusal. Nothing is overwritten either way.
+  const stored = await (tenantDb(input.companyId)
+    .from('billing_underlays')
+    .select('id,billing_configuration_snapshot_sha256') as ReturnType<ReturnType<typeof supabaseService.from>['select']>)
+    .eq('id', input.underlayId)
+  if (stored.error) throw stored.error
+  const rows = (stored.data ?? []) as Array<{ billing_configuration_snapshot_sha256?: unknown }>
+  const storedHash = rows.length === 1 ? rows[0].billing_configuration_snapshot_sha256 : null
+  if (typeof storedHash !== 'string' || !storedHash) {
+    throw new Error(`Faktureringskonfigurationen för underlag ${input.underlayId} kunde inte låsas atomiskt.`)
+  }
+  return storedHash === input.hash ? 'frozen' : 'changed'
+}
+
 function evaluateInvoiceReadiness(input: InvoiceReadinessScope): Promise<MonthInvoiceReadiness>
 function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds: string[]): Promise<boolean>
 async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds?: string[]) {
@@ -375,11 +414,15 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       const basis = bases.get(String(row.id))
       if (!basis || (basis.totalKwh !== null && !isCanonicalUtiltsDecimal(basis.totalKwh))) throw new Error('invoice_underlay_source_basis_invalid')
       row.total_kwh = basis.totalKwh
-      if (basis.qualified === true && basis.correctionRequired !== true
-        && typeof basis.terminatedContractId === 'string'
-        && typeof basis.terminatedSupplyPeriodId === 'string') {
+      // The source owner emits terminatedPricingContract only when it revalidated this exact stored underlay
+      // against its ordinary ended supply (ordinary_ended_pricing_v1: the underlay's own contract and
+      // supply_period_id, Z05-closed market end). That qualifies exactly this contract and period as a final debit.
+      const endedContract = object(basis.terminatedPricingContract)
+      if (basis.qualified === true && basis.correctionRequired === false
+        && typeof endedContract.id === 'string' && endedContract.id === row.contract_id
+        && typeof row.supply_period_id === 'string' && row.supply_period_id) {
         terminatedSupplyByUnderlay.set(String(row.id), {
-          contractId: basis.terminatedContractId, supplyPeriodId: basis.terminatedSupplyPeriodId,
+          contractId: endedContract.id, supplyPeriodId: row.supply_period_id,
         })
       }
       if (basis.qualified === true && basis.correctionRequired !== true
@@ -720,22 +763,16 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
         severity: 'blocked',
       })
     } else if (!storedHash && readiness.billable) {
-      const snapshottedAt = new Date().toISOString()
-      const snapshotUpdate = await supabaseService
-        .from('billing_underlays')
-        .update({
-          billing_configuration_snapshot: billingConfigurationSnapshot,
-          billing_configuration_snapshot_sha256: configurationHash,
-          billing_configuration_snapshotted_at: snapshottedAt,
-          updated_at: snapshottedAt,
+      const frozen = await freezeUnderlayBillingConfiguration({
+        companyId: input.companyId, underlayId, snapshot: billingConfigurationSnapshot, hash: configurationHash,
+      })
+      if (frozen === 'changed') {
+        blockedUnderlayIds.add(underlayId)
+        issues.push({
+          code: 'billing_configuration_changed_after_snapshot',
+          message: `Faktureringskonfigurationen har ändrats efter att underlag ${underlayId} låstes. Skapa en ny revision.`,
+          severity: 'blocked',
         })
-        .eq('company_id', input.companyId)
-        .eq('id', underlayId)
-        .is('billing_configuration_snapshot_sha256', null)
-        .select('id')
-      if (snapshotUpdate.error) throw snapshotUpdate.error
-      if ((snapshotUpdate.data ?? []).length !== 1) {
-        throw new Error(`Faktureringskonfigurationen för underlag ${underlayId} kunde inte låsas atomiskt.`)
       }
     }
   }

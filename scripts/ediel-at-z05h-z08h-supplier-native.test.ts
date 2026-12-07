@@ -341,7 +341,7 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  expect(event).toHaveLength(1);const e=event[0],at=String(e.happened_at),endKey='source-end:'+f.periodId+':'+endDate,eventKey='supply-end:'+f.contractId+':'+endKey
  expect(Date.parse(at)).toBeGreaterThanOrEqual(Date.parse(started));expect(Date.parse(at)).toBeLessThanOrEqual(Date.parse(finished))
  expect(e).toMatchObject({company_id:f.companyId,customer_id:f.customerId,customer_contract_id:f.contractId,event_type:'terminated',actor_user_id:null})
- expect(e.metadata).toEqual({ends_at:endDate,termination_notice_date:at,termination_reason:'supply_end',reason_code:'supply_end',source_message_id:f.startSourceId,idempotency_key:eventKey})
+ expect(e.metadata).toEqual({ends_at:endDate,termination_notice_date:at,termination_reason:'supply_end',reason_code:'supply_end',source_message_id:sourceId,idempotency_key:eventKey})
  const expected={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,termination_notice_date:at.slice(0,10),termination_reason:'supply_end',status_reason_code:'supply_end',metadata:{...(contract.metadata as Row),status_reason_code:'supply_end'},updated_at:at,updated_by:null}
  expect(after.contracts).toEqual(before.contracts.map(c=>c.id===f.contractId?expected:c))
  const domain=newRows(before.domain,after.domain);expect(domain).toHaveLength(1)
@@ -350,7 +350,7 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  const tasks=newRows(before.tasks,after.tasks);expect(tasks).toHaveLength(bindingMonths?2:1)
  const final=tasks.find(x=>x.task_type==='final_invoice_pending')!
  expect(final).toMatchObject({company_id:f.companyId,customer_id:f.customerId,metering_point_id:f.pointId,task_type:'final_invoice_pending',status:'open',priority:'high',resolved_at:null})
- expect(final.metadata).toEqual({supply_end_date:endDate,end_reason:'supply_end',end_key:endKey,supply_period_id:f.periodId})
+ expect(final.metadata).toEqual({supply_end_date:endDate,end_reason:'supply_end',end_key:endKey,supply_period_id:f.periodId,source_end_message_id:sourceId,market_state_version:period.market_state_version,market_end_at:period.market_end_at})
  if(bindingMonths){
   const review=tasks.find(x=>x.task_type==='break_fee_review')!
   expect(review).toMatchObject({company_id:f.companyId,customer_id:f.customerId,metering_point_id:f.pointId,status:'open',priority:'normal',resolved_at:null})

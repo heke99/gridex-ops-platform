@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Receipts for .github/workflows/native-proofs.yml.
+
+job   <outdir> <sha> <label>       one job's receipt.json from vitest JSON output
+merge <artifacts-dir> <sha> <out>  one combined receipt; exits 1 on any failure
+
+Suite status: passed | failed | not_applicable_all_skipped (every test skipped,
+no failure, no file error) | not_applicable (classified, with reason) | missing.
+Only passed counts as proven; not_applicable is never reported as passed.
+"""
+import glob
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+CLASSIFICATION = '.github/native-proofs-ci.json'
+rel = lambda n: n[n.rfind('/scripts/') + 1:] if '/scripts/' in n else n
+now = lambda: datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def suite_status(f, tests):
+    failed = sum(t['status'] == 'failed' for t in tests)
+    passed = sum(t['status'] == 'passed' for t in tests)
+    if failed or (f.get('message') or '').strip():
+        return 'failed'
+    if tests and passed == 0:
+        return 'not_applicable_all_skipped'
+    return 'passed' if f.get('status') == 'passed' and passed else 'failed'
+
+
+def job(outdir, sha, label):
+    read = lambda n, d: open(os.path.join(outdir, n)).read().strip() if os.path.exists(os.path.join(outdir, n)) else d
+    receipt = {'sha': sha, 'job': label, 'started_at': read('started-at', 'unknown'), 'finished_at': now(),
+               'vitest_exit': read('vitest-exit', 'timeout_or_cancelled'), 'suites': []}
+    try:
+        data = json.load(open(os.path.join(outdir, 'native-results.json')))
+    except Exception as exc:  # no results: the job failed before or during vitest
+        data = {'testResults': []}
+        receipt['error'] = f'no_json_results:{type(exc).__name__}'
+    for f in data.get('testResults', []):
+        tests = [{'name': a.get('fullName'), 'status': a.get('status')} for a in f.get('assertionResults', [])]
+        receipt['suites'].append({
+            'file': rel(f.get('name', '')), 'status': suite_status(f, tests),
+            'passed': sum(t['status'] == 'passed' for t in tests),
+            'failed': sum(t['status'] == 'failed' for t in tests),
+            'skipped': sum(t['status'] in ('skipped', 'pending', 'todo') for t in tests),
+            'tests': tests,
+        })
+    receipt['suites'].sort(key=lambda s: s['file'])
+    json.dump(receipt, open(os.path.join(outdir, 'receipt.json'), 'w'), indent=2)
+    # A non-zero vitest exit (e.g. unhandled errors after all assertions passed, timeout, cancel) is never green.
+    bad = 'error' in receipt or receipt['vitest_exit'] != '0' or any(s['status'] == 'failed' for s in receipt['suites'])
+    return 1 if bad else 0
+
+
+def merge(artifacts, sha, out):
+    cls = json.load(open(CLASSIFICATION))
+    expected = sorted(glob.glob('scripts/**/*native*.test.ts', recursive=True))
+    suites, jobs = {}, []
+    for path in sorted(glob.glob(os.path.join(artifacts, '*', 'receipt.json'))):
+        r = json.load(open(path))
+        jobs.append({k: r.get(k) for k in ('job', 'started_at', 'finished_at', 'vitest_exit', 'error')})
+        for s in r['suites']:
+            suites[s['file']] = {**s, 'job': r['job']}
+    for file, reason in cls['not_applicable'].items():
+        if file in suites:
+            raise SystemExit(f'not_applicable suite was executed: {file}')
+        suites[file] = {'file': file, 'status': 'not_applicable', 'reason': reason, 'tests': []}
+    for file in expected:
+        suites.setdefault(file, {'file': file, 'status': 'missing', 'tests': []})
+    ordered = [suites[k] for k in sorted(suites)]
+    counts = {}
+    for s in ordered:
+        counts[s['status']] = counts.get(s['status'], 0) + 1
+    receipt = {'sha': sha, 'config': 'scripts/native-proofs.config.ts', 'classification': CLASSIFICATION,
+               'generated_at': now(), 'counts': counts, 'jobs': jobs, 'suites': ordered}
+    json.dump(receipt, open(out, 'w'), indent=2)
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as w:
+            w.write(f'## Native proofs @ {sha}\n\n{counts}\n\n| suite | status | pass | fail | skip | job / reason |\n|---|---|---|---|---|---|\n')
+            for s in ordered:
+                w.write(f"| {s['file']} | {s['status']} | {s.get('passed', '')} | {s.get('failed', '')} | {s.get('skipped', '')} | {s.get('job') or s.get('reason', '')} |\n")
+    bad = (any(s['status'] in ('failed', 'missing') for s in ordered) or any(j.get('error') for j in jobs)
+           or any(j.get('vitest_exit') != '0' for j in jobs))
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    mode, *args = sys.argv[1:]
+    sys.exit(job(*args) if mode == 'job' else merge(*args))
