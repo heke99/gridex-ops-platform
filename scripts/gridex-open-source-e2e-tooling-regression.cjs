@@ -19,6 +19,8 @@ const requiredFiles = [
   'e2e/k6/platform-soak.js',
   'e2e/k6/public-contract-cache.js',
   'scripts/install-browser-e2e-tooling.sh',
+  'scripts/gridex-staging-e2e-ephemeral-auth.cjs',
+  'scripts/gridex-staging-preview-identity.cjs',
   '.github/workflows/production-certification-e2e.yml',
   'playwright.production-certification.config.mjs',
   'e2e/production/preflight.spec.mjs',
@@ -40,6 +42,7 @@ if (issues.length === 0) {
   const authenticatedSpec = read('e2e/browser/authenticated.spec.mjs')
   const k6 = read('e2e/k6/platform-smoke.js')
   const publicContractK6 = read('e2e/k6/public-contract-cache.js')
+  const ephemeralAuth = read('scripts/gridex-staging-e2e-ephemeral-auth.cjs')
 
   if (pkg.devDependencies?.['@playwright/test'] !== '1.62.1') {
     issues.push('Playwright is not pinned to @playwright/test@1.62.1 in package.json.')
@@ -53,8 +56,15 @@ if (issues.length === 0) {
     [workflow, 'zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25', 'OWASP ZAP baseline action is missing or not pinned.'],
     [workflow, 'fail_action: true', 'OWASP ZAP is not a blocking staging gate.'],
     [workflow, 'GRIDEX_E2E_BROWSER_BASE_URL', 'Staging browser target is not wired.'],
-    [workflow, 'GRIDEX_E2E_BROWSER_EMAIL', 'Staging browser account email is not wired.'],
-    [workflow, 'GRIDEX_E2E_BROWSER_PASSWORD', 'Staging browser account password is not wired.'],
+    [workflow, 'node scripts/gridex-staging-e2e-ephemeral-auth.cjs provision', 'Per-run staging credentials are not provisioned.'],
+    [workflow, 'GRIDEX_E2E_EPHEMERAL_KINDS: user', 'Staging browser account is not provisioned per run.'],
+    [workflow, 'GRIDEX_E2E_EPHEMERAL_KINDS: api_key', 'Staging k6 API key is not provisioned per run.'],
+    [workflow, 'node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup', 'Per-run staging credentials are not revoked.'],
+    [workflow, 'GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias', 'Staging alias revision binding is not wired.'],
+    [ephemeralAuth, 'GRIDEX_E2E_BROWSER_EMAIL', 'Staging browser account email is not wired.'],
+    [ephemeralAuth, 'GRIDEX_E2E_BROWSER_PASSWORD', 'Staging browser account password is not wired.'],
+    [ephemeralAuth, 'GRIDEX_E2E_K6_BEARER_TOKEN', 'Staging k6 bearer token is not wired.'],
+    [ephemeralAuth, '::add-mask::', 'Per-run staging credentials are not masked.'],
     [workflow, 'types: [opened, synchronize, reopened, labeled]', 'Pull-request label events cannot authorize the staging matrix.'],
     [workflow, "github.event.label.name == 'staging-e2e-approved'", 'Maintainer-approved staging label gate is missing.'],
     [workflow, 'github.event.pull_request.head.repo.full_name == github.repository', 'Staging label gate is not restricted to same-repository pull requests.'],
@@ -81,6 +91,21 @@ if (issues.length === 0) {
   const sameRepositoryGateCount = workflow.split('github.event.pull_request.head.repo.full_name == github.repository').length - 1
   if (approvedLabelGateCount < 5 || sameRepositoryGateCount < 5) {
     issues.push('Every staging browser, load, soak, ZAP and certificate job must share the approved same-repository label gate.')
+  }
+
+  // Every per-run credential is revoked even when the job fails, and every job
+  // that provisions one runs behind the staging-e2e environment.
+  const provisionCount = workflow.split('node scripts/gridex-staging-e2e-ephemeral-auth.cjs provision').length - 1
+  const cleanupSteps = workflow.split('\n      - name: ').filter(step => step.includes('gridex-staging-e2e-ephemeral-auth.cjs cleanup'))
+  if (provisionCount < 2 || cleanupSteps.length !== provisionCount || !cleanupSteps.every(step => step.includes('if: always()'))) {
+    issues.push('Every per-run staging credential provisioning step needs an always() cleanup step.')
+  }
+  const jobs = workflow.split(/\n  (?=[a-z0-9-]+:\n)/)
+  if (jobs.some(job => job.includes('gridex-staging-e2e-ephemeral-auth.cjs provision') && !job.includes('environment: staging-e2e'))) {
+    issues.push('Jobs that provision staging credentials must run in the staging-e2e environment.')
+  }
+  if (/secrets\.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY/.test(workflow.split('\n  browser-staging:')[0])) {
+    issues.push('The public browser job must never receive the staging service role key.')
   }
 
   const productionSafety = spawnSync(
