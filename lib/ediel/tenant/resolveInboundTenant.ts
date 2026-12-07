@@ -116,11 +116,20 @@ export function extractMarketActorEdielIdFromRawPayload(rawPayload: string | nul
 
 /** TEN-06: PRODAT/UTILTS name their legal receiver only in NAD+DO/NAD+MR. When
  * that is missing or ambiguous the message is held; the UNB transport receiver is
- * never promoted. Families without such a qualifier keep the UNB receiver. */
+ * never promoted. An APERAK names its legal receiver in the NAD+DO (PRODAT) or
+ * NAD+MR (UTILTS) that mirrors the original's legal sender. Families without such
+ * a party (CONTRL) keep the UNB receiver as transport-only routing diagnostics;
+ * their tenant is decided by the qualified original (core/tenantResolver). */
 export function inboundLegalReceiverEdielId(rawPayload: string | null | undefined, transportReceiverEdielId: string | null | undefined): string | null {
   const source = rawPayload ? tokenizeEdifact(rawPayload) : null
   const family = source ? segmentComposite(source.segments.find(segment => segment.tag === 'UNH'), 2, source.una)[0] : null
   if (family === 'PRODAT' || family === 'UTILTS') return extractMarketActorEdielIdFromRawPayload(rawPayload)
+  if (source && family === 'APERAK') {
+    const legalReceivers = unique(source.segments.filter(segment => segment.tag === 'NAD' && ['DO', 'MR'].includes(segmentComposite(segment, 1, source.una)[0]))
+      .map(segment => clean(segmentComposite(segment, 2, source.una)[0])))
+    if (legalReceivers.length === 1) return legalReceivers[0]
+    if (legalReceivers.length > 1) return null
+  }
   return clean(transportReceiverEdielId)
 }
 
