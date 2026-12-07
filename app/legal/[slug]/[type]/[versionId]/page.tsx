@@ -7,8 +7,7 @@ import {
 } from "@/lib/legal/publicLegalDocuments";
 
 export const runtime = "nodejs";
-// Published legal versions are immutable, so they may be cached for a while.
-export const revalidate = 300;
+// Rendered per request (no ISR): the nonce CSP (proxy.ts) needs a fresh nonce.
 
 type PageParams = { slug: string; type: string; versionId: string };
 

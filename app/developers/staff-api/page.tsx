@@ -9,8 +9,6 @@ export const metadata: Metadata = {
   description: 'Manage staff accounts and customer service from your own backend with signed staff identity and scoped access.',
 }
 
-export const revalidate = 3600
-
 const signingExample = `import { createPrivateKey, randomUUID, sign } from 'node:crypto'
 
 function staffAssertion(authenticatedStaffGridexUserId) {

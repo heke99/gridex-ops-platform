@@ -16,26 +16,43 @@
 // override rule applies as for pages: API_ROUTE_HEADER_OVERRIDES restates the
 // stronger sandboxed CSP of the download handlers.
 //
-// Content-Security-Policy: Next's App Router renders inline bootstrap scripts
-// (self.__next_f.push) and React renders inline style attributes, so without a
-// per-request nonce (which would force every page, including the static public
-// pages, into dynamic rendering) script-src and style-src need 'unsafe-inline'.
-// Everything else is locked to this origin: no third-party script, style, font,
-// image, connect or frame source is used by the application.
+// Content-Security-Policy of pages: a per-request nonce policy set by proxy.ts
+// (script-src 'self' 'nonce-…' 'strict-dynamic', no 'unsafe-inline'; Next puts
+// the nonce on its own bootstrap scripts). It is the only CSP of a page:
+// securityHeaders() below deliberately sends no CSP, so the browser never
+// intersects the nonce policy with a second static one. Paths the proxy does
+// not match (STATIC_ASSET_SOURCE) get the same policy without a nonce from
+// config, and a route with a stronger restated CSP (ROUTE_HEADER_OVERRIDES)
+// keeps it: the proxy skips those (hasRouteContentSecurityPolicy). React's
+// inline style attributes still need style-src 'unsafe-inline'. Everything else
+// is locked to this origin: no third-party script, style, font, image, connect
+// or frame source is used by the application. A nonce forces every page into
+// dynamic rendering (app/layout.tsx awaits connection()).
 
 type HeaderRule = { source: string; headers: Array<{ key: string; value: string }> }
 type SecurityHeaderOptions = { development?: boolean }
+type ContentSecurityPolicyOptions = SecurityHeaderOptions & { nonce?: string }
 
 export const FRAME_ANCESTORS_NONE = "frame-ancestors 'none'"
 
 /** Every path except `/api` and `/api/...` (matches `/`, `/apiary`, `/_next/...`). */
 export const NON_API_SOURCE = '/:path((?!api(?:/|$)).*)'
 
-export function contentSecurityPolicy({ development = false }: SecurityHeaderOptions = {}): string {
+/** Next's static assets, image optimizer and favicon: not matched by proxy.ts. */
+export const STATIC_ASSET_SOURCE = '/:path((?:_next/static|_next/image|favicon\\.ico).*)'
+
+/** 128-bit random, base64; a fresh value for every proxied request. */
+export function createCspNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return btoa(String.fromCharCode(...bytes))
+}
+
+export function contentSecurityPolicy({ development = false, nonce }: ContentSecurityPolicyOptions = {}): string {
+  if (nonce !== undefined && !/^[A-Za-z0-9+/]+={0,2}$/.test(nonce)) throw new Error('invalid_csp_nonce')
   return [
     "default-src 'self'",
     // 'unsafe-eval' only under `next dev`: React uses eval for server error stacks there.
-    `script-src 'self' 'unsafe-inline'${development ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self'${nonce ? ` 'nonce-${nonce}' 'strict-dynamic'` : ''}${development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
@@ -62,9 +79,9 @@ export const PERMISSIONS_POLICY = [
   'usb=()',
 ].join(', ')
 
-export function securityHeaders({ development = false }: SecurityHeaderOptions = {}) {
+// No Content-Security-Policy here: pages get theirs from proxy.ts (see top).
+export function securityHeaders() {
   return [
-    { key: 'Content-Security-Policy', value: contentSecurityPolicy({ development }) },
     { key: 'X-Frame-Options', value: 'DENY' },
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     // strict-origin-when-cross-origin keeps the same-origin Referer that
@@ -135,9 +152,19 @@ export const ROUTE_HEADER_OVERRIDES = [
   },
 ] as const
 
+/**
+ * True for the non-API routes whose stronger CSP is restated in
+ * ROUTE_HEADER_OVERRIDES; proxy.ts then leaves the CSP to next.config.ts so
+ * the response carries exactly one policy.
+ */
+export function hasRouteContentSecurityPolicy(pathname: string): boolean {
+  return /^\/admin\/customer-cases\/[^/]+\/attachments\/[^/]+\/?$/.test(pathname)
+}
+
 export function securityHeaderRules({ development = false }: SecurityHeaderOptions = {}): HeaderRule[] {
   return [
-    { source: NON_API_SOURCE, headers: securityHeaders({ development }) },
+    { source: NON_API_SOURCE, headers: securityHeaders() },
+    { source: STATIC_ASSET_SOURCE, headers: [{ key: 'Content-Security-Policy', value: contentSecurityPolicy({ development }) }] },
     ...ROUTE_HEADER_OVERRIDES.map(({ source, headers }) => ({
       source,
       headers: headers.map((header) => ({ ...header })),
