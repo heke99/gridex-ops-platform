@@ -414,11 +414,15 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       const basis = bases.get(String(row.id))
       if (!basis || (basis.totalKwh !== null && !isCanonicalUtiltsDecimal(basis.totalKwh))) throw new Error('invoice_underlay_source_basis_invalid')
       row.total_kwh = basis.totalKwh
-      if (basis.qualified === true && basis.correctionRequired !== true
-        && typeof basis.terminatedContractId === 'string'
-        && typeof basis.terminatedSupplyPeriodId === 'string') {
+      // The source owner emits terminatedPricingContract only when it revalidated this exact stored underlay
+      // against its ordinary ended supply (ordinary_ended_pricing_v1: the underlay's own contract and
+      // supply_period_id, Z05-closed market end). That qualifies exactly this contract and period as a final debit.
+      const endedContract = object(basis.terminatedPricingContract)
+      if (basis.qualified === true && basis.correctionRequired === false
+        && typeof endedContract.id === 'string' && endedContract.id === row.contract_id
+        && typeof row.supply_period_id === 'string' && row.supply_period_id) {
         terminatedSupplyByUnderlay.set(String(row.id), {
-          contractId: basis.terminatedContractId, supplyPeriodId: basis.terminatedSupplyPeriodId,
+          contractId: endedContract.id, supplyPeriodId: row.supply_period_id,
         })
       }
       if (basis.qualified === true && basis.correctionRequired !== true
