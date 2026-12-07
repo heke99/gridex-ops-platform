@@ -50,7 +50,7 @@ function parseDate(value: string | null | undefined): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
-function isDistanceChannel(channel: string | null | undefined) {
+export function isDistanceChannel(channel: string | null | undefined) {
   return ['phone', 'web', 'email', 'sms', 'distance', 'external_sales'].includes(String(channel ?? '').trim())
 }
 

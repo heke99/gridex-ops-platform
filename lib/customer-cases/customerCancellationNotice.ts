@@ -1,6 +1,7 @@
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CustomerCaseRow } from './types'
+import { isDistanceChannel } from './engine'
 
 /**
  * Customer-facing Swedish texts for withdrawal and cancellation outcomes.
@@ -39,11 +40,16 @@ export function customerWithdrawalNextAction(row: Pick<CustomerCaseRow, 'withdra
 
 /** Step 2.3: why our own validation of the customer's cancellation failed. */
 export function cancellationValidationFailedReason(row: Pick<CustomerCaseRow,
-  'withdrawal_possible' | 'switch_can_be_stopped' | 'withdrawal_deadline_at'>): string {
+  'withdrawal_possible' | 'switch_can_be_stopped' | 'withdrawal_deadline_at'>
+  & Partial<Pick<CustomerCaseRow, 'is_distance_agreement' | 'agreement_channel'>>): string {
   if (!row.withdrawal_possible) {
     const deadline = dateOnly(row.withdrawal_deadline_at)
-    return deadline
-      ? `Ångerfristen på 14 dagar gick ut ${deadline}, och ångerrätten kan därför inte längre användas.`
+    if (deadline) return `Ångerfristen på 14 dagar gick ut ${deadline}, och ångerrätten kan därför inte längre användas.`
+    // assessWithdrawal gives no deadline both outside distance agreements and
+    // when the agreement or information date is missing; tell them apart.
+    const distance = row.is_distance_agreement === true || isDistanceChannel(row.agreement_channel)
+    return distance
+      ? 'Vi saknar uppgift om när avtalet ingicks eller när du fick information om ångerrätten, så ångerfristen kunde inte bekräftas. Kontakta oss om du har underlag, så prövar vi din ånger igen.'
       : 'Avtalet ingicks inte på distans och omfattas därför inte av ångerrätten.'
   }
   if (!row.switch_can_be_stopped) {
@@ -68,9 +74,12 @@ const CODED_REASONS: Record<string, string> = {
   '104': 'Nätägaren har redan tagit emot en likadan begäran.',
   '105': 'Nätägaren kunde inte identifiera din anläggning.',
   '106': 'Nätägaren har redan tagit emot en likadan begäran från någon annan.',
-  '107': 'Nätägaren hittade inget pågående leverantörsbyte att annullera för din anläggning.',
+  // A903 107 "saknad objektrelation": the sender is not linked to the facility.
+  '107': 'Hos nätägaren är vi inte kopplade till din anläggning, så annulleringen kunde inte registreras.',
   '108': 'Det finns redan en motsvarande registrering hos nätägaren.',
-  '109': 'Datumet i begäran stämde inte med nätägarens uppgifter.',
+  // A903 109: a point in time for start or end was missing or wrong. That is an
+  // error in how the request was built, not in the customer's data.
+  '109': 'Begäran saknade, eller hade fel, tidpunkt för start eller slut. Felet låg i hur begäran byggdes och inte i dina uppgifter.',
   '110': 'Nätägaren kunde inte godkänna avsändaren av begäran.',
 }
 

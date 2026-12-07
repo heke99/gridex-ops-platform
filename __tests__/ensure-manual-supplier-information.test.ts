@@ -297,6 +297,16 @@ describe('persisted manual_review reason', () => {
     expect(site()).toMatchObject({ current_supplier_response_status: 'waiting_response', metadata: { current_supplier_review_reason: null } })
   })
 
+  it.each([
+    ['protected identity', () => { site().protected_identity = true }],
+    ['inactive site', () => { site().is_active = false }],
+    ['inactive customer', () => { io.tables.customers[0].status = 'inactive' }],
+  ])('checks Gridex own %s before trusting a legacy held status without reason', async (_label, mutate) => {
+    Object.assign(site(), { current_supplier_response_status: 'manual_review', metadata: {} })
+    mutate()
+    expect(await ensureManualSupplierInformationForSite(input)).toEqual({ status: 'needs_review', blockerCode: 'supplier_customer_context_invalid' })
+  })
+
   it.each([['supplier_customer_context_invalid', 'supplier_customer_context_invalid'],
     ['supplier_conversation_requires_review', 'supplier_information_already_requires_review']])
   ('reports an existing %s hold as %s', async (reason, blockerCode) => {

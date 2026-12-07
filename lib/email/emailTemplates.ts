@@ -87,6 +87,15 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_text: 'Hej {{customer_name}}, din begäran om att annullera leverantörsbytet till {{company_name}} kunde inte genomföras. Skäl: {{case_message}} Din begäran om annullering är därmed avslutad. Kontakta oss på {{support_email}} om du har frågor.',
   },
   {
+    // EU 2026/855 bilaga tabell III.1 steg 1.5 (V46-EU-R24): den nya
+    // leverantören informerar kunden om resultatet av kontrollen.
+    template_key: 'switch.current_supplier_information',
+    name: 'Information om nuvarande elavtal',
+    subject: 'Information om ditt nuvarande elavtal',
+    body_html: '<p>Hej {{customer_name}},</p><p>Vi har fått uppgifter om ditt nuvarande elavtal inför bytet till {{company_name}}.</p><p>{{case_message}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, vi har fått uppgifter om ditt nuvarande elavtal inför bytet till {{company_name}}. {{case_message}} Har du frågor når du oss på {{support_email}}.',
+  },
+  {
     template_key: 'contract.power_of_attorney_required',
     name: 'Begäran om fullmakt',
     subject: 'Fullmakt behövs för ditt avtal hos {{company_name}}',

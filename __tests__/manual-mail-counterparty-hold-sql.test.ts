@@ -63,6 +63,20 @@ beforeAll(async () => {
     const grant = sql.indexOf('grant execute on function public.gridex_hold_manual_counterparty_reply_v1', start)
     await db.exec(sql.slice(start, sql.indexOf(';', grant) + 1))
   }
+  // ediel-defect: G2-BINDNINGSTID-SPARR (V46-EU-R23): run the current definition,
+  // the forward 20261208590000 one, in which the current supplier's PoA denial is
+  // recorded but never pauses the switch. It reads the two 20261019010000 source
+  // helpers, executed here verbatim. Its grants stay as above.
+  if (!process.env.GRIDEX_COUNTERPARTY_HOLD_SQL_PATH) {
+    const multi = fs.readFileSync('supabase/migrations/20261019010000_manual_mail_multi_site_application.sql', 'utf8')
+    for (const name of ['gridex_manual_reply_source_matches_v2', 'gridex_manual_reply_application_v2']) {
+      const at = multi.indexOf(`create or replace function public.${name}(`)
+      await db.exec(multi.slice(at, multi.indexOf('end $$;', at) + 'end $$;'.length))
+    }
+    const forward = fs.readFileSync('supabase/migrations/20261208590000_eu2026_855_current_supplier_checks_do_not_hold_switch.sql', 'utf8')
+    const at = forward.indexOf('CREATE OR REPLACE FUNCTION public.gridex_hold_manual_counterparty_reply_v1(')
+    await db.exec(forward.slice(at, forward.indexOf('end $_$;', at) + 'end $_$;'.length))
+  }
 })
 afterAll(async () => { await db.close() })
 
@@ -145,7 +159,9 @@ describe('new counterparty denial after completed commercial facts', () => {
     expect((await readiness()).ready).toBe(true)
     expect(await read('grid_owner_information_requests')).toMatchObject({ status: 'completed', parsed_payload: priorFacts,
       metadata: { counterparty_reply: { requires_review: true, inbound_id: INBOUND } } })
-    expect(await read('supplier_switch_requests', REQUEST)).toMatchObject({ lifecycle_blocked: true, status: 'manual_followup_required' })
+    // V46-EU-R23: no veto. The denial is recorded on the switch, which is not paused.
+    expect(await read('supplier_switch_requests', REQUEST)).toMatchObject({ lifecycle_blocked: false, status: 'queued', paused_at: null,
+      lifecycle_block_source: null, metadata: { manual_counterparty_hold: { requires_review: true, inbound_id: INBOUND } } })
     expect(await read('supplier_switch_requests', OTHER)).toEqual(sentSwitch)
     expect(await read('supplier_switch_requests', CONTACT)).toEqual(cancelSwitch)
     expect(await read('ediel_messages')).toEqual(original)

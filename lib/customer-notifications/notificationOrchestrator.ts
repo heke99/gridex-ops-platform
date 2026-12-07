@@ -10,6 +10,7 @@ export type CustomerLifecycleNotificationEvent =
   | 'supplier_switch.rejected'
   | 'supplier_switch.manual_review_required'
   | 'supplier_switch.cancellation_failed'
+  | 'supplier_switch.current_supplier_information'
   | 'supply_period.activated'
   | 'supply_period.active'
 
@@ -62,6 +63,7 @@ function templateForEvent(eventType: string): string | null {
   if (eventType === 'supplier_switch.accepted' || eventType === 'supplier_switch.confirmed') return 'switch.confirmed'
   if (eventType === 'supplier_switch.rejected' || eventType === 'supplier_switch.manual_review_required') return 'switch.action_required'
   if (eventType === 'supplier_switch.cancellation_failed') return 'switch.cancellation_failed'
+  if (eventType === 'supplier_switch.current_supplier_information') return 'switch.current_supplier_information'
   if (eventType === 'supply_period.activated' || eventType === 'supply_period.active') return 'customer.welcome_active'
   return null
 }

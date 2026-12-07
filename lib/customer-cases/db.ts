@@ -301,8 +301,9 @@ async function queueCaseEmail(row: CustomerCaseRow, actorUserId?: string | null)
     customerEmail: customer.email,
     caseTitle: row.title,
     caseTypeLabel: customerCaseTypeLabel(row.case_type),
-    // Never the internal staff instruction in row.next_action.
-    nextAction: customerWithdrawalNextAction(row),
+    // Never the internal staff instruction in row.next_action. Only a
+    // withdrawal has a customer next step; other templates use their default.
+    nextAction: row.case_type === 'withdrawal' ? customerWithdrawalNextAction(row) : null,
     actorUserId,
   })
   const skipped = 'skipped' in result && result.skipped === true

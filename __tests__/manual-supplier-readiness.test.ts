@@ -10,6 +10,7 @@ const manualTerms = { version: 1, companyId: scope.companyId, customerId: scope.
 const io = vi.hoisted(() => ({
   site: null as unknown as CustomerSiteRow,
   selected: {} as Row,
+  customer: null as Row | null,
   rpc: vi.fn(),
   findCustomerSiteById: vi.fn(), listMeteringPointsForSite: vi.fn(), listPowersOfAttorneyByCustomerId: vi.fn(), findOpenSupplierSwitchRequestForSite: vi.fn(),
   schedule: vi.fn(), lifecycle: vi.fn(), route: vi.fn(), gridOwner: vi.fn(), authorization: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
     const result = () => {
       if (table === 'supplier_switch_requests') return { data: io.selected, error: null }
+      if (table === 'customers') return { data: io.customer, error: null }
       // The contract's metering point, compared with a fullmakt bound to a point.
       if (table === 'customer_contracts') return { data: { id: 'contract-1', metering_point_id: null }, error: null }
       if (table === 'customer_contract_lifecycle_readiness_v') return { data: { customer_contract_id: 'contract-1',
@@ -56,6 +58,7 @@ function dispatch() {
 beforeEach(() => {
   vi.clearAllMocks()
   io.site = site()
+  io.customer = { id: 'customer-1', company_id: 'company-1', status: 'active' }
   io.selected = { id: 'switch-1', company_id: 'company-1', customer_id: 'customer-1', site_id: 'site-1',
     metering_point_id: 'point-1', requested_start_date: '2027-04-01', status: 'queued', request_type: 'switch', prodat_variant: 'L', prodat_reason: 'Z22' }
   io.findCustomerSiteById.mockImplementation(async () => io.site)
@@ -106,6 +109,25 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     const result = await dispatch()
     expect(result.ready).toBe(false)
     expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
+  })
+
+  // Gridex's own check is read directly, whatever the supplier status says.
+  it.each([
+    ['blocked plus protected identity', { current_supplier_response_status: 'blocked', protected_identity: true }, 'active'],
+    ['legacy manual_review plus inactive site', { current_supplier_response_status: 'manual_review', is_active: false }, 'active'],
+    ['legacy manual_review plus inactive customer', { current_supplier_response_status: 'manual_review' }, 'inactive'],
+    ['free_to_switch plus terminated customer', { current_supplier_response_status: 'free_to_switch' }, 'terminated'],
+  ])('blocks %s', async (_label, sitePatch, customerStatus) => {
+    io.site = site(sitePatch)
+    io.customer = { id: 'customer-1', company_id: 'company-1', status: customerStatus }
+    const result = await dispatch()
+    expect(result.ready).toBe(false)
+    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
+  })
+
+  it('ignores a customer row from another tenant', async () => {
+    io.customer = { id: 'customer-1', company_id: 'other-tenant', status: 'inactive' }
+    expect((await dispatch()).ready).toBe(true)
   })
 
   it('does not hold a date earlier than the current supplier floor', async () => {

@@ -41,8 +41,13 @@ beforeAll(async () => {
     create role anon; create role authenticated; create role service_role;
     create table public.customer_sites (
       id uuid primary key, company_id uuid, customer_id uuid,
-      current_supplier_id uuid, metadata jsonb not null default '{}'
+      current_supplier_id uuid, metadata jsonb not null default '{}',
+      protected_identity boolean not null default false, is_active boolean not null default true
     );
+    create table public.customers (id uuid primary key, company_id uuid, status text not null default 'active');
+    -- Row types the other two redefined functions declare; their bodies are not run here.
+    create table public.manual_inbound_messages (id uuid primary key);
+    create table public.customer_info_requests (id uuid primary key);
     create table public.supplier_switch_requests (
       id uuid primary key, company_id uuid, customer_id uuid, site_id uuid,
       customer_site_id uuid, request_type text, status text,
@@ -80,6 +85,7 @@ beforeAll(async () => {
     create function public.gridex_manual_supplier_start_floor_v1(uuid,uuid,uuid) returns date language sql as $$ select date '2027-04-01' $$;
     -- Stand-in for the dropped request trigger: it raised the date to the
     -- current supplier floor (binding period end), as the real one did.
+    create function public.gridex_guard_manual_supplier_start_floor_v1() returns trigger language plpgsql as $$ begin return new; end $$;
     create function public.synthetic_start_floor_raise() returns trigger language plpgsql as $$
     begin new.requested_start_date:=greatest(new.requested_start_date,date '2027-04-01'); return new; end $$;
     create trigger gridex_manual_supplier_start_floor_v1 before insert or update of requested_start_date on public.supplier_switch_requests
@@ -89,6 +95,7 @@ beforeAll(async () => {
   await db.exec(fs.readFileSync(COLUMNS_SOURCE, 'utf8'))
   await db.query(`insert into public.customer_sites(id,company_id,customer_id,current_supplier_id,current_supplier_response_status,current_supplier_termination_fee)
     values ($1,$2,$3,$4,'free_to_switch',0)`, [SITE, CO, CUSTOMER, SUPPLIER])
+  await db.query(`insert into public.customers(id,company_id) values ($1,$2)`, [CUSTOMER, CO])
   await db.query(`insert into public.supplier_switch_requests(id,company_id,customer_id,site_id,customer_site_id,request_type,status,outbound_z03_message_id,requested_start_date,metadata)
     values ($1,$2,$3,$4,$4,'switch','prepared',$5,'2027-04-01','{}')`, [SWITCH, CO, CUSTOMER, SITE, MESSAGE])
   await db.query(`insert into public.ediel_messages(id,company_id,environment,direction,message_family,message_code,customer_id,site_id,switch_request_id)
@@ -194,6 +201,30 @@ describe('after 20261208590000: nothing from the current supplier holds or delay
     await setReason(reason)
     await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
     expect(await entered()).toBeNull()
+  })
+
+  // Gridex's own customer check is read directly, whatever the supplier status
+  // or stored reason says.
+  it.each([
+    ['blocked plus protected identity', `update public.customer_sites set current_supplier_response_status='blocked',protected_identity=true`],
+    ['legacy manual_review without reason plus inactive site', `update public.customer_sites set current_supplier_response_status='manual_review',is_active=false`],
+    ['legacy manual_review without reason plus inactive customer', `update public.customer_sites set current_supplier_response_status='manual_review';update public.customers set status='inactive'`],
+    ['free_to_switch plus terminated customer', `update public.customers set status='terminated'`],
+  ])('%s still refuses entry', async (_label, sql) => {
+    await db.exec(sql)
+    await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
+    expect(await entered()).toBeNull()
+  })
+
+  it('a customer row of another company does not count', async () => {
+    await db.query(`update public.customers set company_id=$1`, [OTHER_CO])
+    await db.query(`insert into public.customers(id,company_id,status) values ('88888888-8888-4888-8888-888888888888',$1,'inactive')`, [CO])
+    await enter()
+    expect(await entered()).toBeInstanceOf(Date)
+  })
+
+  it('drops the start-floor guard function', async () => {
+    expect((await db.query(`select 1 from pg_proc where proname='gridex_guard_manual_supplier_start_floor_v1'`)).rows).toHaveLength(0)
   })
 
   it('an unverified current-supplier reply does not hold entry', async () => {

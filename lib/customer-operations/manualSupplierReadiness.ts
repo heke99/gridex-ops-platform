@@ -77,7 +77,17 @@ const STATUS_INFORMATION: Record<string, string> = {
   blocked: 'Nuvarande leverantör har invändningar mot bytet men har inget veto. Informera kunden. Leverantörsbytet skickas ändå.',
 }
 
-type SiteFacts = Pick<CustomerSiteRow, 'current_supplier_response_status' | 'current_supplier_termination_fee'> & { metadata?: unknown }
+type SiteFacts = Pick<CustomerSiteRow, 'current_supplier_response_status' | 'current_supplier_termination_fee'> & {
+  metadata?: unknown
+  protected_identity?: boolean | null
+  is_active?: boolean | null
+}
+
+/** The customer facts Gridex checks itself. public.customers has no protected_identity or is_active; status carries it. */
+export type CustomerFacts = { status?: string | null } | null
+
+/** Customer statuses that are Gridex's own stop, kept identical to migration 20261208590000. */
+export const GRIDEX_INACTIVE_CUSTOMER_STATUSES: ReadonlySet<string> = new Set(['inactive', 'terminated', 'archived', 'blocked'])
 
 /** The persisted manual_review reason, or null when none is recorded. */
 export function currentSupplierReviewReason(site: SiteFacts): string | null {
@@ -92,11 +102,36 @@ export function isGridexOwnReview(site: SiteFacts): boolean {
   return status === 'manual_review' && reason !== null && GRIDEX_OWN_REVIEW_REASONS.has(reason)
 }
 
-/** The one remaining hold: Gridex's own review of the customer, never the current supplier's. */
-export function gridexOwnReviewBlockers(site: SiteFacts): Array<{ code: string; message: string }> {
-  return isGridexOwnReview(site)
-    ? [{ code: GRIDEX_OWN_REVIEW_BLOCKER_CODE, message: 'Gridex egen kontroll av kunden (identitet eller behörighet) behöver granskas innan leverantörsbytet skickas.' }]
+/**
+ * The one remaining hold: Gridex's own check of the customer, never the current
+ * supplier's. Protected identity and an inactive site or customer are read
+ * directly, whatever the supplier status or a stored reason says, so a legacy
+ * manual_review without a reason can never release them.
+ */
+export function gridexOwnReviewBlockers(site: SiteFacts, customer: CustomerFacts = null): Array<{ code: string; message: string }> {
+  const customerStatus = customer?.status?.trim().toLowerCase() || null
+  const direct = site.protected_identity === true || site.is_active === false
+    || (customerStatus !== null && GRIDEX_INACTIVE_CUSTOMER_STATUSES.has(customerStatus))
+  return direct || isGridexOwnReview(site)
+    ? [{ code: GRIDEX_OWN_REVIEW_BLOCKER_CODE, message: 'Gridex egen kontroll av kunden (skyddad identitet, inaktiv kund eller anläggning, eller behörighet) behöver granskas innan leverantörsbytet skickas.' }]
     : []
+}
+
+/**
+ * EU 2026/855 III.1 steg 1.5 (V46-EU-R24): the customer is told about the
+ * current supplier's restrictions. Customer-facing text, or null when there is
+ * nothing to tell (waiting for or reviewing an answer is not a restriction).
+ */
+export function currentSupplierCustomerMessage(site: SiteFacts): string | null {
+  const status = site.current_supplier_response_status?.trim().toLowerCase() || null
+  const fee = site.current_supplier_termination_fee == null ? null : Number(site.current_supplier_termination_fee)
+  const parts: string[] = []
+  if (status === 'binding_period') parts.push('Din nuvarande elleverantör uppger att ditt avtal har bindningstid.')
+  if (fee !== null && Number.isFinite(fee) && fee > 0) parts.push(`Din nuvarande elleverantör uppger en brytavgift på ${fee} kr.`)
+  else if (status === 'termination_fee') parts.push('Din nuvarande elleverantör uppger att en brytavgift kan tas ut.')
+  if (status === 'blocked') parts.push('Din nuvarande elleverantör har invändningar mot bytet.')
+  if (parts.length === 0) return null
+  return `${parts.join(' ')} Leverantörsbytet genomförs ändå, och nuvarande leverantör kan inte stoppa det. En eventuell brytavgift gäller mellan dig och din nuvarande leverantör. Vill du inte byta kan du annullera bytet innan leveransen startar genom att kontakta oss.`
 }
 
 /** Everything about the current supplier as information, never a blocker. */
@@ -147,7 +182,13 @@ export async function evaluateManualSupplierReadiness(input: ManualSupplierReadi
     block('supplier_commercial_source_unverified', 'Anläggningen tillhör inte angivet bolag och kund. Bytet är blockerat.')
     return result
   }
-  for (const blocker of gridexOwnReviewBlockers(input.site)) block(blocker.code, blocker.message)
+  // Gridex's own customer check, read directly and tenant-filtered.
+  const customerRead = await supabaseService.from('customers').select('id,company_id,status')
+    .eq('company_id', input.companyId).eq('id', input.customerId).maybeSingle()
+  if (customerRead.error) throw customerRead.error
+  const customer = customerRead.data as { id?: string; company_id?: string; status?: string | null } | null
+  const ownCustomer = customer && customer.id === input.customerId && customer.company_id === input.companyId ? customer : null
+  for (const blocker of gridexOwnReviewBlockers(input.site, ownCustomer)) block(blocker.code, blocker.message)
   result.information = currentSupplierInformationNotices(input.site)
   if (!manualTermsPresent) return result
 

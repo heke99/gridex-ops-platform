@@ -20,13 +20,13 @@ const SI = '33333333-3333-4333-8333-333333333333'
 const CASE = '44444444-4444-4444-8444-444444444444'
 const Z03C = '55555555-5555-4555-8555-555555555555'
 const ACK = '66666666-6666-4666-8666-666666666666'
-const io = vi.hoisted(() => ({ db: null as unknown as FakeDb, trigger: vi.fn() }))
+const io = vi.hoisted(() => ({ db: null as unknown as FakeDb, trigger: vi.fn(), tenantMail: vi.fn() }))
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => io.db.client.from(table),
   rpc: async () => { throw new Error('undeclared_rpc') },
 } }))
-vi.mock('@/lib/tenant/emailTemplates', () => ({ queueTenantTemplateEmail: async () => { throw new Error('unexpected_tenant_template_mail') } }))
+vi.mock('@/lib/tenant/emailTemplates', () => ({ queueTenantTemplateEmail: io.tenantMail }))
 vi.mock('@/lib/email/emailEvents', () => ({ triggerEmailEvent: io.trigger }))
 
 import { createCustomerCase, syncCustomerCaseCancellationAck } from '@/lib/customer-cases/db'
@@ -69,6 +69,7 @@ function jobs() { return io.db.tables.customer_operation_jobs }
 beforeEach(() => {
   vi.clearAllMocks(); seed()
   io.trigger.mockResolvedValue([{ ok: true, status: 'queued' }])
+  io.tenantMail.mockImplementation(async () => { throw new Error('unexpected_tenant_template_mail') })
 })
 
 describe('EU 2026/855 III.2 2.10: customer notice when the Z03C does not go through', () => {
@@ -147,7 +148,8 @@ describe('the notification worker uses the tenant mail pipeline with the new tem
 describe('ERC and A9xx codes map to plain Swedish reasons', () => {
   const reason = (ercCodes: string[], ftxCodes: string[] = [], family = 'APERAK') => customerReasonForNegativeAck({ family, ercCodes, ftxCodes })
   it.each([
-    [['40'], ['107'], 'Nätägaren hittade inget pågående leverantörsbyte att annullera för din anläggning.'],
+    [['40'], ['107'], 'Hos nätägaren är vi inte kopplade till din anläggning, så annulleringen kunde inte registreras.'],
+    [['40'], ['109'], 'Begäran saknade, eller hade fel, tidpunkt för start eller slut. Felet låg i hur begäran byggdes och inte i dina uppgifter.'],
     [['40'], ['105'], 'Nätägaren kunde inte identifiera din anläggning.'],
     [['40'], ['103'], 'Nätägaren har redan tagit emot samma begäran.'],
     [['42'], ['227'], 'Person- eller organisationsnumret stämde inte med nätägarens uppgifter.'],
@@ -202,6 +204,19 @@ describe('EU 2026/855 III.2 2.3: own validation failed', () => {
       .toBe('Leveransen startar så snart att leverantörsbytet inte längre kan annulleras hos nätägaren.')
   })
 
+  it('explains a missing agreement or information date for a distance agreement', () => {
+    expect(cancellationValidationFailedReason({ withdrawal_possible: false, switch_can_be_stopped: true, withdrawal_deadline_at: null,
+      is_distance_agreement: false, agreement_channel: 'web' }))
+      .toBe('Vi saknar uppgift om när avtalet ingicks eller när du fick information om ångerrätten, så ångerfristen kunde inte bekräftas. Kontakta oss om du har underlag, så prövar vi din ånger igen.')
+  })
+
+  it('queues the missing-date reason from a real case without agreement dates', async () => {
+    seed([])
+    await createCustomerCase(caseInput({ agreementCreatedAt: null }))
+    const queued = jobs().filter(job => (job.payload as Row).event_type === 'supplier_switch.cancellation_failed')
+    expect(String(((queued[0].payload as { payload: Row }).payload).case_message)).toContain('Vi saknar uppgift om när avtalet ingicks')
+  })
+
   it('explains an agreement outside the withdrawal right', () => {
     expect(cancellationValidationFailedReason({ withdrawal_possible: false, switch_can_be_stopped: true, withdrawal_deadline_at: null }))
       .toBe('Avtalet ingicks inte på distans och omfattas därför inte av ångerrätten.')
@@ -215,3 +230,21 @@ describe('EU 2026/855 III.2 2.3: own validation failed', () => {
   })
 })
 
+describe('tenant case mail never carries the internal next action', () => {
+  it('sends no customer next step for a supplier_switch_aborted case', async () => {
+    seed([])
+    io.tenantMail.mockResolvedValue({ ok: true })
+    await createCustomerCase({ companyId: CO, customerId: CU, siteId: SI, caseType: 'supplier_switch_aborted', title: 'Avbrutet byte',
+      nextAction: 'Intern: kontrollera feltext och kontakta nätägare' })
+    expect(io.tenantMail).toHaveBeenCalledWith('cancellation_sent', expect.objectContaining({ companyId: CO, nextAction: null }))
+  })
+
+  it('sends the plain customer step for a withdrawal before the Z03 is sent', async () => {
+    seed([])
+    io.tenantMail.mockResolvedValue({ ok: true })
+    await createCustomerCase({ companyId: CO, customerId: CU, siteId: SI, caseType: 'withdrawal', title: 'Ånger', agreementChannel: 'web',
+      isDistanceAgreement: true, agreementCreatedAt: '2026-12-10T10:00:00Z', withdrawalRequestedAt: '2026-12-12T10:00:00Z' })
+    expect(io.tenantMail).toHaveBeenCalledWith('withdrawal_received', expect.objectContaining({
+      nextAction: 'Vi har stoppat leverantörsbytet innan det anmäldes till nätägaren. Du behöver inte göra något mer.' }))
+  })
+})

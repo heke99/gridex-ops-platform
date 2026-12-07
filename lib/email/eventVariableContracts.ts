@@ -175,6 +175,13 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'case_message', 'support_email'],
     ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
   ),
+  // EU 2026/855 bilaga tabell III.1 steg 1.5: kunden informeras om bindningstid,
+  // brytavgift och invändningar från nuvarande leverantör.
+  'switch.current_supplier_information': contract(
+    'switch.current_supplier_information',
+    ['customer_name', 'company_name', 'case_message', 'support_email'],
+    ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
+  ),
   // Ägarbeslut 2026-12-05: avisering 14 dagar före stängning av upphörd portalåtkomst.
   'portal.access_closure_notice': contract(
     'portal.access_closure_notice',

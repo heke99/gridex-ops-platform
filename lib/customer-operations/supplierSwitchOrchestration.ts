@@ -15,7 +15,8 @@ import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEve
 import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
-import { currentSupplierInformationNotices, gridexOwnReviewBlockers, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
+import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, CURRENT_SUPPLIER_CHECK_SOURCE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
+import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
 
@@ -85,6 +86,8 @@ const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   'current_supplier_blocked',
   'supplier_commercial_start_too_early',
   'gridex_customer_review_required',
+  'current_supplier_poa_rejected',
+  'current_supplier_poa_completion_required',
 ])
 
 const SUPPLIER_SWITCH_CREATION_BLOCKER_CODES = new Set<string>([
@@ -117,7 +120,25 @@ async function emitCurrentSupplierInformationTask(input: {
   actorUserId?: string | null
   source: string
   notices: CurrentSupplierInformationNotice[]
+  /** Steg 1.5: the customer-facing text, or null when there is nothing to tell. */
+  customerMessage: string | null
+  contractId: string | null
 }) {
+  // Steg 1.5 (V46-EU-R24): the customer is told through the tenant's own
+  // lifecycle mail channel (template and sender per company). One notice per
+  // company and switch request; the staff task below stays.
+  if (input.customerMessage) {
+    await enqueueCustomerLifecycleNotification({
+      companyId: input.companyId,
+      customerId: input.customerId,
+      eventType: 'supplier_switch.current_supplier_information',
+      sourceEventId: `current_supplier_information:${input.companyId}:${input.requestId}`,
+      siteId: input.siteId,
+      meteringPointId: input.meteringPointId,
+      contractId: input.contractId,
+      payload: { supplier_switch_request_id: input.requestId, case_message: input.customerMessage, rule_source: CURRENT_SUPPLIER_CHECK_SOURCE },
+    })
+  }
   if (input.notices.length === 0) return
   const codes = input.notices.map(notice => notice.code).sort()
   await emitCustomerOperationEvent({
@@ -575,6 +596,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
     await emitCurrentSupplierInformationTask({
       companyId, customerId, siteId, meteringPointId: candidate.id, requestId: updated.id,
       actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
+      customerMessage: currentSupplierCustomerMessage(site), contractId: exactContractId,
     })
 
     if (shouldClearManagedBusinessBlock) {
@@ -690,6 +712,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
   await emitCurrentSupplierInformationTask({
     companyId, customerId, siteId, meteringPointId: candidate.id, requestId: request.id,
     actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
+    customerMessage: currentSupplierCustomerMessage(site), contractId: exactContractId,
   })
 
   return {

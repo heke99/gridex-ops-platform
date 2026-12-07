@@ -7,7 +7,7 @@ import { MISSING_AUTOMATION_USER_BLOCKER_CODE, resolveAutomationActorId } from '
 import { requireUuid } from '@/lib/validation/uuid'
 import { findOpenSupplierSwitchRequestForSite } from '@/lib/operations/db'
 import { canonicalProdatSubtypeForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
-import { CURRENT_SUPPLIER_REVIEW_REASON_KEY, GRIDEX_OWN_REVIEW_REASONS } from '@/lib/customer-operations/manualSupplierReadiness'
+import { CURRENT_SUPPLIER_REVIEW_REASON_KEY, GRIDEX_INACTIVE_CUSTOMER_STATUSES, GRIDEX_OWN_REVIEW_REASONS } from '@/lib/customer-operations/manualSupplierReadiness'
 
 export type EnsureManualSupplierInformationResult = {
   status: 'ready' | 'waiting_response' | 'needs_review' | 'not_applicable'
@@ -76,6 +76,9 @@ export async function ensureManualSupplierInformationForSite(input: {
       .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId)
     query = originalSupplierId ? query.eq('current_supplier_id', originalSupplierId) : query.is('current_supplier_id', null)
     query = responseStatus ? query.eq('current_supplier_response_status', responseStatus) : query.is('current_supplier_response_status', null)
+    // Compare-and-set on the whole metadata value read above: a concurrent
+    // metadata write makes this update match nothing (supplier_site_changed)
+    // instead of being overwritten by the merged copy.
     query = site.metadata == null ? query.is('metadata', null) : query.eq('metadata', JSON.stringify(site.metadata))
     query = moveInDate ? query.eq('move_in_date', moveInDate) : query.is('move_in_date', null)
     const changed = await query.select('id').maybeSingle()
@@ -89,11 +92,15 @@ export async function ensureManualSupplierInformationForSite(input: {
     const applied = await setStatus('manual_review', code)
     return review(applied ? code : 'supplier_site_changed', requestId)
   }
+  // Gridex's own customer check runs before any held status is trusted, so a
+  // legacy manual_review without a recorded reason can never hide it.
+  const customerStatus = clean(customer.status)?.toLowerCase() ?? null
+  if (site.protected_identity === true || customer.protected_identity === true || site.is_active === false || customer.is_active === false
+    || (customerStatus !== null && GRIDEX_INACTIVE_CUSTOMER_STATUSES.has(customerStatus))) return hold('supplier_customer_context_invalid')
   if (held) {
     const heldReason = clean(record(site.metadata)[CURRENT_SUPPLIER_REVIEW_REASON_KEY])
     return review(heldReason && GRIDEX_OWN_REVIEW_REASONS.has(heldReason) ? heldReason : 'supplier_information_already_requires_review')
   }
-  if (site.protected_identity === true || customer.protected_identity === true || site.is_active === false || customer.is_active === false) return hold('supplier_customer_context_invalid')
   if (!originalSupplierId) return hold('supplier_identity_missing')
   const supplierRead = await tenantDb(companyId).unscoped().from('electricity_suppliers').select('id,company_id,name,is_active')
     .eq('id', originalSupplierId).or(`company_id.is.null,company_id.eq.${companyId}`).eq('is_active', true).maybeSingle()

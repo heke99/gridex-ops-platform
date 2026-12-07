@@ -3,8 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { createSupplierSwitchRequest } from '@/lib/operations/db.part-2'
 
-const servicePort = vi.hoisted(() => ({ rpc: vi.fn() }))
+const servicePort = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: servicePort.rpc } }))
+vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: servicePort.event }))
 
 const companyId = '10000000-0000-4000-8000-000000000001'
 const customerId = '10000000-0000-4000-8000-000000000002'
@@ -239,10 +240,17 @@ describe('supplier-mail floors at actual switch creation', () => {
     expect((await create(db)).requested_start_date).toBe('2027-02-14')
   })
 
-  it('fails closed when the authoritative supplier-floor query fails', async () => {
+  // EU 2026/855 III.1 steg 1.2–1.4: a failed lookup of the current supplier's
+  // dates is logged and becomes an information task; the switch is created.
+  it('creates the switch and an information task when the supplier date lookup fails', async () => {
+    servicePort.event.mockReset()
     const db = database(site(), null, 'source proof unavailable')
-    await expect(create(db)).rejects.toMatchObject({ message: 'source proof unavailable' })
-    expect(db.writes).toHaveLength(0)
+    const result = await create(db)
+    expect(result.requested_start_date).toBe('2027-02-14')
+    expect(db.writes[0]).toMatchObject({ p_request: { validation_snapshot: { currentSupplierInformationUnavailable: ['supplier_start_floor_unavailable'] } } })
+    expect(servicePort.event).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId, customerId,
+      eventType: 'supplier_switch.current_supplier_information_unavailable', actionRequired: true,
+      idempotencyKey: `supplier_switch.current_supplier_information_unavailable:${companyId}:created-switch` }))
   })
 
   it.each([false, null, 'true', 1, {}])('does not apply notice for a forged earliest date when snapshot proof is %j', async (snapshotProof) => {
@@ -256,12 +264,12 @@ describe('supplier-mail floors at actual switch creation', () => {
     expect(db.snapshotProofCalls).toEqual([{ p_company_id: companyId, p_customer_id: customerId, p_site_id: siteId, p_snapshot: forged }])
   })
 
-  it('fails closed before creation when complete supplier snapshot verification fails', async () => {
+  it('creates the switch when complete supplier snapshot verification fails', async () => {
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' }) },
     }), '2027-02-15', null, null, 'snapshot proof unavailable')
-    await expect(create(db)).rejects.toMatchObject({ message: 'snapshot proof unavailable' })
-    expect(db.writes).toHaveLength(0)
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
+    expect(db.writes[0]).toMatchObject({ p_request: { validation_snapshot: { currentSupplierInformationUnavailable: ['supplier_terms_proof_unavailable'], manualSupplierTerms: null } } })
   })
 })

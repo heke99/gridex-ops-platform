@@ -168,6 +168,67 @@ describe('EU 2026/855 III.1 1.2–1.4: the current supplier cannot hold the swit
     expect(io.queue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ payloadContext: expect.objectContaining({ requested_start_date: '2027-03-01' }) }))
   })
 
+  // Steg 1.5 (V46-EU-R24): the customer is told, once per company and request,
+  // through the tenant's own lifecycle mail channel.
+  function customerNotices() {
+    return (io.db.tables.customer_operation_jobs ?? []).filter(job => (job.payload as Row).event_type === 'supplier_switch.current_supplier_information')
+  }
+
+  it.each([
+    [{ current_supplier_response_status: 'binding_period' }, 'bindningstid'],
+    [{ current_supplier_response_status: 'termination_fee', current_supplier_termination_fee: 1250 }, 'brytavgift på 1250 kr'],
+    [{ current_supplier_response_status: 'blocked' }, 'invändningar'],
+  ])('tells the customer about %j once, with the right to cancel', async (sitePatch, phrase) => {
+    seed(sitePatch)
+    await reconcile()
+    await reconcile()
+    const jobs = customerNotices()
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0]).toMatchObject({ company_id: CO, customer_id: CU, customer_site_id: SI, job_type: 'dispatch_lifecycle_notification',
+      idempotency_key: `lifecycle_notification:current_supplier_information:${CO}:${SW}:switch.current_supplier_information` })
+    const text = String(((jobs[0].payload as Row).payload as Row).case_message)
+    expect(text).toContain(phrase)
+    expect(text).toContain('Leverantörsbytet genomförs ändå')
+    expect(text).toContain('annullera bytet innan leveransen startar')
+    // The staff task stays.
+    expect(informationEvents()).toHaveLength(2)
+  })
+
+  it.each(['waiting_response', 'manual_review'])('does not send the customer a notice while only %s', async status => {
+    seed({ current_supplier_response_status: status })
+    await reconcile()
+    expect(customerNotices()).toHaveLength(0)
+  })
+
+  it.each(['current_supplier_poa_rejected', 'current_supplier_poa_completion_required'])('releases a %s hold (no veto, V46-EU-R23)', async code => {
+    seed({ current_supplier_response_status: 'manual_review' }, { status: 'manual_followup_required', lifecycle_blocked: true,
+      lifecycle_block_source: code, paused_at: '2026-12-20T12:00:00Z', pause_reason: 'Nekad fullmakt',
+      metadata: { contract_id: CT, pending_review_reason: code, supplier_switch_blockers: [{ code }] } })
+    const result = await reconcile()
+    expect(result.blockers).toEqual([])
+    expect(current()).toMatchObject({ status: 'queued', lifecycle_blocked: false })
+    expect(io.queue).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['blocked plus protected identity', { current_supplier_response_status: 'blocked', protected_identity: true }],
+    ['legacy manual_review without reason plus inactive site', { current_supplier_response_status: 'manual_review', is_active: false }],
+  ])('keeps Gridex own hold for %s', async (_label, sitePatch) => {
+    seed(sitePatch)
+    const result = await reconcile()
+    expect(result.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'gridex_customer_review_required' })]))
+    expect(current()).toMatchObject({ status: 'manual_followup_required', lifecycle_blocked: true })
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
+  it('keeps Gridex own hold for a legacy manual_review when the customer is inactive', async () => {
+    seed({ current_supplier_response_status: 'manual_review' })
+    io.db.tables.customers = [{ id: CU, company_id: CO, status: 'inactive' }]
+    const result = await reconcile()
+    expect(result.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'gridex_customer_review_required' })]))
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
   it('creates no information task when the current supplier reports nothing', async () => {
     await reconcile()
     expect(informationEvents()).toHaveLength(0)
