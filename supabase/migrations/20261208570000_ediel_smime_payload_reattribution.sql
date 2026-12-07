@@ -16,12 +16,13 @@
 --
 -- Target company per row: the verified company when every inbound
 -- ediel_messages row created from the same mail carries that one company,
--- every acknowledgement among them (CONTRL, APERAK, UTILTS_ERR) is bound to a
--- sent original of that company through related_message_id, and the mail
--- carries the company. Otherwise NULL (technical custody, platform admins
--- only). Acknowledgements on main were attributed by the UNB receiver, which
--- is the ombud 21660 for represented tenants, so an unbound one never
--- verifies a company.
+-- none of them is a family that main attributed by the UNB receiver, and the
+-- mail carries the company. Otherwise NULL (technical custody, platform admins
+-- only). Before #1333 the mail path attributed CONTRL, APERAK, UTILTS_ERR (code
+-- ERR) and OTHER by the UNB receiver, which is the ombud 21660 for represented
+-- tenants; related_message_id came from a company-scoped OR match on
+-- references and is no binding either. Such mail always becomes a platform row.
+-- The mailbox owner is read from the mailbox row as it is today.
 --
 -- AI/BI rows are excluded: their header was verified against the company at
 -- storage and gridex_ai_processing.guard_payload_storage_v1 makes them
@@ -70,10 +71,8 @@ AS $$
       count(*) FILTER (WHERE e.company_id IS NULL) AS unattributed,
       count(DISTINCT e.company_id) AS companies,
       min(e.company_id::text)::uuid AS company_id,
-      count(*) FILTER (WHERE (e.message_family IN ('CONTRL', 'APERAK', 'UTILTS_ERR') OR upper(coalesce(e.message_code, '')) = 'ERR')
-        AND NOT EXISTS (SELECT FROM public.ediel_messages original
-          WHERE original.id = e.related_message_id AND original.direction = 'outbound'
-            AND original.company_id = e.company_id AND original.environment = e.environment)) AS unbound_acks
+      count(*) FILTER (WHERE e.message_family IN ('CONTRL', 'APERAK', 'UTILTS_ERR', 'OTHER')
+        OR upper(coalesce(e.message_code, '')) = 'ERR') AS unb_attributed
     FROM public.ediel_messages e
     JOIN (SELECT DISTINCT b.inbound_email_message_id FROM base b) mails
       ON mails.inbound_email_message_id = e.inbound_email_message_id
@@ -84,7 +83,7 @@ AS $$
       CASE WHEN m.id IS NULL OR l.messages IS NULL THEN 'no_verified_link'
         WHEN l.unattributed = l.messages THEN 'technical_custody'
         WHEN l.unattributed > 0 OR l.companies <> 1 THEN 'linked_companies_ambiguous'
-        WHEN l.unbound_acks > 0 THEN 'ack_unb_attributed'
+        WHEN l.unb_attributed > 0 THEN 'ack_unb_attributed'
         WHEN m.company_id IS DISTINCT FROM l.company_id THEN 'mail_company_unverified'
         ELSE 'verified_link' END AS reason
     FROM base b

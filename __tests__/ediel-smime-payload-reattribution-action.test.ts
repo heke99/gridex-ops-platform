@@ -73,7 +73,7 @@ it('renders the dry run with company names, every related list, partial counts a
   expect(html).toContain('Rätta S/MIME-råmeddelanden med fel bolag')
   expect(html).toContain('Elhandlare A AB')
   expect(html).toContain('Certifikatbolaget AB')
-  expect(html).toContain('Kvittens attribuerad via UNB-mottagaren, inte bunden till originalet')
+  expect(html).toContain('Kvittens eller OTHER som attribuerades via UNB-mottagaren före #1333')
   expect(html).toContain('Inget bolag (teknisk förvaring)')
   expect(html).toContain('Visar 2 av 3.')
   expect(html).toContain('payload-ai')

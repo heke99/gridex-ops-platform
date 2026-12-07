@@ -17,7 +17,7 @@ const REASON_LABELS: Record<SmimeReattributionReason, string> = {
   no_verified_link: 'Inget Ediel-meddelande skapat från mailet',
   technical_custody: 'Meddelandena ligger i teknisk förvaring utan bolag',
   linked_companies_ambiguous: 'Länkade meddelanden har flera bolag eller saknar bolag',
-  ack_unb_attributed: 'Kvittens attribuerad via UNB-mottagaren, inte bunden till originalet',
+  ack_unb_attributed: 'Kvittens eller OTHER som attribuerades via UNB-mottagaren före #1333',
   mail_company_unverified: 'Mailets bolag är inte det verifierade',
 }
 

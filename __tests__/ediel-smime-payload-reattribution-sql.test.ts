@@ -16,7 +16,10 @@ const A = id('aa', 1), B = id('bb', 1), C = id('cc', 1)
 const ADMIN = id('ad', 1), USER = id('ee', 1), COMPANY_ADMIN = id('ca', 1), GLOBAL_COMPANY_ADMIN = id('cb', 1)
 const SHARED = id('5b', 1), OWN = id('5b', 2)
 const ORIGINAL = id('0a', 1), DECISION = id('de', 1), DSN = id('d5', 1)
-const CASES = ['moved', 'ambiguous', 'aiBi', 'correct', 'upper', 'nullRaw', 'mailUnverified', 'custody', 'mixedNull', 'ackUnb', 'ackBound', 'ackCrossBound', 'ownMailbox'] as const
+// Families main attributed by the UNB receiver; each unbound and bound to a sent original of A.
+const UNB_FAMILIES = { contrl: ['CONTRL', null], aperak: ['APERAK', null], utiltsErr: ['UTILTS_ERR', null], errCode: ['UTILTS', 'ERR'], other: ['OTHER', null] } as const
+const ACK_CASES = Object.keys(UNB_FAMILIES).flatMap(family => [`${family}Unbound`, `${family}Bound`]) as Array<`${keyof typeof UNB_FAMILIES}${'Unbound' | 'Bound'}`>
+const CASES = ['moved', 'ambiguous', 'aiBi', 'correct', 'upper', 'nullRaw', 'mailUnverified', 'custody', 'mixedNull', ...ACK_CASES, 'ownMailbox', 'decryptFailed'] as const
 type Case = typeof CASES[number]
 const MAIL = Object.fromEntries(CASES.map((name, i) => [name, id('e1', i + 1)])) as Record<Case, string>
 const PAYLOAD = Object.fromEntries(CASES.map((name, i) => [name, id('f1', i + 1)])) as Record<Case, string>
@@ -75,9 +78,7 @@ const EXPECTED: Partial<Record<Case, { target: string | null; reason: string }>>
   mailUnverified: { target: null, reason: 'mail_company_unverified' },
   custody: { target: null, reason: 'technical_custody' },
   mixedNull: { target: null, reason: 'linked_companies_ambiguous' },
-  ackUnb: { target: null, reason: 'ack_unb_attributed' },
-  ackBound: { target: A, reason: 'verified_link' },
-  ackCrossBound: { target: null, reason: 'ack_unb_attributed' },
+  ...Object.fromEntries(ACK_CASES.map(name => [name, { target: null, reason: 'ack_unb_attributed' }])),
 }
 
 describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
@@ -102,8 +103,9 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
     await seed(db, 'gridex_ai_processing.decisions', { id: DECISION, company_id: C, list_type: 'AI', purpose: 'ediel_list_reconciliation',
       gdpr_basis: 'fixture', source_reference: 'fixture', source_sha256: 'a'.repeat(64), valid_from: '2026-10-01T00:00:00Z', valid_until: '2027-10-01T00:00:00Z' })
     // Mail company after processing on main.
-    const mailCompany: Record<Case, string | null> = { moved: A, ambiguous: null, aiBi: C, correct: C, upper: A, nullRaw: null,
-      mailUnverified: null, custody: null, mixedNull: A, ackUnb: C, ackBound: A, ackCrossBound: C, ownMailbox: C }
+    // Bound acknowledgements look verified for A; unbound ones carry C like the mail.
+    const mailCompany = { moved: A, ambiguous: null, aiBi: C, correct: C, upper: A, nullRaw: null, mailUnverified: null, custody: null,
+      mixedNull: A, ...Object.fromEntries(ACK_CASES.map(name => [name, name.endsWith('Bound') ? A : C])), ownMailbox: C, decryptFailed: A } as Record<Case, string | null>
     for (const name of CASES) {
       await seed(db, 'public.inbound_email_messages', { id: MAIL[name], company_id: mailCompany[name], environment: 'production',
         mailbox_id: name === 'ownMailbox' ? OWN : SHARED, ai_processing_decision_id: name === 'aiBi' ? DECISION : null })
@@ -121,16 +123,18 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
     await message('custody', null)
     await message('mixedNull', A)
     await message('mixedNull', null)
-    // Main attributed this APERAK by the UNB receiver; it is bound to no sent original.
-    await message('ackUnb', C, { message_family: 'APERAK' })
+    await message('decryptFailed', A)
+    // Main attributed these by the UNB receiver. related_message_id came from a
+    // company-scoped OR match on references and binds nothing either.
     await message(null, A, { id: ORIGINAL, direction: 'outbound' })
-    await message('ackBound', A, { message_family: 'CONTRL', related_message_id: ORIGINAL })
-    // Bound to a sent original of another company: still not a binding for C.
-    await message('ackCrossBound', C, { message_family: 'APERAK', related_message_id: ORIGINAL })
+    for (const [family, [messageFamily, code]] of Object.entries(UNB_FAMILIES)) {
+      await message(`${family}Unbound` as Case, C, { message_family: messageFamily, message_code: code })
+      await message(`${family}Bound` as Case, A, { message_family: messageFamily, message_code: code, related_message_id: ORIGINAL })
+    }
     for (const name of CASES) {
       await seed(db, 'public.ediel_message_payloads', { id: PAYLOAD[name], company_id: C, ediel_message_id: null, inbound_email_message_id: MAIL[name],
-        payload_kind: 'inbound_smime', security_status: 'decrypted', encryption_mode: 'smime',
-        raw_payload: name === 'aiBi' ? 'Content-Type: text/plain\r\n\r\nAI;1;99901;Fixture' : name === 'nullRaw' ? null : EDIFACT,
+        payload_kind: 'inbound_smime', security_status: name === 'decryptFailed' ? 'decrypt_failed' : 'decrypted', encryption_mode: 'smime',
+        raw_payload: name === 'aiBi' ? 'Content-Type: text/plain\r\n\r\nAI;1;99901;Fixture' : name === 'nullRaw' || name === 'decryptFailed' ? null : EDIFACT,
         // EDIEL_SMIME_CERT_COMPANY_ID may be stored in upper case.
         metadata: { matchedCompanyId: name === 'upper' ? ` ${C.toUpperCase()} ` : C, matchedCertificateId: 'cert-c' },
         created_at: '2026-11-01T10:00:00Z' })
@@ -171,13 +175,13 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
   it('the dry run gives every branch its target and reason, shows what it leaves out, and changes nothing', async () => {
     const before = await companies(db)
     const dry = await call(db, false)
-    expect(dry.totals).toEqual({ candidates: 11, toChange: 10, toVerifiedCompany: 3, toNull: 7, alreadyCorrect: 1,
-      inboundSmimeWithCompany: 13, notCandidates: 2 })
+    expect(dry.totals).toEqual({ candidates: 18, toChange: 17, toVerifiedCompany: 2, toNull: 15, alreadyCorrect: 1,
+      inboundSmimeWithCompany: 21, notCandidates: 3 })
     const rows = dry.rows as Array<{ payloadId: string; targetCompanyId: string | null; reason: string; change: boolean; currentCompanyId: string }>
     expect(Object.fromEntries(rows.map(row => [CASES.find(name => PAYLOAD[name] === row.payloadId), { target: row.targetCompanyId, reason: row.reason }])))
       .toEqual(EXPECTED)
     expect(rows.every(row => row.currentCompanyId === C)).toBe(true)
-    expect(rows.map(row => row.change).indexOf(false)).toBe(10)
+    expect(rows.map(row => row.change).indexOf(false)).toBe(17)
     expect(dry.related).toEqual({
       aiBiPayloadsTotal: 1, aiBiPayloads: [{ payloadId: PAYLOAD.aiBi, inboundEmailMessageId: MAIL.aiBi, companyId: C }],
       dsnObservationsTotal: 1, dsnObservations: [{ observationId: DSN, inboundEmailMessageId: MAIL.ambiguous, companyId: C }],
@@ -189,15 +193,29 @@ describe('20261208570000 gridex_ediel_smime_payload_reattribution_v1', () => {
     expect(await audits(db)).toEqual([])
   })
 
-  it('applies in batches with an audit row per change, leaves AI/BI, own-mailbox and correct rows alone, and is idempotent', async () => {
-    expect(await call(db, true, 4)).toEqual({ mode: 'apply', changed: 4, remaining: 6 })
-    expect(await call(db, true)).toEqual({ mode: 'apply', changed: 6, remaining: 0 })
+  it('a row whose company changed between selection and update stops the whole batch', async () => {
+    // Simulates a concurrent writer between the pick and the UPDATE: the
+    // first audit insert moves the first picked row to B.
+    const first = (await call(db, false)).rows as Array<{ payloadId: string }>
+    await db.exec(`create function pg_temp.s1g_race() returns trigger language plpgsql as $$ begin
+      update public.ediel_message_payloads set company_id = '${B}' where id = '${first[0].payloadId}'; return new; end $$;
+      create trigger s1g_race before insert on public.audit_logs for each row execute function pg_temp.s1g_race()`)
+    try {
+      await expect(call(db, true, 1)).rejects.toThrow(/smime_payload_reattribution_concurrent_change/)
+    } finally { await db.exec('drop trigger s1g_race on public.audit_logs') }
+    expect((await companies(db))[CASES.find(name => PAYLOAD[name] === first[0].payloadId)!]).toBe(C)
+    expect(await audits(db)).toEqual([])
+  })
+
+  it('applies in batches with an audit row per change, leaves AI/BI, own-mailbox, undecrypted and correct rows alone, and is idempotent', async () => {
+    expect(await call(db, true, 4)).toEqual({ mode: 'apply', changed: 4, remaining: 13 })
+    expect(await call(db, true)).toEqual({ mode: 'apply', changed: 13, remaining: 0 })
     expect(await call(db, true)).toEqual({ mode: 'apply', changed: 0, remaining: 0 })
     expect(await companies(db)).toEqual({ ...Object.fromEntries(Object.entries(EXPECTED).map(([name, value]) => [name, value.target])),
-      aiBi: C, ownMailbox: C })
+      aiBi: C, ownMailbox: C, decryptFailed: C })
     const written = await audits(db)
-    expect(written).toHaveLength(10)
-    expect(written.find(row => row.entity_id === PAYLOAD.ackUnb)).toEqual({ company_id: null, actor: ADMIN, entity_id: PAYLOAD.ackUnb,
+    expect(written).toHaveLength(17)
+    expect(written.find(row => row.entity_id === PAYLOAD.contrlBound)).toEqual({ company_id: null, actor: ADMIN, entity_id: PAYLOAD.contrlBound,
       old_values: { company_id: C }, new_values: { company_id: null }, reason: 'ack_unb_attributed' })
     expect(written.find(row => row.entity_id === PAYLOAD.moved)).toMatchObject({ new_values: { company_id: A }, reason: 'verified_link' })
     expect((await call(db, false)).totals).toMatchObject({ candidates: 1, toChange: 0, alreadyCorrect: 1 })
