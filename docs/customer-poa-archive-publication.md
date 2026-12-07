@@ -4,8 +4,9 @@ The customer POA archive reader is published as an independent additive contract
 using the same publication pattern as the independent staff-onboarding API.
 
 - Current document: `/api/v1/openapi/poa-archive-v1.json`.
-- Pinned document: `/api/v1/openapi/2026-12-01.2/poa-archive-v1.json`.
-- Previous pinned documents: `/api/v1/openapi/2026-12-01.1/poa-archive-v1.json`
+- Pinned document: `/api/v1/openapi/2026-12-07.1/poa-archive-v1.json`.
+- Previous pinned documents: `/api/v1/openapi/2026-12-01.2/poa-archive-v1.json`,
+  `/api/v1/openapi/2026-12-01.1/poa-archive-v1.json`
   and `/api/v1/openapi/2026-10-19.1/poa-archive-v1.json`.
 - Discovery: `GET /api/v1/customer/powers-of-attorney/evidence`.
 - Verification/download:
@@ -17,7 +18,8 @@ read scopes are required together. Existing Website, Customer Portal, Partner an
 Staff document bodies and release history are preserved.
 
 `info.version` and `x-gridex-release-version` identify this independent document
-as `2026-12-01.2`. That revision only documents the x-api-key cutoff: the legacy
+as `2026-12-07.1`. That revision follows the shared documentation release and
+changes no POA archive operation or schema. Revision `2026-12-01.2` only documents the x-api-key cutoff: the legacy
 header is accepted before 2027-04-01 00:00 Europe/Stockholm
 (`2027-03-31T22:00:00.000Z`) and rejected from then on with
 `401 api_key_header_retired`; use `Authorization: Bearer <GRIDEX_API_KEY>`.

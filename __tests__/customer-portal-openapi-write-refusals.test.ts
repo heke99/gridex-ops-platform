@@ -7,12 +7,20 @@ type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-exp
 const file = process.env.P5_OPENAPI_FILE ?? 'docs/openapi/releases/2026-12-01.2/customer-portal-v1.json'
 const spec = JSON.parse(readFileSync(file, 'utf8')) as Json
 const current = readFileSync('docs/openapi/customer-portal-v1.json', 'utf8')
+const latest = readFileSync('docs/openapi/releases/2026-12-07.1/customer-portal-v1.json', 'utf8')
 const op = (path: string) => spec.paths[path].post as Json
 
 describe('customer-portal 2026-12-01.2 write refusals', () => {
-  it('is the current document, byte for byte', () => {
+  it('is frozen as 2026-12-01.2 and the current document is the latest artifact, byte for byte', () => {
     expect(spec.info.version).toBe('2026-12-01.2')
-    expect(readFileSync(file, 'utf8')).toBe(current)
+    // 2026-12-07.1 (BILLNEG01.04) only adds CustomerInvoice credit fields; current = latest release.
+    expect(latest).toBe(current)
+  })
+  it('keeps the write refusals in the current document', () => {
+    const currentSpec = JSON.parse(current) as Json
+    for (const path of ['/api/v1/customer/support/cases', '/api/v1/customer/support/cases/{reference}/messages', '/api/v1/customer/support/cases/{reference}/attachments', '/api/v1/customer/move-out', '/api/v1/customer/notifications/read']) {
+      expect(currentSpec.paths[path].post).toEqual(op(path))
+    }
   })
   it('documents the support quotas with Retry-After', () => {
     for (const path of ['/api/v1/customer/support/cases', '/api/v1/customer/support/cases/{reference}/messages']) {
