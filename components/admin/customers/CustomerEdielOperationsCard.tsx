@@ -37,6 +37,8 @@ type EdielMessageSummaryRow = CustomerEdielMessageRow
 
 type Props = {
  customerId: string
+ /** The customer's company; scopes route-based actions such as the mailbox poll. */
+ companyId: string
  sites: CustomerSiteRow[]
  meteringPoints: MeteringPointRow[]
  gridOwners: GridOwnerRow[]
@@ -572,6 +574,7 @@ function normalizeRecommendationAckStatus(value: string | null): EdielAckStatus 
 
 export default async function CustomerEdielOperationsCard({
  customerId,
+ companyId,
  sites,
  meteringPoints,
  gridOwners,
@@ -1182,6 +1185,7 @@ aperak_status: normalizeRecommendationAckStatus(
 
  <form action={pollMailboxAction} className="mt-4 space-y-4">
  <input type="hidden" name="actorUserId" value={user?.id ?? ''} />
+ <input type="hidden" name="companyId" value={companyId} />
  <input type="hidden" name="limit" value="10" />
 
  <RoutePrefillNotice

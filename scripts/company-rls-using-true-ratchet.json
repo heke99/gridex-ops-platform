@@ -1,8 +1,9 @@
 {
-  "description": "Permissive USING (true) reads for authenticated/anon/PUBLIC on tables with company_id, checked against supabase/schema.sql by scripts/check-company-rls-using-true.cjs. The list may only shrink: replace an entry with a company-scoped policy, then remove it (--prune). Never add an entry.",
+  "description": "Permissive SELECT/ALL reads for authenticated, anon or PUBLIC whose predicate does not bind rows to the caller's companies, on tables with company_id. Checked by scripts/check-company-rls-using-true.cjs against supabase/schema.sql plus migrations newer than the schema capture. The list may only shrink: replace an entry with a company-scoped policy, then run the check with --prune, which removes stale entries and lowers maxExceptions. Never add an entry or raise maxExceptions.",
+  "maxExceptions": 72,
   "reasons": {
-    "restrictive_company_guard": "Permissive TRUE branch from the RLS read-performance rewrite (20260826093000). The effective read equals the restrictive tenant_lifecycle_select_guard (session allowed AND platform admin OR company member); the check requires that guard for every client role of the policy. Replace with a company-scoped permissive policy to remove the dependency on the guard alone.",
-    "pending_schema_capture": "Removed by the named migration; supabase/schema.sql still shows it until the next schema capture. Remove the entry with --prune when the capture is adopted."
+    "restrictive_company_guard": "The permissive branch is wider than the company, mostly the TRUE branch of the RLS read-performance rewrite (20260826093000). The effective read equals the restrictive tenant_lifecycle_select_guard (session allowed AND platform admin OR company member); the check requires that exact guard for every client role. Replace with a company-scoped permissive policy to stop depending on the guard alone.",
+    "pending_schema_capture": "Removed by the named migration, which the check cannot apply literally; supabase/schema.sql still shows it until the next schema capture. The migration must drop the policy and not create it again."
   },
   "exceptions": [
     {
@@ -48,6 +49,11 @@
     {
       "table": "public.campaigns",
       "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.canonical_energy_flow_events",
+      "policy": "canonical_energy_flow_events_platform_scope_read",
       "reason": "restrictive_company_guard"
     },
     {
@@ -164,12 +170,6 @@
       "table": "public.ediel_ai_list_runs",
       "policy": "gridex_perf_authenticated_select_v1",
       "reason": "restrictive_company_guard"
-    },
-    {
-      "table": "public.ediel_brp_settings",
-      "policy": "gridex_perf_authenticated_select_v1",
-      "reason": "pending_schema_capture",
-      "migration": "20261208510000_ediel_brp_settings_company_select_policy.sql"
     },
     {
       "table": "public.ediel_business_errors",
@@ -359,6 +359,11 @@
     {
       "table": "public.webhook_subscriptions",
       "policy": "gridex_perf_authenticated_select_v1",
+      "reason": "restrictive_company_guard"
+    },
+    {
+      "table": "public.website_application_review_items",
+      "policy": "gridex_mp_74b6af3226c3404c05a6",
       "reason": "restrictive_company_guard"
     }
   ]

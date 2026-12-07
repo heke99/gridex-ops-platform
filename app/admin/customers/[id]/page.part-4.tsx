@@ -1066,6 +1066,7 @@ export async function CustomerAdminDetailPage({
         >
           <CustomerEdielOperationsCard
             customerId={id}
+            companyId={customerCompanyId}
             sites={sites}
             meteringPoints={meteringPoints}
             gridOwners={gridOwners}
@@ -1436,6 +1437,7 @@ export async function CustomerAdminDetailPage({
               <CustomerOperationsReadinessStrip items={readinessItems} />
               <CustomerEdielOperationsCard
                 customerId={id}
+                companyId={customerCompanyId}
                 sites={sites}
                 meteringPoints={meteringPoints}
                 gridOwners={gridOwners}
