@@ -1,5 +1,8 @@
 import type { PricingPreviewLine, SettlementType } from "@/lib/pricing/types";
-import { roundInvoiceMoney } from "@/lib/pricing/exactInvoiceDecimal";
+import {
+  divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal, multiplyInvoiceDecimals,
+  negateInvoiceDecimal, roundInvoiceMoney, type ExactInvoiceDecimal,
+} from "@/lib/pricing/exactInvoiceDecimal";
 
 function finiteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -54,9 +57,9 @@ export function buildProductionSettlement(input: {
   }
 
   const compensationOre = finiteNumber(production.compensation_ore_per_kwh);
+  const directSek = finiteNumber(production.compensation_sek_per_kwh);
   const compensationSek =
-    finiteNumber(production.compensation_sek_per_kwh) ??
-    (compensationOre === null ? null : compensationOre / 100);
+    directSek ?? (compensationOre === null ? null : compensationOre / 100);
   if (compensationSek === null || compensationSek <= 0) {
     throw new Error(
       "Giltig ersättning per producerad kWh saknas i det låsta prissnapshotet.",
@@ -78,8 +81,20 @@ export function buildProductionSettlement(input: {
   const vatRate = normalizeVatRate(
     production.vat_rate_decimal ?? production.vat_rate,
   );
-  const amountExVat = roundMoney(-input.quantityKwh * compensationSek);
-  const vatAmount = roundMoney(amountExVat * vatRate);
+  // OPS-1811C-08: exact kWh × frozen compensation, rounded once. A binary
+  // float product (1,15 × 0,70 = 0,80499…) would round below the half öre.
+  const exactCompensation: ExactInvoiceDecimal = directSek !== null
+    ? invoiceSourceDecimal(production.compensation_sek_per_kwh, directSek)
+    : divideInvoiceDecimals(
+      invoiceSourceDecimal(production.compensation_ore_per_kwh, compensationOre as number),
+      invoiceDecimal(100),
+    );
+  const amountExVat = roundInvoiceMoney(negateInvoiceDecimal(
+    multiplyInvoiceDecimals(invoiceDecimal(input.quantityKwh), exactCompensation),
+  ));
+  const vatAmount = roundInvoiceMoney(
+    multiplyInvoiceDecimals(invoiceDecimal(amountExVat), invoiceDecimal(vatRate)),
+  );
 
   return {
     settlementType: settlementMode,
