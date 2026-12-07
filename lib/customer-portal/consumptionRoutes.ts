@@ -33,6 +33,14 @@ function validateQuery(request: NextRequest, allowed: string[]) {
   const cursor = request.nextUrl.searchParams.get('cursor')
   if (cursor !== null && (!cursor || cursor.length > 2048)) throw new ApiInputError('Ogiltig sidmarkör.', 'invalid_cursor', 400)
 }
+/** consumption-v1 publishes `delivery_access.complete` as always true. A period that cannot be
+ * interpreted therefore keeps this contract's fail-closed answer (503) instead of being excluded
+ * as in the other customer reads; revisit when the contract gets a new version. */
+async function readCompleteConsumptionAuthority(scope: ConsumptionScope, sites: ConsumptionRow[], signal: AbortSignal) {
+  const access = await readConsumptionAuthority(scope, sites, signal)
+  if (access.excludedPeriodIds.length) throw new PlatformSchemaNotReadyError('Consumption authority is unavailable or incomplete.')
+  return access
+}
 function respond(body: Record<string, unknown>) {
   return customerPortalJson(body, { headers: { 'Cache-Control': 'private, no-store', 'X-Gridex-Consumption-Version': CONSUMPTION_VERSION } })
 }
@@ -52,7 +60,7 @@ async function sitesHandler(request: NextRequest) {
     const result = await readConsumptionQuery(query, request.signal)
     if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Consumption sites are unavailable.')
     const sites = buildPortalDatabasePage(result.data as ConsumptionRow[], { ...scope, resource, limit, orderColumn: 'created_at' })
-    const access = await readConsumptionAuthority(scope, sites.items, request.signal)
+    const access = await readCompleteConsumptionAuthority(scope, sites.items, request.signal)
     const publicSites = sites.items.map(site => publicPortalSite(scope.companyId, site))
     const publicPoints = access.points.filter(point => access.windows.some(window => window.metering_point_reference === publicPortalMeteringPoint(scope.companyId, point).metering_point_reference)).map(point => {
       const dto = publicPortalMeteringPoint(scope.companyId, point)
@@ -60,7 +68,7 @@ async function sitesHandler(request: NextRequest) {
       return { ...dto, facility_reference: publicPortalSite(scope.companyId, site).facility_reference }
     })
     await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: sites.items.length })
-    return respond({ data: { sites: publicSites, metering_points: publicPoints, delivery_access: { version: 'customer-supply-periods-v1', complete: access.excludedPeriodIds.length === 0, windows: access.windows } }, page: { sites: sites.page } })
+    return respond({ data: { sites: publicSites, metering_points: publicPoints, delivery_access: { version: 'customer-supply-periods-v1', complete: true, windows: access.windows } }, page: { sites: sites.page } })
   } catch (error) { return consumptionError(request, context.client, context.startedAt, error) }
 }
 function instant(value: string | null): string {
@@ -84,7 +92,7 @@ async function valuesHandler(request: NextRequest) {
     if (siteResult.error) throw new PlatformSchemaNotReadyError('Consumption facility is unavailable.')
     if (siteResult.count !== 1 || !siteResult.data || siteResult.data.length !== 1) throw new ApiInputError('Anläggningen saknas.', 'facility_not_found', 404)
     const sites = siteResult.data as ConsumptionRow[]
-    const access = await readConsumptionAuthority(scope, sites, request.signal)
+    const access = await readCompleteConsumptionAuthority(scope, sites, request.signal)
     const pageInput = publicPageInput(request.nextUrl.searchParams), limit = portalPageLimit(pageInput.limit)
     const resource = `consumption-v1:${facility}:${from}:${to}`
     const cursor = decodePortalCursor({ ...scope, resource, cursor: pageInput.cursor })

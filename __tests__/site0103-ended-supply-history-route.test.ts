@@ -70,17 +70,18 @@ describe('SITE01.03 old ended site keeps its history next to the new active site
     expect(state.calls[2]).toEqual({ table: 'gridex_portal_verified_supply_ends_v1', filters: [['rpc', { p_company_id: 'company-a', p_customer_id: 'customer-a', p_period_ids: [ended.id] }]] })
   })
 
-  // ediel-defect: D-1-PORTAL-BUNDLE: an excluded period is visible as incomplete access, not as no supply.
-  it('marks delivery access incomplete when one period cannot be interpreted and keeps the other window', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  // consumption-v1 publishes delivery_access.complete as always true, so a period that cannot be
+  // interpreted keeps the 503 answer here; the other customer reads exclude only that period.
+  it('answers 503 without customer data when one period cannot be interpreted', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     state.result = [ok([newSite, oldSite]), authority([oldPoint, newPoint], [ended, active]), ok([])]
     const response = await customerConsumptionSites(req('sites'))
-    expect(response.status).toBe(200)
-    const body = await response.json()
-    expect(body.data.delivery_access).toMatchObject({ version: 'customer-supply-periods-v1', complete: false })
-    expect(body.data.delivery_access.windows).toEqual([expect.objectContaining({ from: '2026-11-13T23:00:00.000Z', to: null })])
-    expect(warn).toHaveBeenCalledWith(expect.any(String), { periodId: ended.id, reason: 'Unverified supply end' })
-    expect(JSON.stringify(body)).not.toContain(ended.id)
+    expect(response.status).toBe(503)
+    const raw = await response.text()
+    expect(JSON.parse(raw)).not.toHaveProperty('data')
+    for (const internal of [ended.id, active.id, oldSite.id, newSite.id, oldPoint.id, newPoint.id, 'Adress Alfa', 'Adress Beta', 'FAC-OLD', 'FAC-NEW']) {
+      expect(raw).not.toContain(internal)
+    }
   })
 
   it('returns 200 with the old address history inside supply and drops readings after the source end', async () => {
@@ -96,13 +97,11 @@ describe('SITE01.03 old ended site keeps its history next to the new active site
     expect(values.filters).toContainEqual(['eq', ['facility_id', 'FAC-OLD']])
   })
 
-  it('still fails closed (no values shown or read) when the ended period has no source-verified end', async () => {
-    // That period alone cannot be interpreted; it grants no window, so nothing is read for it.
+  it('still fails closed (503, no values read) when the ended period has no source-verified end', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     state.result = [ok([oldSite]), authority([oldPoint], [ended]), ok([])]
     const response = await customerConsumptionMeteringValues(req(oldHistory))
-    expect(response.status).toBe(200)
-    expect((await response.json()).data).toEqual([])
+    expect(response.status).toBe(503)
     expect(state.calls.some(call => call.table === 'normalized_metering_values')).toBe(false)
   })
 
