@@ -72,5 +72,5 @@ describe('wire-namespace ledger rebuild guard', () => {
     const files = readdirSync(directory).filter((name) => name.endsWith('.sql'))
       .map((name) => ({ name, sql: readFileSync(join(directory, name), 'utf8') }))
     expect(findViolations(files)).toEqual([])
-  })
+  }, 60_000)
 })

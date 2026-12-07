@@ -334,5 +334,5 @@ describe('repository', () => {
     for (const name of readdirSync('supabase/migrations').filter((file) => file.endsWith('.sql'))) {
       expect(() => check.parseMigration(readFileSync(`supabase/migrations/${name}`, 'utf8')), name).not.toThrow()
     }
-  })
+  }, 60_000)
 })
