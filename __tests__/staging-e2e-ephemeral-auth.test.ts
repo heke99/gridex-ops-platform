@@ -17,6 +17,8 @@ const USER = '33333333-3333-4333-8333-333333333333'
 const ROLE = '44444444-4444-4444-8444-444444444444'
 const RECEIPT = '55555555-5555-4555-8555-555555555555'
 const CLIENT = '66666666-6666-4666-8666-666666666666'
+const PUBLIC_OFFER = '77777777-7777-4777-8777-777777777777'
+const OFFER = '88888888-8888-4888-8888-888888888888'
 const ORIGIN = 'https://gridex-ops-platform-env-staging-div3rsa.vercel.app'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON request bodies are asserted structurally
@@ -50,6 +52,8 @@ function fakeSupabase(overrides: Record<string, Reply> = {}, company: Record<str
         return json(200, [{ id: ROLE, key: 'executive_readonly', scope: 'company', is_active: true }])
       case 'POST /auth/v1/admin/users':
         return json(200, { id: USER, email: body.email })
+      case 'GET /rest/v1/public_contract_offers':
+        return json(200, [{ id: PUBLIC_OFFER }])
       case 'GET /rest/v1/tenant_website_installation_receipts':
         return json(200, [{ state: 'completed', completed_at: '2026-12-06T00:00:00Z' }])
       case 'POST /rest/v1/tenant_website_installation_receipts':
@@ -180,6 +184,104 @@ describe('staging E2E ephemeral auth provisioning', () => {
     expect(patches[0].body).toEqual({ api_client_id: CLIENT, state: 'credential_created' })
     expect(patches[1].path).toContain(`id=eq.${CLIENT}&company_id=eq.${COMPANY}`)
     expect(patches[1].body).toEqual({ launch_ready: true, launch_blockers: [] })
+  })
+
+  it('keeps an existing published website contract and never republishes it', async () => {
+    const { env } = baseEnv('api_key')
+    const { calls, fetchImpl } = fakeSupabase()
+    await provision({ env, fetchImpl, emit: () => {} })
+    const feedCheck = calls.find((call) => call.path.startsWith('/rest/v1/public_contract_offers'))!
+    expect(feedCheck.path).toContain(`company_id=eq.${COMPANY}`)
+    expect(feedCheck.path).toContain('publication_status=eq.published')
+    expect(feedCheck.path).toContain('website_enabled=is.true&website_cta_enabled=is.true')
+    expect(calls.some((call) => call.path.startsWith('/rest/v1/rpc/'))).toBe(false)
+    expect(calls.some((call) => call.path.startsWith('/rest/v1/contract_offers'))).toBe(false)
+  })
+
+  it('publishes the TEST company\'s internally published contract to the website through the canonical RPC', async () => {
+    const { env } = baseEnv('api_key')
+    let feedReads = 0
+    const { calls, fetchImpl } = fakeSupabase({
+      'GET /rest/v1/contract_offers': { json: [{ id: OFFER }] },
+      'POST /rest/v1/rpc/gridex_publish_contract_channel': { json: { ok: true, changed: true, mode: 'published' } },
+    })
+    const wrapped = async (url: string, init: Init = { headers: {} }) => {
+      if ((init.method ?? 'GET') === 'GET' && url.includes('/rest/v1/public_contract_offers')) {
+        feedReads += 1
+        return json(200, feedReads === 1 ? [] : [{ id: PUBLIC_OFFER }])
+      }
+      return fetchImpl(url, init)
+    }
+    const emitted: string[] = []
+    await provision({ env, fetchImpl: wrapped, emit: (line: string) => emitted.push(line) })
+    const offers = calls.find((call) => call.path.startsWith('/rest/v1/contract_offers'))!
+    expect(offers.path).toContain(`company_id=eq.${COMPANY}&lifecycle_status=eq.published&status=eq.active`)
+    expect(calls.some((call) => call.path.includes('gridex_publish_internal_contract_version'))).toBe(false)
+    const publish = calls.find((call) => call.path === '/rest/v1/rpc/gridex_publish_contract_channel')!
+    expect(publish.method).toBe('POST')
+    expect(publish.body).toEqual({ p_company_id: COMPANY, p_offer_id: OFFER, p_channel: 'website', p_actor_user_id: ACTOR })
+    // Published before the key exists, and only then is the key made launch-ready.
+    const publishIndex = calls.indexOf(publish)
+    const clientIndex = calls.findIndex((call) => call.method === 'POST' && call.path.startsWith('/rest/v1/integration_api_clients'))
+    expect(publishIndex).toBeLessThan(clientIndex)
+    expect(feedReads).toBe(2)
+    expect(emitted.some((line) => line.includes('stable staging fixture'))).toBe(true)
+    // Cleanup never unpublishes the stable fixture.
+    const cleanupCalls = fakeSupabase()
+    await cleanup({
+      env: { ...env, GRIDEX_E2E_EPHEMERAL_API_CLIENT_ID: CLIENT }, fetchImpl: cleanupCalls.fetchImpl, log: () => {},
+    })
+    expect(cleanupCalls.calls.map((call) => call.path.split('?')[0])).toEqual(['/rest/v1/integration_api_clients'])
+  })
+
+  it('publishes the E2E-named draft internally first, then to the website', async () => {
+    let offerReads = 0
+    const draft = fakeSupabase({
+      'POST /rest/v1/rpc/gridex_publish_internal_contract_version': { json: { ok: true } },
+      'POST /rest/v1/rpc/gridex_publish_contract_channel': { json: { ok: true } },
+    })
+    let feedReads = 0
+    const wrapped = async (url: string, init: Init = { headers: {} }) => {
+      if ((init.method ?? 'GET') === 'GET' && url.includes('/rest/v1/public_contract_offers')) {
+        feedReads += 1
+        return json(200, feedReads === 1 ? [] : [{ id: PUBLIC_OFFER }])
+      }
+      if ((init.method ?? 'GET') === 'GET' && url.includes('/rest/v1/contract_offers')) {
+        offerReads += 1
+        draft.calls.push({ method: 'GET', path: url.slice(URL_BASE.length), body: undefined, headers: init.headers })
+        return json(200, offerReads === 1 ? [] : [{ id: OFFER, lifecycle_status: 'draft' }])
+      }
+      return draft.fetchImpl(url, init)
+    }
+    await provision({ env: baseEnv('api_key').env, fetchImpl: wrapped, emit: () => {} })
+    const reads = draft.calls.filter((call) => call.path.startsWith('/rest/v1/contract_offers'))
+    expect(reads[1].path).toContain('lifecycle_status=eq.draft&name=ilike.*e2e*')
+    const rpcs = draft.calls.filter((call) => call.path.startsWith('/rest/v1/rpc/'))
+    expect(rpcs.map((call) => [call.path, call.body])).toEqual([
+      ['/rest/v1/rpc/gridex_publish_internal_contract_version', { p_company_id: COMPANY, p_offer_id: OFFER, p_actor_user_id: ACTOR }],
+      ['/rest/v1/rpc/gridex_publish_contract_channel', { p_company_id: COMPANY, p_offer_id: OFFER, p_channel: 'website', p_actor_user_id: ACTOR }],
+    ])
+  })
+
+  it('fails clearly when the TEST company has no publishable contract or the publish gate refuses', async () => {
+    const none = fakeSupabase({
+      'GET /rest/v1/public_contract_offers': { json: [] },
+      'GET /rest/v1/contract_offers': { json: [] },
+    })
+    await expect(provision({ env: baseEnv('api_key').env, fetchImpl: none.fetchImpl, emit: () => {} }))
+      .rejects.toThrow('staging_company_has_no_published_contract')
+    expect(none.calls.some((call) => call.path.startsWith('/rest/v1/integration_api_clients'))).toBe(false)
+
+    const refused = fakeSupabase({
+      'GET /rest/v1/public_contract_offers': { json: [] },
+      'GET /rest/v1/contract_offers': { json: [{ id: OFFER }] },
+      'POST /rest/v1/rpc/gridex_publish_contract_channel': {
+        json: { ok: false, code: 'contract_channel_not_ready', blockers: [{ code: 'tenant_go_live_not_ready' }, { code: 'tenant_go_live_not_ready', message: 'x y' }] },
+      },
+    })
+    await expect(provision({ env: baseEnv('api_key').env, fetchImpl: refused.fetchImpl, emit: () => {} }))
+      .rejects.toThrow('staging_website_contract_publication_failed: gridex_publish_contract_channel: contract_channel_not_ready [tenant_go_live_not_ready]')
+    expect(refused.calls.some((call) => call.path.startsWith('/rest/v1/tenant_website_installation_receipts'))).toBe(false)
   })
 
   it('surfaces the database readiness code and rolls back the half-provisioned key', async () => {

@@ -17,6 +17,9 @@
 //             database enforces (receipt -> credential_created -> launch_ready,
 //             whose trigger runs the provisioning smoke and feed checks and
 //             completes the receipt). It expires on its own after a few hours.
+//             If the company has no published website contract yet, one is
+//             published through the admin contract RPCs (stable fixture, not
+//             removed by cleanup); see ensurePublishedWebsiteContract.
 // Every value is masked with ::add-mask:: before it is written to GITHUB_ENV;
 // identifiers are written as soon as each resource exists so an `if: always()`
 // `cleanup` step can revoke the key and delete the user and its membership even
@@ -202,8 +205,70 @@ async function provisionUser({ config, request, exportValue, random }) {
   exportValue('GRIDEX_E2E_BROWSER_PASSWORD', password)
 }
 
-async function provisionApiKey({ config, request, exportValue, random, allowedOrigin, now }) {
+const publishedWebsiteOfferQuery = (companyId) =>
+  `/rest/v1/public_contract_offers?select=id&company_id=eq.${companyId}` +
+  '&publication_status=eq.published&lifecycle_status=eq.published&is_public=is.true' +
+  '&website_enabled=is.true&website_cta_enabled=is.true&or=(is_archived.is.null,is_archived.is.false)&limit=1'
+
+// Stable fixture data, never cleaned up per run: the tenant_website launch
+// trigger requires at least one published website contract. When the TEST
+// company has none, a contract is published through the same RPCs (and
+// readiness gates) as the admin contract actions: an internally published
+// contract is preferred; otherwise the company's E2E-named draft is first
+// published internally (gridex_publish_internal_contract_version, the
+// "publish version" action), then to the website channel
+// (gridex_publish_contract_channel, the "publish website channel" action).
+// No contract or price row is written directly and no gate is bypassed: a
+// refused gate fails provisioning with its blocker codes.
+function rpcRefusal(result) {
+  const codes = Array.isArray(result?.blockers)
+    ? [...new Set(result.blockers.map((blocker) => blocker?.code).filter((code) => typeof code === 'string' && errorCodePattern.test(code)))]
+    : []
+  const code = typeof result?.code === 'string' && errorCodePattern.test(result.code) ? result.code : 'unknown'
+  return codes.length > 0 ? `${code} [${codes.join(', ')}]` : code
+}
+
+async function publishContractRpc(request, name, body) {
+  const result = await request(`/rest/v1/rpc/${name}`, { method: 'POST', body })
+  if (result?.ok !== true) fail('staging_website_contract_publication_failed', `${name}: ${rpcRefusal(result)}`)
+  return result
+}
+
+async function ensurePublishedWebsiteContract({ config, request, log }) {
+  const existing = await request(publishedWebsiteOfferQuery(config.companyId))
+  if (Array.isArray(existing) && existing.length > 0) return { published: false }
+
+  const base = `/rest/v1/contract_offers?select=id,lifecycle_status&company_id=eq.${config.companyId}`
+  const published = await request(`${base}&lifecycle_status=eq.published&status=eq.active&order=created_at.asc,id.asc&limit=1`)
+  let offerId = Array.isArray(published) ? published[0]?.id : null
+  if (!uuidPattern.test(offerId || '')) {
+    const drafts = await request(`${base}&lifecycle_status=eq.draft&name=ilike.*e2e*&order=created_at.asc,id.asc&limit=1`)
+    offerId = Array.isArray(drafts) ? drafts[0]?.id : null
+    if (!uuidPattern.test(offerId || '')) {
+      fail('staging_company_has_no_published_contract',
+        'the TEST company has neither an internally published contract nor an E2E-named draft')
+    }
+    await publishContractRpc(request, 'gridex_publish_internal_contract_version', {
+      p_company_id: config.companyId,
+      p_offer_id: offerId,
+      p_actor_user_id: config.actorUserId,
+    })
+  }
+  await publishContractRpc(request, 'gridex_publish_contract_channel', {
+    p_company_id: config.companyId,
+    p_offer_id: offerId,
+    p_channel: 'website',
+    p_actor_user_id: config.actorUserId,
+  })
+  const verified = await request(publishedWebsiteOfferQuery(config.companyId))
+  if (!Array.isArray(verified) || verified.length === 0) fail('staging_website_contract_publication_not_visible')
+  log('Published one TEST contract to the website channel (stable staging fixture).')
+  return { published: true, offerId }
+}
+
+async function provisionApiKey({ config, request, exportValue, random, allowedOrigin, now, log }) {
   if (!originPattern.test(allowedOrigin || '')) fail('staging_api_allowed_origin_invalid')
+  await ensurePublishedWebsiteContract({ config, request, log })
   const credential = generateApiToken(random)
   const idempotencyKey = `staging-e2e-ephemeral:${config.marker}:${random(6).toString('hex')}`
 
@@ -371,7 +436,7 @@ async function provision({
     if (kinds.has('user')) await provisionUser({ config, request, exportValue, random })
     if (kinds.has('api_key')) {
       const allowedOrigin = String(env.GRIDEX_E2E_EPHEMERAL_ALLOWED_ORIGIN || '').trim().replace(/\/$/, '')
-      await provisionApiKey({ config, request, exportValue, random, allowedOrigin, now })
+      await provisionApiKey({ config, request, exportValue, random, allowedOrigin, now, log: emit })
     }
   } catch (error) {
     // Roll back whatever exists now; the always() cleanup step repeats this idempotently.
@@ -382,7 +447,7 @@ async function provision({
   return exported
 }
 
-module.exports = { provision, cleanup, EphemeralAuthError, MARKER_KEY, API_SCOPES, BROWSER_ROLE_KEY }
+module.exports = { provision, cleanup, ensurePublishedWebsiteContract, EphemeralAuthError, MARKER_KEY, API_SCOPES, BROWSER_ROLE_KEY }
 
 if (require.main === module) {
   const action = process.argv[2]
