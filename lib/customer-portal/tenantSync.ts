@@ -4,6 +4,7 @@ import { createOrUpdateCustomerSiteFromAddress } from '@/lib/customer-sites/addr
 import { enqueueCustomerDataRequestAutomation } from '@/lib/customer-operations/automation'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { LinkedPortalIdentity } from '@/lib/customer-portal/externalApi'
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { publicReference } from '@/lib/integrations/publicReferences'
@@ -1268,6 +1269,69 @@ async function writePowerOfAttorney(input: {
   return { result: resultKind, signed: externallySendable && persistedAsSigned }
 }
 
+const METERING_POINT_OWNER_CONFLICT_TASK = 'metering_point_owner_conflict'
+type ScopedQuery = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
+/** Same rule as gridex_normalize_metering_point_id (the uniqueness key per company). */
+function normalizedMeteringPointId(value: string): string | null {
+  return value.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null
+}
+
+/** metering_points has one row per company and point, and a supply period needs the point's
+ * customer. A point another customer of the company holds therefore needs a move or a supplier
+ * change before it can be linked: it becomes one open operator task, never a silent drop.
+ * Time-bound customers per metering point belong to step 9 of the Ediel correction plan.
+ * Returns false when the unique violation is not another customer's point. */
+async function openMeteringPointOwnerConflictTask(input: {
+  companyId: string
+  customerId: string
+  siteId: string
+  meteringPointId: string
+}): Promise<boolean> {
+  const normalized = normalizedMeteringPointId(input.meteringPointId)
+  if (!normalized) return false
+  const db = tenantDb(input.companyId)
+  const holder = await (db.from('metering_points').select('id,customer_id,customer_site_id,site_id') as ScopedQuery)
+    .eq('normalized_metering_point_id', normalized)
+    .limit(1)
+    .maybeSingle()
+  if (holder.error) throw holder.error
+  const point = holder.data as JsonRecord | null
+  const holderCustomerId = clean(point?.customer_id)
+  if (!point?.id || !holderCustomerId || holderCustomerId === input.customerId) return false
+
+  const sourceId = `metering-point-owner-conflict:${String(point.id)}`
+  const open = await (db.from('customer_operation_tasks').select('id') as ScopedQuery)
+    .eq('customer_id', input.customerId)
+    .eq('task_type', METERING_POINT_OWNER_CONFLICT_TASK)
+    .eq('status', 'open')
+    .contains('metadata', { sourceId })
+    .limit(1)
+  if (open.error) throw open.error
+  if ((open.data ?? []).length > 0) return true
+
+  const task = await (db.from('customer_operation_tasks').insert({
+    customer_id: input.customerId,
+    site_id: input.siteId,
+    task_type: METERING_POINT_OWNER_CONFLICT_TASK,
+    status: 'open',
+    priority: 'high',
+    title: 'Mätpunkten finns redan hos annan kund i bolaget',
+    description: `Mätpunkt ${input.meteringPointId} finns redan hos en annan kund i bolaget och kräver flytt eller byte innan den kan kopplas till den här kunden.`,
+    metadata: {
+      source: 'tenant_api',
+      sourceId,
+      reason: 'metering_point_owned_by_other_customer',
+      metering_point_external_id: input.meteringPointId,
+      existing_metering_point_id: point.id,
+      existing_customer_id: holderCustomerId,
+      existing_site_id: clean(point.customer_site_id) ?? clean(point.site_id),
+    },
+  }) as PromiseLike<{ error: unknown }>)
+  if (task.error) throw task.error
+  return true
+}
+
 async function syncFacilityData(input: {
   client: IntegrationApiClient
   identity: LinkedPortalIdentity
@@ -1399,8 +1463,12 @@ async function syncFacilityData(input: {
     const write = existing.data?.id
       ? await supabaseService.from('metering_points').update(mpPayload).eq('id', existing.data.id).eq('company_id', input.client.company_id)
       : await supabaseService.from('metering_points').insert(mpPayload).select('id').maybeSingle()
-    if (write.error && !isMissingPortalSchemaError(write.error)) throw write.error
-    created = Boolean(!existing.data?.id && (write.data as { id?: string } | null)?.id)
+    const ownerConflict = !existing.data?.id && (write.error as { code?: unknown } | null)?.code === '23505'
+      && await openMeteringPointOwnerConflictTask({
+        companyId: input.client.company_id, customerId: input.identity.customer_id, siteId, meteringPointId,
+      })
+    if (write.error && !ownerConflict && !isMissingPortalSchemaError(write.error)) throw write.error
+    created = Boolean(!ownerConflict && !existing.data?.id && (write.data as { id?: string } | null)?.id)
   }
 
   if (input.refs.applicationId) {

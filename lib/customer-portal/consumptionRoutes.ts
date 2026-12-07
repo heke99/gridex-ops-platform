@@ -48,7 +48,9 @@ function authorityRows(data: unknown, count: unknown): ConsumptionRow[] {
   }
   return data
 }
-async function authority(scope: ConsumptionScope, sites: ConsumptionRow[], signal: AbortSignal) {
+/** Confirmed supply windows for at most 100 of the customer's sites (one RPC snapshot).
+ * consumption-v1 and the Portal Bundle metering section share this authority. */
+export async function readConsumptionAuthority(scope: ConsumptionScope, sites: ConsumptionRow[], signal: AbortSignal) {
   if (!sites.length) return { points: [], windows: [] }
   const siteIds = new Set<string>()
   for (const site of sites) {
@@ -124,7 +126,7 @@ async function sitesHandler(request: NextRequest) {
     const result = await readConsumptionQuery(query, request.signal)
     if (result.error || !Array.isArray(result.data)) throw new PlatformSchemaNotReadyError('Consumption sites are unavailable.')
     const sites = buildPortalDatabasePage(result.data as ConsumptionRow[], { ...scope, resource, limit, orderColumn: 'created_at' })
-    const access = await authority(scope, sites.items, request.signal)
+    const access = await readConsumptionAuthority(scope, sites.items, request.signal)
     const publicSites = sites.items.map(site => publicPortalSite(scope.companyId, site))
     const publicPoints = access.points.filter(point => access.windows.some(window => window.metering_point_reference === publicPortalMeteringPoint(scope.companyId, point).metering_point_reference)).map(point => {
       const dto = publicPortalMeteringPoint(scope.companyId, point)
@@ -156,7 +158,7 @@ async function valuesHandler(request: NextRequest) {
     if (siteResult.error) throw new PlatformSchemaNotReadyError('Consumption facility is unavailable.')
     if (siteResult.count !== 1 || !siteResult.data || siteResult.data.length !== 1) throw new ApiInputError('Anläggningen saknas.', 'facility_not_found', 404)
     const sites = siteResult.data as ConsumptionRow[]
-    const access = await authority(scope, sites, request.signal)
+    const access = await readConsumptionAuthority(scope, sites, request.signal)
     const pageInput = publicPageInput(request.nextUrl.searchParams), limit = portalPageLimit(pageInput.limit)
     const resource = `consumption-v1:${facility}:${from}:${to}`
     const cursor = decodePortalCursor({ ...scope, resource, cursor: pageInput.cursor })
