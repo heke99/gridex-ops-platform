@@ -61,9 +61,9 @@ const capturedSchemaBatchSchema = 'ff8625234d3b21c4a99147351ccc289f3196eba05ea55
 // PR #1304 head aaef6839d (BILLNEG01.04 credit notes 20261207900000 + reference grants 20261207800000/810000 over ff862523); writer closure
 // and CONTRL compared below.
 const capturedCreditSchema = 'b069a277cf807e597927ebe3fdf5d251054d4615ea589b0e4babf04aa1f5dd25'
-// PR #1319 head ac9501d75 (invoice credit totals 20261208000000, public offer VAT 20261208100000, select guard 20261208200000,
-// purge batch limit 20261208300000 over b069a277); writer closure and CONTRL compared below.
-const capturedBatch1319Schema = 'b0d3c342a2f886cd56424875e4b581c1d6dc2deb5925f2361aec167f3b91d537'
+// PR #1319 head 656eaea17 (invoice credit totals 20261208000000, public offer VAT 20261208100000, purge batch limit
+// 20261208300000 over b069a277); writer closure and CONTRL compared below.
+const capturedBatch1319Schema = '77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -1327,8 +1327,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     creditContrlUnchanged: true,
     b1319WriterProfile: true,
     b1319Schema: capturedBatch1319Schema,
-    b1319ChangedCount: 30,
-    b1319ChangedListSha256: '48cac434e9669a040ef09484948935c25cc514b282f3c64cd6c8a9907d4f675f',
+    b1319ChangedCount: 16,
+    b1319ChangedListSha256: '2dac80de66c8c2a17d9f5e1cf6c0277e30ad9a2884d96f68226dd500478ff86d',
     b1319ModifiedExisting: [
       ['gridex_ediel_retention', 'FUNCTION', 'audit19_source_contract_v1(text)'],
       ['public', 'ACL', 'FUNCTION gridex_purge_customer_derived_data_v1(p_company_id uuid, p_actor_user_id uuid, p_categories text[], p_dry_run boolean)'],
@@ -1336,7 +1336,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       ['public', 'FUNCTION', 'gridex_upsert_public_contract_offer(uuid, uuid, text, jsonb, jsonb, uuid)'],
       ['public', 'TABLE', 'public_contract_offers'],
     ],
-    b1319ChangedKinds: ['ACL', 'FUNCTION', 'INDEX', 'POLICY', 'TABLE'],
+    b1319ChangedKinds: ['ACL', 'FUNCTION', 'INDEX', 'TABLE'],
     b1319WriterUnchanged: true,
     b1319ContrlUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
