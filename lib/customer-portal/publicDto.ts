@@ -247,6 +247,9 @@ export function publicPortalInvoice(
     amount_ex_vat: numberOrNull(row.amount_ex_vat),
     vat_amount: numberOrNull(row.vat_amount),
     amount_inc_vat: numberOrNull(row.amount_inc_vat),
+    // Inc. VAT, from issued credit notes; null only while the credit read model is unavailable.
+    credited_amount: numberOrNull(row.credited_amount),
+    remaining_amount: numberOrNull(row.remaining_amount),
     currency: text(row.currency) ?? 'SEK',
     issued_at: text(row.issued_at),
     due_date: text(row.due_date),

@@ -52,6 +52,9 @@ export type CustomerInvoiceRow = {
   created_at: string
   updated_at: string
   metadata?: Record<string, unknown> | null
+  /** Inc. VAT from issued credit notes; set by withInvoiceCreditTotals, null while unavailable. */
+  credited_amount?: number | null
+  remaining_amount?: number | null
 }
 
 export type CustomerInvoiceLineRow = {

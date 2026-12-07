@@ -6,6 +6,7 @@ import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
 import { PORTAL_PUBLISHED_INVOICE_STATUSES } from './format'
+import { withInvoiceCreditTotals } from './invoiceCreditTotals'
 import { decodePortalCursor, encodePortalCursor, PortalCursorError } from './keysetPagination'
 import type { CustomerInvoiceRow, CustomerPortalContext } from './types'
 
@@ -77,5 +78,5 @@ export async function listPortalInvoiceHistory(context: CustomerPortalContext, c
   const nextCursor = invoices.length > PAGE_SIZE ? encodePortalCursor({
     ...scope, tuple: { id: last.id, orderValue: `${last.issued_at ?? ''}\n${last.created_at}` },
   }) : null
-  return { invoices: invoices.slice(0, PAGE_SIZE), nextCursor, continued: Boolean(tuple) }
+  return { invoices: await withInvoiceCreditTotals(companyId, invoices.slice(0, PAGE_SIZE)), nextCursor, continued: Boolean(tuple) }
 }
