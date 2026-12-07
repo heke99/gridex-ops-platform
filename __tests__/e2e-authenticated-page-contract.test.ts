@@ -92,6 +92,17 @@ class FixturePage {
   url() { return this.current.finalUrl }
   on(name: string, callback: (value: unknown) => void) { this.listeners.set(name, callback) }
   async waitForURL(predicate: (url: URL) => boolean) { expect(predicate(new URL(this.url()))).toBe(true) }
+  async waitForResponse(predicate: (response: unknown) => boolean) {
+    // Synthetic login server-action response; the predicate must recognise it.
+    const response = {
+      url: () => `${baseUrl}/login`,
+      status: () => 200,
+      finished: async () => null,
+      request: () => ({ method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }),
+    }
+    expect(predicate(response), 'login action predicate').toBe(true)
+    return response
+  }
   locator(selector: string) { return new FixtureLocator(this, selector) }
   getByRole(role: string, options: Options = {}) { return new FixtureLocator(this, `role:${role}`, options) }
   getByText(text: string, options: Options = {}) { return new FixtureLocator(this, 'text', { ...options, name: text }) }

@@ -34,3 +34,16 @@ export function ignoredRequestEvidence(request) {
     resource_type: request.resourceType(),
   }
 }
+
+/** The same-origin `/login` server-action POST (request header `next-action`). */
+export function isLoginActionResponse(response, appOrigin) {
+  const request = response.request()
+  if (request.method() !== 'POST' || !request.headers()['next-action']) return false
+  let url
+  try {
+    url = new URL(response.url())
+  } catch {
+    return false
+  }
+  return url.origin === new URL(appOrigin).origin && url.pathname === '/login'
+}
