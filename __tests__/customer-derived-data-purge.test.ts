@@ -795,4 +795,186 @@ describe('customer derived data purge (owner decision 2026-12-04)', () => {
       await expect(db.exec(block('audit19_purge_preflight'))).rejects.toMatchObject({ code: '42501' })
     })
   })
+
+  // finding: retention review 2a "Batchgräns" (20261208300000): högst p_limit rader per
+  // kategori och anrop, more_remaining, appen loopar. Helper chain 41ae39d2 -> 3b85cfa6 is
+  // rebuilt from the actual slot blocks of the intermediate audit19 migrations.
+  describe('batch limit per category and call (20261208300000)', () => {
+    const batch = readFileSync('supabase/migrations/20261208300000_retention_purge_batch_limit.sql', 'utf8')
+    const limited = 'public.gridex_purge_customer_derived_data_v1(uuid,uuid,text[],boolean,integer)'
+    const helperBeforeBatch = '3b85cfa69337f011d232a97079179bd1adc5b9dee4114dd65c7fecac847fc7f6'
+    const helperAfterBatch = '68cfb03edd1fc9fb2e9fd4d4b08e801ac772a0cf217a9f3feaf354cded165b67'
+    const slots: [string, string][] = [
+      ['20261206090000_audit19_qualify_unregistered_audit_writers.sql', 'audit19_unreg_slot'],
+      ['20261206090100_audit19_requalify_changed_customer_writers.sql', 'audit19_requal_slot'],
+      ['20261207100300_audit19_requalify_p4_critical_row_change.sql', 'audit19_p4_actor_slot'],
+      ['20261207110100_audit19_qualify_portal_retention_consumers.sql', 'audit19_portal_retention_slot'],
+      ['20261207200200_audit19_requalify_erasure_plan_writer.sql', 'audit19_requal_slot'],
+    ]
+    const doBlock = (sql: string, tag: string) => {
+      const start = sql.indexOf(`DO $${tag}$`)
+      const end = sql.indexOf(`$${tag}$;`, start + tag.length + 5)
+      if (start < 0 || end < 0) throw new Error('Missing block ' + tag)
+      return sql.slice(start, end + tag.length + 3)
+    }
+    // The migration body between the DB05 install scope and restore (both need the hosted role profile).
+    const batchBody = batch.slice(batch.indexOf('DO $purge_batch_preflight$'), batch.indexOf('-- DB05_INSTALL_OWNER_RESTORE_BEGIN'))
+    async function toPredecessorHelper() {
+      await applyForward()
+      for (const [file, tag] of slots) await db.exec(doBlock(readFileSync(`supabase/migrations/${file}`, 'utf8'), tag))
+      expect(hash(await source(helper))).toBe(helperBeforeBatch)
+    }
+    async function applyBatch() {
+      await toPredecessorHelper()
+      await db.exec(batchBody)
+    }
+    type Exec = { mode: string; limit: number; more_remaining: boolean; run_id: string
+      summary: { category: string; purged?: number; queued?: number; more_remaining: boolean }[] }
+    async function runLimited(company: string, limit: number | null, categories = ['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments']) {
+      await db.exec('set local role service_role')
+      try {
+        return (await db.query<{ r: Exec }>(`select public.gridex_purge_customer_derived_data_v1($1,$2,$3::text[],false,$4) r`,
+          [company, actor, categories, limit])).rows[0].r
+      } finally { await db.exec('reset role') }
+    }
+    // Five eligible metrics (rec 1 + 40..43), four eligible values (rec 11 + 50..52) and four
+    // eligible attachments (rec 21 + 60..62); a legal hold value for customer 2 stays blocked.
+    async function seedMore() {
+      let sql = ''
+      for (const n of [40, 41, 42, 43]) sql += `insert into public.customer_monthly_metrics (id, company_id, customer_id, month) values ('${rec(n)}','${A}','${cust(1)}','2014-0${n - 38}-01');`
+      for (const [n, c] of [[50, 1], [51, 1], [52, 1], [53, 2]]) {
+        sql += `insert into public.normalized_metering_values (id, company_id, customer_id, metering_point_id, period_start, period_end, quantity_kwh, source_type, billing_status)
+          values ('${rec(n)}','${A}','${cust(c)}',gen_random_uuid(),'2014-01-01','2014-01-02',1,'test','credited');
+          insert into public.billing_underlay_items (company_id, billing_underlay_id, source_normalized_metering_value_id, quantity, snapshot_line_hash)
+          values ('${A}',gen_random_uuid(),'${rec(n)}',1,'${'b'.repeat(64)}');`
+      }
+      for (const n of [60, 61, 62]) {
+        sql += `insert into public.customer_case_attachments (id, company_id, customer_id, customer_case_id, public_reference, file_name, byte_size, sha256,
+            storage_path, visibility, uploaded_by_kind, created_at)
+          values ('${rec(n)}','${A}','${cust(1)}','${caseId(1)}','support_attachment_${'x'.repeat(14)}${n}','f.pdf',10,'${'a'.repeat(64)}',
+            '${A}/${n}.pdf','internal','staff','2013-01-01');
+          insert into storage.objects values ('support-case-attachments','${A}/${n}.pdf');`
+      }
+      await db.exec(sql)
+    }
+    beforeAll(async () => {
+      await db.exec(table('public.metering_value_sources'))
+    })
+
+    it('replaces exactly one function, keeps definer/search_path/owner/grants and requalifies audit19', async () => {
+      await applyBatch()
+      expect(hash(await source(helper))).toBe(helperAfterBatch)
+      expect((await qualify()).writerFunction).toBe(writer)
+      expect((await db.query<{ r: string | null }>(`select to_regprocedure($1)::text r`, [purge])).rows[0].r).toBeNull()
+      const fn = (await db.query<{ owner: string; secdef: boolean; config: string[]; anon: boolean; auth: boolean; svc: boolean; n: number }>(
+        `select pg_get_userbyid(p.proowner) owner, p.prosecdef secdef, p.proconfig config,
+           has_function_privilege('anon', p.oid, 'EXECUTE') anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') auth,
+           has_function_privilege('service_role', p.oid, 'EXECUTE') svc,
+           (select count(*)::int from pg_proc q where q.proname = p.proname) n
+         from pg_proc p where p.oid = $1::regprocedure`, [limited])).rows[0]
+      expect(fn).toEqual({ owner: 'postgres', secdef: true, config: ['search_path=""'], anon: false, auth: false, svc: true, n: 1 })
+      const indexes = (await db.query<{ i: string }>(`select indexrelid::regclass::text i from pg_index where indexrelid::regclass::text = any($1)`,
+        [['gridex_billing_source.correction_journal_new_normalized_value_id_idx', 'gridex_billing_source.correction_journal_previous_normalized_value_id_idx',
+          'gridex_e66_intake.mixed_billing_correction_holds_new_normalized_value_id_idx', 'gridex_e66_intake.mixed_billing_correction_holds_previous_normalized_value_id_idx',
+          'gridex_e66_metering_stage.effects_normalized_id_idx', 'metering_value_sources_normalized_metering_value_id_idx', 'billing_adjustment_cases_company_source_nmv_idx']])).rows
+      expect(indexes).toHaveLength(7)
+    })
+
+    it('fails closed over a widened grant or a changed predecessor body', async () => {
+      await toPredecessorHelper()
+      await db.exec('savepoint s')
+      await db.exec(`grant execute on function ${purge} to authenticated`)
+      await expect(db.exec(batchBody)).rejects.toThrow(/purge_batch_exact_predecessor_source_owner_acl_header_required/)
+      await db.exec('rollback to savepoint s')
+      const old = await source(purge)
+      const ddl = (await db.query<{ d: string }>('select pg_get_functiondef($1::regprocedure) d', [purge])).rows[0].d
+      await db.exec(ddl.replace(old, () => old + '\n-- changed\n'))
+      await expect(db.exec(batchBody)).rejects.toThrow(/purge_batch_exact_predecessor_source_owner_acl_header_required/)
+    })
+
+    it('limits rows per category and call, reports more_remaining and continues on the next call', async () => {
+      await applyBatch()
+      await seedMore()
+      const first = await runLimited(A, 2)
+      expect(first).toMatchObject({ mode: 'execute', limit: 2, more_remaining: true })
+      expect(first.summary).toEqual([
+        { category: 'customer_monthly_metrics', purged: 2, more_remaining: true },
+        { category: 'normalized_metering_values', purged: 2, more_remaining: true },
+        { category: 'customer_case_attachments', queued: 2, more_remaining: true },
+      ])
+      // Ascending record_id order: the lowest ids go first.
+      expect(await count(`public.customer_monthly_metrics where id in ('${rec(1)}','${rec(40)}')`)).toBe(0)
+      expect(await count(`public.customer_monthly_metrics where id in ('${rec(41)}','${rec(42)}','${rec(43)}')`)).toBe(3)
+      const second = await runLimited(A, 2)
+      expect(second.summary).toEqual([
+        { category: 'customer_monthly_metrics', purged: 2, more_remaining: true },
+        { category: 'normalized_metering_values', purged: 2, more_remaining: false },
+        { category: 'customer_case_attachments', queued: 2, more_remaining: false },
+      ])
+      expect(second.more_remaining).toBe(true)
+      const third = await runLimited(A, 2)
+      expect(third.summary).toEqual([
+        { category: 'customer_monthly_metrics', purged: 1, more_remaining: false },
+        { category: 'normalized_metering_values', purged: 0, more_remaining: false },
+        { category: 'customer_case_attachments', queued: 0, more_remaining: false },
+      ])
+      expect(third.more_remaining).toBe(false)
+      expect(await count(`public.customer_monthly_metrics where id in ('${rec(1)}','${rec(40)}','${rec(41)}','${rec(42)}','${rec(43)}')`)).toBe(0)
+      expect(await count(`public.normalized_metering_values where id in ('${rec(11)}','${rec(50)}','${rec(51)}','${rec(52)}')`)).toBe(0)
+      expect(await count(`public.customer_data_purge_storage_queue where company_id='${A}' and source_id in ('${rec(21)}','${rec(60)}','${rec(61)}','${rec(62)}')`)).toBe(4)
+      // One audit row per category and call with affected > 0; counts are per batch.
+      const audits = (await db.query<{ n: number }>(`select (metadata->>'count')::int n from public.audit_logs
+        where company_id='${A}' and action in ('customer_data.purged','customer_data.file_purge_queued')`)).rows
+      expect(audits).toHaveLength(7)
+      expect(audits.reduce((sum, a) => sum + a.n, 0)).toBe(13)
+      expect(audits.every(a => a.n <= 2)).toBe(true)
+    })
+
+    it('keeps legal hold and every other block excluded across all batches, and never touches another tenant', async () => {
+      await applyBatch()
+      await seedMore()
+      const countB = () => count(`public.customer_monthly_metrics where company_id='${B}'`)
+      const beforeB = await countB()
+      let calls = 0
+      while ((await runLimited(A, 1)).more_remaining) if (++calls > 10) throw new Error('loop did not converge')
+      expect(await count(`public.customer_monthly_metrics where id in ('${rec(2)}','${rec(3)}','${rec(4)}','${rec(5)}')`)).toBe(4)
+      expect(await count(`public.normalized_metering_values where id in ('${rec(12)}','${rec(13)}','${rec(14)}','${rec(15)}','${rec(16)}','${rec(18)}','${rec(53)}')`)).toBe(7)
+      expect(await count(`public.customer_data_purge_storage_queue where source_id in ('${rec(22)}','${rec(24)}','${rec(28)}','${rec(29)}')`)).toBe(0)
+      expect(await countB()).toBe(beforeB)
+      expect(await count(`public.customer_data_purge_storage_queue where company_id='${B}'`)).toBe(0)
+    })
+
+    it('does not stall on attachments already in the file queue', async () => {
+      await applyBatch()
+      await seedMore()
+      expect((await runLimited(A, 5000, ['customer_case_attachments'])).summary)
+        .toEqual([{ category: 'customer_case_attachments', queued: 4, more_remaining: false }])
+      expect(await runLimited(A, 1, ['customer_case_attachments']))
+        .toMatchObject({ more_remaining: false, summary: [{ category: 'customer_case_attachments', queued: 0, more_remaining: false }] })
+    })
+
+    it('defaults to 5000 for the four-argument call and rejects a limit outside 1..50000', async () => {
+      await applyBatch()
+      const r = await run(A, false) as unknown as Exec
+      expect(r).toMatchObject({ limit: 5000, more_remaining: false })
+      expect(r.summary.map(s => s.purged ?? s.queued)).toEqual([1, 1, 1])
+      for (const bad of [0, -1, 50001, null]) {
+        await db.exec('savepoint s')
+        await db.exec('set local role service_role')
+        await expect(db.query(`select public.gridex_purge_customer_derived_data_v1($1,$2,'{customer_monthly_metrics}',false,$3)`, [A, actor, bad]))
+          .rejects.toThrow(/customer_data_purge_invalid_arguments/)
+        await db.exec('rollback to savepoint s')
+      }
+    })
+
+    it('dry-run is unchanged: read-only, unlimited, same keys', async () => {
+      await applyBatch()
+      await seedMore()
+      const before = await fingerprint()
+      const r = await run(A, true)
+      expect(Object.keys(r).sort()).toEqual(['company_id', 'mode', 'records', 'summary'])
+      expect(r.records.filter(x => x.decision === 'would_purge')).toHaveLength(13)
+      expect(await fingerprint()).toEqual(before)
+    })
+  })
 })
