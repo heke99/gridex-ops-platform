@@ -19,6 +19,8 @@ export type ManualSupplierReadinessInput = {
 export type ManualSupplierReadinessResult = {
   ready: boolean
   blockers: Array<{ code: string; message: string }>
+  /** Current-supplier contract facts the staff and customer are told about; never a hold. */
+  information: CurrentSupplierInformationNotice[]
   snapshot: {
     applies: boolean
     responseStatus: string | null
@@ -37,9 +39,39 @@ function record(value: unknown): Record<string, unknown> | null {
 const STATUS_BLOCKERS: Record<string, string> = {
   waiting_response: 'Invänta svar om kundens nuvarande leverantörsavtal.',
   manual_review: 'Leverantörens avtalsuppgifter behöver granskas innan bytet skickas.',
-  binding_period: 'Kundens bindningstid blockerar leverantörsbytet.',
-  termination_fee: 'Brytavgiften behöver hanteras innan leverantörsbytet skickas.',
-  blocked: 'Nuvarande leverantörsavtal blockerar leverantörsbytet.',
+}
+
+/**
+ * EU 2026/855 bilaga tabell III.1 steg 1.2 (matris V46-EU-R21): "Denna
+ * kontrollprocess, som omfattar stegen 1.2–1.4, får inte hindra eller försena
+ * bytesprocessen". Steg 1.4 (V46-EU-R23): "ger inte den nuvarande leverantören
+ * befogenhet att lägga in veto mot eller försena bytesprocessen". Steg 1.5
+ * (V46-EU-R24): den nya leverantören informerar kunden. Applies from 2026-12-31;
+ * the switch is never held for these facts.
+ */
+export const CURRENT_SUPPLIER_CHECK_SOURCE = 'EU 2026/855 bilaga tabell III.1 steg 1.2–1.5 (V46-EU-R21, V46-EU-R23, V46-EU-R24)'
+
+export type CurrentSupplierInformationNotice = { code: string; message: string; source: string }
+
+const STATUS_INFORMATION: Record<string, string> = {
+  binding_period: 'Kunden har bindningstid hos nuvarande leverantör. Informera kunden om vad det innebär. Leverantörsbytet skickas ändå.',
+  termination_fee: 'Nuvarande leverantör anger en brytavgift. Informera kunden om avgiften. Leverantörsbytet skickas ändå.',
+  blocked: 'Nuvarande leverantör har invändningar mot bytet men har inget veto. Informera kunden. Leverantörsbytet skickas ändå.',
+}
+
+/** Binding period, termination fee and a current-supplier objection as information, never a blocker. */
+export function currentSupplierInformationNotices(site: Pick<CustomerSiteRow,
+  'current_supplier_response_status' | 'current_supplier_termination_fee'>): CurrentSupplierInformationNotice[] {
+  const notices: CurrentSupplierInformationNotice[] = []
+  const status = site.current_supplier_response_status?.trim().toLowerCase() || null
+  if (status && Object.hasOwn(STATUS_INFORMATION, status)) {
+    notices.push({ code: `current_supplier_${status}`, message: STATUS_INFORMATION[status], source: CURRENT_SUPPLIER_CHECK_SOURCE })
+  }
+  const fee = site.current_supplier_termination_fee == null ? null : Number(site.current_supplier_termination_fee)
+  if (fee !== null && Number.isFinite(fee) && fee > 0 && !notices.some(notice => notice.code === 'current_supplier_termination_fee')) {
+    notices.push({ code: 'current_supplier_termination_fee', message: `Registrerad brytavgift ${fee} kr. Informera kunden om avgiften. Leverantörsbytet skickas ändå.`, source: CURRENT_SUPPLIER_CHECK_SOURCE })
+  }
+  return notices
 }
 
 /** Hard commercial dispatch guards, independent of optional site-quality warnings. */
@@ -56,6 +88,7 @@ export async function evaluateManualSupplierReadiness(input: ManualSupplierReadi
   const result: ManualSupplierReadinessResult = {
     ready: true,
     blockers: [],
+    information: [],
     snapshot: {
       applies, responseStatus, terminationFee: terminationFee !== null && Number.isFinite(terminationFee) ? terminationFee : null,
       manualTermsPresent, sourceVerified: null, earliestSupplierStartDate: null,
@@ -78,7 +111,7 @@ export async function evaluateManualSupplierReadiness(input: ManualSupplierReadi
     return result
   }
   if (responseStatus && Object.hasOwn(STATUS_BLOCKERS, responseStatus)) block(`current_supplier_${responseStatus}`, STATUS_BLOCKERS[responseStatus])
-  if (terminationFee !== null && terminationFee > 0) block('current_supplier_termination_fee', STATUS_BLOCKERS.termination_fee)
+  result.information = currentSupplierInformationNotices(input.site)
   if (!result.ready || !manualTermsPresent) return result
 
   const snapshot = record(metadata?.manual_supplier_terms)

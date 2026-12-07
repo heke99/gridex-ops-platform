@@ -82,7 +82,7 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     expect(io.rpc).not.toHaveBeenCalled()
   })
 
-  it.each(['waiting_response', 'manual_review', 'binding_period', 'termination_fee', 'blocked'])
+  it.each(['waiting_response', 'manual_review'])
   ('hard-blocks supplier status %s even when normal issues are warnings', async (status) => {
     io.site = site({ current_supplier_response_status: status, current_supplier_name: null })
     const result = await dispatch()
@@ -91,11 +91,21 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     expect(result.warnings).toContainEqual(expect.objectContaining({ code: 'current_supplier_missing' }))
   })
 
-  it('hard-blocks a positive termination fee independently of response status', async () => {
+  // EU 2026/855 bilaga tabell III.1 steg 1.2–1.4: binding period, fee and the
+  // current supplier's objection may not hold the switch (G2-BINDNINGSTID-SPARR).
+  it.each(['binding_period', 'termination_fee', 'blocked'])
+  ('does not block on supplier status %s', async (status) => {
+    io.site = site({ current_supplier_response_status: status })
+    const result = await dispatch()
+    expect(result.ready).toBe(true)
+    expect(result.blockers).not.toContainEqual(expect.objectContaining({ code: `current_supplier_${status}` }))
+  })
+
+  it('does not block on a positive termination fee', async () => {
     io.site = site({ current_supplier_response_status: 'free_to_switch', current_supplier_termination_fee: 125 })
     const result = await dispatch()
-    expect(result.ready).toBe(false)
-    expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'current_supplier_termination_fee' }))
+    expect(result.ready).toBe(true)
+    expect(result.blockers).not.toContainEqual(expect.objectContaining({ code: 'current_supplier_termination_fee' }))
   })
 
   it('compares the exact selected request date with the proven supplier floor', async () => {

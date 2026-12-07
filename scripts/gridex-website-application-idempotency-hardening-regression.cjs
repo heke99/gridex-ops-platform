@@ -82,7 +82,7 @@ expect(orchestration.includes('lifecycle_blocked = false'), 'managed lifecycle b
 expect(orchestration.includes("eventType: 'supplier_switch.unblocked'"), 'unblock operation event is emitted')
 expect(orchestration.includes('unrelatedLifecycleBlock'), 'unrelated lifecycle/legal blocks are preserved')
 expect(orchestration.includes('shouldBlockForBusinessReview && !unrelatedLifecycleBlock'), 'business review never overwrites an unrelated lifecycle block source')
-expect(orchestration.includes('currentSupplierResponseReviewBlockers') && orchestration.includes('current_supplier_binding_period') && orchestration.includes('current_supplier_termination_fee'), 'supplier contract risks remain dispatch blockers during reconcile')
+expect(orchestration.includes('currentSupplierResponseReviewBlockers') && orchestration.includes('currentSupplierInformationNotices') && orchestration.includes('emitCurrentSupplierInformationTask'), 'binding period and termination fee become an information task, not a dispatch blocker (EU 2026/855 III.1 1.2-1.4)')
 expect(orchestration.includes('reconcileSupplierSwitchAfterCustomerDataChange'), 'shared data-change reconcile helper exists')
 expect(adminActions.includes("source: 'customer_site_saved'"), 'site save triggers switch reconcile')
 expect(adminActions.includes("source: 'metering_point_saved'"), 'metering point save triggers switch reconcile')

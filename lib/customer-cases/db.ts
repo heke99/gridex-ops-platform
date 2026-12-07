@@ -9,6 +9,7 @@ import { isUuid } from '@/lib/validation/uuid'
 import type { CustomerCaseEventRow, CustomerCaseListRow, CustomerCaseRow, CustomerCaseType } from './types'
 import { publicReference } from '@/lib/integrations/publicReferences'
 import { queueTenantTemplateEmail, type TenantEmailTemplateKey } from '@/lib/tenant/emailTemplates'
+import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 
 type CustomerCaseInput = {
   companyId: string
@@ -519,12 +520,42 @@ export async function updateCustomerCaseStatus(input: {
 }
 
 
+/**
+ * EU 2026/855 bilaga tabell III.2 steg 2.10 (matris EU-III2-2.10): "Om
+ * valideringen misslyckas informerar den nya leverantören slutkunden och anger
+ * tydligt skälen/lämnar en förklaring till detta." Steg 2.3 (V46-EU-R44) adds
+ * the notice that the cancellation request has been closed. Applies from
+ * 2026-12-31. One durable notification job per tenant and Z03C message; the
+ * worker sends it through the tenant's ordinary customer mail pipeline.
+ */
+async function notifyCustomerCancellationFailed(row: CustomerCaseRow, z03c: EdielMessageRow, failureReason: string | null) {
+  if (z03c.company_id !== row.company_id) return
+  const reason = failureReason?.trim()
+  await enqueueCustomerLifecycleNotification({
+    companyId: row.company_id,
+    customerId: row.customer_id,
+    eventType: 'supplier_switch.cancellation_failed',
+    sourceEventId: `z03c_rejected:${z03c.id}`,
+    siteId: row.site_id,
+    meteringPointId: row.metering_point_id,
+    contractId: row.customer_contract_id,
+    payload: {
+      customer_case_id: row.id,
+      cancellation_ediel_message_id: z03c.id,
+      case_message: reason ? `Nätägaren godkände inte annulleringen. Nätägarens besked: ${reason}` : 'Nätägaren godkände inte annulleringen.',
+      rule_source: 'EU 2026/855 bilaga tabell III.2 steg 2.3 och 2.10',
+    },
+  })
+}
+
 export async function syncCustomerCaseCancellationAck(params: {
   actorUserId: string
   sourceMessage: EdielMessageRow
   ackMessage: EdielMessageRow
   outcome: 'positive' | 'negative'
   finalAckReached: boolean
+  /** The counterparty's stated reason for a negative acknowledgement. */
+  failureReason?: string | null
 }) {
   if (!params.sourceMessage.company_id) return null
 
@@ -592,6 +623,8 @@ export async function syncCustomerCaseCancellationAck(params: {
     payload: metadata.cancellationAck,
     actorUserId: params.actorUserId,
   })
+
+  if (negative) await notifyCustomerCancellationFailed(row, params.sourceMessage, params.failureReason ?? null)
 
   await logAudit({
     companyId: row.company_id,

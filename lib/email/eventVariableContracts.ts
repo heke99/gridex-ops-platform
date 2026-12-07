@@ -168,6 +168,13 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ],
     ['contract_number', 'cancellation_deadline'],
   ),
+  // EU 2026/855 bilaga tabell III.2 steg 2.10 (och 2.3): kunden får skälet och
+  // beskedet att begäran om annullering har avslutats.
+  'switch.cancellation_failed': contract(
+    'switch.cancellation_failed',
+    ['customer_name', 'company_name', 'case_message', 'support_email'],
+    ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
+  ),
   // Ägarbeslut 2026-12-05: avisering 14 dagar före stängning av upphörd portalåtkomst.
   'portal.access_closure_notice': contract(
     'portal.access_closure_notice',

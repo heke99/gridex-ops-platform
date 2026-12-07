@@ -33,6 +33,7 @@ export const CANONICAL_EMAIL_EVENT_LABELS: Record<string, string> = {
   'switch.started': 'Leverantörsbyte startat',
   'switch.confirmed': 'Leverantörsbyte bekräftat',
   'switch.action_required': 'Komplettering behövs',
+  'switch.cancellation_failed': 'Annullering inte genomförd',
   'customer.welcome_active': 'Välkommen som kund',
   'portal.access_closure_notice': 'Avisering om stängd kundportal',
 }
@@ -58,6 +59,7 @@ export const DEFAULT_EMAIL_EVENT_RULES = [
   { event_key: 'switch.started', template_key: 'switch.started' },
   { event_key: 'switch.confirmed', template_key: 'switch.confirmed' },
   { event_key: 'switch.action_required', template_key: 'switch.action_required' },
+  { event_key: 'switch.cancellation_failed', template_key: 'switch.cancellation_failed' },
   { event_key: 'customer.welcome_active', template_key: 'customer.welcome_active' },
   { event_key: 'portal.access_closure_notice', template_key: 'portal.access_closure_notice' },
 ]

@@ -9,6 +9,7 @@ export type CustomerLifecycleNotificationEvent =
   | 'supplier_switch.confirmed'
   | 'supplier_switch.rejected'
   | 'supplier_switch.manual_review_required'
+  | 'supplier_switch.cancellation_failed'
   | 'supply_period.activated'
   | 'supply_period.active'
 
@@ -51,13 +52,16 @@ function lifecycleCaseMessage(eventType: string, payload: JsonRecord) {
     ?? clean(payload.message)
     ?? (eventType === 'supplier_switch.rejected'
       ? 'Nätägaren kunde inte godkänna leverantörsbytet. Vi granskar svaret och återkommer om du behöver komplettera något.'
-      : 'Leverantörsbytet behöver granskas innan det kan fortsätta. Vi kontaktar dig om någon uppgift behöver kompletteras.')
+      : eventType === 'supplier_switch.cancellation_failed'
+        ? 'Nätägaren godkände inte annulleringen.'
+        : 'Leverantörsbytet behöver granskas innan det kan fortsätta. Vi kontaktar dig om någon uppgift behöver kompletteras.')
 }
 
 function templateForEvent(eventType: string): string | null {
   if (eventType === 'supplier_switch.requested') return 'switch.started'
   if (eventType === 'supplier_switch.accepted' || eventType === 'supplier_switch.confirmed') return 'switch.confirmed'
   if (eventType === 'supplier_switch.rejected' || eventType === 'supplier_switch.manual_review_required') return 'switch.action_required'
+  if (eventType === 'supplier_switch.cancellation_failed') return 'switch.cancellation_failed'
   if (eventType === 'supply_period.activated' || eventType === 'supply_period.active') return 'customer.welcome_active'
   return null
 }
