@@ -2,6 +2,7 @@ name: Native proofs
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scripts/**/*native*.test.ts'
       - 'scripts/native-proofs.config.ts'
@@ -30,8 +31,11 @@ concurrency:
 env:
   PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
+# Draft PRs skip every job here. ready_for_review starts a full run on the same
+# head; a draft skip is NOT_RUN, never a pass for merge.
 jobs:
   plan:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     outputs:
       isolated: ${{ steps.plan.outputs.isolated }}
@@ -53,6 +57,7 @@ jobs:
 
   shard:
     needs: plan
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -119,6 +124,7 @@ jobs:
 
   isolated:
     needs: plan
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -131,7 +137,7 @@ jobs:
 
   receipt:
     needs: [shard, isolated]
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
